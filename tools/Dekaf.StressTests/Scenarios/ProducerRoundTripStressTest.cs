@@ -214,8 +214,10 @@ internal sealed class ProducerRoundTripStressTest : IStressTestScenario
 
     internal static DekafDeliveryErrorListener CreateDeliveryErrorListener(
         ThroughputTracker throughput,
-        string? topic = null) =>
-        new(throughput, topic);
+        string? topic = null)
+    {
+        return new(throughput, topic);
+    }
 
     internal static async Task<bool> ConsumeAndValidateAsync(
         IKafkaConsumer<string, byte[]> consumer,
@@ -532,8 +534,10 @@ internal static class RoundTripScenarioHelpers
         ArgumentOutOfRangeException.ThrowIfLessThan(options.MessageSizeBytes, RoundTripMessageCodec.MinimumPayloadSize);
     }
 
-    public static long EstimateLogBytes(RoundTripMessage message) =>
-        message.Key.Length + message.Value.Length + EstimatedPerRecordLogOverheadBytes;
+    public static long EstimateLogBytes(RoundTripMessage message)
+    {
+        return message.Key.Length + message.Value.Length + EstimatedPerRecordLogOverheadBytes;
+    }
 
     // The round-trip topic disables retention so validation can consume every produced
     // byte, which means the broker log dir must hold the whole produce phase. The byte
@@ -542,21 +546,27 @@ internal static class RoundTripScenarioHelpers
     public static bool HasReachedProduceLimit(
         StressTestOptions options,
         long estimatedLogBytes,
-        TimeSpan elapsed) =>
-        elapsed >= TimeSpan.FromSeconds(options.RoundTripSteadySeconds)
+        TimeSpan elapsed)
+    {
+        return elapsed >= TimeSpan.FromSeconds(options.RoundTripSteadySeconds)
         || estimatedLogBytes >= options.RoundTripSteadyMaxLogBytes;
+    }
 
-    public static string GetProduceDescription(StressTestOptions options, string client) =>
-        $"  Producing sequenced messages with {client} for up to {options.RoundTripSteadySeconds:N0}s " +
+    public static string GetProduceDescription(StressTestOptions options, string client)
+    {
+        return $"  Producing sequenced messages with {client} for up to {options.RoundTripSteadySeconds:N0}s " +
         $"(log budget {MarkdownReporter.FormatDiagnosticBytes(options.RoundTripSteadyMaxLogBytes)})...";
+    }
 
     public static void LogProduceProgress(
         StressTestOptions options,
         long messagesProduced,
-        TimeSpan elapsed) =>
+        TimeSpan elapsed)
+    {
         Console.WriteLine(
             $"  Produced {messagesProduced:N0}; elapsed {elapsed.TotalSeconds:N1}s / " +
             $"{options.RoundTripSteadySeconds:N0}s");
+    }
 
     public static void LogProduceWindowEnd(
         StressTestOptions options,
@@ -573,8 +583,10 @@ internal static class RoundTripScenarioHelpers
         }
     }
 
-    public static TimeSpan GetTimeout(StressTestOptions options) =>
-        TimeSpan.FromMinutes(Math.Max(5, options.DurationMinutes));
+    public static TimeSpan GetTimeout(StressTestOptions options)
+    {
+        return TimeSpan.FromMinutes(Math.Max(5, options.DurationMinutes));
+    }
 
     public static bool TryRecordProduceTimeout(
         bool timeoutExpired,
@@ -677,8 +689,9 @@ internal static class RoundTripScenarioHelpers
         long delivered,
         RoundTripValidationSnapshot validation,
         RoundTripPhaseSnapshot phases,
-        ProducerDeliveryDiagnosticsSnapshot? producerDeliveryDiagnostics) =>
-        new()
+        ProducerDeliveryDiagnosticsSnapshot? producerDeliveryDiagnostics)
+    {
+        return new()
         {
             Scenario = scenario,
             Client = client,
@@ -697,17 +710,20 @@ internal static class RoundTripScenarioHelpers
             RoundTripSteadySeconds = options.RoundTripSteadySeconds,
             ProducerDeliveryDiagnostics = producerDeliveryDiagnostics
         };
+    }
 
     public static RoundTripPhaseSnapshot CreatePhaseSnapshot(
         long producedMessages,
         TimeSpan produceElapsed,
         long consumedMessages,
-        TimeSpan consumeElapsed) =>
-        new()
+        TimeSpan consumeElapsed)
+    {
+        return new()
         {
             ProducedMessages = producedMessages,
             ProduceElapsedSeconds = produceElapsed.TotalSeconds,
             ConsumedMessages = consumedMessages,
             ConsumeElapsedSeconds = consumeElapsed.TotalSeconds
         };
+    }
 }

@@ -687,9 +687,11 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
         throw new InvalidOperationException("The deadline did not interrupt the request.");
     }
 
-    private static void UseSeparateGroupCoordinators(IKafkaConnection connection) =>
+    private static void UseSeparateGroupCoordinators(IKafkaConnection connection)
+    {
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(Arg.Any<FindCoordinatorRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call => ValueTask.FromResult(Coordinator(call.Arg<FindCoordinatorRequest>(), call.Arg<FindCoordinatorRequest>().Key == "good" ? 1 : 2)));
+    }
 
     [Test]
     public async Task DeleteGroups_DeadlineAfterDiscoveryFailures_TimeoutCarriesTheTransportFailure()
@@ -743,10 +745,13 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
         return result;
     }
 
-    private static FindCoordinatorResponse Coordinator(FindCoordinatorRequest request, int nodeId) => new()
+    private static FindCoordinatorResponse Coordinator(FindCoordinatorRequest request, int nodeId)
     {
-        Coordinators = [new Coordinator { Key = request.Key, NodeId = nodeId, Host = "localhost", Port = 9092 }]
-    };
+        return new()
+        {
+            Coordinators = [new Coordinator { Key = request.Key, NodeId = nodeId, Host = "localhost", Port = 9092 }]
+        };
+    }
 
     private sealed class UnsupportedDeleteGroupsConnection : IKafkaConnection, IKafkaCapabilityProvider
     {
@@ -762,18 +767,39 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
             ErrorCode = ErrorCode.None,
             ApiKeys = [new(ApiKey.DeleteGroups, 100, 100)]
         });
-        public ValueTask ConnectAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
         public ValueTask<TResponse> SendAsync<TRequest, TResponse>(TRequest request, short apiVersion, CancellationToken cancellationToken = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse => throw new InvalidOperationException("Unsupported mutation was sent.");
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
+            throw new InvalidOperationException("Unsupported mutation was sent.");
+        }
         public ValueTask SendFireAndForgetAsync<TRequest, TResponse>(TRequest request, short apiVersion, CancellationToken cancellationToken = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
         public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(TRequest request, short apiVersion, CancellationToken cancellationToken = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(TRequest request, short apiVersion, CancellationToken cancellationToken = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(TRequest request, short apiVersion, CancellationToken cancellationToken = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
     }
 
     private static async ValueTask<IReadOnlyDictionary<string, AdminMutationResult>> Invoke(AdminClient admin, string operation,

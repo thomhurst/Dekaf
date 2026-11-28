@@ -46,15 +46,18 @@ public sealed class BrokerSenderTests
             usesTransactionV2: true)).IsEqualTo(ProduceRequest.HighestSupportedVersion);
     }
 
-    private static ProducerOptions CreateDefaultOptions() => new()
+    private static ProducerOptions CreateDefaultOptions()
     {
-        BootstrapServers = ["localhost:9092"],
-        MaxInFlightRequestsPerConnection = 5,
-        Acks = Acks.All,
-        DeliveryTimeoutMs = 5000,
-        RetryBackoffMs = 100,
-        RetryBackoffMaxMs = 1000
-    };
+        return new()
+        {
+            BootstrapServers = ["localhost:9092"],
+            MaxInFlightRequestsPerConnection = 5,
+            Acks = Acks.All,
+            DeliveryTimeoutMs = 5000,
+            RetryBackoffMs = 100,
+            RetryBackoffMaxMs = 1000
+        };
+    }
 
     [Test]
     public async Task Disposal_Graceful_CompletesWithoutError()

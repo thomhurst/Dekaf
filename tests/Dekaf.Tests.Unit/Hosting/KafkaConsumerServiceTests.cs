@@ -1376,15 +1376,42 @@ public sealed partial class KafkaConsumerServiceTests
         public static readonly EveryPartition Instance = new();
 
         public int Count => 0;
-        public bool Contains(TopicPartition item) => true;
-        public bool IsProperSubsetOf(IEnumerable<TopicPartition> other) => false;
-        public bool IsProperSupersetOf(IEnumerable<TopicPartition> other) => true;
-        public bool IsSubsetOf(IEnumerable<TopicPartition> other) => false;
-        public bool IsSupersetOf(IEnumerable<TopicPartition> other) => true;
-        public bool Overlaps(IEnumerable<TopicPartition> other) => other.Any();
-        public bool SetEquals(IEnumerable<TopicPartition> other) => false;
-        public IEnumerator<TopicPartition> GetEnumerator() => Enumerable.Empty<TopicPartition>().GetEnumerator();
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+        public bool Contains(TopicPartition item)
+        {
+            return true;
+        }
+        public bool IsProperSubsetOf(IEnumerable<TopicPartition> other)
+        {
+            return false;
+        }
+        public bool IsProperSupersetOf(IEnumerable<TopicPartition> other)
+        {
+            return true;
+        }
+        public bool IsSubsetOf(IEnumerable<TopicPartition> other)
+        {
+            return false;
+        }
+        public bool IsSupersetOf(IEnumerable<TopicPartition> other)
+        {
+            return true;
+        }
+        public bool Overlaps(IEnumerable<TopicPartition> other)
+        {
+            return other.Any();
+        }
+        public bool SetEquals(IEnumerable<TopicPartition> other)
+        {
+            return false;
+        }
+        public IEnumerator<TopicPartition> GetEnumerator()
+        {
+            return Enumerable.Empty<TopicPartition>().GetEnumerator();
+        }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
     }
 
     private static void ConfigureStrictManualOffsetStore(IKafkaConsumer<string, string> consumer)

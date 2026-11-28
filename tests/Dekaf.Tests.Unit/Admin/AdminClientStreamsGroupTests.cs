@@ -468,7 +468,9 @@ public sealed class AdminClientStreamsGroupTests
         string groupId,
         sbyte topologyDescriptionStatus,
         StreamsTopologyDescriptionData? topologyDescription,
-        string? assignorName = null) => new()
+        string? assignorName = null)
+    {
+        return new()
         {
             ErrorCode = ErrorCode.None,
             GroupId = groupId,
@@ -478,6 +480,7 @@ public sealed class AdminClientStreamsGroupTests
             TopologyDescriptionStatus = topologyDescriptionStatus,
             AssignorName = assignorName
         };
+    }
 
     // Encodes and decodes at the negotiated version, so a v0 exchange drops the v1-only fields.
     private static StreamsGroupDescribeResponse RoundTrip(StreamsGroupDescribeResponse response, short version)
@@ -495,7 +498,9 @@ public sealed class AdminClientStreamsGroupTests
         IReadOnlyList<string>? sourceTopics = null,
         string? sinkTopic = null,
         IReadOnlyList<string>? stores = null,
-        IReadOnlyList<string>? successors = null) => new()
+        IReadOnlyList<string>? successors = null)
+    {
+        return new()
         {
             Name = name,
             NodeType = nodeType,
@@ -504,43 +509,53 @@ public sealed class AdminClientStreamsGroupTests
             Stores = stores ?? [],
             Successors = successors ?? []
         };
+    }
 
-    private static ListGroupsResponseGroup Group(string groupId, string groupType, string state) => new()
+    private static ListGroupsResponseGroup Group(string groupId, string groupType, string state)
     {
-        GroupId = groupId,
-        GroupType = groupType,
-        GroupState = state,
-        ProtocolType = "streams"
-    };
+        return new()
+        {
+            GroupId = groupId,
+            GroupType = groupType,
+            GroupState = state,
+            ProtocolType = "streams"
+        };
+    }
 
-    private static StreamsGroupDescribeTopicInfo TopicInfo(string name) => new()
+    private static StreamsGroupDescribeTopicInfo TopicInfo(string name)
     {
-        Name = name,
-        Partitions = 2,
-        ReplicationFactor = 3,
-        TopicConfigs =
-        [
-            new StreamsGroupDescribeKeyValue
-            {
-                Key = "cleanup.policy",
-                Value = "compact"
-            }
-        ]
-    };
+        return new()
+        {
+            Name = name,
+            Partitions = 2,
+            ReplicationFactor = 3,
+            TopicConfigs =
+            [
+                new StreamsGroupDescribeKeyValue
+                {
+                    Key = "cleanup.policy",
+                    Value = "compact"
+                }
+            ]
+        };
+    }
 
-    private static StreamsGroupDescribeAssignment Assignment(string subtopologyId, IReadOnlyList<int> partitions) => new()
+    private static StreamsGroupDescribeAssignment Assignment(string subtopologyId, IReadOnlyList<int> partitions)
     {
-        ActiveTasks =
-        [
-            new StreamsGroupDescribeTaskIds
-            {
-                SubtopologyId = subtopologyId,
-                Partitions = partitions
-            }
-        ],
-        StandbyTasks = [],
-        WarmupTasks = []
-    };
+        return new()
+        {
+            ActiveTasks =
+            [
+                new StreamsGroupDescribeTaskIds
+                {
+                    SubtopologyId = subtopologyId,
+                    Partitions = partitions
+                }
+            ],
+            StandbyTasks = [],
+            WarmupTasks = []
+        };
+    }
 
     private static (AdminClient Admin, IReadOnlyDictionary<int, IKafkaConnection> Connections) CreateAdminWithMockConnections(
         short streamsGroupDescribeMaxVersion = 0)

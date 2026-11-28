@@ -254,20 +254,23 @@ public sealed class EventHubsEmulatorIntegrationTests(EventHubsEmulatorContainer
         }, CancellationToken.None);
     }
 
-    private async ValueTask<IKafkaProducer<TKey, TValue>> CreateProducerAsync<TKey, TValue>(string clientId) =>
-        await Kafka.CreateProducer<TKey, TValue>()
+    private async ValueTask<IKafkaProducer<TKey, TValue>> CreateProducerAsync<TKey, TValue>(string clientId)
+    {
+        return await Kafka.CreateProducer<TKey, TValue>()
             .WithBootstrapServers(emulator.BootstrapServers)
             .WithClientId(clientId)
             .WithSaslPlain(EventHubsEmulatorContainer.SaslUsername, emulator.SaslPassword)
             .WithIdempotence(false)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
+    }
 
     private async ValueTask<IKafkaConsumer<TKey, TValue>> CreateConsumerAsync<TKey, TValue>(
         string clientId,
         string groupId,
-        OffsetCommitMode offsetCommitMode = OffsetCommitMode.Auto) =>
-        await Kafka.CreateConsumer<TKey, TValue>()
+        OffsetCommitMode offsetCommitMode = OffsetCommitMode.Auto)
+    {
+        return await Kafka.CreateConsumer<TKey, TValue>()
             .WithBootstrapServers(emulator.BootstrapServers)
             .WithClientId(clientId)
             .WithGroupId(groupId)
@@ -276,6 +279,7 @@ public sealed class EventHubsEmulatorIntegrationTests(EventHubsEmulatorContainer
             .WithOffsetCommitMode(offsetCommitMode)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
+    }
 
     private static async ValueTask<ConsumeResult<TKey, TValue>> ConsumeOneAsync<TKey, TValue>(
         IKafkaConsumer<TKey, TValue> consumer)

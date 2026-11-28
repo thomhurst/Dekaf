@@ -180,6 +180,8 @@ public sealed partial class KafkaConnectionTests
         await Assert.That(cancelledContext.WriteStarted).IsTrue();
     }
 
-    private static ApiVersionsRequest TelemetryControlRequest() =>
-        new() { ClientSoftwareName = "test", ClientSoftwareVersion = "1.0" };
+    private static ApiVersionsRequest TelemetryControlRequest()
+    {
+        return new() { ClientSoftwareName = "test", ClientSoftwareVersion = "1.0" };
+    }
 }

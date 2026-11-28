@@ -437,8 +437,10 @@ public class ProducerAsyncPreparerTests
         await Assert.That(producer.RecordAccumulator.BufferedBytes).IsEqualTo(0L);
     }
 
-    private static ProducerMessage<string, string> NewMessage() =>
-        new() { Topic = Topic, Key = "k", Value = "v" };
+    private static ProducerMessage<string, string> NewMessage()
+    {
+        return new() { Topic = Topic, Key = "k", Value = "v" };
+    }
 
     private static (ConcurrentQueue<Activity> Started, ConcurrentQueue<Activity> Stopped, ActivityListener Listener)
         ListenForActivities()
@@ -485,8 +487,9 @@ public class ProducerAsyncPreparerTests
 
     private static KafkaProducer<string, string> CreateProducer(
         IAsyncSerializer<string> keySerializer,
-        ISerializer<string> valueSerializer) =>
-        (KafkaProducer<string, string>)Kafka.CreateProducer<string, string>()
+        ISerializer<string> valueSerializer)
+    {
+        return (KafkaProducer<string, string>)Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithClientId("prepare-test-producer")
             .WithBufferMemory(ulong.MaxValue)
@@ -498,6 +501,7 @@ public class ProducerAsyncPreparerTests
             .WithKeySerializer(keySerializer)
             .WithValueSerializer(valueSerializer)
             .Build();
+    }
 
     // Stops the background loops (so nothing tries to reach a broker) and marks the producer
     // initialized, so ProduceAsync reaches the preparer gate instead of the not-initialized guard.
@@ -564,12 +568,16 @@ public class ProducerAsyncPreparerTests
         : ISerializer<string>, IAsyncSerializerPreparer<string>
     {
         public ValueTask PrepareAsync(string value, SerializationContext context, CancellationToken cancellationToken = default)
-            => prepare(cancellationToken);
+        {
+            return prepare(cancellationToken);
+        }
 
         public void Serialize<TWriter>(string value, ref TWriter destination, SerializationContext context)
             where TWriter : IBufferWriter<byte>
             , allows ref struct
-            => Serializers.String.Serialize(value, ref destination, context);
+        {
+            Serializers.String.Serialize(value, ref destination, context);
+        }
     }
 
     // A preparer whose ValueTask is backed by an IValueTaskSource, so a test can observe whether
@@ -583,7 +591,9 @@ public class ProducerAsyncPreparerTests
         } = -1;
 
         public ValueTask PrepareAsync(string value, SerializationContext context, CancellationToken cancellationToken = default)
-            => new(source, 0);
+        {
+            return new(source, 0);
+        }
 
         public void Serialize<TWriter>(string value, ref TWriter destination, SerializationContext context)
             where TWriter : IBufferWriter<byte>
@@ -610,7 +620,9 @@ public class ProducerAsyncPreparerTests
         }
 
         public ValueTaskSourceStatus GetStatus(short token)
-            => _completed ? ValueTaskSourceStatus.Succeeded : ValueTaskSourceStatus.Pending;
+        {
+            return _completed ? ValueTaskSourceStatus.Succeeded : ValueTaskSourceStatus.Pending;
+        }
 
         public void OnCompleted(
             Action<object?> continuation,
@@ -626,7 +638,10 @@ public class ProducerAsyncPreparerTests
             }
         }
 
-        public void GetResult(short token) => Interlocked.Increment(ref _getResultCount);
+        public void GetResult(short token)
+        {
+            Interlocked.Increment(ref _getResultCount);
+        }
     }
 
     private sealed class ObservedSerializationException : Exception;
@@ -640,18 +655,25 @@ public class ProducerAsyncPreparerTests
         public ValueTask PrepareAsync(
             string value,
             SerializationContext context,
-            CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default)
+        {
             throw new InvalidOperationException("Producer must request an operation admission.");
+        }
 
         public ValueTask<SerializerPreparationAdmission> PrepareForSerializationAsync(
             string value,
             SerializationContext context,
-            CancellationToken cancellationToken = default) => prepare();
+            CancellationToken cancellationToken = default)
+        {
+            return prepare();
+        }
 
         public void Serialize<TWriter>(string value, ref TWriter destination, SerializationContext context)
             where TWriter : IBufferWriter<byte>
             , allows ref struct
-            => Serializers.String.Serialize(value, ref destination, context);
+        {
+            Serializers.String.Serialize(value, ref destination, context);
+        }
 
         public void SerializePrepared<TWriter>(
             string value,
@@ -660,7 +682,9 @@ public class ProducerAsyncPreparerTests
             in SerializerPreparationAdmission admission)
             where TWriter : IBufferWriter<byte>
             , allows ref struct
-            => Serializers.String.Serialize(value, ref destination, context);
+        {
+            Serializers.String.Serialize(value, ref destination, context);
+        }
     }
 
     private sealed class AdmittedPreparingSerializer :
@@ -689,8 +713,10 @@ public class ProducerAsyncPreparerTests
         public ValueTask PrepareAsync(
             string value,
             SerializationContext context,
-            CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default)
+        {
             throw new InvalidOperationException("Producer must request an operation admission.");
+        }
 
         public ValueTask<SerializerPreparationAdmission> PrepareForSerializationAsync(
             string value,

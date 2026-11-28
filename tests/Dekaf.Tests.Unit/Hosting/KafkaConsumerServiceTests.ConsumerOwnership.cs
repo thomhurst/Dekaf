@@ -270,14 +270,18 @@ public sealed partial class KafkaConsumerServiceTests
 
     /// <summary>Assignment sync has applied every coordinator change.</summary>
     private static void CompleteSync(KafkaConsumer<string, string> consumer)
-        => typeof(KafkaConsumer<string, string>)
+    {
+        typeof(KafkaConsumer<string, string>)
             .GetField("_lastCoordinatorAssignmentVersion", BindingFlags.NonPublic | BindingFlags.Instance)!
             .SetValue(consumer, GetConsumerCoordinator(consumer).AssignmentVersion);
+    }
 
     private static ConsumerCoordinator GetConsumerCoordinator(KafkaConsumer<string, string> consumer)
-        => (ConsumerCoordinator)typeof(KafkaConsumer<string, string>)
+    {
+        return (ConsumerCoordinator)typeof(KafkaConsumer<string, string>)
             .GetField("_coordinator", BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue(consumer)!;
+    }
 
     /// <summary>The coordinator's assignment, which a heartbeat changes (with a new version) before sync.</summary>
     private static void SetCoordinatorAssignment(KafkaConsumer<string, string> consumer, params TopicPartition[] partitions)
@@ -339,23 +343,30 @@ public sealed partial class KafkaConsumerServiceTests
     }
 
     private static HashSet<TopicPartition> GetConsumerAssignment(KafkaConsumer<string, string> consumer)
-        => (HashSet<TopicPartition>)typeof(KafkaConsumer<string, string>)
+    {
+        return (HashSet<TopicPartition>)typeof(KafkaConsumer<string, string>)
             .GetField("_assignment", BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue(consumer)!;
+    }
 
     private static void InvokeConsumer(KafkaConsumer<string, string> consumer, string method, params object?[] arguments)
-        => typeof(KafkaConsumer<string, string>)
+    {
+        typeof(KafkaConsumer<string, string>)
             .GetMethods(BindingFlags.NonPublic | BindingFlags.Instance)
             .Single(candidate => candidate.Name == method && candidate.GetParameters().Length == arguments.Length)
             .Invoke(consumer, arguments);
+    }
 
     private static IReadOnlyDictionary<TopicPartition, long> GetDirtyStoredOffsets(
         KafkaConsumer<string, string> consumer)
-        => consumer.DirtyStoredOffsetsForTest;
+    {
+        return consumer.DirtyStoredOffsetsForTest;
+    }
 
     /// <summary>A record as the consumer delivers it from <paramref name="fetch"/>.</summary>
     private static ConsumeResult<string, string> CreateFetchedRecord(PendingFetchData fetch, long offset)
-        => new(
+    {
+        return new(
             fetch.Topic,
             fetch.PartitionIndex,
             offset,
@@ -371,4 +382,5 @@ public sealed partial class KafkaConsumerServiceTests
             leaderEpoch: null,
             keyDeserializer: null,
             valueDeserializer: null);
+    }
 }

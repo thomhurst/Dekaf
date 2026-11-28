@@ -1162,7 +1162,8 @@ public sealed class ConsumerPauseResumeCacheTests
     private static KafkaConsumer<string, string> CreateConsumer(
         IConnectionPool pool,
         MetadataManager metadataManager)
-        => new(
+    {
+        return new(
             new ConsumerOptions
             {
                 BootstrapServers = ["localhost:9092"],
@@ -1173,19 +1174,26 @@ public sealed class ConsumerPauseResumeCacheTests
             Serializers.String,
             pool,
             metadataManager);
+    }
 
-    private static KafkaConsumer<string, string> CreatePrefetchedConsumer(params PendingFetchData[] fetches) =>
-        CreatePrefetchedConsumer(Serializers.String, fetches);
+    private static KafkaConsumer<string, string> CreatePrefetchedConsumer(params PendingFetchData[] fetches)
+    {
+        return CreatePrefetchedConsumer(Serializers.String, fetches);
+    }
 
     private static KafkaConsumer<string, string> CreatePrefetchedConsumer(
         IDeserializer<string> valueDeserializer,
         params PendingFetchData[] fetches)
-        => CreatePrefetchedConsumer(valueDeserializer, null, fetches);
+    {
+        return CreatePrefetchedConsumer(valueDeserializer, null, fetches);
+    }
 
     private static KafkaConsumer<string, string> CreatePrefetchedConsumer(
         IAsyncDeserializer<string> asyncValueDeserializer,
         params PendingFetchData[] fetches)
-        => CreatePrefetchedConsumer(Serializers.String, asyncValueDeserializer, fetches);
+    {
+        return CreatePrefetchedConsumer(Serializers.String, asyncValueDeserializer, fetches);
+    }
 
     private static KafkaConsumer<string, string> CreatePrefetchedConsumer(
         IDeserializer<string> valueDeserializer,
@@ -1256,13 +1264,15 @@ public sealed class ConsumerPauseResumeCacheTests
     }
 
     private static Task<bool> StartDedicatedMoveNext(
-        IAsyncEnumerator<ConsumeResult<string, string>> records) =>
-        Task.Factory.StartNew(
+        IAsyncEnumerator<ConsumeResult<string, string>> records)
+    {
+        return Task.Factory.StartNew(
             static state => ((IAsyncEnumerator<ConsumeResult<string, string>>)state!).MoveNextAsync().AsTask(),
             records,
             CancellationToken.None,
             TaskCreationOptions.LongRunning,
             TaskScheduler.Default).Unwrap();
+    }
 
     private static async Task CompleteAndDisposeMoveNextAsync(
         IAsyncEnumerator<ConsumeResult<string, string>>? records,
@@ -1299,9 +1309,11 @@ public sealed class ConsumerPauseResumeCacheTests
         }
     }
 
-    private static FieldInfo GetField(string name) =>
-        typeof(KafkaConsumer<string, string>).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)
+    private static FieldInfo GetField(string name)
+    {
+        return typeof(KafkaConsumer<string, string>).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)
         ?? throw new InvalidOperationException($"{name} field not found");
+    }
 
     private static bool TryConsumeOneFromPendingFetches(
         KafkaConsumer<string, string> consumer,
@@ -1332,10 +1344,12 @@ public sealed class ConsumerPauseResumeCacheTests
     }
 
     private static MetadataManager CreateMetadataManager(IConnectionPool pool)
-        => CreateMetadataManager(
+    {
+        return CreateMetadataManager(
             pool,
             new PartitionMetadataSeed("topic-a", 0, 1),
             new PartitionMetadataSeed("topic-a", 1, 1));
+    }
 
     private static MetadataManager CreateMetadataManager(
         IConnectionPool pool,
@@ -1417,9 +1431,11 @@ public sealed class ConsumerPauseResumeCacheTests
     private static List<FetchRequestTopic> InvokeBuildFetchRequestTopics(
         KafkaConsumer<string, string> consumer,
         List<TopicPartition> partitions)
-        => (List<FetchRequestTopic>)BuildFetchRequestTopicsMethod.Invoke(
+    {
+        return (List<FetchRequestTopic>)BuildFetchRequestTopicsMethod.Invoke(
             consumer,
             [partitions, 0, partitions.Count, 1])!;
+    }
 
     private static Dictionary<int, List<TopicPartition>>? GetCachedPartitionsByBroker(
         KafkaConsumer<string, string> consumer)

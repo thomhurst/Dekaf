@@ -45,19 +45,49 @@ public class OutboxSparseTransportCommitBenchmarks
     }
 
     [Benchmark]
-    public void NotifyWhileTransportBusy() => _notify(_committed);
+    public void NotifyWhileTransportBusy()
+    {
+        _notify(_committed);
+    }
 
     private sealed class SetAdapter(HashSet<int> buckets) : IReadOnlySet<int>
     {
         public int Count => buckets.Count;
-        public bool Contains(int item) => buckets.Contains(item);
-        public IEnumerator<int> GetEnumerator() => buckets.GetEnumerator();
-        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
-        public bool IsProperSubsetOf(IEnumerable<int> other) => buckets.IsProperSubsetOf(other);
-        public bool IsProperSupersetOf(IEnumerable<int> other) => buckets.IsProperSupersetOf(other);
-        public bool IsSubsetOf(IEnumerable<int> other) => buckets.IsSubsetOf(other);
-        public bool IsSupersetOf(IEnumerable<int> other) => buckets.IsSupersetOf(other);
-        public bool Overlaps(IEnumerable<int> other) => buckets.Overlaps(other);
-        public bool SetEquals(IEnumerable<int> other) => buckets.SetEquals(other);
+        public bool Contains(int item)
+        {
+            return buckets.Contains(item);
+        }
+        public IEnumerator<int> GetEnumerator()
+        {
+            return buckets.GetEnumerator();
+        }
+        IEnumerator IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
+        public bool IsProperSubsetOf(IEnumerable<int> other)
+        {
+            return buckets.IsProperSubsetOf(other);
+        }
+        public bool IsProperSupersetOf(IEnumerable<int> other)
+        {
+            return buckets.IsProperSupersetOf(other);
+        }
+        public bool IsSubsetOf(IEnumerable<int> other)
+        {
+            return buckets.IsSubsetOf(other);
+        }
+        public bool IsSupersetOf(IEnumerable<int> other)
+        {
+            return buckets.IsSupersetOf(other);
+        }
+        public bool Overlaps(IEnumerable<int> other)
+        {
+            return buckets.Overlaps(other);
+        }
+        public bool SetEquals(IEnumerable<int> other)
+        {
+            return buckets.SetEquals(other);
+        }
     }
 }

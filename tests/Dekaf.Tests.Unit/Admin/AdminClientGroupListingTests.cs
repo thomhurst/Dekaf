@@ -36,13 +36,16 @@ public class AdminClientGroupListingTests
             .IsEquivalentTo(["modern", "classic", "simple"]);
     }
 
-    private static ListGroupsResponseGroup Group(string id, string? type, string? protocol, string state = "Stable") => new()
+    private static ListGroupsResponseGroup Group(string id, string? type, string? protocol, string state = "Stable")
     {
-        GroupId = id,
-        GroupType = type,
-        ProtocolType = protocol,
-        GroupState = state
-    };
+        return new()
+        {
+            GroupId = id,
+            GroupType = type,
+            ProtocolType = protocol,
+            GroupState = state
+        };
+    }
 
     [Test]
     public async Task UnifiedListing_PreservesUnknownTypesAndCombinesFiltersBeforeDeduplication()
@@ -304,10 +307,12 @@ public class AdminClientGroupListingTests
         }
     }
 
-    private static void Respond(IKafkaConnection connection, IReadOnlyList<ListGroupsResponseGroup> groups) =>
+    private static void Respond(IKafkaConnection connection, IReadOnlyList<ListGroupsResponseGroup> groups)
+    {
         connection.SendAsync<ListGroupsRequest, ListGroupsResponse>(Arg.Any<ListGroupsRequest>(),
                 Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<ListGroupsResponse>(new ListGroupsResponse { Groups = groups }));
+    }
 
     private static (AdminClient Admin, Dictionary<int, IKafkaConnection> Connections) CreateAdmin(short version = 5, short? secondVersion = null)
     {
@@ -363,17 +368,37 @@ public class AdminClientGroupListingTests
             ApiKeys = [new ApiVersion(ApiKey.ListGroups, 3, version)]
         });
         public ValueTask<TResponse> SendAsync<TRequest, TResponse>(TRequest request, short apiVersion, CancellationToken cancellationToken = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse =>
-            inner.SendAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
+            return inner.SendAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
         public ValueTask SendFireAndForgetAsync<TRequest, TResponse>(TRequest request, short apiVersion, CancellationToken cancellationToken = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
         public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(TRequest request, short apiVersion, CancellationToken cancellationToken = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(TRequest request, short apiVersion, CancellationToken cancellationToken = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(TRequest request, short apiVersion, CancellationToken cancellationToken = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse => throw new NotSupportedException();
-        public ValueTask ConnectAsync(CancellationToken cancellationToken = default) => default;
-        public ValueTask DisposeAsync() => default;
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
+        public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
+        {
+            return default;
+        }
+        public ValueTask DisposeAsync()
+        {
+            return default;
+        }
     }
 }

@@ -226,7 +226,9 @@ public class CustomCaServerCertificateValidationTests
     }
 
     private static X509Certificate2 PublicOnly(X509Certificate2 certificate)
-        => TestCertificateHelper.LoadCertificate(certificate.RawData);
+    {
+        return TestCertificateHelper.LoadCertificate(certificate.RawData);
+    }
 
     /// <summary>
     /// Issues a certificate with a fresh RSA key (see <see cref="TestCertificateHelper"/> for why keys
@@ -311,10 +313,15 @@ public class CustomCaServerCertificateValidationTests
             _acceptLoop = AcceptLoopAsync();
         }
 
-        public static CrlServer Start() => new();
+        public static CrlServer Start()
+        {
+            return new();
+        }
 
         public string UrlFor(string name)
-            => $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}/{_prefix}/{name}";
+        {
+            return $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}/{_prefix}/{name}";
+        }
 
         public void Publish(string name, byte[] document)
         {

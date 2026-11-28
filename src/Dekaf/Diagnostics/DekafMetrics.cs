@@ -426,23 +426,31 @@ internal static class DekafMetrics
 
     private static ObservableGauge<long> ProducerGauge(
         string name, string unit, string description, Func<ProducerStateSource, Measurement<long>> selector)
-        => DekafDiagnostics.Meter.CreateObservableGauge(
+    {
+        return DekafDiagnostics.Meter.CreateObservableGauge(
             name, () => ObserveProducers(selector), unit, description);
+    }
 
     private static ObservableGauge<long> BudgetGauge(
         string name, string unit, string description, Func<BrokerUnackedByteBudget, long> selector)
-        => DekafDiagnostics.Meter.CreateObservableGauge(
+    {
+        return DekafDiagnostics.Meter.CreateObservableGauge(
             name, () => ObserveProducers(source => source.BudgetValues(selector)), unit, description);
+    }
 
     private static ObservableCounter<long> BudgetCounter(
         string name, string unit, string description, Func<BrokerUnackedByteBudget, long> selector)
-        => DekafDiagnostics.Meter.CreateObservableCounter(
+    {
+        return DekafDiagnostics.Meter.CreateObservableCounter(
             name, () => ObserveProducers(source => source.BudgetValues(selector)), unit, description);
+    }
 
     private static ObservableGauge<long> SenderGauge(
         string name, string unit, string description, Func<BrokerSender, long> selector)
-        => DekafDiagnostics.Meter.CreateObservableGauge(
+    {
+        return DekafDiagnostics.Meter.CreateObservableGauge(
             name, () => ObserveProducers(source => source.SenderValues(selector)), unit, description);
+    }
 
     // A source that throws (e.g. producer mid-disposal) is skipped rather than
     // aborting the scrape for every other registered producer — the same

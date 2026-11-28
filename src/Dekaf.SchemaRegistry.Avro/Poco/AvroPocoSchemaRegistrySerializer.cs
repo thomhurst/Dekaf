@@ -453,8 +453,10 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
         return new(context.Subject, context.SchemaId, context.Schema, schemaGuidFrame);
     }
 
-    private static async ValueTask AwaitPreparationAsync(ValueTask<ResolvedSchemaContext> preparation) =>
+    private static async ValueTask AwaitPreparationAsync(ValueTask<ResolvedSchemaContext> preparation)
+    {
         _ = await preparation.ConfigureAwait(false);
+    }
 
     private static async ValueTask<ResolvedSchemaContext> AwaitResolutionAsync(
         string topic,
@@ -472,11 +474,13 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
                 in value));
     }
 
-    private static ResolvedSchemaContext ToResolvedContext(SubjectSchemaIdCache.SubjectSchemaIdCacheEntry entry) =>
-        new(entry.Subject!, entry.SchemaId, entry.Schema!)
+    private static ResolvedSchemaContext ToResolvedContext(SubjectSchemaIdCache.SubjectSchemaIdCacheEntry entry)
+    {
+        return new(entry.Subject!, entry.SchemaId, entry.Schema!)
         {
             SchemaGuidFrame = entry.SchemaGuidFrame
         };
+    }
 
     private static void SerializeDirect<TWriter>(T value, ref TWriter destination, int schemaId)
         where TWriter : IBufferWriter<byte>
@@ -683,10 +687,12 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void CacheInlineValidationDecision(
         int schemaId,
-        AvroInlineRuleValidator validator) =>
+        AvroInlineRuleValidator validator)
+    {
         Volatile.Write(
             ref _lastInlineValidationDecision,
             ((long)schemaId << 1) | (validator.HasAnyRules ? 1L : 0L));
+    }
 
     private void SerializeWithTaggedRules<TWriter>(
         T value,
@@ -880,22 +886,26 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
 
     private ValueTask<SubjectSchemaIdCache.SubjectSchemaIdCacheValue> ResolveSchemaAsync(
         string subject,
-        CancellationToken cancellationToken) =>
-        _resolutionCache.ResolveAsync(
+        CancellationToken cancellationToken)
+    {
+        return _resolutionCache.ResolveAsync(
             subject,
             _schema,
             this,
             static (serializer, resolvedSubject, schema) =>
                 serializer.FetchSchemaWithTimeoutAsync(resolvedSubject, schema),
             cancellationToken);
+    }
 
     private Task<SubjectSchemaIdCache.SubjectSchemaIdCacheValue> FetchSchemaWithTimeoutAsync(
         string subject,
-        RegistrySchema schema) =>
-        SchemaRegistryOperationTimeout.ExecuteAsync(
+        RegistrySchema schema)
+    {
+        return SchemaRegistryOperationTimeout.ExecuteAsync(
             cancellationToken => FetchSchemaAsync(subject, schema, cancellationToken),
             RegistryTimeout,
             "Schema Registry resolution timed out.");
+    }
 
     private async Task<SubjectSchemaIdCache.SubjectSchemaIdCacheValue> FetchSchemaAsync(
         string subject,
@@ -995,8 +1005,9 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
         int schemaId,
         RegistrySchema schema,
         RegisteredSchema? registeredSchema,
-        CancellationToken cancellationToken) =>
-        SchemaIdentityResolution.CreateSerializerValueAsync(
+        CancellationToken cancellationToken)
+    {
+        return SchemaIdentityResolution.CreateSerializerValueAsync(
             _schemaRegistry,
             subject,
             schemaId,
@@ -1005,6 +1016,7 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
             _config.NormalizeSchemas,
             registeredSchema,
             cancellationToken);
+    }
 
     private async Task ValidateSelectedSchemaAsync(
         RegistrySchema registrySchema,
@@ -1043,14 +1055,16 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
         internal static readonly AvroWriterSchema Value = AvroWriterSchema.Parse(TCodec.SchemaJson);
     }
 
-    private string GetSubjectName(string topic, bool isKey) =>
-        _config.CustomSubjectNameStrategy?.GetSubjectName(topic, TCodec.FullName, isKey)
+    private string GetSubjectName(string topic, bool isKey)
+    {
+        return _config.CustomSubjectNameStrategy?.GetSubjectName(topic, TCodec.FullName, isKey)
         ?? SubjectNameResolver.GetSubjectName(
             _config.SubjectNameStrategy,
             topic,
             TCodec.FullName,
             isKey,
             _config.UseLegacySubjectNames);
+    }
 
     private static int Grow(int current)
     {
@@ -1172,8 +1186,10 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
         }
     }
 
-    private static void RetainRuleBuffer(AvroPocoSerializerBufferState state, byte[] buffer) =>
+    private static void RetainRuleBuffer(AvroPocoSerializerBufferState state, byte[] buffer)
+    {
         state.RuleBuffer = buffer;
+    }
 
     /// <inheritdoc />
     public ValueTask DisposeAsync()

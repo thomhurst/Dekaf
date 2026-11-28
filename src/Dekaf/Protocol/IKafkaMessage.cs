@@ -39,19 +39,28 @@ public interface IKafkaRequest<TResponse> : IKafkaMessage
     /// Returns true if this API version uses flexible encoding.
     /// With Kafka 4.0+ all supported versions are flexible.
     /// </summary>
-    static virtual bool IsFlexibleVersion(short version) => true;
+    static virtual bool IsFlexibleVersion(short version)
+    {
+        return true;
+    }
 
     /// <summary>
     /// Gets the request header version for the given API version.
     /// With Kafka 4.0+ all requests use header v2.
     /// </summary>
-    static virtual short GetRequestHeaderVersion(short version) => 2;
+    static virtual short GetRequestHeaderVersion(short version)
+    {
+        return 2;
+    }
 
     /// <summary>
     /// Gets the response header version for the given API version.
     /// With Kafka 4.0+ all responses use header v1.
     /// </summary>
-    static virtual short GetResponseHeaderVersion(short version) => 1;
+    static virtual short GetResponseHeaderVersion(short version)
+    {
+        return 1;
+    }
 #endif
 }
 

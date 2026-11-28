@@ -836,7 +836,9 @@ public sealed class ConsumerLeaderDiscoveryTests
     }
 
     private static MetadataManager CreateMetadataManager(IConnectionPool pool)
-        => new(pool, ["localhost:9092"]);
+    {
+        return new(pool, ["localhost:9092"]);
+    }
 
     private static KafkaConsumer<string, string> CreateConsumer(
         IConnectionPool pool,
@@ -845,7 +847,8 @@ public sealed class ConsumerLeaderDiscoveryTests
         IConsumerInterceptor<string, string>? interceptor = null,
         OffsetCommitMode offsetCommitMode = OffsetCommitMode.Auto,
         AutoOffsetReset autoOffsetReset = AutoOffsetReset.Latest)
-        => new(
+    {
+        return new(
             new ConsumerOptions
             {
                 BootstrapServers = ["localhost:9092"],
@@ -858,6 +861,7 @@ public sealed class ConsumerLeaderDiscoveryTests
             Serializers.String,
             pool,
             metadataManager);
+    }
 
     private static void SeedMetadata(MetadataManager metadataManager)
     {
@@ -865,7 +869,8 @@ public sealed class ConsumerLeaderDiscoveryTests
     }
 
     private static MetadataResponse CreateMetadataResponse()
-        => new()
+    {
+        return new()
         {
             ClusterId = "test-cluster",
             ControllerId = 1,
@@ -894,6 +899,7 @@ public sealed class ConsumerLeaderDiscoveryTests
                 }
             ]
         };
+    }
 
     private static void SetMetadataApiVersion(MetadataManager metadataManager)
     {
@@ -924,8 +930,9 @@ public sealed class ConsumerLeaderDiscoveryTests
     private static FetchResponsePartition CreateDivergingEpochResponse(
         int partition = 0,
         int epoch = 7,
-        long endOffset = 42) =>
-        new()
+        long endOffset = 42)
+    {
+        return new()
         {
             PartitionIndex = partition,
             DivergingEpoch = new EpochEndOffset
@@ -934,6 +941,7 @@ public sealed class ConsumerLeaderDiscoveryTests
                 EndOffset = endOffset
             }
         };
+    }
 
     private static PendingFetchData CreatePendingFetchData(int leaderEpoch = -1, long baseOffset = 0)
     {

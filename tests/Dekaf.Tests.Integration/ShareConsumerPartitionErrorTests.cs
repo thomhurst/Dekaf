@@ -241,30 +241,36 @@ public sealed class ShareConsumerTopicDeletionTests(KafkaTestContainer kafka) : 
 internal static class ShareConsumerPartitionErrorHelper
 {
     internal static async Task ConsumeFromEarliestAsync(IAdminClient admin, string group, CancellationToken cancellationToken)
-        => await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
+    {
+        await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
         {
             [new ConfigResource { Type = ConfigResourceType.Group, Name = group }] =
                 [ConfigAlter.Set("share.auto.offset.reset", "earliest")]
         }, cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
 
     internal static async Task<IKafkaProducer<string, string>> CreateProducerAsync(
         string bootstrapServers, CancellationToken cancellationToken)
-        => await Kafka.CreateProducer<string, string>()
+    {
+        return await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(bootstrapServers)
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken)
             .ConfigureAwait(false);
+    }
 
     internal static async Task<IKafkaShareConsumer<string, string>> CreateConsumerAsync(
         string bootstrapServers, string group, CancellationToken cancellationToken, ILoggerFactory? loggerFactory = null)
-        => await Kafka.CreateShareConsumer<string, string>()
+    {
+        return await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(bootstrapServers)
             .WithGroupId(group)
             .WithAcknowledgementMode(ShareAcknowledgementMode.Implicit)
             .WithLoggerFactory(loggerFactory ?? GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken)
             .ConfigureAwait(false);
+    }
 
     internal static async Task ProduceAsync(
         IKafkaProducer<string, string> producer, string topic, string prefix, int count,

@@ -297,7 +297,9 @@ public sealed class PartitionMetadata
         };
     }
 
-    private static int[] ReadBrokerIds(ref KafkaProtocolReader reader, short version) => version >= 9
+    private static int[] ReadBrokerIds(ref KafkaProtocolReader reader, short version)
+    {
+        return version >= 9
         ? reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => r.ReadInt32(),
             minElementSize: 4,
@@ -306,4 +308,5 @@ public sealed class PartitionMetadata
             static (ref KafkaProtocolReader r) => r.ReadInt32(),
             minElementSize: 4,
             maxCount: MetadataResponse.MaxReplicaCount);
+    }
 }

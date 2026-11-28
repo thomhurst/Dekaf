@@ -17,6 +17,8 @@ internal static class AdminDeadline
     /// links to its caller's token and passes to the request. The caller's token stays
     /// uncancelled, so the call sees an expired deadline, not a caller cancellation.
     /// </summary>
-    public static void Expire(CancellationToken token) =>
+    public static void Expire(CancellationToken token)
+    {
         ((CancellationTokenSource)Source.GetValue(token)!).Cancel();
+    }
 }

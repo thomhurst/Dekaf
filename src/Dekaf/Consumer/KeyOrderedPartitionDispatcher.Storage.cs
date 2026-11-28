@@ -89,9 +89,12 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
 
 #if NETSTANDARD2_0
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool TryGetLane(PartitionMessageKey<TKey> key, out KeyLane lane) => UseCompactKeys
+    private bool TryGetLane(PartitionMessageKey<TKey> key, out KeyLane lane)
+    {
+        return UseCompactKeys
         ? CompactLanes.TryGetValue(new(key), out lane!)
         : StandardLanes.TryGetValue(key, out lane!);
+    }
 
     private void AddLane(PartitionMessageKey<TKey> key, KeyLane lane)
     {
@@ -106,8 +109,11 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool RemoveLane(PartitionMessageKey<TKey> key) => UseCompactKeys
+    private bool RemoveLane(PartitionMessageKey<TKey> key)
+    {
+        return UseCompactKeys
         ? CompactLanes.Remove(new(key)) : StandardLanes.Remove(key);
+    }
 #else
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private ref KeyLane? GetLaneEntry(PartitionMessageKey<TKey> key)
@@ -121,8 +127,11 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool RemoveLane(PartitionMessageKey<TKey> key, out KeyLane? lane) => UseCompactKeys
+    private bool RemoveLane(PartitionMessageKey<TKey> key, out KeyLane? lane)
+    {
+        return UseCompactKeys
         ? CompactLanes.Remove(new(key), out lane) : StandardLanes.Remove(key, out lane);
+    }
 #endif
 
     private void ReleaseLanes()

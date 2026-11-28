@@ -54,12 +54,16 @@ public class InMemoryDetailedClientQuotaBenchmarks
     }
 
     [Benchmark]
-    public ValueTask<IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult>> Alter() =>
-        _admin.AlterClientQuotasDetailedAsync(_alterations);
+    public ValueTask<IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult>> Alter()
+    {
+        return _admin.AlterClientQuotasDetailedAsync(_alterations);
+    }
 
     [Benchmark]
-    public Task<IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult>[]> ContendedAlter() =>
-        Task.WhenAll(Task.Run(_concurrentCall), Task.Run(_concurrentCall));
+    public Task<IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult>[]> ContendedAlter()
+    {
+        return Task.WhenAll(Task.Run(_concurrentCall), Task.Run(_concurrentCall));
+    }
 
     private async Task<IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult>> ConcurrentCallAsync()
     {

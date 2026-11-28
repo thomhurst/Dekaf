@@ -469,8 +469,9 @@ internal static class AotSmoke
         GC.KeepAlive(protobufKeyValueConsumer);
     }
 
-    private static OAuthBearerConfig CreateJwtBearerConfig(RSA rsa) =>
-        new()
+    private static OAuthBearerConfig CreateJwtBearerConfig(RSA rsa)
+    {
+        return new()
         {
             GrantType = OAuthBearerGrantType.JwtBearer,
             TokenEndpointUrl = "https://auth.example.test/token",
@@ -494,11 +495,15 @@ internal static class AotSmoke
                 }
             }
         };
+    }
 
-    private static HttpClient CreateHttpClient() => new(new TokenEndpointHandler())
+    private static HttpClient CreateHttpClient()
     {
-        BaseAddress = new Uri("https://auth.example.test/")
-    };
+        return new(new TokenEndpointHandler())
+        {
+            BaseAddress = new Uri("https://auth.example.test/")
+        };
+    }
 
     private static void Require(bool condition, string message)
     {
@@ -556,10 +561,13 @@ internal static class AotSmoke
             return JsonResponse("""{ "compatibility": "FULL_TRANSITIVE" }""");
         }
 
-        private static HttpResponseMessage JsonResponse(string json) => new(HttpStatusCode.OK)
+        private static HttpResponseMessage JsonResponse(string json)
         {
-            Content = new StringContent(json, Encoding.UTF8, "application/json")
-        };
+            return new(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            };
+        }
     }
 
     private sealed class AssociationHandler : HttpMessageHandler
@@ -626,10 +634,13 @@ internal static class AotSmoke
             return new HttpResponseMessage(HttpStatusCode.NoContent);
         }
 
-        private static HttpResponseMessage JsonResponse(string json) => new(HttpStatusCode.OK)
+        private static HttpResponseMessage JsonResponse(string json)
         {
-            Content = new StringContent(json, Encoding.UTF8, "application/json")
-        };
+            return new(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            };
+        }
     }
 
     private sealed class GuidSchemaHandler : HttpMessageHandler
@@ -656,13 +667,16 @@ internal static class AotSmoke
             return Task.FromResult(JsonResponse());
         }
 
-        private static HttpResponseMessage JsonResponse() => new(HttpStatusCode.OK)
+        private static HttpResponseMessage JsonResponse()
         {
-            Content = new StringContent(
-                """{ "schema": "{}", "schemaType": "JSON", "metadata": { "properties": { "owner": "aot" } } }""",
-                Encoding.UTF8,
-                "application/json")
-        };
+            return new(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """{ "schema": "{}", "schemaType": "JSON", "metadata": { "properties": { "owner": "aot" } } }""",
+                    Encoding.UTF8,
+                    "application/json")
+            };
+        }
     }
 
     private const string AotPayloadJsonSchema = """
@@ -785,7 +799,9 @@ internal static class AotSmoke
             string subject,
             Schema schema,
             CancellationToken cancellationToken = default)
-            => RegisterSchemaAsync(subject, schema, cancellationToken);
+        {
+            return RegisterSchemaAsync(subject, schema, cancellationToken);
+        }
 
         public Task<IReadOnlyList<string>> GetAllSubjectsAsync(CancellationToken cancellationToken = default)
         {
@@ -873,23 +889,33 @@ internal static class AotSmoke
         {
         }
 
-        private static Guid GuidFromId(int id) => new(id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        private static Guid GuidFromId(int id)
+        {
+            return new(id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        }
     }
 
     private sealed class AotAliCloudKmsClientFactory : IAliCloudKmsClientFactory, IAliCloudKmsClient
     {
-        public IAliCloudKmsClient CreateClient(AliCloudKmsClientConfiguration configuration) => this;
+        public IAliCloudKmsClient CreateClient(AliCloudKmsClientConfiguration configuration)
+        {
+            return this;
+        }
 
         public ValueTask<byte[]> EncryptAsync(
             string keyId,
             ReadOnlyMemory<byte> plaintext,
-            CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(Transform(plaintext.Span, cancellationToken));
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromResult(Transform(plaintext.Span, cancellationToken));
+        }
 
         public ValueTask<byte[]> DecryptAsync(
             ReadOnlyMemory<byte> ciphertext,
-            CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(Transform(ciphertext.Span, cancellationToken));
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromResult(Transform(ciphertext.Span, cancellationToken));
+        }
 
         private static byte[] Transform(ReadOnlySpan<byte> input, CancellationToken cancellationToken)
         {
@@ -934,12 +960,15 @@ internal sealed class AotAvroRecord : ISpecificRecord
     {
     }
 
-    public object Get(int fieldPos) => fieldPos switch
+    public object Get(int fieldPos)
     {
-        0 => Id,
-        1 => Name,
-        _ => throw new ArgumentOutOfRangeException(nameof(fieldPos), fieldPos, "Invalid field position.")
-    };
+        return fieldPos switch
+        {
+            0 => Id,
+            1 => Name,
+            _ => throw new ArgumentOutOfRangeException(nameof(fieldPos), fieldPos, "Invalid field position.")
+        };
+    }
 
     public void Put(int fieldPos, object fieldValue)
     {
@@ -1091,19 +1120,30 @@ internal sealed class AotProtobufMessage : IMessage<AotProtobufMessage>, IBuffer
         return size;
     }
 
-    public AotProtobufMessage Clone() => new()
+    public AotProtobufMessage Clone()
     {
-        Id = Id,
-        Name = Name,
-        Value = Value
-    };
+        return new()
+        {
+            Id = Id,
+            Name = Name,
+            Value = Value
+        };
+    }
 
     public bool Equals(AotProtobufMessage? other)
-        => other is not null && Id == other.Id && Name == other.Name && Value.Equals(other.Value);
+    {
+        return other is not null && Id == other.Id && Name == other.Name && Value.Equals(other.Value);
+    }
 
-    public override bool Equals(object? obj) => Equals(obj as AotProtobufMessage);
+    public override bool Equals(object? obj)
+    {
+        return Equals(obj as AotProtobufMessage);
+    }
 
-    public override int GetHashCode() => HashCode.Combine(Id, Name, Value);
+    public override int GetHashCode()
+    {
+        return HashCode.Combine(Id, Name, Value);
+    }
 
     public void MergeFrom(AotProtobufMessage message)
     {

@@ -268,8 +268,10 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         }
     }
 
-    private static ObservedRecord CreateSequenceRecord(long offset) =>
-        new("test-topic", 0, offset, offset.ToString(CultureInfo.InvariantCulture));
+    private static ObservedRecord CreateSequenceRecord(long offset)
+    {
+        return new("test-topic", 0, offset, offset.ToString(CultureInfo.InvariantCulture));
+    }
 
     [Test]
     [Timeout(600_000)]
@@ -1162,9 +1164,15 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
 
         public int MaxAssignmentCount => _assignments.MaxAssignmentCount;
 
-        public void Allow(int count) => _permits.Release(count);
+        public void Allow(int count)
+        {
+            _permits.Release(count);
+        }
 
-        public void ResetMaxAssignmentCount() => _assignments.ResetMaxAssignmentCount();
+        public void ResetMaxAssignmentCount()
+        {
+            _assignments.ResetMaxAssignmentCount();
+        }
 
         public RecordProcessingBarrier PauseNextRecord()
         {
@@ -1177,51 +1185,63 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             return barrier;
         }
 
-        public Task WaitForAnyAssignmentAsync(CancellationToken cancellationToken) =>
-            WaitForSignalOrCompletionAsync(
+        public Task WaitForAnyAssignmentAsync(CancellationToken cancellationToken)
+        {
+            return WaitForSignalOrCompletionAsync(
                 _assignments.WaitForAnyAsync(cancellationToken),
                 GetRunTask(),
                 $"{_memberDescription} completed before receiving an assignment",
                 cancellationToken);
+        }
 
-        public Task WaitForAssignmentCountAsync(int count, CancellationToken cancellationToken) =>
-            WaitForSignalOrCompletionAsync(
+        public Task WaitForAssignmentCountAsync(int count, CancellationToken cancellationToken)
+        {
+            return WaitForSignalOrCompletionAsync(
                 _assignments.WaitForCountAsync(count, cancellationToken),
                 GetRunTask(),
                 $"{_memberDescription} completed before receiving {count} partitions",
                 cancellationToken);
+        }
 
-        public Task WaitForAssignmentCountBelowAsync(int count, CancellationToken cancellationToken) =>
-            WaitForSignalOrCompletionAsync(
+        public Task WaitForAssignmentCountBelowAsync(int count, CancellationToken cancellationToken)
+        {
+            return WaitForSignalOrCompletionAsync(
                 _assignments.WaitForCountBelowAsync(count, cancellationToken),
                 GetRunTask(),
                 $"{_memberDescription} completed before its assignment dropped below {count} partitions",
                 cancellationToken);
+        }
 
         public Task WaitForPartitionAssignedAsync(
             TopicPartition partition,
-            CancellationToken cancellationToken) =>
-            WaitForSignalOrCompletionAsync(
+            CancellationToken cancellationToken)
+        {
+            return WaitForSignalOrCompletionAsync(
                 _assignments.WaitForPartitionAssignedAsync(partition, cancellationToken),
                 GetRunTask(),
                 $"{_memberDescription} completed before {partition} was assigned",
                 cancellationToken);
+        }
 
         public Task WaitForPartitionUnassignedAsync(
             TopicPartition partition,
-            CancellationToken cancellationToken) =>
-            WaitForSignalOrCompletionAsync(
+            CancellationToken cancellationToken)
+        {
+            return WaitForSignalOrCompletionAsync(
                 _assignments.WaitForPartitionUnassignedAsync(partition, cancellationToken),
                 GetRunTask(),
                 $"{_memberDescription} completed before {partition} was revoked",
                 cancellationToken);
+        }
 
-        public Task WaitForObservedCountAsync(int count, CancellationToken cancellationToken) =>
-            WaitForSignalOrCompletionAsync(
+        public Task WaitForObservedCountAsync(int count, CancellationToken cancellationToken)
+        {
+            return WaitForSignalOrCompletionAsync(
                 _observed.WaitForAsync(count, cancellationToken),
                 GetRunTask(),
                 $"{_memberDescription} completed before observing {count} records",
                 cancellationToken);
+        }
 
         public async Task StopAsync()
         {
@@ -1249,7 +1269,10 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             }
         }
 
-        public async ValueTask DisposeAsync() => await StopAsync();
+        public async ValueTask DisposeAsync()
+        {
+            await StopAsync();
+        }
 
         protected void StartRunTask(bool useLongRunningThread = false)
         {
@@ -1263,7 +1286,10 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
                 : Task.Run(RunAsync, CancellationToken.None);
         }
 
-        protected void IncrementObserved() => _observed.Increment();
+        protected void IncrementObserved()
+        {
+            _observed.Increment();
+        }
 
         protected async Task WaitForPendingRecordBarrierAsync()
         {
@@ -1277,8 +1303,11 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         protected abstract Task RunAsync();
         protected abstract ValueTask DisposeConsumerAsync();
 
-        private Task GetRunTask() => _runTask
-            ?? throw new InvalidOperationException($"{_memberDescription} run task has not started");
+        private Task GetRunTask()
+        {
+            return _runTask
+                ?? throw new InvalidOperationException($"{_memberDescription} run task has not started");
+        }
     }
 
     private readonly record struct ObservedRecord(
@@ -1294,10 +1323,15 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         private readonly TaskCompletionSource _released = new(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public Task WaitUntilPausedAsync(CancellationToken cancellationToken) =>
-            _paused.Task.WaitAsync(cancellationToken);
+        public Task WaitUntilPausedAsync(CancellationToken cancellationToken)
+        {
+            return _paused.Task.WaitAsync(cancellationToken);
+        }
 
-        public void Release() => _released.TrySetResult();
+        public void Release()
+        {
+            _released.TrySetResult();
+        }
 
         public async Task PauseAsync(CancellationToken cancellationToken)
         {
@@ -1366,12 +1400,17 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             }
         }
 
-        protected override ValueTask DisposeConsumerAsync() => _consumer.DisposeAsync();
+        protected override ValueTask DisposeConsumerAsync()
+        {
+            return _consumer.DisposeAsync();
+        }
 
         public ValueTask CommitAsync(
             TopicPartitionOffset offset,
-            CancellationToken cancellationToken) =>
-            _consumer.CommitAsync([offset], cancellationToken);
+            CancellationToken cancellationToken)
+        {
+            return _consumer.CommitAsync([offset], cancellationToken);
+        }
 
         private async ValueTask<bool> TryCommitAsync(
             TopicPartitionOffset offset,
@@ -1547,10 +1586,15 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             StartRunTask();
         }
 
-        protected override Task RunAsync() => Task.CompletedTask;
+        protected override Task RunAsync()
+        {
+            return Task.CompletedTask;
+        }
 
-        protected override ValueTask DisposeConsumerAsync() =>
-            ValueTask.FromException(new InvalidOperationException("Expected disposal failure"));
+        protected override ValueTask DisposeConsumerAsync()
+        {
+            return ValueTask.FromException(new InvalidOperationException("Expected disposal failure"));
+        }
     }
 
     private sealed class SequenceOracle
@@ -1775,11 +1819,15 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             }
         }
 
-        public Task WaitForAllSequencesAsync(CancellationToken cancellationToken) =>
-            _unique.WaitForAsync(_partitions.Length * _messagesPerPartition, cancellationToken);
+        public Task WaitForAllSequencesAsync(CancellationToken cancellationToken)
+        {
+            return _unique.WaitForAsync(_partitions.Length * _messagesPerPartition, cancellationToken);
+        }
 
-        public Task WaitForFinalCommitsAsync(CancellationToken cancellationToken) =>
-            _finalCommits.WaitForAsync(_partitions.Length, cancellationToken);
+        public Task WaitForFinalCommitsAsync(CancellationToken cancellationToken)
+        {
+            return _finalCommits.WaitForAsync(_partitions.Length, cancellationToken);
+        }
 
         public long[] GetSeenOffsets(int partition)
         {
@@ -1962,28 +2010,44 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             return ValueTask.CompletedTask;
         }
 
-        public void Assign(IEnumerable<TopicPartition> partitions) => Update(partitions, assigned: true);
+        public void Assign(IEnumerable<TopicPartition> partitions)
+        {
+            Update(partitions, assigned: true);
+        }
 
-        public void Revoke(IEnumerable<TopicPartition> partitions) => Update(partitions, assigned: false);
+        public void Revoke(IEnumerable<TopicPartition> partitions)
+        {
+            Update(partitions, assigned: false);
+        }
 
-        public Task WaitForAnyAsync(CancellationToken cancellationToken) =>
-            WaitForAsync(static assigned => assigned.Count > 0, cancellationToken);
+        public Task WaitForAnyAsync(CancellationToken cancellationToken)
+        {
+            return WaitForAsync(static assigned => assigned.Count > 0, cancellationToken);
+        }
 
-        public Task WaitForCountAsync(int count, CancellationToken cancellationToken) =>
-            WaitForAsync(assigned => assigned.Count == count, cancellationToken);
+        public Task WaitForCountAsync(int count, CancellationToken cancellationToken)
+        {
+            return WaitForAsync(assigned => assigned.Count == count, cancellationToken);
+        }
 
-        public Task WaitForCountBelowAsync(int count, CancellationToken cancellationToken) =>
-            WaitForAsync(assigned => assigned.Count < count, cancellationToken);
+        public Task WaitForCountBelowAsync(int count, CancellationToken cancellationToken)
+        {
+            return WaitForAsync(assigned => assigned.Count < count, cancellationToken);
+        }
 
         public Task WaitForPartitionAssignedAsync(
             TopicPartition partition,
-            CancellationToken cancellationToken) =>
-            WaitForAsync(assigned => assigned.Contains(partition), cancellationToken);
+            CancellationToken cancellationToken)
+        {
+            return WaitForAsync(assigned => assigned.Contains(partition), cancellationToken);
+        }
 
         public Task WaitForPartitionUnassignedAsync(
             TopicPartition partition,
-            CancellationToken cancellationToken) =>
-            WaitForAsync(assigned => !assigned.Contains(partition), cancellationToken);
+            CancellationToken cancellationToken)
+        {
+            return WaitForAsync(assigned => !assigned.Contains(partition), cancellationToken);
+        }
 
         private Task WaitForAsync(
             Func<HashSet<TopicPartition>, bool> predicate,
@@ -2054,22 +2118,29 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             TaskCompletionSource Completion);
     }
 
-    private static string GetRemoteAssignor(MemberProtocol protocol) => protocol switch
+    private static string GetRemoteAssignor(MemberProtocol protocol)
     {
-        MemberProtocol.Kip848Uniform => "uniform",
-        MemberProtocol.Kip848Range => "range",
-        _ => throw new ArgumentOutOfRangeException(nameof(protocol), protocol, "Classic members use client-side assignment")
-    };
+        return protocol switch
+        {
+            MemberProtocol.Kip848Uniform => "uniform",
+            MemberProtocol.Kip848Range => "range",
+            _ => throw new ArgumentOutOfRangeException(nameof(protocol), protocol, "Classic members use client-side assignment")
+        };
+    }
 
     private static bool IsExpectedCommitFailure<TError>(TError errorCode)
-        where TError : struct, Enum =>
-        ExpectedCommitFailureNames.Contains(errorCode.ToString());
+        where TError : struct, Enum
+    {
+        return ExpectedCommitFailureNames.Contains(errorCode.ToString());
+    }
 
     private static bool ContainsOnlyExpectedConfluentCommitFailures(
-        IReadOnlyCollection<ConfluentKafka.TopicPartitionOffsetError> results) =>
-        results.Any(static result => result.Error.IsError) &&
+        IReadOnlyCollection<ConfluentKafka.TopicPartitionOffsetError> results)
+    {
+        return results.Any(static result => result.Error.IsError) &&
         results.All(static result =>
             !result.Error.IsError || IsExpectedCommitFailure(result.Error.Code));
+    }
 
     private enum MemberProtocol
     {

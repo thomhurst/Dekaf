@@ -1418,8 +1418,9 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await Assert.That(consumer.PendingRebalanceSeekCountForTest).IsEqualTo(0);
     }
 
-    private static PartitionMetadata[] CreatePartitionMetadata(int count) =>
-        Enumerable.Range(0, count)
+    private static PartitionMetadata[] CreatePartitionMetadata(int count)
+    {
+        return Enumerable.Range(0, count)
             .Select(static partition => new PartitionMetadata
             {
                 PartitionIndex = partition,
@@ -1429,6 +1430,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 IsrNodes = [0]
             })
             .ToArray();
+    }
 
     /// <summary>A fresh subscription after an abandon reactivates staging for the new assignment.</summary>
     [Test]

@@ -26,8 +26,14 @@ internal sealed class KafkaRequestWriteContext
     {
         get; private set;
     }
-    internal void Reset() => WriteStarted = false;
-    internal void MarkWriteStarted() => WriteStarted = true;
+    internal void Reset()
+    {
+        WriteStarted = false;
+    }
+    internal void MarkWriteStarted()
+    {
+        WriteStarted = true;
+    }
 }
 
 internal interface IKafkaRequestCancellationConnection

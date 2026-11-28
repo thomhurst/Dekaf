@@ -288,12 +288,14 @@ public sealed class AvroSerializerTests
         }
         """;
 
-    private static SerializationContext CreateContext(string topic = "test-topic", bool isKey = false) =>
-        new()
+    private static SerializationContext CreateContext(string topic = "test-topic", bool isKey = false)
+    {
+        return new()
         {
             Topic = topic,
             Component = isKey ? SerializationComponent.Key : SerializationComponent.Value
         };
+    }
 
     private static byte[] SerializeAvroRecord(GenericRecord record, Avro.RecordSchema schema)
     {
@@ -2654,15 +2656,18 @@ public sealed class AvroSerializerTests
         await Assert.That(deserializer.CachedGenericReaderCount).IsGreaterThan(0);
     }
 
-    private static SerializationContext CreateGuidChurnContext(int schemaId, int topic) => new()
+    private static SerializationContext CreateGuidChurnContext(int schemaId, int topic)
     {
-        Topic = $"churn-{topic}",
-        Component = SerializationComponent.Value,
-        Headers = new Headers().Add(new Header(
-            SchemaIdentityHeaderNames.Value,
-            SchemaIdentityFraming.CreateSchemaGuidFrame(
-                new Guid(schemaId, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))))
-    };
+        return new()
+        {
+            Topic = $"churn-{topic}",
+            Component = SerializationComponent.Value,
+            Headers = new Headers().Add(new Header(
+                SchemaIdentityHeaderNames.Value,
+                SchemaIdentityFraming.CreateSchemaGuidFrame(
+                    new Guid(schemaId, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))))
+        };
+    }
 
     [Test]
     public async Task PooledMemoryStream_ResetWithOffset_ReadsOnlyRequestedRange()
@@ -2726,31 +2731,50 @@ public sealed class AvroSerializerTests
     {
         internal const string LogicalName = "dekaf-string-bytes";
 
-        public override object ConvertToBaseValue(object logicalValue, Avro.LogicalSchema schema) =>
-            Encoding.UTF8.GetBytes((string)logicalValue);
+        public override object ConvertToBaseValue(object logicalValue, Avro.LogicalSchema schema)
+        {
+            return Encoding.UTF8.GetBytes((string)logicalValue);
+        }
 
-        public override object ConvertToLogicalValue(object baseValue, Avro.LogicalSchema schema) =>
-            Encoding.UTF8.GetString((byte[])baseValue);
+        public override object ConvertToLogicalValue(object baseValue, Avro.LogicalSchema schema)
+        {
+            return Encoding.UTF8.GetString((byte[])baseValue);
+        }
 
-        public override Type GetCSharpType(bool nullible) => typeof(string);
+        public override Type GetCSharpType(bool nullible)
+        {
+            return typeof(string);
+        }
 
-        public override bool IsInstanceOfLogicalType(object logicalValue) =>
-            logicalValue is string value && value.StartsWith("logical-", StringComparison.Ordinal);
+        public override bool IsInstanceOfLogicalType(object logicalValue)
+        {
+            return logicalValue is string value && value.StartsWith("logical-", StringComparison.Ordinal);
+        }
     }
 
     private sealed class IntBytesLogicalType() : Avro.Util.LogicalType(LogicalName)
     {
         internal const string LogicalName = "dekaf-int-bytes";
 
-        public override object ConvertToBaseValue(object logicalValue, Avro.LogicalSchema schema) =>
-            BitConverter.GetBytes((int)logicalValue);
+        public override object ConvertToBaseValue(object logicalValue, Avro.LogicalSchema schema)
+        {
+            return BitConverter.GetBytes((int)logicalValue);
+        }
 
-        public override object ConvertToLogicalValue(object baseValue, Avro.LogicalSchema schema) =>
-            BitConverter.ToInt32((byte[])baseValue);
+        public override object ConvertToLogicalValue(object baseValue, Avro.LogicalSchema schema)
+        {
+            return BitConverter.ToInt32((byte[])baseValue);
+        }
 
-        public override Type GetCSharpType(bool nullible) => typeof(int);
+        public override Type GetCSharpType(bool nullible)
+        {
+            return typeof(int);
+        }
 
-        public override bool IsInstanceOfLogicalType(object logicalValue) => logicalValue is int;
+        public override bool IsInstanceOfLogicalType(object logicalValue)
+        {
+            return logicalValue is int;
+        }
     }
 
     private sealed class NonGenericIntValues : Collection<int>
@@ -2764,16 +2788,25 @@ public sealed class AvroSerializerTests
     {
         internal const string LogicalName = "dekaf-int-list-bytes";
 
-        public override object ConvertToBaseValue(object logicalValue, Avro.LogicalSchema schema) =>
-            new byte[] { (byte)((IList<int>)logicalValue).Count };
+        public override object ConvertToBaseValue(object logicalValue, Avro.LogicalSchema schema)
+        {
+            return new byte[] { (byte)((IList<int>)logicalValue).Count };
+        }
 
-        public override object ConvertToLogicalValue(object baseValue, Avro.LogicalSchema schema) =>
+        public override object ConvertToLogicalValue(object baseValue, Avro.LogicalSchema schema)
+        {
             throw new NotSupportedException();
+        }
 
-        public override Type GetCSharpType(bool nullible) => typeof(IList<int>);
+        public override Type GetCSharpType(bool nullible)
+        {
+            return typeof(IList<int>);
+        }
 
-        public override bool IsInstanceOfLogicalType(object logicalValue) =>
-            logicalValue is IList<int> { Count: > 0 } values && values[0] < 0;
+        public override bool IsInstanceOfLogicalType(object logicalValue)
+        {
+            return logicalValue is IList<int> { Count: > 0 } values && values[0] < 0;
+        }
     }
 
     private interface ICustomLogicalValue;
@@ -2800,74 +2833,125 @@ public sealed class AvroSerializerTests
     {
         internal const string LogicalName = "dekaf-custom-struct-bytes";
 
-        public override object ConvertToBaseValue(object logicalValue, Avro.LogicalSchema schema) =>
-            BitConverter.GetBytes(((CustomLogicalValue)logicalValue).Value);
+        public override object ConvertToBaseValue(object logicalValue, Avro.LogicalSchema schema)
+        {
+            return BitConverter.GetBytes(((CustomLogicalValue)logicalValue).Value);
+        }
 
-        public override object ConvertToLogicalValue(object baseValue, Avro.LogicalSchema schema) =>
-            new CustomLogicalValue(BitConverter.ToInt32((byte[])baseValue));
+        public override object ConvertToLogicalValue(object baseValue, Avro.LogicalSchema schema)
+        {
+            return new CustomLogicalValue(BitConverter.ToInt32((byte[])baseValue));
+        }
 
-        public override Type GetCSharpType(bool nullible) => typeof(CustomLogicalValue);
+        public override Type GetCSharpType(bool nullible)
+        {
+            return typeof(CustomLogicalValue);
+        }
 
-        public override bool IsInstanceOfLogicalType(object logicalValue) => logicalValue is CustomLogicalValue;
+        public override bool IsInstanceOfLogicalType(object logicalValue)
+        {
+            return logicalValue is CustomLogicalValue;
+        }
     }
 
     private sealed class CustomStructInterfaceBytesLogicalType() : Avro.Util.LogicalType(LogicalName)
     {
         internal const string LogicalName = "dekaf-custom-struct-interface-bytes";
 
-        public override object ConvertToBaseValue(object logicalValue, Avro.LogicalSchema schema) =>
-            BitConverter.GetBytes(((CustomLogicalValue)logicalValue).Value);
+        public override object ConvertToBaseValue(object logicalValue, Avro.LogicalSchema schema)
+        {
+            return BitConverter.GetBytes(((CustomLogicalValue)logicalValue).Value);
+        }
 
-        public override object ConvertToLogicalValue(object baseValue, Avro.LogicalSchema schema) =>
-            new CustomLogicalValue(BitConverter.ToInt32((byte[])baseValue));
+        public override object ConvertToLogicalValue(object baseValue, Avro.LogicalSchema schema)
+        {
+            return new CustomLogicalValue(BitConverter.ToInt32((byte[])baseValue));
+        }
 
-        public override Type GetCSharpType(bool nullible) => typeof(ICustomLogicalValue);
+        public override Type GetCSharpType(bool nullible)
+        {
+            return typeof(ICustomLogicalValue);
+        }
 
-        public override bool IsInstanceOfLogicalType(object logicalValue) => logicalValue is CustomLogicalValue;
+        public override bool IsInstanceOfLogicalType(object logicalValue)
+        {
+            return logicalValue is CustomLogicalValue;
+        }
     }
 
     private sealed class ComparableBytesLogicalType() : Avro.Util.LogicalType(LogicalName)
     {
         internal const string LogicalName = "dekaf-comparable-bytes";
 
-        public override object ConvertToBaseValue(object logicalValue, Avro.LogicalSchema schema) =>
-            Encoding.UTF8.GetBytes((string)logicalValue);
+        public override object ConvertToBaseValue(object logicalValue, Avro.LogicalSchema schema)
+        {
+            return Encoding.UTF8.GetBytes((string)logicalValue);
+        }
 
-        public override object ConvertToLogicalValue(object baseValue, Avro.LogicalSchema schema) =>
-            Encoding.UTF8.GetString((byte[])baseValue);
+        public override object ConvertToLogicalValue(object baseValue, Avro.LogicalSchema schema)
+        {
+            return Encoding.UTF8.GetString((byte[])baseValue);
+        }
 
-        public override Type GetCSharpType(bool nullible) => typeof(IComparable);
+        public override Type GetCSharpType(bool nullible)
+        {
+            return typeof(IComparable);
+        }
 
-        public override bool IsInstanceOfLogicalType(object logicalValue) =>
-            logicalValue is string value && value.StartsWith("logical-", StringComparison.Ordinal);
+        public override bool IsInstanceOfLogicalType(object logicalValue)
+        {
+            return logicalValue is string value && value.StartsWith("logical-", StringComparison.Ordinal);
+        }
     }
 
     private sealed class IntListStringLogicalType() : Avro.Util.LogicalType(LogicalName)
     {
         internal const string LogicalName = "dekaf-int-list-string";
 
-        public override object ConvertToBaseValue(object logicalValue, Avro.LogicalSchema schema) => "list";
+        public override object ConvertToBaseValue(object logicalValue, Avro.LogicalSchema schema)
+        {
+            return "list";
+        }
 
-        public override object ConvertToLogicalValue(object baseValue, Avro.LogicalSchema schema) =>
+        public override object ConvertToLogicalValue(object baseValue, Avro.LogicalSchema schema)
+        {
             throw new NotSupportedException();
+        }
 
-        public override Type GetCSharpType(bool nullible) => typeof(List<int>);
+        public override Type GetCSharpType(bool nullible)
+        {
+            return typeof(List<int>);
+        }
 
-        public override bool IsInstanceOfLogicalType(object logicalValue) => logicalValue is List<int>;
+        public override bool IsInstanceOfLogicalType(object logicalValue)
+        {
+            return logicalValue is List<int>;
+        }
     }
 
     private sealed class StringTextLogicalType() : Avro.Util.LogicalType(LogicalName)
     {
         internal const string LogicalName = "dekaf-string-text";
 
-        public override object ConvertToBaseValue(object logicalValue, Avro.LogicalSchema schema) => logicalValue;
+        public override object ConvertToBaseValue(object logicalValue, Avro.LogicalSchema schema)
+        {
+            return logicalValue;
+        }
 
-        public override object ConvertToLogicalValue(object baseValue, Avro.LogicalSchema schema) => baseValue;
+        public override object ConvertToLogicalValue(object baseValue, Avro.LogicalSchema schema)
+        {
+            return baseValue;
+        }
 
-        public override Type GetCSharpType(bool nullible) => typeof(string);
+        public override Type GetCSharpType(bool nullible)
+        {
+            return typeof(string);
+        }
 
-        public override bool IsInstanceOfLogicalType(object logicalValue) =>
-            logicalValue is string value && value.StartsWith("text-", StringComparison.Ordinal);
+        public override bool IsInstanceOfLogicalType(object logicalValue)
+        {
+            return logicalValue is string value && value.StartsWith("text-", StringComparison.Ordinal);
+        }
     }
 
     private sealed class SpecificScalarRecord : ISpecificRecord
@@ -2904,20 +2988,26 @@ public sealed class AvroSerializerTests
         } = [];
         public AvroSchema Schema => _SCHEMA;
 
-        public object? Get(int fieldPos) => fieldPos switch
+        public object? Get(int fieldPos)
         {
-            0 => null,
-            1 => Enabled,
-            2 => Count,
-            3 => Sequence,
-            4 => Ratio,
-            5 => Total,
-            6 => Name,
-            7 => Payload,
-            _ => throw new ArgumentOutOfRangeException(nameof(fieldPos))
-        };
+            return fieldPos switch
+            {
+                0 => null,
+                1 => Enabled,
+                2 => Count,
+                3 => Sequence,
+                4 => Ratio,
+                5 => Total,
+                6 => Name,
+                7 => Payload,
+                _ => throw new ArgumentOutOfRangeException(nameof(fieldPos))
+            };
+        }
 
-        public void Put(int fieldPos, object fieldValue) => throw new NotSupportedException();
+        public void Put(int fieldPos, object fieldValue)
+        {
+            throw new NotSupportedException();
+        }
     }
 
     private sealed class SpecificArrayRecord : ISpecificRecord
@@ -2930,11 +3020,17 @@ public sealed class AvroSerializerTests
         } = [];
         public AvroSchema Schema => _SCHEMA;
 
-        public object Get(int fieldPos) => fieldPos == 0
-            ? Values
-            : throw new ArgumentOutOfRangeException(nameof(fieldPos));
+        public object Get(int fieldPos)
+        {
+            return fieldPos == 0
+                ? Values
+                : throw new ArgumentOutOfRangeException(nameof(fieldPos));
+        }
 
-        public void Put(int fieldPos, object fieldValue) => throw new NotSupportedException();
+        public void Put(int fieldPos, object fieldValue)
+        {
+            throw new NotSupportedException();
+        }
     }
 
     private sealed class SpecificMissingPropertyRecord : ISpecificRecord
@@ -2942,8 +3038,14 @@ public sealed class AvroSerializerTests
         public static readonly AvroSchema _SCHEMA = AvroSchema.Parse(SpecificMissingPropertySchema);
 
         public AvroSchema Schema => _SCHEMA;
-        public object Get(int fieldPos) => throw new ArgumentOutOfRangeException(nameof(fieldPos));
-        public void Put(int fieldPos, object fieldValue) => throw new NotSupportedException();
+        public object Get(int fieldPos)
+        {
+            throw new ArgumentOutOfRangeException(nameof(fieldPos));
+        }
+        public void Put(int fieldPos, object fieldValue)
+        {
+            throw new NotSupportedException();
+        }
     }
 
     private sealed class SpecificMismatchedPropertyRecord : ISpecificRecord
@@ -2955,10 +3057,16 @@ public sealed class AvroSerializerTests
             get; init;
         }
         public AvroSchema Schema => _SCHEMA;
-        public object Get(int fieldPos) => fieldPos == 0
-            ? Count
-            : throw new ArgumentOutOfRangeException(nameof(fieldPos));
-        public void Put(int fieldPos, object fieldValue) => throw new NotSupportedException();
+        public object Get(int fieldPos)
+        {
+            return fieldPos == 0
+                ? Count
+                : throw new ArgumentOutOfRangeException(nameof(fieldPos));
+        }
+        public void Put(int fieldPos, object fieldValue)
+        {
+            throw new NotSupportedException();
+        }
     }
 
     private sealed class SpecificCaseInsensitivePropertyRecord : ISpecificRecord
@@ -2970,10 +3078,16 @@ public sealed class AvroSerializerTests
             get; init;
         }
         public AvroSchema Schema => _SCHEMA;
-        public object Get(int fieldPos) => fieldPos == 0
-            ? UserId
-            : throw new ArgumentOutOfRangeException(nameof(fieldPos));
-        public void Put(int fieldPos, object fieldValue) => throw new NotSupportedException();
+        public object Get(int fieldPos)
+        {
+            return fieldPos == 0
+                ? UserId
+                : throw new ArgumentOutOfRangeException(nameof(fieldPos));
+        }
+        public void Put(int fieldPos, object fieldValue)
+        {
+            throw new NotSupportedException();
+        }
     }
 
     private class SpecificVirtualPropertyRecord : ISpecificRecord
@@ -2985,10 +3099,16 @@ public sealed class AvroSerializerTests
             get; init;
         }
         public AvroSchema Schema => _SCHEMA;
-        public object Get(int fieldPos) => fieldPos == 0
-            ? Count
-            : throw new ArgumentOutOfRangeException(nameof(fieldPos));
-        public void Put(int fieldPos, object fieldValue) => throw new NotSupportedException();
+        public object Get(int fieldPos)
+        {
+            return fieldPos == 0
+                ? Count
+                : throw new ArgumentOutOfRangeException(nameof(fieldPos));
+        }
+        public void Put(int fieldPos, object fieldValue)
+        {
+            throw new NotSupportedException();
+        }
     }
 
     private sealed class SpecificVirtualPropertyDerivedRecord : SpecificVirtualPropertyRecord
@@ -3016,10 +3136,16 @@ public sealed class AvroSerializerTests
             get; init;
         }
         public AvroSchema Schema => _SCHEMA;
-        public object Get(int fieldPos) => fieldPos == 0
-            ? Count
-            : throw new ArgumentOutOfRangeException(nameof(fieldPos));
-        public void Put(int fieldPos, object fieldValue) => throw new NotSupportedException();
+        public object Get(int fieldPos)
+        {
+            return fieldPos == 0
+                ? Count
+                : throw new ArgumentOutOfRangeException(nameof(fieldPos));
+        }
+        public void Put(int fieldPos, object fieldValue)
+        {
+            throw new NotSupportedException();
+        }
     }
 
     private sealed class SpecificAliasedPropertyRecord : ISpecificRecord
@@ -3031,10 +3157,16 @@ public sealed class AvroSerializerTests
             get; init;
         } = string.Empty;
         public AvroSchema Schema => _SCHEMA;
-        public object Get(int fieldPos) => fieldPos is 0 or 1
-            ? Name
-            : throw new ArgumentOutOfRangeException(nameof(fieldPos));
-        public void Put(int fieldPos, object fieldValue) => throw new NotSupportedException();
+        public object Get(int fieldPos)
+        {
+            return fieldPos is 0 or 1
+                ? Name
+                : throw new ArgumentOutOfRangeException(nameof(fieldPos));
+        }
+        public void Put(int fieldPos, object fieldValue)
+        {
+            throw new NotSupportedException();
+        }
     }
 }
 
@@ -3052,12 +3184,15 @@ public sealed class SpecificMigrationRecord : ISpecificRecord
     }
     public AvroSchema Schema => _SCHEMA;
 
-    public object Get(int fieldPos) => fieldPos switch
+    public object Get(int fieldPos)
     {
-        0 => Name,
-        1 => Age,
-        _ => throw new ArgumentOutOfRangeException(nameof(fieldPos))
-    };
+        return fieldPos switch
+        {
+            0 => Name,
+            1 => Age,
+            _ => throw new ArgumentOutOfRangeException(nameof(fieldPos))
+        };
+    }
 
     public void Put(int fieldPos, object fieldValue)
     {

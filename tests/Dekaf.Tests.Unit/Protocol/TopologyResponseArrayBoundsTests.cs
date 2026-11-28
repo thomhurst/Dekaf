@@ -233,12 +233,14 @@ public sealed class TopologyResponseArrayBoundsTests
         writer.WriteRawBytes(new byte[HostilePayloadLength]);
     }
 
-    private static bool UsesLegacyEncoding(ArrayTarget target) =>
-        target is ArrayTarget.AlterLogDirTopicsLegacy
+    private static bool UsesLegacyEncoding(ArrayTarget target)
+    {
+        return target is ArrayTarget.AlterLogDirTopicsLegacy
             or ArrayTarget.AlterLogDirPartitionsLegacy
             or ArrayTarget.DescribeLogDirsLegacy
             or ArrayTarget.DescribeLogDirTopicsLegacy
             or ArrayTarget.DescribeLogDirPartitionsLegacy;
+    }
 
     private static void ReadContiguous(byte[] payload, ArrayTarget target)
     {

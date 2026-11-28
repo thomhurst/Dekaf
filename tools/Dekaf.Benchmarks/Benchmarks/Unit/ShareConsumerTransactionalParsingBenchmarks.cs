@@ -178,5 +178,8 @@ public class ShareConsumerTransactionalParsingBenchmarks
     }
 
     [GlobalCleanup]
-    public async ValueTask Cleanup() => await _consumer.DisposeAsync();
+    public async ValueTask Cleanup()
+    {
+        await _consumer.DisposeAsync();
+    }
 }

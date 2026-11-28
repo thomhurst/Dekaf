@@ -107,5 +107,7 @@ public sealed class PrefetchFailureTrackerTests
     }
 
     private static PrefetchFailureTracker CreateTracker()
-        => new(terminalThreshold: 3, initialDelayMs: 100, maxDelayMs: 5_000, NoJitter);
+    {
+        return new(terminalThreshold: 3, initialDelayMs: 100, maxDelayMs: 5_000, NoJitter);
+    }
 }

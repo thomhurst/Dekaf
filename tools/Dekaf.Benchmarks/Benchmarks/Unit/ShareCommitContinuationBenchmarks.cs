@@ -33,8 +33,14 @@ public class ShareCommitContinuationBenchmarks
     }
 
     [Benchmark]
-    public ValueTask Commit() => _requests.CommitWithDeferredReply();
+    public ValueTask Commit()
+    {
+        return _requests.CommitWithDeferredReply();
+    }
 
     [GlobalCleanup]
-    public Task Cleanup() => _requests.Cleanup();
+    public Task Cleanup()
+    {
+        return _requests.Cleanup();
+    }
 }

@@ -38,9 +38,18 @@ public sealed class FetchRequest : IKafkaRequest<FetchResponse>, IRequestWriteSe
     public static ApiKey ApiKey => ApiKey.Fetch;
     public static short LowestSupportedVersion => 4;
     public static short HighestSupportedVersion => 18;
-    public static bool IsFlexibleVersion(short version) => version >= 12;
-    public static short GetRequestHeaderVersion(short version) => IsFlexibleVersion(version) ? (short)2 : (short)1;
-    public static short GetResponseHeaderVersion(short version) => IsFlexibleVersion(version) ? (short)1 : (short)0;
+    public static bool IsFlexibleVersion(short version)
+    {
+        return version >= 12;
+    }
+    public static short GetRequestHeaderVersion(short version)
+    {
+        return IsFlexibleVersion(version) ? (short)2 : (short)1;
+    }
+    public static short GetResponseHeaderVersion(short version)
+    {
+        return IsFlexibleVersion(version) ? (short)1 : (short)0;
+    }
 
     /// <summary>
     /// Cluster ID (v12+).
@@ -151,17 +160,26 @@ public sealed class FetchRequest : IKafkaRequest<FetchResponse>, IRequestWriteSe
     /// <summary>
     /// Rents a <see cref="FetchRequest"/> from the pool.
     /// </summary>
-    internal static FetchRequest Rent() => s_pool.Rent();
+    internal static FetchRequest Rent()
+    {
+        return s_pool.Rent();
+    }
 
     /// <summary>
     /// Returns this <see cref="FetchRequest"/> to the pool for reuse.
     /// Call after the request has been serialized and sent.
     /// </summary>
-    internal void ReturnToPool() => s_pool.Return(this);
+    internal void ReturnToPool()
+    {
+        s_pool.Return(this);
+    }
 
     private sealed class FetchRequestPool() : ObjectPool<FetchRequest>(maxPoolSize: 16)
     {
-        protected override FetchRequest Create() => new();
+        protected override FetchRequest Create()
+        {
+            return new();
+        }
 
         protected override void Reset(FetchRequest item)
         {
@@ -184,9 +202,11 @@ public sealed class FetchRequest : IKafkaRequest<FetchResponse>, IRequestWriteSe
         }
     }
 
-    private void OnRequestWriteStarted() =>
+    private void OnRequestWriteStarted()
+    {
         _writeSequence = _writeSequenceSource?.NextRequestWriteSequence()
             ?? throw new InvalidOperationException("Request write sequence source is not configured.");
+    }
 
     public void Write(ref KafkaProtocolWriter writer, short version)
     {
@@ -288,14 +308,17 @@ public sealed class FetchRequest : IKafkaRequest<FetchResponse>, IRequestWriteSe
         }
     }
 
-    private static int GetUnsignedVarIntSize(int value) => value switch
+    private static int GetUnsignedVarIntSize(int value)
     {
-        < 0x80 => 1,
-        < 0x4000 => 2,
-        < 0x20_0000 => 3,
-        < 0x1000_0000 => 4,
-        _ => 5
-    };
+        return value switch
+        {
+            < 0x80 => 1,
+            < 0x4000 => 2,
+            < 0x20_0000 => 3,
+            < 0x1000_0000 => 4,
+            _ => 5
+        };
+    }
 }
 
 /// <summary>

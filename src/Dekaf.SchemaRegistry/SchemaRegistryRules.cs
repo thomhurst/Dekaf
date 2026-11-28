@@ -678,24 +678,31 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
     public ReadOnlyMemory<byte> TransformSerializedPayload(
         ReadOnlyMemory<byte> payload,
         SchemaRegistryRuleContext context)
-        => ApplyRules(payload, context, SchemaRegistryRuleDirection.Write);
+    {
+        return ApplyRules(payload, context, SchemaRegistryRuleDirection.Write);
+    }
 
     internal ReadOnlyMemory<byte> TransformSerializedDomainPayload(
         ReadOnlyMemory<byte> payload,
-        SchemaRegistryRuleContext context) =>
-        ApplyWriteRuleCollection(payload, context, useEncodingRules: false);
+        SchemaRegistryRuleContext context)
+    {
+        return ApplyWriteRuleCollection(payload, context, useEncodingRules: false);
+    }
 
     internal ReadOnlyMemory<byte> TransformSerializedEncodingPayload(
         ReadOnlyMemory<byte> payload,
-        SchemaRegistryRuleContext context) =>
-        ApplyWriteRuleCollection(payload, context, useEncodingRules: true);
+        SchemaRegistryRuleContext context)
+    {
+        return ApplyWriteRuleCollection(payload, context, useEncodingRules: true);
+    }
 
     internal ReadOnlyMemory<byte> TransformSerializedPayload(
         ReadOnlyMemory<byte> payload,
         SchemaRegistryRuleContext context,
         IJsonSchemaValidator validator,
         int schemaId)
-        => TransformSerializedPayload(
+    {
+        return TransformSerializedPayload(
             payload,
             context,
             validator,
@@ -703,6 +710,7 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
             validationRules: null,
             ValidationRulesExecution.Disabled,
             validationRulesFailFast: false);
+    }
 
     internal ReadOnlyMemory<byte> TransformSerializedPayload(
         ReadOnlyMemory<byte> payload,
@@ -788,7 +796,9 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
     public ReadOnlyMemory<byte> TransformDeserializedPayload(
         ReadOnlyMemory<byte> payload,
         SchemaRegistryRuleContext context)
-        => ApplyRules(payload, context, SchemaRegistryRuleDirection.Read);
+    {
+        return ApplyRules(payload, context, SchemaRegistryRuleDirection.Read);
+    }
 
     internal ReadOnlyMemory<byte> TransformDeserializedPayload(
         ReadOnlyMemory<byte> payload,
@@ -816,21 +826,27 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
     internal ReadOnlyMemory<byte> TransformDeserializedEncodingPayload(
         ReadOnlyMemory<byte> payload,
         SchemaRegistryRuleContext context)
-        => ApplyReadRuleCollection(payload, context, useEncodingRules: true);
+    {
+        return ApplyReadRuleCollection(payload, context, useEncodingRules: true);
+    }
 
     internal ReadOnlyMemory<byte> TransformDeserializedDomainPayload(
         ReadOnlyMemory<byte> payload,
         SchemaRegistryRuleContext context)
-        => ApplyReadRuleCollection(payload, context, useEncodingRules: false);
+    {
+        return ApplyReadRuleCollection(payload, context, useEncodingRules: false);
+    }
 
     internal ReadOnlyMemory<byte> TransformDeserializedDomainPayload(
         ReadOnlyMemory<byte> payload,
         SchemaRegistryRuleContext context,
         out bool payloadWasTransformed)
-        => ApplyReadDomainRuleCollectionWithTransformResult(
+    {
+        return ApplyReadDomainRuleCollectionWithTransformResult(
             payload,
             context,
             out payloadWasTransformed);
+    }
 
     internal SchemaRegistryMigrationTransformResult TransformMigrationPayload(
         ref ReadOnlyMemory<byte> payload,
@@ -1193,7 +1209,9 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
         SchemaRegistryRuleContext context,
         RuleExecutionStep[] steps,
         SchemaRegistryRuleDirection direction)
-        => ApplyRules(payload, context, steps, start: 0, steps.Length, direction);
+    {
+        return ApplyRules(payload, context, steps, start: 0, steps.Length, direction);
+    }
 
     private ReadOnlyMemory<byte> ApplyRules(
         ReadOnlyMemory<byte> payload,
@@ -1274,8 +1292,9 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
         SchemaRegistryRuleContext context,
         SchemaRule rule,
         ISchemaRegistryRuleHandler? handler,
-        SchemaRegistryRuleDirection direction) =>
-        ApplyRule(
+        SchemaRegistryRuleDirection direction)
+    {
+        return ApplyRule(
             ref payload,
             context,
             rule,
@@ -1283,6 +1302,7 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
             direction,
             trackPayloadChange: false,
             out _);
+    }
 
     private bool ApplyRule(
         ref ReadOnlyMemory<byte> payload,
@@ -1366,8 +1386,10 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool PayloadContentChanged(
         ReadOnlyMemory<byte> input,
-        ReadOnlyMemory<byte> output) =>
-        !input.Equals(output) && !input.Span.SequenceEqual(output.Span);
+        ReadOnlyMemory<byte> output)
+    {
+        return !input.Equals(output) && !input.Span.SequenceEqual(output.Span);
+    }
 
     private RuleExecutionPlan CreateExecutionPlan(SchemaRuleSet ruleSet)
     {
@@ -1596,22 +1618,33 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
             _length = length;
         }
 
-        public bool Equals(RuleActionName other) =>
-            _value.AsSpan(_start, _length).Equals(
+        public bool Equals(RuleActionName other)
+        {
+            return _value.AsSpan(_start, _length).Equals(
                 other._value.AsSpan(other._start, other._length),
                 StringComparison.OrdinalIgnoreCase);
+        }
 
-        public bool Equals(string other) =>
-            _value.AsSpan(_start, _length).Equals(other, StringComparison.OrdinalIgnoreCase);
+        public bool Equals(string other)
+        {
+            return _value.AsSpan(_start, _length).Equals(other, StringComparison.OrdinalIgnoreCase);
+        }
 
-        public override bool Equals(object? obj) => obj is RuleActionName other && Equals(other);
+        public override bool Equals(object? obj)
+        {
+            return obj is RuleActionName other && Equals(other);
+        }
 
-        public override int GetHashCode() =>
-            string.GetHashCode(_value.AsSpan(_start, _length), StringComparison.OrdinalIgnoreCase);
+        public override int GetHashCode()
+        {
+            return string.GetHashCode(_value.AsSpan(_start, _length), StringComparison.OrdinalIgnoreCase);
+        }
 
-        public override string ToString() =>
-            _start == 0 && _length == _value.Length
+        public override string ToString()
+        {
+            return _start == 0 && _length == _value.Length
                 ? _value
                 : _value.Substring(_start, _length);
+        }
     }
 }

@@ -264,41 +264,64 @@ public sealed class OutboxLeaseRenewalTests
     private sealed class LegacyStore(IOutboxStore? inner = null) : IOutboxStore
     {
         public ValueTask<IReadOnlyList<int>> AcquireBucketLeasesAsync(OutboxLeaseRequest request,
-            CancellationToken cancellationToken = default) => inner?.AcquireBucketLeasesAsync(request, cancellationToken)
-                ?? ValueTask.FromResult<IReadOnlyList<int>>([0]);
+            CancellationToken cancellationToken = default)
+        {
+            return inner?.AcquireBucketLeasesAsync(request, cancellationToken)
+                    ?? ValueTask.FromResult<IReadOnlyList<int>>([0]);
+        }
         public ValueTask<IReadOnlyList<int>> GetBucketsWithPendingAsync(IReadOnlyList<int> buckets,
-            CancellationToken cancellationToken = default) => inner?.GetBucketsWithPendingAsync(buckets, cancellationToken)
-                ?? ValueTask.FromResult<IReadOnlyList<int>>([]);
+            CancellationToken cancellationToken = default)
+        {
+            return inner?.GetBucketsWithPendingAsync(buckets, cancellationToken)
+                    ?? ValueTask.FromResult<IReadOnlyList<int>>([]);
+        }
         public ValueTask<IReadOnlyList<OutboxMessage>> GetNextBatchAsync(int bucket, int maxCount,
-            CancellationToken cancellationToken = default) => inner?.GetNextBatchAsync(bucket, maxCount, cancellationToken)
-                ?? ValueTask.FromResult<IReadOnlyList<OutboxMessage>>([]);
+            CancellationToken cancellationToken = default)
+        {
+            return inner?.GetNextBatchAsync(bucket, maxCount, cancellationToken)
+                    ?? ValueTask.FromResult<IReadOnlyList<OutboxMessage>>([]);
+        }
         public ValueTask MarkPublishedAsync(int bucket, IReadOnlyList<OutboxMessage> publishedMessages,
-            CancellationToken cancellationToken = default) => inner?.MarkPublishedAsync(bucket, publishedMessages, cancellationToken)
-                ?? ValueTask.CompletedTask;
+            CancellationToken cancellationToken = default)
+        {
+            return inner?.MarkPublishedAsync(bucket, publishedMessages, cancellationToken)
+                    ?? ValueTask.CompletedTask;
+        }
     }
 
     private sealed class Publisher(Action? beforeReturn = null) : IOutboxPublisher
     {
-        public ValueTask InitializeAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
         public ValueTask<OutboxPublishResult> PublishAsync(IReadOnlyList<OutboxMessage> messages,
             string messageIdHeaderName, CancellationToken cancellationToken = default)
         {
             beforeReturn?.Invoke();
             return ValueTask.FromResult(new OutboxPublishResult(messages.Count, null));
         }
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
-    private static OutboxLeaseRequest PeerRequest() => new()
+    private static OutboxLeaseRequest PeerRequest()
     {
-        RelayId = "relay-b",
-        BucketCount = 1,
-        LeaseDuration = TimeSpan.FromSeconds(30)
-    };
+        return new()
+        {
+            RelayId = "relay-b",
+            BucketCount = 1,
+            LeaseDuration = TimeSpan.FromSeconds(30)
+        };
+    }
 
-    private static OutboxRelayService CreateRelay(IOutboxStore store, IOutboxPublisher publisher, TimeProvider time) =>
-        new(store, publisher, new OutboxRelayOptions { RelayId = "relay-a", BucketCount = 1 },
+    private static OutboxRelayService CreateRelay(IOutboxStore store, IOutboxPublisher publisher, TimeProvider time)
+    {
+        return new(store, publisher, new OutboxRelayOptions { RelayId = "relay-a", BucketCount = 1 },
             NullLogger<OutboxRelayService>.Instance, time);
+    }
 
     private sealed class PausedPublisher : IOutboxPublisher
     {
@@ -314,7 +337,10 @@ public sealed class OutboxLeaseRenewalTests
         {
             get; private set;
         }
-        public ValueTask InitializeAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
         public ValueTask<OutboxPublishResult> PublishAsync(IReadOnlyList<OutboxMessage> messages,
             string messageIdHeaderName, CancellationToken cancellationToken = default)
         {
@@ -323,7 +349,10 @@ public sealed class OutboxLeaseRenewalTests
             return new ValueTask<OutboxPublishResult>(Completion.Task.WaitAsync(cancellationToken));
         }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class RenewableStore(ManualTimeProvider time) : IOutboxStore, IOutboxLeaseRenewalStore
@@ -429,7 +458,10 @@ public sealed class OutboxLeaseRenewalTests
         }
 
         public ValueTask<IReadOnlyList<int>> GetBucketsWithPendingAsync(IReadOnlyList<int> buckets,
-            CancellationToken cancellationToken = default) => ValueTask.FromResult<IReadOnlyList<int>>(MarkCount == 0 ? Buckets : []);
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromResult<IReadOnlyList<int>>(MarkCount == 0 ? Buckets : []);
+        }
 
         public ValueTask<IReadOnlyList<OutboxMessage>> GetNextBatchAsync(int bucket, int maxCount,
             CancellationToken cancellationToken = default)

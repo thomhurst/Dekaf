@@ -383,7 +383,10 @@ public sealed class InMemorySerdePreparationTests
         }
     }
 
-    private static InMemoryConsumerOptions ConsumerOptions() => new() { AutoOffsetReset = AutoOffsetReset.Earliest };
+    private static InMemoryConsumerOptions ConsumerOptions()
+    {
+        return new() { AutoOffsetReset = AutoOffsetReset.Earliest };
+    }
 
     private sealed class PreparingSerializer : ISerializer<string>, IAsyncSerializerPreparer<string>
     {
@@ -456,8 +459,10 @@ public sealed class InMemorySerdePreparationTests
             get; private set;
         }
 
-        public ValueTask PrepareAsync(string value, SerializationContext context, CancellationToken cancellationToken = default) =>
+        public ValueTask PrepareAsync(string value, SerializationContext context, CancellationToken cancellationToken = default)
+        {
             throw new InvalidOperationException("Exact admission required.");
+        }
 
         public ValueTask<SerializerPreparationAdmission> PrepareForSerializationAsync(
             string value, SerializationContext context, CancellationToken cancellationToken = default)
@@ -551,8 +556,10 @@ public sealed class InMemorySerdePreparationTests
             _prepared = PrepareCalls >= RequiredPreparations;
         }
 
-        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
+        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
             throw new InvalidOperationException("Use TryDeserialize to preserve prepared result.");
+        }
     }
 
     private sealed class AsyncStringSerde : IAsyncSerializer<string>, IAsyncDeserializer<string>
@@ -565,7 +572,9 @@ public sealed class InMemorySerdePreparationTests
         }
 
         public ValueTask<string> DeserializeAsync(ReadOnlyMemory<byte> data,
-            SerializationContext context, CancellationToken cancellationToken = default) =>
-            new(Serializers.String.Deserialize(data, context));
+            SerializationContext context, CancellationToken cancellationToken = default)
+        {
+            return new(Serializers.String.Deserialize(data, context));
+        }
     }
 }

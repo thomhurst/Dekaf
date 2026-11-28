@@ -40,16 +40,22 @@ public class InMemoryConsumerGroupOffsetQueryBenchmarks
     }
 
     [Benchmark]
-    public ValueTask<IReadOnlyDictionary<TopicPartition, long>> LegacyQuery() =>
-        _admin.ListConsumerGroupOffsetsAsync("group");
+    public ValueTask<IReadOnlyDictionary<TopicPartition, long>> LegacyQuery()
+    {
+        return _admin.ListConsumerGroupOffsetsAsync("group");
+    }
 
     [Benchmark]
-    public ValueTask<IReadOnlyDictionary<string, StreamsGroupOffsetsResult>> StreamsQuery() =>
-        _admin.ListStreamsGroupOffsetsAsync(_streams);
+    public ValueTask<IReadOnlyDictionary<string, StreamsGroupOffsetsResult>> StreamsQuery()
+    {
+        return _admin.ListStreamsGroupOffsetsAsync(_streams);
+    }
 
     [Benchmark]
-    public ValueTask<IReadOnlyDictionary<string, ConsumerGroupOffsetsResult>> RichStableQuery() =>
-        _admin.ListConsumerGroupOffsetsAsync(_rich, _stable);
+    public ValueTask<IReadOnlyDictionary<string, ConsumerGroupOffsetsResult>> RichStableQuery()
+    {
+        return _admin.ListConsumerGroupOffsetsAsync(_rich, _stable);
+    }
 
     [Benchmark]
     public async ValueTask CommitOffsets()

@@ -690,8 +690,10 @@ public sealed class OAuthBearerTokenProviderTests
             return result;
         }
 
-        private static string DecodeFormValue(string value) =>
-            Uri.UnescapeDataString(value.Replace('+', ' '));
+        private static string DecodeFormValue(string value)
+        {
+            return Uri.UnescapeDataString(value.Replace('+', ' '));
+        }
     }
 
     private sealed class RfcCompliantTokenEndpointHandler(
@@ -731,8 +733,10 @@ public sealed class OAuthBearerTokenProviderTests
             });
         }
 
-        private static string DecodeFormValue(string value) =>
-            Uri.UnescapeDataString(value.Replace('+', ' '));
+        private static string DecodeFormValue(string value)
+        {
+            return Uri.UnescapeDataString(value.Replace('+', ' '));
+        }
     }
 
     private sealed class CapturingAzureImdsHandler : HttpMessageHandler

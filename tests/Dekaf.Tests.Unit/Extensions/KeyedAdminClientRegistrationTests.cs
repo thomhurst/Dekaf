@@ -187,13 +187,20 @@ public class KeyedAdminClientRegistrationTests
         await Assert.That(services.Count).IsEqualTo(registered);
     }
 
-    private static IAdminClient Keyed(IServiceProvider provider, string key) => provider.GetRequiredKeyedService<IAdminClient>(key);
+    private static IAdminClient Keyed(IServiceProvider provider, string key)
+    {
+        return provider.GetRequiredKeyedService<IAdminClient>(key);
+    }
 
-    private static IConfiguration Configuration(Dictionary<string, string?> values) =>
-        new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+    private static IConfiguration Configuration(Dictionary<string, string?> values)
+    {
+        return new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+    }
 
-    private static AdminClientOptions Options(IAdminClient admin) =>
-        (AdminClientOptions)admin.GetType().GetField("_options", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(admin)!;
+    private static AdminClientOptions Options(IAdminClient admin)
+    {
+        return (AdminClientOptions)admin.GetType().GetField("_options", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(admin)!;
+    }
 
     private sealed record Settings(string Servers);
 }

@@ -133,7 +133,8 @@ public sealed class ConsumerPatternSubscriptionRefreshTests
     }
 
     private static KafkaConsumer<string, string> CreateConsumer(IConnectionPool pool, MetadataManager metadataManager)
-        => new(
+    {
+        return new(
             new ConsumerOptions
             {
                 BootstrapServers = ["localhost:9092"],
@@ -145,6 +146,7 @@ public sealed class ConsumerPatternSubscriptionRefreshTests
             Serializers.String,
             pool,
             metadataManager);
+    }
 
     private static async ValueTask<bool> InvokeRefreshFilteredTopicsAsync(
         KafkaConsumer<string, string> consumer,

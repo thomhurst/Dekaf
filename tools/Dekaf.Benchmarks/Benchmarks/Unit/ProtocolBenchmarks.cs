@@ -281,20 +281,23 @@ public class ProtocolBenchmarks
         _writeBatch.ReturnPreCompressedBuffer();
     }
 
-    private static RecordBatch CreateTenRecordBatch() => new()
+    private static RecordBatch CreateTenRecordBatch()
     {
-        BaseOffset = 0,
-        BaseTimestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-        MaxTimestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-        LastOffsetDelta = 9,
-        Records = Enumerable.Range(0, 10).Select(i => new Record
+        return new()
         {
-            TimestampDelta = i,
-            OffsetDelta = i,
-            Key = System.Text.Encoding.UTF8.GetBytes($"key-{i}"),
-            Value = System.Text.Encoding.UTF8.GetBytes($"value-{i}")
-        }).ToList()
-    };
+            BaseOffset = 0,
+            BaseTimestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            MaxTimestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            LastOffsetDelta = 9,
+            Records = Enumerable.Range(0, 10).Select(i => new Record
+            {
+                TimestampDelta = i,
+                OffsetDelta = i,
+                Key = System.Text.Encoding.UTF8.GetBytes($"key-{i}"),
+                Value = System.Text.Encoding.UTF8.GetBytes($"value-{i}")
+            }).ToList()
+        };
+    }
 
     [Benchmark(Description = "Read RecordBatch (10 records)")]
     public long ReadRecordBatch()
@@ -317,13 +320,22 @@ public class ProtocolBenchmarks
     }
 
     [Benchmark(Description = "Read + Iterate RecordBatch (10 records)")]
-    public int ReadAndIterateRecordBatch() => ReadAndIterate(_recordBatchBytes);
+    public int ReadAndIterateRecordBatch()
+    {
+        return ReadAndIterate(_recordBatchBytes);
+    }
 
     [Benchmark(Description = "Read + Iterate RecordBatch (1000 records, 1 KB)")]
-    public int ReadAndIterateLargeRecordBatch() => ReadAndIterate(_largeRecordBatchBytes);
+    public int ReadAndIterateLargeRecordBatch()
+    {
+        return ReadAndIterate(_largeRecordBatchBytes);
+    }
 
     [Benchmark(Description = "Read + Iterate RecordBatch (1000 records, 1 KB, 2 headers)")]
-    public int ReadAndIterateLargeRecordBatchWithHeaders() => ReadAndIterate(_largeRecordBatchWithHeadersBytes);
+    public int ReadAndIterateLargeRecordBatchWithHeaders()
+    {
+        return ReadAndIterate(_largeRecordBatchWithHeadersBytes);
+    }
 
     /// <summary>
     /// Direct <see cref="Record.Read(ref KafkaProtocolReader)"/> over a memory-backed reader:

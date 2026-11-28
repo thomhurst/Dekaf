@@ -326,27 +326,34 @@ public sealed class KafkaConnectionBrokerThrottleTests
         await unrelatedWait;
     }
 
-    private static ConnectionPool CreateManuallyReapedPool() => new(
-        clientId: null,
-        connectionOptions: new ConnectionOptions
-        {
-            ConnectionsMaxIdleMs = 0,
-            ReconnectBackoff = TimeSpan.Zero,
-            ReconnectBackoffMax = TimeSpan.Zero
-        },
-        loggerFactory: null,
-        connectionsPerBroker: 1,
-        responseBufferPool: ResponseBufferPool.Default,
-        startIdleConnectionReaper: false);
-
-    private static ApiVersionsRequest CreateApiVersionsRequest() => new()
+    private static ConnectionPool CreateManuallyReapedPool()
     {
-        ClientSoftwareName = "dekaf-tests",
-        ClientSoftwareVersion = "1.0"
-    };
+        return new(
+            clientId: null,
+            connectionOptions: new ConnectionOptions
+            {
+                ConnectionsMaxIdleMs = 0,
+                ReconnectBackoff = TimeSpan.Zero,
+                ReconnectBackoffMax = TimeSpan.Zero
+            },
+            loggerFactory: null,
+            connectionsPerBroker: 1,
+            responseBufferPool: ResponseBufferPool.Default,
+            startIdleConnectionReaper: false);
+    }
 
-    private static KafkaConnection CreateConnection(int port, BrokerThrottleState throttleState) =>
-        new(
+    private static ApiVersionsRequest CreateApiVersionsRequest()
+    {
+        return new()
+        {
+            ClientSoftwareName = "dekaf-tests",
+            ClientSoftwareVersion = "1.0"
+        };
+    }
+
+    private static KafkaConnection CreateConnection(int port, BrokerThrottleState throttleState)
+    {
+        return new(
             brokerId: 1,
             host: "127.0.0.1",
             port,
@@ -358,6 +365,7 @@ public sealed class KafkaConnectionBrokerThrottleTests
             telemetryMetricCollector: null,
             responseMemoryAdmissionsEnabled: false,
             brokerThrottleState: throttleState);
+    }
 
     private static async Task AssertBlockedBeforeWriteAsync(
         Func<CancellationToken, Task> send,

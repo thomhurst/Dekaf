@@ -907,11 +907,14 @@ public class ProtobufSchemaIdentityTests
         };
     }
 
-    private static Schema CreateSchema() => new()
+    private static Schema CreateSchema()
     {
-        SchemaType = SchemaType.Protobuf,
-        SchemaString = TestMessage.Descriptor.File.SerializedData.ToBase64()
-    };
+        return new()
+        {
+            SchemaType = SchemaType.Protobuf,
+            SchemaString = TestMessage.Descriptor.File.SerializedData.ToBase64()
+        };
+    }
 
     private static async Task<RegisteredSchema> RegisterReferenceGraphAsync(MockSchemaRegistryClient registry)
     {
@@ -925,12 +928,15 @@ public class ProtobufSchemaIdentityTests
         return await registry.GetSchemaBySubjectAsync("graph-value");
     }
 
-    private static SerializationContext CreateContext(Headers? headers = null) => new()
+    private static SerializationContext CreateContext(Headers? headers = null)
     {
-        Topic = "identity",
-        Component = SerializationComponent.Value,
-        Headers = headers
-    };
+        return new()
+        {
+            Topic = "identity",
+            Component = SerializationComponent.Value,
+            Headers = headers
+        };
+    }
 
     private static Headers CreateIdentityHeaders(Guid schemaGuid, ReadOnlySpan<byte> messageIndexes)
     {
@@ -976,7 +982,10 @@ public class ProtobufSchemaIdentityTests
 
         public ReadOnlyMemory<byte> TransformSerializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleContext context) => payload;
+            SchemaRegistryRuleContext context)
+        {
+            return payload;
+        }
 
         public ReadOnlyMemory<byte> TransformDeserializedPayload(
             ReadOnlyMemory<byte> payload,

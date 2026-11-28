@@ -326,7 +326,10 @@ public class BatchCheckpointTests
 
     private sealed class RejectAll : IConsumerRecordFilter
     {
-        public bool ShouldDeserialize(in ConsumerRecordFilterContext record) => false;
+        public bool ShouldDeserialize(in ConsumerRecordFilterContext record)
+        {
+            return false;
+        }
     }
 
     private static PendingFetchData CreatePending()
@@ -340,7 +343,9 @@ public class BatchCheckpointTests
     }
 
     private static RecordBatch DataBatch(long offset, int epoch, Record[] records,
-        RecordBatchAttributes attributes = default, long producerId = -1) => new()
+        RecordBatchAttributes attributes = default, long producerId = -1)
+    {
+        return new()
         {
             BaseOffset = offset,
             PartitionLeaderEpoch = epoch,
@@ -349,6 +354,7 @@ public class BatchCheckpointTests
             Attributes = attributes,
             ProducerId = producerId
         };
+    }
 
     private sealed class CheckpointBatch
     {
@@ -375,9 +381,18 @@ public class BatchCheckpointTests
             }
         }
 
-        public bool MoveNext() => _raw is not null ? _rawEnumerator.MoveNext() : _typedEnumerator.MoveNext();
-        public bool Capture(out TopicPartitionOffset checkpoint) => _raw is not null
-            ? _raw.TryGetNextOffset(out checkpoint) : _typed!.TryGetNextOffset(out checkpoint);
-        public void End() => _pending.EndCheckpointWindow((object?)_raw ?? _typed);
+        public bool MoveNext()
+        {
+            return _raw is not null ? _rawEnumerator.MoveNext() : _typedEnumerator.MoveNext();
+        }
+        public bool Capture(out TopicPartitionOffset checkpoint)
+        {
+            return _raw is not null
+                ? _raw.TryGetNextOffset(out checkpoint) : _typed!.TryGetNextOffset(out checkpoint);
+        }
+        public void End()
+        {
+            _pending.EndCheckpointWindow((object?)_raw ?? _typed);
+        }
     }
 }

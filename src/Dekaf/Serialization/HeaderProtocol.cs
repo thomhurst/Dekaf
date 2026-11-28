@@ -13,11 +13,15 @@ internal static class HeaderProtocol
     internal const int MaxCachedKeyBytes = 256;
     private static readonly Utf8StringInternCache s_keyCache = new(MaxCachedKeys, MaxCachedKeyBytes);
 
-    internal static bool TryGetCachedKey(ReadOnlyMemory<byte> bytes, out string name, out ulong hash) =>
-        s_keyCache.TryGetCached(bytes.Span, out name, out hash);
+    internal static bool TryGetCachedKey(ReadOnlyMemory<byte> bytes, out string name, out ulong hash)
+    {
+        return s_keyCache.TryGetCached(bytes.Span, out name, out hash);
+    }
 
-    internal static string InternUncachedKey(ReadOnlyMemory<byte> bytes, ulong hash) =>
-        s_keyCache.InternUncached(bytes.Span, hash);
+    internal static string InternUncachedKey(ReadOnlyMemory<byte> bytes, ulong hash)
+    {
+        return s_keyCache.InternUncached(bytes.Span, hash);
+    }
 
     [SkipLocalsInit]
     internal static void Write(in Header header, ref KafkaProtocolWriter writer)

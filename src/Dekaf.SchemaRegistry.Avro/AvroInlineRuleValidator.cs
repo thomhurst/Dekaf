@@ -62,8 +62,10 @@ internal sealed class AvroInlineRuleValidator
         }
     }
 
-    private static SchemaRegistryRuleException InvalidPayload(string reason) =>
-        new($"Could not evaluate Avro validation rules: {reason}.");
+    private static SchemaRegistryRuleException InvalidPayload(string reason)
+    {
+        return new($"Could not evaluate Avro validation rules: {reason}.");
+    }
 }
 
 internal sealed class AvroValueRulePlan
@@ -775,13 +777,15 @@ internal sealed class AvroValueRulePlan
         return value;
     }
 
-    private static bool CanFuseFieldRules(AvroFieldRulePlan field) =>
-        (field.Child.HasAnyRules || field.Rules.HasMembers) &&
+    private static bool CanFuseFieldRules(AvroFieldRulePlan field)
+    {
+        return (field.Child.HasAnyRules || field.Rules.HasMembers) &&
         field.Child._schemaRules.IsEmpty &&
         field.Rules.UsesRootValue &&
         (field.Rules.HasMembers
             ? field.Child._schema is global::Avro.RecordSchema or global::Avro.MapSchema or global::Avro.UnionSchema
             : field.Child._schema is global::Avro.RecordSchema or global::Avro.ArraySchema or global::Avro.MapSchema);
+    }
 
     private static ValidationCelValue EvaluateFieldRulesWithNestedTraversal(
         AvroFieldRulePlan field,
@@ -2218,8 +2222,10 @@ internal sealed class AvroValueRulePlan
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int CurrentValueDecodingDepth(scoped ref AvroValidationPath path) =>
-        path.RemainingValidationDepth + (_requiresValidationDepthGuard ? 1 : 0);
+    private int CurrentValueDecodingDepth(scoped ref AvroValidationPath path)
+    {
+        return path.RemainingValidationDepth + (_requiresValidationDepthGuard ? 1 : 0);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void SkipValue(ref AvroValidationReader reader, int remainingValidationDepth)
@@ -2237,13 +2243,15 @@ internal sealed class AvroValueRulePlan
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int CountValue(ReadOnlyMemory<byte> payload, int remainingValidationDepth) =>
-        _requiresBoundedValueDecoding
+    private int CountValue(ReadOnlyMemory<byte> payload, int remainingValidationDepth)
+    {
+        return _requiresBoundedValueDecoding
             ? AvroValidationValueDecoder.CountBounded(
                 _schema,
                 payload,
                 remainingValidationDepth)
             : AvroValidationValueDecoder.Count(_schema, payload);
+    }
 
     private ValidationCelValue ReadRuleValue(
         ref AvroValidationReader reader,
@@ -2282,11 +2290,15 @@ internal sealed class AvroValueRulePlan
                 out size);
     }
 
-    internal static AvroSchema Unwrap(AvroSchema schema) =>
-        schema is global::Avro.LogicalSchema logical ? logical.BaseSchema : schema;
+    internal static AvroSchema Unwrap(AvroSchema schema)
+    {
+        return schema is global::Avro.LogicalSchema logical ? logical.BaseSchema : schema;
+    }
 
-    private static SchemaRegistryRuleException InvalidPayload(string reason) =>
-        new($"Could not evaluate Avro validation rules: {reason}.");
+    private static SchemaRegistryRuleException InvalidPayload(string reason)
+    {
+        return new($"Could not evaluate Avro validation rules: {reason}.");
+    }
 }
 
 internal sealed record AvroFieldRulePlan(
@@ -2734,8 +2746,9 @@ internal sealed class AvroCompiledRuleSet
         int[] deferredFieldIndexes,
         scoped Span<int> deferredFieldOffsets,
         int remainingValidationDepth,
-        AvroMemberResolution resolution) =>
-        _members!.ResolveRecordPrefix(
+        AvroMemberResolution resolution)
+    {
+        return _members!.ResolveRecordPrefix(
             ref reader,
             _lastRecordMemberIndex,
             deferredFieldIndexes,
@@ -2743,27 +2756,33 @@ internal sealed class AvroCompiledRuleSet
             remainingValidationDepth,
             resolution.Members,
             resolution.Sizes);
+    }
 
     internal bool HasMapEntrySizeDemand => _members!.HasMapEntrySizeDemand;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool TryGetMapEntryResolver(
         ReadOnlyMemory<byte> key,
-        out AvroMemberResolver.AvroMemberNode? memberResolver) =>
-        _members!.TryGetMapEntryResolver(key, out memberResolver);
+        out AvroMemberResolver.AvroMemberNode? memberResolver)
+    {
+        return _members!.TryGetMapEntryResolver(key, out memberResolver);
+    }
 
     internal void ResolveMapEntry(
         ReadOnlyMemory<byte> key,
         ReadOnlyMemory<byte> payload,
-        AvroMemberResolution resolution) =>
+        AvroMemberResolution resolution)
+    {
         _members!.ResolveMapEntry(key, payload, resolution.Members, resolution.Sizes);
+    }
 
     internal void ResolveMapEntry(
         ReadOnlyMemory<byte> key,
         ReadOnlyMemory<byte> payload,
         ValidationCelValue value,
         int size,
-        AvroMemberResolution resolution) =>
+        AvroMemberResolution resolution)
+    {
         _members!.ResolveMapEntry(
             key,
             payload,
@@ -2771,13 +2790,15 @@ internal sealed class AvroCompiledRuleSet
             size,
             resolution.Members,
             resolution.Sizes);
+    }
 
     internal void ResolveRecordField(
         int fieldIndex,
         ReadOnlyMemory<byte> payload,
         ValidationCelValue value,
         int size,
-        AvroMemberResolution resolution) =>
+        AvroMemberResolution resolution)
+    {
         _members!.ResolveRecordField(
             fieldIndex,
             payload,
@@ -2785,15 +2806,20 @@ internal sealed class AvroCompiledRuleSet
             size,
             resolution.Members,
             resolution.Sizes);
+    }
 
-    internal bool NeedsRecordFieldSize(int fieldIndex) =>
-        _members!.NeedsRecordFieldSize(fieldIndex);
+    internal bool NeedsRecordFieldSize(int fieldIndex)
+    {
+        return _members!.NeedsRecordFieldSize(fieldIndex);
+    }
 
     internal void ResolveUnionBranch(
         int branch,
         ReadOnlyMemory<byte> payload,
-        AvroMemberResolution resolution) =>
+        AvroMemberResolution resolution)
+    {
         _members!.ResolveUnionBranch(branch, payload, resolution.Members, resolution.Sizes);
+    }
 
     internal void EvaluateResolvedWithoutRoot(
         AvroMemberResolution resolution,
@@ -3077,8 +3103,10 @@ internal sealed class AvroMemberResolver
 
     private static AvroMemberResolver CreateMap(
         global::Avro.MapSchema map,
-        AvroAggregateEqualityComparerFactory aggregateComparerFactory) =>
-        new(map, aggregateComparerFactory);
+        AvroAggregateEqualityComparerFactory aggregateComparerFactory)
+    {
+        return new(map, aggregateComparerFactory);
+    }
 
     private void Add(
         global::Avro.RecordSchema schema,
@@ -3272,11 +3300,15 @@ internal sealed class AvroMemberResolver
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool TryGetMapEntryResolver(
         ReadOnlyMemory<byte> key,
-        out AvroMemberNode? memberResolver) =>
-        _mapValues!.TryGetValue(key, out memberResolver);
+        out AvroMemberNode? memberResolver)
+    {
+        return _mapValues!.TryGetValue(key, out memberResolver);
+    }
 
-    internal AvroMemberResolver? GetUnionBranchResolver(int branch) =>
-        _unionBranches![branch];
+    internal AvroMemberResolver? GetUnionBranchResolver(int branch)
+    {
+        return _unionBranches![branch];
+    }
 
     internal void ResolveMapEntry(
         ReadOnlyMemory<byte> key,
@@ -3320,12 +3352,16 @@ internal sealed class AvroMemberResolver
         }
     }
 
-    internal AvroMemberNode GetRecordFieldResolver(int fieldIndex) =>
-        _fields[fieldIndex]
+    internal AvroMemberNode GetRecordFieldResolver(int fieldIndex)
+    {
+        return _fields[fieldIndex]
             ?? throw new InvalidOperationException("Avro validation member resolver is incomplete.");
+    }
 
-    internal bool NeedsRecordFieldSize(int fieldIndex) =>
-        _fields[fieldIndex]?.NeedsSize ?? false;
+    internal bool NeedsRecordFieldSize(int fieldIndex)
+    {
+        return _fields[fieldIndex]?.NeedsSize ?? false;
+    }
 
     internal void ResolveUnionBranch(
         int branch,
@@ -3527,8 +3563,10 @@ internal sealed class AvroMemberResolver
 
         internal bool TryGetChildResolver(
             AvroSchema schema,
-            out AvroMemberResolver childResolver) =>
-            _children.TryGetValue(AvroValueRulePlan.Unwrap(schema), out childResolver!);
+            out AvroMemberResolver childResolver)
+        {
+            return _children.TryGetValue(AvroValueRulePlan.Unwrap(schema), out childResolver!);
+        }
 
         internal void AddMemberIndex(int memberIndex, bool needsSize)
         {
@@ -3900,8 +3938,10 @@ internal sealed class AvroUtf8MemoryComparer : IEqualityComparer<ReadOnlyMemory<
     {
     }
 
-    public bool Equals(ReadOnlyMemory<byte> left, ReadOnlyMemory<byte> right) =>
-        left.Span.SequenceEqual(right.Span);
+    public bool Equals(ReadOnlyMemory<byte> left, ReadOnlyMemory<byte> right)
+    {
+        return left.Span.SequenceEqual(right.Span);
+    }
 
     public int GetHashCode(ReadOnlyMemory<byte> value)
     {
@@ -3918,11 +3958,15 @@ internal sealed class AvroUtf8MemoryComparer : IEqualityComparer<ReadOnlyMemory<
 
 internal static class AvroInlineRuleParser
 {
-    internal static IReadOnlyList<ValidationRule> ReadRules(AvroSchema schema) =>
-        ReadRules(schema.GetProperty("confluent:rules"), "schema");
+    internal static IReadOnlyList<ValidationRule> ReadRules(AvroSchema schema)
+    {
+        return ReadRules(schema.GetProperty("confluent:rules"), "schema");
+    }
 
-    internal static IReadOnlyList<ValidationRule> ReadRules(global::Avro.Field field) =>
-        ReadRules(field.GetProperty("confluent:rules"), $"field '{field.Name}'");
+    internal static IReadOnlyList<ValidationRule> ReadRules(global::Avro.Field field)
+    {
+        return ReadRules(field.GetProperty("confluent:rules"), $"field '{field.Name}'");
+    }
 
     private static IReadOnlyList<ValidationRule> ReadRules(string? json, string owner)
     {
@@ -3966,12 +4010,17 @@ internal static class AvroInlineRuleParser
         }
     }
 
-    private static string? GetOptionalString(JsonElement owner, string name) =>
-        owner.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+    private static string? GetOptionalString(JsonElement owner, string name)
+    {
+        return owner.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
             ? value.GetString()
             : null;
+    }
 
-    private static SchemaRegistryRuleException InvalidDeclaration(string message) => new(message + ".");
+    private static SchemaRegistryRuleException InvalidDeclaration(string message)
+    {
+        return new(message + ".");
+    }
 }
 
 internal ref struct AvroValidationReader(ReadOnlyMemory<byte> source)
@@ -4047,7 +4096,10 @@ internal ref struct AvroValidationReader(ReadOnlyMemory<byte> source)
         return (int)length;
     }
 
-    internal ReadOnlyMemory<byte> ReadLengthPrefixed() => Read(ReadLength());
+    internal ReadOnlyMemory<byte> ReadLengthPrefixed()
+    {
+        return Read(ReadLength());
+    }
 
     internal long ReadCollectionCount()
     {
@@ -4072,12 +4124,16 @@ internal ref struct AvroValidationReader(ReadOnlyMemory<byte> source)
         return count;
     }
 
-    private static SchemaRegistryRuleException InvalidPayload(string reason) =>
-        new($"Could not evaluate Avro validation rules: {reason}.");
+    private static SchemaRegistryRuleException InvalidPayload(string reason)
+    {
+        return new($"Could not evaluate Avro validation rules: {reason}.");
+    }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    internal static void ThrowInvalidBoolean(byte value) =>
+    internal static void ThrowInvalidBoolean(byte value)
+    {
         throw InvalidPayload($"invalid boolean value {value}");
+    }
 }
 
 internal static class AvroValidationValueDecoder
@@ -4425,9 +4481,11 @@ internal static class AvroValidationValueDecoder
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowExcessiveValidationDepth() =>
+    private static void ThrowExcessiveValidationDepth()
+    {
         throw new SchemaRegistryRuleException(
             $"Could not evaluate Avro validation rules: value recursion exceeds {AvroInlineRuleValidator.MaximumValidationDepth} levels.");
+    }
 
     private static void SkipBoundedCollection(
         AvroSchema valueSchema,
@@ -4694,8 +4752,10 @@ internal static class AvroValidationValueDecoder
         }
     }
 
-    private static SchemaRegistryRuleException InvalidPayload(string reason) =>
-        new($"Could not evaluate Avro validation rules: {reason}.");
+    private static SchemaRegistryRuleException InvalidPayload(string reason)
+    {
+        return new($"Could not evaluate Avro validation rules: {reason}.");
+    }
 }
 
 internal ref struct AvroValidationPath
@@ -4730,7 +4790,10 @@ internal ref struct AvroValidationPath
         _remainingValidationDepth--;
     }
 
-    internal void ExitValidation() => _remainingValidationDepth++;
+    internal void ExitValidation()
+    {
+        _remainingValidationDepth++;
+    }
 
     internal void AppendField(string name)
     {
@@ -4799,8 +4862,14 @@ internal ref struct AvroValidationPath
         _buffer[Length++] = ']';
     }
 
-    internal void Truncate(int length) => Length = length;
-    public override string ToString() => new(_buffer[..Length]);
+    internal void Truncate(int length)
+    {
+        Length = length;
+    }
+    public override string ToString()
+    {
+        return new(_buffer[..Length]);
+    }
 
     internal void Dispose()
     {

@@ -403,31 +403,34 @@ public sealed partial class ConsumerAssignmentFastPathTests
             .Returns(_ => ValueTask.FromResult(new OffsetFetchResponse { ErrorCode = errorCode }));
     }
 
-    private static OffsetFetchResponse CreateOffsetFetchResponseWithUnstablePartition1() => new()
+    private static OffsetFetchResponse CreateOffsetFetchResponseWithUnstablePartition1()
     {
-        ErrorCode = ErrorCode.None,
-        Topics =
-        [
-            new OffsetFetchResponseTopic
-            {
-                Name = "test-topic",
-                Partitions =
-                [
-                    new OffsetFetchResponsePartition
-                    {
-                        PartitionIndex = 0,
-                        CommittedOffset = 10,
-                        CommittedLeaderEpoch = 4,
-                        ErrorCode = ErrorCode.None
-                    },
-                    new OffsetFetchResponsePartition
-                    {
-                        PartitionIndex = 1,
-                        CommittedOffset = -1,
-                        ErrorCode = ErrorCode.UnstableOffsetCommit
-                    }
-                ]
-            }
-        ]
-    };
+        return new()
+        {
+            ErrorCode = ErrorCode.None,
+            Topics =
+            [
+                new OffsetFetchResponseTopic
+                {
+                    Name = "test-topic",
+                    Partitions =
+                    [
+                        new OffsetFetchResponsePartition
+                        {
+                            PartitionIndex = 0,
+                            CommittedOffset = 10,
+                            CommittedLeaderEpoch = 4,
+                            ErrorCode = ErrorCode.None
+                        },
+                        new OffsetFetchResponsePartition
+                        {
+                            PartitionIndex = 1,
+                            CommittedOffset = -1,
+                            ErrorCode = ErrorCode.UnstableOffsetCommit
+                        }
+                    ]
+                }
+            ]
+        };
+    }
 }

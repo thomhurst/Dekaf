@@ -7,7 +7,8 @@ public sealed partial class InMemoryKafkaCluster
 {
     private readonly Dictionary<string, InMemoryShareConsumerOptions> _shareOffsetResetOptions = new(StringComparer.Ordinal);
 
-    internal static void ValidateShareOffsetReset(InMemoryShareConsumerOptions options) =>
+    internal static void ValidateShareOffsetReset(InMemoryShareConsumerOptions options)
+    {
         ShareAutoOffsetResetStrategy.GetConfigValue(new ShareConsumerOptions
         {
             BootstrapServers = [],
@@ -15,6 +16,7 @@ public sealed partial class InMemoryKafkaCluster
             AutoOffsetReset = options.AutoOffsetReset,
             AutoOffsetResetDuration = options.AutoOffsetResetDuration
         });
+    }
 
     internal void ConfigureShareOffsetReset(InMemoryShareConsumerOptions options)
     {

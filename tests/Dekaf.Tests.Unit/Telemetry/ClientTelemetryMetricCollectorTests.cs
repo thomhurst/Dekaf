@@ -272,8 +272,9 @@ public sealed class ClientTelemetryMetricCollectorTests
 
     private static ClientTelemetrySubscription Subscription(
         bool deltaTemporality,
-        params string[] requestedMetrics) =>
-        new(
+        params string[] requestedMetrics)
+    {
+        return new(
             ClientInstanceId: Guid.Parse("11111111-1111-1111-1111-111111111111"),
             SubscriptionId: 1,
             CompressionType: 0,
@@ -281,12 +282,15 @@ public sealed class ClientTelemetryMetricCollectorTests
             TelemetryMaxBytes: 1024,
             DeltaTemporality: deltaTemporality,
             RequestedMetrics: requestedMetrics);
+    }
 
     private static ClientTelemetryMetric Metric(
         ClientTelemetryMetricSnapshot snapshot,
         string name,
-        string? nodeId = null) =>
-        snapshot.Metrics.Single(m =>
+        string? nodeId = null)
+    {
+        return snapshot.Metrics.Single(m =>
             m.Name == name &&
             (nodeId is null || m.Attributes.Any(a => a.Name == "node_id" && a.Value == nodeId)));
+    }
 }

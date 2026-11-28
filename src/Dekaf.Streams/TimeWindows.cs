@@ -46,7 +46,10 @@ public sealed class TimeWindows
     }
 
     /// <summary>Creates non-overlapping windows of <paramref name="size"/>.</summary>
-    public static TimeWindows Tumbling(TimeSpan size) => Hopping(size, size);
+    public static TimeWindows Tumbling(TimeSpan size)
+    {
+        return Hopping(size, size);
+    }
 
     /// <summary>Creates windows of <paramref name="size"/> that start every <paramref name="advance"/>.</summary>
     public static TimeWindows Hopping(TimeSpan size, TimeSpan advance)
@@ -68,7 +71,10 @@ public sealed class TimeWindows
     }
 
     /// <summary>Forwards each window's result once, when the window closes, instead of on every update.</summary>
-    public TimeWindows EmitOnClose() => new(SizeMs, AdvanceMs, GraceMs, emitOnClose: true);
+    public TimeWindows EmitOnClose()
+    {
+        return new(SizeMs, AdvanceMs, GraceMs, emitOnClose: true);
+    }
 }
 
 /// <summary>Creates serdes for <see cref="Windowed{TKey}"/> keys.</summary>

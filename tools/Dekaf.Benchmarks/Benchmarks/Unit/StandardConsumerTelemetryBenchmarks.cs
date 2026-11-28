@@ -39,8 +39,14 @@ public class StandardConsumerTelemetryBenchmarks
     }
 
     [Benchmark]
-    public ValueTask BufferedAssignment() => _consumer.EnsureAssignmentForPollAsync(default);
+    public ValueTask BufferedAssignment()
+    {
+        return _consumer.EnsureAssignmentForPollAsync(default);
+    }
 
     [GlobalCleanup]
-    public ValueTask Cleanup() => _consumer.DisposeAsync();
+    public ValueTask Cleanup()
+    {
+        return _consumer.DisposeAsync();
+    }
 }

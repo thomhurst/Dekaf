@@ -36,8 +36,14 @@ public class PartitionedEofRoutingBenchmarks
 
     // One caught-up partition notification. EOF batches contain no records and can be reused.
     [Benchmark]
-    public void RouteEofBatch() => _route(_batch, default).GetAwaiter().GetResult();
+    public void RouteEofBatch()
+    {
+        _route(_batch, default).GetAwaiter().GetResult();
+    }
 
     [GlobalCleanup]
-    public void Cleanup() => _pending.Dispose();
+    public void Cleanup()
+    {
+        _pending.Dispose();
+    }
 }

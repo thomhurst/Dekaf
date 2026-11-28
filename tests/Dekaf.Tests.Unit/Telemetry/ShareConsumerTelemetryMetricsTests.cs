@@ -303,12 +303,21 @@ public sealed class ShareConsumerTelemetryMetricsTests
         return snapshot;
     }
 
-    private static double Value(List<ClientTelemetryMetric> metrics, string name) => metrics.Single(metric => metric.Name == name).Value;
+    private static double Value(List<ClientTelemetryMetric> metrics, string name)
+    {
+        return metrics.Single(metric => metric.Name == name).Value;
+    }
 
     private sealed class Clock
     {
         private long _now;
-        internal long Read() => _now;
-        internal void Advance(long milliseconds) => _now += milliseconds;
+        internal long Read()
+        {
+            return _now;
+        }
+        internal void Advance(long milliseconds)
+        {
+            _now += milliseconds;
+        }
     }
 }

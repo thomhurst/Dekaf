@@ -615,35 +615,45 @@ public sealed class OutboxRelayResilienceTests
         }
     }
 
-    private static OutboxRelayOptions FastOptions(int bucketCount = 1) => new()
+    private static OutboxRelayOptions FastOptions(int bucketCount = 1)
     {
-        BucketCount = bucketCount,
-        PollInterval = TimeSpan.FromMilliseconds(1),
-        ErrorBackoff = TimeSpan.FromMilliseconds(1),
-        // The ceiling of the error backoff: low, so a test that waits out several failures stays quick.
-        LeaseDuration = TimeSpan.FromSeconds(60),
-        LeaseRenewInterval = TimeSpan.FromMilliseconds(20),
-        MaxPublishDuration = TimeSpan.FromSeconds(5),
-        RelayId = "test-relay"
-    };
+        return new()
+        {
+            BucketCount = bucketCount,
+            PollInterval = TimeSpan.FromMilliseconds(1),
+            ErrorBackoff = TimeSpan.FromMilliseconds(1),
+            // The ceiling of the error backoff: low, so a test that waits out several failures stays quick.
+            LeaseDuration = TimeSpan.FromSeconds(60),
+            LeaseRenewInterval = TimeSpan.FromMilliseconds(20),
+            MaxPublishDuration = TimeSpan.FromSeconds(5),
+            RelayId = "test-relay"
+        };
+    }
 
     private static OutboxRelayService CreateRelay(
-        IOutboxStore store, IOutboxPublisher publisher, OutboxRelayOptions options, TimeProvider? time = null) =>
-        new(store, publisher, options, NullLogger<OutboxRelayService>.Instance, time);
-
-    private static OutboxRelayService CreateRenewingRelay(IOutboxStore store, IOutboxPublisher publisher, TimeProvider time) =>
-        new(store, publisher, new OutboxRelayOptions { RelayId = "relay-a", BucketCount = 1 },
-            NullLogger<OutboxRelayService>.Instance, time);
-
-    private static OutboxMessage Row(long id, int bucket = 0) => new()
+        IOutboxStore store, IOutboxPublisher publisher, OutboxRelayOptions options, TimeProvider? time = null)
     {
-        Id = id,
-        MessageId = Guid.NewGuid(),
-        Bucket = bucket,
-        Topic = "topic",
-        Value = [1],
-        CreatedAtUtc = DateTimeOffset.UnixEpoch
-    };
+        return new(store, publisher, options, NullLogger<OutboxRelayService>.Instance, time);
+    }
+
+    private static OutboxRelayService CreateRenewingRelay(IOutboxStore store, IOutboxPublisher publisher, TimeProvider time)
+    {
+        return new(store, publisher, new OutboxRelayOptions { RelayId = "relay-a", BucketCount = 1 },
+            NullLogger<OutboxRelayService>.Instance, time);
+    }
+
+    private static OutboxMessage Row(long id, int bucket = 0)
+    {
+        return new()
+        {
+            Id = id,
+            MessageId = Guid.NewGuid(),
+            Bucket = bucket,
+            Topic = "topic",
+            Value = [1],
+            CreatedAtUtc = DateTimeOffset.UnixEpoch
+        };
+    }
 
     /// <summary>
     /// Fires every timer at once and moves the clock by its due time, so a relay that only
@@ -671,8 +681,14 @@ public sealed class OutboxRelayResilienceTests
         }
 
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-        public override long GetTimestamp() => Interlocked.Read(ref _ticks);
-        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch.AddTicks(GetTimestamp());
+        public override long GetTimestamp()
+        {
+            return Interlocked.Read(ref _ticks);
+        }
+        public override DateTimeOffset GetUtcNow()
+        {
+            return DateTimeOffset.UnixEpoch.AddTicks(GetTimestamp());
+        }
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
@@ -696,11 +712,17 @@ public sealed class OutboxRelayResilienceTests
 
         private sealed class InertTimer : ITimer
         {
-            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                return true;
+            }
             public void Dispose()
             {
             }
-            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+            public ValueTask DisposeAsync()
+            {
+                return ValueTask.CompletedTask;
+            }
         }
     }
 
@@ -743,7 +765,10 @@ public sealed class OutboxRelayResilienceTests
         private IReadOnlyList<int>? _owned;
 
         /// <summary>Replaces the buckets the next lease acquisition returns.</summary>
-        public void SetOwnedBuckets(IReadOnlyList<int> buckets) => Volatile.Write(ref _owned, buckets);
+        public void SetOwnedBuckets(IReadOnlyList<int> buckets)
+        {
+            Volatile.Write(ref _owned, buckets);
+        }
 
         /// <summary>Removes a row as a peer relay that published it would.</summary>
         public void Remove(long id)
@@ -773,7 +798,10 @@ public sealed class OutboxRelayResilienceTests
             }
         }
 
-        public Task WaitForEmptyAsync(TimeSpan timeout) => _empty.Task.WaitAsync(timeout);
+        public Task WaitForEmptyAsync(TimeSpan timeout)
+        {
+            return _empty.Task.WaitAsync(timeout);
+        }
 
         public Task WaitForBucketEmptyAsync(int bucket, TimeSpan timeout)
         {
@@ -890,12 +918,24 @@ public sealed class OutboxRelayResilienceTests
             get;
         } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public void Reject(long id) => _rejected[id] = 0;
-        public void Accept(long id) => _rejected.TryRemove(id, out _);
-        public int Deliveries(long id) => _deliveries.GetValueOrDefault(id);
+        public void Reject(long id)
+        {
+            _rejected[id] = 0;
+        }
+        public void Accept(long id)
+        {
+            _rejected.TryRemove(id, out _);
+        }
+        public int Deliveries(long id)
+        {
+            return _deliveries.GetValueOrDefault(id);
+        }
         public int RejectedAttempts => Volatile.Read(ref _rejectedAttempts);
 
-        public ValueTask InitializeAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public async ValueTask<OutboxPublishResult> PublishAsync(
             IReadOnlyList<OutboxMessage> messages, string messageIdHeaderName,
@@ -928,7 +968,10 @@ public sealed class OutboxRelayResilienceTests
             return new OutboxPublishResult(acked, firstError);
         }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class PausedPublisher : IOutboxPublisher
@@ -942,7 +985,10 @@ public sealed class OutboxRelayResilienceTests
             get;
         } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public ValueTask InitializeAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask<OutboxPublishResult> PublishAsync(IReadOnlyList<OutboxMessage> messages,
             string messageIdHeaderName, CancellationToken cancellationToken = default)
@@ -951,7 +997,10 @@ public sealed class OutboxRelayResilienceTests
             return new ValueTask<OutboxPublishResult>(Completion.Task);
         }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class RenewableStore(ManualTimeProvider time) : IOutboxStore, IOutboxLeaseRenewalStore
@@ -1000,11 +1049,16 @@ public sealed class OutboxRelayResilienceTests
         }
 
         public ValueTask<IReadOnlyList<int>> GetBucketsWithPendingAsync(IReadOnlyList<int> buckets,
-            CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult<IReadOnlyList<int>>(MarkCount == 0 ? Buckets : []);
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromResult<IReadOnlyList<int>>(MarkCount == 0 ? Buckets : []);
+        }
 
         public ValueTask<IReadOnlyList<OutboxMessage>> GetNextBatchAsync(int bucket, int maxCount,
-            CancellationToken cancellationToken = default) => ValueTask.FromResult<IReadOnlyList<OutboxMessage>>(_batch);
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromResult<IReadOnlyList<OutboxMessage>>(_batch);
+        }
 
         public ValueTask MarkPublishedAsync(int bucket, IReadOnlyList<OutboxMessage> publishedMessages,
             CancellationToken cancellationToken = default)

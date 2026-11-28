@@ -196,13 +196,19 @@ public sealed class PartitionLaneStopTests
         }
     }
 
-    private static PartitionLane<string, string> CreateLane() => new(
-        new TopicPartition("stop", 0), 1,
-        static (_, _) => default, static _ =>
-        {
-        }, static (_, _) =>
-        {
-        });
+    private static PartitionLane<string, string> CreateLane()
+    {
+        return new(
+            new TopicPartition("stop", 0), 1,
+            static (_, _) => default, static _ =>
+            {
+            }, static (_, _) =>
+            {
+            });
+    }
 
-    private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private static TaskCompletionSource NewSignal()
+    {
+        return new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 }

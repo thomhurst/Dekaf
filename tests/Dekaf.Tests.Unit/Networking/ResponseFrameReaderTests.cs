@@ -146,13 +146,15 @@ public sealed class ResponseFrameReaderTests
     }
 
     private static ResponseFrameReader CreateAdmissionReader(Stream stream, List<bool> waits)
-        => new(
+    {
+        return new(
             socket: null,
             stream,
             receiveBufferSize: 4096,
             ResponseBufferPool.Default,
             new PipeMemoryPool(),
             onAdmissionWait: waits.Add);
+    }
 
     [Test]
     public async Task ReadFrameAsync_OversizedFetchProgressesOnlyAsSoleReservation()
@@ -459,7 +461,9 @@ public sealed class ResponseFrameReaderTests
     private static ResponseFrameReader CreateReader(
         out ScriptedReadStream stream,
         params byte[][] chunks)
-        => CreateReader(out stream, receiveBufferSize: 4096, chunks);
+    {
+        return CreateReader(out stream, receiveBufferSize: 4096, chunks);
+    }
 
     private static ResponseFrameReader CreateReader(
         out ScriptedReadStream stream,
@@ -471,7 +475,9 @@ public sealed class ResponseFrameReaderTests
     }
 
     private static byte[] BuildFrame(int correlationId, int payloadSize)
-        => ResponseFrameTestHelpers.BuildFrame(correlationId, payloadSize);
+    {
+        return ResponseFrameTestHelpers.BuildFrame(correlationId, payloadSize);
+    }
 
     private static async Task AssertPayloadAsync(ResponseFrame result, int payloadSize)
     {
@@ -532,13 +538,15 @@ internal static class ResponseFrameTestHelpers
         int receiveBufferSize = 4096,
         ResponseBufferPool? responseBufferPool = null,
         Action<int>? onBytesReceived = null)
-        => new(
+    {
+        return new(
             socket: null,
             stream,
             receiveBufferSize,
             responseBufferPool ?? ResponseBufferPool.Default,
             SharedMemoryPool,
             onBytesReceived);
+    }
 
     /// <summary>
     /// Builds a length-prefixed response frame: 4-byte size, 4-byte correlation id, then a
@@ -625,10 +633,14 @@ internal sealed class ScriptedReadStream(
     }
 
     public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
-        => ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+    {
+        return ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+    }
 
     public override int Read(byte[] buffer, int offset, int count)
-        => ReadAsync(buffer, offset, count, CancellationToken.None).GetAwaiter().GetResult();
+    {
+        return ReadAsync(buffer, offset, count, CancellationToken.None).GetAwaiter().GetResult();
+    }
 
     protected override void Dispose(bool disposing)
     {
@@ -639,7 +651,16 @@ internal sealed class ScriptedReadStream(
     public override void Flush()
     {
     }
-    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-    public override void SetLength(long value) => throw new NotSupportedException();
-    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    public override long Seek(long offset, SeekOrigin origin)
+    {
+        throw new NotSupportedException();
+    }
+    public override void SetLength(long value)
+    {
+        throw new NotSupportedException();
+    }
+    public override void Write(byte[] buffer, int offset, int count)
+    {
+        throw new NotSupportedException();
+    }
 }

@@ -126,16 +126,21 @@ internal sealed class ProducerInitializationHarness : IAsyncDisposable
     /// <c>manualMaxBlock</c>). A test calls it once it has observed the step the budget must
     /// interrupt, so the outcome does not depend on how quickly a loaded machine reaches that step.
     /// </summary>
-    public void ExpireMaxBlock() =>
+    public void ExpireMaxBlock()
+    {
         (Volatile.Read(ref _maxBlockBudget) ?? throw new InvalidOperationException("No initialization budget armed"))
             .Cancel();
+    }
 
-    public static InitProducerIdResponse Success() => new()
+    public static InitProducerIdResponse Success()
     {
-        ErrorCode = ErrorCode.None,
-        ProducerId = 1234,
-        ProducerEpoch = 7
-    };
+        return new()
+        {
+            ErrorCode = ErrorCode.None,
+            ProducerId = 1234,
+            ProducerEpoch = 7
+        };
+    }
 
     public async ValueTask DisposeAsync()
     {

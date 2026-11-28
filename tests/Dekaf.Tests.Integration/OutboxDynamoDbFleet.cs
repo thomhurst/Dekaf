@@ -76,12 +76,15 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
             dynamoDb, client, await DynamoDbLocalContainer.CreateTableAsync(client, bucketCount));
     }
 
-    public OutboxLeaseRequest Request(string relayId) => new()
+    public OutboxLeaseRequest Request(string relayId)
     {
-        RelayId = relayId,
-        BucketCount = Options.BucketCount,
-        LeaseDuration = LeaseDuration
-    };
+        return new()
+        {
+            RelayId = relayId,
+            BucketCount = Options.BucketCount,
+            LeaseDuration = LeaseDuration
+        };
+    }
 
     public DynamoDbOutboxStore Store(string relayId)
     {
@@ -97,7 +100,10 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
     /// Sets a relay's host clock off from the true time: positive runs ahead. It stays with
     /// the host, so a relay that crashes and restarts there keeps it.
     /// </summary>
-    public void SetClockOffset(string relayId, TimeSpan offset) => HostClockOf(relayId).Offset = offset;
+    public void SetClockOffset(string relayId, TimeSpan offset)
+    {
+        HostClockOf(relayId).Offset = offset;
+    }
 
     private HostClock HostClockOf(string relayId)
     {
@@ -126,10 +132,12 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
     }
 
     /// <summary>The buckets whose lease names the relay, expired or not.</summary>
-    public async Task<IReadOnlyList<int>> ReadNamedAsync(string relayId) =>
-        [.. (await ReadLeasesAsync())
+    public async Task<IReadOnlyList<int>> ReadNamedAsync(string relayId)
+    {
+        return [.. (await ReadLeasesAsync())
             .Where(item => item.TryGetValue("Owner", out var owner) && owner.S == relayId)
             .Select(BucketOf).Order()];
+    }
 
     private async Task<List<Dictionary<string, AttributeValue>>> ReadLeasesAsync()
     {
@@ -147,8 +155,10 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
         return response.Items ?? [];
     }
 
-    private static int BucketOf(Dictionary<string, AttributeValue> lease) =>
-        int.Parse(lease["SK"].S.AsSpan("LEASE#".Length), System.Globalization.CultureInfo.InvariantCulture);
+    private static int BucketOf(Dictionary<string, AttributeValue> lease)
+    {
+        return int.Parse(lease["SK"].S.AsSpan("LEASE#".Length), System.Globalization.CultureInfo.InvariantCulture);
+    }
 
     /// <summary>One acquisition round of one relay, as the relay service runs it.</summary>
     public async Task<IReadOnlyList<int>> AcquireAsync(string relayId)
@@ -287,8 +297,9 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
     /// store's own shape. No condition can refuse it once the release has freed the lease.
     /// </summary>
     /// <returns>Whether DynamoDB applied it.</returns>
-    public Task<bool> LandStragglingClaimAsync(string relayId, int bucket, DateTimeOffset roundStartedAt) =>
-        LandStragglingLeaseWriteAsync(bucket, new UpdateItemRequest
+    public Task<bool> LandStragglingClaimAsync(string relayId, int bucket, DateTimeOffset roundStartedAt)
+    {
+        return LandStragglingLeaseWriteAsync(bucket, new UpdateItemRequest
         {
             UpdateExpression = "SET #owner = :me, #expires = :expiry",
             ConditionExpression = "attribute_not_exists(#owner) OR attribute_not_exists(#expires) OR #expires <= :now",
@@ -299,6 +310,7 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
                 [":expiry"] = Ticks(roundStartedAt + LeaseDuration)
             }
         });
+    }
 
     /// <summary>
     /// The renewal of a lease the cancelled round had read with <paramref name="seenExpiry"/>,
@@ -306,8 +318,9 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
     /// </summary>
     /// <returns>Whether DynamoDB applied it.</returns>
     public Task<bool> LandStragglingKeepAsync(
-        string relayId, int bucket, DateTimeOffset seenExpiry, DateTimeOffset roundStartedAt) =>
-        LandStragglingLeaseWriteAsync(bucket, new UpdateItemRequest
+        string relayId, int bucket, DateTimeOffset seenExpiry, DateTimeOffset roundStartedAt)
+    {
+        return LandStragglingLeaseWriteAsync(bucket, new UpdateItemRequest
         {
             UpdateExpression = "SET #expires = :expiry",
             ConditionExpression = "#owner = :me AND #expires = :seen AND #expires <= :expiry",
@@ -318,6 +331,7 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
                 [":expiry"] = Ticks(roundStartedAt + LeaseDuration)
             }
         });
+    }
 
     private async Task<bool> LandStragglingLeaseWriteAsync(int bucket, UpdateItemRequest write)
     {
@@ -343,8 +357,10 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
         }
     }
 
-    private static AttributeValue Ticks(DateTimeOffset time) =>
-        new() { N = time.UtcTicks.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+    private static AttributeValue Ticks(DateTimeOffset time)
+    {
+        return new() { N = time.UtcTicks.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+    }
 
     /// <summary>A crash: the relay stops without a word. Its leases and heartbeat stay behind.</summary>
     public void Forget(string relayId)
@@ -366,8 +382,10 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
         }
     }
 
-    public string Describe(params string[] relayIds) =>
-        string.Join(" | ", relayIds.Select(relayId => $"{relayId}: {string.Join(',', Owned(relayId))}"));
+    public string Describe(params string[] relayIds)
+    {
+        return string.Join(" | ", relayIds.Select(relayId => $"{relayId}: {string.Join(',', Owned(relayId))}"));
+    }
 
     /// <summary>
     /// The safety property every scenario must hold at every step: no bucket has two relays
@@ -437,15 +455,24 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
             }
         }
 
-        public override DateTimeOffset GetUtcNow() => trueTime.GetUtcNow() + Offset;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return trueTime.GetUtcNow() + Offset;
+        }
     }
 
     internal sealed class ManualClock : TimeProvider
     {
         private long _utcTicks = new DateTimeOffset(2026, 9, 1, 8, 0, 0, TimeSpan.Zero).UtcTicks;
 
-        public override DateTimeOffset GetUtcNow() => new(Volatile.Read(ref _utcTicks), TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow()
+        {
+            return new(Volatile.Read(ref _utcTicks), TimeSpan.Zero);
+        }
 
-        public void Advance(TimeSpan duration) => Interlocked.Add(ref _utcTicks, duration.Ticks);
+        public void Advance(TimeSpan duration)
+        {
+            Interlocked.Add(ref _utcTicks, duration.Ticks);
+        }
     }
 }

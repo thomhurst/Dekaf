@@ -18,9 +18,18 @@ public sealed class LeaveGroupRequest : IKafkaRequest<LeaveGroupResponse>
         get; init;
     }
 
-    public static bool IsFlexibleVersion(short version) => version >= 4;
-    public static short GetRequestHeaderVersion(short version) => IsFlexibleVersion(version) ? (short)2 : (short)1;
-    public static short GetResponseHeaderVersion(short version) => IsFlexibleVersion(version) ? (short)1 : (short)0;
+    public static bool IsFlexibleVersion(short version)
+    {
+        return version >= 4;
+    }
+    public static short GetRequestHeaderVersion(short version)
+    {
+        return IsFlexibleVersion(version) ? (short)2 : (short)1;
+    }
+    public static short GetResponseHeaderVersion(short version)
+    {
+        return IsFlexibleVersion(version) ? (short)1 : (short)0;
+    }
 
     public void Write(ref KafkaProtocolWriter writer, short version)
     {

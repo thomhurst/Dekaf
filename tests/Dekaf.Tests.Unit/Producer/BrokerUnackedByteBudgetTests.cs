@@ -11,7 +11,10 @@ public sealed class BrokerUnackedByteBudgetTests
 {
     private static readonly long T0 = Stopwatch.Frequency;
 
-    private static long Seconds(double seconds) => (long)(seconds * Stopwatch.Frequency);
+    private static long Seconds(double seconds)
+    {
+        return (long)(seconds * Stopwatch.Frequency);
+    }
 
     [Test]
     public async Task InitialWindow_IsSixteenFixedRequestQuanta()
@@ -1350,28 +1353,34 @@ public sealed class BrokerUnackedByteBudgetTests
         await Assert.That(BrokerSender.GetCommonAdmissionGeneration(batches, 2)).IsEqualTo(0);
     }
 
-    private static BrokerUnackedByteBudget CreateBudget(long capBytes, long initialRequestBytes) =>
-        new(
+    private static BrokerUnackedByteBudget CreateBudget(long capBytes, long initialRequestBytes)
+    {
+        return new(
             targetSeconds: 0.010,
             floorBytes: 1,
             initialCapBytes: capBytes,
             initialRequestBytes: initialRequestBytes);
+    }
 
-    private static BrokerWindowController CreateController(bool latencyGovernorEnabled = false) =>
-        new(
+    private static BrokerWindowController CreateController(bool latencyGovernorEnabled = false)
+    {
+        return new(
             targetSeconds: 0.010,
             floorBytes: 1,
             capBytes: 10_000,
             initialRequestBytes: 100,
             latencyGovernorEnabled: latencyGovernorEnabled);
+    }
 
-    private static BrokerUnackedByteBudget CreateColdStartBudget() =>
-        new(
+    private static BrokerUnackedByteBudget CreateColdStartBudget()
+    {
+        return new(
             targetSeconds: 0.010,
             floorBytes: 1,
             initialCapBytes: 10_000,
             initialRequestBytes: 100,
             coldStartBudgetBytes: 100);
+    }
 
     private static void DriveBudgetEpoch(
         BrokerUnackedByteBudget budget,

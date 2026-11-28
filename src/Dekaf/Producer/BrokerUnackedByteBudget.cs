@@ -156,11 +156,15 @@ internal sealed class BrokerUnackedByteBudget
 
     internal long GovernedTargetDelayTicks => _controller.TargetDelayTicks;
 
-    internal static long ComputeCap(int batchSize, int connectionCount) =>
-        ComputeBudget(batchSize, connectionCount, CapBatchMultiplier);
+    internal static long ComputeCap(int batchSize, int connectionCount)
+    {
+        return ComputeBudget(batchSize, connectionCount, CapBatchMultiplier);
+    }
 
-    internal static long ComputeColdStartBudget(int batchSize, int connectionCount) =>
-        ComputeBudget(batchSize, connectionCount, batchMultiplier: 1);
+    internal static long ComputeColdStartBudget(int batchSize, int connectionCount)
+    {
+        return ComputeBudget(batchSize, connectionCount, batchMultiplier: 1);
+    }
 
     internal long UnackedBytes => Volatile.Read(ref _unackedBytes);
     internal long BudgetBytes => Volatile.Read(ref _budgetBytes);
@@ -221,8 +225,10 @@ internal sealed class BrokerUnackedByteBudget
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool IsOverBudget() =>
-        Volatile.Read(ref _unackedBytes) >= Volatile.Read(ref _budgetBytes);
+    public bool IsOverBudget()
+    {
+        return Volatile.Read(ref _unackedBytes) >= Volatile.Read(ref _budgetBytes);
+    }
 
     /// <summary>
     /// Unconditional ownership transfer used only when a live batch is rerouted. New appends
@@ -345,10 +351,12 @@ internal sealed class BrokerUnackedByteBudget
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal bool IsAdmissionFlushClaimActive(long claim) =>
-        claim != 0
+    internal bool IsAdmissionFlushClaimActive(long claim)
+    {
+        return claim != 0
         && Volatile.Read(ref _admissionFlushClaim) == claim
         && Volatile.Read(ref _pipelineBatchCount) == 0;
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void ReleaseAdmissionFlushClaim(long claim)
@@ -375,11 +383,15 @@ internal sealed class BrokerUnackedByteBudget
         Debug.Assert(remaining >= 0, "Broker pipeline batch count went negative.");
     }
 
-    public void ObserveWrittenUnackedBytes(long bytes) =>
+    public void ObserveWrittenUnackedBytes(long bytes)
+    {
         InterlockedHelper.RatchetUp(ref _pendingOutstandingPeakBytes, bytes);
+    }
 
     public void SetCap(long capBytes, long nowTicks)
-        => SetCap(capBytes, coldStartBudgetBytes: null, nowTicks);
+    {
+        SetCap(capBytes, coldStartBudgetBytes: null, nowTicks);
+    }
 
     public void SetCap(long capBytes, long? coldStartBudgetBytes, long nowTicks)
     {
@@ -410,13 +422,15 @@ internal sealed class BrokerUnackedByteBudget
         long sendTimestamp,
         bool appLimited,
         long oldestBatchTimestamp = 0,
-        long admissionGeneration = 0) =>
-        new(
+        long admissionGeneration = 0)
+    {
+        return new(
             sendTimestamp,
             appLimited,
             oldestBatchTimestamp,
             Volatile.Read(ref _unackedBytes),
             admissionGeneration);
+    }
 
     /// <summary>
     /// Records one fully successful request using logical bytes. Controller publication is
@@ -452,7 +466,10 @@ internal sealed class BrokerUnackedByteBudget
     /// NotLeaderOrFollower during startup elections) would stay clamped to a single request
     /// wave despite demonstrably draining data. Single-writer: owning send loop only.
     /// </summary>
-    public void NotePartialDeliverySuccess() => EndColdStartGate();
+    public void NotePartialDeliverySuccess()
+    {
+        EndColdStartGate();
+    }
 
     private void EndColdStartGate()
     {
@@ -482,13 +499,21 @@ internal sealed class BrokerUnackedByteBudget
         }
     }
 
-    internal long[] CopyRequestSizeHistogram() => CopyHistogram(_requestSizeLog2Histogram);
-    internal long[] CopyRequestRttMicrosHistogram() => CopyHistogram(_requestRttMicrosLog2Histogram);
+    internal long[] CopyRequestSizeHistogram()
+    {
+        return CopyHistogram(_requestSizeLog2Histogram);
+    }
+    internal long[] CopyRequestRttMicrosHistogram()
+    {
+        return CopyHistogram(_requestRttMicrosLog2Histogram);
+    }
 
-    internal long[] CopyAdmissionBlockMicrosHistogram() =>
-        _admissionBlockMicrosLog2Histogram is { } histogram
+    internal long[] CopyAdmissionBlockMicrosHistogram()
+    {
+        return _admissionBlockMicrosLog2Histogram is { } histogram
             ? CopyHistogram(histogram)
             : [];
+    }
 
     internal BrokerBudgetProbeEvent[] CopyProbeEvents()
     {
@@ -571,10 +596,12 @@ internal sealed class BrokerUnackedByteBudget
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private long GetPublishedBudget(long controllerWindowBytes) =>
-        _awaitingInitialAcknowledgement
+    private long GetPublishedBudget(long controllerWindowBytes)
+    {
+        return _awaitingInitialAcknowledgement
             ? Math.Min(_coldStartBudgetBytes, controllerWindowBytes)
             : controllerWindowBytes;
+    }
 
     private static long ComputeBudget(
         int batchSize,

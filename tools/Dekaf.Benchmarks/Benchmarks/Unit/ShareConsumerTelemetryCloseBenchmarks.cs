@@ -29,8 +29,14 @@ public class ShareConsumerTelemetryCloseBenchmarks
     }
 
     [Benchmark]
-    public Task CloseSession() => _requests.CloseSession();
+    public Task CloseSession()
+    {
+        return _requests.CloseSession();
+    }
 
     [GlobalCleanup]
-    public Task Cleanup() => _requests.Cleanup();
+    public Task Cleanup()
+    {
+        return _requests.Cleanup();
+    }
 }

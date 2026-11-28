@@ -29,13 +29,22 @@ public class BinaryKeyDispatchBenchmarks
     }
 
     [Benchmark(OperationsPerInvoke = RecordCount)]
-    public Task ByteArray() => DispatchAsync(_binary, MaxConcurrentHandlers);
+    public Task ByteArray()
+    {
+        return DispatchAsync(_binary, MaxConcurrentHandlers);
+    }
 
     [Benchmark(OperationsPerInvoke = RecordCount)]
-    public Task RawMemory() => DispatchAsync(_memory, MaxConcurrentHandlers);
+    public Task RawMemory()
+    {
+        return DispatchAsync(_memory, MaxConcurrentHandlers);
+    }
 
     [Benchmark(OperationsPerInvoke = RecordCount)]
-    public Task StringControl() => DispatchAsync(_strings, MaxConcurrentHandlers);
+    public Task StringControl()
+    {
+        return DispatchAsync(_strings, MaxConcurrentHandlers);
+    }
 
     private static ConsumeResult<TKey, string>[] CreateRecords<TKey>(IDeserializer<TKey> deserializer)
     {
@@ -138,10 +147,16 @@ public class DistinctBinaryKeyDispatchBenchmarks
     }
 
     [Benchmark(OperationsPerInvoke = RecordCount)]
-    public Task ByteArray() => BinaryKeyDispatchBenchmarks.DispatchAsync(_binary, MaxConcurrentHandlers);
+    public Task ByteArray()
+    {
+        return BinaryKeyDispatchBenchmarks.DispatchAsync(_binary, MaxConcurrentHandlers);
+    }
 
     [Benchmark(OperationsPerInvoke = RecordCount)]
-    public Task RawMemory() => BinaryKeyDispatchBenchmarks.DispatchAsync(_memory, MaxConcurrentHandlers);
+    public Task RawMemory()
+    {
+        return BinaryKeyDispatchBenchmarks.DispatchAsync(_memory, MaxConcurrentHandlers);
+    }
 
     private ConsumeResult<TKey, string>[] CreateRecords<TKey>(IDeserializer<TKey> deserializer)
     {
@@ -199,6 +214,9 @@ public class SharedSuffixBinaryKeyDispatchBenchmarks
     }
 
     [Benchmark(OperationsPerInvoke = RecordCount)]
-    public Task RawMemory() => BinaryKeyDispatchBenchmarks.DispatchAsync(_records,
-        maxConcurrentHandlers: 2, holdAllWorkers: true);
+    public Task RawMemory()
+    {
+        return BinaryKeyDispatchBenchmarks.DispatchAsync(_records,
+            maxConcurrentHandlers: 2, holdAllWorkers: true);
+    }
 }

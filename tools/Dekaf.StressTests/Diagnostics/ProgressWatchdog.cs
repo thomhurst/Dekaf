@@ -70,7 +70,10 @@ internal sealed class StallDetector
         return StallAction.None;
     }
 
-    internal TimeSpan GetStallDuration(TimeSpan now) => now - _lastProgressAt;
+    internal TimeSpan GetStallDuration(TimeSpan now)
+    {
+        return now - _lastProgressAt;
+    }
 }
 
 /// <summary>
@@ -179,8 +182,9 @@ internal sealed class ProgressWatchdog : IDisposable
         }
     }
 
-    internal ProgressWatchdog CreateSibling() =>
-        new(
+    internal ProgressWatchdog CreateSibling()
+    {
+        return new(
             Path.GetDirectoryName(_diagnosticsDirectory)!,
             _captureAfter,
             _exitAfter,
@@ -188,8 +192,12 @@ internal sealed class ProgressWatchdog : IDisposable
             _exitProcess,
             _captureManagedStackReport,
             _diagnosticsCaptureTimeout);
+    }
 
-    internal bool WaitForWorkerExit(TimeSpan timeout) => _thread.Join(timeout);
+    internal bool WaitForWorkerExit(TimeSpan timeout)
+    {
+        return _thread.Join(timeout);
+    }
 
     public void Dispose()
     {
@@ -446,7 +454,8 @@ internal sealed class ProgressWatchdog : IDisposable
         string path,
         ActiveRun activeRun,
         DateTimeOffset capturedAt,
-        string error) =>
+        string error)
+    {
         WriteArtifact(path, JsonSerializer.Serialize(new
         {
             CapturedAtUtc = capturedAt,
@@ -454,6 +463,7 @@ internal sealed class ProgressWatchdog : IDisposable
             activeRun.Scenario,
             Error = error
         }, JsonOptions));
+    }
 
     private void CaptureConsumerDiagnostics(
         string path,
@@ -517,7 +527,8 @@ internal sealed class ProgressWatchdog : IDisposable
         string path,
         ActiveRun activeRun,
         DateTimeOffset capturedAt,
-        string error) =>
+        string error)
+    {
         WriteArtifact(path, JsonSerializer.Serialize(new
         {
             CapturedAtUtc = capturedAt,
@@ -525,6 +536,7 @@ internal sealed class ProgressWatchdog : IDisposable
             activeRun.Scenario,
             Error = error
         }, JsonOptions));
+    }
 
     private static void WriteArtifact(string path, string contents)
     {
@@ -577,6 +589,9 @@ internal sealed class ProgressWatchdog : IDisposable
     {
         private ProgressWatchdog? _owner = owner;
 
-        public void Dispose() => Interlocked.Exchange(ref _owner, null)?.StopTracking(registrationId);
+        public void Dispose()
+        {
+            Interlocked.Exchange(ref _owner, null)?.StopTracking(registrationId);
+        }
     }
 }

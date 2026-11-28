@@ -99,12 +99,15 @@ public sealed class OAuthBearerAzureImdsOptions
         }
     }
 
-    private OAuthBearerAzureImdsOptions Clone() => new()
+    private OAuthBearerAzureImdsOptions Clone()
     {
-        TokenEndpoint = TokenEndpoint,
-        ApiVersion = ApiVersion,
-        Resource = Resource,
-        ClientId = ClientId,
-        TokenRefreshBufferSeconds = TokenRefreshBufferSeconds
-    };
+        return new()
+        {
+            TokenEndpoint = TokenEndpoint,
+            ApiVersion = ApiVersion,
+            Resource = Resource,
+            ClientId = ClientId,
+            TokenRefreshBufferSeconds = TokenRefreshBufferSeconds
+        };
+    }
 }

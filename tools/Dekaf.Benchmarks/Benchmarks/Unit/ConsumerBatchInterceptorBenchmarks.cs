@@ -73,7 +73,10 @@ public class ConsumerBatchInterceptorBenchmarks
     }
 
     [Benchmark(OperationsPerInvoke = MessageCount)]
-    public ValueTask<int> Enumerate() => EnumerateCore(validate: false);
+    public ValueTask<int> Enumerate()
+    {
+        return EnumerateCore(validate: false);
+    }
 
     private async ValueTask<int> EnumerateCore(bool validate)
     {

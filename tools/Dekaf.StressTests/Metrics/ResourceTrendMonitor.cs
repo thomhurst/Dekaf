@@ -48,7 +48,9 @@ internal sealed class ResourceTrendMonitor(
     // Cancellation can race an exact timer tick. Treat a shorter tail as the same interval so it
     // cannot add a near-zero-rate point, while retaining a substantial partial interval.
     internal static bool ShouldCaptureFinalSample(TimeSpan elapsedSinceLastSample, TimeSpan sampleInterval)
-        => elapsedSinceLastSample >= TimeSpan.FromTicks(sampleInterval.Ticks / 2);
+    {
+        return elapsedSinceLastSample >= TimeSpan.FromTicks(sampleInterval.Ticks / 2);
+    }
 
     internal ResourceTrendSnapshot GetSnapshot(ResourceTrendThresholds thresholds)
     {
@@ -113,7 +115,10 @@ internal sealed class ResourceTrendMonitor(
             $"Consumed={sample.ConsumedMessagesPerSecond:N0}msg/s");
     }
 
-    private static double ToMib(long bytes) => bytes / (1024.0 * 1024);
+    private static double ToMib(long bytes)
+    {
+        return bytes / (1024.0 * 1024);
+    }
 }
 
 internal sealed class ResourceTrendSnapshot

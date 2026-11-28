@@ -125,12 +125,14 @@ internal static class ConfluentStressTestHelpers
         ConfluentKafka.Message<TKey, TValue> message,
         Action<ConfluentKafka.DeliveryReport<TKey, TValue>>? deliveryHandler,
         CancellationToken cancellationToken)
-        => ConfluentProducerBackpressure.ProduceWithBackpressure(
+    {
+        ConfluentProducerBackpressure.ProduceWithBackpressure(
             producer,
             topic,
             message,
             deliveryHandler,
             cancellationToken);
+    }
 
     /// <summary>
     /// Produces one message and records the full delivery round-trip into
@@ -261,12 +263,14 @@ internal static class ConfluentStressTestHelpers
         long acceptedMessages,
         ThroughputTracker throughput,
         string operation)
-        => StressTestHelpers.WaitForEndOffsetCatchUpAsync(
+    {
+        return StressTestHelpers.WaitForEndOffsetCatchUpAsync(
             () => Task.FromResult(QueryTotalEndOffset(options.BootstrapServers, options.Topic, options.Partitions)),
             startOffset,
             acceptedMessages,
             throughput,
             operation);
+    }
 
     /// <summary>
     /// Flushes the producer, recording an error when messages remain queued after the

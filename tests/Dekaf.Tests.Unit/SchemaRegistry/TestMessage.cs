@@ -128,9 +128,15 @@ public sealed class TestMessage : IMessage<TestMessage>, IBufferMessage
         return Id == other.Id && Name == other.Name && Value.Equals(other.Value);
     }
 
-    public override bool Equals(object? obj) => Equals(obj as TestMessage);
+    public override bool Equals(object? obj)
+    {
+        return Equals(obj as TestMessage);
+    }
 
-    public override int GetHashCode() => HashCode.Combine(Id, Name, Value);
+    public override int GetHashCode()
+    {
+        return HashCode.Combine(Id, Name, Value);
+    }
 
     public void MergeFrom(TestMessage message)
     {

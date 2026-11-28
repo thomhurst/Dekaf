@@ -98,15 +98,19 @@ internal sealed class OutboxDynamoDbCluster : IAsyncDisposable
         return pod;
     }
 
-    public Task StartPodsAsync(params string[] names) => Task.WhenAll(names.Select(StartPodAsync));
+    public Task StartPodsAsync(params string[] names)
+    {
+        return Task.WhenAll(names.Select(StartPodAsync));
+    }
 
     /// <summary>
     /// Runs writers until <paramref name="stop"/> is cancelled. Every key belongs to one
     /// writer, which enqueues its sequence numbers one after another, so each key has a
     /// defined enqueue order, as an aggregate under optimistic concurrency has.
     /// </summary>
-    public Task RunWritersAsync(int writers, int keysPerWriter, CancellationToken stop, int? messagesPerKey = null) =>
-        Task.WhenAll(Enumerable.Range(0, writers).Select(writer => Task.Run(async () =>
+    public Task RunWritersAsync(int writers, int keysPerWriter, CancellationToken stop, int? messagesPerKey = null)
+    {
+        return Task.WhenAll(Enumerable.Range(0, writers).Select(writer => Task.Run(async () =>
         {
             var outbox = new DynamoDbOutboxWriter(_client, Options);
             for (var sequence = 0; !stop.IsCancellationRequested && sequence != messagesPerKey; sequence++)
@@ -126,6 +130,7 @@ internal sealed class OutboxDynamoDbCluster : IAsyncDisposable
                 }
             }
         })));
+    }
 
     /// <summary>The unexpired owner of every bucket, read from the table.</summary>
     public async Task<Dictionary<int, string>> ReadOwnersAsync()
@@ -461,7 +466,10 @@ internal sealed class OutboxDynamoDbCluster : IAsyncDisposable
             // One publisher call at a time per relay, so the generator needs no lock.
             private readonly Random _random = new(StringComparer.Ordinal.GetHashCode(pod.Name));
 
-            public ValueTask InitializeAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+            public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
+            {
+                return ValueTask.CompletedTask;
+            }
 
             public async ValueTask<OutboxPublishResult> PublishAsync(
                 IReadOnlyList<OutboxMessage> messages, string messageIdHeaderName, CancellationToken cancellationToken = default)
@@ -503,7 +511,10 @@ internal sealed class OutboxDynamoDbCluster : IAsyncDisposable
                     acknowledged, acknowledged == messages.Count ? null : new IOException("Simulated broker failure."));
             }
 
-            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+            public ValueTask DisposeAsync()
+            {
+                return ValueTask.CompletedTask;
+            }
 
             private async Task AssertNoPeerOwnsAsync(int bucket)
             {

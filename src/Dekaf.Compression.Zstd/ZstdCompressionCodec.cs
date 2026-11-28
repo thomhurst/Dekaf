@@ -43,7 +43,10 @@ public sealed class ZstdCompressionCodec : ICompressionCodecWithLevel
     public CompressionType Type => CompressionType.Zstd;
 
     /// <inheritdoc />
-    public ICompressionCodec WithCompressionLevel(int compressionLevel) => new ZstdCompressionCodec(compressionLevel);
+    public ICompressionCodec WithCompressionLevel(int compressionLevel)
+    {
+        return new ZstdCompressionCodec(compressionLevel);
+    }
 
     public void Compress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
     {

@@ -63,8 +63,14 @@ public class ShareConsumerBufferedTelemetryBenchmarks
     }
 
     [Benchmark]
-    public ValueTask<long> PollWindow() => _poll.PollWindow();
+    public ValueTask<long> PollWindow()
+    {
+        return _poll.PollWindow();
+    }
 
     [GlobalCleanup]
-    public Task Cleanup() => _poll.Cleanup();
+    public Task Cleanup()
+    {
+        return _poll.Cleanup();
+    }
 }

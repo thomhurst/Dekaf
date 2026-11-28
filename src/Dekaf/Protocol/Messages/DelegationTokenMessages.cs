@@ -22,9 +22,18 @@ public sealed class CreateDelegationTokenRequest : IKafkaRequest<CreateDelegatio
         get; init;
     } = -1;
 
-    public static bool IsFlexibleVersion(short version) => version >= 2;
-    public static short GetRequestHeaderVersion(short version) => IsFlexibleVersion(version) ? (short)2 : (short)1;
-    public static short GetResponseHeaderVersion(short version) => IsFlexibleVersion(version) ? (short)1 : (short)0;
+    public static bool IsFlexibleVersion(short version)
+    {
+        return version >= 2;
+    }
+    public static short GetRequestHeaderVersion(short version)
+    {
+        return IsFlexibleVersion(version) ? (short)2 : (short)1;
+    }
+    public static short GetResponseHeaderVersion(short version)
+    {
+        return IsFlexibleVersion(version) ? (short)1 : (short)0;
+    }
 
     public void Write(ref KafkaProtocolWriter writer, short version)
     {
@@ -94,10 +103,14 @@ internal static class DelegationTokenCodec
     }
 
     internal static string ReadString(ref KafkaProtocolReader reader, bool flexible)
-        => (flexible ? reader.ReadCompactString() : reader.ReadString()) ?? string.Empty;
+    {
+        return (flexible ? reader.ReadCompactString() : reader.ReadString()) ?? string.Empty;
+    }
 
     internal static byte[] ReadBytes(ref KafkaProtocolReader reader, bool flexible)
-        => (flexible ? reader.ReadCompactBytes() : reader.ReadBytes()) ?? [];
+    {
+        return (flexible ? reader.ReadCompactBytes() : reader.ReadBytes()) ?? [];
+    }
 }
 
 /// <summary>
@@ -216,9 +229,18 @@ public sealed class RenewDelegationTokenRequest : IKafkaRequest<RenewDelegationT
         get; init;
     } = -1;
 
-    public static bool IsFlexibleVersion(short version) => version >= 2;
-    public static short GetRequestHeaderVersion(short version) => IsFlexibleVersion(version) ? (short)2 : (short)1;
-    public static short GetResponseHeaderVersion(short version) => IsFlexibleVersion(version) ? (short)1 : (short)0;
+    public static bool IsFlexibleVersion(short version)
+    {
+        return version >= 2;
+    }
+    public static short GetRequestHeaderVersion(short version)
+    {
+        return IsFlexibleVersion(version) ? (short)2 : (short)1;
+    }
+    public static short GetResponseHeaderVersion(short version)
+    {
+        return IsFlexibleVersion(version) ? (short)1 : (short)0;
+    }
 
     public void Write(ref KafkaProtocolWriter writer, short version)
     {
@@ -294,9 +316,18 @@ public sealed class ExpireDelegationTokenRequest : IKafkaRequest<ExpireDelegatio
         get; init;
     } = -1;
 
-    public static bool IsFlexibleVersion(short version) => version >= 2;
-    public static short GetRequestHeaderVersion(short version) => IsFlexibleVersion(version) ? (short)2 : (short)1;
-    public static short GetResponseHeaderVersion(short version) => IsFlexibleVersion(version) ? (short)1 : (short)0;
+    public static bool IsFlexibleVersion(short version)
+    {
+        return version >= 2;
+    }
+    public static short GetRequestHeaderVersion(short version)
+    {
+        return IsFlexibleVersion(version) ? (short)2 : (short)1;
+    }
+    public static short GetResponseHeaderVersion(short version)
+    {
+        return IsFlexibleVersion(version) ? (short)1 : (short)0;
+    }
 
     public void Write(ref KafkaProtocolWriter writer, short version)
     {
@@ -368,9 +399,18 @@ public sealed class DescribeDelegationTokenRequest : IKafkaRequest<DescribeDeleg
         get; init;
     }
 
-    public static bool IsFlexibleVersion(short version) => version >= 2;
-    public static short GetRequestHeaderVersion(short version) => IsFlexibleVersion(version) ? (short)2 : (short)1;
-    public static short GetResponseHeaderVersion(short version) => IsFlexibleVersion(version) ? (short)1 : (short)0;
+    public static bool IsFlexibleVersion(short version)
+    {
+        return version >= 2;
+    }
+    public static short GetRequestHeaderVersion(short version)
+    {
+        return IsFlexibleVersion(version) ? (short)2 : (short)1;
+    }
+    public static short GetResponseHeaderVersion(short version)
+    {
+        return IsFlexibleVersion(version) ? (short)1 : (short)0;
+    }
 
     public void Write(ref KafkaProtocolWriter writer, short version)
     {

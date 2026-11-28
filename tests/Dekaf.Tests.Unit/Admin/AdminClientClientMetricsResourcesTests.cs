@@ -186,19 +186,22 @@ public sealed class AdminClientClientMetricsResourcesTests
         return (admin, connection);
     }
 
-    private static MetadataResponse CreateMetadataResponse() => new()
+    private static MetadataResponse CreateMetadataResponse()
     {
-        Brokers =
-        [
-            new BrokerMetadata
-            {
-                NodeId = 1,
-                Host = "localhost",
-                Port = 9092
-            }
-        ],
-        ClusterId = "test-cluster",
-        ControllerId = 1,
-        Topics = []
-    };
+        return new()
+        {
+            Brokers =
+            [
+                new BrokerMetadata
+                {
+                    NodeId = 1,
+                    Host = "localhost",
+                    Port = 9092
+                }
+            ],
+            ClusterId = "test-cluster",
+            ControllerId = 1,
+            Topics = []
+        };
+    }
 }

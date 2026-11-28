@@ -196,11 +196,14 @@ public sealed class ShareConsumerDeadLetterQueueTests
             .Throws<ArgumentException>();
     }
 
-    private static ShareConsumerOptions Options(string? topic, bool? copyRecord = null) => new()
+    private static ShareConsumerOptions Options(string? topic, bool? copyRecord = null)
     {
-        BootstrapServers = ["localhost:9092"],
-        GroupId = "offset-reset",
-        DeadLetterQueueTopic = topic,
-        DeadLetterQueueCopyRecord = copyRecord
-    };
+        return new()
+        {
+            BootstrapServers = ["localhost:9092"],
+            GroupId = "offset-reset",
+            DeadLetterQueueTopic = topic,
+            DeadLetterQueueCopyRecord = copyRecord
+        };
+    }
 }

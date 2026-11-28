@@ -50,5 +50,8 @@ public class InMemoryShareOffsetDescriptionBenchmarks
     }
 
     [GlobalCleanup]
-    public async Task Cleanup() => await _admin.DisposeAsync().ConfigureAwait(false);
+    public async Task Cleanup()
+    {
+        await _admin.DisposeAsync().ConfigureAwait(false);
+    }
 }

@@ -159,7 +159,9 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
     protected virtual ValueTask<MessageFailureDisposition> GetFailureDispositionAsync(
         MessageFailureContext<TKey, TValue> context,
         CancellationToken cancellationToken)
-        => new(MessageFailureDisposition.Redeliver);
+    {
+        return new(MessageFailureDisposition.Redeliver);
+    }
 
     /// <summary>
     /// Called when routing a message to the dead letter queue fails.
@@ -881,12 +883,15 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
     /// Asks the assignment itself: before .NET 9 it is typed as a read-only collection, whose
     /// LINQ <c>Contains</c> would enumerate it rather than use a set's own lookup.
     /// </summary>
-    private static bool AssignmentContains(IEnumerable<TopicPartition> assignment, TopicPartition partition) => assignment switch
+    private static bool AssignmentContains(IEnumerable<TopicPartition> assignment, TopicPartition partition)
     {
-        IReadOnlySet<TopicPartition> set => set.Contains(partition),
-        ICollection<TopicPartition> collection => collection.Contains(partition),
-        _ => assignment.Contains(partition)
-    };
+        return assignment switch
+        {
+            IReadOnlySet<TopicPartition> set => set.Contains(partition),
+            ICollection<TopicPartition> collection => collection.Contains(partition),
+            _ => assignment.Contains(partition)
+        };
+    }
 
     /// <summary>
     /// Ends the in-flight record's local handling when its partition was revoked, lost or
@@ -923,7 +928,9 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
     /// under <see cref="_postponementsLock"/>.
     /// </summary>
     private void RewindForPendingRevocation(ConsumeResult<TKey, TValue> result)
-        => TryRewind(result, result.Offset, result.LeaderEpoch ?? -1, whileRevocationPending: true);
+    {
+        TryRewind(result, result.Offset, result.LeaderEpoch ?? -1, whileRevocationPending: true);
+    }
 
     /// <summary>
     /// Pauses the record's partition and seeks it to <paramref name="offset"/> if the record's
@@ -1004,8 +1011,10 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
         return !AbandonIfOwnershipChanged(result);
     }
 
-    private static int GetNextRetryTopicFailureCount(int previousFailureCount) =>
-        previousFailureCount == int.MaxValue ? int.MaxValue : previousFailureCount + 1;
+    private static int GetNextRetryTopicFailureCount(int previousFailureCount)
+    {
+        return previousFailureCount == int.MaxValue ? int.MaxValue : previousFailureCount + 1;
+    }
 
     /// <summary>
     /// Sends a DLQ or retry-topic copy, awaiting broker acknowledgment when

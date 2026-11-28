@@ -89,17 +89,26 @@ public class HostedShareConsumerPollRetryTests(KafkaTestContainer kafka) : Kafka
         }
         public long AcquisitionStartedTimestamp => ((IHostedShareConsumer)inner).AcquisitionStartedTimestamp;
         public void ObserveAcknowledgements(ShareAcknowledgementCommitCallback observer)
-            => ((IHostedShareConsumer)inner).ObserveAcknowledgements(observer);
+        {
+            ((IHostedShareConsumer)inner).ObserveAcknowledgements(observer);
+        }
         public void ObserveAcknowledgements(ShareAcknowledgementCommitCallback observer, CancellationToken requestCancellationToken)
-            => ((IHostedShareConsumer)inner).ObserveAcknowledgements(observer, requestCancellationToken);
+        {
+            ((IHostedShareConsumer)inner).ObserveAcknowledgements(observer, requestCancellationToken);
+        }
         public void AbandonAcquisition(string topic, int partition, long offset)
-            => ((IHostedShareConsumer)inner).AbandonAcquisition(topic, partition, offset);
+        {
+            ((IHostedShareConsumer)inner).AbandonAcquisition(topic, partition, offset);
+        }
         public ShareAcknowledgementMode AcknowledgementMode => ShareAcknowledgementMode.Explicit;
         public StringSet Subscription => inner.Subscription;
         public PartitionSet Assignment => inner.Assignment;
         public string? MemberId => inner.MemberId;
         public int? AcquisitionLockTimeoutMs => inner.AcquisitionLockTimeoutMs;
-        public ValueTask InitializeAsync(CancellationToken cancellationToken = default) => inner.InitializeAsync(cancellationToken);
+        public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
+        {
+            return inner.InitializeAsync(cancellationToken);
+        }
         public IKafkaShareConsumer<string, string> Subscribe(params string[] topics)
         {
             inner.Subscribe(topics);
@@ -124,9 +133,20 @@ public class HostedShareConsumerPollRetryTests(KafkaTestContainer kafka) : Kafka
             }
         }
         public void Acknowledge(ShareConsumeResult<string, string> record, AcknowledgeType type = AcknowledgeType.Accept)
-            => inner.Acknowledge(record, type);
-        public ValueTask CommitAsync(CancellationToken cancellationToken = default) => inner.CommitAsync(cancellationToken);
-        public ValueTask CloseAsync(CancellationToken cancellationToken = default) => inner.CloseAsync(cancellationToken);
-        public ValueTask DisposeAsync() => inner.DisposeAsync();
+        {
+            inner.Acknowledge(record, type);
+        }
+        public ValueTask CommitAsync(CancellationToken cancellationToken = default)
+        {
+            return inner.CommitAsync(cancellationToken);
+        }
+        public ValueTask CloseAsync(CancellationToken cancellationToken = default)
+        {
+            return inner.CloseAsync(cancellationToken);
+        }
+        public ValueTask DisposeAsync()
+        {
+            return inner.DisposeAsync();
+        }
     }
 }

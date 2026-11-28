@@ -62,7 +62,9 @@ public class ShareConsumerRenewalBenchmarks
 
     [Benchmark]
     public void AcknowledgeExistingRenewal()
-        => _consumer.Acknowledge(_record, AcknowledgeType.Renew);
+    {
+        _consumer.Acknowledge(_record, AcknowledgeType.Renew);
+    }
 
     // Includes the existing per-renewed-record state allocation; dictionary capacity is steady-state.
     [Benchmark]

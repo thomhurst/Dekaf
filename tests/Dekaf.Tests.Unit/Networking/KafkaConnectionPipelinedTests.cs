@@ -570,7 +570,9 @@ public sealed class KafkaConnectionPipelinedTests
     }
 
     private static ResponseFrameReader CreateFrameReader(Stream stream)
-        => ResponseFrameTestHelpers.CreateReader(stream);
+    {
+        return ResponseFrameTestHelpers.CreateReader(stream);
+    }
 
     private static void SetPrivateField<T>(KafkaConnection connection, string name, T value)
     {

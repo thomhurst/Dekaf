@@ -217,26 +217,31 @@ public sealed class ProgressWatchdogTests
         return path;
     }
 
-    private static string GetDiagnosticsDirectory(string outputDirectory) =>
-        Path.Combine(outputDirectory, ProgressWatchdog.ArtifactsDirectoryName);
-
-    private static ConsumerDiagnosticSnapshot CreateConsumerSnapshot() => new()
+    private static string GetDiagnosticsDirectory(string outputDirectory)
     {
-        CapturedAtUtc = DateTimeOffset.UtcNow,
-        FetchPositions = [new ConsumerPartitionOffsetDiagnostic("topic", 0, 42)],
-        Assignment = [new ConsumerTopicPartitionDiagnostic("topic", 0)],
-        PrefetchedBytes = 1_024,
-        PendingFetchDepth = 1,
-        PrefetchBufferDepth = 2,
-        PrefetchDepth = 3,
-        PendingRevocations = [new ConsumerTopicPartitionDiagnostic("topic", 1)],
-        PendingRevocationMarkerPresent = true,
-        PendingRevocationClearPending = true,
-        PendingDivergingEpochResets = [],
-        FetchBufferEpoch = 7,
-        MinimumFetchBufferEpoch = 6,
-        MinimumFetchBufferEpochsByPartition = [new ConsumerPartitionEpochDiagnostic("topic", 0, 6)],
-        AdaptivePartitionFetchBytes = 1_048_576,
-        AdaptiveFetchMaxBytes = 50_000_000
-    };
+        return Path.Combine(outputDirectory, ProgressWatchdog.ArtifactsDirectoryName);
+    }
+
+    private static ConsumerDiagnosticSnapshot CreateConsumerSnapshot()
+    {
+        return new()
+        {
+            CapturedAtUtc = DateTimeOffset.UtcNow,
+            FetchPositions = [new ConsumerPartitionOffsetDiagnostic("topic", 0, 42)],
+            Assignment = [new ConsumerTopicPartitionDiagnostic("topic", 0)],
+            PrefetchedBytes = 1_024,
+            PendingFetchDepth = 1,
+            PrefetchBufferDepth = 2,
+            PrefetchDepth = 3,
+            PendingRevocations = [new ConsumerTopicPartitionDiagnostic("topic", 1)],
+            PendingRevocationMarkerPresent = true,
+            PendingRevocationClearPending = true,
+            PendingDivergingEpochResets = [],
+            FetchBufferEpoch = 7,
+            MinimumFetchBufferEpoch = 6,
+            MinimumFetchBufferEpochsByPartition = [new ConsumerPartitionEpochDiagnostic("topic", 0, 6)],
+            AdaptivePartitionFetchBytes = 1_048_576,
+            AdaptiveFetchMaxBytes = 50_000_000
+        };
+    }
 }

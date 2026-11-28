@@ -760,7 +760,9 @@ public sealed partial class ShareConsumerCoordinatorTests
     }
 
     private static ShareGroupHeartbeatResponse Success(
-        int epoch, ShareGroupHeartbeatAssignment? assignment, int heartbeatIntervalMs = 60_000) => new()
+        int epoch, ShareGroupHeartbeatAssignment? assignment, int heartbeatIntervalMs = 60_000)
+    {
+        return new()
         {
             ErrorCode = ErrorCode.None,
             MemberId = "member-1",
@@ -768,6 +770,7 @@ public sealed partial class ShareConsumerCoordinatorTests
             HeartbeatIntervalMs = heartbeatIntervalMs,
             Assignment = assignment
         };
+    }
 
     /// <summary>
     /// A coordinator subscribed to topic "first" on a single broker that answers every

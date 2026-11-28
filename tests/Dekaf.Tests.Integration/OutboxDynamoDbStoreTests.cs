@@ -433,7 +433,9 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
     }
 
     private static OutboxMessage Message(
-        int bucket, byte[]? key = null, byte[]? value = null, DateTimeOffset? createdAt = null) => new()
+        int bucket, byte[]? key = null, byte[]? value = null, DateTimeOffset? createdAt = null)
+    {
+        return new()
         {
             MessageId = Guid.NewGuid(),
             Bucket = bucket,
@@ -442,6 +444,7 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
             Value = value,
             CreatedAtUtc = createdAt ?? DateTimeOffset.UtcNow
         };
+    }
 
     private static async Task<Guid> EnqueueOneAsync(IDynamoDbOutboxWriter writer, int bucket)
     {
@@ -450,17 +453,20 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
         return message.MessageId;
     }
 
-    private static TransactWriteItem BusinessPut(DynamoDbOutboxOptions options, string orderId) => new()
+    private static TransactWriteItem BusinessPut(DynamoDbOutboxOptions options, string orderId)
     {
-        Put = new Put
+        return new()
         {
-            TableName = options.TableName,
-            Item = new Dictionary<string, AttributeValue>
+            Put = new Put
             {
-                ["PK"] = new() { S = "ORDER#" + orderId },
-                ["SK"] = new() { S = "ORDER" }
-            },
-            ConditionExpression = "attribute_not_exists(PK)"
-        }
-    };
+                TableName = options.TableName,
+                Item = new Dictionary<string, AttributeValue>
+                {
+                    ["PK"] = new() { S = "ORDER#" + orderId },
+                    ["SK"] = new() { S = "ORDER" }
+                },
+                ConditionExpression = "attribute_not_exists(PK)"
+            }
+        };
+    }
 }

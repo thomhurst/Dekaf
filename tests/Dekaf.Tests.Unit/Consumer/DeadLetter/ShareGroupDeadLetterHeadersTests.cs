@@ -128,8 +128,9 @@ public sealed class ShareGroupDeadLetterHeadersTests
         }
     }
 
-    private static List<Header> BrokerHeaders() =>
-    [
+    private static List<Header> BrokerHeaders()
+    {
+        return [
         Utf8(ShareGroupDeadLetterHeaders.TopicKey, "orders"),
         Utf8(ShareGroupDeadLetterHeaders.PartitionKey, "3"),
         Utf8(ShareGroupDeadLetterHeaders.OffsetKey, "9000000000"),
@@ -137,6 +138,10 @@ public sealed class ShareGroupDeadLetterHeadersTests
         Utf8(ShareGroupDeadLetterHeaders.DeliveryCountKey, "5"),
         Utf8(ShareGroupDeadLetterHeaders.MessageKey, "Offset delivery count exceeded the threshold.")
     ];
+    }
 
-    private static Header Utf8(string key, string value) => new(key, Encoding.UTF8.GetBytes(value));
+    private static Header Utf8(string key, string value)
+    {
+        return new(key, Encoding.UTF8.GetBytes(value));
+    }
 }

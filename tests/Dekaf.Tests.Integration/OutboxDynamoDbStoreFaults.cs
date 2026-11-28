@@ -32,7 +32,10 @@ internal sealed class OutboxDynamoDbStoreFaults(
     public int LostAnswers => Volatile.Read(ref _lostAnswers);
 
     /// <summary>The table recovers: no request is faulted from here on.</summary>
-    public void Heal() => _healed = true;
+    public void Heal()
+    {
+        _healed = true;
+    }
 
     /// <summary>What becomes of one request: the callback of a store's client.</summary>
     public ValueTask<OutboxDynamoDbFault> Decide(AmazonWebServiceRequest request)

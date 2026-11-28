@@ -48,8 +48,10 @@ internal sealed class RecordHeaderRoutingPlan
     internal bool NeedsMaterializedHeaders =>
         KeyRequiresMaterializedHeaders || ValueRequiresMaterializedHeaders;
 
-    internal bool TryGetSlot(string headerName, out int slot) =>
-        _slots.TryGetValue(headerName, out slot);
+    internal bool TryGetSlot(string headerName, out int slot)
+    {
+        return _slots.TryGetValue(headerName, out slot);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal int GetRoutingTailCapacity(int headerCount)
@@ -70,8 +72,10 @@ internal sealed class RecordHeaderRoutingPlan
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static int GetRoutingTailBucket(int slot, int mask) =>
-        (int)((uint)slot * 2654435761U) & mask;
+    internal static int GetRoutingTailBucket(int slot, int mask)
+    {
+        return (int)((uint)slot * 2654435761U) & mask;
+    }
 
     internal static RecordHeaderRoutingPlan? Create<TKey, TValue>(
         IDeserializer<TKey>? keyDeserializer,
@@ -309,15 +313,19 @@ internal interface ICallerOwnedHeaderDeserializer<out T>
 internal static class RecordHeaderDeserializer
 {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static bool UsesCallerOwnedHeaders<T>(IDeserializer<T> deserializer) =>
-        deserializer is ICallerOwnedHeaderDeserializer<T>
+    internal static bool UsesCallerOwnedHeaders<T>(IDeserializer<T> deserializer)
+    {
+        return deserializer is ICallerOwnedHeaderDeserializer<T>
         || deserializer is IRecordHeaderDeserializer { ConsumesRecordHeaders: true };
+    }
 
-    internal static IDeserializer<T> WrapIfNeeded<T>(IDeserializer<T> deserializer) =>
-        deserializer is IRecordHeaderDeserializer<T>
+    internal static IDeserializer<T> WrapIfNeeded<T>(IDeserializer<T> deserializer)
+    {
+        return deserializer is IRecordHeaderDeserializer<T>
         || deserializer is not IRecordHeaderDeserializer { ConsumesRecordHeaders: true }
             ? deserializer
             : new RecordHeaderDeserializerAdapter<T>(deserializer);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static T DeserializeCallerOwned<T>(
@@ -344,13 +352,15 @@ internal static class RecordHeaderDeserializer
         IDeserializer<T> deserializer,
         ReadOnlyMemory<byte> data,
         SerializationContext context,
-        in RecordHeaderRoutingLookup headers) =>
-        deserializer is IRecordHeaderDeserializer<T> headerDeserializer
+        in RecordHeaderRoutingLookup headers)
+    {
+        return deserializer is IRecordHeaderDeserializer<T> headerDeserializer
             ? headerDeserializer.Deserialize(
                 data,
                 context,
                 in headers)
             : DeserializeCallerOwned(deserializer, data, context);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static T DeserializeChild<T>(
@@ -420,8 +430,10 @@ internal sealed class RecordHeaderDeserializerAdapter<T>(IDeserializer<T> inner)
     ICallerOwnedHeaderDeserializer<T>,
     IRecordHeaderRoutingProvider
 {
-    public T Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
-        inner.Deserialize(data, context);
+    public T Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+    {
+        return inner.Deserialize(data, context);
+    }
 
     bool IAsyncDeserializerPreparationRequirement.RequiresPreparation =>
         inner is IAsyncDeserializerPreparer<T>
@@ -444,18 +456,22 @@ internal sealed class RecordHeaderDeserializerAdapter<T>(IDeserializer<T> inner)
     ValueTask IAsyncDeserializerPreparer<T>.PrepareAsync(
         ReadOnlyMemory<byte> data,
         SerializationContext context,
-        CancellationToken cancellationToken) =>
-        inner is IAsyncDeserializerPreparer<T> preparer
+        CancellationToken cancellationToken)
+    {
+        return inner is IAsyncDeserializerPreparer<T> preparer
             ? preparer.PrepareAsync(data, context, cancellationToken)
             : default;
+    }
 
     T IRecordHeaderDeserializer<T>.Deserialize(
         ReadOnlyMemory<byte> data,
         SerializationContext context,
-        in RecordHeaderRoutingLookup headers) =>
-        inner.Deserialize(
+        in RecordHeaderRoutingLookup headers)
+    {
+        return inner.Deserialize(
             data,
             RecordHeaderMaterializer.WithCallerOwnedHeaders(context, in headers));
+    }
 
     bool IRecordHeaderAsyncDeserializerPreparer<T>.TryDeserialize(
         ReadOnlyMemory<byte> data,
@@ -482,7 +498,10 @@ internal sealed class RecordHeaderDeserializerAdapter<T>(IDeserializer<T> inner)
 
     T ICallerOwnedHeaderDeserializer<T>.DeserializeCallerOwned(
         ReadOnlyMemory<byte> data,
-        SerializationContext context) => inner.Deserialize(data, context);
+        SerializationContext context)
+    {
+        return inner.Deserialize(data, context);
+    }
 
     void IRecordHeaderRoutingProvider.CollectHeaderNames(List<string> names)
     {
@@ -601,8 +620,10 @@ public struct SerializationContext
     /// </summary>
     public readonly bool IsKeyNull => KeyData.Equals(default(ReadOnlyMemory<byte>));
 
-    internal static ReadOnlyMemory<byte> NormalizeKeyData(ReadOnlyMemory<byte> keyData, bool isKeyNull) =>
-        isKeyNull ? default : keyData.IsEmpty ? Array.Empty<byte>() : keyData;
+    internal static ReadOnlyMemory<byte> NormalizeKeyData(ReadOnlyMemory<byte> keyData, bool isKeyNull)
+    {
+        return isKeyNull ? default : keyData.IsEmpty ? Array.Empty<byte>() : keyData;
+    }
 
     /// <summary>
     /// Whether the original data was null (as opposed to empty).

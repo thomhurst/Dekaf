@@ -27,7 +27,9 @@ internal sealed class CancelledCorrelationIdTracker
     }
 
     public bool TryRemove(int correlationId)
-        => _ids.TryRemove(correlationId, out _);
+    {
+        return _ids.TryRemove(correlationId, out _);
+    }
 
     internal int QueuedCount => _order.Count;
 

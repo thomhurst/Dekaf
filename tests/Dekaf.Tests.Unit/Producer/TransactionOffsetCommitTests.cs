@@ -698,9 +698,11 @@ public sealed class TransactionOffsetCommitTests
     }
 
     private static void SetField<T>(object target, string name, T value)
-        => target.GetType()
+    {
+        target.GetType()
             .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(target, value);
+    }
 
     private sealed class Harness(
         KafkaProducer<string, string> producer,
@@ -738,9 +740,15 @@ public sealed class TransactionOffsetCommitTests
     {
         private long _milliseconds;
 
-        internal long GetMilliseconds() => Volatile.Read(ref _milliseconds);
+        internal long GetMilliseconds()
+        {
+            return Volatile.Read(ref _milliseconds);
+        }
 
-        internal void Advance(int milliseconds) => Interlocked.Add(ref _milliseconds, milliseconds);
+        internal void Advance(int milliseconds)
+        {
+            Interlocked.Add(ref _milliseconds, milliseconds);
+        }
     }
 
     private sealed class RecordingConnection(
@@ -990,12 +998,19 @@ public sealed class TransactionOffsetCommitTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
-            => ValueTask.CompletedTask;
+        {
+            return ValueTask.CompletedTask;
+        }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask SendFireAndForgetAsync<TRequest, TResponse>(
             TRequest request,
@@ -1003,7 +1018,9 @@ public sealed class TransactionOffsetCommitTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(
             TRequest request,
@@ -1011,7 +1028,9 @@ public sealed class TransactionOffsetCommitTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
@@ -1019,7 +1038,9 @@ public sealed class TransactionOffsetCommitTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
@@ -1027,7 +1048,9 @@ public sealed class TransactionOffsetCommitTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
     }
 
     /// <summary>
@@ -1041,28 +1064,31 @@ public sealed class TransactionOffsetCommitTests
         short ApiVersion,
         string? CoordinatorKey);
 
-    private static MetadataResponse CreateMetadataResponse(Guid topicId) => new()
+    private static MetadataResponse CreateMetadataResponse(Guid topicId)
     {
-        Brokers = [new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 }],
-        Topics =
-        [
-            new TopicMetadata
-            {
-                ErrorCode = ErrorCode.None,
-                Name = "orders",
-                TopicId = topicId,
-                Partitions =
-                [
-                    new PartitionMetadata
-                    {
-                        ErrorCode = ErrorCode.None,
-                        PartitionIndex = 0,
-                        LeaderId = 1,
-                        ReplicaNodes = [1],
-                        IsrNodes = [1]
-                    }
-                ]
-            }
-        ]
-    };
+        return new()
+        {
+            Brokers = [new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 }],
+            Topics =
+            [
+                new TopicMetadata
+                {
+                    ErrorCode = ErrorCode.None,
+                    Name = "orders",
+                    TopicId = topicId,
+                    Partitions =
+                    [
+                        new PartitionMetadata
+                        {
+                            ErrorCode = ErrorCode.None,
+                            PartitionIndex = 0,
+                            LeaderId = 1,
+                            ReplicaNodes = [1],
+                            IsrNodes = [1]
+                        }
+                    ]
+                }
+            ]
+        };
+    }
 }

@@ -227,12 +227,14 @@ public sealed class ShareFetchRequestPartition
         => _acknowledgementBatches as ShareFetchAcknowledgementBatch;
 
     private static ShareFetchAcknowledgementBatch CreateAcknowledgementBatch(Dekaf.ShareConsumer.AcknowledgementBatchData batch)
-        => new()
+    {
+        return new()
         {
             FirstOffset = batch.FirstOffset,
             LastOffset = batch.LastOffset,
             AcknowledgeTypes = batch.PublicAcknowledgeTypes
         };
+    }
 
     /// <summary>
     /// Partition index.

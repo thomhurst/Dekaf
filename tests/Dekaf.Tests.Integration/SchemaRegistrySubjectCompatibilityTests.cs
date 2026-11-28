@@ -294,18 +294,24 @@ public sealed class SchemaRegistrySubjectCompatibilityTests(KafkaWithSchemaRegis
         dekafSerializer.Serialize(record, ref destination, CreateDekafContext(topic));
     }
 
-    private Confluent.SchemaRegistry.CachedSchemaRegistryClient CreateConfluentClient() =>
-        new(new Confluent.SchemaRegistry.SchemaRegistryConfig { Url = testInfra.RegistryUrl });
+    private Confluent.SchemaRegistry.CachedSchemaRegistryClient CreateConfluentClient()
+    {
+        return new(new Confluent.SchemaRegistry.SchemaRegistryConfig { Url = testInfra.RegistryUrl });
+    }
 
-    private SchemaRegistryClient CreateDekafClient() =>
-        new(new SchemaRegistryConfig { Url = testInfra.RegistryUrl });
+    private SchemaRegistryClient CreateDekafClient()
+    {
+        return new(new SchemaRegistryConfig { Url = testInfra.RegistryUrl });
+    }
 
-    private static Dekaf.Serialization.SerializationContext CreateDekafContext(string topic) =>
-        new()
+    private static Dekaf.Serialization.SerializationContext CreateDekafContext(string topic)
+    {
+        return new()
         {
             Topic = topic,
             Component = SerializationComponent.Value
         };
+    }
 
     private static async Task AssertPreparedIdMatchesWireFormat<T>(
         Dekaf.Serialization.ISerializer<T> serializer,

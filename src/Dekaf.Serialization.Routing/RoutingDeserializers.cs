@@ -162,18 +162,22 @@ public sealed class TopicRoutingDeserializer<TBase> :
         throw MissingRoute("topic", context.Topic, context);
     }
 
-    void IRecordHeaderRoutingProvider.CollectHeaderNames(List<string> names) =>
+    void IRecordHeaderRoutingProvider.CollectHeaderNames(List<string> names)
+    {
         _routes.CollectHeaderNames(names);
+    }
 
     private static SerializationException MissingRoute(
         string routeKind,
         string routeValue,
-        SerializationContext context) =>
-        new($"No {routeKind} deserializer route is registered for '{routeValue}'.")
+        SerializationContext context)
+    {
+        return new($"No {routeKind} deserializer route is registered for '{routeValue}'.")
         {
             Topic = context.Topic,
             Component = context.Component
         };
+    }
 }
 
 /// <summary>
@@ -386,13 +390,17 @@ public sealed class SchemaIdRoutingDeserializer<TBase> :
         throw MissingRoute(schemaId, context);
     }
 
-    void IRecordHeaderRoutingProvider.CollectHeaderNames(List<string> names) =>
+    void IRecordHeaderRoutingProvider.CollectHeaderNames(List<string> names)
+    {
         _routes.CollectHeaderNames(names);
+    }
 
     // A tombstone reaches value deserializers as empty data with IsNull set. It carries no
     // Confluent frame, so it maps to null like the Schema Registry deserializers do.
-    private static bool IsTombstone(SerializationContext context) =>
-        context is { IsNull: true, Component: SerializationComponent.Value };
+    private static bool IsTombstone(SerializationContext context)
+    {
+        return context is { IsNull: true, Component: SerializationComponent.Value };
+    }
 
     private static int ReadSchemaId(ReadOnlyMemory<byte> data, SerializationContext context)
     {
@@ -408,12 +416,14 @@ public sealed class SchemaIdRoutingDeserializer<TBase> :
         };
     }
 
-    private static SerializationException MissingRoute(int schemaId, SerializationContext context) =>
-        new($"No schema-ID deserializer route is registered for '{schemaId}'.")
+    private static SerializationException MissingRoute(int schemaId, SerializationContext context)
+    {
+        return new($"No schema-ID deserializer route is registered for '{schemaId}'.")
         {
             Topic = context.Topic,
             Component = context.Component
         };
+    }
 }
 
 internal sealed class AsyncDeserializerRoute<TBase, TDerived>(IDeserializer<TDerived> deserializer) :
@@ -429,8 +439,10 @@ internal sealed class AsyncDeserializerRoute<TBase, TDerived>(IDeserializer<TDer
 {
     private readonly IDeserializer<TDerived> _deserializer = deserializer;
 
-    public TBase Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
-        _deserializer.Deserialize(data, context);
+    public TBase Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+    {
+        return _deserializer.Deserialize(data, context);
+    }
 
     bool IAsyncDeserializerPreparationRequirement.RequiresPreparation =>
         DeserializerPreparation.RequiresPreparation(_deserializer);
@@ -457,22 +469,26 @@ internal sealed class AsyncDeserializerRoute<TBase, TDerived>(IDeserializer<TDer
     ValueTask IAsyncDeserializerPreparer<TBase>.PrepareAsync(
         ReadOnlyMemory<byte> data,
         SerializationContext context,
-        CancellationToken cancellationToken) =>
-        DeserializerPreparation.PrepareAsync(
+        CancellationToken cancellationToken)
+    {
+        return DeserializerPreparation.PrepareAsync(
             _deserializer,
             data,
             context,
             cancellationToken);
+    }
 
     TBase IRecordHeaderDeserializer<TBase>.Deserialize(
         ReadOnlyMemory<byte> data,
         SerializationContext context,
-        in RecordHeaderRoutingLookup headers) =>
-        RecordHeaderDeserializer.DeserializeChild(
+        in RecordHeaderRoutingLookup headers)
+    {
+        return RecordHeaderDeserializer.DeserializeChild(
             _deserializer,
             data,
             context,
             in headers);
+    }
 
     bool IRecordHeaderAsyncDeserializerPreparer<TBase>.TryDeserialize(
         ReadOnlyMemory<byte> data,
@@ -499,18 +515,22 @@ internal sealed class AsyncDeserializerRoute<TBase, TDerived>(IDeserializer<TDer
         ReadOnlyMemory<byte> data,
         SerializationContext context,
         RecordHeaderRoutingLookup headers,
-        CancellationToken cancellationToken) =>
-        DeserializerPreparation.PrepareAsync(
+        CancellationToken cancellationToken)
+    {
+        return DeserializerPreparation.PrepareAsync(
             _deserializer,
             data,
             context,
             headers,
             cancellationToken);
+    }
 
     TBase ICallerOwnedHeaderDeserializer<TBase>.DeserializeCallerOwned(
         ReadOnlyMemory<byte> data,
-        SerializationContext context) =>
-        RecordHeaderDeserializer.DeserializeCallerOwned(_deserializer, data, context);
+        SerializationContext context)
+    {
+        return RecordHeaderDeserializer.DeserializeCallerOwned(_deserializer, data, context);
+    }
 
     void IRecordHeaderRoutingProvider.CollectHeaderNames(List<string> names)
     {

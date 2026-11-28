@@ -188,8 +188,10 @@ public sealed class StreamTaskTests
             ReadOnlySpan<byte> value,
             bool valueIsNull,
             long timestamp,
-            Headers? headers) =>
+            Headers? headers)
+        {
             Records.Add(new Sent(topic, partition, key.ToArray(), valueIsNull ? null : value.ToArray()));
+        }
     }
 
     private sealed class CountingEngine : IStateStoreEngine
@@ -210,7 +212,10 @@ public sealed class StreamTaskTests
             return new Store(this);
         }
 
-        public IWindowBytesStore CreateWindowStore(StateStoreContext context) => throw new NotSupportedException();
+        public IWindowBytesStore CreateWindowStore(StateStoreContext context)
+        {
+            throw new NotSupportedException();
+        }
 
         private sealed class Store(CountingEngine engine) : IKeyValueBytesStore
         {
@@ -226,9 +231,15 @@ public sealed class StreamTaskTests
             {
             }
 
-            public bool Delete(ReadOnlySpan<byte> key) => false;
+            public bool Delete(ReadOnlySpan<byte> key)
+            {
+                return false;
+            }
 
-            public void Dispose() => engine.Disposed++;
+            public void Dispose()
+            {
+                engine.Disposed++;
+            }
         }
     }
 

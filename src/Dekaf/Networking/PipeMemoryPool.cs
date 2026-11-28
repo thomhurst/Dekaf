@@ -146,7 +146,9 @@ internal sealed class PipeMemoryPool : MemoryPool<byte>
     /// sends (hundreds of Rent/Dispose cycles per second per connection).
     /// </summary>
     private void ReturnOwner(PooledMemoryOwner owner)
-        => _ownerPool.Return(owner);
+    {
+        _ownerPool.Return(owner);
+    }
 
     protected override void Dispose(bool disposing)
     {
@@ -208,13 +210,19 @@ internal sealed class PipeMemoryPool : MemoryPool<byte>
     private readonly struct PooledMemoryOwnerPolicy(PipeMemoryPool owner)
         : Reservoir.IPooledObjectPolicy<PooledMemoryOwner>, Reservoir.INonThrowingResetPolicy
     {
-        public PooledMemoryOwner Create() => new(owner);
+        public PooledMemoryOwner Create()
+        {
+            return new(owner);
+        }
 
         // The byte array has already been returned before its owner enters this pool.
         public void Destroy(PooledMemoryOwner item)
         {
         }
 
-        public bool TryReset(PooledMemoryOwner item) => true;
+        public bool TryReset(PooledMemoryOwner item)
+        {
+            return true;
+        }
     }
 }

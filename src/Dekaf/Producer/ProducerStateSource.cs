@@ -33,13 +33,19 @@ internal sealed class ProducerStateSource
     }
 
     internal Measurement<long> BufferUsedBytes()
-        => new(_accumulator.BufferedBytes, _clientIdTag);
+    {
+        return new(_accumulator.BufferedBytes, _clientIdTag);
+    }
 
     internal Measurement<long> BufferLimitBytes()
-        => new((long)_accumulator.MaxBufferMemory, _clientIdTag);
+    {
+        return new((long)_accumulator.MaxBufferMemory, _clientIdTag);
+    }
 
     internal Measurement<long> BufferPressureEvents()
-        => new(_accumulator.BufferPressureEvents, _clientIdTag);
+    {
+        return new(_accumulator.BufferPressureEvents, _clientIdTag);
+    }
 
     internal IEnumerable<Measurement<T>> BudgetValues<T>(Func<BrokerUnackedByteBudget, T> selector)
         where T : struct
@@ -59,5 +65,7 @@ internal sealed class ProducerStateSource
     }
 
     private static KeyValuePair<string, object?> BrokerTag(int brokerId)
-        => new(DekafDiagnostics.DekafBrokerId, brokerId);
+    {
+        return new(DekafDiagnostics.DekafBrokerId, brokerId);
+    }
 }

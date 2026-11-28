@@ -57,5 +57,8 @@ public class ShareConsumerResubscribeBenchmarks
     }
 
     [GlobalCleanup]
-    public Task Cleanup() => _poll.Cleanup();
+    public Task Cleanup()
+    {
+        return _poll.Cleanup();
+    }
 }

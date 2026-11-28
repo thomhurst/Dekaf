@@ -258,20 +258,23 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
         }
     }
 
-    private static ProducerOptions CreateOptions() => new()
+    private static ProducerOptions CreateOptions()
     {
-        BootstrapServers = ["localhost:9092"],
-        MaxInFlightRequestsPerConnection = 5,
-        ConnectionsPerBroker = 1,
-        EnableAdaptiveConnections = false,
-        EnableIdempotence = true,
-        Acks = Acks.All,
-        DeliveryTimeoutMs = 120_000,
-        RequestTimeoutMs = 120_000,
-        RetryBackoffMs = 1,
-        RetryBackoffMaxMs = 1,
-        LingerMs = 0
-    };
+        return new()
+        {
+            BootstrapServers = ["localhost:9092"],
+            MaxInFlightRequestsPerConnection = 5,
+            ConnectionsPerBroker = 1,
+            EnableAdaptiveConnections = false,
+            EnableIdempotence = true,
+            Acks = Acks.All,
+            DeliveryTimeoutMs = 120_000,
+            RequestTimeoutMs = 120_000,
+            RetryBackoffMs = 1,
+            RetryBackoffMaxMs = 1,
+            LingerMs = 0
+        };
+    }
 
     /// <summary>
     /// A batch of <paramref name="recordCount"/> records stamped with the given producer ID and
@@ -317,9 +320,15 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
     {
         private ProducerIdAndEpoch _value = initial;
 
-        public ProducerIdAndEpoch Read() => Volatile.Read(ref _value);
+        public ProducerIdAndEpoch Read()
+        {
+            return Volatile.Read(ref _value);
+        }
 
-        public void Write(ProducerIdAndEpoch value) => Volatile.Write(ref _value, value);
+        public void Write(ProducerIdAndEpoch value)
+        {
+            Volatile.Write(ref _value, value);
+        }
     }
 
     private enum Fault
@@ -385,7 +394,9 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
         public int BumpCapableFaults => Volatile.Read(ref _bumpCapableFaults);
 
         public void Register(RecordBatch recordBatch, TopicPartition partition, long firstOrdinal, int recordCount)
-            => _identities[recordBatch] = (partition, firstOrdinal, recordCount);
+        {
+            _identities[recordBatch] = (partition, firstOrdinal, recordCount);
+        }
 
         public (IConnectionPool Pool, TestKafkaConnection Connection) CreateConnection()
         {
@@ -396,7 +407,10 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
             return (pool, connection);
         }
 
-        public void Stop() => _outstanding.Writer.TryComplete();
+        public void Stop()
+        {
+            _outstanding.Writer.TryComplete();
+        }
 
         public async Task RunResponsePumpAsync(CancellationToken cancellationToken)
         {

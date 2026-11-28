@@ -56,7 +56,10 @@ public sealed class VaultStaticTokenProvider : IVaultTokenProvider
         return new ValueTask<string>(_token);
     }
 
-    private static bool ContainsNewLine(string value) => value.Contains('\r') || value.Contains('\n');
+    private static bool ContainsNewLine(string value)
+    {
+        return value.Contains('\r') || value.Contains('\n');
+    }
 }
 
 /// <summary>
@@ -441,8 +444,10 @@ public sealed class VaultTransitHttpClient : IVaultTransitClient
 
     internal static ValueTask<byte[]> ReadResponseBytesAsync(
         HttpContent content,
-        CancellationToken cancellationToken) =>
-        ReadResponseBytesAsync(content, ArrayPool<byte>.Shared, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return ReadResponseBytesAsync(content, ArrayPool<byte>.Shared, cancellationToken);
+    }
 
     internal static async ValueTask<byte[]> ReadResponseBytesAsync(
         HttpContent content,
@@ -623,7 +628,9 @@ public sealed class VaultTransitHttpClient : IVaultTransitClient
     }
 
     private static void ReturnSensitiveBuffer(byte[] buffer)
-        => ReturnSensitiveBuffer(ArrayPool<byte>.Shared, buffer);
+    {
+        ReturnSensitiveBuffer(ArrayPool<byte>.Shared, buffer);
+    }
 
     private static void ReturnSensitiveBuffer(ArrayPool<byte> bufferPool, byte[] buffer)
     {

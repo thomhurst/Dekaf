@@ -706,13 +706,15 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
         string propertyName,
         string? legacyPropertyName,
         string? optionValue,
-        string? environmentVariable = null) =>
-        TryGetNonEmptyValue(properties, propertyName, legacyPropertyName, out var value)
+        string? environmentVariable = null)
+    {
+        return TryGetNonEmptyValue(properties, propertyName, legacyPropertyName, out var value)
             ? value
             : Normalize(optionValue)
                 ?? (environmentVariable is null
                     ? null
                     : Normalize(_environmentVariableReader(environmentVariable)));
+    }
 
     private static bool TryGetNonEmptyValue(
         IReadOnlyDictionary<string, string>? properties,
@@ -748,7 +750,10 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
         return false;
     }
 
-    private static string? Normalize(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+    private static string? Normalize(string? value)
+    {
+        return string.IsNullOrWhiteSpace(value) ? null : value;
+    }
 
     private static string? ReadCertificateAuthority(string? file)
     {
@@ -804,7 +809,9 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
         return material;
     }
 
-    private static bool IsAliCloudFailure(Exception exception) => exception is
+    private static bool IsAliCloudFailure(Exception exception)
+    {
+        return exception is
         TeaException
         or TeaRetryableException
         or TeaUnretryableException
@@ -815,17 +822,21 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
         or FormatException
         or InvalidOperationException
         or ArgumentException;
+    }
 
     private readonly record struct OperationConfiguration(string KeyId, ClientCacheKey ClientConfiguration);
 
-    private static string CredentialTypeName(CredentialKind credentialKind) => credentialKind switch
+    private static string CredentialTypeName(CredentialKind credentialKind)
     {
-        CredentialKind.Default => "default",
-        CredentialKind.AccessKey => "access_key",
-        CredentialKind.Sts => "sts",
-        CredentialKind.RamRoleArn => "ram_role_arn",
-        _ => throw new ArgumentOutOfRangeException(nameof(credentialKind))
-    };
+        return credentialKind switch
+        {
+            CredentialKind.Default => "default",
+            CredentialKind.AccessKey => "access_key",
+            CredentialKind.Sts => "sts",
+            CredentialKind.RamRoleArn => "ram_role_arn",
+            _ => throw new ArgumentOutOfRangeException(nameof(credentialKind))
+        };
+    }
 
     private enum CredentialKind
     {
@@ -850,24 +861,30 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
         string? StsEndpoint,
         string? RoleExternalId)
     {
-        internal AliCloudKmsClientConfiguration ToConfiguration() => new()
+        internal AliCloudKmsClientConfiguration ToConfiguration()
         {
-            RegionId = RegionId,
-            Endpoint = Endpoint,
-            CertificateAuthority = ReadCertificateAuthority(CertificateAuthorityFile),
-            CredentialType = CredentialType,
-            AccessKeyId = AccessKeyId,
-            AccessKeySecret = AccessKeySecret,
-            SecurityToken = SecurityToken,
-            RoleArn = RoleArn,
-            RoleSessionName = RoleSessionName,
-            RoleSessionExpiration = RoleSessionExpiration,
-            Policy = Policy,
-            StsEndpoint = StsEndpoint,
-            RoleExternalId = RoleExternalId
-        };
+            return new()
+            {
+                RegionId = RegionId,
+                Endpoint = Endpoint,
+                CertificateAuthority = ReadCertificateAuthority(CertificateAuthorityFile),
+                CredentialType = CredentialType,
+                AccessKeyId = AccessKeyId,
+                AccessKeySecret = AccessKeySecret,
+                SecurityToken = SecurityToken,
+                RoleArn = RoleArn,
+                RoleSessionName = RoleSessionName,
+                RoleSessionExpiration = RoleSessionExpiration,
+                Policy = Policy,
+                StsEndpoint = StsEndpoint,
+                RoleExternalId = RoleExternalId
+            };
+        }
 
-        public override string ToString() => nameof(ClientCacheKey);
+        public override string ToString()
+        {
+            return nameof(ClientCacheKey);
+        }
     }
 
     private sealed class BoundedClientCache(

@@ -10,26 +10,32 @@ public sealed class PartitionedNullKeyTests
     [Arguments(1)]
     [Arguments(2)]
     [Arguments(3)]
-    public Task WireNullAndEmptyKeys_RunInSeparateLanes(int keyKind) => keyKind switch
+    public Task WireNullAndEmptyKeys_RunInSeparateLanes(int keyKind)
     {
-        0 => VerifyAsync(Serializers.ByteArray),
-        1 => VerifyAsync(Serializers.RawBytes),
-        2 => VerifyAsync(new BinaryDeserializer<Memory<byte>>(static data => data.ToArray().AsMemory())),
-        3 => VerifyAsync(new BinaryDeserializer<ArraySegment<byte>>(static data => new(data.ToArray()))),
-        _ => throw new ArgumentOutOfRangeException(nameof(keyKind))
-    };
+        return keyKind switch
+        {
+            0 => VerifyAsync(Serializers.ByteArray),
+            1 => VerifyAsync(Serializers.RawBytes),
+            2 => VerifyAsync(new BinaryDeserializer<Memory<byte>>(static data => data.ToArray().AsMemory())),
+            3 => VerifyAsync(new BinaryDeserializer<ArraySegment<byte>>(static data => new(data.ToArray()))),
+            _ => throw new ArgumentOutOfRangeException(nameof(keyKind))
+        };
+    }
 
     [Test]
     [Arguments(0)]
     [Arguments(1)]
     [Arguments(2)]
-    public Task WireNullAndDeserializedNullKeys_RunInSeparateLanes(int keyKind) => keyKind switch
+    public Task WireNullAndDeserializedNullKeys_RunInSeparateLanes(int keyKind)
     {
-        0 => VerifyAsync(new BinaryDeserializer<byte[]?>(static _ => null)),
-        1 => VerifyAsync(new BinaryDeserializer<string?>(static _ => null)),
-        2 => VerifyAsync(new BinaryDeserializer<int?>(static _ => null)),
-        _ => throw new ArgumentOutOfRangeException(nameof(keyKind))
-    };
+        return keyKind switch
+        {
+            0 => VerifyAsync(new BinaryDeserializer<byte[]?>(static _ => null)),
+            1 => VerifyAsync(new BinaryDeserializer<string?>(static _ => null)),
+            2 => VerifyAsync(new BinaryDeserializer<int?>(static _ => null)),
+            _ => throw new ArgumentOutOfRangeException(nameof(keyKind))
+        };
+    }
 
     private static async Task VerifyAsync<TKey>(IDeserializer<TKey> deserializer)
     {
@@ -90,13 +96,21 @@ public sealed class PartitionedNullKeyTests
     }
 
     private static ConsumeResult<TKey, string> Message<TKey>(long offset, bool isKeyNull, IDeserializer<TKey> deserializer)
-        => new("topic", 0, offset, ReadOnlyMemory<byte>.Empty, isKeyNull, "value"u8.ToArray(), false,
+    {
+        return new("topic", 0, offset, ReadOnlyMemory<byte>.Empty, isKeyNull, "value"u8.ToArray(), false,
             null, 0, TimestampType.CreateTime, null, deserializer, Serializers.String);
+    }
 
-    private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private static TaskCompletionSource NewSignal()
+    {
+        return new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 
     private sealed class BinaryDeserializer<TKey>(Func<ReadOnlyMemory<byte>, TKey> deserialize) : IDeserializer<TKey>
     {
-        public TKey Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) => deserialize(data);
+        public TKey Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return deserialize(data);
+        }
     }
 }

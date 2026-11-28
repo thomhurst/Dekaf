@@ -82,6 +82,9 @@ public static class AdminClientTopicIdExtensions
             : throw CreateNotSupportedException(adminClient);
     }
 
-    private static NotSupportedException CreateNotSupportedException(IAdminClient adminClient) => new(
+    private static NotSupportedException CreateNotSupportedException(IAdminClient adminClient)
+    {
+        return new(
         $"Admin client type '{adminClient.GetType().FullName}' does not support topic-ID operations.");
+    }
 }

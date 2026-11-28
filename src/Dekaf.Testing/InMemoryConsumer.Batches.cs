@@ -250,8 +250,9 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
 
     // Stops iteration once the partition is revoked or repositioned, and holds the rest of
     // the batch once it is paused, as the real consumer does.
-    private BatchIterationGuard CreateBatchIterationGuard(BatchSelection selection) =>
-        new(epoch: null, capturedVersion: 0, partition =>
+    private BatchIterationGuard CreateBatchIterationGuard(BatchSelection selection)
+    {
+        return new(epoch: null, capturedVersion: 0, partition =>
         {
             lock (_gate)
             {
@@ -265,6 +266,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
                     : BatchIterationStatus.Continue;
             }
         });
+    }
 
     private Action<TopicPartition, long, int>? CreateBatchOffsetStore()
     {
@@ -470,14 +472,18 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
         }
     }
 
-    private bool IsBatchSelectionCurrentUnderLock(BatchSelection selection) =>
-        GetCurrentAssignmentUnderLock().Contains(selection.Partition) &&
+    private bool IsBatchSelectionCurrentUnderLock(BatchSelection selection)
+    {
+        return GetCurrentAssignmentUnderLock().Contains(selection.Partition) &&
         _positions.TryGetValue(selection.Partition, out var position) &&
         position == selection.Position &&
         GetRepositionVersionUnderLock(selection.Partition) <= selection.RepositionSequence;
+    }
 
-    private void MarkRepositionedUnderLock(TopicPartition partition) =>
+    private void MarkRepositionedUnderLock(TopicPartition partition)
+    {
         _repositionVersions[partition] = ++_repositionSequence;
+    }
 
     private void MarkAllRepositionedUnderLock()
     {
@@ -485,6 +491,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
         _repositionResetVersion = ++_repositionSequence;
     }
 
-    private long GetRepositionVersionUnderLock(TopicPartition partition) =>
-        _repositionVersions.TryGetValue(partition, out var version) ? version : _repositionResetVersion;
+    private long GetRepositionVersionUnderLock(TopicPartition partition)
+    {
+        return _repositionVersions.TryGetValue(partition, out var version) ? version : _repositionResetVersion;
+    }
 }

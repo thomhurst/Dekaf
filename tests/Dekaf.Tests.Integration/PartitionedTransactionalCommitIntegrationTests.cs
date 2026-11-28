@@ -50,6 +50,88 @@ public sealed class PartitionedTransactionalCommitIntegrationTests(KafkaTestCont
         await Assert.That(values.Distinct().Count()).IsEqualTo(2 * RecordsPerPartition);
     }
 
+    [Test]
+    public async Task RunPartitionedAsync_TransactionalDrainStopDuringPeriodicCommit_CommitsInFlightOutput(CancellationToken cancellationToken)
+    {
+        var input = await KafkaContainer.CreateTestTopicAsync();
+        var output = await KafkaContainer.CreateTestTopicAsync();
+        var groupId = $"partitioned-txn-drain-{Guid.NewGuid():N}";
+
+        await using (var inputProducer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync(cancellationToken))
+        {
+            await inputProducer.ProduceAsync(input, "key", "value", cancellationToken);
+        }
+
+        await using var producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithTransactionalId($"{groupId}-txn")
+            .WithAcks(Acks.All)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync(cancellationToken);
+        await producer.InitTransactionsAsync(cancellationToken);
+
+        await using var consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId(groupId)
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithOffsetCommitMode(OffsetCommitMode.Manual)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync(cancellationToken);
+        consumer.Subscribe(input);
+
+        var control = new PartitionedProcessingControl();
+        var produced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(60));
+        using var stop = new CancellationTokenSource();
+        var run = consumer.RunPartitionedAsync(
+            async (context, message, handlerCancellation) =>
+            {
+                await producer.ProduceAsync(output, message.Key, message.Value, handlerCancellation);
+                produced.TrySetResult();
+
+                // Stay in flight until shutdown asks the handler to finish.
+                var stopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                using var registration = context.StopRequestedToken.Register(() => stopping.TrySetResult());
+                await stopping.Task.WaitAsync(handlerCancellation);
+            },
+            new PartitionedProcessingOptions
+            {
+                Control = control,
+                CommitPolicy = PartitionCommitPolicy.CommitCompletedInTransaction,
+                CommitInterval = TimeSpan.FromMilliseconds(100),
+                StopPolicy = PartitionStopPolicy.Drain,
+                TransactionalProducer = PartitionedTransactionalProducer.Create(producer)
+            },
+            stop.Token).AsTask();
+
+        await produced.Task.WaitAsync(timeout.Token);
+        // Stop while the periodic commit waits for the in-flight handler.
+        var runtime = (PartitionedConsumerRuntime<string, string>)control.Target!;
+        while (!runtime.IsTransactionReadGateClosed)
+        {
+            await Task.Delay(1, timeout.Token);
+        }
+
+        await stop.CancelAsync();
+        try
+        {
+            await run.WaitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException) when (!timeout.IsCancellationRequested)
+        {
+        }
+
+        var committed = await consumer.GetCommittedOffsetsAsync([new TopicPartition(input, 0)], cancellationToken);
+        await Assert.That(committed[new TopicPartition(input, 0)].Offset).IsEqualTo(1);
+        var values = await ReadCommittedAsync(output, expected: 1, cancellationToken);
+        await Assert.That(values.Count).IsEqualTo(1);
+        await Assert.That(values[0]).IsEqualTo("value");
+    }
+
     private async Task<Exception?> RunTransformAsync(
         string input,
         string output,

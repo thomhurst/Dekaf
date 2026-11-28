@@ -3522,16 +3522,19 @@ public sealed class TransactionTests
         RetiredConnection
     }
 
-    private static Exception CreateTransportFailure(TransportFailureKind kind) => kind switch
+    private static Exception CreateTransportFailure(TransportFailureKind kind)
     {
-        TransportFailureKind.ConnectionReset => new SocketException((int)SocketError.ConnectionReset),
-        TransportFailureKind.ConnectionRefused => new SocketException((int)SocketError.ConnectionRefused),
-        TransportFailureKind.IoFailure => new IOException("Connection closed unexpectedly"),
-        TransportFailureKind.DnsFailure => new DnsResolutionException(
-            "coordinator", 9092, new SocketException((int)SocketError.HostNotFound)),
-        TransportFailureKind.SetupTimeout => new TimeoutException("Connection setup timed out"),
-        _ => new ObjectDisposedException("KafkaConnection")
-    };
+        return kind switch
+        {
+            TransportFailureKind.ConnectionReset => new SocketException((int)SocketError.ConnectionReset),
+            TransportFailureKind.ConnectionRefused => new SocketException((int)SocketError.ConnectionRefused),
+            TransportFailureKind.IoFailure => new IOException("Connection closed unexpectedly"),
+            TransportFailureKind.DnsFailure => new DnsResolutionException(
+                "coordinator", 9092, new SocketException((int)SocketError.HostNotFound)),
+            TransportFailureKind.SetupTimeout => new TimeoutException("Connection setup timed out"),
+            _ => new ObjectDisposedException("KafkaConnection")
+        };
+    }
 
     private static void SetFinalizedTransactionVersion(KafkaProducer<string, string> producer, short version)
     {
@@ -3811,15 +3814,24 @@ public sealed class TransactionTests
             return true;
         }
 
-        public void ReleaseLease() => Interlocked.Decrement(ref _leaseCount);
+        public void ReleaseLease()
+        {
+            Interlocked.Decrement(ref _leaseCount);
+        }
         public void BeginRetirement()
         {
         }
         public void CompleteRetirement()
         {
         }
-        public ValueTask ConnectAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask<TResponse> SendAsync<TRequest, TResponse>(
             TRequest request,
@@ -4087,7 +4099,9 @@ public sealed class TransactionTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(
             TRequest request,
@@ -4095,7 +4109,9 @@ public sealed class TransactionTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
@@ -4103,7 +4119,9 @@ public sealed class TransactionTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
@@ -4111,7 +4129,9 @@ public sealed class TransactionTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public ValueTask<PipelinedResponse<TResponse>> SendPipelinedAfterWriteAsync<TRequest, TResponse>(
             TRequest request,
@@ -4155,16 +4175,24 @@ public sealed class TransactionTests
                 CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
     }
 
     private sealed class FakeTransactionClock
     {
         private long _milliseconds;
 
-        public long GetMilliseconds() => Volatile.Read(ref _milliseconds);
+        public long GetMilliseconds()
+        {
+            return Volatile.Read(ref _milliseconds);
+        }
 
-        public void Advance(int milliseconds) => Interlocked.Add(ref _milliseconds, milliseconds);
+        public void Advance(int milliseconds)
+        {
+            Interlocked.Add(ref _milliseconds, milliseconds);
+        }
     }
 
     private sealed class TrackingResponseSource<TResponse> : IPipelinedResponseSource<TResponse>
@@ -4176,18 +4204,33 @@ public sealed class TransactionTests
             get; private set;
         }
 
-        public void SetResult(TResponse response) => _response = response;
+        public void SetResult(TResponse response)
+        {
+            _response = response;
+        }
 
-        public TResponse GetResult(short token) => _response!;
+        public TResponse GetResult(short token)
+        {
+            return _response!;
+        }
 
-        public ValueTaskSourceStatus GetStatus(short token) => ValueTaskSourceStatus.Succeeded;
+        public ValueTaskSourceStatus GetStatus(short token)
+        {
+            return ValueTaskSourceStatus.Succeeded;
+        }
 
         public void OnCompleted(
             Action<object?> continuation,
             object? state,
             short token,
-            ValueTaskSourceOnCompletedFlags flags) => continuation(state);
+            ValueTaskSourceOnCompletedFlags flags)
+        {
+            continuation(state);
+        }
 
-        public void Abandon(short token) => AbandonCalls++;
+        public void Abandon(short token)
+        {
+            AbandonCalls++;
+        }
     }
 }

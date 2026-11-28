@@ -242,33 +242,36 @@ public sealed class ClientQuotaMessageTests
         await Assert.That(response.Entries[0].Entity[0].EntityType).IsEqualTo("user");
     }
 
-    private static AlterClientQuotasRequest CreateAlterRequest(bool validateOnly) => new()
+    private static AlterClientQuotasRequest CreateAlterRequest(bool validateOnly)
     {
-        Entries =
-        [
-            new AlterClientQuotasRequestEntry
-            {
-                Entity =
-                [
-                    new AlterClientQuotasEntityData
-                    {
-                        EntityType = "user",
-                        EntityName = "alice"
-                    }
-                ],
-                Ops =
-                [
-                    new AlterClientQuotasOpData
-                    {
-                        Key = "consumer_byte_rate",
-                        Value = 2048.25,
-                        Remove = false
-                    }
-                ]
-            }
-        ],
-        ValidateOnly = validateOnly
-    };
+        return new()
+        {
+            Entries =
+            [
+                new AlterClientQuotasRequestEntry
+                {
+                    Entity =
+                    [
+                        new AlterClientQuotasEntityData
+                        {
+                            EntityType = "user",
+                            EntityName = "alice"
+                        }
+                    ],
+                    Ops =
+                    [
+                        new AlterClientQuotasOpData
+                        {
+                            Key = "consumer_byte_rate",
+                            Value = 2048.25,
+                            Remove = false
+                        }
+                    ]
+                }
+            ],
+            ValidateOnly = validateOnly
+        };
+    }
 
     private static byte[] BuildDescribeResponse(short version, bool entriesNull = false)
     {

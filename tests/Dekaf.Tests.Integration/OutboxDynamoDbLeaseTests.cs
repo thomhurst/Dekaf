@@ -900,5 +900,8 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
         return response.Items?.Count ?? 0;
     }
 
-    private static string Join(IEnumerable<int> buckets) => string.Join(',', buckets);
+    private static string Join(IEnumerable<int> buckets)
+    {
+        return string.Join(',', buckets);
+    }
 }

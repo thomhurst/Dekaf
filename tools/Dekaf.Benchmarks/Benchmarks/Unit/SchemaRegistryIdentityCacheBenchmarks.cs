@@ -28,7 +28,10 @@ public class SchemaRegistryIdentityCacheBenchmarks
     }
 
     [GlobalCleanup]
-    public void Cleanup() => _client.Dispose();
+    public void Cleanup()
+    {
+        _client.Dispose();
+    }
 
     [Benchmark(Baseline = true)]
     public Schema LookupByIntegerId()

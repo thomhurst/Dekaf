@@ -153,55 +153,61 @@ public static class ErrorCodeExtensions
     /// <summary>
     /// Returns true if the error indicates the request should be retried.
     /// </summary>
-    public static bool IsRetriable(this ErrorCode errorCode) => errorCode switch
+    public static bool IsRetriable(this ErrorCode errorCode)
     {
-        ErrorCode.CorruptMessage => true,
-        ErrorCode.UnknownTopicOrPartition => true,
-        ErrorCode.LeaderNotAvailable => true,
-        ErrorCode.NotLeaderOrFollower => true,
-        ErrorCode.RequestTimedOut => true,
-        ErrorCode.ReplicaNotAvailable => true,
-        ErrorCode.NetworkException => true,
-        ErrorCode.CoordinatorLoadInProgress => true,
-        ErrorCode.CoordinatorNotAvailable => true,
-        ErrorCode.NotCoordinator => true,
-        ErrorCode.NotEnoughReplicas => true,
-        ErrorCode.NotEnoughReplicasAfterAppend => true,
-        ErrorCode.NotController => true,
-        ErrorCode.KafkaStorageError => true,
-        ErrorCode.FetchSessionIdNotFound => true,
-        ErrorCode.InvalidFetchSessionEpoch => true,
-        ErrorCode.FencedLeaderEpoch => true,
-        ErrorCode.UnknownLeaderEpoch => true,
-        ErrorCode.OffsetNotAvailable => true,
-        ErrorCode.PreferredLeaderNotAvailable => true,
-        ErrorCode.EligibleLeadersNotAvailable => true,
-        ErrorCode.UnstableOffsetCommit => true,
-        ErrorCode.ThrottlingQuotaExceeded => true,
-        ErrorCode.UnknownTopicId => true,
-        ErrorCode.InconsistentTopicId => true,
-        ErrorCode.RebootstrapRequired => true,
-        _ => false
-    };
+        return errorCode switch
+        {
+            ErrorCode.CorruptMessage => true,
+            ErrorCode.UnknownTopicOrPartition => true,
+            ErrorCode.LeaderNotAvailable => true,
+            ErrorCode.NotLeaderOrFollower => true,
+            ErrorCode.RequestTimedOut => true,
+            ErrorCode.ReplicaNotAvailable => true,
+            ErrorCode.NetworkException => true,
+            ErrorCode.CoordinatorLoadInProgress => true,
+            ErrorCode.CoordinatorNotAvailable => true,
+            ErrorCode.NotCoordinator => true,
+            ErrorCode.NotEnoughReplicas => true,
+            ErrorCode.NotEnoughReplicasAfterAppend => true,
+            ErrorCode.NotController => true,
+            ErrorCode.KafkaStorageError => true,
+            ErrorCode.FetchSessionIdNotFound => true,
+            ErrorCode.InvalidFetchSessionEpoch => true,
+            ErrorCode.FencedLeaderEpoch => true,
+            ErrorCode.UnknownLeaderEpoch => true,
+            ErrorCode.OffsetNotAvailable => true,
+            ErrorCode.PreferredLeaderNotAvailable => true,
+            ErrorCode.EligibleLeadersNotAvailable => true,
+            ErrorCode.UnstableOffsetCommit => true,
+            ErrorCode.ThrottlingQuotaExceeded => true,
+            ErrorCode.UnknownTopicId => true,
+            ErrorCode.InconsistentTopicId => true,
+            ErrorCode.RebootstrapRequired => true,
+            _ => false
+        };
+    }
 
     /// <summary>
     /// Returns true if the error indicates an invalid metadata state.
     /// </summary>
-    public static bool RequiresMetadataRefresh(this ErrorCode errorCode) => errorCode switch
+    public static bool RequiresMetadataRefresh(this ErrorCode errorCode)
     {
-        ErrorCode.UnknownTopicOrPartition => true,
-        ErrorCode.LeaderNotAvailable => true,
-        ErrorCode.NotLeaderOrFollower => true,
-        ErrorCode.BrokerNotAvailable => true,
-        ErrorCode.ReplicaNotAvailable => true,
-        ErrorCode.CoordinatorNotAvailable => true,
-        ErrorCode.NotCoordinator => true,
-        ErrorCode.NotController => true,
-        ErrorCode.FencedLeaderEpoch => true,
-        ErrorCode.UnknownLeaderEpoch => true,
-        ErrorCode.UnknownTopicId => true,
-        ErrorCode.InconsistentTopicId => true,
-        ErrorCode.RebootstrapRequired => true,
-        _ => false
-    };
+        return errorCode switch
+        {
+            ErrorCode.UnknownTopicOrPartition => true,
+            ErrorCode.LeaderNotAvailable => true,
+            ErrorCode.NotLeaderOrFollower => true,
+            ErrorCode.BrokerNotAvailable => true,
+            ErrorCode.ReplicaNotAvailable => true,
+            ErrorCode.CoordinatorNotAvailable => true,
+            ErrorCode.NotCoordinator => true,
+            ErrorCode.NotController => true,
+            ErrorCode.FencedLeaderEpoch => true,
+            ErrorCode.UnknownLeaderEpoch => true,
+            ErrorCode.UnknownTopicId => true,
+            ErrorCode.InconsistentTopicId => true,
+            ErrorCode.RebootstrapRequired => true,
+            _ => false
+        };
+    }
 }

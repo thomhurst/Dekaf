@@ -52,8 +52,10 @@ public sealed partial class AdminClient : IDetailedSecurityMutationAdminClient
     }
 
     internal static IReadOnlyList<AclCreationOutcome> BuildAclOutcomes(List<IndexedAcl> items,
-        IReadOnlyDictionary<int, AdminMutationResult> results) =>
-        items.Select(item => new AclCreationOutcome { Binding = item.Binding, Result = results[item.Index] }).ToArray();
+        IReadOnlyDictionary<int, AdminMutationResult> results)
+    {
+        return items.Select(item => new AclCreationOutcome { Binding = item.Binding, Result = results[item.Index] }).ToArray();
+    }
 
     internal static List<IndexedAcl> SnapshotDetailedAcls(IEnumerable<AclBinding> aclBindings)
     {

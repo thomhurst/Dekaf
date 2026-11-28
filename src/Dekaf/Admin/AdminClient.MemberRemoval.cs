@@ -187,6 +187,8 @@ public sealed partial class AdminClient : IConsumerGroupMemberRemovalAdminClient
         }, cancellationToken, Timeout.Infinite, nameof(RemoveMembersFromConsumerGroupAsync)).ConfigureAwait(false);
     }
 
-    private static GroupException MemberRemovalError(string groupId, ErrorCode errorCode) =>
-        new(errorCode, $"RemoveMembersFromConsumerGroup failed for group '{groupId}': {errorCode}") { GroupId = groupId };
+    private static GroupException MemberRemovalError(string groupId, ErrorCode errorCode)
+    {
+        return new(errorCode, $"RemoveMembersFromConsumerGroup failed for group '{groupId}': {errorCode}") { GroupId = groupId };
+    }
 }

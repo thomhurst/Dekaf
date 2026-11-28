@@ -660,6 +660,8 @@ public sealed class RetryHelperTests
             });
     }
 
-    private static KafkaException CreateRequestTimeout() =>
-        new(ErrorCode.RequestTimedOut, "request timed out");
+    private static KafkaException CreateRequestTimeout()
+    {
+        return new(ErrorCode.RequestTimedOut, "request timed out");
+    }
 }

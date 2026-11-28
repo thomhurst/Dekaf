@@ -76,8 +76,14 @@ public sealed class PartitionedKeyComparerTests
 
     private sealed class CustomerKeyComparer : IEqualityComparer<CustomerKey>
     {
-        public bool Equals(CustomerKey? x, CustomerKey? y) => x!.Id == y!.Id;
-        public int GetHashCode(CustomerKey obj) => 0;
+        public bool Equals(CustomerKey? x, CustomerKey? y)
+        {
+            return x!.Id == y!.Id;
+        }
+        public int GetHashCode(CustomerKey obj)
+        {
+            return 0;
+        }
     }
 
     private sealed class NullRejectingComparer : IEqualityComparer<CustomerKey>

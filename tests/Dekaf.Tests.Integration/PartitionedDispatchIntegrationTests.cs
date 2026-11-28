@@ -126,5 +126,8 @@ public sealed class PartitionedDispatchIntegrationTests(KafkaTestContainer kafka
             .IsEqualTo(count);
     }
 
-    private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private static TaskCompletionSource NewSignal()
+    {
+        return new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 }

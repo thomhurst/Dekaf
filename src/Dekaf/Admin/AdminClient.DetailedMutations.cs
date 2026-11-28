@@ -189,9 +189,12 @@ public sealed partial class AdminClient
         return await _connectionPool.LeaseConnectionAsync(coordinator, token).ConfigureAwait(false);
     }
 
-    internal static bool IsDetailedMutationFailure(Exception exception) => exception is
+    internal static bool IsDetailedMutationFailure(Exception exception)
+    {
+        return exception is
         KafkaException or IOException or System.Net.Sockets.SocketException or TimeoutException or OperationCanceledException or ObjectDisposedException
         || RetryHelper.IsRetriableRequestFailure(exception);
+    }
 
     internal static Exception MutationFailure(Exception exception, CancellationTokenSource deadline,
         int timeoutMs, string operation, CancellationToken callerToken)

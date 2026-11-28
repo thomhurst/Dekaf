@@ -68,7 +68,10 @@ internal sealed class RefCountedMemoryOwner : IPooledMemory
 
     private sealed class RefCountedMemoryOwnerPool() : ObjectPool<RefCountedMemoryOwner>(maxPoolSize: 128)
     {
-        protected override RefCountedMemoryOwner Create() => new();
+        protected override RefCountedMemoryOwner Create()
+        {
+            return new();
+        }
 
         protected override void Reset(RefCountedMemoryOwner item)
         {

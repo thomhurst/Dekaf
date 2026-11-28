@@ -246,10 +246,12 @@ public sealed partial class AwsKmsProvider : ISchemaRegistryKmsProvider, IDispos
         }
     }
 
-    private CancellationTokenSource? CreateLinkedCancellation(CancellationToken cancellationToken) =>
-        cancellationToken.CanBeCanceled
+    private CancellationTokenSource? CreateLinkedCancellation(CancellationToken cancellationToken)
+    {
+        return cancellationToken.CanBeCanceled
             ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposeCancellation.Token)
             : null;
+    }
 
     private async Task CancelOperationsAsync()
     {
@@ -401,7 +403,9 @@ public sealed partial class AwsKmsProvider : ISchemaRegistryKmsProvider, IDispos
         }
     }
 
-    private static bool IsAwsFailure(Exception exception) => exception is
+    private static bool IsAwsFailure(Exception exception)
+    {
+        return exception is
         AmazonServiceException
         or AmazonClientException
         or HttpRequestException
@@ -412,6 +416,7 @@ public sealed partial class AwsKmsProvider : ISchemaRegistryKmsProvider, IDispos
         or AuthenticationException
         or ObjectDisposedException
         or OperationCanceledException;
+    }
 
     private static AmazonKeyManagementServiceClient CreateOwnedClient(string type)
     {
@@ -445,6 +450,9 @@ public sealed partial class AwsKmsProvider : ISchemaRegistryKmsProvider, IDispos
 
     private readonly struct OperationLease(AwsKmsProvider owner) : IDisposable
     {
-        public void Dispose() => owner.ExitOperation();
+        public void Dispose()
+        {
+            owner.ExitOperation();
+        }
     }
 }

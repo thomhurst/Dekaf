@@ -37,7 +37,10 @@ public class StreamsGroupHeartbeatProtocolBenchmarks
     private readonly byte[] _steadyStateResponseV1 = EncodeSteadyStateResponse(version: 1);
 
     [GlobalSetup]
-    public void Setup() => GetCachedSteadyStateHeartbeat();
+    public void Setup()
+    {
+        GetCachedSteadyStateHeartbeat();
+    }
 
     [Benchmark]
     public int WriteStreamsGroupHeartbeatV0()
@@ -49,19 +52,27 @@ public class StreamsGroupHeartbeatProtocolBenchmarks
     }
 
     [Benchmark]
-    public object GetCachedSteadyStateHeartbeat() =>
-        _requestCache.Get(
+    public object GetCachedSteadyStateHeartbeat()
+    {
+        return _requestCache.Get(
             _request.GroupId,
             _request.MemberId,
             _request.MemberEpoch,
             _request.EndpointInformationEpoch,
             _request.InstanceId);
+    }
 
     [Benchmark]
-    public long ReadSteadyStateHeartbeatResponseV0() => ReadResponse(_steadyStateResponseV0, version: 0);
+    public long ReadSteadyStateHeartbeatResponseV0()
+    {
+        return ReadResponse(_steadyStateResponseV0, version: 0);
+    }
 
     [Benchmark]
-    public long ReadSteadyStateHeartbeatResponseV1() => ReadResponse(_steadyStateResponseV1, version: 1);
+    public long ReadSteadyStateHeartbeatResponseV1()
+    {
+        return ReadResponse(_steadyStateResponseV1, version: 1);
+    }
 
     private static long ReadResponse(byte[] payload, short version)
     {

@@ -31,7 +31,9 @@ public static class ValueTaskSourcePool
     /// <param name="batchSize">Maximum batch size in bytes.</param>
     /// <returns>A pool size scaled to the expected concurrency level.</returns>
     public static int CalculatePoolSize(ulong bufferMemory, int batchSize)
-        => PoolSizing.ForProducer(bufferMemory, batchSize).ValueTaskSources;
+    {
+        return PoolSizing.ForProducer(bufferMemory, batchSize).ValueTaskSources;
+    }
 
     /// <summary>
     /// <see cref="AppContext"/> switch that enables <see cref="ValueTaskSourcePool{T}.ApproximateCount"/>
@@ -202,8 +204,14 @@ public sealed class ValueTaskSourcePool<T> : IAsyncDisposable
             return source;
         }
 
-        public bool TryReset(PooledValueTaskSource<T> source) => true;
+        public bool TryReset(PooledValueTaskSource<T> source)
+        {
+            return true;
+        }
 
-        public void Destroy(PooledValueTaskSource<T> source) => owner.TrackRetained(-1);
+        public void Destroy(PooledValueTaskSource<T> source)
+        {
+            owner.TrackRetained(-1);
+        }
     }
 }

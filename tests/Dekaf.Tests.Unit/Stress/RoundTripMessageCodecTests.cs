@@ -573,8 +573,9 @@ public class RoundTripMessageCodecTests
     private static ConsumeResult<string, byte[]> CreateConsumeResult(
         RoundTripMessage message,
         int partition,
-        long offset) =>
-        new(
+        long offset)
+    {
+        return new(
             topic: "roundtrip-untracked-partition",
             partition,
             offset,
@@ -588,6 +589,7 @@ public class RoundTripMessageCodecTests
             leaderEpoch: null,
             keyDeserializer: Serializers.String,
             valueDeserializer: Serializers.ByteArray);
+    }
 
     [Test]
     public async Task RoundTripResult_ConfiguresDiagnosticsAndMessageBound()

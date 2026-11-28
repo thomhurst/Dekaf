@@ -268,7 +268,9 @@ public sealed class PartitionedProcessingIntegrationTests(KafkaTestContainer kaf
     }
 
     private static TaskCompletionSource NewCompletionSource()
-        => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    {
+        return new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 
     private static long[] Snapshot(
         ConcurrentDictionary<int, List<long>> processed,

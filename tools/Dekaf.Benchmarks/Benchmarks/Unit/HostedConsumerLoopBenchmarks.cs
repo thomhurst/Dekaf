@@ -36,7 +36,10 @@ public class HostedConsumerLoopBenchmarks
     }
 
     [Benchmark(OperationsPerInvoke = Operations)]
-    public Task ConsumeLoop() => _service.RunAsync();
+    public Task ConsumeLoop()
+    {
+        return _service.RunAsync();
+    }
 
     // A manual-commit consumer passes the service's retry-safe offset validation.
     public interface IBenchmarkConsumer : IKafkaConsumer<string, string>, IConsumerCommitConfiguration;
@@ -49,16 +52,19 @@ public class HostedConsumerLoopBenchmarks
             get; set;
         } = null!;
 
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => targetMethod?.Name switch
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
-            "InitializeAsync" => default(ValueTask),
-            "Subscribe" => this,
-            "ConsumeAsync" => Records,
-            "get_OffsetCommitMode" => OffsetCommitMode.Manual,
-            "get_EnableAutoOffsetStore" => false,
-            "get_HasConsumerGroup" => true,
-            _ => throw new NotSupportedException(targetMethod?.Name)
-        };
+            return targetMethod?.Name switch
+            {
+                "InitializeAsync" => default(ValueTask),
+                "Subscribe" => this,
+                "ConsumeAsync" => Records,
+                "get_OffsetCommitMode" => OffsetCommitMode.Manual,
+                "get_EnableAutoOffsetStore" => false,
+                "get_HasConsumerGroup" => true,
+                _ => throw new NotSupportedException(targetMethod?.Name)
+            };
+        }
     }
 
     public sealed class FixedRecords(int count) : IAsyncEnumerable<ConsumeResult<string, string>>
@@ -95,12 +101,17 @@ public class HostedConsumerLoopBenchmarks
     {
         protected override IEnumerable<string> Topics => ["orders"];
 
-        public Task RunAsync() => ExecuteAsync(CancellationToken.None);
+        public Task RunAsync()
+        {
+            return ExecuteAsync(CancellationToken.None);
+        }
 
         protected override ValueTask ProcessAsync(
             ConsumeResult<string, string> result,
             CancellationToken cancellationToken)
-            => ValueTask.CompletedTask;
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 }
 
@@ -127,12 +138,17 @@ public class HostedShareConsumerLoopBenchmarks
     {
         protected override IEnumerable<string> Topics => ["orders"];
 
-        public Task RunAsync() => ExecuteAsync(CancellationToken.None);
+        public Task RunAsync()
+        {
+            return ExecuteAsync(CancellationToken.None);
+        }
 
         protected override ValueTask ProcessAsync(
             ShareConsumeResult<string, string> result,
             CancellationToken cancellationToken)
-            => ValueTask.CompletedTask;
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class FixedRecordsShareConsumer(int count)
@@ -163,9 +179,18 @@ public class HostedShareConsumerLoopBenchmarks
         // No broker-reported lock timeout: the service skips acquisition deadline checks.
         public int? AcquisitionLockTimeoutMs => null;
 
-        public ValueTask InitializeAsync(CancellationToken cancellationToken = default) => default;
-        public IKafkaShareConsumer<string, string> Subscribe(params string[] topics) => this;
-        public IKafkaShareConsumer<string, string> Unsubscribe() => this;
+        public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
+        {
+            return default;
+        }
+        public IKafkaShareConsumer<string, string> Subscribe(params string[] topics)
+        {
+            return this;
+        }
+        public IKafkaShareConsumer<string, string> Unsubscribe()
+        {
+            return this;
+        }
 
         public async IAsyncEnumerable<ShareConsumeResult<string, string>> PollAsync(
             [EnumeratorCancellation] CancellationToken cancellationToken = default)
@@ -182,8 +207,17 @@ public class HostedShareConsumerLoopBenchmarks
         {
         }
 
-        public ValueTask CommitAsync(CancellationToken cancellationToken = default) => default;
-        public ValueTask CloseAsync(CancellationToken cancellationToken = default) => default;
-        public ValueTask DisposeAsync() => default;
+        public ValueTask CommitAsync(CancellationToken cancellationToken = default)
+        {
+            return default;
+        }
+        public ValueTask CloseAsync(CancellationToken cancellationToken = default)
+        {
+            return default;
+        }
+        public ValueTask DisposeAsync()
+        {
+            return default;
+        }
     }
 }

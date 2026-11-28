@@ -33,6 +33,8 @@ internal static class RetiredConnectionDisposer
     }
 
     private static bool HasActiveWork(IKafkaConnection connection)
-        => connection is IRetirableKafkaConnection { ActiveOperationCount: > 0 }
+    {
+        return connection is IRetirableKafkaConnection { ActiveOperationCount: > 0 }
             || connection is IIdleTrackedKafkaConnection { PendingRequestCount: > 0 };
+    }
 }

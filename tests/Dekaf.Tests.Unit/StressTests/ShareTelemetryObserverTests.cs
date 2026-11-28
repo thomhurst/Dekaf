@@ -112,7 +112,10 @@ public sealed class ShareTelemetryObserverTests
             .Throws<InvalidDataException>();
     }
 
-    private static string Complete() => Row(0, false) + Row(1, false) + Row(0, true) + Row(1, true);
+    private static string Complete()
+    {
+        return Row(0, false) + Row(1, false) + Row(0, true) + Row(1, true);
+    }
 
     private static string Row(int worker, bool terminating, Action<List<Metric>>? mutate = null)
     {
@@ -133,12 +136,20 @@ public sealed class ShareTelemetryObserverTests
         return Envelope(worker, terminating, payload.ToByteArray());
     }
 
-    private static Metric SumMetric(string name) => new()
+    private static Metric SumMetric(string name)
     {
-        Name = name,
-        Sum = new Sum { IsMonotonic = true, AggregationTemporality = 1, DataPoints = { new NumberDataPoint { AsInt = 10 } } }
-    };
-    private static string Envelope(int worker, bool terminating, byte[] bytes) =>
-        $"{Identities[worker]}\t{terminating}\t{Encode(Clients[worker])}\t{Encode("OTLP")}\t{Convert.ToBase64String(bytes)}\n";
-    private static string Encode(string value) => Convert.ToBase64String(Encoding.UTF8.GetBytes(value));
+        return new()
+        {
+            Name = name,
+            Sum = new Sum { IsMonotonic = true, AggregationTemporality = 1, DataPoints = { new NumberDataPoint { AsInt = 10 } } }
+        };
+    }
+    private static string Envelope(int worker, bool terminating, byte[] bytes)
+    {
+        return $"{Identities[worker]}\t{terminating}\t{Encode(Clients[worker])}\t{Encode("OTLP")}\t{Convert.ToBase64String(bytes)}\n";
+    }
+    private static string Encode(string value)
+    {
+        return Convert.ToBase64String(Encoding.UTF8.GetBytes(value));
+    }
 }

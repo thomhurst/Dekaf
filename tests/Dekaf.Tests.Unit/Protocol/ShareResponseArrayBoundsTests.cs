@@ -223,10 +223,12 @@ public sealed class ShareResponseArrayBoundsTests
         }
     }
 
-    private static bool UsesAbsoluteCap(ResponseArrayTarget target) =>
-        target is ResponseArrayTarget.ShareDescribeSubscribedTopics
+    private static bool UsesAbsoluteCap(ResponseArrayTarget target)
+    {
+        return target is ResponseArrayTarget.ShareDescribeSubscribedTopics
             or ResponseArrayTarget.StreamsSourceTopics
             or ResponseArrayTarget.StreamsRepartitionSinkTopics;
+    }
 
     private static void ReadContiguous(byte[] payload, ResponseArrayTarget target)
     {

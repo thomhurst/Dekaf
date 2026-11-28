@@ -143,7 +143,9 @@ internal sealed class PeriodicTimer : IDisposable
 internal static class CancellationCompatibilityExtensions
 {
     public static bool TryReset(this CancellationTokenSource source)
-        => !source.IsCancellationRequested;
+    {
+        return !source.IsCancellationRequested;
+    }
 }
 }
 
@@ -155,7 +157,9 @@ internal static class ConcurrentCollectionCompatibilityExtensions
         this ConcurrentDictionary<TKey, TValue> dictionary,
         KeyValuePair<TKey, TValue> item)
         where TKey : notnull
-        => ((ICollection<KeyValuePair<TKey, TValue>>)dictionary).Remove(item);
+    {
+        return ((ICollection<KeyValuePair<TKey, TValue>>)dictionary).Remove(item);
+    }
 
     /// <summary>
     /// Allocation-free implementation of the factoryArgument overload (netstandard2.0 lacks it).
@@ -228,10 +232,14 @@ internal static partial class DekafValueTaskPolyfill
     extension(ValueTask)
     {
         public static ValueTask FromCanceled(CancellationToken cancellationToken)
-            => new(Task.FromCanceled(cancellationToken));
+        {
+            return new(Task.FromCanceled(cancellationToken));
+        }
 
         public static ValueTask FromException(Exception exception)
-            => new(Task.FromException(exception));
+        {
+            return new(Task.FromException(exception));
+        }
     }
 }
 }
@@ -242,21 +250,40 @@ internal static class ArrayCompat
 {
     public const int MaxLength = 0x7FFFFFC7;
 
-    public static T[] Empty<T>() => System.Array.Empty<T>();
+    public static T[] Empty<T>()
+    {
+        return System.Array.Empty<T>();
+    }
 
-    public static void Resize<T>(ref T[] array, int newSize) => System.Array.Resize(ref array, newSize);
+    public static void Resize<T>(ref T[] array, int newSize)
+    {
+        System.Array.Resize(ref array, newSize);
+    }
 
     public static void Copy(System.Array sourceArray, System.Array destinationArray, int length)
-        => System.Array.Copy(sourceArray, destinationArray, length);
+    {
+        System.Array.Copy(sourceArray, destinationArray, length);
+    }
 
     public static void Copy(System.Array sourceArray, int sourceIndex, System.Array destinationArray, int destinationIndex, int length)
-        => System.Array.Copy(sourceArray, sourceIndex, destinationArray, destinationIndex, length);
+    {
+        System.Array.Copy(sourceArray, sourceIndex, destinationArray, destinationIndex, length);
+    }
 
-    public static int FindIndex<T>(T[] array, Predicate<T> match) => System.Array.FindIndex(array, match);
+    public static int FindIndex<T>(T[] array, Predicate<T> match)
+    {
+        return System.Array.FindIndex(array, match);
+    }
 
-    public static void Clear(System.Array array) => System.Array.Clear(array, 0, array.Length);
+    public static void Clear(System.Array array)
+    {
+        System.Array.Clear(array, 0, array.Length);
+    }
 
-    public static void Clear(System.Array array, int index, int length) => System.Array.Clear(array, index, length);
+    public static void Clear(System.Array array, int index, int length)
+    {
+        System.Array.Clear(array, index, length);
+    }
 
     public static void Fill<T>(T[] array, T value)
     {
@@ -343,20 +370,29 @@ internal static class BitOperationsCompat
 internal static class DnsCompat
 {
     public static Task<IPAddress[]> GetHostAddressesAsync(string hostNameOrAddress, CancellationToken cancellationToken)
-        => System.Net.Dns.GetHostAddressesAsync(hostNameOrAddress).WaitAsync(cancellationToken);
+    {
+        return System.Net.Dns.GetHostAddressesAsync(hostNameOrAddress).WaitAsync(cancellationToken);
+    }
 
     public static Task<IPHostEntry> GetHostEntryAsync(string hostNameOrAddress, CancellationToken cancellationToken)
-        => System.Net.Dns.GetHostEntryAsync(hostNameOrAddress).WaitAsync(cancellationToken);
+    {
+        return System.Net.Dns.GetHostEntryAsync(hostNameOrAddress).WaitAsync(cancellationToken);
+    }
 }
 
 internal static class GCCompat
 {
     private static readonly Func<long>? GetRuntimeTotalAvailableMemoryBytes = CreateRuntimeMemoryInfoAccessor();
 
-    public static T[] AllocateUninitializedArray<T>(int length, bool pinned = false) => new T[length];
+    public static T[] AllocateUninitializedArray<T>(int length, bool pinned = false)
+    {
+        return new T[length];
+    }
 
     public static GCMemoryInfoCompat GetGCMemoryInfo()
-        => new(GetRuntimeTotalAvailableMemoryBytes?.Invoke() ?? 0);
+    {
+        return new(GetRuntimeTotalAvailableMemoryBytes?.Invoke() ?? 0);
+    }
 
     private static Func<long>? CreateRuntimeMemoryInfoAccessor()
     {
@@ -403,10 +439,15 @@ internal struct HashCodeCompat
         _hash = Combine(_hash, value);
     }
 
-    public readonly int ToHashCode() => _hash;
+    public readonly int ToHashCode()
+    {
+        return _hash;
+    }
 
     public static int Combine<T1, T2>(T1 value1, T2 value2)
-        => Combine(value1?.GetHashCode() ?? 0, value2);
+    {
+        return Combine(value1?.GetHashCode() ?? 0, value2);
+    }
 
     private static int Combine<T>(int hash, T value)
     {
@@ -500,7 +541,10 @@ internal static class Rfc2898DeriveBytesCompat
 
 internal static class ThreadCompat
 {
-    public static int GetCurrentProcessorId() => Environment.CurrentManagedThreadId;
+    public static int GetCurrentProcessorId()
+    {
+        return Environment.CurrentManagedThreadId;
+    }
 }
 }
 #endif

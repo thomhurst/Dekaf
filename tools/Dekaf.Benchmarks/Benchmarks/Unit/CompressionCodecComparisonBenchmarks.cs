@@ -75,7 +75,10 @@ public class CompressionCodecComparisonBenchmarks
     }
 
     [IterationCleanup]
-    public void IterationCleanup() => _outputBuffer.Clear();
+    public void IterationCleanup()
+    {
+        _outputBuffer.Clear();
+    }
 
     // ===== Compression 1KB =====
 

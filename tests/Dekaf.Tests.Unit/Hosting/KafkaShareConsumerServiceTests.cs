@@ -1088,13 +1088,19 @@ public sealed class KafkaShareConsumerServiceTests
         internal int Registrations;
         internal int Consumptions;
         internal ValueTask Operation => new(this, _source.Version);
-        internal void Complete() => _source.SetResult(true);
+        internal void Complete()
+        {
+            _source.SetResult(true);
+        }
         public void GetResult(short token)
         {
             Consumptions++;
             _source.GetResult(token);
         }
-        public ValueTaskSourceStatus GetStatus(short token) => _source.GetStatus(token);
+        public ValueTaskSourceStatus GetStatus(short token)
+        {
+            return _source.GetStatus(token);
+        }
         public void OnCompleted(Action<object?> continuation, object? state, short token, ValueTaskSourceOnCompletedFlags flags)
         {
             if (++Registrations != 1)
@@ -1113,9 +1119,14 @@ public sealed class KafkaShareConsumerServiceTests
         await service.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
-    internal static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal static TaskCompletionSource Signal()
+    {
+        return new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
     internal static ShareConsumeResult<string, string> Record(long offset, string topic = "orders",
-        IReadOnlyList<Dekaf.Serialization.Header>? headers = null) => new()
+        IReadOnlyList<Dekaf.Serialization.Header>? headers = null)
+    {
+        return new()
         {
             Topic = topic,
             Partition = 0,
@@ -1125,6 +1136,7 @@ public sealed class KafkaShareConsumerServiceTests
             DeliveryCount = 1,
             Headers = headers ?? []
         };
+    }
 
     internal sealed class TestConsumer(params ShareConsumeResult<string, string>[] records) :
         IKafkaShareConsumer<string, string>, IShareConsumerConfiguration, IRawShareRecordAccessor, IHostedShareConsumer
@@ -1220,7 +1232,9 @@ public sealed class KafkaShareConsumerServiceTests
             get; private set;
         }
         public void ObserveAcknowledgements(ShareAcknowledgementCommitCallback observer)
-            => ObserveAcknowledgements(observer, default);
+        {
+            ObserveAcknowledgements(observer, default);
+        }
         public void ObserveAcknowledgements(ShareAcknowledgementCommitCallback observer,
             CancellationToken requestCancellationToken)
         {
@@ -1228,7 +1242,9 @@ public sealed class KafkaShareConsumerServiceTests
             RequestCancellationToken = requestCancellationToken;
         }
         internal void ReportAcknowledgementFailure(Exception exception)
-            => _observer?.Invoke([new ShareAcknowledgementCommitResult(new TopicPartition("orders", 0), default, exception)]);
+        {
+            _observer?.Invoke([new ShareAcknowledgementCommitResult(new TopicPartition("orders", 0), default, exception)]);
+        }
         public Queue<Exception> InitializeFailures
         {
             get; init;
@@ -1244,7 +1260,10 @@ public sealed class KafkaShareConsumerServiceTests
             Events.Add("subscribe");
             return this;
         }
-        public IKafkaShareConsumer<string, string> Unsubscribe() => this;
+        public IKafkaShareConsumer<string, string> Unsubscribe()
+        {
+            return this;
+        }
         public async IAsyncEnumerable<ShareConsumeResult<string, string>> PollAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             PollAttempts++;
@@ -1286,7 +1305,10 @@ public sealed class KafkaShareConsumerServiceTests
                 Renewed.TrySetResult();
             }
         }
-        public void AbandonAcquisition(string topic, int partition, long offset) => Abandoned.Add(offset);
+        public void AbandonAcquisition(string topic, int partition, long offset)
+        {
+            Abandoned.Add(offset);
+        }
         public ValueTask CommitAsync(CancellationToken cancellationToken = default)
         {
             Events.Add("commit");
@@ -1358,7 +1380,10 @@ public sealed class KafkaShareConsumerServiceTests
         public PartitionSet Assignment => inner.Assignment;
         public string? MemberId => inner.MemberId;
         public int? AcquisitionLockTimeoutMs => inner.AcquisitionLockTimeoutMs;
-        public ValueTask InitializeAsync(CancellationToken cancellationToken = default) => inner.InitializeAsync(cancellationToken);
+        public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
+        {
+            return inner.InitializeAsync(cancellationToken);
+        }
         public IKafkaShareConsumer<string, string> Subscribe(params string[] topics)
         {
             inner.Subscribe(topics);
@@ -1370,12 +1395,25 @@ public sealed class KafkaShareConsumerServiceTests
             return this;
         }
         public IAsyncEnumerable<ShareConsumeResult<string, string>> PollAsync(CancellationToken cancellationToken = default)
-            => inner.PollAsync(cancellationToken);
+        {
+            return inner.PollAsync(cancellationToken);
+        }
         public void Acknowledge(ShareConsumeResult<string, string> record, AcknowledgeType type = AcknowledgeType.Accept)
-            => inner.Acknowledge(record, type);
-        public ValueTask CommitAsync(CancellationToken cancellationToken = default) => inner.CommitAsync(cancellationToken);
-        public ValueTask CloseAsync(CancellationToken cancellationToken = default) => inner.CloseAsync(cancellationToken);
-        public ValueTask DisposeAsync() => inner.DisposeAsync();
+        {
+            inner.Acknowledge(record, type);
+        }
+        public ValueTask CommitAsync(CancellationToken cancellationToken = default)
+        {
+            return inner.CommitAsync(cancellationToken);
+        }
+        public ValueTask CloseAsync(CancellationToken cancellationToken = default)
+        {
+            return inner.CloseAsync(cancellationToken);
+        }
+        public ValueTask DisposeAsync()
+        {
+            return inner.DisposeAsync();
+        }
     }
 
     internal sealed class TestService(
@@ -1421,7 +1459,9 @@ public sealed class KafkaShareConsumerServiceTests
         } = ["orders"];
         protected override IEnumerable<string> Topics => SourceTopics;
         protected override ValueTask ProcessAsync(ShareConsumeResult<string, string> result, CancellationToken token)
-            => process?.Invoke(result, token) ?? ValueTask.CompletedTask;
+        {
+            return process?.Invoke(result, token) ?? ValueTask.CompletedTask;
+        }
         protected override ValueTask<MessageFailureDisposition> GetFailureDispositionAsync(ShareMessageFailureContext<string, string> context, CancellationToken token)
         {
             FailureContext = context;
@@ -1432,6 +1472,9 @@ public sealed class KafkaShareConsumerServiceTests
             RoutingFailures++;
             return ValueTask.CompletedTask;
         }
-        protected override IKafkaProducer<byte[]?, byte[]?> CreateDeadLetterProducer() => Producer!;
+        protected override IKafkaProducer<byte[]?, byte[]?> CreateDeadLetterProducer()
+        {
+            return Producer!;
+        }
     }
 }

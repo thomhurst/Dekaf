@@ -348,8 +348,9 @@ public sealed class TransactionCoordinatorCrashIntegrationTests(RackAwareKafkaCo
 
     private async Task<IKafkaProducer<string, string>> BuildTransactionalProducerAsync(
         string transactionalId,
-        CancellationToken cancellationToken) =>
-        await Kafka.CreateProducer<string, string>()
+        CancellationToken cancellationToken)
+    {
+        return await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithTransactionalId(transactionalId)
             .WithAcks(Acks.All)
@@ -358,6 +359,7 @@ public sealed class TransactionCoordinatorCrashIntegrationTests(RackAwareKafkaCo
             .WithDeliveryTimeout(TimeSpan.FromSeconds(60))
             .BuildAsync(cancellationToken)
             .ConfigureAwait(false);
+    }
 
     private static async Task ProduceRangeAsync(
         ITransaction<string, string> transaction,

@@ -15,12 +15,21 @@ internal sealed class ReusableBufferWriter : IBufferWriter<byte>
     /// <summary>The written bytes as memory. Valid until the next write to this buffer.</summary>
     public ReadOnlyMemory<byte> WrittenMemory => _buffer.AsMemory(0, _written);
 
-    public void Reset() => _written = 0;
+    public void Reset()
+    {
+        _written = 0;
+    }
 
     /// <summary>Drops everything written after the first <paramref name="length"/> bytes.</summary>
-    public void Truncate(int length) => _written = length;
+    public void Truncate(int length)
+    {
+        _written = length;
+    }
 
-    public void Advance(int count) => _written += count;
+    public void Advance(int count)
+    {
+        _written += count;
+    }
 
     public Memory<byte> GetMemory(int sizeHint = 0)
     {

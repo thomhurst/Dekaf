@@ -239,7 +239,10 @@ public sealed class ConsumerFetchPartitionErrorTests
             }
         }
 
-        public void Dispose() => FailMetadataRefresh();
+        public void Dispose()
+        {
+            FailMetadataRefresh();
+        }
 
         private ValueTask<IKafkaConnection> OnMetadataConnectionRequested()
         {
@@ -248,68 +251,77 @@ public sealed class ConsumerFetchPartitionErrorTests
         }
     }
 
-    private static FetchResponse CreateFetchResponse(ErrorCode partition0Error) => new()
+    private static FetchResponse CreateFetchResponse(ErrorCode partition0Error)
     {
-        Responses =
-        [
-            new FetchResponseTopic
-            {
-                Topic = Topic,
-                Partitions =
-                [
-                    new FetchResponsePartition
-                    {
-                        PartitionIndex = 0,
-                        ErrorCode = partition0Error,
-                        HighWatermark = -1
-                    },
-                    new FetchResponsePartition
-                    {
-                        PartitionIndex = 1,
-                        HighWatermark = 1,
-                        Records =
-                        [
-                            new RecordBatch
-                            {
-                                BaseOffset = 0,
-                                Records = [new Record { OffsetDelta = 0, Value = "healthy"u8.ToArray() }]
-                            }
-                        ]
-                    }
-                ]
-            }
-        ]
-    };
+        return new()
+        {
+            Responses =
+            [
+                new FetchResponseTopic
+                {
+                    Topic = Topic,
+                    Partitions =
+                    [
+                        new FetchResponsePartition
+                        {
+                            PartitionIndex = 0,
+                            ErrorCode = partition0Error,
+                            HighWatermark = -1
+                        },
+                        new FetchResponsePartition
+                        {
+                            PartitionIndex = 1,
+                            HighWatermark = 1,
+                            Records =
+                            [
+                                new RecordBatch
+                                {
+                                    BaseOffset = 0,
+                                    Records = [new Record { OffsetDelta = 0, Value = "healthy"u8.ToArray() }]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        };
+    }
 
-    private static MetadataResponse CreateMetadataResponse() => new()
+    private static MetadataResponse CreateMetadataResponse()
     {
-        ClusterId = "test-cluster",
-        ControllerId = 1,
-        Brokers = [new BrokerMetadata { NodeId = 1, Host = "broker-1", Port = 9093 }],
-        Topics =
-        [
-            new TopicMetadata
-            {
-                ErrorCode = ErrorCode.None,
-                Name = Topic,
-                Partitions =
-                [
-                    CreatePartitionMetadata(0),
-                    CreatePartitionMetadata(1)
-                ]
-            }
-        ]
-    };
+        return new()
+        {
+            ClusterId = "test-cluster",
+            ControllerId = 1,
+            Brokers = [new BrokerMetadata { NodeId = 1, Host = "broker-1", Port = 9093 }],
+            Topics =
+            [
+                new TopicMetadata
+                {
+                    ErrorCode = ErrorCode.None,
+                    Name = Topic,
+                    Partitions =
+                    [
+                        CreatePartitionMetadata(0),
+                        CreatePartitionMetadata(1)
+                    ]
+                }
+            ]
+        };
+    }
 
-    private static PartitionMetadata CreatePartitionMetadata(int partition) => new()
+    private static PartitionMetadata CreatePartitionMetadata(int partition)
     {
-        ErrorCode = ErrorCode.None,
-        PartitionIndex = partition,
-        LeaderId = 1,
-        LeaderEpoch = 5,
-        ReplicaNodes = [1],
-        IsrNodes = [1]
-    };
+        return new()
+        {
+            ErrorCode = ErrorCode.None,
+            PartitionIndex = partition,
+            LeaderId = 1,
+            LeaderEpoch = 5,
+            ReplicaNodes = [1],
+            IsrNodes = [1]
+        };
+    }
 
     private static async ValueTask<List<PendingFetchData>?> InvokeFetchFromBrokerAsync(
         KafkaConsumer<string, string> consumer)

@@ -33,13 +33,17 @@ public sealed class LiveArenaBackpressureTests
     /// arena allocations fail (and succeed again) for real, without seams on the rent path.
     /// </summary>
     private static void SetArenaCapacity(ProducerOptions options, int arenaCapacity)
-        => typeof(ProducerOptions).GetProperty(nameof(ProducerOptions.ArenaCapacity))!.SetValue(options, arenaCapacity);
+    {
+        typeof(ProducerOptions).GetProperty(nameof(ProducerOptions.ArenaCapacity))!.SetValue(options, arenaCapacity);
+    }
 
     private static ProducerOptions CreateOptions(
         ulong bufferMemory = 64 * 1024,
         int maxBlockMs = 30_000,
         int arenaCapacity = 0,
-        CompressionType compressionType = CompressionType.None) => new()
+        CompressionType compressionType = CompressionType.None)
+    {
+        return new()
         {
             BootstrapServers = ["localhost:9092"],
             ClientId = "live-arena-test",
@@ -50,6 +54,7 @@ public sealed class LiveArenaBackpressureTests
             MaxBlockMs = maxBlockMs,
             CompressionType = compressionType,
         };
+    }
 
     [Test]
     public async Task LiveArenas_WithinAllowance_AreCountedButNotCharged()
@@ -713,7 +718,10 @@ public sealed class LiveArenaBackpressureTests
     }
 
 #pragma warning disable CA2201 // The seam injects the runtime's out-of-memory failure on purpose.
-    private static OutOfMemoryException InjectedOutOfMemory() => new("Injected batch arena allocation failure.");
+    private static OutOfMemoryException InjectedOutOfMemory()
+    {
+        return new("Injected batch arena allocation failure.");
+    }
 #pragma warning restore CA2201
 
     /// <summary>

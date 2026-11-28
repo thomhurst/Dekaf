@@ -261,29 +261,37 @@ internal sealed class SoakStressTest : IStressTestScenario
         ProgressWatchdog watchdog,
         ThroughputTracker throughput,
         Func<ProducerDeliveryDiagnosticsSnapshot?> captureProducerDiagnostics,
-        Func<ConsumerDiagnosticSnapshot?>? captureConsumerDiagnostics = null) =>
-        watchdog.Track(
+        Func<ConsumerDiagnosticSnapshot?>? captureConsumerDiagnostics = null)
+    {
+        return watchdog.Track(
             throughput,
             Client,
             Name,
             captureProducerDiagnostics,
             captureConsumerDiagnostics);
+    }
 
     internal IDisposable TrackConsumerMeasurementProgress(
         ProgressWatchdog watchdog,
         ThroughputTracker throughput,
-        Func<ConsumerDiagnosticSnapshot?> captureConsumerDiagnostics) =>
-        watchdog.Track(
+        Func<ConsumerDiagnosticSnapshot?> captureConsumerDiagnostics)
+    {
+        return watchdog.Track(
             throughput,
             Client,
             $"{Name}-consumer",
             captureConsumerDiagnostics: captureConsumerDiagnostics);
+    }
 
-    internal static bool IsBrokerDeliveryExact(long acceptedMessages, long deliveredMessages) =>
-        acceptedMessages == deliveredMessages;
+    internal static bool IsBrokerDeliveryExact(long acceptedMessages, long deliveredMessages)
+    {
+        return acceptedMessages == deliveredMessages;
+    }
 
-    internal static bool MeetsMinimumPacingRate(double acceptedRate, int targetMessagesPerSecond) =>
-        acceptedRate >= targetMessagesPerSecond * MinimumPacingRateRatio;
+    internal static bool MeetsMinimumPacingRate(double acceptedRate, int targetMessagesPerSecond)
+    {
+        return acceptedRate >= targetMessagesPerSecond * MinimumPacingRateRatio;
+    }
 
     private static async Task ConsumeAsync(
         IKafkaConsumer<string, string> consumer,

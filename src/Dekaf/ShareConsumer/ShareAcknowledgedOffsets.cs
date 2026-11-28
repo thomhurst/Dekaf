@@ -260,7 +260,10 @@ public readonly struct ShareAcknowledgedOffsets
     /// <summary>
     /// Returns an allocation-free enumerator over the acknowledged offsets.
     /// </summary>
-    public Enumerator GetEnumerator() => new(_batches, _hasGaps);
+    public Enumerator GetEnumerator()
+    {
+        return new(_batches, _hasGaps);
+    }
 
     /// <summary>
     /// Enumerates acknowledged offsets without allocating.

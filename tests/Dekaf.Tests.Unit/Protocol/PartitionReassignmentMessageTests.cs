@@ -166,7 +166,9 @@ public sealed class PartitionReassignmentMessageTests
 
     private static AlterPartitionReassignmentsRequest CreateAlterRequest(
         IReadOnlyList<int>? replicas,
-        bool allowReplicationFactorChange) => new()
+        bool allowReplicationFactorChange)
+    {
+        return new()
         {
             TimeoutMs = 60000,
             AllowReplicationFactorChange = allowReplicationFactorChange,
@@ -186,6 +188,7 @@ public sealed class PartitionReassignmentMessageTests
             }
         ]
         };
+    }
 
     private static byte[] BuildAlterResponse(short version, ErrorCode errorCode)
     {

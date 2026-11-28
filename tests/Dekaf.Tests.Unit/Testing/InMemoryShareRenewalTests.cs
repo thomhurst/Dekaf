@@ -572,11 +572,13 @@ public sealed class InMemoryShareRenewalTests
         await Assert.That(cluster.GetCommittedShareOffset("group", new("orders", 0))).IsEqualTo(1);
     }
 
-    private static InMemoryShareConsumer<string, string> ExplicitConsumer(InMemoryKafkaCluster cluster) =>
-        new(cluster, new InMemoryShareConsumerOptions
+    private static InMemoryShareConsumer<string, string> ExplicitConsumer(InMemoryKafkaCluster cluster)
+    {
+        return new(cluster, new InMemoryShareConsumerOptions
         {
             AutoOffsetReset = AutoOffsetReset.Earliest,
             GroupId = "group",
             AcknowledgementMode = ShareAcknowledgementMode.Explicit
         });
+    }
 }

@@ -36,5 +36,8 @@ public class AsyncAutoResetSignalBenchmarks
     }
 
     [GlobalCleanup]
-    public void Cleanup() => _signal.Dispose();
+    public void Cleanup()
+    {
+        _signal.Dispose();
+    }
 }

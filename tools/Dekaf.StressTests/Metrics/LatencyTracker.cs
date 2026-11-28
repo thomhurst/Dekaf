@@ -52,7 +52,10 @@ internal sealed class LatencyTracker
         }
     }
 
-    internal void BeginDeliverySample() => Interlocked.Increment(ref _pendingDeliveries);
+    internal void BeginDeliverySample()
+    {
+        Interlocked.Increment(ref _pendingDeliveries);
+    }
 
     internal void CompleteDeliverySample()
     {
@@ -284,7 +287,10 @@ internal sealed class LatencyTracker
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static double TicksToUs(long ticks) => ticks * 1_000_000.0 / Stopwatch.Frequency;
+    private static double TicksToUs(long ticks)
+    {
+        return ticks * 1_000_000.0 / Stopwatch.Frequency;
+    }
 }
 
 internal sealed class LatencySnapshot

@@ -638,24 +638,33 @@ public sealed class SchemaIdentityFramingTests
     }
 
     [Test]
-    public void ReadPrefix_UnknownMagicByte_ThrowsInvalidOperationException() =>
+    public void ReadPrefix_UnknownMagicByte_ThrowsInvalidOperationException()
+    {
         Assert.Throws<InvalidOperationException>(() => SchemaIdentityFraming.ReadPrefix([2, 0, 0, 0, 1], out _));
+    }
 
     [Test]
-    public void ReadPrefix_GuidFrame_ThrowsInvalidOperationException() =>
+    public void ReadPrefix_GuidFrame_ThrowsInvalidOperationException()
+    {
         Assert.Throws<InvalidOperationException>(() => SchemaIdentityFraming.ReadPrefix(GuidVector, out _));
+    }
 
     [Test]
-    public void ReadPrefix_NegativeId_ThrowsInvalidDataException() =>
+    public void ReadPrefix_NegativeId_ThrowsInvalidDataException()
+    {
         Assert.Throws<InvalidDataException>(() =>
             SchemaIdentityFraming.ReadPrefix([0, 0xff, 0xff, 0xff, 0xff], out _));
+    }
 
     [Test]
-    public void ReadPrefix_TruncatedIdentity_ThrowsInvalidOperationException() =>
+    public void ReadPrefix_TruncatedIdentity_ThrowsInvalidOperationException()
+    {
         Assert.Throws<InvalidOperationException>(() => SchemaIdentityFraming.ReadPrefix([0, 0, 0, 1], out _));
+    }
 
     [Test]
-    public void ReadHeader_MissingHeader_ThrowsInvalidDataException() =>
+    public void ReadHeader_MissingHeader_ThrowsInvalidDataException()
+    {
         Assert.Throws<InvalidDataException>(() =>
             SchemaIdentityFraming.Read(
                 [0, 0, 0, 0, 42],
@@ -663,31 +672,40 @@ public sealed class SchemaIdentityFramingTests
                 SchemaIdDeserializerStrategy.Header,
                 out _,
                 out _));
+    }
 
     [Test]
-    public void ReadHeader_NullValue_ThrowsInvalidDataException() =>
+    public void ReadHeader_NullValue_ThrowsInvalidDataException()
+    {
         Assert.Throws<InvalidDataException>(() =>
         {
             var identityHeader = new Header(SchemaIdentityHeaderNames.Value, (byte[]?)null);
             _ = SchemaIdentityFraming.ReadHeader(in identityHeader, out _);
         });
+    }
 
     [Test]
-    public void ReadHeader_MalformedValue_ThrowsInvalidDataException() =>
+    public void ReadHeader_MalformedValue_ThrowsInvalidDataException()
+    {
         Assert.Throws<InvalidDataException>(() =>
         {
             var identityHeader = new Header(SchemaIdentityHeaderNames.Value, new byte[] { 1, 2, 3 });
             _ = SchemaIdentityFraming.ReadHeader(in identityHeader, out _);
         });
+    }
 
     [Test]
-    public void WriteSchemaId_NegativeId_ThrowsArgumentOutOfRangeException() =>
+    public void WriteSchemaId_NegativeId_ThrowsArgumentOutOfRangeException()
+    {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             SchemaIdentityFraming.WriteSchemaId(new byte[5], -1));
+    }
 
     [Test]
-    public void SchemaIdentity_EmptyGuid_ThrowsArgumentException() =>
+    public void SchemaIdentity_EmptyGuid_ThrowsArgumentException()
+    {
         Assert.Throws<ArgumentException>(() => _ = new SchemaIdentity(Guid.Empty));
+    }
 
     [Test]
     [Arguments(null, false, true, 0)]
@@ -712,12 +730,14 @@ public sealed class SchemaIdentityFramingTests
     }
 
     [Test]
-    public void ResolveSelection_NegativeExplicitId_ThrowsArgumentOutOfRangeException() =>
+    public void ResolveSelection_NegativeExplicitId_ThrowsArgumentOutOfRangeException()
+    {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             SchemaRegistrySerializerConfigValidator.ValidateAndResolve(
                 useSchemaId: -1,
                 useLatestVersion: false,
                 autoRegisterSchemas: false));
+    }
 
     private static SerializationContext CreateGuidHeaderContext(string topic, int schemaId)
     {
@@ -749,7 +769,10 @@ public sealed class SchemaIdentityFramingTests
 
         public ReadOnlyMemory<byte> TransformDeserializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleContext context) => payload;
+            SchemaRegistryRuleContext context)
+        {
+            return payload;
+        }
     }
 
     private sealed class FixedAsyncSubjectNameStrategy(string subject) : IAsyncSubjectNameStrategy
@@ -758,7 +781,9 @@ public sealed class SchemaIdentityFramingTests
             string topic,
             string? recordType,
             bool isKey,
-            CancellationToken cancellationToken = default) =>
-            new(subject);
+            CancellationToken cancellationToken = default)
+        {
+            return new(subject);
+        }
     }
 }

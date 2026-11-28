@@ -60,5 +60,8 @@ public class ConsumerGroupAssignmentBenchmarks
     }
 
     [Benchmark]
-    public IReadOnlyList<TopicPartition>? Decode() => _parse(_assignment);
+    public IReadOnlyList<TopicPartition>? Decode()
+    {
+        return _parse(_assignment);
+    }
 }

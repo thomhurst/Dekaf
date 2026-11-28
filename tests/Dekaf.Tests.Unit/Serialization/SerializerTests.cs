@@ -7,8 +7,10 @@ namespace Dekaf.Tests.Unit.Serialization;
 
 public class SerializerTests
 {
-    private static SerializationContext CreateContext(string topic = "test") =>
-        new() { Topic = topic, Component = SerializationComponent.Value };
+    private static SerializationContext CreateContext(string topic = "test")
+    {
+        return new() { Topic = topic, Component = SerializationComponent.Value };
+    }
 
     [Test]
     public async Task StringSerializer_SerializesAndDeserializes()

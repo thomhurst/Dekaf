@@ -1085,12 +1085,14 @@ public class MpscFetchBufferTests
 
     private static Task<bool> StartDedicatedWrite(
         MpscFetchBuffer buffer,
-        PendingFetchData item) =>
-        Task.Factory.StartNew(
+        PendingFetchData item)
+    {
+        return Task.Factory.StartNew(
             () => buffer.TryWrite(item),
             CancellationToken.None,
             TaskCreationOptions.LongRunning,
             TaskScheduler.Default);
+    }
 
     private static async Task<(bool Result, Exception? Failure)> ObserveDedicatedWriteAsync(
         Task<bool> write,

@@ -319,23 +319,36 @@ public sealed class SchemaIdentityInteroperabilityFixtureTests
         };
     }
 
-    private static ReadOnlyMemory<byte> GetPayload(IdentityFixture fixture, bool useHeader) =>
-        Convert.FromHexString(useHeader ? fixture.HeaderPayloadHex : fixture.PrefixPayloadHex);
-
-    private static string GetTopic(IdentityFixture fixture) => fixture.Format + TopicSuffix;
-
-    private static string GetSubject(IdentityFixture fixture) => GetTopic(fixture) + "-value";
-
-    private static SchemaType GetSchemaType(string format) => format switch
+    private static ReadOnlyMemory<byte> GetPayload(IdentityFixture fixture, bool useHeader)
     {
-        "avro" => SchemaType.Avro,
-        "json" => SchemaType.Json,
-        "protobuf" => SchemaType.Protobuf,
-        _ => throw new InvalidDataException($"Unknown fixture schema format '{format}'.")
-    };
+        return Convert.FromHexString(useHeader ? fixture.HeaderPayloadHex : fixture.PrefixPayloadHex);
+    }
 
-    private static IdentityFixture GetFixture(string format) =>
-        Fixtures.Single(fixture => fixture.Format == format);
+    private static string GetTopic(IdentityFixture fixture)
+    {
+        return fixture.Format + TopicSuffix;
+    }
+
+    private static string GetSubject(IdentityFixture fixture)
+    {
+        return GetTopic(fixture) + "-value";
+    }
+
+    private static SchemaType GetSchemaType(string format)
+    {
+        return format switch
+        {
+            "avro" => SchemaType.Avro,
+            "json" => SchemaType.Json,
+            "protobuf" => SchemaType.Protobuf,
+            _ => throw new InvalidDataException($"Unknown fixture schema format '{format}'.")
+        };
+    }
+
+    private static IdentityFixture GetFixture(string format)
+    {
+        return Fixtures.Single(fixture => fixture.Format == format);
+    }
 
     private static IdentityFixture[] LoadFixtures()
     {

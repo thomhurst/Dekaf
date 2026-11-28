@@ -88,7 +88,10 @@ public sealed class SchemaRegistryKmsOptions
     /// <summary>
     /// Creates a provider registry from the configured providers.
     /// </summary>
-    public SchemaRegistryKmsProviderRegistry CreateProviderRegistry() => new(Providers);
+    public SchemaRegistryKmsProviderRegistry CreateProviderRegistry()
+    {
+        return new(Providers);
+    }
 }
 
 /// <summary>
@@ -309,7 +312,10 @@ public sealed class LocalKmsProvider : ISchemaRegistryKmsProvider
             $"Local KMS key '{keyReference.KmsKeyId}' is not registered.");
     }
 
-    private static bool IsValidAesKeyLength(int length) => length is 16 or 24 or 32;
+    private static bool IsValidAesKeyLength(int length)
+    {
+        return length is 16 or 24 or 32;
+    }
 
     private static byte[] WrapKey(byte[] kek, ReadOnlySpan<byte> keyMaterial)
     {

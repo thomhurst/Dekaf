@@ -19,14 +19,17 @@ public class StrandedBatchBackstopTests
     private const string Topic = "backstop-topic";
     private static readonly TopicPartition Partition = new(Topic, 0);
 
-    private static ProducerOptions CreateTestOptions() => new()
+    private static ProducerOptions CreateTestOptions()
     {
-        BootstrapServers = ["localhost:9092"],
-        ClientId = "test-producer",
-        BufferMemory = ulong.MaxValue, // Disable buffer limit for unit tests (no producer to drain)
-        BatchSize = 1000,
-        LingerMs = 10
-    };
+        return new()
+        {
+            BootstrapServers = ["localhost:9092"],
+            ClientId = "test-producer",
+            BufferMemory = ulong.MaxValue, // Disable buffer limit for unit tests (no producer to drain)
+            BatchSize = 1000,
+            LingerMs = 10
+        };
+    }
 
     private static async Task AppendOneRecordAsync(RecordAccumulator accumulator)
     {
@@ -57,7 +60,9 @@ public class StrandedBatchBackstopTests
     }
 
     private static long DispatchQueuedCount(RecordAccumulator accumulator)
-        => accumulator.DispatchQueuedBatchCount;
+    {
+        return accumulator.DispatchQueuedBatchCount;
+    }
 
     [Test]
     public async Task Ready_LostNotification_BackstopRepublishesAfterIdleWindow()

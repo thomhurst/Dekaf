@@ -372,49 +372,68 @@ public sealed partial class ShareConsumerRenewalTests
         public KafkaConnectionCapabilities Capabilities => inner.Capabilities;
 
         internal ValueTask<IKafkaConnection> LeaseAsync(CancellationToken cancellationToken)
-            => ValueTask.FromResult<IKafkaConnection>(this);
+        {
+            return ValueTask.FromResult<IKafkaConnection>(this);
+        }
 
         public ValueTask<TResponse> SendWithResponseCancellationAfterWriteAsync<TRequest, TResponse>(
             TRequest request, short apiVersion, KafkaRequestWriteContext context,
             CancellationToken cancellationToken)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => inner.SendWithResponseCancellationAsync<TRequest, TResponse>(
+        {
+            return inner.SendWithResponseCancellationAsync<TRequest, TResponse>(
                 request, apiVersion, context, cancellationToken);
+        }
 
         public ValueTask<TResponse> SendAsync<TRequest, TResponse>(
             TRequest request, short apiVersion, CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => inner.SendAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        {
+            return inner.SendAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
 
         public ValueTask SendFireAndForgetAsync<TRequest, TResponse>(
             TRequest request, short apiVersion, CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => inner.SendFireAndForgetAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        {
+            return inner.SendFireAndForgetAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
 
         public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(
             TRequest request, short apiVersion, CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => inner.SendPipelinedAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        {
+            return inner.SendPipelinedAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
 
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request, short apiVersion, CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => inner.SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        {
+            return inner.SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
 
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request, short apiVersion, CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => inner.SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        {
+            return inner.SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
 
         public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
-            => inner.ConnectAsync(cancellationToken);
+        {
+            return inner.ConnectAsync(cancellationToken);
+        }
 
-        public ValueTask DisposeAsync() => inner.DisposeAsync();
+        public ValueTask DisposeAsync()
+        {
+            return inner.DisposeAsync();
+        }
     }
 }

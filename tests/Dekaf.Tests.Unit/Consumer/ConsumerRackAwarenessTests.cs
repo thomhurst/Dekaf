@@ -295,7 +295,8 @@ public sealed partial class ConsumerRackAwarenessTests
         MetadataManager metadataManager,
         string? clientRack,
         AutoOffsetReset autoOffsetReset = AutoOffsetReset.Latest)
-        => new(
+    {
+        return new(
             new ConsumerOptions
             {
                 BootstrapServers = ["localhost:9092"],
@@ -309,12 +310,14 @@ public sealed partial class ConsumerRackAwarenessTests
             Serializers.String,
             pool,
             metadataManager);
+    }
 
     private static FetchResponse CreateFetchResponse(
         int preferredReadReplica,
         ErrorCode errorCode = ErrorCode.None,
         ErrorCode responseErrorCode = ErrorCode.None)
-        => new()
+    {
+        return new()
         {
             ErrorCode = responseErrorCode,
             Responses =
@@ -335,6 +338,7 @@ public sealed partial class ConsumerRackAwarenessTests
                 }
             ]
         };
+    }
 
     private static async ValueTask InvokeFetchFromBrokerAsync(
         KafkaConsumer<string, string> consumer,

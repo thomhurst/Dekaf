@@ -303,7 +303,10 @@ public sealed class SchemaRegistryAssociationIntegrationTests(KafkaWithAssociati
 
         public ReadOnlyMemory<byte> TransformSerializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleContext context) => payload;
+            SchemaRegistryRuleContext context)
+        {
+            return payload;
+        }
 
         public ReadOnlyMemory<byte> TransformDeserializedPayload(
             ReadOnlyMemory<byte> payload,

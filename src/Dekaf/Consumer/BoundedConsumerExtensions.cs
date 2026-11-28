@@ -76,8 +76,10 @@ public static class BoundedConsumerExtensions
     }
 
     private static IBoundedKafkaConsumer<TKey, TValue> GetCapability<TKey, TValue>(
-        IKafkaConsumer<TKey, TValue> consumer) =>
-        consumer as IBoundedKafkaConsumer<TKey, TValue>
+        IKafkaConsumer<TKey, TValue> consumer)
+    {
+        return consumer as IBoundedKafkaConsumer<TKey, TValue>
         ?? throw new NotSupportedException(
             $"Consumer type {consumer.GetType().FullName} does not support bounded consumption.");
+    }
 }

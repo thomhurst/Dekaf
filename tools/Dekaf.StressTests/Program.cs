@@ -446,10 +446,12 @@ public static class Program
         return normalized is "dekaf-first" or "confluent-first" ? normalized : null;
     }
 
-    private static int? ReadPositiveEnvironmentInteger(string variableName) =>
-        int.TryParse(Environment.GetEnvironmentVariable(variableName), out var value) && value > 0
+    private static int? ReadPositiveEnvironmentInteger(string variableName)
+    {
+        return int.TryParse(Environment.GetEnvironmentVariable(variableName), out var value) && value > 0
             ? value
             : null;
+    }
 
     private static bool CheckForResourceTrendFailures(List<StressTestResult> results)
     {
@@ -476,15 +478,19 @@ public static class Program
         return true;
     }
 
-    private static bool UsesProducerTopic(string scenarioName) =>
-        scenarioName.StartsWith("producer", StringComparison.OrdinalIgnoreCase) ||
+    private static bool UsesProducerTopic(string scenarioName)
+    {
+        return scenarioName.StartsWith("producer", StringComparison.OrdinalIgnoreCase) ||
         scenarioName.Equals("soak", StringComparison.OrdinalIgnoreCase) ||
         scenarioName.Equals("outbox", StringComparison.OrdinalIgnoreCase) ||
         scenarioName.Equals("hosted-share", StringComparison.OrdinalIgnoreCase) ||
         scenarioName.Equals("hosted-share-telemetry", StringComparison.OrdinalIgnoreCase);
+    }
 
-    private static bool IsRoundTripScenario(string scenarioName) =>
-        scenarioName.StartsWith("producer-roundtrip", StringComparison.OrdinalIgnoreCase);
+    private static bool IsRoundTripScenario(string scenarioName)
+    {
+        return scenarioName.StartsWith("producer-roundtrip", StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>
     /// Maximum consecutive seconds with zero client progress before the run is failed as
@@ -794,7 +800,10 @@ public static class Program
         }
     }
 
-    private static string FormatNullableInt(int? value) => value?.ToString() ?? "null";
+    private static string FormatNullableInt(int? value)
+    {
+        return value?.ToString() ?? "null";
+    }
 
     private static void PrintErrorSamples(List<ThroughputErrorSample> samples)
     {
@@ -892,8 +901,9 @@ public static class Program
         return ApplyClientOrder(scenarios, options.Client);
     }
 
-    internal static IReadOnlyList<IStressTestScenario> CreateAllScenarios() =>
-        [
+    internal static IReadOnlyList<IStressTestScenario> CreateAllScenarios()
+    {
+        return [
             new ProducerStressTest(),
             new ConfluentProducerStressTest(),
             new ProducerIdempotentStressTest(),
@@ -920,6 +930,7 @@ public static class Program
             new OutboxStressTest(),
             new ConsumerFollowerRecoveryStressTest()
         ];
+    }
 
     private static List<IStressTestScenario> ApplyClientOrder(List<IStressTestScenario> scenarios, string requestedClient)
     {

@@ -299,8 +299,9 @@ public sealed class ConsumerGroupDescribeMessageTests
     private static ConsumerGroupDescribeAssignment Assignment(
         Guid topicId,
         string topicName,
-        IReadOnlyList<int> partitions) =>
-        new()
+        IReadOnlyList<int> partitions)
+    {
+        return new()
         {
             TopicPartitions =
             [
@@ -312,12 +313,15 @@ public sealed class ConsumerGroupDescribeMessageTests
                 }
             ]
         };
+    }
 
-    private static ConsumerGroupDescribeAssignment EmptyAssignment() =>
-        new()
+    private static ConsumerGroupDescribeAssignment EmptyAssignment()
+    {
+        return new()
         {
             TopicPartitions = []
         };
+    }
 
     private static void WriteAssignment(
         ref KafkaProtocolWriter writer,

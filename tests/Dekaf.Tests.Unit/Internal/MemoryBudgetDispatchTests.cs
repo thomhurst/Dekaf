@@ -16,7 +16,10 @@ public class MemoryBudgetDispatchTests
     }
 
     [After(Test)]
-    public void TearDown() => DekafMemoryBudget.ResetForTesting();
+    public void TearDown()
+    {
+        DekafMemoryBudget.ResetForTesting();
+    }
 
     [Test]
     [Arguments(false, false)]
@@ -153,10 +156,15 @@ public class MemoryBudgetDispatchTests
         await Assert.That(second.CurrentLimit).IsEqualTo(expected);
     }
 
-    private static IDekafMemoryBudget CreateBudget(bool useClientBudget) =>
-        useClientBudget ? new ClientMemoryBudget(TestBudget) : DekafMemoryBudget.Global;
+    private static IDekafMemoryBudget CreateBudget(bool useClientBudget)
+    {
+        return useClientBudget ? new ClientMemoryBudget(TestBudget) : DekafMemoryBudget.Global;
+    }
 
-    private static ulong Divisor(bool consumer) => consumer ? 1UL : (ulong)DekafMemoryBudget.ProducerOverheadDivisor;
+    private static ulong Divisor(bool consumer)
+    {
+        return consumer ? 1UL : (ulong)DekafMemoryBudget.ProducerOverheadDivisor;
+    }
 
     private static void Register(IDekafMemoryBudget budget, IBudgetedInstance instance, bool consumer)
     {

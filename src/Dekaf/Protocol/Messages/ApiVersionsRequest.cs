@@ -44,9 +44,18 @@ public sealed class ApiVersionsRequest : IKafkaRequest<ApiVersionsResponse>
 
     // ApiVersions is the bootstrap API — the broker always sends the response
     // with header v0 (no tagged fields) regardless of the API version.
-    public static bool IsFlexibleVersion(short version) => version >= 3;
-    public static short GetRequestHeaderVersion(short version) => IsFlexibleVersion(version) ? (short)2 : (short)1;
-    public static short GetResponseHeaderVersion(short version) => 0;
+    public static bool IsFlexibleVersion(short version)
+    {
+        return version >= 3;
+    }
+    public static short GetRequestHeaderVersion(short version)
+    {
+        return IsFlexibleVersion(version) ? (short)2 : (short)1;
+    }
+    public static short GetResponseHeaderVersion(short version)
+    {
+        return 0;
+    }
 
     public void Write(ref KafkaProtocolWriter writer, short version)
     {

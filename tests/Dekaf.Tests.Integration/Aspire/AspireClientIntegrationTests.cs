@@ -82,8 +82,10 @@ public sealed class AspireClientIntegrationTests(KafkaTestContainer kafka) : Kaf
         await Assert.That(metadata.Offset).IsGreaterThanOrEqualTo(0);
     }
 
-    private static T Resolve<T>(IServiceProvider services, bool keyed) where T : notnull =>
-        keyed ? services.GetRequiredKeyedService<T>("messaging") : services.GetRequiredService<T>();
+    private static T Resolve<T>(IServiceProvider services, bool keyed) where T : notnull
+    {
+        return keyed ? services.GetRequiredKeyedService<T>("messaging") : services.GetRequiredService<T>();
+    }
 }
 
 /// <summary>Share consumer workers registered through the Dekaf Aspire integration.</summary>

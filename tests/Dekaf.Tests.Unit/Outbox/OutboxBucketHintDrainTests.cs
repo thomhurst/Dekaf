@@ -251,14 +251,17 @@ public sealed class OutboxBucketHintDrainTests
             Cycle = OutboxTestCycle.Bind(_relay);
         }
 
-        public void Add(int bucket) => Store.Rows[bucket].Add(new OutboxMessage
+        public void Add(int bucket)
         {
-            Id = ++_id,
-            MessageId = Guid.NewGuid(),
-            Bucket = bucket,
-            Topic = "test",
-            CreatedAtUtc = Time.GetUtcNow()
-        });
+            Store.Rows[bucket].Add(new OutboxMessage
+            {
+                Id = ++_id,
+                MessageId = Guid.NewGuid(),
+                Bucket = bucket,
+                Topic = "test",
+                CreatedAtUtc = Time.GetUtcNow()
+            });
+        }
         public void Dispose()
         {
             _relay.Dispose();
@@ -280,8 +283,14 @@ public sealed class OutboxBucketHintDrainTests
         public int Fetches;
         public int Deletes;
         public Action? AfterProbe;
-        public ValueTask<IReadOnlyList<int>> AcquireBucketLeasesAsync(OutboxLeaseRequest request, CancellationToken cancellationToken = default) => new(Owned);
-        public ValueTask<bool> RenewBucketLeasesAsync(OutboxLeaseRequest request, IReadOnlyList<int> buckets, CancellationToken cancellationToken = default) => new(true);
+        public ValueTask<IReadOnlyList<int>> AcquireBucketLeasesAsync(OutboxLeaseRequest request, CancellationToken cancellationToken = default)
+        {
+            return new(Owned);
+        }
+        public ValueTask<bool> RenewBucketLeasesAsync(OutboxLeaseRequest request, IReadOnlyList<int> buckets, CancellationToken cancellationToken = default)
+        {
+            return new(true);
+        }
         public ValueTask<IReadOnlyList<int>> GetBucketsWithPendingAsync(IReadOnlyList<int> buckets, CancellationToken cancellationToken = default)
         {
             Probes++;
@@ -306,8 +315,14 @@ public sealed class OutboxBucketHintDrainTests
     {
         public Action? OnPublish;
         public bool Fail;
-        public ValueTask InitializeAsync(CancellationToken cancellationToken = default) => default;
-        public ValueTask DisposeAsync() => default;
+        public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
+        {
+            return default;
+        }
+        public ValueTask DisposeAsync()
+        {
+            return default;
+        }
         public ValueTask<OutboxPublishResult> PublishAsync(IReadOnlyList<OutboxMessage> messages, string messageIdHeaderName, CancellationToken cancellationToken = default)
         {
             OnPublish?.Invoke();

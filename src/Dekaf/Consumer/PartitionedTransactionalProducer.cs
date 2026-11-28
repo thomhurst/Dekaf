@@ -33,7 +33,10 @@ public sealed class PartitionedTransactionalProducer
         return new PartitionedTransactionalProducer(() => new Transaction<TKey, TValue>(producer.BeginTransaction()));
     }
 
-    internal IPartitionedTransaction BeginTransaction() => _beginTransaction();
+    internal IPartitionedTransaction BeginTransaction()
+    {
+        return _beginTransaction();
+    }
 
     private sealed class Transaction<TKey, TValue>(ITransaction<TKey, TValue> transaction) : IPartitionedTransaction
     {
@@ -104,7 +107,10 @@ internal sealed class TransactionReadGate : IDisposable
         return false;
     }
 
-    public void Exit() => Interlocked.Decrement(ref _state);
+    public void Exit()
+    {
+        Interlocked.Decrement(ref _state);
+    }
 
     /// <summary>Completes when the gate is open. Allocates only while the gate is closed.</summary>
     public async ValueTask WaitOpenAsync(CancellationToken cancellationToken)
@@ -171,9 +177,15 @@ internal sealed class TransactionReadGate : IDisposable
     }
 
     /// <summary>Waits for <see cref="NotifyProgress"/>; returns false on timeout. Only the runtime loop waits.</summary>
-    public ValueTask<bool> WaitForProgressAsync(int timeoutMs) => _progress.WaitAsync(timeoutMs);
+    public ValueTask<bool> WaitForProgressAsync(int timeoutMs)
+    {
+        return _progress.WaitAsync(timeoutMs);
+    }
 
-    public void Dispose() => _progress.Dispose();
+    public void Dispose()
+    {
+        _progress.Dispose();
+    }
 
     private static TaskCompletionSource CreateOpenSource()
     {

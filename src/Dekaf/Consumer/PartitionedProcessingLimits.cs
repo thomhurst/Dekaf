@@ -311,10 +311,16 @@ internal sealed class AsyncHandlerSlotWaiter : HandlerSlotWaiter, IValueTaskSour
     }
 
     /// <summary>Takes a slot without waiting, unless queued waiters are ahead of this caller.</summary>
-    public bool TryAcquire() => _limiter.TryAcquire();
+    public bool TryAcquire()
+    {
+        return _limiter.TryAcquire();
+    }
 
     /// <summary>Returns the slot taken by the last completed <see cref="AcquireAsync"/>.</summary>
-    public void Release() => _limiter.Release();
+    public void Release()
+    {
+        _limiter.Release();
+    }
 
     /// <summary>
     /// Queues for a slot after <see cref="TryAcquire"/> failed. Returns false without a slot once
@@ -370,7 +376,10 @@ internal sealed class AsyncHandlerSlotWaiter : HandlerSlotWaiter, IValueTaskSour
         }
     }
 
-    internal override void OnGranted() => _core.SetResult(true);
+    internal override void OnGranted()
+    {
+        _core.SetResult(true);
+    }
 
     private void OnCancelled()
     {
@@ -394,12 +403,17 @@ internal sealed class AsyncHandlerSlotWaiter : HandlerSlotWaiter, IValueTaskSour
         return granted;
     }
 
-    ValueTaskSourceStatus IValueTaskSource<bool>.GetStatus(short token) => _core.GetStatus(token);
+    ValueTaskSourceStatus IValueTaskSource<bool>.GetStatus(short token)
+    {
+        return _core.GetStatus(token);
+    }
 
     void IValueTaskSource<bool>.OnCompleted(
         Action<object?> continuation,
         object? state,
         short token,
         ValueTaskSourceOnCompletedFlags flags)
-        => _core.OnCompleted(continuation, state, token, flags);
+    {
+        _core.OnCompleted(continuation, state, token, flags);
+    }
 }

@@ -416,15 +416,18 @@ public sealed class OutboxCommitNotificationTests
         return Task.CompletedTask;
     }
 
-    private static OutboxMessage Row(long id = 0) => new()
+    private static OutboxMessage Row(long id = 0)
     {
-        Id = id,
-        MessageId = Guid.NewGuid(),
-        Topic = "outbox-notification",
-        Bucket = 0,
-        Value = [1],
-        CreatedAtUtc = DateTimeOffset.UnixEpoch
-    };
+        return new()
+        {
+            Id = id,
+            MessageId = Guid.NewGuid(),
+            Topic = "outbox-notification",
+            Bucket = 0,
+            Value = [1],
+            CreatedAtUtc = DateTimeOffset.UnixEpoch
+        };
+    }
 
     private sealed class Database : IDisposable
     {
@@ -444,8 +447,14 @@ public sealed class OutboxCommitNotificationTests
             context.Database.EnsureCreated();
         }
 
-        public Context CreateContext() => new(_options);
-        public void Dispose() => _connection.Dispose();
+        public Context CreateContext()
+        {
+            return new(_options);
+        }
+        public void Dispose()
+        {
+            _connection.Dispose();
+        }
     }
 
     private sealed class Context(DbContextOptions<Context> options) : DbContext(options)
@@ -489,7 +498,10 @@ public sealed class OutboxCommitNotificationTests
 
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
             CommandEventData eventData, InterceptionResult<DbDataReader> result,
-            CancellationToken cancellationToken = default) => new(ReaderExecuting(command, eventData, result));
+            CancellationToken cancellationToken = default)
+        {
+            return new(ReaderExecuting(command, eventData, result));
+        }
     }
 
     private sealed class CountingNotifier : IOutboxNotifier
@@ -498,8 +510,13 @@ public sealed class OutboxCommitNotificationTests
         {
             get; private set;
         }
-        public void NotifyCommitted() => Count++;
+        public void NotifyCommitted()
+        {
+            Count++;
+        }
         public ValueTask WaitAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
     }
 }

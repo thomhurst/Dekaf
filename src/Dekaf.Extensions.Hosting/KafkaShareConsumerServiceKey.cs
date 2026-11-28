@@ -16,5 +16,8 @@ public sealed record KafkaShareConsumerServiceKey(Type ServiceType, object? Serv
     /// <summary>Creates the key for <typeparamref name="TService"/> registered with <paramref name="serviceKey"/>.</summary>
     /// <typeparam name="TService">The hosted service type.</typeparam>
     /// <param name="serviceKey">The public service key, or <see langword="null"/> for an unkeyed registration.</param>
-    public static KafkaShareConsumerServiceKey For<TService>(object? serviceKey = null) => new(typeof(TService), serviceKey);
+    public static KafkaShareConsumerServiceKey For<TService>(object? serviceKey = null)
+    {
+        return new(typeof(TService), serviceKey);
+    }
 }

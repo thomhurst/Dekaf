@@ -317,12 +317,14 @@ public sealed class SubjectNameStrategyTests
         }
         """;
 
-    private static SerializationContext CreateContext(string topic = "test-topic", bool isKey = false) =>
-        new()
+    private static SerializationContext CreateContext(string topic = "test-topic", bool isKey = false)
+    {
+        return new()
         {
             Topic = topic,
             Component = isKey ? SerializationComponent.Key : SerializationComponent.Value
         };
+    }
 
     [Test]
     public async Task AvroSerializer_RecordNameStrategy_RegistersUnderRecordName()
@@ -1141,8 +1143,10 @@ public sealed class SubjectNameStrategyTests
             string topic,
             string? recordType,
             bool isKey,
-            CancellationToken cancellationToken = default) =>
-            new("configured-subject");
+            CancellationToken cancellationToken = default)
+        {
+            return new("configured-subject");
+        }
     }
 
     private static class RuntimeGenericRecord

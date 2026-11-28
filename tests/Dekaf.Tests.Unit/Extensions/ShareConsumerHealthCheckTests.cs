@@ -300,15 +300,21 @@ public class ShareConsumerHealthCheckTests
         await Assert.That(() => builder.AddDekafShareConsumerHealthCheck<string, string>(serviceKey: null!, "share")).Throws<ArgumentNullException>();
     }
 
-    private static Dictionary<string, HealthCheckRegistration> Registrations(IServiceProvider provider) =>
-        provider.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations
+    private static Dictionary<string, HealthCheckRegistration> Registrations(IServiceProvider provider)
+    {
+        return provider.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations
             .ToDictionary(registration => registration.Name);
+    }
 
-    private static object? OptionsOf(IHealthCheck check) =>
-        check.GetType().GetField("_options", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(check);
+    private static object? OptionsOf(IHealthCheck check)
+    {
+        return check.GetType().GetField("_options", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(check);
+    }
 
     private static void Configure(ShareConsumerBuilder<string, string> consumer)
-        => consumer.WithBootstrapServers("localhost:9092").WithGroupId("workers");
+    {
+        consumer.WithBootstrapServers("localhost:9092").WithGroupId("workers");
+    }
 
     private sealed class Worker(IKafkaShareConsumer<string, string> consumer)
         : KafkaShareConsumerService<string, string>(consumer, NullLogger.Instance)
@@ -318,14 +324,20 @@ public class ShareConsumerHealthCheckTests
             get;
         } = consumer;
         protected override IEnumerable<string> Topics => ["orders"];
-        protected override ValueTask ProcessAsync(ShareConsumeResult<string, string> record, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        protected override ValueTask ProcessAsync(ShareConsumeResult<string, string> record, CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class OtherWorker(IKafkaShareConsumer<string, string> consumer)
         : KafkaShareConsumerService<string, string>(consumer, NullLogger.Instance)
     {
         protected override IEnumerable<string> Topics => ["orders"];
-        protected override ValueTask ProcessAsync(ShareConsumeResult<string, string> record, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        protected override ValueTask ProcessAsync(ShareConsumeResult<string, string> record, CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
     private static async Task<Dictionary<string, HealthStatus>> RunAll(IServiceProvider provider)
@@ -335,7 +347,9 @@ public class ShareConsumerHealthCheckTests
     }
 
     private static Task<HealthCheckResult> Check(KafkaClientStatus status)
-        => new DekafShareConsumerHealthCheck<string, string>(Consumer(status)).CheckHealthAsync(Context());
+    {
+        return new DekafShareConsumerHealthCheck<string, string>(Consumer(status)).CheckHealthAsync(Context());
+    }
 
     private static IKafkaShareConsumer<string, string> Consumer(KafkaClientStatus status)
     {
@@ -344,14 +358,17 @@ public class ShareConsumerHealthCheckTests
         return consumer;
     }
 
-    private static KafkaClientStatus Status(ConsumerGroupStatus? group, bool isStopped = false) => new()
+    private static KafkaClientStatus Status(ConsumerGroupStatus? group, bool isStopped = false)
     {
-        CapturedAtUtc = DateTimeOffset.UtcNow,
-        Role = KafkaClientRole.ShareConsumer,
-        IsStopped = isStopped,
-        Brokers = [],
-        ConsumerGroup = group
-    };
+        return new()
+        {
+            CapturedAtUtc = DateTimeOffset.UtcNow,
+            Role = KafkaClientRole.ShareConsumer,
+            IsStopped = isStopped,
+            Brokers = [],
+            ConsumerGroup = group
+        };
+    }
 
     private static ConsumerGroupStatus Group(
         CoordinatorState state = CoordinatorState.Stable,
@@ -361,7 +378,9 @@ public class ShareConsumerHealthCheckTests
         IReadOnlyList<TopicPartition>? assignment = null,
         bool missingHeartbeat = false,
         TimeSpan? heartbeatInterval = null,
-        bool hasConsumerGroup = true) => new()
+        bool hasConsumerGroup = true)
+    {
+        return new()
         {
             HasConsumerGroup = hasConsumerGroup,
             State = state,
@@ -373,9 +392,13 @@ public class ShareConsumerHealthCheckTests
             LastHeartbeatFailure = failure,
             Assignment = assignment ?? [new TopicPartition("orders", 0)]
         };
+    }
 
-    private static HealthCheckContext Context(HealthStatus? failureStatus = null) => new()
+    private static HealthCheckContext Context(HealthStatus? failureStatus = null)
     {
-        Registration = new HealthCheckRegistration("test", Substitute.For<IHealthCheck>(), failureStatus, null)
-    };
+        return new()
+        {
+            Registration = new HealthCheckRegistration("test", Substitute.For<IHealthCheck>(), failureStatus, null)
+        };
+    }
 }

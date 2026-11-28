@@ -1251,7 +1251,9 @@ public sealed partial class AdminClient
     }
 
     private static IReadOnlyList<OffsetDeleteRequestTopic> BuildOffsetDeleteTopics(
-        IEnumerable<TopicPartition> partitions) => partitions
+        IEnumerable<TopicPartition> partitions)
+    {
+        return partitions
         .GroupBy(static partition => partition.Topic)
         .Select(static group => new OffsetDeleteRequestTopic
         {
@@ -1262,6 +1264,7 @@ public sealed partial class AdminClient
             }).ToArray()
         })
         .ToArray();
+    }
 
     private static IReadOnlyList<TopicPartition>? ValidateDistinctPartitions(
         IEnumerable<TopicPartition>? partitions,
@@ -1288,11 +1291,14 @@ public sealed partial class AdminClient
 
     private static StreamsGroupOffsetOperationResult PartitionResult(
         TopicPartition topicPartition,
-        Protocol.ErrorCode errorCode) => new()
+        Protocol.ErrorCode errorCode)
+    {
+        return new()
         {
             TopicPartition = topicPartition,
             ErrorCode = errorCode
         };
+    }
 
     private static IReadOnlyDictionary<string, StreamsGroupOffsetsResult> OrderGroupResults(
         IEnumerable<string> groupIds,
@@ -1310,19 +1316,25 @@ public sealed partial class AdminClient
     private static StreamsGroupOffsetsResult GroupOffsetsError(
         string groupId,
         Protocol.ErrorCode errorCode,
-        IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetDescription>? offsets = null) => new()
+        IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetDescription>? offsets = null)
+    {
+        return new()
         {
             GroupId = groupId,
             ErrorCode = errorCode,
             Offsets = offsets ?? new Dictionary<TopicPartition, StreamsGroupOffsetDescription>()
         };
+    }
 
-    private static StreamsGroupOffsetsResult EmptyGroupOffsetsResult(string groupId) => new()
+    private static StreamsGroupOffsetsResult EmptyGroupOffsetsResult(string groupId)
     {
-        GroupId = groupId,
-        ErrorCode = Protocol.ErrorCode.None,
-        Offsets = new Dictionary<TopicPartition, StreamsGroupOffsetDescription>()
-    };
+        return new()
+        {
+            GroupId = groupId,
+            ErrorCode = Protocol.ErrorCode.None,
+            Offsets = new Dictionary<TopicPartition, StreamsGroupOffsetDescription>()
+        };
+    }
 
     private static StreamsGroupOffsetsResult GroupOffsetsPartitionErrors(
         string groupId,
@@ -1383,17 +1395,22 @@ public sealed partial class AdminClient
     private static DeleteStreamsGroupResult DeleteGroupResult(
         string groupId,
         Protocol.ErrorCode errorCode,
-        string? errorMessage = null) => new()
+        string? errorMessage = null)
+    {
+        return new()
         {
             GroupId = groupId,
             ErrorCode = errorCode,
             ErrorMessage = errorMessage
         };
+    }
 
-    private static Protocol.ErrorCode GetRetryErrorCode(Exception exception) =>
-        exception is Errors.KafkaException { ErrorCode: { } errorCode }
+    private static Protocol.ErrorCode GetRetryErrorCode(Exception exception)
+    {
+        return exception is Errors.KafkaException { ErrorCode: { } errorCode }
             ? errorCode
             : Protocol.ErrorCode.UnknownServerError;
+    }
 
     private static IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult> CompletePartitionResults(
         IReadOnlyList<TopicPartition> partitions,
@@ -1421,8 +1438,10 @@ public sealed partial class AdminClient
         return ordered;
     }
 
-    private static ValueTask<IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult>> EmptyPartitionOperationResults() =>
-        new(new Dictionary<TopicPartition, StreamsGroupOffsetOperationResult>());
+    private static ValueTask<IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult>> EmptyPartitionOperationResults()
+    {
+        return new(new Dictionary<TopicPartition, StreamsGroupOffsetOperationResult>());
+    }
 
     private static async ValueTask<T> ExecuteWithTimeoutAsync<T>(
         Func<CancellationToken, ValueTask<T>> operation,

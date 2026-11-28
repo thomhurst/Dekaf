@@ -369,8 +369,9 @@ public sealed class ConsumerCloseLeaveBudgetTests
         await Assert.That(broker.PendingRequestCount).IsEqualTo(0);
     }
 
-    private static ConsumeResult<string, string> CreateConsumeResult(long offset) =>
-        new(
+    private static ConsumeResult<string, string> CreateConsumeResult(long offset)
+    {
+        return new(
             topic: Topic,
             partition: 0,
             offset: offset,
@@ -384,9 +385,11 @@ public sealed class ConsumerCloseLeaveBudgetTests
             leaderEpoch: 7,
             keyDeserializer: null,
             valueDeserializer: null);
+    }
 
-    private static OffsetCommitResponse CreateCommitResponse(OffsetCommitRequest request, ErrorCode error) =>
-        new()
+    private static OffsetCommitResponse CreateCommitResponse(OffsetCommitRequest request, ErrorCode error)
+    {
+        return new()
         {
             Topics = request.Topics
                 .Select(topic => new OffsetCommitResponseTopic
@@ -402,6 +405,7 @@ public sealed class ConsumerCloseLeaveBudgetTests
                 })
                 .ToArray()
         };
+    }
 
     private sealed class Harness(int defaultApiTimeoutMs, int retryBackoffMs = 100)
     {
@@ -725,7 +729,10 @@ public sealed class ConsumerCloseLeaveBudgetTests
 
         public Task Entered => _entered.Task;
 
-        public void Release() => _released.TrySetResult();
+        public void Release()
+        {
+            _released.TrySetResult();
+        }
 
         /// <summary>The gate the first write waits on; null for every later write.</summary>
         public Task? Claim()
@@ -775,23 +782,45 @@ public sealed class ConsumerCloseLeaveBudgetTests
             await inner.WriteAsync(buffer, cancellationToken);
         }
 
-        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-            WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            return WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+        }
 
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            throw new NotSupportedException();
+        }
 
-        public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            return inner.Read(buffer, offset, count);
+        }
 
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
-            inner.ReadAsync(buffer, cancellationToken);
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            return inner.ReadAsync(buffer, cancellationToken);
+        }
 
-        public override void Flush() => inner.Flush();
+        public override void Flush()
+        {
+            inner.Flush();
+        }
 
-        public override Task FlushAsync(CancellationToken cancellationToken) => inner.FlushAsync(cancellationToken);
+        public override Task FlushAsync(CancellationToken cancellationToken)
+        {
+            return inner.FlushAsync(cancellationToken);
+        }
 
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            throw new NotSupportedException();
+        }
 
-        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void SetLength(long value)
+        {
+            throw new NotSupportedException();
+        }
 
         protected override void Dispose(bool disposing)
         {
@@ -814,11 +843,15 @@ public sealed class ConsumerCloseLeaveBudgetTests
 
         public int Calls => Volatile.Read(ref _calls);
 
-        public ValueTask OnPartitionsAssignedAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken) =>
-            ValueTask.CompletedTask;
+        public ValueTask OnPartitionsAssignedAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
 
-        public ValueTask OnPartitionsRevokedAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken) =>
-            ValueTask.CompletedTask;
+        public ValueTask OnPartitionsRevokedAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public async ValueTask OnPartitionsLostAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
         {
@@ -845,7 +878,10 @@ public sealed class ConsumerCloseLeaveBudgetTests
             return false;
         }
 
-        public ILogger CreateLogger(string categoryName) => new Logger(_messages);
+        public ILogger CreateLogger(string categoryName)
+        {
+            return new Logger(_messages);
+        }
 
         public void AddProvider(ILoggerProvider provider)
         {
@@ -857,12 +893,21 @@ public sealed class ConsumerCloseLeaveBudgetTests
 
         private sealed class Logger(ConcurrentQueue<string> messages) : ILogger
         {
-            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+            {
+                return null;
+            }
 
-            public bool IsEnabled(LogLevel logLevel) => true;
+            public bool IsEnabled(LogLevel logLevel)
+            {
+                return true;
+            }
 
             public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
-                Func<TState, Exception?, string> formatter) => messages.Enqueue(formatter(state, exception));
+                Func<TState, Exception?, string> formatter)
+            {
+                messages.Enqueue(formatter(state, exception));
+            }
         }
     }
 }

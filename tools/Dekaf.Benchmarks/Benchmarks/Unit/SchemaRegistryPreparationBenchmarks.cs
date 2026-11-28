@@ -240,7 +240,10 @@ public class SchemaRegistryPreparationBenchmarks
     }
 
     [Benchmark]
-    public ValueTask PrepareGenericCached() => _genericSerializer.PrepareAsync(42, _context);
+    public ValueTask PrepareGenericCached()
+    {
+        return _genericSerializer.PrepareAsync(42, _context);
+    }
 
     [Benchmark]
     public ValueTask PrepareGenericAlternatingAfterSubjectCacheTurnover()
@@ -264,8 +267,10 @@ public class SchemaRegistryPreparationBenchmarks
     }
 
     [Benchmark]
-    public ValueTask PrepareGenericNewestAfterSubjectCacheTurnover() =>
-        _genericOverflowSerializer.PrepareAsync(42, _overflowContextE);
+    public ValueTask PrepareGenericNewestAfterSubjectCacheTurnover()
+    {
+        return _genericOverflowSerializer.PrepareAsync(42, _overflowContextE);
+    }
 
     [Benchmark]
     public ValueTask PrepareGenericFiveWayAfterSubjectCacheTurnover()
@@ -348,13 +353,15 @@ public class SchemaRegistryPreparationBenchmarks
     }
 
     [Benchmark]
-    public ValueTask<int> ResolveReferencedSchemaCached() =>
-        _referencedSchemaCache.ResolveAsync(
+    public ValueTask<int> ResolveReferencedSchemaCached()
+    {
+        return _referencedSchemaCache.ResolveAsync(
             "referenced-value",
             _referencedSchema,
             0,
             static (_, _, _) => Task.FromResult(1),
             CancellationToken.None);
+    }
 
     [Benchmark]
     public void SerializeGenericPrepared()
@@ -365,7 +372,10 @@ public class SchemaRegistryPreparationBenchmarks
     }
 
     [Benchmark]
-    public ValueTask PrepareJsonCached() => _jsonSerializer.PrepareAsync(_jsonValue, _context);
+    public ValueTask PrepareJsonCached()
+    {
+        return _jsonSerializer.PrepareAsync(_jsonValue, _context);
+    }
 
     [Benchmark]
     public void SerializeJsonPrepared()
@@ -383,8 +393,9 @@ public class SchemaRegistryPreparationBenchmarks
         }
     }
 
-    private static Schema CreateDataContractSchema(string owner = "payments") =>
-        new()
+    private static Schema CreateDataContractSchema(string owner = "payments")
+    {
+        return new()
         {
             SchemaType = SchemaType.Json,
             SchemaString = "{}",
@@ -419,6 +430,7 @@ public class SchemaRegistryPreparationBenchmarks
                 ]
             }
         };
+    }
 
     private static Schema CreateReferencedSchema()
     {
@@ -446,38 +458,60 @@ public class SchemaRegistryPreparationBenchmarks
         public Task<int> RegisterSchemaAsync(
             string subject,
             Schema schema,
-            CancellationToken cancellationToken = default) => Task.FromResult(1);
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(1);
+        }
 
-        public Task<Schema> GetSchemaAsync(int id, CancellationToken cancellationToken = default) =>
+        public Task<Schema> GetSchemaAsync(int id, CancellationToken cancellationToken = default)
+        {
             throw new NotSupportedException();
+        }
 
         public Task<RegisteredSchema> GetSchemaBySubjectAsync(
             string subject,
             string version = "latest",
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<int> GetOrRegisterSchemaAsync(
             string subject,
             Schema schema,
-            CancellationToken cancellationToken = default) => Task.FromResult(1);
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(1);
+        }
 
-        public Task<IReadOnlyList<string>> GetAllSubjectsAsync(CancellationToken cancellationToken = default) =>
+        public Task<IReadOnlyList<string>> GetAllSubjectsAsync(CancellationToken cancellationToken = default)
+        {
             throw new NotSupportedException();
+        }
 
         public Task<IReadOnlyList<int>> GetVersionsAsync(
             string subject,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<bool> IsCompatibleAsync(
             string subject,
             Schema schema,
             string version = "latest",
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<IReadOnlyList<int>> DeleteSubjectAsync(
             string subject,
             bool permanent = false,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public void Dispose()
         {

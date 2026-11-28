@@ -75,7 +75,10 @@ internal sealed class StreamsConfig
 
 internal readonly record struct TaskId(int Subtopology, int Partition)
 {
-    public override string ToString() => $"{Subtopology}_{Partition}";
+    public override string ToString()
+    {
+        return $"{Subtopology}_{Partition}";
+    }
 }
 
 /// <summary>Instruments of the <c>Dekaf.Streams</c> meter. Updated once per batch or commit, not per record.</summary>

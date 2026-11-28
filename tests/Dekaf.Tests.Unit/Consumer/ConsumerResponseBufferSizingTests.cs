@@ -105,7 +105,9 @@ public sealed class ConsumerResponseBufferSizingTests
         await Assert.That(responsePool.MaxRetainedNativeBuffers).IsEqualTo(expectedWorkingSet);
     }
 
-    private static T GetField<T>(object target, string name) =>
-        (T)(target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!
+    private static T GetField<T>(object target, string name)
+    {
+        return (T)(target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(target)!);
+    }
 }

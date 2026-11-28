@@ -392,9 +392,12 @@ public sealed class PartitionMessageKeyTests
         await Assert.That(lane.GetCommitOffset()).IsNull();
     }
 
-    private static ConsumeResult<byte[], string> Message(long offset, byte[]? key) => new(
-        "topic", 0, offset, key, key is null, "value"u8.ToArray(), false, null, 0,
-        TimestampType.CreateTime, null, Serializers.ByteArray, Serializers.String);
+    private static ConsumeResult<byte[], string> Message(long offset, byte[]? key)
+    {
+        return new(
+            "topic", 0, offset, key, key is null, "value"u8.ToArray(), false, null, 0,
+            TimestampType.CreateTime, null, Serializers.ByteArray, Serializers.String);
+    }
 
     private static async Task AssertEqual<TKey>(TKey first, TKey second)
     {
@@ -410,8 +413,12 @@ public sealed class PartitionMessageKeyTests
     }
 
     private static bool KeysEqual<TKey>(TKey? first, TKey? second)
-        => GetComparer<TKey>().Equals(PartitionMessageKey<TKey>.From(first), PartitionMessageKey<TKey>.From(second));
+    {
+        return GetComparer<TKey>().Equals(PartitionMessageKey<TKey>.From(first), PartitionMessageKey<TKey>.From(second));
+    }
 
     private static IEqualityComparer<PartitionMessageKey<TKey>> GetComparer<TKey>()
-        => PartitionMessageKeyComparer<TKey>.Default ?? EqualityComparer<PartitionMessageKey<TKey>>.Default;
+    {
+        return PartitionMessageKeyComparer<TKey>.Default ?? EqualityComparer<PartitionMessageKey<TKey>>.Default;
+    }
 }

@@ -49,16 +49,25 @@ public class ShareAcknowledgementAllocationBenchmarks
     }
 
     [IterationSetup(Target = nameof(MaterializeWireBatch))]
-    public void SetupPending() => _pending = Accumulate();
+    public void SetupPending()
+    {
+        _pending = Accumulate();
+    }
 
     [Benchmark]
-    public bool AccumulateFreshBatch() => Accumulate().HasPending;
+    public bool AccumulateFreshBatch()
+    {
+        return Accumulate().HasPending;
+    }
 
     // Single invocation is intentional: Flush consumes the tracker. Allocation evidence is
     // useful at this boundary; its short single-invocation timing is not an acceptance gate.
     [Benchmark]
     [InvocationCount(1)]
-    public int MaterializeWireBatch() => _pending.Flush()[_partition][0].AcknowledgeTypes.Length;
+    public int MaterializeWireBatch()
+    {
+        return _pending.Flush()[_partition][0].AcknowledgeTypes.Length;
+    }
 
     private AcknowledgementTracker Accumulate()
     {
@@ -79,10 +88,13 @@ public class ShareAcknowledgementAllocationBenchmarks
         return tracker;
     }
 
-    private static AcknowledgeType Disposition(int index) => (index % 3) switch
+    private static AcknowledgeType Disposition(int index)
     {
-        0 => AcknowledgeType.Accept,
-        1 => AcknowledgeType.Release,
-        _ => AcknowledgeType.Reject
-    };
+        return (index % 3) switch
+        {
+            0 => AcknowledgeType.Accept,
+            1 => AcknowledgeType.Release,
+            _ => AcknowledgeType.Reject
+        };
+    }
 }

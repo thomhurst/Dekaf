@@ -72,7 +72,10 @@ public sealed class ShareFetchResponseMemoryTests
         {
             get; private set;
         }
-        public void Dispose() => Disposals++;
+        public void Dispose()
+        {
+            Disposals++;
+        }
     }
 
     [Test]

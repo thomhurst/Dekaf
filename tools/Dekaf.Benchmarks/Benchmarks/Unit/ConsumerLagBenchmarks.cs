@@ -39,8 +39,14 @@ public class ConsumerLagBenchmarks
     }
 
     [Benchmark]
-    public long? GetCachedCurrentLag() => _consumer.GetCurrentLag(_partition);
+    public long? GetCachedCurrentLag()
+    {
+        return _consumer.GetCurrentLag(_partition);
+    }
 
     [GlobalCleanup]
-    public ValueTask Cleanup() => _consumer.DisposeAsync();
+    public ValueTask Cleanup()
+    {
+        return _consumer.DisposeAsync();
+    }
 }

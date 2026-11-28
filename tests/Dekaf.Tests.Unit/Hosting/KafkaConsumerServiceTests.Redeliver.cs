@@ -154,11 +154,13 @@ public sealed partial class KafkaConsumerServiceTests
     }
 
     private static FailingConsumerService CreateLongBackoffRedeliveryService(IKafkaConsumer<string, string> consumer)
-        => new(consumer, ["orders"], serviceOptions: new KafkaConsumerServiceOptions
+    {
+        return new(consumer, ["orders"], serviceOptions: new KafkaConsumerServiceOptions
         {
             PollRetryBackoff = TimeSpan.FromHours(1),
             MaxPollRetryBackoff = TimeSpan.FromHours(1)
         });
+    }
 
     private static List<(TopicPartition Partition, long Offset, int Attempt)> GetRedeliveries(Dekaf.Extensions.Hosting.KafkaConsumerService<string, string> service)
     {

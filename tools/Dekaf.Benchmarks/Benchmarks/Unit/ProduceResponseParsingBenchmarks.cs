@@ -20,10 +20,16 @@ public class ProduceResponseParsingBenchmarks
     }
 
     [Benchmark]
-    public long ParseLegacyV8() => ParseAndReturn(_legacyResponse, version: 8);
+    public long ParseLegacyV8()
+    {
+        return ParseAndReturn(_legacyResponse, version: 8);
+    }
 
     [Benchmark(Baseline = true)]
-    public long ParseFlexibleV9() => ParseAndReturn(_flexibleResponse, version: 9);
+    public long ParseFlexibleV9()
+    {
+        return ParseAndReturn(_flexibleResponse, version: 9);
+    }
 
     private static long ParseAndReturn(byte[] payload, short version)
     {

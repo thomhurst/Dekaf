@@ -12,12 +12,15 @@ public sealed class AdminClientControllerUnregistrationTests
 {
     private const int ControllerId = 3;
 
-    private static AdminClientOptions FastRetryOptions() => new()
+    private static AdminClientOptions FastRetryOptions()
     {
-        BootstrapServers = ["localhost:9092"],
-        RetryBackoffMs = 1,
-        RetryBackoffMaxMs = 5
-    };
+        return new()
+        {
+            BootstrapServers = ["localhost:9092"],
+            RetryBackoffMs = 1,
+            RetryBackoffMaxMs = 5
+        };
+    }
 
     [Test]
     public async Task UnregisterControllerAsync_SendsV0RequestToController()
@@ -340,8 +343,10 @@ public sealed class AdminClientControllerUnregistrationTests
             .Throws<KafkaTimeoutException>();
     }
 
-    private static (AdminClient Admin, IKafkaConnection Connection) CreateAdmin() =>
-        AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(FastRetryOptions(), ApiKey.UnregisterController);
+    private static (AdminClient Admin, IKafkaConnection Connection) CreateAdmin()
+    {
+        return AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(FastRetryOptions(), ApiKey.UnregisterController);
+    }
 
     private static void ReturnsResponses(IKafkaConnection connection, params ErrorCode[] errorCodes)
     {
@@ -357,10 +362,12 @@ public sealed class AdminClientControllerUnregistrationTests
             });
     }
 
-    private static int SendCount(IKafkaConnection connection) =>
-        connection.ReceivedCalls().Count(call =>
+    private static int SendCount(IKafkaConnection connection)
+    {
+        return connection.ReceivedCalls().Count(call =>
             call.GetMethodInfo().Name == nameof(IKafkaConnection.SendAsync) &&
             call.GetArguments()[0] is UnregisterControllerRequest);
+    }
 
     private static async ValueTask<UnregisterControllerResponse> WaitForCancellationAsync(
         TaskCompletionSource sendStarted,

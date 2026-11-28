@@ -80,39 +80,53 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests
             return response;
         }
 
-        public ValueTask ConnectAsync(CancellationToken cancellationToken = default) => inner.ConnectAsync(cancellationToken);
-        public ValueTask DisposeAsync() => inner.DisposeAsync();
+        public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
+        {
+            return inner.ConnectAsync(cancellationToken);
+        }
+        public ValueTask DisposeAsync()
+        {
+            return inner.DisposeAsync();
+        }
 
         public ValueTask SendFireAndForgetAsync<
             [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TRequest,
             [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TResponse>(
             TRequest request, short apiVersion, CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse =>
-            inner.SendFireAndForgetAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+            where TResponse : IKafkaResponse
+        {
+            return inner.SendFireAndForgetAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
 
         public Task<TResponse> SendPipelinedAsync<
             [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TRequest,
             [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TResponse>(
             TRequest request, short apiVersion, CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse =>
-            inner.SendPipelinedAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+            where TResponse : IKafkaResponse
+        {
+            return inner.SendPipelinedAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
 
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<
             [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TRequest,
             [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TResponse>(
             TRequest request, short apiVersion, CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse =>
-            inner.SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+            where TResponse : IKafkaResponse
+        {
+            return inner.SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
 
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<
             [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TRequest,
             [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TResponse>(
             TRequest request, short apiVersion, CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse =>
-            inner.SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+            where TResponse : IKafkaResponse
+        {
+            return inner.SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
     }
 }

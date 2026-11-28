@@ -37,8 +37,10 @@ public sealed class SchemaRegistryCacheTests
         /// <summary>
         /// Returns the number of times GetOrRegisterSchemaAsync was called for a given subject.
         /// </summary>
-        public int GetCallCount(string subject) =>
-            _callCounts.GetValueOrDefault(subject, 0);
+        public int GetCallCount(string subject)
+        {
+            return _callCounts.GetValueOrDefault(subject, 0);
+        }
 
         /// <summary>
         /// Returns the total number of GetOrRegisterSchemaAsync calls across all subjects.
@@ -47,8 +49,10 @@ public sealed class SchemaRegistryCacheTests
 
         public int SubjectGetSchemaCallCount => _subjectGetSchemaCallCount;
 
-        public int GetSchemaId(string subject) =>
-            _idsBySubject[subject];
+        public int GetSchemaId(string subject)
+        {
+            return _idsBySubject[subject];
+        }
 
         public Task<int> GetOrRegisterSchemaAsync(string subject, Schema schema, CancellationToken cancellationToken = default)
         {
@@ -66,7 +70,9 @@ public sealed class SchemaRegistryCacheTests
         }
 
         public Task<Schema> GetSchemaAsync(int id, CancellationToken cancellationToken = default)
-            => Task.FromResult(_schemasById[id]);
+        {
+            return Task.FromResult(_schemasById[id]);
+        }
 
         public Task<Schema> GetSchemaAsync(
             int id,
@@ -83,19 +89,29 @@ public sealed class SchemaRegistryCacheTests
         }
 
         public Task<RegisteredSchema> GetSchemaBySubjectAsync(string subject, string version = "latest", CancellationToken cancellationToken = default)
-            => throw new NotImplementedException();
+        {
+            throw new NotImplementedException();
+        }
 
         public Task<IReadOnlyList<string>> GetAllSubjectsAsync(CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<string>>([]);
+        {
+            return Task.FromResult<IReadOnlyList<string>>([]);
+        }
 
         public Task<IReadOnlyList<int>> GetVersionsAsync(string subject, CancellationToken cancellationToken = default)
-            => throw new NotImplementedException();
+        {
+            throw new NotImplementedException();
+        }
 
         public Task<bool> IsCompatibleAsync(string subject, Schema schema, string version = "latest", CancellationToken cancellationToken = default)
-            => Task.FromResult(true);
+        {
+            return Task.FromResult(true);
+        }
 
         public Task<IReadOnlyList<int>> DeleteSubjectAsync(string subject, bool permanent = false, CancellationToken cancellationToken = default)
-            => throw new NotImplementedException();
+        {
+            throw new NotImplementedException();
+        }
 
         public void Dispose()
         {
@@ -110,10 +126,14 @@ public sealed class SchemaRegistryCacheTests
         }
 
         public Task<int> GetOrRegisterSchemaAsync(string subject, Schema schema, CancellationToken cancellationToken = default)
-            => throw new NotImplementedException();
+        {
+            throw new NotImplementedException();
+        }
 
         public Task<int> RegisterSchemaAsync(string subject, Schema schema, CancellationToken cancellationToken = default)
-            => throw new NotImplementedException();
+        {
+            throw new NotImplementedException();
+        }
 
         public Task<Schema> GetSchemaAsync(int id, CancellationToken cancellationToken = default)
         {
@@ -122,19 +142,29 @@ public sealed class SchemaRegistryCacheTests
         }
 
         public Task<RegisteredSchema> GetSchemaBySubjectAsync(string subject, string version = "latest", CancellationToken cancellationToken = default)
-            => throw new NotImplementedException();
+        {
+            throw new NotImplementedException();
+        }
 
         public Task<IReadOnlyList<string>> GetAllSubjectsAsync(CancellationToken cancellationToken = default)
-            => throw new NotImplementedException();
+        {
+            throw new NotImplementedException();
+        }
 
         public Task<IReadOnlyList<int>> GetVersionsAsync(string subject, CancellationToken cancellationToken = default)
-            => throw new NotImplementedException();
+        {
+            throw new NotImplementedException();
+        }
 
         public Task<bool> IsCompatibleAsync(string subject, Schema schema, string version = "latest", CancellationToken cancellationToken = default)
-            => throw new NotImplementedException();
+        {
+            throw new NotImplementedException();
+        }
 
         public Task<IReadOnlyList<int>> DeleteSubjectAsync(string subject, bool permanent = false, CancellationToken cancellationToken = default)
-            => throw new NotImplementedException();
+        {
+            throw new NotImplementedException();
+        }
 
         public void Dispose()
         {
@@ -184,12 +214,14 @@ public sealed class SchemaRegistryCacheTests
         }
     }
 
-    private static SerializationContext CreateContext(string topic = "topic", bool isKey = false) =>
-        new()
+    private static SerializationContext CreateContext(string topic = "topic", bool isKey = false)
+    {
+        return new()
         {
             Topic = topic,
             Component = isKey ? SerializationComponent.Key : SerializationComponent.Value
         };
+    }
 
     [Test]
     public async Task SubjectSchemaIdCache_RetainsFixedEntriesAndNewestOverflowWindow()
@@ -1079,14 +1111,18 @@ public sealed class SchemaRegistryCacheTests
         await Assert.That(executor.DeserializeContext.Schema).IsSameReferenceAs(schema);
     }
 
-    private static Schema NewSchema(int id) => new()
+    private static Schema NewSchema(int id)
     {
-        SchemaType = SchemaType.Json,
-        SchemaString = $$"""{ "type": "string", "title": "schema-{{id}}" }"""
-    };
+        return new()
+        {
+            SchemaType = SchemaType.Json,
+            SchemaString = $$"""{ "type": "string", "title": "schema-{{id}}" }"""
+        };
+    }
 
-    private static string RegisteredSchemaJson(int id) =>
-        $$"""
+    private static string RegisteredSchemaJson(int id)
+    {
+        return $$"""
         {
           "subject": "topic-value",
           "version": 1,
@@ -1095,9 +1131,11 @@ public sealed class SchemaRegistryCacheTests
           "schemaType": "JSON"
         }
         """;
+    }
 
-    private static string SchemaWithRuleJson(string ruleName) =>
-        $$"""
+    private static string SchemaWithRuleJson(string ruleName)
+    {
+        return $$"""
         {
           "schema": "{ \"type\": \"string\" }",
           "schemaType": "JSON",
@@ -1111,6 +1149,7 @@ public sealed class SchemaRegistryCacheTests
           }
         }
         """;
+    }
 
     private sealed class QueueingSchemaRegistryHandler : HttpMessageHandler
     {

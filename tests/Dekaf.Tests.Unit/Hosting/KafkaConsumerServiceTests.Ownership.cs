@@ -527,15 +527,19 @@ public sealed partial class KafkaConsumerServiceTests
     }
 
     private static Task StartOwnedRecord(RebalancingFailureService service, CancellationToken stoppingToken)
-        => ProcessWithRetriesAsync(
+    {
+        return ProcessWithRetriesAsync(
             service,
             CreateResult(OwnedPartition.Topic, OwnedPartition.Partition, 42),
             stoppingToken).AsTask();
+    }
 
     private static DeadLetterOptions CreateRoutingOptions(bool retryTopics)
-        => retryTopics
+    {
+        return retryTopics
             ? new DeadLetterOptions { RetryTopics = new RetryTopicOptions { Delays = [TimeSpan.FromSeconds(1)] } }
             : new DeadLetterOptions();
+    }
 
     private static IKafkaProducer<byte[]?, byte[]?> CreateRoutingProducer()
     {
@@ -553,9 +557,11 @@ public sealed partial class KafkaConsumerServiceTests
     }
 
     private static object? GetRetryBackoff(KafkaConsumerService<string, string> service)
-        => typeof(KafkaConsumerService<string, string>)
+    {
+        return typeof(KafkaConsumerService<string, string>)
             .GetField("_retryBackoff", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(service);
+    }
 
     /// <summary>Retries after the given delay on the first failure only.</summary>
     private sealed class BackoffPolicy(TimeSpan delay) : IRetryPolicy
@@ -594,7 +600,9 @@ public sealed partial class KafkaConsumerServiceTests
         MessageFailureDisposition disposition = MessageFailureDisposition.Redeliver,
         IRetryPolicy? retryPolicy = null,
         DeadLetterOptions? deadLetterOptions = null)
-        => new(consumer, disposition, retryPolicy, deadLetterOptions);
+    {
+        return new(consumer, disposition, retryPolicy, deadLetterOptions);
+    }
 
     private static async Task ProcessOwnedRecordAsync(RebalancingFailureService service)
     {
@@ -614,9 +622,11 @@ public sealed partial class KafkaConsumerServiceTests
     }
 
     private static ValueTask RevokeAsync(IRebalanceListener listener, bool lost, TopicPartition partition)
-        => lost
+    {
+        return lost
             ? listener.OnPartitionsLostAsync([partition], CancellationToken.None)
             : listener.OnPartitionsRevokedAsync([partition], CancellationToken.None);
+    }
 
     private static IRebalanceListener CreatePostponementListener(KafkaConsumerService<string, string> service)
     {
@@ -667,12 +677,16 @@ public sealed partial class KafkaConsumerServiceTests
     }
 
     private static System.Collections.IDictionary GetPostponementsDictionary(KafkaConsumerService<string, string> service)
-        => (System.Collections.IDictionary)typeof(KafkaConsumerService<string, string>)
+    {
+        return (System.Collections.IDictionary)typeof(KafkaConsumerService<string, string>)
             .GetField("_postponements", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(service)!;
+    }
 
     private static List<TopicPartition> GetPostponedPartitions(KafkaConsumerService<string, string> service)
-        => GetPostponementsDictionary(service).Keys.Cast<TopicPartition>().ToList();
+    {
+        return GetPostponementsDictionary(service).Keys.Cast<TopicPartition>().ToList();
+    }
 
     private sealed class RebalancingFailureService(
         IKafkaConsumer<string, string> consumer,
@@ -725,6 +739,8 @@ public sealed partial class KafkaConsumerServiceTests
         protected override ValueTask<MessageFailureDisposition> GetFailureDispositionAsync(
             MessageFailureContext<string, string> context,
             CancellationToken cancellationToken)
-            => new(disposition);
+        {
+            return new(disposition);
+        }
     }
 }

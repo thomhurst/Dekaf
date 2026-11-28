@@ -12,8 +12,9 @@ internal static class DeterministicResponseFixtureFactory
     private static readonly Guid TopicId = new("00112233-4455-6677-8899-aabbccddeeff");
     private static readonly Guid TopicIdB = new("10213243-5465-7687-98a9-bacbdcedfe0f");
 
-    internal static IReadOnlyDictionary<string, byte[]> CreateAll() =>
-        new SortedDictionary<string, byte[]>(StringComparer.Ordinal)
+    internal static IReadOnlyDictionary<string, byte[]> CreateAll()
+    {
+        return new SortedDictionary<string, byte[]>(StringComparer.Ordinal)
         {
             ["ApiVersionsResponse.v0"] = EncodeApiVersionsResponse(version: 0),
             ["ApiVersionsResponse.v1"] = EncodeApiVersionsResponse(version: 1),
@@ -69,6 +70,7 @@ internal static class DeterministicResponseFixtureFactory
             ["UpdateFeaturesResponse.v1"] = EncodeUpdateFeaturesResponse(version: 1),
             ["UpdateFeaturesResponse.v2"] = EncodeUpdateFeaturesResponse(version: 2)
         };
+    }
 
     private static byte[] EncodeStreamsGroupHeartbeatResponse(short version)
     {
@@ -485,11 +487,15 @@ internal static class DeterministicResponseFixtureFactory
         WriteEmptyTaggedFields(ref writer);
     }
 
-    private static void WriteProduceResponseV12(ref KafkaProtocolWriter writer) =>
+    private static void WriteProduceResponseV12(ref KafkaProtocolWriter writer)
+    {
         WriteProduceResponse(ref writer, useTopicIds: false);
+    }
 
-    private static void WriteProduceResponseV13(ref KafkaProtocolWriter writer) =>
+    private static void WriteProduceResponseV13(ref KafkaProtocolWriter writer)
+    {
         WriteProduceResponse(ref writer, useTopicIds: true);
+    }
 
     private static void WriteProduceResponse(ref KafkaProtocolWriter writer, bool useTopicIds)
     {
@@ -1157,11 +1163,15 @@ internal static class DeterministicResponseFixtureFactory
         }
     }
 
-    private static void WriteCompactArrayLength(ref KafkaProtocolWriter writer, int count) =>
+    private static void WriteCompactArrayLength(ref KafkaProtocolWriter writer, int count)
+    {
         writer.WriteUnsignedVarInt(count + 1);
+    }
 
-    private static void WriteEmptyTaggedFields(ref KafkaProtocolWriter writer) =>
+    private static void WriteEmptyTaggedFields(ref KafkaProtocolWriter writer)
+    {
         writer.WriteUnsignedVarInt(0);
+    }
 
     private static void WriteTaggedField(
         ref KafkaProtocolWriter writer,

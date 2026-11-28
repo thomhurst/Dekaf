@@ -154,56 +154,82 @@ public class SchemaRegistryCsfleRuleBenchmarks
     }
 
     [Benchmark]
-    public ReadOnlyMemory<byte> EncryptWholePayload() =>
-        _executor.TransformSerializedPayload(Payload, _wholePayloadContext);
+    public ReadOnlyMemory<byte> EncryptWholePayload()
+    {
+        return _executor.TransformSerializedPayload(Payload, _wholePayloadContext);
+    }
 
     [Benchmark]
-    public ReadOnlyMemory<byte> DecryptWholePayload() =>
-        _executor.TransformDeserializedPayload(_encryptedPayload, _wholePayloadContext);
+    public ReadOnlyMemory<byte> DecryptWholePayload()
+    {
+        return _executor.TransformDeserializedPayload(_encryptedPayload, _wholePayloadContext);
+    }
 
     [Benchmark]
-    public ReadOnlyMemory<byte> EncryptMutableWholePayload() =>
-        _executor.TransformSerializedPayload(Payload, _mutableWholePayloadContext);
+    public ReadOnlyMemory<byte> EncryptMutableWholePayload()
+    {
+        return _executor.TransformSerializedPayload(Payload, _mutableWholePayloadContext);
+    }
 
     [Benchmark]
-    public ReadOnlyMemory<byte> DecryptMutableWholePayload() =>
-        _executor.TransformDeserializedPayload(_mutableEncryptedPayload, _mutableWholePayloadContext);
+    public ReadOnlyMemory<byte> DecryptMutableWholePayload()
+    {
+        return _executor.TransformDeserializedPayload(_mutableEncryptedPayload, _mutableWholePayloadContext);
+    }
 
     [Benchmark]
-    public ReadOnlyMemory<byte> EncryptDeterministicWholePayload() =>
-        _executor.TransformSerializedPayload(Payload, _deterministicContext);
+    public ReadOnlyMemory<byte> EncryptDeterministicWholePayload()
+    {
+        return _executor.TransformSerializedPayload(Payload, _deterministicContext);
+    }
 
     [Benchmark]
-    public ReadOnlyMemory<byte> DecryptDeterministicWholePayload() =>
-        _executor.TransformDeserializedPayload(_deterministicEncryptedPayload, _deterministicContext);
+    public ReadOnlyMemory<byte> DecryptDeterministicWholePayload()
+    {
+        return _executor.TransformDeserializedPayload(_deterministicEncryptedPayload, _deterministicContext);
+    }
 
     [Benchmark]
-    public ReadOnlyMemory<byte> EncryptTaggedJsonField() =>
-        _executor.TransformSerializedPayload(JsonPayload, _taggedJsonContext);
+    public ReadOnlyMemory<byte> EncryptTaggedJsonField()
+    {
+        return _executor.TransformSerializedPayload(JsonPayload, _taggedJsonContext);
+    }
 
     [Benchmark]
-    public ReadOnlyMemory<byte> DecryptTaggedJsonField() =>
-        _executor.TransformDeserializedPayload(_encryptedJsonPayload, _taggedJsonContext);
+    public ReadOnlyMemory<byte> DecryptTaggedJsonField()
+    {
+        return _executor.TransformDeserializedPayload(_encryptedJsonPayload, _taggedJsonContext);
+    }
 
     [Benchmark]
-    public ReadOnlyMemory<byte> EncryptMutableTaggedJsonField() =>
-        _executor.TransformSerializedPayload(JsonPayload, _mutableTaggedJsonContext);
+    public ReadOnlyMemory<byte> EncryptMutableTaggedJsonField()
+    {
+        return _executor.TransformSerializedPayload(JsonPayload, _mutableTaggedJsonContext);
+    }
 
     [Benchmark]
-    public ReadOnlyMemory<byte> DecryptMutableTaggedJsonField() =>
-        _executor.TransformDeserializedPayload(_mutableEncryptedJsonPayload, _mutableTaggedJsonContext);
+    public ReadOnlyMemory<byte> DecryptMutableTaggedJsonField()
+    {
+        return _executor.TransformDeserializedPayload(_mutableEncryptedJsonPayload, _mutableTaggedJsonContext);
+    }
 
     [Benchmark]
-    public ReadOnlyMemory<byte> EncryptMutableSortedTaggedJsonField() =>
-        _executor.TransformSerializedPayload(JsonPayload, _mutableSortedTaggedJsonContext);
+    public ReadOnlyMemory<byte> EncryptMutableSortedTaggedJsonField()
+    {
+        return _executor.TransformSerializedPayload(JsonPayload, _mutableSortedTaggedJsonContext);
+    }
 
     [Benchmark]
-    public ReadOnlyMemory<byte> DecryptMutableSortedTaggedJsonField() =>
-        _executor.TransformDeserializedPayload(_mutableSortedEncryptedJsonPayload, _mutableSortedTaggedJsonContext);
+    public ReadOnlyMemory<byte> DecryptMutableSortedTaggedJsonField()
+    {
+        return _executor.TransformDeserializedPayload(_mutableSortedEncryptedJsonPayload, _mutableSortedTaggedJsonContext);
+    }
 
     [Benchmark]
-    public ReadOnlyMemory<byte> EncryptTaggedAvroField() =>
-        _executor.TransformSerializedPayload(AvroPayload, _taggedAvroContext);
+    public ReadOnlyMemory<byte> EncryptTaggedAvroField()
+    {
+        return _executor.TransformSerializedPayload(AvroPayload, _taggedAvroContext);
+    }
 
     [Benchmark]
     public byte EncryptTaggedAvroFieldInSerializerOperation()
@@ -220,16 +246,22 @@ public class SchemaRegistryCsfleRuleBenchmarks
     }
 
     [Benchmark]
-    public ReadOnlyMemory<byte> DecryptTaggedAvroField() =>
-        _executor.TransformDeserializedPayload(_encryptedAvroPayload, _taggedAvroContext);
+    public ReadOnlyMemory<byte> DecryptTaggedAvroField()
+    {
+        return _executor.TransformDeserializedPayload(_encryptedAvroPayload, _taggedAvroContext);
+    }
 
     [Benchmark]
-    public ReadOnlyMemory<byte> EncryptMutableTaggedAvroField() =>
-        _executor.TransformSerializedPayload(AvroPayload, _mutableTaggedAvroContext);
+    public ReadOnlyMemory<byte> EncryptMutableTaggedAvroField()
+    {
+        return _executor.TransformSerializedPayload(AvroPayload, _mutableTaggedAvroContext);
+    }
 
     [Benchmark]
-    public ReadOnlyMemory<byte> DecryptMutableTaggedAvroField() =>
-        _executor.TransformDeserializedPayload(_mutableEncryptedAvroPayload, _mutableTaggedAvroContext);
+    public ReadOnlyMemory<byte> DecryptMutableTaggedAvroField()
+    {
+        return _executor.TransformDeserializedPayload(_mutableEncryptedAvroPayload, _mutableTaggedAvroContext);
+    }
 
     [Benchmark]
     public byte EncryptLargeTaggedAvroField()
@@ -245,10 +277,16 @@ public class SchemaRegistryCsfleRuleBenchmarks
     }
 
     [Benchmark]
-    public ReadOnlyMemory<byte> EncryptRotatingGcmDeks() => EncryptRotating(_rotatingGcmContexts);
+    public ReadOnlyMemory<byte> EncryptRotatingGcmDeks()
+    {
+        return EncryptRotating(_rotatingGcmContexts);
+    }
 
     [Benchmark]
-    public ReadOnlyMemory<byte> EncryptRotatingSivDeks() => EncryptRotating(_rotatingSivContexts);
+    public ReadOnlyMemory<byte> EncryptRotatingSivDeks()
+    {
+        return EncryptRotating(_rotatingSivContexts);
+    }
 
     private void Warm()
     {
@@ -311,8 +349,9 @@ public class SchemaRegistryCsfleRuleBenchmarks
         return contexts;
     }
 
-    private static SchemaRule CreateRule(IReadOnlySet<string>? tags = null, string? algorithm = null) =>
-        new()
+    private static SchemaRule CreateRule(IReadOnlySet<string>? tags = null, string? algorithm = null)
+    {
+        return new()
         {
             Name = "benchmark-encrypt",
             Kind = SchemaRuleKind.Transform,
@@ -325,12 +364,14 @@ public class SchemaRegistryCsfleRuleBenchmarks
                 ["encrypt.dek.algorithm"] = algorithm ?? "AES256_GCM"
             }
         };
+    }
 
     private static Schema CreateSchema(
         SchemaRule rule,
         SchemaMetadata? metadata = null,
-        bool fixedCollections = true) =>
-        new()
+        bool fixedCollections = true)
+    {
+        return new()
         {
             SchemaType = metadata is null ? SchemaType.Avro : SchemaType.Json,
             SchemaString = "{}",
@@ -341,13 +382,15 @@ public class SchemaRegistryCsfleRuleBenchmarks
                 HasFixedRuleCollections = fixedCollections
             }
         };
+    }
 
     private static SchemaRegistryRuleContext CreateContext(
         Schema schema,
         SchemaRegistryPayloadFormat format = SchemaRegistryPayloadFormat.Custom,
         ISchemaRegistryTaggedFieldTransformer? taggedFieldTransformer = null,
-        string subject = "benchmark-topic-value") =>
-        new()
+        string subject = "benchmark-topic-value")
+    {
+        return new()
         {
             Topic = "benchmark-topic",
             Component = SerializationComponent.Value,
@@ -357,6 +400,7 @@ public class SchemaRegistryCsfleRuleBenchmarks
             PayloadFormat = format,
             TaggedFieldTransformer = taggedFieldTransformer
         };
+    }
 
     private sealed class BenchmarkSchemaRegistryClient : ISchemaRegistryClient
     {
@@ -396,7 +440,10 @@ public class SchemaRegistryCsfleRuleBenchmarks
         public Task<Kek> GetKekAsync(
             string name,
             bool deleted = false,
-            CancellationToken cancellationToken = default) => Task.FromResult(BenchmarkKek);
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(BenchmarkKek);
+        }
 
         public Task<Dek> GetDekAsync(
             string kekName,
@@ -422,44 +469,68 @@ public class SchemaRegistryCsfleRuleBenchmarks
             string subject,
             int version,
             bool deleted = false,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(version == BenchmarkSivDek.Version ? BenchmarkSivDek : BenchmarkGcmDek);
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(version == BenchmarkSivDek.Version ? BenchmarkSivDek : BenchmarkGcmDek);
+        }
 
         public Task<int> RegisterSchemaAsync(
             string subject,
             Schema schema,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
-
-        public Task<Schema> GetSchemaAsync(int id, CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default)
+        {
             throw new NotSupportedException();
+        }
+
+        public Task<Schema> GetSchemaAsync(int id, CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<RegisteredSchema> GetSchemaBySubjectAsync(
             string subject,
             string version = "latest",
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<int> GetOrRegisterSchemaAsync(
             string subject,
             Schema schema,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
-
-        public Task<IReadOnlyList<string>> GetAllSubjectsAsync(CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default)
+        {
             throw new NotSupportedException();
+        }
+
+        public Task<IReadOnlyList<string>> GetAllSubjectsAsync(CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<IReadOnlyList<int>> GetVersionsAsync(
             string subject,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<bool> IsCompatibleAsync(
             string subject,
             Schema schema,
             string version = "latest",
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<IReadOnlyList<int>> DeleteSubjectAsync(
             string subject,
             bool permanent = false,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public void Dispose()
         {

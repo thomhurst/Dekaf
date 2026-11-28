@@ -252,8 +252,9 @@ public sealed class DynamicConfigurationIntegrationTests(RackAwareKafkaContainer
     }
 
     private async Task<IKafkaProducer<byte[], byte[]>> CreateByteProducerAsync(
-        CancellationToken cancellationToken) =>
-        await Kafka.CreateProducer<byte[], byte[]>()
+        CancellationToken cancellationToken)
+    {
+        return await Kafka.CreateProducer<byte[], byte[]>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId($"dynamic-max-message-{Guid.NewGuid():N}")
             .WithAcks(Acks.All)
@@ -262,6 +263,7 @@ public sealed class DynamicConfigurationIntegrationTests(RackAwareKafkaContainer
             .WithLinger(TimeSpan.FromMilliseconds(100))
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken).ConfigureAwait(false);
+    }
 
     private static async Task<RecordMetadata> ProduceUntilAcceptedAsync(
         IKafkaProducer<byte[], byte[]> producer,
@@ -335,8 +337,10 @@ public sealed class DynamicConfigurationIntegrationTests(RackAwareKafkaContainer
         IAdminClient admin,
         string topic,
         string name,
-        CancellationToken cancellationToken) =>
-        GetTopicConfigAsync(admin, ConfigResource.Topic(topic), name, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return GetTopicConfigAsync(admin, ConfigResource.Topic(topic), name, cancellationToken);
+    }
 
     private static async Task<string?> GetTopicConfigAsync(
         IAdminClient admin,

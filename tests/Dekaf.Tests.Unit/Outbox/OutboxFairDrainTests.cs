@@ -139,10 +139,16 @@ public sealed class OutboxFairDrainTests
         }
 
         public ValueTask<IReadOnlyList<OutboxMessage>> GetNextBatchAsync(int bucket, int maxCount,
-            CancellationToken cancellationToken = default) => new(_rows[bucket]);
+            CancellationToken cancellationToken = default)
+        {
+            return new(_rows[bucket]);
+        }
 
         public ValueTask MarkPublishedAsync(int bucket, IReadOnlyList<OutboxMessage> messages,
-            CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed record Call(int Bucket, TaskCompletionSource<OutboxPublishResult> Completion);
@@ -153,7 +159,10 @@ public sealed class OutboxFairDrainTests
         {
             get;
         } = Channel.CreateUnbounded<Call>();
-        public ValueTask InitializeAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
         public async ValueTask<OutboxPublishResult> PublishAsync(IReadOnlyList<OutboxMessage> messages,
             string messageIdHeaderName, CancellationToken cancellationToken = default)
         {
@@ -161,6 +170,9 @@ public sealed class OutboxFairDrainTests
             Calls.Writer.TryWrite(new Call(messages[0].Bucket, completion));
             return await completion.Task.WaitAsync(cancellationToken);
         }
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 }

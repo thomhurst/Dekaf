@@ -151,13 +151,16 @@ public class PartitionedDispatchHashTransitionTests
     [Arguments(3, 7)]
     [Arguments(3, 8)]
     [Arguments(3, 9)]
-    public Task CollisionThreshold_RepeatedKeysKeepOneLane(int representation, int collisionCount) => representation switch
+    public Task CollisionThreshold_RepeatedKeysKeepOneLane(int representation, int collisionCount)
     {
-        0 => AssertRepeatedKeys(Serializers.ByteArray, collisionCount),
-        1 => AssertRepeatedKeys(Serializers.RawBytes, collisionCount),
-        2 => AssertRepeatedKeys(new MutableMemoryDeserializer(), collisionCount),
-        _ => AssertRepeatedKeys(new SegmentDeserializer(), collisionCount)
-    };
+        return representation switch
+        {
+            0 => AssertRepeatedKeys(Serializers.ByteArray, collisionCount),
+            1 => AssertRepeatedKeys(Serializers.RawBytes, collisionCount),
+            2 => AssertRepeatedKeys(new MutableMemoryDeserializer(), collisionCount),
+            _ => AssertRepeatedKeys(new SegmentDeserializer(), collisionCount)
+        };
+    }
 
     private static async Task AssertRepeatedKeys<TKey>(IDeserializer<TKey> deserializer, int collisionCount)
     {
@@ -242,13 +245,17 @@ public class PartitionedDispatchHashTransitionTests
     private sealed class MutableMemoryDeserializer : IDeserializer<Memory<byte>>
     {
         public Memory<byte> Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
-            => MemoryMarshal.AsMemory(data);
+        {
+            return MemoryMarshal.AsMemory(data);
+        }
     }
 
     private sealed class SegmentDeserializer : IDeserializer<ArraySegment<byte>>
     {
         public ArraySegment<byte> Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
-            => MemoryMarshal.TryGetArray(data, out var segment) ? segment : throw new InvalidOperationException();
+        {
+            return MemoryMarshal.TryGetArray(data, out var segment) ? segment : throw new InvalidOperationException();
+        }
     }
 
     private sealed class CountingMemory(int length) : MemoryManager<byte>
@@ -275,7 +282,10 @@ public class PartitionedDispatchHashTransitionTests
             return Bytes;
         }
 
-        public override MemoryHandle Pin(int elementIndex = 0) => throw new NotSupportedException();
+        public override MemoryHandle Pin(int elementIndex = 0)
+        {
+            throw new NotSupportedException();
+        }
         public override void Unpin()
         {
         }

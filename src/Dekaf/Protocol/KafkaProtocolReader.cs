@@ -38,7 +38,10 @@ public ref struct KafkaProtocolReader
         get; private set;
     }
 
-    internal void MarkBorrowedMemoryUsed() => HasBorrowedMemory = true;
+    internal void MarkBorrowedMemoryUsed()
+    {
+        HasBorrowedMemory = true;
+    }
 
     /// <summary>
     /// Creates a reader from a byte array. This is the most common case.
@@ -676,10 +679,16 @@ public ref struct KafkaProtocolReader
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int ZigZagDecode(uint value) => (int)(value >> 1) ^ -(int)(value & 1);
+    private static int ZigZagDecode(uint value)
+    {
+        return (int)(value >> 1) ^ -(int)(value & 1);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static long ZigZagDecode(ulong value) => (long)(value >> 1) ^ -(long)(value & 1);
+    private static long ZigZagDecode(ulong value)
+    {
+        return (long)(value >> 1) ^ -(long)(value & 1);
+    }
 
     /// <summary>
     /// Reads a boolean as a single byte.
@@ -1034,7 +1043,10 @@ public ref struct KafkaProtocolReader
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private ReadOnlyMemory<byte> ReadMemorySliceFallback(int count) => ReadMemorySlice(count);
+    private ReadOnlyMemory<byte> ReadMemorySliceFallback(int count)
+    {
+        return ReadMemorySlice(count);
+    }
 
     /// <summary>
     /// Reads a slice like <see cref="ReadMemorySlice(int)"/>, but fails with

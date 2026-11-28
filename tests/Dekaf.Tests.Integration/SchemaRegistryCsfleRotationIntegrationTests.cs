@@ -72,40 +72,47 @@ public sealed class SchemaRegistryCsfleRotationIntegrationTests
         await Assert.That(reader.TransformDeserializedPayload(versionTwo, context).ToArray()).IsEquivalentTo(payload);
     }
 
-    private static SchemaRegistryClient CreateClient(HttpMessageHandler endpoint) =>
-        new(new SchemaRegistryConfig { Url = "http://dek-registry.test" }, endpoint);
+    private static SchemaRegistryClient CreateClient(HttpMessageHandler endpoint)
+    {
+        return new(new SchemaRegistryConfig { Url = "http://dek-registry.test" }, endpoint);
+    }
 
-    private static SchemaRegistryCsfleRuleHandler CreateHandler(ISchemaRegistryClient client) =>
-        new(client, [new LocalKmsProvider(new Dictionary<string, byte[]>
+    private static SchemaRegistryCsfleRuleHandler CreateHandler(ISchemaRegistryClient client)
+    {
+        return new(client, [new LocalKmsProvider(new Dictionary<string, byte[]>
         {
             ["local://payments"] = new byte[32]
         })]);
+    }
 
-    private static SchemaRegistryRuleHandlerContext CreateContext(DekAlgorithm algorithm, bool rotate, int expiryDays = 1) => new()
+    private static SchemaRegistryRuleHandlerContext CreateContext(DekAlgorithm algorithm, bool rotate, int expiryDays = 1)
     {
-        Rule = new SchemaRule
+        return new()
         {
-            Name = "encrypt",
-            Type = SchemaRegistryCsfleRuleHandler.EncryptRuleType,
-            Kind = SchemaRuleKind.Transform,
-            Mode = SchemaRuleMode.WriteRead,
-            Parameters = new Dictionary<string, string>
+            Rule = new SchemaRule
             {
-                ["encrypt.kek.name"] = "payments-kek",
-                ["encrypt.dek.algorithm"] = algorithm == DekAlgorithm.Aes256Siv ? "AES256_SIV" : "AES256_GCM",
-                ["encrypt.dek.expiry.days"] = rotate ? expiryDays.ToString(System.Globalization.CultureInfo.InvariantCulture) : "0"
+                Name = "encrypt",
+                Type = SchemaRegistryCsfleRuleHandler.EncryptRuleType,
+                Kind = SchemaRuleKind.Transform,
+                Mode = SchemaRuleMode.WriteRead,
+                Parameters = new Dictionary<string, string>
+                {
+                    ["encrypt.kek.name"] = "payments-kek",
+                    ["encrypt.dek.algorithm"] = algorithm == DekAlgorithm.Aes256Siv ? "AES256_SIV" : "AES256_GCM",
+                    ["encrypt.dek.expiry.days"] = rotate ? expiryDays.ToString(System.Globalization.CultureInfo.InvariantCulture) : "0"
+                }
+            },
+            Direction = SchemaRegistryRuleDirection.Write,
+            PayloadContext = new SchemaRegistryRuleContext
+            {
+                Topic = "orders",
+                Subject = "orders-value",
+                Component = SerializationComponent.Value,
+                SchemaId = 1,
+                PayloadFormat = SchemaRegistryPayloadFormat.Custom
             }
-        },
-        Direction = SchemaRegistryRuleDirection.Write,
-        PayloadContext = new SchemaRegistryRuleContext
-        {
-            Topic = "orders",
-            Subject = "orders-value",
-            Component = SerializationComponent.Value,
-            SchemaId = 1,
-            PayloadFormat = SchemaRegistryPayloadFormat.Custom
-        }
-    };
+        };
+    }
 
     private sealed class DekRegistryEndpoint : HttpMessageHandler
     {
@@ -140,9 +147,12 @@ public sealed class SchemaRegistryCsfleRotationIntegrationTests
             get; init;
         }
 
-        internal void AddVersion(int version) => _versions.Add(version,
-            (Convert.ToBase64String(Enumerable.Repeat((byte)version, AlgorithmName == "AES256_SIV" ? 64 : 32).ToArray()),
-                null, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+        internal void AddVersion(int version)
+        {
+            _versions.Add(version,
+                (Convert.ToBase64String(Enumerable.Repeat((byte)version, AlgorithmName == "AES256_SIV" ? 64 : 32).ToArray()),
+                    null, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+        }
 
         internal void ExpireLatestVersion()
         {
@@ -210,9 +220,12 @@ public sealed class SchemaRegistryCsfleRotationIntegrationTests
                 """);
         }
 
-        private static HttpResponseMessage Json(HttpStatusCode status, string json) => new(status)
+        private static HttpResponseMessage Json(HttpStatusCode status, string json)
         {
-            Content = new StringContent(json, Encoding.UTF8, "application/json")
-        };
+            return new(status)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            };
+        }
     }
 }

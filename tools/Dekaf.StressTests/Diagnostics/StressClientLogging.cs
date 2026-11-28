@@ -17,18 +17,25 @@ internal static class StressClientLogging
         get;
     } = new ConsoleLoggerFactory(MinimumLevel);
 
-    internal static ILoggerFactory Create(string? configuredLevel) =>
-        new ConsoleLoggerFactory(ParseLevel(configuredLevel));
+    internal static ILoggerFactory Create(string? configuredLevel)
+    {
+        return new ConsoleLoggerFactory(ParseLevel(configuredLevel));
+    }
 
-    internal static LogLevel ParseLevel(string? configuredLevel) =>
-        Enum.TryParse<LogLevel>(configuredLevel, ignoreCase: true, out var level)
+    internal static LogLevel ParseLevel(string? configuredLevel)
+    {
+        return Enum.TryParse<LogLevel>(configuredLevel, ignoreCase: true, out var level)
             && Enum.IsDefined(level)
             ? level
             : LogLevel.Warning;
+    }
 
     private sealed class ConsoleLoggerFactory(LogLevel minimumLevel) : ILoggerFactory
     {
-        public ILogger CreateLogger(string categoryName) => new ConsoleLogger(categoryName, minimumLevel);
+        public ILogger CreateLogger(string categoryName)
+        {
+            return new ConsoleLogger(categoryName, minimumLevel);
+        }
 
         public void AddProvider(ILoggerProvider provider)
         {
@@ -41,10 +48,15 @@ internal static class StressClientLogging
 
     private sealed class ConsoleLogger(string categoryName, LogLevel minimumLevel) : ILogger
     {
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+        {
+            return null;
+        }
 
-        public bool IsEnabled(LogLevel logLevel) =>
-            logLevel != LogLevel.None && logLevel >= minimumLevel;
+        public bool IsEnabled(LogLevel logLevel)
+        {
+            return logLevel != LogLevel.None && logLevel >= minimumLevel;
+        }
 
         public void Log<TState>(
             LogLevel logLevel,

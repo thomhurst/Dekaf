@@ -378,10 +378,15 @@ internal sealed class StressTestResult
         PropertyNameCaseInsensitive = true
     };
 
-    public string ToJson() => JsonSerializer.Serialize(this, JsonOptions);
+    public string ToJson()
+    {
+        return JsonSerializer.Serialize(this, JsonOptions);
+    }
 
-    public static StressTestResult? FromJson(string json) =>
-        JsonSerializer.Deserialize<StressTestResult>(json, JsonOptions);
+    public static StressTestResult? FromJson(string json)
+    {
+        return JsonSerializer.Deserialize<StressTestResult>(json, JsonOptions);
+    }
 }
 
 internal sealed class RoundTripPhaseSnapshot
@@ -509,10 +514,15 @@ internal sealed class StressTestResults
         PropertyNameCaseInsensitive = true
     };
 
-    public string ToJson() => JsonSerializer.Serialize(this, JsonOptions);
+    public string ToJson()
+    {
+        return JsonSerializer.Serialize(this, JsonOptions);
+    }
 
-    public static StressTestResults? FromJson(string json) =>
-        JsonSerializer.Deserialize<StressTestResults>(json, JsonOptions);
+    public static StressTestResults? FromJson(string json)
+    {
+        return JsonSerializer.Deserialize<StressTestResults>(json, JsonOptions);
+    }
 
     public async Task SaveAsync(string filePath)
     {

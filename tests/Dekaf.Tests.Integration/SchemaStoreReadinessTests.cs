@@ -108,8 +108,10 @@ public sealed class SchemaStoreReadinessTests
             get; private set;
         } = null!;
 
-        protected override KafkaBuilder ConfigureKafkaBuilder(KafkaBuilder builder) =>
-            KafkaContainerDefault.ConfigureBuilderForVersion(builder, KafkaContainerDefault.DefaultTag);
+        protected override KafkaBuilder ConfigureKafkaBuilder(KafkaBuilder builder)
+        {
+            return KafkaContainerDefault.ConfigureBuilderForVersion(builder, KafkaContainerDefault.DefaultTag);
+        }
 
         protected override Task StartKafkaContainerAsync(KafkaContainer container, CancellationToken cancellationToken)
         {

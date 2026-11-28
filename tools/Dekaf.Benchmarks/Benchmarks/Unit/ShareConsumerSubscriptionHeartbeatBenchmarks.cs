@@ -24,8 +24,14 @@ public class ShareConsumerSubscriptionHeartbeatBenchmarks
     }
 
     [Benchmark]
-    public ValueTask UnchangedHeartbeat() => _consumer.SendSubscriptionHeartbeat();
+    public ValueTask UnchangedHeartbeat()
+    {
+        return _consumer.SendSubscriptionHeartbeat();
+    }
 
     [GlobalCleanup]
-    public ValueTask Cleanup() => _consumer.Cleanup();
+    public ValueTask Cleanup()
+    {
+        return _consumer.Cleanup();
+    }
 }

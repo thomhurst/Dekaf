@@ -858,8 +858,10 @@ public sealed partial class AdminClient :
 
     public ValueTask<IReadOnlyDictionary<string, TopicDescription>> DescribeTopicsAsync(
         IEnumerable<string> topicNames,
-        CancellationToken cancellationToken = default) =>
-        DescribeTopicsCoreAsync(topicNames, allowAutoTopicCreation: null, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return DescribeTopicsCoreAsync(topicNames, allowAutoTopicCreation: null, cancellationToken);
+    }
 
     /// <inheritdoc />
     public ValueTask<IReadOnlyDictionary<string, TopicDescription>> DescribeTopicsAsync(
@@ -1030,8 +1032,10 @@ public sealed partial class AdminClient :
     public ValueTask<DescribeTopicPartitionsPage> DescribeTopicPartitionsPageAsync(
         IEnumerable<string> topicNames,
         DescribeTopicPartitionsPageOptions? options = null,
-        CancellationToken cancellationToken = default) =>
-        DescribeTopicPartitionsPageCoreAsync(topicNames, options, timeoutMs: null, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return DescribeTopicPartitionsPageCoreAsync(topicNames, options, timeoutMs: null, cancellationToken);
+    }
 
     // DescribeTopicPartitionsAsync passes Timeout.Infinite: its token is the deadline of all pages.
     private async ValueTask<DescribeTopicPartitionsPage> DescribeTopicPartitionsPageCoreAsync(
@@ -1154,8 +1158,10 @@ public sealed partial class AdminClient :
     }
 
     public ValueTask<FeatureMetadata> DescribeFeaturesAsync(
-        CancellationToken cancellationToken = default) =>
-        DescribeFeaturesCoreAsync(timeoutMs: null, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return DescribeFeaturesCoreAsync(timeoutMs: null, cancellationToken);
+    }
 
     // An explicitly timed caller (DescribeFeaturesOptions) passes Timeout.Infinite: its token is the deadline.
     private async ValueTask<FeatureMetadata> DescribeFeaturesCoreAsync(
@@ -1352,45 +1358,51 @@ public sealed partial class AdminClient :
         }
     }
 
-    private static TopicDescription ToTopicDescription(DescribeTopicPartitionsResponseTopic topic) => new()
+    private static TopicDescription ToTopicDescription(DescribeTopicPartitionsResponseTopic topic)
     {
-        Name = topic.Name ?? string.Empty,
-        TopicId = topic.TopicId,
-        IsInternal = topic.IsInternal,
-        ErrorCode = topic.ErrorCode,
-        TopicAuthorizedOperations = topic.TopicAuthorizedOperations,
-        Partitions = topic.Partitions.Select(static p => new PartitionInfo
+        return new()
         {
-            PartitionIndex = p.PartitionIndex,
-            LeaderId = p.LeaderId,
-            LeaderEpoch = p.LeaderEpoch,
-            ReplicaNodes = p.ReplicaNodes,
-            IsrNodes = p.IsrNodes,
-            EligibleLeaderReplicas = p.EligibleLeaderReplicas,
-            LastKnownElr = p.LastKnownElr,
-            OfflineReplicas = p.OfflineReplicas,
-            ErrorCode = p.ErrorCode
-        }).ToList()
-    };
+            Name = topic.Name ?? string.Empty,
+            TopicId = topic.TopicId,
+            IsInternal = topic.IsInternal,
+            ErrorCode = topic.ErrorCode,
+            TopicAuthorizedOperations = topic.TopicAuthorizedOperations,
+            Partitions = topic.Partitions.Select(static p => new PartitionInfo
+            {
+                PartitionIndex = p.PartitionIndex,
+                LeaderId = p.LeaderId,
+                LeaderEpoch = p.LeaderEpoch,
+                ReplicaNodes = p.ReplicaNodes,
+                IsrNodes = p.IsrNodes,
+                EligibleLeaderReplicas = p.EligibleLeaderReplicas,
+                LastKnownElr = p.LastKnownElr,
+                OfflineReplicas = p.OfflineReplicas,
+                ErrorCode = p.ErrorCode
+            }).ToList()
+        };
+    }
 
-    private static TopicDescription ToTopicDescription(TopicMetadata topic) => new()
+    private static TopicDescription ToTopicDescription(TopicMetadata topic)
     {
-        Name = topic.Name,
-        TopicId = topic.TopicId,
-        IsInternal = topic.IsInternal,
-        ErrorCode = topic.ErrorCode,
-        TopicAuthorizedOperations = topic.TopicAuthorizedOperations,
-        Partitions = topic.Partitions.Select(static p => new PartitionInfo
+        return new()
         {
-            PartitionIndex = p.PartitionIndex,
-            LeaderId = p.LeaderId,
-            LeaderEpoch = p.LeaderEpoch,
-            ReplicaNodes = p.ReplicaNodes,
-            IsrNodes = p.IsrNodes,
-            OfflineReplicas = p.OfflineReplicas,
-            ErrorCode = p.ErrorCode
-        }).ToList()
-    };
+            Name = topic.Name,
+            TopicId = topic.TopicId,
+            IsInternal = topic.IsInternal,
+            ErrorCode = topic.ErrorCode,
+            TopicAuthorizedOperations = topic.TopicAuthorizedOperations,
+            Partitions = topic.Partitions.Select(static p => new PartitionInfo
+            {
+                PartitionIndex = p.PartitionIndex,
+                LeaderId = p.LeaderId,
+                LeaderEpoch = p.LeaderEpoch,
+                ReplicaNodes = p.ReplicaNodes,
+                IsrNodes = p.IsrNodes,
+                OfflineReplicas = p.OfflineReplicas,
+                ErrorCode = p.ErrorCode
+            }).ToList()
+        };
+    }
 
     private static List<Guid> DistinctTopicIds(IEnumerable<Guid> topicIds)
     {
@@ -1414,8 +1426,10 @@ public sealed partial class AdminClient :
 
     public ValueTask<IReadOnlyDictionary<string, GroupDescription>> DescribeConsumerGroupsAsync(
         IEnumerable<string> groupIds,
-        CancellationToken cancellationToken = default) =>
-        DescribeConsumerGroupsCoreAsync(groupIds, timeoutMs: null, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return DescribeConsumerGroupsCoreAsync(groupIds, timeoutMs: null, cancellationToken);
+    }
 
     // An explicitly timed caller (member removal) passes Timeout.Infinite: its token is the deadline.
     private async ValueTask<IReadOnlyDictionary<string, GroupDescription>> DescribeConsumerGroupsCoreAsync(
@@ -1564,8 +1578,10 @@ public sealed partial class AdminClient :
         return (result, classicFallbackGroups);
     }
 
-    private static bool ShouldFallbackToClassicConsumerGroupApi(Protocol.ErrorCode errorCode) =>
-        errorCode is Protocol.ErrorCode.GroupIdNotFound or Protocol.ErrorCode.UnsupportedVersion;
+    private static bool ShouldFallbackToClassicConsumerGroupApi(Protocol.ErrorCode errorCode)
+    {
+        return errorCode is Protocol.ErrorCode.GroupIdNotFound or Protocol.ErrorCode.UnsupportedVersion;
+    }
 
     private async ValueTask<IReadOnlyDictionary<string, GroupDescription>> DescribeConsumerGroupsWithClassicApiAsync(
         IReadOnlyDictionary<int, List<string>> groupsByCoordinator,
@@ -2081,14 +2097,16 @@ public sealed partial class AdminClient :
 
     // A fence whose outcome is unknown: the error code says why, and no producer ID or epoch is
     // known. The call does not send it again.
-    private static FenceProducersResultInfo UnknownFenceOutcome(string transactionalId, Protocol.ErrorCode errorCode) =>
-        new()
+    private static FenceProducersResultInfo UnknownFenceOutcome(string transactionalId, Protocol.ErrorCode errorCode)
+    {
+        return new()
         {
             TransactionalId = transactionalId,
             ErrorCode = errorCode,
             ProducerId = -1,
             ProducerEpoch = -1
         };
+    }
 
     public async ValueTask<ForceTerminateTransactionResultInfo> ForceTerminateTransactionAsync(
         string transactionalId,
@@ -3083,8 +3101,9 @@ public sealed partial class AdminClient :
     }
 
     private static List<AlterPartitionReassignmentsRequestTopic> BuildAlterPartitionReassignmentTopics(
-        IReadOnlyDictionary<TopicPartition, Optional<NewPartitionReassignment>> reassignments) =>
-        reassignments
+        IReadOnlyDictionary<TopicPartition, Optional<NewPartitionReassignment>> reassignments)
+    {
+        return reassignments
             .Select(kvp =>
             {
                 ValidateTopicPartition(kvp.Key);
@@ -3109,10 +3128,12 @@ public sealed partial class AdminClient :
                     .ToList()
             })
             .ToList();
+    }
 
     private static List<ListPartitionReassignmentsRequestTopic> BuildListPartitionReassignmentTopics(
-        IEnumerable<TopicPartition> partitions) =>
-        partitions
+        IEnumerable<TopicPartition> partitions)
+    {
+        return partitions
             .Select(partition =>
             {
                 ValidateTopicPartition(partition);
@@ -3125,6 +3146,7 @@ public sealed partial class AdminClient :
                 PartitionIndexes = group.Select(partition => partition.Partition).Order().ToList()
             })
             .ToList();
+    }
 
     private static void ValidateTopicPartition(TopicPartition topicPartition)
     {
@@ -3135,8 +3157,10 @@ public sealed partial class AdminClient :
         }
     }
 
-    private static bool IsToleratedReassignmentRetry(Protocol.ErrorCode errorCode) =>
-        errorCode is Protocol.ErrorCode.ReassignmentInProgress or Protocol.ErrorCode.NoReassignmentInProgress;
+    private static bool IsToleratedReassignmentRetry(Protocol.ErrorCode errorCode)
+    {
+        return errorCode is Protocol.ErrorCode.ReassignmentInProgress or Protocol.ErrorCode.NoReassignmentInProgress;
+    }
 
     public async ValueTask<IReadOnlyDictionary<string, IReadOnlyList<ScramCredentialInfo>>> DescribeUserScramCredentialsAsync(
         IEnumerable<string>? users = null,
@@ -3548,16 +3572,21 @@ public sealed partial class AdminClient :
         return result;
     }
 
-    private static ClientQuotaEntity MapClientQuotaEntity(IReadOnlyList<DescribeClientQuotasEntityData> entity) =>
-        MapClientQuotaEntity(entity, static e => (e.EntityType, e.EntityName));
+    private static ClientQuotaEntity MapClientQuotaEntity(IReadOnlyList<DescribeClientQuotasEntityData> entity)
+    {
+        return MapClientQuotaEntity(entity, static e => (e.EntityType, e.EntityName));
+    }
 
-    private static ClientQuotaEntity MapClientQuotaEntity(IReadOnlyList<AlterClientQuotasEntityData> entity) =>
-        MapClientQuotaEntity(entity, static e => (e.EntityType, e.EntityName));
+    private static ClientQuotaEntity MapClientQuotaEntity(IReadOnlyList<AlterClientQuotasEntityData> entity)
+    {
+        return MapClientQuotaEntity(entity, static e => (e.EntityType, e.EntityName));
+    }
 
     private static ClientQuotaEntity MapClientQuotaEntity<T>(
         IEnumerable<T> entity,
-        Func<T, (string EntityType, string? EntityName)> selector) =>
-        new()
+        Func<T, (string EntityType, string? EntityName)> selector)
+    {
+        return new()
         {
             Components = entity.Select(component =>
             {
@@ -3569,9 +3598,12 @@ public sealed partial class AdminClient :
                 };
             }).ToList()
         };
+    }
 
-    private async ValueTask<KafkaConnectionLease> LeaseAnyBrokerConnectionAsync(CancellationToken cancellationToken) =>
-        await _connectionPool.LeaseConnectionAsync(GetAnyBrokerNodeId(), cancellationToken).ConfigureAwait(false);
+    private async ValueTask<KafkaConnectionLease> LeaseAnyBrokerConnectionAsync(CancellationToken cancellationToken)
+    {
+        return await _connectionPool.LeaseConnectionAsync(GetAnyBrokerNodeId(), cancellationToken).ConfigureAwait(false);
+    }
 
     private int GetAnyBrokerNodeId()
     {
@@ -3593,10 +3625,12 @@ public sealed partial class AdminClient :
 
     private ValueTask<KafkaConnectionLease> LeaseBrokerOrControllerConnectionAsync(
         Protocol.ApiKey apiKey,
-        CancellationToken cancellationToken) =>
-        _controllerMetadataManager is null
+        CancellationToken cancellationToken)
+    {
+        return _controllerMetadataManager is null
             ? LeaseAnyBrokerConnectionAsync(cancellationToken)
             : LeaseControllerAsync(apiKey, cancellationToken);
+    }
 
     /// <summary>
     /// Groups config resources by the node that must answer them. On broker bootstrap a broker only answers
@@ -3890,11 +3924,14 @@ public sealed partial class AdminClient :
         return checked((long)value.Value.TotalMilliseconds);
     }
 
-    private static DelegationTokenPrincipalData ToProtocolPrincipal(DelegationTokenPrincipal principal) => new()
+    private static DelegationTokenPrincipalData ToProtocolPrincipal(DelegationTokenPrincipal principal)
     {
-        PrincipalType = principal.PrincipalType,
-        PrincipalName = principal.PrincipalName
-    };
+        return new()
+        {
+            PrincipalType = principal.PrincipalType,
+            PrincipalName = principal.PrincipalName
+        };
+    }
 
     private static DelegationToken MapDelegationToken(
         CreateDelegationTokenResponse response,
@@ -3939,7 +3976,9 @@ public sealed partial class AdminClient :
     }
 
     private static DateTimeOffset FromUnixTimeMilliseconds(long milliseconds)
-        => DateTimeOffset.FromUnixTimeMilliseconds(milliseconds);
+    {
+        return DateTimeOffset.FromUnixTimeMilliseconds(milliseconds);
+    }
 
     private static byte[] ComputeSaltedPassword(string password, byte[] salt, int iterations, ScramMechanism mechanism)
     {
@@ -4823,8 +4862,10 @@ public sealed partial class AdminClient :
     }
 
     public ValueTask<MetadataQuorumDescription> DescribeMetadataQuorumAsync(
-        CancellationToken cancellationToken = default) =>
-        DescribeMetadataQuorumCoreAsync(timeoutMs: null, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return DescribeMetadataQuorumCoreAsync(timeoutMs: null, cancellationToken);
+    }
 
     // An explicitly timed caller (AddRaftVoter's replay check) passes Timeout.Infinite: its token
     // is the deadline.
@@ -5544,8 +5585,10 @@ public sealed partial class AdminClient :
 
     public ValueTask<IReadOnlyDictionary<string, StreamsGroupDescription>> DescribeStreamsGroupsAsync(
         IEnumerable<string> groupIds,
-        CancellationToken cancellationToken = default) =>
-        DescribeStreamsGroupsAsync(groupIds, options: null, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return DescribeStreamsGroupsAsync(groupIds, options: null, cancellationToken);
+    }
 
     public async ValueTask<IReadOnlyDictionary<string, StreamsGroupDescription>> DescribeStreamsGroupsAsync(
         IEnumerable<string> groupIds,
@@ -5627,8 +5670,10 @@ public sealed partial class AdminClient :
 
     public ValueTask<IReadOnlyList<GroupListing>> ListStreamsGroupsAsync(
         ListStreamsGroupsOptions? options = null,
-        CancellationToken cancellationToken = default) =>
-        ListGroupsCoreAsync(options?.States, StreamsGroupTypes, null, typesOptional: false, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return ListGroupsCoreAsync(options?.States, StreamsGroupTypes, null, typesOptional: false, cancellationToken);
+    }
 
     private static StreamsGroupDescription MapStreamsGroupDescription(StreamsGroupDescribeGroup group)
     {
@@ -5882,8 +5927,10 @@ public sealed partial class AdminClient :
 
     public ValueTask<IReadOnlyList<GroupListing>> ListShareGroupsAsync(
         ListShareGroupsOptions? options = null,
-        CancellationToken cancellationToken = default) =>
-        ListGroupsCoreAsync(options?.States, ShareGroupTypes, null, typesOptional: false, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return ListGroupsCoreAsync(options?.States, ShareGroupTypes, null, typesOptional: false, cancellationToken);
+    }
 
     public async ValueTask<IReadOnlyDictionary<string, DeleteShareGroupResult>> DeleteShareGroupsAsync(
         IEnumerable<string> groupIds,
@@ -6454,18 +6501,24 @@ public sealed partial class AdminClient :
     // that answer is as ambiguous as one after a lost response, so the same replay tolerance
     // applies. NOT_CONTROLLER and NOT_COORDINATOR reject the request before it is processed and
     // stay unambiguous, as the existing replay contract (#1411) and its tests define.
-    private static bool MayHaveAppliedDespiteError(Protocol.ErrorCode errorCode) =>
-        errorCode == Protocol.ErrorCode.RequestTimedOut;
+    private static bool MayHaveAppliedDespiteError(Protocol.ErrorCode errorCode)
+    {
+        return errorCode == Protocol.ErrorCode.RequestTimedOut;
+    }
 
     // DeleteGroups v3 (KIP-1331) carries the broker's reason, for example why GROUP_DELETION_FAILED
     // left the group in place; older versions report the error code alone.
-    private static string FormatDeleteGroupFailure(string operation, DeleteGroupsResponseResult groupResult) =>
-        groupResult.ErrorMessage is { Length: > 0 } message
+    private static string FormatDeleteGroupFailure(string operation, DeleteGroupsResponseResult groupResult)
+    {
+        return groupResult.ErrorMessage is { Length: > 0 } message
             ? $"{operation} failed for group '{groupResult.GroupId}': {groupResult.ErrorCode}: {message}"
             : $"{operation} failed for group '{groupResult.GroupId}': {groupResult.ErrorCode}";
+    }
 
-    private static int? OperationTimeoutBudget(int operationTimeoutMs) =>
-        operationTimeoutMs > 0 ? operationTimeoutMs : null;
+    private static int? OperationTimeoutBudget(int operationTimeoutMs)
+    {
+        return operationTimeoutMs > 0 ? operationTimeoutMs : null;
+    }
 
     // After a mutation that already succeeded, a metadata refresh only updates the cached view
     // (deleted topics leave ListTopicsAsync); the mutation's result does not depend on it. It runs
@@ -6518,8 +6571,10 @@ public sealed partial class AdminClient :
         Func<CancellationToken, ValueTask> operation,
         CancellationToken cancellationToken,
         int? timeoutMs = null,
-        [CallerMemberName] string operationName = "") =>
-        WithRetryCoreAsync(s_invokeVoidOperation, operation, timeoutMs, operationName, cancellationToken);
+        [CallerMemberName] string operationName = "")
+    {
+        return WithRetryCoreAsync(s_invokeVoidOperation, operation, timeoutMs, operationName, cancellationToken);
+    }
 
     private static readonly Func<Func<CancellationToken, ValueTask>, CancellationToken, ValueTask<bool>> s_invokeVoidOperation =
         static (voidOperation, attemptToken) =>
@@ -6546,13 +6601,15 @@ public sealed partial class AdminClient :
         Func<CancellationToken, ValueTask<T>> operation,
         CancellationToken cancellationToken,
         int? timeoutMs = null,
-        [CallerMemberName] string operationName = "") =>
-        WithRetryCoreAsync<T, Func<CancellationToken, ValueTask<T>>>(
+        [CallerMemberName] string operationName = "")
+    {
+        return WithRetryCoreAsync<T, Func<CancellationToken, ValueTask<T>>>(
             static (resultOperation, attemptToken) => resultOperation(attemptToken),
             operation,
             timeoutMs,
             operationName,
             cancellationToken);
+    }
 
     // The operation reaches the retry loop through a struct and static callbacks, so a call adds
     // no closure of its own. With Timeout.Infinite the caller's token is the deadline: the retry
@@ -6657,17 +6714,21 @@ public sealed partial class AdminClient :
     // cancellation path of every admin wrapper that links a deadline to the caller's token.
     internal static OperationCanceledException CallerCancellation(
         OperationCanceledException canceled,
-        CancellationToken callerToken) =>
-        canceled.CancellationToken == callerToken
+        CancellationToken callerToken)
+    {
+        return canceled.CancellationToken == callerToken
             ? canceled
             : new OperationCanceledException(canceled.Message, canceled.InnerException, callerToken);
+    }
 
     // Recovery between attempts: rediscover the controller on controller bootstrap, otherwise
     // refresh cluster metadata so the next attempt routes to the current broker.
-    private ValueTask RecoverForRetryAsync(CancellationToken cancellationToken) =>
-        _controllerMetadataManager is null
+    private ValueTask RecoverForRetryAsync(CancellationToken cancellationToken)
+    {
+        return _controllerMetadataManager is null
             ? RetryHelper.RefreshMetadataForRetryAsync(_metadataManager, cancellationToken)
             : RefreshControllerForRetryAsync(cancellationToken);
+    }
 
     private readonly struct RetryAttemptState<T, TOperation>(
         AdminClient admin,
@@ -6699,19 +6760,23 @@ public sealed partial class AdminClient :
     // For per-group result APIs (Streams group offsets and deletion) that report a group whose
     // coordinator stays unreachable as that group's error after RetryHelper.MaxRetries, so the
     // rest of the batch still returns promptly. They are rejected on controller bootstrap.
-    private ValueTask<T> WithCountedRetryAsync<T>(Func<ValueTask<T>> operation, CancellationToken cancellationToken) =>
-        RetryHelper.WithRetryAsync(
+    private ValueTask<T> WithCountedRetryAsync<T>(Func<ValueTask<T>> operation, CancellationToken cancellationToken)
+    {
+        return RetryHelper.WithRetryAsync(
             operation,
             _metadataManager,
             cancellationToken,
             _options.RetryBackoffMs,
             _options.RetryBackoffMaxMs);
+    }
 
-    private RetryDeadline CreateRetryDeadline(string operationName, int timeoutMs) =>
-        new(
+    private RetryDeadline CreateRetryDeadline(string operationName, int timeoutMs)
+    {
+        return new(
             operationName,
             TimeSpan.FromMilliseconds(timeoutMs),
             _isDisposed ??= () => Volatile.Read(ref _disposed) != 0);
+    }
 
     private static void EnsureControllerOperationSupported(string operation)
     {
@@ -6901,8 +6966,9 @@ public sealed partial class AdminClient :
         return false;
     }
 
-    private static QuorumReplicaState MapQuorumReplicaState(DescribeQuorumReplicaState state) =>
-        new()
+    private static QuorumReplicaState MapQuorumReplicaState(DescribeQuorumReplicaState state)
+    {
+        return new()
         {
             ReplicaId = state.ReplicaId,
             ReplicaDirectoryId = state.ReplicaDirectoryId,
@@ -6910,21 +6976,26 @@ public sealed partial class AdminClient :
             LastFetchTimestamp = state.LastFetchTimestamp,
             LastCaughtUpTimestamp = state.LastCaughtUpTimestamp
         };
+    }
 
-    private static QuorumNode MapQuorumNode(DescribeQuorumResponseNode node) =>
-        new()
+    private static QuorumNode MapQuorumNode(DescribeQuorumResponseNode node)
+    {
+        return new()
         {
             NodeId = node.NodeId,
             Listeners = node.Listeners.Select(MapRaftVoterEndpoint).ToArray()
         };
+    }
 
-    private static RaftVoterEndpoint MapRaftVoterEndpoint(RaftVoterEndpointData endpoint) =>
-        new()
+    private static RaftVoterEndpoint MapRaftVoterEndpoint(RaftVoterEndpointData endpoint)
+    {
+        return new()
         {
             Name = endpoint.Name,
             Host = endpoint.Host,
             Port = endpoint.Port
         };
+    }
 
     private static IReadOnlyList<RaftVoterEndpointData> BuildRaftVoterEndpoints(IEnumerable<RaftVoterEndpoint> endpoints)
     {

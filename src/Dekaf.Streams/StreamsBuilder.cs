@@ -94,7 +94,10 @@ public sealed class StreamsBuilder
         return node;
     }
 
-    internal string AutoName(string kind) => $"{kind}-{_nodes.Count}";
+    internal string AutoName(string kind)
+    {
+        return $"{kind}-{_nodes.Count}";
+    }
 
     /// <summary>Reserves a user-supplied operator or store name.</summary>
     internal string RegisterName(string name)

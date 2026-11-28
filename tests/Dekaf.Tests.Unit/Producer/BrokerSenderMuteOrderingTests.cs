@@ -239,37 +239,60 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             get;
         } = new();
 
-        public void RetireConnection(int brokerId, IKafkaConnection connection) =>
+        public void RetireConnection(int brokerId, IKafkaConnection connection)
+        {
             Retired.Enqueue((brokerId, connection));
+        }
 
         public ValueTask<IKafkaConnection> GetConnectionAsync(
-            int brokerId, CancellationToken cancellationToken = default) =>
-            inner.GetConnectionAsync(brokerId, cancellationToken);
+            int brokerId, CancellationToken cancellationToken = default)
+        {
+            return inner.GetConnectionAsync(brokerId, cancellationToken);
+        }
 
         public ValueTask<IKafkaConnection> GetConnectionByIndexAsync(
-            int brokerId, int index, CancellationToken cancellationToken = default) =>
-            inner.GetConnectionByIndexAsync(brokerId, index, cancellationToken);
+            int brokerId, int index, CancellationToken cancellationToken = default)
+        {
+            return inner.GetConnectionByIndexAsync(brokerId, index, cancellationToken);
+        }
 
         public ValueTask<IKafkaConnection> GetConnectionAsync(
-            string host, int port, CancellationToken cancellationToken = default) =>
-            inner.GetConnectionAsync(host, port, cancellationToken);
+            string host, int port, CancellationToken cancellationToken = default)
+        {
+            return inner.GetConnectionAsync(host, port, cancellationToken);
+        }
 
-        public void RegisterBroker(int brokerId, string host, int port) =>
+        public void RegisterBroker(int brokerId, string host, int port)
+        {
             inner.RegisterBroker(brokerId, host, port);
+        }
 
         public ValueTask<int> ScaleConnectionGroupAsync(
-            int brokerId, int newCount, CancellationToken cancellationToken = default) =>
-            inner.ScaleConnectionGroupAsync(brokerId, newCount, cancellationToken);
+            int brokerId, int newCount, CancellationToken cancellationToken = default)
+        {
+            return inner.ScaleConnectionGroupAsync(brokerId, newCount, cancellationToken);
+        }
 
         public ValueTask<IKafkaConnection?> ShrinkConnectionGroupAsync(
-            int brokerId, int newCount, CancellationToken cancellationToken = default) =>
-            inner.ShrinkConnectionGroupAsync(brokerId, newCount, cancellationToken);
+            int brokerId, int newCount, CancellationToken cancellationToken = default)
+        {
+            return inner.ShrinkConnectionGroupAsync(brokerId, newCount, cancellationToken);
+        }
 
-        public ValueTask RemoveConnectionAsync(int brokerId) => inner.RemoveConnectionAsync(brokerId);
+        public ValueTask RemoveConnectionAsync(int brokerId)
+        {
+            return inner.RemoveConnectionAsync(brokerId);
+        }
 
-        public ValueTask CloseAllAsync() => inner.CloseAllAsync();
+        public ValueTask CloseAllAsync()
+        {
+            return inner.CloseAllAsync();
+        }
 
-        public ValueTask DisposeAsync() => inner.DisposeAsync();
+        public ValueTask DisposeAsync()
+        {
+            return inner.DisposeAsync();
+        }
     }
 
     private static readonly Type BatchReferenceType = typeof(BrokerSender).GetNestedType(
@@ -284,7 +307,9 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         int retryBackoffMs = 0, int retryBackoffMaxMs = 0,
         int deliveryTimeoutMs = 30_000, int requestTimeoutMs = 30_000,
         int maxRequestSize = 1_048_576, bool enableIdempotence = true,
-        int connectionsPerBroker = 1) => new()
+        int connectionsPerBroker = 1)
+    {
+        return new()
         {
             BootstrapServers = ["localhost:9092"],
             MaxInFlightRequestsPerConnection = maxInFlight,
@@ -298,6 +323,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             ConnectionsPerBroker = connectionsPerBroker,
             LingerMs = 0
         };
+    }
 
     private (IConnectionPool pool, TestKafkaConnection connection) CreateMockConnection(
         Queue<TaskCompletionSource<ProduceResponse>> responseQueue,
@@ -319,19 +345,22 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         ReadyBatch batch,
         char marker,
         TimeSpan timeout,
-        CancellationToken cancellationToken) =>
-        TestWait.UntilAsync(
+        CancellationToken cancellationToken)
+    {
+        return TestWait.UntilAsync(
             () => batch.DiagTrace.Contains(marker),
             timeout,
             () => $"Batch did not reach '{marker}': {batch.DiagTrace}",
             cancellationToken,
             pollInterval: TimeSpan.FromMilliseconds(1));
+    }
 
     private static ProduceResponse CreateRetriableErrorResponse(
         string topic,
         int partition,
-        ErrorCode errorCode = ErrorCode.NotLeaderOrFollower) =>
-        new()
+        ErrorCode errorCode = ErrorCode.NotLeaderOrFollower)
+    {
+        return new()
         {
             TopicCount = 1,
             Responses =
@@ -352,6 +381,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
                 }
             ]
         };
+    }
 
     [Test]
     public async Task PartitionCarryOver_UnreadySplitPrefixBlocksLaterRetry()
@@ -408,8 +438,9 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         string topic,
         int partition,
         int leaderId,
-        int leaderEpoch) =>
-        new()
+        int leaderEpoch)
+    {
+        return new()
         {
             TopicCount = 1,
             NodeEndpoints =
@@ -439,10 +470,12 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
                 }
             ]
         };
+    }
 
     private static ProduceResponse CreateMultiPartitionResponse(
-        string topic, params (int partition, ErrorCode errorCode, long baseOffset)[] partitions) =>
-        new()
+        string topic, params (int partition, ErrorCode errorCode, long baseOffset)[] partitions)
+    {
+        return new()
         {
             TopicCount = 1,
             Responses =
@@ -461,6 +494,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
                 }
             ]
         };
+    }
 
     private static BrokerSender CreateSender(
         IConnectionPool pool,
@@ -472,8 +506,9 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         ILogger? logger = null,
         int brokerId = 1,
         Func<long>? getTimestamp = null,
-        Action<BrokerSender>? requestRerouteBarrier = null) =>
-        new(
+        Action<BrokerSender>? requestRerouteBarrier = null)
+    {
+        return new(
             brokerId, pool,
             metadataManager ?? new MetadataManager(pool, options.BootstrapServers),
             accumulator, options,
@@ -492,6 +527,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             logger: logger,
             getTimestamp: getTimestamp,
             requestRerouteBarrier: requestRerouteBarrier);
+    }
 
     private static object CreateCarryOver()
     {
@@ -876,12 +912,14 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
 
     private static MetadataResponse CreateRoutingMetadata(
         int partitionZeroLeader,
-        int partitionThreeLeader = 1) => new()
+        int partitionThreeLeader = 1)
+    {
+        return new()
         {
             Brokers =
         [
             new BrokerMetadata { NodeId = 1, Host = "broker-1", Port = 9093 },
-            new BrokerMetadata { NodeId = 2, Host = "broker-2", Port = 9094 }
+                new BrokerMetadata { NodeId = 2, Host = "broker-2", Port = 9094 }
         ],
             Topics =
         [
@@ -900,19 +938,20 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
                         ReplicaNodes = [partitionZeroLeader],
                         IsrNodes = [partitionZeroLeader]
                     },
-                    new PartitionMetadata
-                    {
-                        ErrorCode = ErrorCode.None,
-                        PartitionIndex = 3,
-                        LeaderId = partitionThreeLeader,
-                        LeaderEpoch = partitionThreeLeader == 1 ? 1 : 2,
-                        ReplicaNodes = [partitionThreeLeader],
-                        IsrNodes = [partitionThreeLeader]
-                    }
+                        new PartitionMetadata
+                        {
+                            ErrorCode = ErrorCode.None,
+                            PartitionIndex = 3,
+                            LeaderId = partitionThreeLeader,
+                            LeaderEpoch = partitionThreeLeader == 1 ? 1 : 2,
+                            ReplicaNodes = [partitionThreeLeader],
+                            IsrNodes = [partitionThreeLeader]
+                        }
                 ]
             }
         ]
         };
+    }
 
     private static ReadyBatch CreateMinimalBatch(string topic, int partition)
     {
@@ -2788,13 +2827,25 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public void ReleaseFirst() => _firstRelease.TrySetResult();
+        public void ReleaseFirst()
+        {
+            _firstRelease.TrySetResult();
+        }
 
-        public void ReleaseSecond() => _secondRelease.TrySetResult();
+        public void ReleaseSecond()
+        {
+            _secondRelease.TrySetResult();
+        }
 
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+        {
+            return null;
+        }
 
-        public bool IsEnabled(LogLevel logLevel) => true;
+        public bool IsEnabled(LogLevel logLevel)
+        {
+            return true;
+        }
 
         public void Log<TState>(
             LogLevel logLevel,
@@ -2847,11 +2898,20 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             Release();
         }
 
-        public void Release() => _crashGate.TrySetResult();
+        public void Release()
+        {
+            _crashGate.TrySetResult();
+        }
 
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+        {
+            return null;
+        }
 
-        public bool IsEnabled(LogLevel logLevel) => true;
+        public bool IsEnabled(LogLevel logLevel)
+        {
+            return true;
+        }
 
         public void Log<TState>(
             LogLevel logLevel,
@@ -2891,9 +2951,15 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
 
         public int SendCount => Volatile.Read(ref _sendCount);
 
-        public string DumpEvents() => string.Join("\n  ", _events);
+        public string DumpEvents()
+        {
+            return string.Join("\n  ", _events);
+        }
 
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+        {
+            return null;
+        }
 
         public void Dispose()
         {
@@ -2903,13 +2969,20 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             }
         }
 
-        public void WaitForSend(int index, CancellationToken cancellationToken) =>
+        public void WaitForSend(int index, CancellationToken cancellationToken)
+        {
             TryWaitForSend(index, Timeout.InfiniteTimeSpan, cancellationToken);
+        }
 
-        public bool TryWaitForSend(int index, TimeSpan timeout, CancellationToken cancellationToken) =>
-            _sendSignals[index].Wait(timeout, cancellationToken);
+        public bool TryWaitForSend(int index, TimeSpan timeout, CancellationToken cancellationToken)
+        {
+            return _sendSignals[index].Wait(timeout, cancellationToken);
+        }
 
-        public bool IsEnabled(LogLevel logLevel) => true;
+        public bool IsEnabled(LogLevel logLevel)
+        {
+            return true;
+        }
 
         public void Log<TState>(
             LogLevel logLevel,

@@ -630,176 +630,232 @@ public class JsonSchemaValidationBenchmarks
     }
 
     [Benchmark]
-    public BenchmarkPayload DeserializeValidationDisabled() =>
-        _disabledDeserializer.Deserialize(_wirePayload, _context);
+    public BenchmarkPayload DeserializeValidationDisabled()
+    {
+        return _disabledDeserializer.Deserialize(_wirePayload, _context);
+    }
 
     [Benchmark]
-    public BenchmarkPayload DeserializeValidationEnabled() =>
-        _enabledDeserializer.Deserialize(_wirePayload, _context);
+    public BenchmarkPayload DeserializeValidationEnabled()
+    {
+        return _enabledDeserializer.Deserialize(_wirePayload, _context);
+    }
 
     [Benchmark]
-    public BenchmarkPayload DeserializeInlineRulesEnabled() =>
-        _inlineRulesDeserializer.Deserialize(_inlineRulesWirePayload, _context);
+    public BenchmarkPayload DeserializeInlineRulesEnabled()
+    {
+        return _inlineRulesDeserializer.Deserialize(_inlineRulesWirePayload, _context);
+    }
 
     [Benchmark]
-    public void ValidateInlineRules() =>
+    public void ValidateInlineRules()
+    {
         _inlineRulesValidator.ValidateRules(_inlineRulesJsonPayload, 1, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateInlineRulesFailFast() =>
+    public void ValidateInlineRulesFailFast()
+    {
         _inlineRulesValidator.ValidateRules(_inlineRulesJsonPayload, 1, failFast: true);
+    }
 
     [Benchmark]
-    public void ValidateNestedInlineRules() =>
+    public void ValidateNestedInlineRules()
+    {
         _nestedInlineRulesValidator.ValidateRules(_nestedInlineRulesJsonPayload, 2, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateNestedCompositionInlineRules() =>
+    public void ValidateNestedCompositionInlineRules()
+    {
         _nestedCompositionInlineRulesValidator.ValidateRules(
             _nestedCompositionInlineRulesJsonPayload,
             7,
             failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateShallowCompositionInlineRules() =>
+    public void ValidateShallowCompositionInlineRules()
+    {
         _shallowCompositionInlineRulesValidator.ValidateRules(
             _shallowCompositionInlineRulesJsonPayload,
             8,
             failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateNestedAllOfInlineRules() =>
+    public void ValidateNestedAllOfInlineRules()
+    {
         _nestedAllOfInlineRulesValidator.ValidateRules(
             _nestedAllOfInlineRulesJsonPayload,
             9,
             failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateRuleBearingAllOfChain() =>
+    public void ValidateRuleBearingAllOfChain()
+    {
         _ruleBearingAllOfChainValidator.ValidateRules(
             _ruleBearingAllOfChainJsonPayload,
             10,
             failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateSizeRuleBearingAllOfChain() =>
+    public void ValidateSizeRuleBearingAllOfChain()
+    {
         _sizeRuleBearingAllOfChainValidator.ValidateRules(
             _sizeRuleBearingAllOfChainJsonPayload,
             15,
             failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateStructuralEquality() =>
+    public void ValidateStructuralEquality()
+    {
         _structuralEqualityValidator.ValidateRules(_structuralEqualityJsonPayload, 3, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateDeepStructuralEquality() =>
+    public void ValidateDeepStructuralEquality()
+    {
         _structuralEqualityValidator.ValidateRules(
             _deepStructuralEqualityJsonPayload,
             3,
             failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateRepeatedStructuralEquality() =>
+    public void ValidateRepeatedStructuralEquality()
+    {
         _repeatedStructuralEqualityValidator.ValidateRules(
             _repeatedStructuralEqualityJsonPayload,
             17,
             failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateLayeredStructuralEquality() =>
+    public void ValidateLayeredStructuralEquality()
+    {
         _layeredStructuralEqualityValidator.ValidateRules(
             _layeredStructuralEqualityJsonPayload,
             18,
             failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateSiblingInlineRules() =>
+    public void ValidateSiblingInlineRules()
+    {
         _siblingInlineRulesValidator.ValidateRules(_siblingInlineRulesJsonPayload, 4, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateRepeatedLongStringInlineRules() =>
+    public void ValidateRepeatedLongStringInlineRules()
+    {
         _repeatedLongStringInlineRulesValidator.ValidateRules(
             _repeatedLongStringInlineRulesJsonPayload,
             20,
             failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateNestedMemberInlineRules() =>
+    public void ValidateNestedMemberInlineRules()
+    {
         _nestedMemberInlineRulesValidator.ValidateRules(
             _nestedMemberInlineRulesJsonPayload,
             5,
             failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateDuplicateNestedMemberInlineRules() =>
+    public void ValidateDuplicateNestedMemberInlineRules()
+    {
         _nestedMemberInlineRulesValidator.ValidateRules(
             _duplicateNestedMemberInlineRulesJsonPayload,
             5,
             failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateManyDuplicateNestedMemberInlineRules() =>
+    public void ValidateManyDuplicateNestedMemberInlineRules()
+    {
         _nestedMemberInlineRulesValidator.ValidateRules(
             _manyDuplicateNestedMemberInlineRulesJsonPayload,
             5,
             failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateManyDistinctDuplicateInlineRules() =>
+    public void ValidateManyDistinctDuplicateInlineRules()
+    {
         _manyDistinctDuplicateInlineRulesValidator.ValidateRules(
             _manyDistinctDuplicateInlineRulesJsonPayload,
             11,
             failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateDuplicatePropertyFailFastInlineRules() =>
+    public void ValidateDuplicatePropertyFailFastInlineRules()
+    {
         _duplicatePropertyInlineRulesValidator.ValidateRules(
             _duplicatePropertyInlineRulesJsonPayload,
             9,
             failFast: true);
+    }
 
     [Benchmark]
-    public void ValidateDuplicateCompositionInlineRules() =>
+    public void ValidateDuplicateCompositionInlineRules()
+    {
         _duplicateCompositionInlineRulesValidator.ValidateRules(
             _duplicateCompositionInlineRulesJsonPayload,
             12,
             failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateDecimalMinNegationInlineRules() =>
+    public void ValidateDecimalMinNegationInlineRules()
+    {
         _decimalMinNegationInlineRulesValidator.ValidateRules(
             _decimalMinNegationInlineRulesJsonPayload,
             13,
             failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateDuplicateMapSizeInlineRules() =>
+    public void ValidateDuplicateMapSizeInlineRules()
+    {
         _mapSizeInlineRulesValidator.ValidateRules(
             _duplicateMapSizeInlineRulesJsonPayload,
             10,
             failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateEscapedMapKeyInlineRules() =>
+    public void ValidateEscapedMapKeyInlineRules()
+    {
         _escapedMapKeyInlineRulesValidator.ValidateRules(
             _escapedMapKeyInlineRulesJsonPayload,
             16,
             failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateSiblingMapSizeInlineRules() =>
+    public void ValidateSiblingMapSizeInlineRules()
+    {
         _siblingMapSizeInlineRulesValidator.ValidateRules(
             _siblingMapSizeInlineRulesJsonPayload,
             14,
             failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateTerminalPrefixInlineRules() =>
+    public void ValidateTerminalPrefixInlineRules()
+    {
         _terminalPrefixInlineRulesValidator.ValidateRules(
             _terminalPrefixInlineRulesJsonPayload,
             6,
             failFast: false);
+    }
 
     [Benchmark]
     public BenchmarkPayload DeserializeValidationEnabledAlternatingSchemas()
@@ -811,8 +867,10 @@ public class JsonSchemaValidationBenchmarks
     }
 
     [Benchmark]
-    public IJsonSchemaValidator GetCachedValidator() =>
-        _validatorFactory.GetOrCreate(_validatorSchema);
+    public IJsonSchemaValidator GetCachedValidator()
+    {
+        return _validatorFactory.GetOrCreate(_validatorSchema);
+    }
 
     public sealed record BenchmarkPayload(int Id, string Name);
 
@@ -840,8 +898,10 @@ public class JsonSchemaValidationBenchmarks
 
     private static (string Schema, byte[] Payload) CreateLayeredStructuralEqualitySchema(
         int depth,
-        int itemCount) =>
-        (CreateLayeredStructuralEqualitySchema(depth), CreateMirroredIntegerArrays(itemCount));
+        int itemCount)
+    {
+        return (CreateLayeredStructuralEqualitySchema(depth), CreateMirroredIntegerArrays(itemCount));
+    }
 
     private static string CreateLayeredStructuralEqualitySchema(int depth)
     {
@@ -1093,9 +1153,15 @@ public class JsonSchemaValidationBenchmarks
     {
         private readonly Dictionary<int, Schema> _schemas = [];
 
-        public void AddSchema(int id, Schema schema) => _schemas[id] = schema;
+        public void AddSchema(int id, Schema schema)
+        {
+            _schemas[id] = schema;
+        }
 
-        public Schema GetSchema(int id) => _schemas[id];
+        public Schema GetSchema(int id)
+        {
+            return _schemas[id];
+        }
 
         public Task<int> RegisterSchemaAsync(
             string subject,
@@ -1106,39 +1172,60 @@ public class JsonSchemaValidationBenchmarks
             return Task.FromResult(1);
         }
 
-        public Task<Schema> GetSchemaAsync(int id, CancellationToken cancellationToken = default) =>
-            Task.FromResult(_schemas[id]);
+        public Task<Schema> GetSchemaAsync(int id, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(_schemas[id]);
+        }
 
-        public bool TryGetCachedSchema(int id, out Schema schema) =>
-            _schemas.TryGetValue(id, out schema!);
+        public bool TryGetCachedSchema(int id, out Schema schema)
+        {
+            return _schemas.TryGetValue(id, out schema!);
+        }
 
         public Task<RegisteredSchema> GetSchemaBySubjectAsync(
             string subject,
             string version = "latest",
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<int> GetOrRegisterSchemaAsync(
             string subject,
             Schema schema,
-            CancellationToken cancellationToken = default) => RegisterSchemaAsync(subject, schema, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return RegisterSchemaAsync(subject, schema, cancellationToken);
+        }
 
-        public Task<IReadOnlyList<string>> GetAllSubjectsAsync(CancellationToken cancellationToken = default) =>
+        public Task<IReadOnlyList<string>> GetAllSubjectsAsync(CancellationToken cancellationToken = default)
+        {
             throw new NotSupportedException();
+        }
 
         public Task<IReadOnlyList<int>> GetVersionsAsync(
             string subject,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<bool> IsCompatibleAsync(
             string subject,
             Schema schema,
             string version = "latest",
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<IReadOnlyList<int>> DeleteSubjectAsync(
             string subject,
             bool permanent = false,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public void Dispose()
         {

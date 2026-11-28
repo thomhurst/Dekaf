@@ -169,30 +169,42 @@ internal static class BufferedConsumerHarness
     }
 
     public static void DeactivateSnapshotForBufferedFastPath<TKey, TValue>(
-        KafkaConsumer<TKey, TValue> consumer) =>
+        KafkaConsumer<TKey, TValue> consumer)
+    {
         SetPrivateField(consumer, "_activeSnapshot", null);
+    }
 
     private static Queue<PendingFetchData> GetPendingFetches<TKey, TValue>(
         KafkaConsumer<TKey, TValue> consumer)
-        => (Queue<PendingFetchData>)GetPrivateField(consumer, "_pendingFetches")!;
+    {
+        return (Queue<PendingFetchData>)GetPrivateField(consumer, "_pendingFetches")!;
+    }
 
     public static ConcurrentDictionary<TopicPartition, long> GetFetchPositions<TKey, TValue>(
         KafkaConsumer<TKey, TValue> consumer)
-        => (ConcurrentDictionary<TopicPartition, long>)GetPrivateField(consumer, "_fetchPositions")!;
+    {
+        return (ConcurrentDictionary<TopicPartition, long>)GetPrivateField(consumer, "_fetchPositions")!;
+    }
 
     public static object? GetPrivateField<TKey, TValue>(
         KafkaConsumer<TKey, TValue> consumer,
         string fieldName)
-        => RequireField<TKey, TValue>(fieldName).GetValue(consumer);
+    {
+        return RequireField<TKey, TValue>(fieldName).GetValue(consumer);
+    }
 
     public static void SetPrivateField<TKey, TValue>(
         KafkaConsumer<TKey, TValue> consumer,
         string fieldName,
         object? value)
-        => RequireField<TKey, TValue>(fieldName).SetValue(consumer, value);
+    {
+        RequireField<TKey, TValue>(fieldName).SetValue(consumer, value);
+    }
 
     private static FieldInfo RequireField<TKey, TValue>(string fieldName)
-        => typeof(KafkaConsumer<TKey, TValue>)
+    {
+        return typeof(KafkaConsumer<TKey, TValue>)
                .GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)
            ?? throw new InvalidOperationException($"{fieldName} field not found.");
+    }
 }

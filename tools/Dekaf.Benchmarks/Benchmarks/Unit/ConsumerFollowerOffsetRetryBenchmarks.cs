@@ -88,10 +88,16 @@ public class ConsumerFollowerOffsetRetryBenchmarks
     }
 
     [Benchmark]
-    public long SuccessfulFetch() => Run(1, ErrorCode.None);
+    public long SuccessfulFetch()
+    {
+        return Run(1, ErrorCode.None);
+    }
 
     [Benchmark]
-    public long FollowerError() => Run(2, ErrorCode.OffsetOutOfRange);
+    public long FollowerError()
+    {
+        return Run(2, ErrorCode.OffsetOutOfRange);
+    }
 
     // Measure two response handlers with the same explicit position restoration on
     // both revisions. This isolates handler cost; it does not measure retry scheduling
@@ -107,10 +113,16 @@ public class ConsumerFollowerOffsetRetryBenchmarks
     }
 
     [Benchmark]
-    public long LeaderError() => Run(1, ErrorCode.OffsetOutOfRange);
+    public long LeaderError()
+    {
+        return Run(1, ErrorCode.OffsetOutOfRange);
+    }
 
     [Benchmark]
-    public void ResponsePoolControl() => _leader.CreateResponse().ReturnToPool();
+    public void ResponsePoolControl()
+    {
+        _leader.CreateResponse().ReturnToPool();
+    }
 
     private long Run(int brokerId, ErrorCode error)
     {
@@ -166,7 +178,10 @@ public class ConsumerFollowerOffsetRetryBenchmarks
     }
 
     [GlobalCleanup]
-    public ValueTask Cleanup() => _consumer.DisposeAsync();
+    public ValueTask Cleanup()
+    {
+        return _consumer.DisposeAsync();
+    }
 
     private sealed class BenchmarkConnection(int brokerId, string host, int port) : IKafkaConnection
     {
@@ -211,21 +226,45 @@ public class ConsumerFollowerOffsetRetryBenchmarks
             return new((TResponse)(object)CreateResponse());
         }
         public ValueTask SendFireAndForgetAsync<TRequest, TResponse>(TRequest request, short apiVersion, CancellationToken cancellationToken = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
         public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(TRequest request, short apiVersion, CancellationToken cancellationToken = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(TRequest request, short apiVersion, CancellationToken cancellationToken = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(TRequest request, short apiVersion, CancellationToken cancellationToken = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse => throw new NotSupportedException();
-        public ValueTask ConnectAsync(CancellationToken cancellationToken = default) => default;
-        public ValueTask DisposeAsync() => default;
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
+        public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
+        {
+            return default;
+        }
+        public ValueTask DisposeAsync()
+        {
+            return default;
+        }
     }
 
     private sealed class BenchmarkPool(BenchmarkConnection leader, BenchmarkConnection follower) : IConnectionPool
     {
-        public ValueTask<IKafkaConnection> GetConnectionAsync(int brokerId, CancellationToken cancellationToken = default) => new(GetConnection(brokerId));
-        public ValueTask<IKafkaConnection> GetConnectionByIndexAsync(int brokerId, int index, CancellationToken cancellationToken = default) => new(GetConnection(brokerId));
+        public ValueTask<IKafkaConnection> GetConnectionAsync(int brokerId, CancellationToken cancellationToken = default)
+        {
+            return new(GetConnection(brokerId));
+        }
+        public ValueTask<IKafkaConnection> GetConnectionByIndexAsync(int brokerId, int index, CancellationToken cancellationToken = default)
+        {
+            return new(GetConnection(brokerId));
+        }
         public ValueTask<IKafkaConnection> GetConnectionAsync(string host, int port, CancellationToken cancellationToken = default)
         {
             if (host == leader.Host && port == leader.Port)
@@ -240,19 +279,37 @@ public class ConsumerFollowerOffsetRetryBenchmarks
 
             throw new InvalidOperationException("Unexpected broker endpoint.");
         }
-        private IKafkaConnection GetConnection(int brokerId) => brokerId switch
+        private IKafkaConnection GetConnection(int brokerId)
         {
-            1 => leader,
-            2 => follower,
-            _ => throw new InvalidOperationException("Unexpected broker ID.")
-        };
+            return brokerId switch
+            {
+                1 => leader,
+                2 => follower,
+                _ => throw new InvalidOperationException("Unexpected broker ID.")
+            };
+        }
         public void RegisterBroker(int brokerId, string host, int port)
         {
         }
-        public ValueTask<int> ScaleConnectionGroupAsync(int brokerId, int newCount, CancellationToken cancellationToken = default) => new(1);
-        public ValueTask<IKafkaConnection?> ShrinkConnectionGroupAsync(int brokerId, int newCount, CancellationToken cancellationToken = default) => new((IKafkaConnection?)null);
-        public ValueTask RemoveConnectionAsync(int brokerId) => default;
-        public ValueTask CloseAllAsync() => default;
-        public ValueTask DisposeAsync() => default;
+        public ValueTask<int> ScaleConnectionGroupAsync(int brokerId, int newCount, CancellationToken cancellationToken = default)
+        {
+            return new(1);
+        }
+        public ValueTask<IKafkaConnection?> ShrinkConnectionGroupAsync(int brokerId, int newCount, CancellationToken cancellationToken = default)
+        {
+            return new((IKafkaConnection?)null);
+        }
+        public ValueTask RemoveConnectionAsync(int brokerId)
+        {
+            return default;
+        }
+        public ValueTask CloseAllAsync()
+        {
+            return default;
+        }
+        public ValueTask DisposeAsync()
+        {
+            return default;
+        }
     }
 }

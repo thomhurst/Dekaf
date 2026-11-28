@@ -557,10 +557,12 @@ public sealed partial class ConsumerDirtyCommitTests
         await Assert.That(position).IsEqualTo(5);
     }
 
-    private static ConsumerCoordinator GetCoordinator(KafkaConsumer<string, string> consumer) =>
-        (ConsumerCoordinator)typeof(KafkaConsumer<string, string>)
+    private static ConsumerCoordinator GetCoordinator(KafkaConsumer<string, string> consumer)
+    {
+        return (ConsumerCoordinator)typeof(KafkaConsumer<string, string>)
             .GetField("_coordinator", BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue(consumer)!;
+    }
 
     private static KafkaConsumer<string, string> CreateSingleTopicGroupConsumer(
         IConsumerAwareRebalanceListener listener,
@@ -1467,7 +1469,8 @@ public sealed partial class ConsumerDirtyCommitTests
         string? groupId = "group-a",
         Func<OffsetCommitRequest, ErrorCode>? respond = null,
         IOffsetCommitObserver? commitObserver = null)
-        => CreateConsumer(
+    {
+        return CreateConsumer(
             requests,
             new Queue<ErrorCode>([responseError]),
             offsetCommitMode,
@@ -1479,6 +1482,7 @@ public sealed partial class ConsumerDirtyCommitTests
             groupId,
             respond,
             commitObserver);
+    }
 
     private static KafkaConsumer<string, string> CreateConsumer(
         List<OffsetCommitRequest> requests,
@@ -1793,14 +1797,21 @@ public sealed partial class ConsumerDirtyCommitTests
             }
         }
 
-        public IEnumerator<TopicPartitionOffset> GetEnumerator() =>
-            ((IEnumerable<TopicPartitionOffset>)offsets).GetEnumerator();
+        public IEnumerator<TopicPartitionOffset> GetEnumerator()
+        {
+            return ((IEnumerable<TopicPartitionOffset>)offsets).GetEnumerator();
+        }
 
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => offsets.GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+        {
+            return offsets.GetEnumerator();
+        }
     }
 
-    private static Task WaitForHeartbeatCallbacksAsync(ConsumerCoordinator coordinator) =>
-        (Task)typeof(ConsumerCoordinator)
+    private static Task WaitForHeartbeatCallbacksAsync(ConsumerCoordinator coordinator)
+    {
+        return (Task)typeof(ConsumerCoordinator)
             .GetField("_heartbeatRebalanceCallbacks", BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue(coordinator)!;
+    }
 }

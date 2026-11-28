@@ -104,21 +104,32 @@ public static class DekafDiagnostics
             : OverflowPartitionIds.GetOrAdd(partition, static id => FormatPartitionId(id));
     }
 
-    private static string FormatPartitionId(int partition) =>
-        partition.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    private static string FormatPartitionId(int partition)
+    {
+        return partition.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
 
     /// <summary>
     /// Span name per messaging semconv: "{operation name} {destination}". Derived from the
     /// same constants as the messaging.operation.name tag so the two cannot desynchronize.
     /// Callers cache the result per topic.
     /// </summary>
-    internal static string SendSpanName(string topic) => string.Concat(OperationNameSend, " ", topic);
+    internal static string SendSpanName(string topic)
+    {
+        return string.Concat(OperationNameSend, " ", topic);
+    }
 
     /// <inheritdoc cref="SendSpanName"/>
-    internal static string ProcessSpanName(string topic) => string.Concat(OperationNameProcess, " ", topic);
+    internal static string ProcessSpanName(string topic)
+    {
+        return string.Concat(OperationNameProcess, " ", topic);
+    }
 
     /// <inheritdoc cref="SendSpanName"/>
-    internal static string PollSpanName(string topic) => string.Concat(OperationNamePoll, " ", topic);
+    internal static string PollSpanName(string topic)
+    {
+        return string.Concat(OperationNamePoll, " ", topic);
+    }
 
     /// <summary>
     /// Tag set for messaging.client.* instruments: the spec-required messaging.system and
@@ -127,12 +138,15 @@ public static class DekafDiagnostics
     /// sites (see <c>DekafMetrics.RecordBatchDelivered</c>) deliberately build it inline rather
     /// than caching per topic, which measured cheaper and avoids an unbounded per-topic cache.
     /// </summary>
-    internal static System.Diagnostics.TagList ClientMetricTags(string operationName, string topic) => new()
+    internal static System.Diagnostics.TagList ClientMetricTags(string operationName, string topic)
+    {
+        return new()
     {
         { MessagingSystem, MessagingSystemValue },
         { MessagingOperationName, operationName },
         { MessagingDestinationName, topic }
     };
+    }
 
     /// <summary>
     /// Records an exception on an activity following OTel exception semantic conventions.

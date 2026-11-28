@@ -836,9 +836,18 @@ public sealed class PartitionedDispatchCoordinatorTests
         {
             get; set;
         }
-        private int Canonical(int key) => AliasZeroToOne && key == 0 ? 1 : key;
-        public bool Equals(int x, int y) => Canonical(x) == Canonical(y);
-        public int GetHashCode(int key) => Canonical(key);
+        private int Canonical(int key)
+        {
+            return AliasZeroToOne && key == 0 ? 1 : key;
+        }
+        public bool Equals(int x, int y)
+        {
+            return Canonical(x) == Canonical(y);
+        }
+        public int GetHashCode(int key)
+        {
+            return Canonical(key);
+        }
     }
 
     [Test]
@@ -933,12 +942,18 @@ public sealed class PartitionedDispatchCoordinatorTests
         {
             get; private set;
         }
-        public void Dispose() => DisposeCount++;
+        public void Dispose()
+        {
+            DisposeCount++;
+        }
     }
 
     private sealed class MutableKeyDeserializer(MutableKey key) : IDeserializer<MutableKey>
     {
-        public MutableKey Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) => key;
+        public MutableKey Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return key;
+        }
     }
 
     private sealed class MutableKey(int value)
@@ -947,8 +962,14 @@ public sealed class PartitionedDispatchCoordinatorTests
         {
             get; set;
         } = value;
-        public override int GetHashCode() => Value;
-        public override bool Equals(object? obj) => obj is MutableKey other && other.Value == Value;
+        public override int GetHashCode()
+        {
+            return Value;
+        }
+        public override bool Equals(object? obj)
+        {
+            return obj is MutableKey other && other.Value == Value;
+        }
     }
 
     private sealed class ThrowingCompletion(Exception failure, bool failStatus, int callbackMode) : IValueTaskSource
@@ -964,7 +985,10 @@ public sealed class PartitionedDispatchCoordinatorTests
             Observed++;
             throw failure;
         }
-        public ValueTaskSourceStatus GetStatus(short token) => failStatus ? throw failure : ValueTaskSourceStatus.Pending;
+        public ValueTaskSourceStatus GetStatus(short token)
+        {
+            return failStatus ? throw failure : ValueTaskSourceStatus.Pending;
+        }
         public void OnCompleted(Action<object?> continuation, object? state, short token,
             ValueTaskSourceOnCompletedFlags flags)
         {
@@ -980,7 +1004,10 @@ public sealed class PartitionedDispatchCoordinatorTests
 
             throw failure;
         }
-        internal void CompleteLate() => _continuation?.Invoke(_state);
+        internal void CompleteLate()
+        {
+            _continuation?.Invoke(_state);
+        }
     }
 
     private sealed class ThrowingHashKey(int value)
@@ -993,8 +1020,14 @@ public sealed class PartitionedDispatchCoordinatorTests
         {
             get; set;
         } = value;
-        public override int GetHashCode() => Failure is { } failure ? throw failure : HashCode;
-        public override bool Equals(object? obj) => ReferenceEquals(this, obj);
+        public override int GetHashCode()
+        {
+            return Failure is { } failure ? throw failure : HashCode;
+        }
+        public override bool Equals(object? obj)
+        {
+            return ReferenceEquals(this, obj);
+        }
     }
 
     private sealed class ObservedCompletion : IValueTaskSource
@@ -1005,24 +1038,35 @@ public sealed class PartitionedDispatchCoordinatorTests
             get; private set;
         }
         internal ValueTask Task => new(this, _source.Version);
-        internal void Complete() => _source.SetResult(true);
+        internal void Complete()
+        {
+            _source.SetResult(true);
+        }
         public void GetResult(short token)
         {
             _source.GetResult(token);
             Observed++;
         }
-        public ValueTaskSourceStatus GetStatus(short token) => _source.GetStatus(token);
+        public ValueTaskSourceStatus GetStatus(short token)
+        {
+            return _source.GetStatus(token);
+        }
         public void OnCompleted(Action<object?> continuation, object? state, short token,
-            ValueTaskSourceOnCompletedFlags flags) =>
+            ValueTaskSourceOnCompletedFlags flags)
+        {
             _source.OnCompleted(continuation, state, token, flags);
+        }
     }
-    private static PartitionLane<int, int> CreateLane(int capacity) => new(
-        new TopicPartition("dispatch", 0), capacity,
-        static (_, _) => default, static _ =>
-        {
-        }, static (_, _) =>
-        {
-        });
+    private static PartitionLane<int, int> CreateLane(int capacity)
+    {
+        return new(
+            new TopicPartition("dispatch", 0), capacity,
+            static (_, _) => default, static _ =>
+            {
+            }, static (_, _) =>
+            {
+            });
+    }
 
     private static ConsumeResult<int, int> CreateRecord(long offset, int? keyOverride = null)
     {

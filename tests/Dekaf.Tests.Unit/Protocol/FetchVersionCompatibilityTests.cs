@@ -98,28 +98,31 @@ public sealed class FetchVersionCompatibilityTests
         await Assert.That(actual.AsSpan().SequenceEqual(expected)).IsTrue();
     }
 
-    private static FetchRequest CreateConsumerRequest() => new()
+    private static FetchRequest CreateConsumerRequest()
     {
-        MaxWaitMs = 500,
-        MinBytes = 1,
-        MaxBytes = 1024,
-        Topics =
-        [
-            new FetchRequestTopic
-            {
-                TopicId = new Guid("10213243-5465-7687-98a9-bacbdcedfe0f"),
-                Partitions =
-                [
-                    new FetchRequestPartition
-                    {
-                        Partition = 2,
-                        FetchOffset = 42,
-                        PartitionMaxBytes = 1024
-                    }
-                ]
-            }
-        ]
-    };
+        return new()
+        {
+            MaxWaitMs = 500,
+            MinBytes = 1,
+            MaxBytes = 1024,
+            Topics =
+            [
+                new FetchRequestTopic
+                {
+                    TopicId = new Guid("10213243-5465-7687-98a9-bacbdcedfe0f"),
+                    Partitions =
+                    [
+                        new FetchRequestPartition
+                        {
+                            Partition = 2,
+                            FetchOffset = 42,
+                            PartitionMaxBytes = 1024
+                        }
+                    ]
+                }
+            ]
+        };
+    }
 
     private static byte[] Serialize(FetchRequest request, short version)
     {

@@ -273,9 +273,11 @@ public class ShareSessionManagerTests
 
     private static Dictionary<string, (Guid TopicId, List<ShareFetchRequestPartition> Partitions)> SentTopics(
         params (string Topic, Guid TopicId, int[] Partitions)[] topics)
-        => topics.ToDictionary(
+    {
+        return topics.ToDictionary(
             static topic => topic.Topic,
             static topic => (topic.TopicId, topic.Partitions
                 .Select(static partition => new ShareFetchRequestPartition { PartitionIndex = partition })
                 .ToList()));
+    }
 }

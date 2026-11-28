@@ -87,13 +87,17 @@ internal sealed class TransactionalCrashClientProcess : IAsyncDisposable
         return StartProcess(startInfo, readyPath);
     }
 
-    internal static string SignalFor(TransactionalEosCrashPoint crashPoint) =>
-        $"eos-crash-point:{crashPoint}";
+    internal static string SignalFor(TransactionalEosCrashPoint crashPoint)
+    {
+        return $"eos-crash-point:{crashPoint}";
+    }
 
-    private static string CreateReadyPath() =>
-        Path.Combine(
+    private static string CreateReadyPath()
+    {
+        return Path.Combine(
             Path.GetTempPath(),
             $"dekaf-transaction-crash-{Guid.NewGuid():N}.ready");
+    }
 
     private static TransactionalCrashClientProcess StartProcess(
         ProcessStartInfo startInfo,
@@ -124,8 +128,10 @@ internal sealed class TransactionalCrashClientProcess : IAsyncDisposable
         }
     }
 
-    public Task WaitUntilReadyAsync(TimeSpan timeout) =>
-        WaitUntilReadyAsync(BrokerAcknowledgedSignal, timeout);
+    public Task WaitUntilReadyAsync(TimeSpan timeout)
+    {
+        return WaitUntilReadyAsync(BrokerAcknowledgedSignal, timeout);
+    }
 
     public async Task WaitUntilReadyAsync(string expectedSignal, TimeSpan timeout)
     {
@@ -512,7 +518,9 @@ public sealed class TransactionalCrashClient
         File.Move(temporaryReadyPath, readyPath);
     }
 
-    private static string GetRequiredEnvironmentVariable(string name) =>
-        Environment.GetEnvironmentVariable(name)
+    private static string GetRequiredEnvironmentVariable(string name)
+    {
+        return Environment.GetEnvironmentVariable(name)
         ?? throw new InvalidOperationException($"Required environment variable '{name}' is not set.");
+    }
 }

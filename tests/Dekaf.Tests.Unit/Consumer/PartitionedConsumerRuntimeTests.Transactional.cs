@@ -36,6 +36,49 @@ public sealed partial class PartitionedConsumerRuntimeTests
     }
 
     [Test]
+    public async Task Transactional_DrainStopDuringPeriodicCommitWait_CommitsInFlightHandlerOutput()
+    {
+        var partition = new TopicPartition("topic-a", 0);
+        var consumer = new TestConsumer();
+        consumer.SetAssignment(partition);
+        var transactions = new FakeTransactions();
+        var control = new PartitionedProcessingControl();
+        var produced = NewCompletionSource();
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var stop = new CancellationTokenSource();
+        var runTask = consumer.RunPartitionedAsync(
+            async (context, message, cancellationToken) =>
+            {
+                transactions.Produce(message.Offset);
+                produced.TrySetResult();
+
+                // Stay in flight until shutdown asks the handler to finish.
+                var stopping = NewCompletionSource();
+                using var registration = context.StopRequestedToken.Register(() => stopping.TrySetResult());
+                await stopping.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            },
+            TransactionalOptions(transactions, control: control),
+            stop.Token).AsTask();
+
+        consumer.Enqueue(CreateResult(partition, 0));
+        await produced.Task.WaitAsync(timeout.Token).ConfigureAwait(false);
+
+        // Stop while the periodic commit waits for the in-flight handler.
+        var runtime = (PartitionedConsumerRuntime<string, string>)control.Target!;
+        while (!runtime.IsTransactionReadGateClosed)
+        {
+            await Task.Delay(1, timeout.Token).ConfigureAwait(false);
+        }
+        await StopRuntimeAsync(stop, runTask.WaitAsync(timeout.Token)).ConfigureAwait(false);
+
+        await Assert.That(transactions.AbortedCount).IsEqualTo(0);
+        var committed = await transactions.WaitForCommitAsync(offset: 1, timeout.Token).ConfigureAwait(false);
+        await Assert.That(committed.Offsets).IsEquivalentTo(new[] { new TopicPartitionOffset("topic-a", 0, 1) });
+        transactions.AssertOutputMatchesOffsets(partition);
+    }
+
+    [Test]
     public async Task Transactional_KeyOrderedHandlers_CommitOnlyOutputOfCommittedRecords()
     {
         var partitions = new[] { new TopicPartition("topic-a", 0), new TopicPartition("topic-a", 1) };
@@ -507,7 +550,8 @@ public sealed partial class PartitionedConsumerRuntimeTests
         IOffsetCommitObserver? observer = null,
         PartitionedProcessingControl? control = null,
         TimeSpan? stopTimeout = null)
-        => new()
+    {
+        return new()
         {
             Control = control,
             StopTimeout = stopTimeout ?? new PartitionedProcessingOptions().StopTimeout,
@@ -518,6 +562,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
             MaxConcurrentHandlersPerPartition = maxConcurrentHandlersPerPartition,
             CommitObserver = observer
         };
+    }
 
     /// <summary>
     /// Records the output handlers produce into each transaction, the offsets each commit carries,
@@ -529,11 +574,13 @@ public sealed partial class PartitionedConsumerRuntimeTests
         public ValueTask<IReadOnlyDictionary<TopicPartition, TopicPartitionOffset>> GetCommittedOffsetsAsync(
             IReadOnlyCollection<TopicPartition> partitions,
             CancellationToken cancellationToken = default)
-            => ValueTask.FromResult<IReadOnlyDictionary<TopicPartition, TopicPartitionOffset>>(
+        {
+            return ValueTask.FromResult<IReadOnlyDictionary<TopicPartition, TopicPartitionOffset>>(
                 new Dictionary<TopicPartition, TopicPartitionOffset>
                 {
                     [new TopicPartition(committed.Topic, committed.Partition)] = committed
                 });
+        }
     }
 
     private sealed class FakeTransactions
@@ -591,7 +638,10 @@ public sealed partial class PartitionedConsumerRuntimeTests
             }
         }
 
-        public void Produce(long offset) => Produce(0, offset);
+        public void Produce(long offset)
+        {
+            Produce(0, offset);
+        }
 
         public void Produce(int partition, long offset)
         {
@@ -643,7 +693,9 @@ public sealed partial class PartitionedConsumerRuntimeTests
         }
 
         public Task<FakeTransaction> WaitForCommitAsync(long offset, CancellationToken cancellationToken)
-            => WaitForCommitAsync(new TopicPartition("topic-a", 0), offset, cancellationToken);
+        {
+            return WaitForCommitAsync(new TopicPartition("topic-a", 0), offset, cancellationToken);
+        }
 
         public async Task<FakeTransaction> WaitForCommitAsync(TopicPartition partition, long offset, CancellationToken cancellationToken)
         {

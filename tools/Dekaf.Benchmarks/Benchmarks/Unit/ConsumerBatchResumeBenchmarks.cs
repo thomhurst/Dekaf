@@ -56,7 +56,10 @@ public class ConsumerBatchResumeBenchmarks
     }
 
     [Benchmark]
-    public ValueTask<long> Resume() => Raw ? RawStream() : TypedStream();
+    public ValueTask<long> Resume()
+    {
+        return Raw ? RawStream() : TypedStream();
+    }
 
     private void Seed()
     {

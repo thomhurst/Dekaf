@@ -141,7 +141,10 @@ internal sealed class TaskBuilder(TaskContext context, IStateStoreEngine engine,
         return false;
     }
 
-    public void SetBuilt(GraphNode node, object built) => _built.Add(node, built);
+    public void SetBuilt(GraphNode node, object built)
+    {
+        _built.Add(node, built);
+    }
 
     /// <param name="changelogTopic">Topic that receives every write, or null when writes are not logged.</param>
     /// <param name="restoreTopic">Topic the store is rebuilt from, or null when it is not restorable.</param>
@@ -182,13 +185,15 @@ internal sealed class TaskBuilder(TaskContext context, IStateStoreEngine engine,
                 $"State store '{name}' is not a key-value store of <{typeof(TKey).Name}, {typeof(TValue).Name}>.");
     }
 
-    private StateStoreContext StoreContext(string name) =>
-        new(
+    private StateStoreContext StoreContext(string name)
+    {
+        return new(
             Context.ApplicationId,
             name,
             Context.SubtopologyId,
             Context.Partition,
             stateDirectory is null ? null : Path.Combine(stateDirectory, name));
+    }
 
     private void Register(string name, IRestorableStore store, IDisposable bytes, string? restoreTopic)
     {
@@ -297,7 +302,10 @@ internal sealed class StreamTask : IDisposable
         store.Restore(key, value, valueIsNull);
     }
 
-    public object? GetStore(string name) => _stores.GetValueOrDefault(name);
+    public object? GetStore(string name)
+    {
+        return _stores.GetValueOrDefault(name);
+    }
 
     public void Dispose()
     {

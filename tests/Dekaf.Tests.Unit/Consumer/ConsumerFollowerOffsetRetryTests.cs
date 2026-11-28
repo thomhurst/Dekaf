@@ -589,7 +589,10 @@ public sealed partial class ConsumerRackAwarenessTests
         await pool.DidNotReceiveWithAnyArgs().GetConnectionByIndexAsync(default, default, default);
     }
 
-    private static TaskCompletionSource NewFetchSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private static TaskCompletionSource NewFetchSignal()
+    {
+        return new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 
     [Test]
     [Arguments(false, AutoOffsetReset.Earliest)]
@@ -709,9 +712,14 @@ public sealed partial class ConsumerRackAwarenessTests
             .Invoke(consumer, [Partition, offset, false]);
     }
 
-    private static long GetFetchPosition(KafkaConsumer<string, string> consumer) => FetchPositions(consumer)[Partition];
+    private static long GetFetchPosition(KafkaConsumer<string, string> consumer)
+    {
+        return FetchPositions(consumer)[Partition];
+    }
 
-    private static ConcurrentDictionary<TopicPartition, long> FetchPositions(KafkaConsumer<string, string> consumer) =>
-        (ConcurrentDictionary<TopicPartition, long>)typeof(KafkaConsumer<string, string>)
+    private static ConcurrentDictionary<TopicPartition, long> FetchPositions(KafkaConsumer<string, string> consumer)
+    {
+        return (ConcurrentDictionary<TopicPartition, long>)typeof(KafkaConsumer<string, string>)
             .GetField("_fetchPositions", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(consumer)!;
+    }
 }

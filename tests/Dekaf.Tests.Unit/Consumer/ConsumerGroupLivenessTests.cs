@@ -41,13 +41,16 @@ public sealed class ConsumerGroupLivenessTests
         await Assert.That(liveness.IsJoined).IsFalse();
     }
 
-    private static KafkaConsumer<string, string> CreateConsumer() => new(
-        new ConsumerOptions
-        {
-            BootstrapServers = ["localhost:9092"],
-            ClientId = "liveness-test-consumer",
-            GroupId = "liveness-test-group"
-        },
-        Serializers.String,
-        Serializers.String);
+    private static KafkaConsumer<string, string> CreateConsumer()
+    {
+        return new(
+            new ConsumerOptions
+            {
+                BootstrapServers = ["localhost:9092"],
+                ClientId = "liveness-test-consumer",
+                GroupId = "liveness-test-group"
+            },
+            Serializers.String,
+            Serializers.String);
+    }
 }

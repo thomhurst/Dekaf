@@ -19,7 +19,9 @@ public static class OutboxModelBuilderExtensions
     /// <param name="modelBuilder">The model builder.</param>
     /// <param name="schema">Optional database schema for the outbox tables.</param>
     public static ModelBuilder UseDekafOutbox(this ModelBuilder modelBuilder, string? schema = null)
-        => modelBuilder.UseDekafOutbox(new OutboxModelOptions { Schema = schema });
+    {
+        return modelBuilder.UseDekafOutbox(new OutboxModelOptions { Schema = schema });
+    }
 
     /// <summary>
     /// Maps the Dekaf outbox entities with full control over schema and table names.

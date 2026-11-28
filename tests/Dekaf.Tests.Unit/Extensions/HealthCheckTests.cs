@@ -1065,13 +1065,16 @@ public class HealthCheckTests
         return consumer;
     }
 
-    private static ConsumerGroupLiveness LiveGroupLiveness() => new(
-        HasConsumerGroup: true,
-        IsJoined: true,
-        IsStopped: false,
-        TimeSinceLastHeartbeat: TimeSpan.FromSeconds(1),
-        HeartbeatInterval: TimeSpan.FromSeconds(3),
-        LastHeartbeatFailure: null);
+    private static ConsumerGroupLiveness LiveGroupLiveness()
+    {
+        return new(
+            HasConsumerGroup: true,
+            IsJoined: true,
+            IsStopped: false,
+            TimeSinceLastHeartbeat: TimeSpan.FromSeconds(1),
+            HeartbeatInterval: TimeSpan.FromSeconds(3),
+            LastHeartbeatFailure: null);
+    }
 
     private static HealthCheckContext CreateContext(HealthStatus? failureStatus = null)
     {

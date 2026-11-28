@@ -369,10 +369,16 @@ public sealed class DynamoDbLeasePlannerTests
             get; set;
         }
 
-        public string? Owner(int bucket) => _owners[bucket];
+        public string? Owner(int bucket)
+        {
+            return _owners[bucket];
+        }
 
-        public Snapshot Read() => new(
-            [.. _owners.Select(owner => new DynamoDbLeaseState(owner, Expired: false))], [.. _versions]);
+        public Snapshot Read()
+        {
+            return new(
+                [.. _owners.Select(owner => new DynamoDbLeaseState(owner, Expired: false))], [.. _versions]);
+        }
 
         /// <returns>The buckets the relay is told it owns: the writes that were accepted.</returns>
         public HashSet<int> Apply(string relay, DynamoDbLeasePlan plan, Snapshot read)
@@ -419,9 +425,11 @@ public sealed class DynamoDbLeasePlannerTests
     }
 
     private static DynamoDbLeasePlan Plan(
-        int bucketCount, List<string> relays, string relayId, DynamoDbLeaseState[] leases) =>
+        int bucketCount, List<string> relays, string relayId, DynamoDbLeaseState[] leases)
+    {
         // A copy: the planner sorts the membership in place.
-        DynamoDbLeasePlanner.Plan(bucketCount, [.. relays], relayId, leases);
+        return DynamoDbLeasePlanner.Plan(bucketCount, [.. relays], relayId, leases);
+    }
 
     private static DynamoDbLeaseState[] Leases(int bucketCount, params (string Owner, int First, int Last)[] ranges)
     {
@@ -437,8 +445,13 @@ public sealed class DynamoDbLeasePlannerTests
         return leases;
     }
 
-    private static List<int> Owned(DynamoDbLeaseState[] leases, string relayId) =>
-        [.. Enumerable.Range(0, leases.Length).Where(bucket => leases[bucket].Owner == relayId)];
+    private static List<int> Owned(DynamoDbLeaseState[] leases, string relayId)
+    {
+        return [.. Enumerable.Range(0, leases.Length).Where(bucket => leases[bucket].Owner == relayId)];
+    }
 
-    private static string Join(IEnumerable<int> buckets) => string.Join(',', buckets);
+    private static string Join(IEnumerable<int> buckets)
+    {
+        return string.Join(',', buckets);
+    }
 }

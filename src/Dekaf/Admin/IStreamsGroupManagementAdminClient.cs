@@ -42,31 +42,39 @@ public static class AdminClientStreamsGroupManagementExtensions
         this IAdminClient adminClient,
         IReadOnlyDictionary<string, ListStreamsGroupOffsetsSpec> groupSpecs,
         ListStreamsGroupOffsetsOptions? options = null,
-        CancellationToken cancellationToken = default) =>
-        GetCapability(adminClient).ListStreamsGroupOffsetsAsync(groupSpecs, options, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return GetCapability(adminClient).ListStreamsGroupOffsetsAsync(groupSpecs, options, cancellationToken);
+    }
 
     public static ValueTask<IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult>> AlterStreamsGroupOffsetsAsync(
         this IAdminClient adminClient,
         string groupId,
         IEnumerable<TopicPartitionOffset> offsets,
         AlterStreamsGroupOffsetsOptions? options = null,
-        CancellationToken cancellationToken = default) =>
-        GetCapability(adminClient).AlterStreamsGroupOffsetsAsync(groupId, offsets, options, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return GetCapability(adminClient).AlterStreamsGroupOffsetsAsync(groupId, offsets, options, cancellationToken);
+    }
 
     public static ValueTask<IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult>> DeleteStreamsGroupOffsetsAsync(
         this IAdminClient adminClient,
         string groupId,
         IEnumerable<TopicPartition> partitions,
         DeleteStreamsGroupOffsetsOptions? options = null,
-        CancellationToken cancellationToken = default) =>
-        GetCapability(adminClient).DeleteStreamsGroupOffsetsAsync(groupId, partitions, options, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return GetCapability(adminClient).DeleteStreamsGroupOffsetsAsync(groupId, partitions, options, cancellationToken);
+    }
 
     public static ValueTask<IReadOnlyDictionary<string, DeleteStreamsGroupResult>> DeleteStreamsGroupsAsync(
         this IAdminClient adminClient,
         IEnumerable<string> groupIds,
         DeleteStreamsGroupsOptions? options = null,
-        CancellationToken cancellationToken = default) =>
-        GetCapability(adminClient).DeleteStreamsGroupsAsync(groupIds, options, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return GetCapability(adminClient).DeleteStreamsGroupsAsync(groupIds, options, cancellationToken);
+    }
 
     private static IStreamsGroupManagementAdminClient GetCapability(IAdminClient adminClient)
     {

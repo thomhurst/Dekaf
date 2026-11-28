@@ -11,10 +11,16 @@ public class ValueTaskContinuationBenchmarks
     private readonly ValueTaskSourcePool<int> _pool = new(maxPoolSize: 1);
 
     [Benchmark(Baseline = true)]
-    public ValueTask<int> AsynchronousContinuation() => Complete(runContinuationsAsynchronously: true);
+    public ValueTask<int> AsynchronousContinuation()
+    {
+        return Complete(runContinuationsAsynchronously: true);
+    }
 
     [Benchmark]
-    public ValueTask<int> InlineContinuation() => Complete(runContinuationsAsynchronously: false);
+    public ValueTask<int> InlineContinuation()
+    {
+        return Complete(runContinuationsAsynchronously: false);
+    }
 
     private ValueTask<int> Complete(bool runContinuationsAsynchronously)
     {
@@ -25,6 +31,8 @@ public class ValueTaskContinuationBenchmarks
         return continuation;
     }
 
-    private static async ValueTask<int> AwaitCompletion(ValueTask<int> task) =>
-        await task.ConfigureAwait(false);
+    private static async ValueTask<int> AwaitCompletion(ValueTask<int> task)
+    {
+        return await task.ConfigureAwait(false);
+    }
 }

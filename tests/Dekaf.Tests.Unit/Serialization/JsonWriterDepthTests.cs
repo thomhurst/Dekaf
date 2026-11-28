@@ -93,7 +93,9 @@ internal sealed record NestedJsonPayload(int Depth);
 internal sealed class NestedJsonPayloadConverter : JsonConverter<NestedJsonPayload>
 {
     public override NestedJsonPayload Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-        => throw new NotSupportedException();
+    {
+        throw new NotSupportedException();
+    }
 
     public override void Write(Utf8JsonWriter writer, NestedJsonPayload value, JsonSerializerOptions options)
     {

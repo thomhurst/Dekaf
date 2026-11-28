@@ -297,11 +297,14 @@ public sealed class DynamoDbOutboxWriterTests
         return reservations;
     }
 
-    private static OutboxMessage Message(int bucket) => new()
+    private static OutboxMessage Message(int bucket)
     {
-        MessageId = Guid.NewGuid(),
-        Bucket = bucket,
-        Topic = "orders",
-        CreatedAtUtc = DateTimeOffset.UtcNow
-    };
+        return new()
+        {
+            MessageId = Guid.NewGuid(),
+            Bucket = bucket,
+            Topic = "orders",
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        };
+    }
 }

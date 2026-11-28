@@ -94,13 +94,20 @@ public class OutboxWorkloadStateTests
 
     private sealed class FailedPublisher : IOutboxPublisher
     {
-        public ValueTask InitializeAsync(CancellationToken cancellationToken = default) =>
-            ValueTask.FromException(new InvalidOperationException("Initialization failed during shutdown."));
+        public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromException(new InvalidOperationException("Initialization failed during shutdown."));
+        }
 
         public ValueTask<OutboxPublishResult> PublishAsync(IReadOnlyList<OutboxMessage> messages,
-            string messageIdHeaderName, CancellationToken cancellationToken = default) =>
-            ValueTask.FromException<OutboxPublishResult>(new InvalidOperationException("Publication failed during shutdown."));
+            string messageIdHeaderName, CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromException<OutboxPublishResult>(new InvalidOperationException("Publication failed during shutdown."));
+        }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 }

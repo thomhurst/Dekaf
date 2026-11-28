@@ -57,8 +57,10 @@ public class ConsumerSubscribedEnsureAssignmentBenchmarks
     }
 
     [Benchmark]
-    public ValueTask EnsureAssignmentForPoll() =>
-        _consumer.EnsureAssignmentForPollAsync(CancellationToken.None);
+    public ValueTask EnsureAssignmentForPoll()
+    {
+        return _consumer.EnsureAssignmentForPollAsync(CancellationToken.None);
+    }
 
     [GlobalCleanup]
     public void Cleanup()

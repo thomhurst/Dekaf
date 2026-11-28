@@ -55,8 +55,10 @@ public static class ServiceCollectionExtensions
 /// </summary>
 internal static class DekafConsumerRegistrationKeys
 {
-    internal static object DeadLetterOptionsKey<TKey, TValue>(object? serviceKey) =>
-        serviceKey ?? typeof(IKafkaConsumer<TKey, TValue>);
+    internal static object DeadLetterOptionsKey<TKey, TValue>(object? serviceKey)
+    {
+        return serviceKey ?? typeof(IKafkaConsumer<TKey, TValue>);
+    }
 }
 
 /// <summary>
@@ -1523,8 +1525,10 @@ internal static partial class DekafOptionsBinding
         }
     }
 
-    private static TimeSpan ToTimeout(int milliseconds) =>
-        milliseconds < 0 ? Timeout.InfiniteTimeSpan : TimeSpan.FromMilliseconds(milliseconds);
+    private static TimeSpan ToTimeout(int milliseconds)
+    {
+        return milliseconds < 0 ? Timeout.InfiniteTimeSpan : TimeSpan.FromMilliseconds(milliseconds);
+    }
 
     private static void ApplySasl<TBuilder>(
         SaslMechanism mechanism,
@@ -2533,7 +2537,9 @@ internal static class DekafConfigurationBinding
     }
 
     private static bool TryGetBootstrapServers(IConfiguration configuration, out string[] servers)
-        => TryGetServerList(configuration, nameof(ProducerOptions.BootstrapServers), out servers);
+    {
+        return TryGetServerList(configuration, nameof(ProducerOptions.BootstrapServers), out servers);
+    }
 
     private static bool TryGetServerList(IConfiguration configuration, string key, out string[] servers)
     {
@@ -2558,8 +2564,10 @@ internal static class DekafConfigurationBinding
         return servers.Length > 0;
     }
 
-    private static string[] SplitBootstrapServers(string value) =>
-        value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    private static string[] SplitBootstrapServers(string value)
+    {
+        return value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    }
 
     private static bool TryGetValue<T>(IConfiguration configuration, string key, out T value)
     {

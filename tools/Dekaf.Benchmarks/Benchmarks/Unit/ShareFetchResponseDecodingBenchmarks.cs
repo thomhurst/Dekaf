@@ -76,7 +76,10 @@ public class ShareFetchResponseDecodingBenchmarks
     }
 
     [GlobalCleanup]
-    public void Cleanup() => _pool.TrimNativeBuffers();
+    public void Cleanup()
+    {
+        _pool.TrimNativeBuffers();
+    }
 
     [Benchmark]
     public int DecodeAndRelease()

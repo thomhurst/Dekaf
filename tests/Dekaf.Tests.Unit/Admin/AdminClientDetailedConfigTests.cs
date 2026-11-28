@@ -473,17 +473,25 @@ public sealed class AdminClientDetailedConfigTests
         throw new InvalidOperationException("The request did not observe cancellation.");
     }
 
-    internal static ValueTask<IReadOnlyDictionary<ConfigResource, AdminMutationResult>> Invoke(AdminClient admin, bool incremental, params ConfigResource[] resources) =>
-        incremental ? admin.IncrementalAlterConfigsDetailedAsync(Input(resources)) : admin.AlterConfigsDetailedAsync(Replacement(Input(resources)));
+    internal static ValueTask<IReadOnlyDictionary<ConfigResource, AdminMutationResult>> Invoke(AdminClient admin, bool incremental, params ConfigResource[] resources)
+    {
+        return incremental ? admin.IncrementalAlterConfigsDetailedAsync(Input(resources)) : admin.AlterConfigsDetailedAsync(Replacement(Input(resources)));
+    }
 
-    private static Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>> Input(params ConfigResource[] resources) =>
-        resources.ToDictionary(static resource => resource, static _ => (IReadOnlyList<ConfigAlter>)[ConfigAlter.Set("retention.ms", "1000")]);
+    private static Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>> Input(params ConfigResource[] resources)
+    {
+        return resources.ToDictionary(static resource => resource, static _ => (IReadOnlyList<ConfigAlter>)[ConfigAlter.Set("retention.ms", "1000")]);
+    }
 
-    private static Dictionary<ConfigResource, IReadOnlyList<ConfigEntry>> Replacement(IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigAlter>> input) =>
-        input.ToDictionary(static pair => pair.Key, static pair => (IReadOnlyList<ConfigEntry>)pair.Value.Select(static change => new ConfigEntry { Name = change.Name, Value = change.Value }).ToArray());
+    private static Dictionary<ConfigResource, IReadOnlyList<ConfigEntry>> Replacement(IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigAlter>> input)
+    {
+        return input.ToDictionary(static pair => pair.Key, static pair => (IReadOnlyList<ConfigEntry>)pair.Value.Select(static change => new ConfigEntry { Name = change.Name, Value = change.Value }).ToArray());
+    }
 
-    internal static (ConfigResource Resource, ErrorCode Code, string? Message)[] Success(ConfigResource[] resources) =>
-        resources.Select(static resource => (resource, ErrorCode.None, (string?)null)).ToArray();
+    internal static (ConfigResource Resource, ErrorCode Code, string? Message)[] Success(ConfigResource[] resources)
+    {
+        return resources.Select(static resource => (resource, ErrorCode.None, (string?)null)).ToArray();
+    }
 
     internal static void Setup(IKafkaConnection connection, bool incremental,
         Func<ConfigResource[], (ConfigResource Resource, ErrorCode Code, string? Message)[]> response)

@@ -397,7 +397,10 @@ public class AvroSchemaRegistrySerializerBenchmarks
     }
 
     [Benchmark(Baseline = true, Description = "Prepare stable generic Avro schema")]
-    public ValueTask PrepareStableSchema() => _serializer.PrepareAsync(_stableRecord, _context);
+    public ValueTask PrepareStableSchema()
+    {
+        return _serializer.PrepareAsync(_stableRecord, _context);
+    }
 
     [Benchmark(Description = "Prepare equivalent generic Avro schema instance")]
     public ValueTask PrepareEquivalentSchema()
@@ -669,15 +672,25 @@ public class AvroSchemaRegistrySerializerBenchmarks
         private readonly byte[] _buffer = new byte[capacity];
         private int _written;
 
-        public void Advance(int count) => _written += count;
+        public void Advance(int count)
+        {
+            _written += count;
+        }
 
-        public Memory<byte> GetMemory(int sizeHint = 0) =>
-            _buffer.AsMemory(_written, Math.Max(1, sizeHint));
+        public Memory<byte> GetMemory(int sizeHint = 0)
+        {
+            return _buffer.AsMemory(_written, Math.Max(1, sizeHint));
+        }
 
-        public Span<byte> GetSpan(int sizeHint = 0) =>
-            _buffer.AsSpan(_written, Math.Max(1, sizeHint));
+        public Span<byte> GetSpan(int sizeHint = 0)
+        {
+            return _buffer.AsSpan(_written, Math.Max(1, sizeHint));
+        }
 
-        internal void Reset() => _written = 0;
+        internal void Reset()
+        {
+            _written = 0;
+        }
     }
 
     private static GenericRecord CreateNullableIntArrayRecord()
@@ -769,30 +782,49 @@ public class AvroSchemaRegistrySerializerBenchmarks
     private sealed class BenchmarkStringBytesLogicalType()
         : Avro.Util.LogicalType("dekaf-benchmark-string-bytes")
     {
-        public override object ConvertToBaseValue(object logicalValue, Avro.LogicalSchema schema) =>
-            Encoding.UTF8.GetBytes((string)logicalValue);
+        public override object ConvertToBaseValue(object logicalValue, Avro.LogicalSchema schema)
+        {
+            return Encoding.UTF8.GetBytes((string)logicalValue);
+        }
 
-        public override object ConvertToLogicalValue(object baseValue, Avro.LogicalSchema schema) =>
-            Encoding.UTF8.GetString((byte[])baseValue);
+        public override object ConvertToLogicalValue(object baseValue, Avro.LogicalSchema schema)
+        {
+            return Encoding.UTF8.GetString((byte[])baseValue);
+        }
 
-        public override Type GetCSharpType(bool nullible) => typeof(string);
+        public override Type GetCSharpType(bool nullible)
+        {
+            return typeof(string);
+        }
 
-        public override bool IsInstanceOfLogicalType(object logicalValue) =>
-            logicalValue is string value && value.StartsWith("logical-", StringComparison.Ordinal);
+        public override bool IsInstanceOfLogicalType(object logicalValue)
+        {
+            return logicalValue is string value && value.StartsWith("logical-", StringComparison.Ordinal);
+        }
     }
 
     private sealed class BenchmarkIntBytesLogicalType()
         : Avro.Util.LogicalType("dekaf-benchmark-int-bytes")
     {
-        public override object ConvertToBaseValue(object logicalValue, Avro.LogicalSchema schema) =>
-            BitConverter.GetBytes((int)logicalValue);
+        public override object ConvertToBaseValue(object logicalValue, Avro.LogicalSchema schema)
+        {
+            return BitConverter.GetBytes((int)logicalValue);
+        }
 
-        public override object ConvertToLogicalValue(object baseValue, Avro.LogicalSchema schema) =>
-            BitConverter.ToInt32((byte[])baseValue);
+        public override object ConvertToLogicalValue(object baseValue, Avro.LogicalSchema schema)
+        {
+            return BitConverter.ToInt32((byte[])baseValue);
+        }
 
-        public override Type GetCSharpType(bool nullible) => typeof(int);
+        public override Type GetCSharpType(bool nullible)
+        {
+            return typeof(int);
+        }
 
-        public override bool IsInstanceOfLogicalType(object logicalValue) => logicalValue is int;
+        public override bool IsInstanceOfLogicalType(object logicalValue)
+        {
+            return logicalValue is int;
+        }
     }
 
     private sealed class SpecificBenchmarkRecord : ISpecificRecord
@@ -809,15 +841,20 @@ public class AvroSchemaRegistrySerializerBenchmarks
         } = string.Empty;
         public AvroSchema Schema => _SCHEMA;
 
-        public object Get(int fieldPos) => fieldPos switch
+        public object Get(int fieldPos)
         {
-            0 => Id,
-            1 => Name,
-            _ => throw new ArgumentOutOfRangeException(nameof(fieldPos))
-        };
+            return fieldPos switch
+            {
+                0 => Id,
+                1 => Name,
+                _ => throw new ArgumentOutOfRangeException(nameof(fieldPos))
+            };
+        }
 
-        public void Put(int fieldPos, object fieldValue) =>
+        public void Put(int fieldPos, object fieldValue)
+        {
             throw new NotSupportedException();
+        }
     }
 
     internal sealed class BenchmarkSchemaRegistryClient : ISchemaRegistryClient
@@ -836,19 +873,26 @@ public class AvroSchemaRegistrySerializerBenchmarks
             return Task.FromResult(1);
         }
 
-        public Task<RegistrySchema> GetSchemaAsync(int id, CancellationToken cancellationToken = default) =>
-            Task.FromResult(_schema ?? throw new InvalidOperationException("No schema has been registered."));
+        public Task<RegistrySchema> GetSchemaAsync(int id, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(_schema ?? throw new InvalidOperationException("No schema has been registered."));
+        }
 
         public Task<RegistrySchema> GetSchemaAsync(
             int id,
             string subject,
-            CancellationToken cancellationToken = default) =>
-            GetSchemaAsync(id, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return GetSchemaAsync(id, cancellationToken);
+        }
 
         public Task<RegisteredSchema> GetSchemaBySubjectAsync(
             string subject,
             string version = "latest",
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<int> GetOrRegisterSchemaAsync(
             string subject,
@@ -864,8 +908,9 @@ public class AvroSchemaRegistrySerializerBenchmarks
             RegistrySchema schema,
             bool ignoreDeletedSchemas = true,
             bool normalize = false,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(new RegisteredSchema
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(new RegisteredSchema
             {
                 Id = Math.Max(1, Volatile.Read(ref _registrationCount)),
                 Guid = "89791762-2336-4186-9674-299b90a802e2",
@@ -873,24 +918,36 @@ public class AvroSchemaRegistrySerializerBenchmarks
                 Version = 1,
                 Schema = schema
             });
+        }
 
-        public Task<IReadOnlyList<string>> GetAllSubjectsAsync(CancellationToken cancellationToken = default) =>
+        public Task<IReadOnlyList<string>> GetAllSubjectsAsync(CancellationToken cancellationToken = default)
+        {
             throw new NotSupportedException();
+        }
 
         public Task<IReadOnlyList<int>> GetVersionsAsync(
             string subject,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<bool> IsCompatibleAsync(
             string subject,
             RegistrySchema schema,
             string version = "latest",
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<IReadOnlyList<int>> DeleteSubjectAsync(
             string subject,
             bool permanent = false,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public void Dispose()
         {

@@ -587,7 +587,8 @@ public sealed class PartitionedConsumerWideLimitsTests
     }
 
     private static PartitionLane<string, string> CreateLane(TopicPartition partition, PartitionedProcessingLimits limits)
-        => new(
+    {
+        return new(
             partition,
             16,
             static (_, _) => ValueTask.CompletedTask,
@@ -596,6 +597,7 @@ public sealed class PartitionedConsumerWideLimitsTests
             },
             static (_, exception) => throw new InvalidOperationException("Lane failed.", exception),
             limits);
+    }
 
     private static ConsumeResult<string, string> CreateResult(TopicPartition partition, long offset, string? key = null)
     {

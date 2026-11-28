@@ -352,8 +352,10 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     /// the largest wins. Over-retention wastes some memory but under-retention would cause
     /// frequent ArrayPool churn on the large-batch producer.
     /// </summary>
-    internal static void RatchetMaxRetainedBufferSize(int newSize) =>
+    internal static void RatchetMaxRetainedBufferSize(int newSize)
+    {
         InterlockedHelper.RatchetUp(ref s_maxRetainedBufferSize, newSize);
+    }
 
     internal const int BatchLengthOffset = sizeof(long);
     internal const int BatchBodyOffset = BatchLengthOffset + sizeof(int);
@@ -403,20 +405,33 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     }
 
     private static SerializationCache RentSerializationCache()
-        => s_cachePool.Rent();
+    {
+        return s_cachePool.Rent();
+    }
 
     private static void ReturnSerializationCache(SerializationCache cache)
-        => s_cachePool.Return(cache);
+    {
+        s_cachePool.Return(cache);
+    }
 
     private readonly struct SerializationCachePolicy
         : Reservoir.IPooledObjectDestroyPolicy<SerializationCache>,
           Reservoir.INonThrowingResetPolicy
     {
-        public SerializationCache Create() => new();
+        public SerializationCache Create()
+        {
+            return new();
+        }
 
-        public bool TryReset(SerializationCache cache) => true;
+        public bool TryReset(SerializationCache cache)
+        {
+            return true;
+        }
 
-        public void Destroy(SerializationCache cache) => cache.Dispose();
+        public void Destroy(SerializationCache cache)
+        {
+            cache.Dispose();
+        }
     }
 
     private static PooledReusableBufferWriter GetRecordsBuffer(SerializationCache cache)
@@ -559,11 +574,15 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         }
     }
 
-    IEnumerator<Record> IEnumerable<Record>.GetEnumerator() =>
-        ReferenceEquals(_records, this) ? EnumerateLazyRecords().GetEnumerator() : Records.GetEnumerator();
+    IEnumerator<Record> IEnumerable<Record>.GetEnumerator()
+    {
+        return ReferenceEquals(_records, this) ? EnumerateLazyRecords().GetEnumerator() : Records.GetEnumerator();
+    }
 
-    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() =>
-        ((IEnumerable<Record>)this).GetEnumerator();
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+    {
+        return ((IEnumerable<Record>)this).GetEnumerator();
+    }
 
     private int GetLazyRecordCount()
     {
@@ -726,11 +745,15 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         _recordTailTruncated || (_records is LazyRecordList lazyRecords && lazyRecords.HasTruncatedTail);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal Record[]? GetParsedRecordsArray() =>
-        ReferenceEquals(_records, this) ? _parsedRecords : null;
+    internal Record[]? GetParsedRecordsArray()
+    {
+        return ReferenceEquals(_records, this) ? _parsedRecords : null;
+    }
 
-    internal int GetParsedRecordsOffset() =>
-        ReferenceEquals(_records, this) ? _parsedRecordsOffset : 0;
+    internal int GetParsedRecordsOffset()
+    {
+        return ReferenceEquals(_records, this) ? _parsedRecordsOffset : 0;
+    }
 
     internal const int MaxReasonableLazyRecordCount = 1_000_000;
 
@@ -1150,7 +1173,10 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
 
     internal static int MaxPoolSizeValue => s_pool.MaxPoolSize;
 
-    internal static void RatchetPoolSize(int newSize) => s_pool.RatchetMaxPoolSize(newSize);
+    internal static void RatchetPoolSize(int newSize)
+    {
+        s_pool.RatchetMaxPoolSize(newSize);
+    }
 
     /// <summary>
     /// Starts an opt-in return counter scoped to the current thread. Intended for deterministic
@@ -1184,7 +1210,10 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     private sealed class RecordBatchPool : ObjectPool<RecordBatch>
     {
         public RecordBatchPool() : base(maxPoolSize: 2048) { }
-        protected override RecordBatch Create() => new();
+        protected override RecordBatch Create()
+        {
+            return new();
+        }
         protected override void Reset(RecordBatch item)
         {
             // Clear references to avoid holding onto GC-tracked objects
@@ -1541,8 +1570,10 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     }
 
     internal bool CanWriteSegmented(CompressionType compression)
-        => PreCompressedRecords is not null
+    {
+        return PreCompressedRecords is not null
             || (compression == CompressionType.None && _hasPreEncodedRecords);
+    }
 
     internal int GetEncodedSize(CompressionType compression = CompressionType.None)
     {
@@ -1570,15 +1601,19 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         return GetEncodedRecordsLength(Records);
     }
 
-    private ReadOnlySequence<byte> GetPreEncodedRecordsSequence() =>
-        _hasSegmentedPreEncodedRecords
+    private ReadOnlySequence<byte> GetPreEncodedRecordsSequence()
+    {
+        return _hasSegmentedPreEncodedRecords
             ? _segmentedPreEncodedRecords
             : new ReadOnlySequence<byte>(_preEncodedRecords);
+    }
 
-    private int GetPreEncodedRecordsLength() =>
-        _hasSegmentedPreEncodedRecords
+    private int GetPreEncodedRecordsLength()
+    {
+        return _hasSegmentedPreEncodedRecords
             ? checked((int)_segmentedPreEncodedRecords.Length)
             : _preEncodedRecords.Length;
+    }
 
     private static void WriteRecords(IReadOnlyList<Record> records, ref KafkaProtocolWriter writer)
     {
@@ -1707,8 +1742,10 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     public static RecordBatch Read(
         ref KafkaProtocolReader reader,
         CompressionCodecRegistry? codecs = null,
-        int availableBytes = int.MaxValue) =>
-        Read(ref reader, codecs, availableBytes, checkCrcs: false);
+        int availableBytes = int.MaxValue)
+    {
+        return Read(ref reader, codecs, availableBytes, checkCrcs: false);
+    }
 
     /// <summary>
     /// Reads a RecordBatch and optionally verifies its CRC-32C before decompression.
@@ -1718,15 +1755,19 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         CompressionCodecRegistry? codecs,
         int availableBytes,
         bool checkCrcs)
-        => ReadCore(ref reader, codecs, availableBytes, checkCrcs, ArrayPool<byte>.Shared, borrowResponseMemory: true);
+    {
+        return ReadCore(ref reader, codecs, availableBytes, checkCrcs, ArrayPool<byte>.Shared, borrowResponseMemory: true);
+    }
 
     // The reader spans the rest of one partition's ShareFetch records. A broker truncates the
     // last batch at the response byte limit; bounding the read by what remains reports that
     // tail as InsufficientDataException, which the parser skips, instead of malformed data.
     internal static RecordBatch ReadForShareConsumer(
         ref KafkaProtocolReader reader, CompressionCodecRegistry? codecs, ArrayPool<byte> recordDataPool)
-        => ReadCore(ref reader, codecs, (int)Math.Min(reader.Remaining, int.MaxValue), false, recordDataPool,
+    {
+        return ReadCore(ref reader, codecs, (int)Math.Min(reader.Remaining, int.MaxValue), false, recordDataPool,
             borrowResponseMemory: false);
+    }
 
     private static RecordBatch ReadCore(
         ref KafkaProtocolReader reader, CompressionCodecRegistry? codecs, int availableBytes,
@@ -1931,8 +1972,14 @@ internal sealed class ProducerRecordCountList : IReadOnlyList<Record>, IDisposab
     private sealed class ProducerRecordCountListPool()
         : ObjectPool<ProducerRecordCountList>(2048)
     {
-        protected override ProducerRecordCountList Create() => new();
-        protected override void Reset(ProducerRecordCountList item) => item._count = 0;
+        protected override ProducerRecordCountList Create()
+        {
+            return new();
+        }
+        protected override void Reset(ProducerRecordCountList item)
+        {
+            item._count = 0;
+        }
     }
 
     private ProducerRecordCountList()
@@ -1960,10 +2007,16 @@ internal sealed class ProducerRecordCountList : IReadOnlyList<Record>, IDisposab
         }
     }
 
-    public IEnumerator<Record> GetEnumerator() => throw new NotSupportedException(
+    public IEnumerator<Record> GetEnumerator()
+    {
+        throw new NotSupportedException(
         "Producer record data is retained in encoded form and cannot be enumerated.");
+    }
 
-    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+    {
+        return GetEnumerator();
+    }
 
     public void Dispose()
     {
@@ -1982,7 +2035,10 @@ internal sealed class LazyRecordList : IReadOnlyList<Record>, IDisposable
 
     private sealed class LazyRecordListPool() : ObjectPool<LazyRecordList>(DefaultMaxPooledInstances)
     {
-        protected override LazyRecordList Create() => new();
+        protected override LazyRecordList Create()
+        {
+            return new();
+        }
         protected override void Reset(LazyRecordList item)
         {
         }
@@ -1990,7 +2046,10 @@ internal sealed class LazyRecordList : IReadOnlyList<Record>, IDisposable
 
     internal static int MaxPoolSizeValue => s_instancePool.MaxPoolSize;
 
-    internal static void RatchetPoolSize(int newSize) => s_instancePool.RatchetMaxPoolSize(newSize);
+    internal static void RatchetPoolSize(int newSize)
+    {
+        s_instancePool.RatchetMaxPoolSize(newSize);
+    }
 
     private ReadOnlyMemory<byte> _rawData;
     private byte[]? _pooledArray; // Track pooled array for cleanup (mutable for idempotent dispose)
@@ -2067,7 +2126,10 @@ internal sealed class LazyRecordList : IReadOnlyList<Record>, IDisposable
     /// The array may be oversized (rented from ArrayPool); use <see cref="Count"/> for bounds.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal Record[]? GetParsedArray() => _parsedRecords;
+    internal Record[]? GetParsedArray()
+    {
+        return _parsedRecords;
+    }
 
     internal void ConfigureHeaderRouting(RecordHeaderRoutingPlan? headerRoutingPlan)
     {
@@ -2131,7 +2193,10 @@ internal sealed class LazyRecordList : IReadOnlyList<Record>, IDisposable
         }
     }
 
-    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+    {
+        return GetEnumerator();
+    }
 
     // Maximum reasonable record count per batch to prevent OOM from malformed data.
     // Kafka's max.message.bytes default is 1MB, with typical records being 1KB+,
@@ -2405,7 +2470,9 @@ internal static class Crc32C
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static uint Combine(uint prefixCrc, uint suffixCrc, int suffixByteCount)
-        => ShiftCrc32C(prefixCrc, suffixByteCount) ^ suffixCrc;
+    {
+        return ShiftCrc32C(prefixCrc, suffixByteCount) ^ suffixCrc;
+    }
 
 #if !NETSTANDARD2_0
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -2431,7 +2498,9 @@ internal static class Crc32C
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static uint ComputeHardwareX86Scalar(ReadOnlySpan<byte> data)
-        => UpdateHardwareX86(data, 0xFFFFFFFFu) ^ 0xFFFFFFFFu;
+    {
+        return UpdateHardwareX86(data, 0xFFFFFFFFu) ^ 0xFFFFFFFFu;
+    }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static uint ComputeHardwareX86Optimized(ReadOnlySpan<byte> data)
@@ -2592,7 +2661,9 @@ internal static class Crc32C
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static uint ComputeHardwareArmScalar(ReadOnlySpan<byte> data)
-        => UpdateHardwareArm(data, 0xFFFFFFFFu) ^ 0xFFFFFFFFu;
+    {
+        return UpdateHardwareArm(data, 0xFFFFFFFFu) ^ 0xFFFFFFFFu;
+    }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static uint ComputeHardwareArmOptimized(ReadOnlySpan<byte> data)

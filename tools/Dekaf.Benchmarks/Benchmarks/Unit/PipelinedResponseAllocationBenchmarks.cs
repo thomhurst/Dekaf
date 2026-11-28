@@ -228,11 +228,14 @@ public class PipelinedResponseAllocationBenchmarks
         _serverCancellation.Dispose();
     }
 
-    private static ApiVersionsRequest CreateRequest() => new()
+    private static ApiVersionsRequest CreateRequest()
     {
-        ClientSoftwareName = "benchmark",
-        ClientSoftwareVersion = "1.0"
-    };
+        return new()
+        {
+            ClientSoftwareName = "benchmark",
+            ClientSoftwareVersion = "1.0"
+        };
+    }
 
     private static async Task RunServerAsync(NetworkStream stream, CancellationToken cancellationToken)
     {

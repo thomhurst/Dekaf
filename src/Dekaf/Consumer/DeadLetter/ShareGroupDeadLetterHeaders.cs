@@ -54,15 +54,21 @@ public static class ShareGroupDeadLetterHeaders
 
     /// <summary>Gets the source topic, or null when the header is missing.</summary>
     public static string? GetTopic(IReadOnlyList<Header>? headers)
-        => TryFind(headers, TopicKey, out var header) ? header.GetValueAsString() : null;
+    {
+        return TryFind(headers, TopicKey, out var header) ? header.GetValueAsString() : null;
+    }
 
     /// <summary>Gets the share group, or null when the header is missing.</summary>
     public static string? GetGroup(IReadOnlyList<Header>? headers)
-        => TryFind(headers, GroupKey, out var header) ? header.GetValueAsString() : null;
+    {
+        return TryFind(headers, GroupKey, out var header) ? header.GetValueAsString() : null;
+    }
 
     /// <summary>Gets the broker's dead-letter reason, or null when the header is missing.</summary>
     public static string? GetMessage(IReadOnlyList<Header>? headers)
-        => TryFind(headers, MessageKey, out var header) ? header.GetValueAsString() : null;
+    {
+        return TryFind(headers, MessageKey, out var header) ? header.GetValueAsString() : null;
+    }
 
     /// <summary>Gets the source partition without allocating.</summary>
     /// <returns>False when the header is missing, malformed, or negative.</returns>
@@ -76,7 +82,9 @@ public static class ShareGroupDeadLetterHeaders
     /// <summary>Gets the source offset without allocating.</summary>
     /// <returns>False when the header is missing, malformed, or negative.</returns>
     public static bool TryGetOffset(IReadOnlyList<Header>? headers, out long offset)
-        => TryGetNumber(headers, OffsetKey, minimum: 0, long.MaxValue, out offset);
+    {
+        return TryGetNumber(headers, OffsetKey, minimum: 0, long.MaxValue, out offset);
+    }
 
     /// <summary>Gets the delivery count without allocating.</summary>
     /// <returns>False when the header is missing, malformed, or not positive.</returns>

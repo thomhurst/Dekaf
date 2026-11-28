@@ -4,8 +4,10 @@ namespace Dekaf.Admin;
 
 public sealed partial class AdminClient : IConsumerGroupOffsetQueryAdminClient
 {
-    private static Errors.GroupException ConsumerGroupOffsetQueryError(string groupId, ErrorCode errorCode) =>
-        new(errorCode, $"ListConsumerGroupOffsets failed for group '{groupId}': {errorCode}") { GroupId = groupId };
+    private static Errors.GroupException ConsumerGroupOffsetQueryError(string groupId, ErrorCode errorCode)
+    {
+        return new(errorCode, $"ListConsumerGroupOffsets failed for group '{groupId}': {errorCode}") { GroupId = groupId };
+    }
 
     public ValueTask<IReadOnlyDictionary<string, ConsumerGroupOffsetsResult>> ListConsumerGroupOffsetsAsync(
         IReadOnlyDictionary<string, ListConsumerGroupOffsetsSpec> groupSpecs,

@@ -635,37 +635,42 @@ public sealed class AdminClientControllerBootstrapTests
         await Assert.That(physicalResources!).IsEquivalentTo([logger]);
     }
 
-    private static DescribeQuorumResponse CreateQuorumResponse(int leaderId) => new()
+    private static DescribeQuorumResponse CreateQuorumResponse(int leaderId)
     {
-        ErrorCode = ErrorCode.None,
-        Topics =
-        [
-            new DescribeQuorumResponseTopic
-            {
-                TopicName = "__cluster_metadata",
-                Partitions =
-                [
-                    new DescribeQuorumResponsePartition
-                    {
-                        PartitionIndex = 0,
-                        ErrorCode = ErrorCode.None,
-                        LeaderId = leaderId,
-                        LeaderEpoch = 1,
-                        HighWatermark = 10,
-                        CurrentVoters = [],
-                        Observers = []
-                    }
-                ]
-            }
-        ],
-        Nodes = []
-    };
+        return new()
+        {
+            ErrorCode = ErrorCode.None,
+            Topics =
+            [
+                new DescribeQuorumResponseTopic
+                {
+                    TopicName = "__cluster_metadata",
+                    Partitions =
+                    [
+                        new DescribeQuorumResponsePartition
+                        {
+                            PartitionIndex = 0,
+                            ErrorCode = ErrorCode.None,
+                            LeaderId = leaderId,
+                            LeaderEpoch = 1,
+                            HighWatermark = 10,
+                            CurrentVoters = [],
+                            Observers = []
+                        }
+                    ]
+                }
+            ],
+            Nodes = []
+        };
+    }
 
     private static DescribeClusterResponse CreateDiscoveryResponse(
         int activeControllerId,
         string controllerOneHost = "controller-1",
         int controllerOnePort = 19093,
-        int controllerOneNodeId = 1) => new()
+        int controllerOneNodeId = 1)
+    {
+        return new()
         {
             ErrorCode = ErrorCode.None,
             EndpointType = DescribeClusterEndpointType.Controller,
@@ -679,9 +684,10 @@ public sealed class AdminClientControllerBootstrapTests
                     Host = controllerOneHost,
                     Port = controllerOnePort
                 },
-            new DescribeClusterNode { NodeId = 2, Host = "controller-2", Port = 19094 }
+                new DescribeClusterNode { NodeId = 2, Host = "controller-2", Port = 19094 }
             ]
         };
+    }
 
     private static async ValueTask<DescribeClusterResponse> WaitForDiscoveryCancellationAsync(
         CancellationToken cancellationToken)
@@ -799,15 +805,26 @@ public sealed class AdminClientControllerBootstrapTests
             return manager.Snapshot.DiscoveryConnections[controllerId];
         }
 
-        internal void EnqueueDiscovery(DescribeClusterResponse response) => _discoveryOutcomes.Enqueue(response);
+        internal void EnqueueDiscovery(DescribeClusterResponse response)
+        {
+            _discoveryOutcomes.Enqueue(response);
+        }
 
-        internal void EnqueueDiscovery(Exception exception) => _discoveryOutcomes.Enqueue(exception);
+        internal void EnqueueDiscovery(Exception exception)
+        {
+            _discoveryOutcomes.Enqueue(exception);
+        }
 
         internal void EnqueueDiscovery(
-            Func<CancellationToken, ValueTask<DescribeClusterResponse>> operation) =>
+            Func<CancellationToken, ValueTask<DescribeClusterResponse>> operation)
+        {
             _discoveryOutcomes.Enqueue(operation);
+        }
 
-        public async ValueTask DisposeAsync() => await Client.DisposeAsync().ConfigureAwait(false);
+        public async ValueTask DisposeAsync()
+        {
+            await Client.DisposeAsync().ConfigureAwait(false);
+        }
 
         private void ConfigureDiscovery(IKafkaConnection connection)
         {

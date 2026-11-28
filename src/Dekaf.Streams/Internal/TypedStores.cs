@@ -13,8 +13,10 @@ internal interface IRestorableStore
 internal sealed class KeyValueStoreDefinition<TKey, TValue>(string name, ISerde<TKey> keySerde, ISerde<TValue> valueSerde)
     : StoreDefinition(name)
 {
-    internal override void Create(TaskBuilder builder, string? changelogTopic) =>
+    internal override void Create(TaskBuilder builder, string? changelogTopic)
+    {
         builder.AddKeyValueStore(Name, keySerde, valueSerde, changelogTopic, restoreTopic: changelogTopic);
+    }
 }
 
 /// <summary>Typed view over a byte store. Serializes into buffers it reuses, and logs each write.</summary>

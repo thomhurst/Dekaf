@@ -2232,14 +2232,18 @@ public sealed class InMemoryKafkaClusterTests
 
     private sealed class PrefixDeserializer(string prefix) : IDeserializer<string>
     {
-        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
-            $"{prefix}:{Encoding.UTF8.GetString(data.Span)}";
+        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return $"{prefix}:{Encoding.UTF8.GetString(data.Span)}";
+        }
     }
 
     private sealed class HeaderPresenceDeserializer : IDeserializer<string>
     {
-        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
-            context.Headers is null ? "no-headers" : "headers";
+        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return context.Headers is null ? "no-headers" : "headers";
+        }
     }
 
     private sealed class RecordHeaderStringSerializer : ISerializer<string>, IRecordHeaderSerializer
@@ -2271,7 +2275,9 @@ public sealed class InMemoryKafkaClusterTests
             SerializationContext context)
             where TWriter : IBufferWriter<byte>
             , allows ref struct
-            => inner.Serialize(value, ref destination, context);
+        {
+            inner.Serialize(value, ref destination, context);
+        }
     }
 
     private sealed class AsyncStringDeserializer : IAsyncDeserializer<string>
@@ -2279,8 +2285,10 @@ public sealed class InMemoryKafkaClusterTests
         public ValueTask<string> DeserializeAsync(
             ReadOnlyMemory<byte> data,
             SerializationContext context,
-            CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(Encoding.UTF8.GetString(data.Span));
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromResult(Encoding.UTF8.GetString(data.Span));
+        }
     }
 
     private readonly struct StructOffsetList(TopicPartitionOffset[] offsets) : IReadOnlyList<TopicPartitionOffset>
@@ -2295,9 +2303,14 @@ public sealed class InMemoryKafkaClusterTests
             }
         }
 
-        public IEnumerator<TopicPartitionOffset> GetEnumerator() =>
-            ((IEnumerable<TopicPartitionOffset>)offsets).GetEnumerator();
+        public IEnumerator<TopicPartitionOffset> GetEnumerator()
+        {
+            return ((IEnumerable<TopicPartitionOffset>)offsets).GetEnumerator();
+        }
 
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => offsets.GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+        {
+            return offsets.GetEnumerator();
+        }
     }
 }

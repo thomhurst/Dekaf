@@ -166,9 +166,12 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
     private static ReadOnlyMemory<byte> TransformField(
         ReadOnlyMemory<byte> value,
         SchemaRegistryRuleHandlerContext context,
-        FieldEncryptionOperation operation) => operation.Encrypt
+        FieldEncryptionOperation operation)
+    {
+        return operation.Encrypt
             ? operation.Handler.EncryptPayload(value, context, operation.Settings, retainOversizedOutput: true)
             : operation.Handler.DecryptPayload(value, context, operation.Settings, retainOversizedOutput: true);
+    }
 
     private ReadOnlyMemory<byte>? TransformJsonFields(
         ReadOnlyMemory<byte> payload,
@@ -474,11 +477,16 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         output.Append((byte)'"');
     }
 
-    private static byte ToHex(int value) => (byte)(value < 10 ? '0' + value : 'A' + value - 10);
+    private static byte ToHex(int value)
+    {
+        return (byte)(value < 10 ? '0' + value : 'A' + value - 10);
+    }
 
-    private CsfleWorkspace GetWorkspace() =>
-        (t_workspaces ??= new ConditionalWeakTable<SchemaRegistryCsfleRuleHandler, CsfleWorkspace>())
+    private CsfleWorkspace GetWorkspace()
+    {
+        return (t_workspaces ??= new ConditionalWeakTable<SchemaRegistryCsfleRuleHandler, CsfleWorkspace>())
         .GetValue(this, static _ => new CsfleWorkspace());
+    }
 
     private static TaggedJsonPlan CreateTaggedJsonPlan(
         SchemaMetadata metadata,
@@ -585,15 +593,18 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         return node;
     }
 
-    private static int GetSetVersion(IReadOnlySet<string> tags) => tags switch
+    private static int GetSetVersion(IReadOnlySet<string> tags)
     {
-        HashSet<string> hashSet => Volatile.Read(ref GetHashSetVersion(hashSet)),
-        SortedSet<string> sortedSet => Volatile.Read(ref GetSortedSetVersion(sortedSet)),
-        FrozenSet<string> or IImmutableSet<string> => 0,
-        _ => throw new SchemaRegistryRuleException(
-            $"Caller-owned CSFLE tag set type '{tags.GetType().FullName}' cannot be tracked for mutation without a per-message scan. " +
-            "Use HashSet<string>, SortedSet<string>, FrozenSet<string>, or IImmutableSet<string>.")
-    };
+        return tags switch
+        {
+            HashSet<string> hashSet => Volatile.Read(ref GetHashSetVersion(hashSet)),
+            SortedSet<string> sortedSet => Volatile.Read(ref GetSortedSetVersion(sortedSet)),
+            FrozenSet<string> or IImmutableSet<string> => 0,
+            _ => throw new SchemaRegistryRuleException(
+                $"Caller-owned CSFLE tag set type '{tags.GetType().FullName}' cannot be tracked for mutation without a per-message scan. " +
+                "Use HashSet<string>, SortedSet<string>, FrozenSet<string>, or IImmutableSet<string>.")
+        };
+    }
 
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_version")]
     private static extern ref int GetMetadataVersion(Dictionary<string, IReadOnlySet<string>> dictionary);
@@ -646,8 +657,10 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         return false;
     }
 
-    private static SchemaRegistryRuleException InvalidJsonPath(string ruleName, string path) =>
-        new($"Schema Registry rule '{ruleName}' contains unsupported JSON metadata path '{path}'.");
+    private static SchemaRegistryRuleException InvalidJsonPath(string ruleName, string path)
+    {
+        return new($"Schema Registry rule '{ruleName}' contains unsupported JSON metadata path '{path}'.");
+    }
 
     private ResolvedDek GetWriteDek(EncryptionSettings settings)
     {
@@ -1039,25 +1052,33 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         return false;
     }
 
-    private static string? NullIfEmpty(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? null : value;
-
-    private static DekAlgorithm ParseDekAlgorithmParameter(string algorithm, string ruleName) => algorithm.ToUpperInvariant() switch
+    private static string? NullIfEmpty(string? value)
     {
-        "AES128_GCM" => DekAlgorithm.Aes128Gcm,
-        "AES256_GCM" => DekAlgorithm.Aes256Gcm,
-        "AES256_SIV" => DekAlgorithm.Aes256Siv,
-        _ => throw new SchemaRegistryRuleException(
-            $"Schema Registry rule '{ruleName}' has unsupported DEK algorithm '{algorithm}'.")
-    };
+        return string.IsNullOrWhiteSpace(value) ? null : value;
+    }
 
-    private static int GetKeyLength(DekAlgorithm algorithm) => algorithm switch
+    private static DekAlgorithm ParseDekAlgorithmParameter(string algorithm, string ruleName)
     {
-        DekAlgorithm.Aes128Gcm => 16,
-        DekAlgorithm.Aes256Gcm => 32,
-        DekAlgorithm.Aes256Siv => 64,
-        _ => throw new SchemaRegistryRuleException("Unsupported DEK algorithm.")
-    };
+        return algorithm.ToUpperInvariant() switch
+        {
+            "AES128_GCM" => DekAlgorithm.Aes128Gcm,
+            "AES256_GCM" => DekAlgorithm.Aes256Gcm,
+            "AES256_SIV" => DekAlgorithm.Aes256Siv,
+            _ => throw new SchemaRegistryRuleException(
+                $"Schema Registry rule '{ruleName}' has unsupported DEK algorithm '{algorithm}'.")
+        };
+    }
+
+    private static int GetKeyLength(DekAlgorithm algorithm)
+    {
+        return algorithm switch
+        {
+            DekAlgorithm.Aes128Gcm => 16,
+            DekAlgorithm.Aes256Gcm => 32,
+            DekAlgorithm.Aes256Siv => 64,
+            _ => throw new SchemaRegistryRuleException("Unsupported DEK algorithm.")
+        };
+    }
 
     private static void ValidateKeyMaterial(byte[] keyMaterial, DekAlgorithm algorithm, string ruleName)
     {
@@ -1194,17 +1215,22 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         }
     }
 
-    private static SchemaRegistryKmsKeyReference ToKeyReference(Kek kek) => new()
+    private static SchemaRegistryKmsKeyReference ToKeyReference(Kek kek)
     {
-        KmsType = kek.KmsType,
-        KmsKeyId = kek.KmsKeyId,
-        KmsProps = kek.KmsProps
-    };
+        return new()
+        {
+            KmsType = kek.KmsType,
+            KmsKeyId = kek.KmsKeyId,
+            KmsProps = kek.KmsProps
+        };
+    }
 
-    private static int GetEncryptedPayloadLength(int plaintextLength, DekAlgorithm algorithm, bool includeDekVersion) =>
-        plaintextLength +
+    private static int GetEncryptedPayloadLength(int plaintextLength, DekAlgorithm algorithm, bool includeDekVersion)
+    {
+        return plaintextLength +
         (algorithm == DekAlgorithm.Aes256Siv ? AesSivLength : AesGcmNonceLength + AesGcmTagLength) +
         (includeDekVersion ? VersionPrefixLength : 0);
+    }
 
     private static void EncryptPayload(
         ReadOnlySpan<byte> plaintext,
@@ -1608,10 +1634,14 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
     }
 
     private static bool IsExpired(EncryptionSettings settings, Dek dek)
-        => IsExpired(settings, dek.Timestamp);
+    {
+        return IsExpired(settings, dek.Timestamp);
+    }
 
     private static bool IsExpired(EncryptionSettings settings, ResolvedDek dek)
-        => IsExpired(settings, dek.Timestamp);
+    {
+        return IsExpired(settings, dek.Timestamp);
+    }
 
     private static bool IsExpired(EncryptionSettings settings, long? timestamp)
     {
@@ -1651,12 +1681,16 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
     }
 
     private T WaitFor<T>(Task<T> task)
-        => task.WaitAsync(_operationTimeout).ConfigureAwait(false).GetAwaiter().GetResult();
+    {
+        return task.WaitAsync(_operationTimeout).ConfigureAwait(false).GetAwaiter().GetResult();
+    }
 
     private T WaitFor<T>(ValueTask<T> task)
-        => task.IsCompletedSuccessfully
+    {
+        return task.IsCompletedSuccessfully
             ? task.Result
             : task.AsTask().WaitAsync(_operationTimeout).ConfigureAwait(false).GetAwaiter().GetResult();
+    }
 
     private sealed record EncryptionSettings(
         string KekName,
@@ -1719,9 +1753,15 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
             return true;
         }
 
-        public bool TryTrack() => Interlocked.Exchange(ref _tracked, 1) == 0;
+        public bool TryTrack()
+        {
+            return Interlocked.Exchange(ref _tracked, 1) == 0;
+        }
 
-        public void Retire() => _value = null;
+        public void Retire()
+        {
+            _value = null;
+        }
     }
 
     private readonly record struct WriteDekCacheKey(string KekName, string Subject, DekAlgorithm Algorithm);
@@ -1755,11 +1795,13 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
             get;
         } = root;
 
-        public bool IsTarget(JsonPathNode? node, SchemaRule rule) =>
-            node is not null
+        public bool IsTarget(JsonPathNode? node, SchemaRule rule)
+        {
+            return node is not null
             && (mutableTargets is null
                 ? node.IsTarget
                 : node.MutableTags is not null && node.RefreshMutableTarget(rule, mutableMetadata!));
+        }
 
         public bool HasTarget(SchemaRule rule)
         {
@@ -1793,7 +1835,10 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
             _createSettings = CreateSettings;
         }
 
-        public EncryptionSettings Get(string subject) => _settings.GetOrAdd(subject, _createSettings);
+        public EncryptionSettings Get(string subject)
+        {
+            return _settings.GetOrAdd(subject, _createSettings);
+        }
 
         public EncryptionSettings GetMutable(string subject)
         {
@@ -1825,7 +1870,10 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
             return settings;
         }
 
-        private EncryptionSettings CreateSettings(string subject) => ResolveSettings(_rule, subject);
+        private EncryptionSettings CreateSettings(string subject)
+        {
+            return ResolveSettings(_rule, subject);
+        }
     }
 
     private readonly record struct MutableRuleSettings(
@@ -1841,26 +1889,33 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         string? KmsType,
         string? KmsKeyId)
     {
-        public static RuleParameterSnapshot Create(SchemaRule rule) => new(
+        public static RuleParameterSnapshot Create(SchemaRule rule)
+        {
+            return new(
             GetParameter(rule, KekNameParameter),
             GetParameter(rule, DekAlgorithmParameter),
             GetParameter(rule, DekExpiryDaysParameter),
             GetParameter(rule, DeterministicParameter),
             GetParameter(rule, KmsTypeParameter),
             GetParameter(rule, KmsKeyIdParameter));
+        }
 
-        public bool Matches(Dictionary<string, string> parameters) =>
-            Matches(parameters, KekNameParameter, KekName)
+        public bool Matches(Dictionary<string, string> parameters)
+        {
+            return Matches(parameters, KekNameParameter, KekName)
             && Matches(parameters, DekAlgorithmParameter, Algorithm)
             && Matches(parameters, DekExpiryDaysParameter, ExpiryDays)
             && Matches(parameters, DeterministicParameter, Deterministic)
             && Matches(parameters, KmsTypeParameter, KmsType)
             && Matches(parameters, KmsKeyIdParameter, KmsKeyId);
+        }
 
-        private static string? GetParameter(SchemaRule rule, string name) =>
-            rule.Parameters is { } parameters && parameters.TryGetValue(name, out var value)
+        private static string? GetParameter(SchemaRule rule, string name)
+        {
+            return rule.Parameters is { } parameters && parameters.TryGetValue(name, out var value)
                 ? value
                 : null;
+        }
 
         private static bool Matches(
             Dictionary<string, string> parameters,
@@ -1891,14 +1946,22 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
             _createMutablePlan = CreateMutablePlan;
         }
 
-        public TaggedJsonPlan Get(SchemaRule rule, bool mutableTags) => mutableTags
+        public TaggedJsonPlan Get(SchemaRule rule, bool mutableTags)
+        {
+            return mutableTags
             ? _mutablePlans.GetValue(rule, _createMutablePlan).Get()
             : _fixedPlans.GetValue(rule, _createFixedPlan);
+        }
 
-        private TaggedJsonPlan CreateFixedPlan(SchemaRule rule) =>
-            CreateTaggedJsonPlan(_metadata, rule, mutableTags: false);
+        private TaggedJsonPlan CreateFixedPlan(SchemaRule rule)
+        {
+            return CreateTaggedJsonPlan(_metadata, rule, mutableTags: false);
+        }
 
-        private MutableTaggedJsonPlan CreateMutablePlan(SchemaRule rule) => new(_metadata, rule);
+        private MutableTaggedJsonPlan CreateMutablePlan(SchemaRule rule)
+        {
+            return new(_metadata, rule);
+        }
     }
 
     private sealed class MutableTaggedJsonPlan
@@ -2151,8 +2214,10 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
             return node;
         }
 
-        public JsonPathNode? FindIndex(int index) =>
-            _indices is not null && _indices.TryGetValue(index, out var node) ? node : null;
+        public JsonPathNode? FindIndex(int index)
+        {
+            return _indices is not null && _indices.TryGetValue(index, out var node) ? node : null;
+        }
     }
 
     private readonly record struct PathSegmentHash(ulong First, ulong Second, int Length)
@@ -2471,7 +2536,10 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
     private readonly ref struct CsfleWorkspaceOperation(CsfleWorkspace workspace)
     {
-        public void Dispose() => workspace.ReleaseOversizedTemporaries();
+        public void Dispose()
+        {
+            workspace.ReleaseOversizedTemporaries();
+        }
     }
 
     private ref struct PooledBufferBuilder(
@@ -2484,9 +2552,15 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         public readonly ReadOnlyMemory<byte> WrittenMemory =>
             workspace.GetOutputMemory(slot, _written, retainOversizedOutput);
 
-        public readonly Span<byte> GetSpan(int sizeHint) => workspace.GetOutputSpan(slot, _written, sizeHint);
+        public readonly Span<byte> GetSpan(int sizeHint)
+        {
+            return workspace.GetOutputSpan(slot, _written, sizeHint);
+        }
 
-        public void Advance(int count) => _written = checked(_written + count);
+        public void Advance(int count)
+        {
+            _written = checked(_written + count);
+        }
 
         public void Append(byte value)
         {

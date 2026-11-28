@@ -238,8 +238,9 @@ public abstract class ScriptedProduceResponseFixture
     /// Creates a ProduceResponse with success for the given topic/partition.
     /// </summary>
     private protected static ProduceResponse CreateSuccessResponse(
-        string topic, int partition, long baseOffset, int throttleTimeMs = 0) =>
-        new()
+        string topic, int partition, long baseOffset, int throttleTimeMs = 0)
+    {
+        return new()
         {
             ThrottleTimeMs = throttleTimeMs,
             TopicCount = 1,
@@ -261,6 +262,7 @@ public abstract class ScriptedProduceResponseFixture
                 }
             ]
         };
+    }
 
     /// <summary>
     /// Creates a BrokerSender with standard test defaults, reducing constructor boilerplate.
@@ -293,8 +295,9 @@ public abstract class ScriptedProduceResponseFixture
         int brokerId = 1,
         PartitionInflightTracker? inflightTracker = null,
         Action<TopicPartition>? onRestampRegistered = null,
-        Action? onIdlePendingSendAwaitStarted = null) =>
-        new(
+        Action? onIdlePendingSendAwaitStarted = null)
+    {
+        return new(
             brokerId: brokerId, pool,
             metadataManager ?? new MetadataManager(pool, options.BootstrapServers),
             accumulator, options,
@@ -324,4 +327,5 @@ public abstract class ScriptedProduceResponseFixture
             eventChannel: eventChannel,
             onRestampRegistered: onRestampRegistered,
             onIdlePendingSendAwaitStarted: onIdlePendingSendAwaitStarted);
+    }
 }

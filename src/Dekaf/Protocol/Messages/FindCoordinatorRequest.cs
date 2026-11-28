@@ -31,12 +31,14 @@ public sealed class FindCoordinatorRequest : IKafkaRequest<FindCoordinatorRespon
     /// <summary>
     /// Creates a KIP-932 share-partition coordinator request from typed key parts.
     /// </summary>
-    public static FindCoordinatorRequest ForSharePartition(string groupId, Guid topicId, int partition) =>
-        new()
+    public static FindCoordinatorRequest ForSharePartition(string groupId, Guid topicId, int partition)
+    {
+        return new()
         {
             KeyType = CoordinatorType.Share,
             Key = BuildShareCoordinatorKey(groupId, topicId, partition)
         };
+    }
 
     /// <summary>
     /// Builds the KIP-932 coordinator key for a share-group partition.

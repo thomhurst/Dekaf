@@ -70,8 +70,10 @@ public static class ResponseParserFuzzTarget
         return input;
     }
 
-    internal static bool IsResponseInput(ReadOnlySpan<byte> input) =>
-        !input.IsEmpty && input[0] == InputMarker;
+    internal static bool IsResponseInput(ReadOnlySpan<byte> input)
+    {
+        return !input.IsEmpty && input[0] == InputMarker;
+    }
 
     internal static bool TryGetSelection(
         ReadOnlySpan<byte> input,
@@ -91,8 +93,10 @@ public static class ResponseParserFuzzTarget
         return ResponseParserRegistry.TryGet(apiKey, version, out registration);
     }
 
-    internal static short GetVersion(ReadOnlySpan<byte> input) =>
-        BinaryPrimitives.ReadInt16BigEndian(input[VersionOffset..]);
+    internal static short GetVersion(ReadOnlySpan<byte> input)
+    {
+        return BinaryPrimitives.ReadInt16BigEndian(input[VersionOffset..]);
+    }
 
     private static long Parse(
         ResponseParserRegistration registration,

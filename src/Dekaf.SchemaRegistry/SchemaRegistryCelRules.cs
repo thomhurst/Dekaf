@@ -31,19 +31,26 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
     public ReadOnlyMemory<byte> TransformSerializedPayload(
         ReadOnlyMemory<byte> payload,
         SchemaRegistryRuleHandlerContext context)
-        => ApplyRule(payload, context, out _);
+    {
+        return ApplyRule(payload, context, out _);
+    }
 
     /// <inheritdoc />
     public ReadOnlyMemory<byte> TransformDeserializedPayload(
         ReadOnlyMemory<byte> payload,
         SchemaRegistryRuleHandlerContext context)
-        => ApplyRule(payload, context, out _);
+    {
+        return ApplyRule(payload, context, out _);
+    }
 
     /// <inheritdoc />
     public ReadOnlyMemory<byte> TransformDeserializedPayload(
         ReadOnlyMemory<byte> payload,
         SchemaRegistryRuleHandlerContext context,
-        out bool payloadChanged) => ApplyRule(payload, context, out payloadChanged);
+        out bool payloadChanged)
+    {
+        return ApplyRule(payload, context, out payloadChanged);
+    }
 
     private static ReadOnlyMemory<byte> ApplyRule(
         ReadOnlyMemory<byte> payload,
@@ -145,13 +152,22 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
         {
             get;
         } = new(CelValueKind.Boolean, false, string.Empty, default, 0);
-        public static CelValue FromBoolean(bool value) => value ? True : False;
-        public static CelValue FromString(string? value) =>
-            value is null ? Null : new CelValue(CelValueKind.String, false, value, default, 0);
-        public static CelValue FromUtf8(ReadOnlyMemory<byte> value) =>
-            new(CelValueKind.Utf8String, false, string.Empty, value, 0);
-        public static CelValue FromNumber(long value) =>
-            new(CelValueKind.Number, false, string.Empty, default, value);
+        public static CelValue FromBoolean(bool value)
+        {
+            return value ? True : False;
+        }
+        public static CelValue FromString(string? value)
+        {
+            return value is null ? Null : new CelValue(CelValueKind.String, false, value, default, 0);
+        }
+        public static CelValue FromUtf8(ReadOnlyMemory<byte> value)
+        {
+            return new(CelValueKind.Utf8String, false, string.Empty, value, 0);
+        }
+        public static CelValue FromNumber(long value)
+        {
+            return new(CelValueKind.Number, false, string.Empty, default, value);
+        }
     }
 
     private readonly record struct CelEvaluationContext(
@@ -179,7 +195,9 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
         }
 
         public CelValue Evaluate(ReadOnlyMemory<byte> payload, SchemaRegistryRuleHandlerContext context)
-            => _root.Evaluate(new CelEvaluationContext(payload, context));
+        {
+            return _root.Evaluate(new CelEvaluationContext(payload, context));
+        }
     }
 
     private abstract class CelNode
@@ -189,7 +207,10 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
 
     private sealed class LiteralNode(CelValue value) : CelNode
     {
-        public override CelValue Evaluate(CelEvaluationContext context) => value;
+        public override CelValue Evaluate(CelEvaluationContext context)
+        {
+            return value;
+        }
     }
 
     private sealed class IdentifierNode(string identifier) : CelNode
@@ -218,51 +239,60 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
 
     private sealed class FunctionNode(string name, CelNode[] arguments) : CelNode
     {
-        public override CelValue Evaluate(CelEvaluationContext context) => name switch
+        public override CelValue Evaluate(CelEvaluationContext context)
         {
-            "metadata" => CelValue.FromString(GetMetadataProperty(
-                context,
-                ExpectUtf16Argument(name, arguments, 0, 1, context))),
-            "hasMetadata" => CelValue.FromBoolean(GetMetadataProperty(
-                context,
-                ExpectUtf16Argument(name, arguments, 0, 1, context)) is not null),
-            "hasTag" or "tagged" => CelValue.FromBoolean(HasTag(
-                context,
-                ExpectUtf16Argument(name, arguments, 0, 2, context),
-                ExpectUtf16Argument(name, arguments, 1, 2, context))),
-            "contains" => CelValue.FromBoolean(Contains(
-                ExpectStringArgument(name, arguments, 0, 2, context),
-                ExpectStringArgument(name, arguments, 1, 2, context))),
-            "startsWith" => CelValue.FromBoolean(StartsWith(
-                ExpectStringArgument(name, arguments, 0, 2, context),
-                ExpectStringArgument(name, arguments, 1, 2, context))),
-            "endsWith" => CelValue.FromBoolean(EndsWith(
-                ExpectStringArgument(name, arguments, 0, 2, context),
-                ExpectStringArgument(name, arguments, 1, 2, context))),
-            _ => throw Unsupported($"Unsupported CEL function '{name}'.")
-        };
+            return name switch
+            {
+                "metadata" => CelValue.FromString(GetMetadataProperty(
+                    context,
+                    ExpectUtf16Argument(name, arguments, 0, 1, context))),
+                "hasMetadata" => CelValue.FromBoolean(GetMetadataProperty(
+                    context,
+                    ExpectUtf16Argument(name, arguments, 0, 1, context)) is not null),
+                "hasTag" or "tagged" => CelValue.FromBoolean(HasTag(
+                    context,
+                    ExpectUtf16Argument(name, arguments, 0, 2, context),
+                    ExpectUtf16Argument(name, arguments, 1, 2, context))),
+                "contains" => CelValue.FromBoolean(Contains(
+                    ExpectStringArgument(name, arguments, 0, 2, context),
+                    ExpectStringArgument(name, arguments, 1, 2, context))),
+                "startsWith" => CelValue.FromBoolean(StartsWith(
+                    ExpectStringArgument(name, arguments, 0, 2, context),
+                    ExpectStringArgument(name, arguments, 1, 2, context))),
+                "endsWith" => CelValue.FromBoolean(EndsWith(
+                    ExpectStringArgument(name, arguments, 0, 2, context),
+                    ExpectStringArgument(name, arguments, 1, 2, context))),
+                _ => throw Unsupported($"Unsupported CEL function '{name}'.")
+            };
+        }
     }
 
     private sealed class NotNode(CelNode operand) : CelNode
     {
         public override CelValue Evaluate(CelEvaluationContext context)
-            => CelValue.FromBoolean(!AsBoolean(operand.Evaluate(context)));
+        {
+            return CelValue.FromBoolean(!AsBoolean(operand.Evaluate(context)));
+        }
     }
 
     private sealed class AndNode(CelNode left, CelNode right) : CelNode
     {
         public override CelValue Evaluate(CelEvaluationContext context)
-            => !AsBoolean(left.Evaluate(context))
+        {
+            return !AsBoolean(left.Evaluate(context))
                 ? CelValue.False
                 : CelValue.FromBoolean(AsBoolean(right.Evaluate(context)));
+        }
     }
 
     private sealed class OrNode(CelNode left, CelNode right) : CelNode
     {
         public override CelValue Evaluate(CelEvaluationContext context)
-            => AsBoolean(left.Evaluate(context))
+        {
+            return AsBoolean(left.Evaluate(context))
                 ? CelValue.True
                 : CelValue.FromBoolean(AsBoolean(right.Evaluate(context)));
+        }
     }
 
     private sealed class EqualityNode(CelNode left, CelNode right, bool negate) : CelNode
@@ -587,8 +617,10 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
             }
         }
 
-        private bool PeekNext(char expected) =>
-            _position + 1 < _expression.Length && _expression[_position + 1] == expected;
+        private bool PeekNext(char expected)
+        {
+            return _position + 1 < _expression.Length && _expression[_position + 1] == expected;
+        }
 
         private bool TryTake(CelTokenKind kind)
         {
@@ -611,7 +643,10 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
             Take();
         }
 
-        private void Take() => _current = ReadNextToken();
+        private void Take()
+        {
+            _current = ReadNextToken();
+        }
     }
 
     private static bool AreEqual(CelValue left, CelValue right)
@@ -675,13 +710,17 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
         return GetUtf8Span(value).EndsWith(GetUtf8Span(candidate));
     }
 
-    private static bool IsString(CelValue value) =>
-        value.Kind is CelValueKind.String or CelValueKind.Utf8String;
+    private static bool IsString(CelValue value)
+    {
+        return value.Kind is CelValueKind.String or CelValueKind.Utf8String;
+    }
 
-    private static ReadOnlyMemory<byte> GetUtf8Memory(CelValue value) =>
-        value.Kind == CelValueKind.Utf8String
+    private static ReadOnlyMemory<byte> GetUtf8Memory(CelValue value)
+    {
+        return value.Kind == CelValueKind.Utf8String
             ? value.Utf8
             : (t_utf8TransformOutputs ??= new Utf8TextCache()).GetMemory(value.String);
+    }
 
     private static ReadOnlySpan<byte> GetUtf8Span(CelValue value)
     {
@@ -765,11 +804,14 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
         throw Unsupported("CEL logical operators require boolean operands.");
     }
 
-    private static string FormatComponent(SerializationComponent component) =>
-        component == SerializationComponent.Key ? "key" : "value";
+    private static string FormatComponent(SerializationComponent component)
+    {
+        return component == SerializationComponent.Key ? "key" : "value";
+    }
 
-    private static string FormatPayloadFormat(SchemaRegistryPayloadFormat format) =>
-        format switch
+    private static string FormatPayloadFormat(SchemaRegistryPayloadFormat format)
+    {
+        return format switch
         {
             SchemaRegistryPayloadFormat.Custom => "Custom",
             SchemaRegistryPayloadFormat.Json => "Json",
@@ -777,9 +819,11 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
             SchemaRegistryPayloadFormat.Protobuf => "Protobuf",
             _ => throw Unsupported($"Unsupported payload format '{format}'.")
         };
+    }
 
-    private static string FormatRuleMode(SchemaRuleMode mode) =>
-        mode switch
+    private static string FormatRuleMode(SchemaRuleMode mode)
+    {
+        return mode switch
         {
             SchemaRuleMode.Upgrade => "Upgrade",
             SchemaRuleMode.Downgrade => "Downgrade",
@@ -789,20 +833,30 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
             SchemaRuleMode.WriteRead => "WriteRead",
             _ => throw Unsupported($"Unsupported rule mode '{mode}'.")
         };
+    }
 
-    private static string FormatRuleKind(SchemaRuleKind kind) =>
-        kind switch
+    private static string FormatRuleKind(SchemaRuleKind kind)
+    {
+        return kind switch
         {
             SchemaRuleKind.Transform => "Transform",
             SchemaRuleKind.Condition => "Condition",
             _ => throw Unsupported($"Unsupported rule kind '{kind}'.")
         };
+    }
 
-    private static bool IsIdentifierStart(char ch) => char.IsLetter(ch) || ch == '_';
+    private static bool IsIdentifierStart(char ch)
+    {
+        return char.IsLetter(ch) || ch == '_';
+    }
 
-    private static bool IsIdentifierPart(char ch) =>
-        char.IsLetterOrDigit(ch) || ch is '_' or '.';
+    private static bool IsIdentifierPart(char ch)
+    {
+        return char.IsLetterOrDigit(ch) || ch is '_' or '.';
+    }
 
-    private static SchemaRegistryRuleException Unsupported(string message) =>
-        new($"Unsupported CEL expression: {message}");
+    private static SchemaRegistryRuleException Unsupported(string message)
+    {
+        return new($"Unsupported CEL expression: {message}");
+    }
 }

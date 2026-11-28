@@ -242,7 +242,9 @@ public class AddShareConsumerServiceTests
     }
 
     private static void Configure(ShareConsumerBuilder<string, string> consumer)
-        => consumer.WithBootstrapServers("localhost:9092").WithGroupId("shared-group");
+    {
+        consumer.WithBootstrapServers("localhost:9092").WithGroupId("shared-group");
+    }
 
     private sealed record Settings(string Servers, string Group);
 
@@ -276,13 +278,19 @@ public class AddShareConsumerServiceTests
             get;
         } = consumer;
         protected override IEnumerable<string> Topics => ["orders"];
-        protected override ValueTask ProcessAsync(ShareConsumeResult<string, string> record, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        protected override ValueTask ProcessAsync(ShareConsumeResult<string, string> record, CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class OrdinaryWorker(IKafkaConsumer<string, string> consumer, DeadLetterOptions deadLetterOptions)
         : KafkaConsumerService<string, string>(consumer, NullLogger.Instance, deadLetterOptions)
     {
         protected override IEnumerable<string> Topics => ["orders"];
-        protected override ValueTask ProcessAsync(ConsumeResult<string, string> record, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        protected override ValueTask ProcessAsync(ConsumeResult<string, string> record, CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 }

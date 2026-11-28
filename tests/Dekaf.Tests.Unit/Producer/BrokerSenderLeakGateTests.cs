@@ -256,19 +256,22 @@ public sealed class BrokerSenderLeakGateTests : ScriptedProduceResponseFixture
         }
     }
 
-    private static ProducerOptions CreateOptions() => new()
+    private static ProducerOptions CreateOptions()
     {
-        BootstrapServers = ["localhost:9092"],
-        MaxInFlightRequestsPerConnection = 1,
-        ConnectionsPerBroker = 1,
-        EnableIdempotence = true,
-        Acks = Acks.All,
-        DeliveryTimeoutMs = 30_000,
-        RetryBackoffMs = 0,
-        RetryBackoffMaxMs = 0,
-        RequestTimeoutMs = 30_000,
-        LingerMs = 0,
-    };
+        return new()
+        {
+            BootstrapServers = ["localhost:9092"],
+            MaxInFlightRequestsPerConnection = 1,
+            ConnectionsPerBroker = 1,
+            EnableIdempotence = true,
+            Acks = Acks.All,
+            DeliveryTimeoutMs = 30_000,
+            RetryBackoffMs = 0,
+            RetryBackoffMaxMs = 0,
+            RequestTimeoutMs = 30_000,
+            LingerMs = 0,
+        };
+    }
 
     /// <summary>
     /// One-record batch carrying a live reservation (<c>markMemoryReleased: false</c>) whose
@@ -311,8 +314,9 @@ public sealed class BrokerSenderLeakGateTests : ScriptedProduceResponseFixture
         return (pool, connection);
     }
 
-    private static ProduceResponse CreateErrorResponse(string topic, int partition, ErrorCode errorCode) =>
-        new()
+    private static ProduceResponse CreateErrorResponse(string topic, int partition, ErrorCode errorCode)
+    {
+        return new()
         {
             TopicCount = 1,
             Responses =
@@ -333,4 +337,5 @@ public sealed class BrokerSenderLeakGateTests : ScriptedProduceResponseFixture
                 }
             ]
         };
+    }
 }

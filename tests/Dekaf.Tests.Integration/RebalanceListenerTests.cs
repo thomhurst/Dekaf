@@ -251,7 +251,10 @@ public class RebalanceListenerTests(KafkaTestContainer kafka) : KafkaIntegration
         public ValueTask OnPartitionsRevokedAsync(
             IRebalanceConsumer consumer,
             IEnumerable<TopicPartition> partitions,
-            CancellationToken cancellationToken) => ValueTask.CompletedTask;
+            CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask OnPartitionsLostAsync(
             IRebalanceConsumer consumer,
@@ -300,8 +303,10 @@ public class RebalanceListenerTests(KafkaTestContainer kafka) : KafkaIntegration
             return ValueTask.CompletedTask;
         }
 
-        private void Record(string callback, IEnumerable<TopicPartition> partitions) =>
+        private void Record(string callback, IEnumerable<TopicPartition> partitions)
+        {
             Callbacks.Enqueue($"{callback}:{string.Join(',', partitions.Select(static p => $"{p.Topic}-{p.Partition}"))}");
+        }
     }
 
     private sealed class TestRebalanceListener : IRebalanceListener
@@ -347,10 +352,16 @@ public class RebalanceListenerTests(KafkaTestContainer kafka) : KafkaIntegration
 
         public ValueTask OnPartitionsRevokedAsync(
             IEnumerable<TopicPartition> partitions,
-            CancellationToken cancellationToken) => ValueTask.CompletedTask;
+            CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask OnPartitionsLostAsync(
             IEnumerable<TopicPartition> partitions,
-            CancellationToken cancellationToken) => ValueTask.CompletedTask;
+            CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 }

@@ -32,6 +32,9 @@ public sealed class DirectFetchCleanupTests
         {
             get; private set;
         }
-        public void Dispose() => DisposeCount++;
+        public void Dispose()
+        {
+            DisposeCount++;
+        }
     }
 }

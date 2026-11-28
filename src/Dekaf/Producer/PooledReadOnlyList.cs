@@ -33,20 +33,23 @@ internal ref struct PooledReadOnlyList<T>
         }
     }
 
-    public static PooledReadOnlyList<T> Rent(IEnumerable<T> source) => source switch
+    public static PooledReadOnlyList<T> Rent(IEnumerable<T> source)
     {
-        Queue<T> { Count: 1 } queue => new PooledReadOnlyList<T>(queue.Peek(), null, 1),
-        Queue<T> queue => RentQueue(queue),
-        Stack<T> { Count: 1 } stack => new PooledReadOnlyList<T>(stack.Peek(), null, 1),
-        Stack<T> stack => RentStack(stack),
-        LinkedList<T> { Count: 1 } linkedList => new PooledReadOnlyList<T>(linkedList.First!.Value, null, 1),
-        LinkedList<T> linkedList => RentLinkedList(linkedList),
-        HashSet<T> { Count: 1 } hashSet => RentEnumerator(hashSet.GetEnumerator()),
-        HashSet<T> hashSet => RentHashSet(hashSet),
-        SortedSet<T> { Count: 1 } sortedSet => new PooledReadOnlyList<T>(sortedSet.Min, null, 1),
-        SortedSet<T> sortedSet => RentSortedSet(sortedSet),
-        _ => RentEnumerator(source.GetEnumerator()),
-    };
+        return source switch
+        {
+            Queue<T> { Count: 1 } queue => new PooledReadOnlyList<T>(queue.Peek(), null, 1),
+            Queue<T> queue => RentQueue(queue),
+            Stack<T> { Count: 1 } stack => new PooledReadOnlyList<T>(stack.Peek(), null, 1),
+            Stack<T> stack => RentStack(stack),
+            LinkedList<T> { Count: 1 } linkedList => new PooledReadOnlyList<T>(linkedList.First!.Value, null, 1),
+            LinkedList<T> linkedList => RentLinkedList(linkedList),
+            HashSet<T> { Count: 1 } hashSet => RentEnumerator(hashSet.GetEnumerator()),
+            HashSet<T> hashSet => RentHashSet(hashSet),
+            SortedSet<T> { Count: 1 } sortedSet => new PooledReadOnlyList<T>(sortedSet.Min, null, 1),
+            SortedSet<T> sortedSet => RentSortedSet(sortedSet),
+            _ => RentEnumerator(source.GetEnumerator()),
+        };
+    }
 
     private static PooledReadOnlyList<T> RentQueue(Queue<T> queue)
     {

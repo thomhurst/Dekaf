@@ -26,9 +26,18 @@ public sealed class AlterClientQuotasRequest : IKafkaRequest<AlterClientQuotasRe
         get; init;
     }
 
-    public static bool IsFlexibleVersion(short version) => version >= 1;
-    public static short GetRequestHeaderVersion(short version) => version >= 1 ? (short)2 : (short)1;
-    public static short GetResponseHeaderVersion(short version) => version >= 1 ? (short)1 : (short)0;
+    public static bool IsFlexibleVersion(short version)
+    {
+        return version >= 1;
+    }
+    public static short GetRequestHeaderVersion(short version)
+    {
+        return version >= 1 ? (short)2 : (short)1;
+    }
+    public static short GetResponseHeaderVersion(short version)
+    {
+        return version >= 1 ? (short)1 : (short)0;
+    }
 
     public void Write(ref KafkaProtocolWriter writer, short version)
     {

@@ -133,14 +133,17 @@ public sealed class ProducerMemoryLeakGateTests
         }
     }
 
-    private static ProducerOptions CreateOptions() => new()
+    private static ProducerOptions CreateOptions()
     {
-        BootstrapServers = ["localhost:9092"],
-        ClientId = "leak-gate",
-        BufferMemory = 16UL * 1024 * 1024,
-        BatchSize = 16384,
-        LingerMs = 1_000,
-    };
+        return new()
+        {
+            BootstrapServers = ["localhost:9092"],
+            ClientId = "leak-gate",
+            BufferMemory = 16UL * 1024 * 1024,
+            BatchSize = 16384,
+            LingerMs = 1_000,
+        };
+    }
 
     /// <summary>
     /// One full produce wave: append (half awaited, half fire-and-forget with callbacks),

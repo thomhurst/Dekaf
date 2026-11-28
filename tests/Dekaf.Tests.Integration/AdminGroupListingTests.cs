@@ -134,9 +134,18 @@ public sealed class AdminGroupListingTests(KafkaTestContainer kafka) : KafkaInte
         public static ApiKey ApiKey => ApiKey.JoinGroup;
         public static short LowestSupportedVersion => 5;
         public static short HighestSupportedVersion => 5;
-        public static bool IsFlexibleVersion(short version) => false;
-        public static short GetRequestHeaderVersion(short version) => 1;
-        public static short GetResponseHeaderVersion(short version) => 0;
+        public static bool IsFlexibleVersion(short version)
+        {
+            return false;
+        }
+        public static short GetRequestHeaderVersion(short version)
+        {
+            return 1;
+        }
+        public static short GetResponseHeaderVersion(short version)
+        {
+            return 0;
+        }
         public void Write(ref KafkaProtocolWriter writer, short version)
         {
             writer.WriteString(groupId);
@@ -189,9 +198,18 @@ public sealed class AdminGroupListingTests(KafkaTestContainer kafka) : KafkaInte
         public static ApiKey ApiKey => ApiKey.LeaveGroup;
         public static short LowestSupportedVersion => 3;
         public static short HighestSupportedVersion => 3;
-        public static bool IsFlexibleVersion(short version) => false;
-        public static short GetRequestHeaderVersion(short version) => 1;
-        public static short GetResponseHeaderVersion(short version) => 0;
+        public static bool IsFlexibleVersion(short version)
+        {
+            return false;
+        }
+        public static short GetRequestHeaderVersion(short version)
+        {
+            return 1;
+        }
+        public static short GetResponseHeaderVersion(short version)
+        {
+            return 0;
+        }
         public void Write(ref KafkaProtocolWriter writer, short version)
         {
             writer.WriteString(groupId);

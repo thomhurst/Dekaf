@@ -9,10 +9,22 @@ internal sealed class ConsumerFetchBufferStateSource(
     string? clientId,
     string? groupId)
 {
-    public Measurement<long> UsedBytes() => new(pool.UsedBytes, CreateTags());
-    public Measurement<long> FreeBytes() => new(pool.FreeBytes, CreateTags());
-    public Measurement<double> DepletedPercent() => new(pool.DepletedPercent, CreateTags());
-    public Measurement<double> DepletedDuration() => new(pool.DepletedDurationSeconds, CreateTags());
+    public Measurement<long> UsedBytes()
+    {
+        return new(pool.UsedBytes, CreateTags());
+    }
+    public Measurement<long> FreeBytes()
+    {
+        return new(pool.FreeBytes, CreateTags());
+    }
+    public Measurement<double> DepletedPercent()
+    {
+        return new(pool.DepletedPercent, CreateTags());
+    }
+    public Measurement<double> DepletedDuration()
+    {
+        return new(pool.DepletedDurationSeconds, CreateTags());
+    }
 
     private TagList CreateTags()
     {

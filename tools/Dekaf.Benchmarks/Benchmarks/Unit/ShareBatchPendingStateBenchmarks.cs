@@ -101,7 +101,10 @@ public class ShareBatchPendingStateBenchmarks
     // A lone inlined field read vanishes into BenchmarkDotNet's overhead subtraction.
     // Keep each read observable and normalize the repeated calls per operation.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static bool ReadPending(ShareBatchAcknowledgements<int, int> tracker) => tracker.HasPending;
+    private static bool ReadPending(ShareBatchAcknowledgements<int, int> tracker)
+    {
+        return tracker.HasPending;
+    }
 
     [GlobalCleanup]
     public async ValueTask Cleanup()

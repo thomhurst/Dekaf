@@ -137,13 +137,18 @@ public class ShareConsumerPollBufferTests(KafkaTestContainer kafka) : KafkaInteg
 
     private sealed class ReadyBorrowedDeserializer : IDeserializer<ReadOnlyMemory<byte>>, IAsyncDeserializerPreparer<ReadOnlyMemory<byte>>
     {
-        public ReadOnlyMemory<byte> Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) => data;
+        public ReadOnlyMemory<byte> Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return data;
+        }
         public bool TryDeserialize(ReadOnlyMemory<byte> data, SerializationContext context, out ReadOnlyMemory<byte> value)
         {
             value = data;
             return true;
         }
         public ValueTask PrepareAsync(ReadOnlyMemory<byte> data, SerializationContext context, CancellationToken cancellationToken = default)
-            => throw new InvalidOperationException("The borrowed deserializer is always prepared.");
+        {
+            throw new InvalidOperationException("The borrowed deserializer is always prepared.");
+        }
     }
 }

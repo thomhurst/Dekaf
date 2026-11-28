@@ -1860,7 +1860,8 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
         List<short> bumpRequests,
         ProducerStateHolder state,
         Action? afterBump = null)
-        => (expectedEpoch, _) =>
+    {
+        return (expectedEpoch, _) =>
         {
             lock (bumpRequests)
             {
@@ -1873,26 +1874,37 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             afterBump?.Invoke();
             return new ValueTask<ProducerIdAndEpoch>(bumped);
         };
+    }
 
     /// <summary>The producer's published state as the test and the send loop share it.</summary>
     private sealed class ProducerStateHolder(ProducerIdAndEpoch initial)
     {
         public ProducerIdAndEpoch Value = initial;
 
-        public ProducerIdAndEpoch Read() => Volatile.Read(ref Value);
+        public ProducerIdAndEpoch Read()
+        {
+            return Volatile.Read(ref Value);
+        }
 
-        public void Write(ProducerIdAndEpoch value) => Volatile.Write(ref Value, value);
+        public void Write(ProducerIdAndEpoch value)
+        {
+            Volatile.Write(ref Value, value);
+        }
     }
 
-    private static TaskCompletionSource<ProduceResponse> NewResponseSource() =>
-        new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private static TaskCompletionSource<ProduceResponse> NewResponseSource()
+    {
+        return new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 
     private static ProducerOptions CreateOptions(
         int maxInFlightRequestsPerConnection = 1,
         int deliveryTimeoutMs = 30_000,
         int retryBackoffMs = 1,
         string? transactionalId = null,
-        int batchSize = 1_048_576) => new()
+        int batchSize = 1_048_576)
+    {
+        return new()
         {
             BootstrapServers = ["localhost:9092"],
             MaxInFlightRequestsPerConnection = maxInFlightRequestsPerConnection,
@@ -1909,6 +1921,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             TransactionalId = transactionalId,
             BatchSize = batchSize
         };
+    }
 
     private (IConnectionPool pool, TestKafkaConnection connection) CreateMockConnection(
         Queue<TaskCompletionSource<ProduceResponse>> responseQueue)
@@ -1930,16 +1943,21 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
     /// </summary>
     private static (ReadyBatch Batch, Task<RecordMetadata> Delivery) CreateTrackedBatch(
         ValueTaskSourcePool<RecordMetadata> pool, long producerId, short producerEpoch)
-        => CreateTrackedBatch(pool, Partition0, producerId, producerEpoch);
+    {
+        return CreateTrackedBatch(pool, Partition0, producerId, producerEpoch);
+    }
 
     private static (ReadyBatch Batch, Task<RecordMetadata> Delivery) CreateTrackedBatch(
         ValueTaskSourcePool<RecordMetadata> pool, TopicPartition topicPartition, long producerId, short producerEpoch,
         int recordCount = 1)
-        => IdempotentSequenceModelTests.CreateTrackedBatch(pool, topicPartition, producerId, producerEpoch, recordCount);
+    {
+        return IdempotentSequenceModelTests.CreateTrackedBatch(pool, topicPartition, producerId, producerEpoch, recordCount);
+    }
 
     /// <summary>One response for several partitions of <see cref="Topic"/>.</summary>
-    private static ProduceResponse CreateResponse(params (int Partition, ErrorCode ErrorCode, long BaseOffset)[] partitions) =>
-        new()
+    private static ProduceResponse CreateResponse(params (int Partition, ErrorCode ErrorCode, long BaseOffset)[] partitions)
+    {
+        return new()
         {
             TopicCount = 1,
             Responses =
@@ -1959,9 +1977,12 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
                 }
             ]
         };
+    }
 
     private static Task WaitForSendsAsync(TestKafkaConnection connection, int count, CancellationToken cancellationToken)
-        => WaitUntilAsync(() => connection.CapturedProduceRequestCount >= count, cancellationToken);
+    {
+        return WaitUntilAsync(() => connection.CapturedProduceRequestCount >= count, cancellationToken);
+    }
 
     private static (int Partition, int RecordCount, long ProducerId, short ProducerEpoch, int BaseSequence)[] StampsOf(
         TestKafkaConnection connection, int request)
@@ -2033,8 +2054,10 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             return ReadyWhen() ? ValueTaskSourceStatus.Succeeded : ValueTaskSourceStatus.Pending;
         }
 
-        public ProduceResponse GetResult(short token) =>
-            Volatile.Read(ref _response) ?? throw new InvalidOperationException("Not answered yet.");
+        public ProduceResponse GetResult(short token)
+        {
+            return Volatile.Read(ref _response) ?? throw new InvalidOperationException("Not answered yet.");
+        }
 
         public void OnCompleted(
             Action<object?> continuation,
@@ -2063,9 +2086,15 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
     {
         private readonly TaskCompletionSource _logged = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+        {
+            return null;
+        }
 
-        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel)
+        {
+            return true;
+        }
 
         public void Log<TState>(
             Microsoft.Extensions.Logging.LogLevel logLevel,
@@ -2080,7 +2109,10 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             }
         }
 
-        public Task WaitAsync(CancellationToken cancellationToken) => _logged.Task.WaitAsync(cancellationToken);
+        public Task WaitAsync(CancellationToken cancellationToken)
+        {
+            return _logged.Task.WaitAsync(cancellationToken);
+        }
     }
 
     /// <summary>
@@ -2091,9 +2123,15 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
     {
         private int _capacityWaits;
 
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+        {
+            return null;
+        }
 
-        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel)
+        {
+            return true;
+        }
 
         public void Log<TState>(
             Microsoft.Extensions.Logging.LogLevel logLevel,
@@ -2109,50 +2147,56 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
         }
 
         public Task WaitForCapacityWaitsAsync(int count, CancellationToken cancellationToken)
-            => WaitUntilAsync(() => Volatile.Read(ref _capacityWaits) >= count, cancellationToken);
+        {
+            return WaitUntilAsync(() => Volatile.Read(ref _capacityWaits) >= count, cancellationToken);
+        }
     }
 
     /// <summary>Broker 1 leads partition 0; <paramref name="partition1Leader"/> leads partition 1.</summary>
-    private static MetadataResponse CreateLeaderMetadata(int partition1Leader) => new()
+    private static MetadataResponse CreateLeaderMetadata(int partition1Leader)
     {
-        Brokers =
-        [
-            new BrokerMetadata { NodeId = 1, Host = "broker-1", Port = 9093 },
-            new BrokerMetadata { NodeId = 2, Host = "broker-2", Port = 9094 }
-        ],
-        Topics =
-        [
-            new TopicMetadata
-            {
-                ErrorCode = ErrorCode.None,
-                Name = Topic,
-                Partitions =
-                [
-                    new PartitionMetadata
-                    {
-                        ErrorCode = ErrorCode.None,
-                        PartitionIndex = 0,
-                        LeaderId = 1,
-                        LeaderEpoch = 1,
-                        ReplicaNodes = [1],
-                        IsrNodes = [1]
-                    },
-                    new PartitionMetadata
-                    {
-                        ErrorCode = ErrorCode.None,
-                        PartitionIndex = 1,
-                        LeaderId = partition1Leader,
-                        LeaderEpoch = partition1Leader,
-                        ReplicaNodes = [partition1Leader],
-                        IsrNodes = [partition1Leader]
-                    }
-                ]
-            }
-        ]
-    };
+        return new()
+        {
+            Brokers =
+            [
+                new BrokerMetadata { NodeId = 1, Host = "broker-1", Port = 9093 },
+                new BrokerMetadata { NodeId = 2, Host = "broker-2", Port = 9094 }
+            ],
+            Topics =
+            [
+                new TopicMetadata
+                {
+                    ErrorCode = ErrorCode.None,
+                    Name = Topic,
+                    Partitions =
+                    [
+                        new PartitionMetadata
+                        {
+                            ErrorCode = ErrorCode.None,
+                            PartitionIndex = 0,
+                            LeaderId = 1,
+                            LeaderEpoch = 1,
+                            ReplicaNodes = [1],
+                            IsrNodes = [1]
+                        },
+                        new PartitionMetadata
+                        {
+                            ErrorCode = ErrorCode.None,
+                            PartitionIndex = 1,
+                            LeaderId = partition1Leader,
+                            LeaderEpoch = partition1Leader,
+                            ReplicaNodes = [partition1Leader],
+                            IsrNodes = [partition1Leader]
+                        }
+                    ]
+                }
+            ]
+        };
+    }
 
-    private static ProduceResponse CreateErrorResponse(string topic, int partition, ErrorCode errorCode) =>
-        new()
+    private static ProduceResponse CreateErrorResponse(string topic, int partition, ErrorCode errorCode)
+    {
+        return new()
         {
             TopicCount = 1,
             Responses =
@@ -2173,11 +2217,14 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
                 }
             ]
         };
+    }
 
-    private static int GetEpochBumpRequestedForEpoch(BrokerSender sender) =>
-        (int)typeof(BrokerSender).GetField(
+    private static int GetEpochBumpRequestedForEpoch(BrokerSender sender)
+    {
+        return (int)typeof(BrokerSender).GetField(
             "_epochBumpRequestedForEpoch",
             BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(sender)!;
+    }
 
     private static async Task WaitUntilAsync(Func<bool> predicate, CancellationToken cancellationToken)
     {

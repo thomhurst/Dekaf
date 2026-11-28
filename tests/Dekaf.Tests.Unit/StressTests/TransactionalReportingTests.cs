@@ -162,18 +162,21 @@ public sealed class TransactionalReportingTests
         };
     }
 
-    private static TransactionVerificationSnapshot CreateVerification(long duplicateMessages = 0) => new()
+    private static TransactionVerificationSnapshot CreateVerification(long duplicateMessages = 0)
     {
-        AcceptedMessages = 100,
-        CommittedMessages = 75,
-        AbortedMessages = 25,
-        DeliveredMessages = 75,
-        DuplicateMessages = duplicateMessages,
-        ShortfallMessages = 0,
-        LeakedAbortedMessages = 0,
-        UnexpectedMessages = 0,
-        MissingSentinelPartitions = 0,
-        SentinelCommitFailed = false,
-        FailureSamples = duplicateMessages == 0 ? [] : ["Duplicate committed index 1."]
-    };
+        return new()
+        {
+            AcceptedMessages = 100,
+            CommittedMessages = 75,
+            AbortedMessages = 25,
+            DeliveredMessages = 75,
+            DuplicateMessages = duplicateMessages,
+            ShortfallMessages = 0,
+            LeakedAbortedMessages = 0,
+            UnexpectedMessages = 0,
+            MissingSentinelPartitions = 0,
+            SentinelCommitFailed = false,
+            FailureSamples = duplicateMessages == 0 ? [] : ["Duplicate committed index 1."]
+        };
+    }
 }

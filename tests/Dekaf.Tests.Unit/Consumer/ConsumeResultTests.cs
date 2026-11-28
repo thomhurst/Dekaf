@@ -614,8 +614,9 @@ public class ConsumeResultTests
         await Assert.That(result.TryGetHeader("ce_id", out _)).IsFalse();
     }
 
-    private static ConsumeResult<string, string> CreatePooledResult(Header[] pooledHeaders, PendingFetchData pending) =>
-        new(
+    private static ConsumeResult<string, string> CreatePooledResult(Header[] pooledHeaders, PendingFetchData pending)
+    {
+        return new(
             topic: "test-topic",
             partition: 0,
             offset: 0,
@@ -631,6 +632,7 @@ public class ConsumeResultTests
             leaderEpoch: null,
             keyDeserializer: null,
             valueDeserializer: null);
+    }
 
     private static long MeasureLookupAllocations(ConsumeResult<string, string> result)
     {

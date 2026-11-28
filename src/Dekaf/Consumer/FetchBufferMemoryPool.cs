@@ -318,7 +318,10 @@ internal sealed class FetchBufferMemoryReservation : IResponseMemoryReservation
     private sealed class FetchBufferMemoryReservationPool()
         : ObjectPool<FetchBufferMemoryReservation>(maxPoolSize: 128)
     {
-        protected override FetchBufferMemoryReservation Create() => new();
+        protected override FetchBufferMemoryReservation Create()
+        {
+            return new();
+        }
 
         protected override void Reset(FetchBufferMemoryReservation item)
         {

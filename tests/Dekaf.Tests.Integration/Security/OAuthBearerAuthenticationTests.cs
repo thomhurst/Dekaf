@@ -405,8 +405,10 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
             return result;
         }
 
-        private static string DecodeFormValue(string value) =>
-            Uri.UnescapeDataString(value.Replace('+', ' '));
+        private static string DecodeFormValue(string value)
+        {
+            return Uri.UnescapeDataString(value.Replace('+', ' '));
+        }
 
         private readonly record struct HttpRequest(string Body);
     }

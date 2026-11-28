@@ -178,16 +178,20 @@ public sealed class StreamsTopologyDescriptionNodeData
         };
     }
 
-    private static void WriteNames(ref KafkaProtocolWriter writer, IReadOnlyList<string> names) =>
+    private static void WriteNames(ref KafkaProtocolWriter writer, IReadOnlyList<string> names)
+    {
         writer.WriteCompactArray(
             names,
             static (ref KafkaProtocolWriter w, string name) => w.WriteCompactString(name));
+    }
 
-    private static IReadOnlyList<string> ReadNames(ref KafkaProtocolReader reader) =>
-        reader.ReadCompactArray(
+    private static IReadOnlyList<string> ReadNames(ref KafkaProtocolReader reader)
+    {
+        return reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => r.ReadCompactString() ?? string.Empty,
             minElementSize: 1,
             maxCount: StreamsTopologyDescriptionData.MaxNameCount);
+    }
 }
 
 /// <summary>

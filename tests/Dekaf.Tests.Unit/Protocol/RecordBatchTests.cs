@@ -857,7 +857,10 @@ public class RecordBatchTests
             get; private set;
         }
 
-        public void Dispose() => WasDisposed = true;
+        public void Dispose()
+        {
+            WasDisposed = true;
+        }
     }
 
     [Test]
@@ -1058,7 +1061,10 @@ public class RecordBatchTests
             get; private set;
         }
 
-        public void Dispose() => IsDisposed = true;
+        public void Dispose()
+        {
+            IsDisposed = true;
+        }
     }
 
     #endregion
@@ -1287,34 +1293,37 @@ public class RecordBatchTests
             checkCrcs);
     }
 
-    private static RecordBatch CreateTwoRecordBatch(Header[]? headers = null) => new()
+    private static RecordBatch CreateTwoRecordBatch(Header[]? headers = null)
     {
-        BaseOffset = 0,
-        BaseTimestamp = 1000,
-        MaxTimestamp = 1001,
-        LastOffsetDelta = 1,
-        Records =
-        [
-            new Record
-            {
-                OffsetDelta = 0,
-                TimestampDelta = 0,
-                Key = "key-0"u8.ToArray(),
-                Value = "value-0"u8.ToArray(),
-                Headers = headers,
-                HeaderCount = headers?.Length ?? 0
-            },
-            new Record
-            {
-                OffsetDelta = 1,
-                TimestampDelta = 1,
-                Key = "key-1"u8.ToArray(),
-                Value = "value-1"u8.ToArray(),
-                Headers = headers,
-                HeaderCount = headers?.Length ?? 0
-            }
-        ]
-    };
+        return new()
+        {
+            BaseOffset = 0,
+            BaseTimestamp = 1000,
+            MaxTimestamp = 1001,
+            LastOffsetDelta = 1,
+            Records =
+            [
+                new Record
+                {
+                    OffsetDelta = 0,
+                    TimestampDelta = 0,
+                    Key = "key-0"u8.ToArray(),
+                    Value = "value-0"u8.ToArray(),
+                    Headers = headers,
+                    HeaderCount = headers?.Length ?? 0
+                },
+                new Record
+                {
+                    OffsetDelta = 1,
+                    TimestampDelta = 1,
+                    Key = "key-1"u8.ToArray(),
+                    Value = "value-1"u8.ToArray(),
+                    Headers = headers,
+                    HeaderCount = headers?.Length ?? 0
+                }
+            ]
+        };
+    }
 
     private static byte[] EncodeRecords(IReadOnlyList<Record> records)
     {

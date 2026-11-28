@@ -62,7 +62,10 @@ internal sealed class OutboxRemoteNotifications(int bucketCount)
         Signal();
     }
 
-    private void Signal() => _ready.Writer.TryWrite(0);
+    private void Signal()
+    {
+        _ready.Writer.TryWrite(0);
+    }
 
     public async ValueTask<int> ReadAsync(Memory<int> destination, CancellationToken cancellationToken)
     {

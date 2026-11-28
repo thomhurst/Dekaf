@@ -374,7 +374,8 @@ public sealed partial class AdminClientRemoveMembersTests
             Arg.Any<DescribeGroupsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>());
     }
 
-    private static void SetupMemberDiscovery(IKafkaConnection connection, params DescribeGroupsResponseMember[] members) =>
+    private static void SetupMemberDiscovery(IKafkaConnection connection, params DescribeGroupsResponseMember[] members)
+    {
         connection.SendAsync<DescribeGroupsRequest, DescribeGroupsResponse>(Arg.Any<DescribeGroupsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(new DescribeGroupsResponse
             {
@@ -388,4 +389,5 @@ public sealed partial class AdminClientRemoveMembersTests
                     Members = members
                 }]
             }));
+    }
 }

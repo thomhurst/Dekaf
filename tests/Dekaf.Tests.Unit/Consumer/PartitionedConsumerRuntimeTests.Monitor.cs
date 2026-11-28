@@ -341,5 +341,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
     }
 
     private static long Arrival(OutstandingRecordTimeline timeline, long offset)
-        => timeline.TryGetArrivalUtcTicks(offset, out var ticks) ? ticks : -1;
+    {
+        return timeline.TryGetArrivalUtcTicks(offset, out var ticks) ? ticks : -1;
+    }
 }

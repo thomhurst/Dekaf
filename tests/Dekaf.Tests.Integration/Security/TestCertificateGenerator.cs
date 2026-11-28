@@ -258,13 +258,15 @@ internal sealed class TestCertificateGenerator : IDisposable
         DateTimeOffset? notBefore = null,
         DateTimeOffset? notAfter = null,
         X509Certificate2? issuer = null)
-        => GenerateSignedCertificate(
+    {
+        return GenerateSignedCertificate(
             issuer ?? CaCertificate,
             "CN=kafka-broker, O=Dekaf Test, C=US",
             isServer: true,
             out _,
             notBefore,
             notAfter);
+    }
 
     /// <summary>
     /// Generates an intermediate CA certificate, with its private key, signed by this generator's CA.
@@ -336,7 +338,9 @@ internal sealed class TestCertificateGenerator : IDisposable
     }
 
     internal static string ExportCertificateToPem(X509Certificate2 cert)
-        => cert.ExportCertificatePem();
+    {
+        return cert.ExportCertificatePem();
+    }
 
     internal static void ExportCertificateToPemFile(X509Certificate2 cert, string path)
     {

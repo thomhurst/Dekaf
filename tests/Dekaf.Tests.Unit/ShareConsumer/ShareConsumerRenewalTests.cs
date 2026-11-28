@@ -1443,8 +1443,10 @@ public sealed partial class ShareConsumerRenewalTests
             get; private set;
         }
 
-        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
-            Serializers.String.Deserialize(data, context);
+        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return Serializers.String.Deserialize(data, context);
+        }
 
         public bool TryDeserialize(ReadOnlyMemory<byte> data, SerializationContext context, out string value)
         {
@@ -1465,8 +1467,10 @@ public sealed partial class ShareConsumerRenewalTests
         }
 
         public ValueTask PrepareAsync(ReadOnlyMemory<byte> data, SerializationContext context,
-            CancellationToken cancellationToken = default) =>
-            ValueTask.FromException(new InvalidOperationException("Preparation failure"));
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromException(new InvalidOperationException("Preparation failure"));
+        }
     }
 
     private static Fixture CreateFixture(
@@ -1570,8 +1574,10 @@ public sealed partial class ShareConsumerRenewalTests
             get;
         } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
-            Serializers.String.Deserialize(data, context);
+        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return Serializers.String.Deserialize(data, context);
+        }
 
         public bool TryDeserialize(ReadOnlyMemory<byte> data, SerializationContext context, out string value)
         {
@@ -1644,7 +1650,8 @@ public sealed partial class ShareConsumerRenewalTests
     }
 
     private static Dictionary<TopicPartition, List<AcknowledgementBatchData>> RenewalAcknowledgements()
-        => new()
+    {
+        return new()
         {
             [new TopicPartition("topic", 0)] =
             [
@@ -1654,9 +1661,11 @@ public sealed partial class ShareConsumerRenewalTests
                     [(byte)AcknowledgeType.Renew])
             ]
         };
+    }
 
     private static Dictionary<TopicPartition, List<AcknowledgementBatchData>> TerminalAcknowledgements()
-        => new()
+    {
+        return new()
         {
             [new TopicPartition("topic", 0)] =
             [
@@ -1666,10 +1675,12 @@ public sealed partial class ShareConsumerRenewalTests
                     [(byte)AcknowledgeType.Accept])
             ]
         };
+    }
 
     private static ShareAcknowledgeResponse CreateAcknowledgeResponse(
         params (int Partition, ErrorCode ErrorCode)[] partitions)
-        => new()
+    {
+        return new()
         {
             ErrorCode = ErrorCode.None,
             Responses =
@@ -1688,9 +1699,11 @@ public sealed partial class ShareConsumerRenewalTests
             ],
             NodeEndpoints = []
         };
+    }
 
     private static Dictionary<TopicPartition, List<AcknowledgementBatchData>> RenewalAcknowledgementsForBothPartitions()
-        => new()
+    {
+        return new()
         {
             [new TopicPartition("topic", 0)] =
             [
@@ -1707,9 +1720,11 @@ public sealed partial class ShareConsumerRenewalTests
                     [(byte)AcknowledgeType.Renew])
             ]
         };
+    }
 
     private static Dictionary<TopicPartition, List<AcknowledgementBatchData>> MixedAcknowledgements()
-        => new()
+    {
+        return new()
         {
             [new TopicPartition("topic", 0)] =
             [
@@ -1726,18 +1741,23 @@ public sealed partial class ShareConsumerRenewalTests
                     [(byte)AcknowledgeType.Renew, (byte)AcknowledgeType.Reject])
             ]
         };
+    }
 
     private static int[] AcknowledgedPartitions(ShareFetchRequest request)
-        => request.Topics
+    {
+        return request.Topics
             .SelectMany(static topic => topic.Partitions)
             .Where(static partition => partition.AcknowledgementBatches is { Count: > 0 })
             .Select(static partition => partition.PartitionIndex)
             .ToArray();
+    }
 
     private static ShareConsumeResult<string, string> CreateRecord(
         int partition = 0,
         long offset = 42,
-        string topic = "topic") => new()
+        string topic = "topic")
+    {
+        return new()
         {
             Topic = topic,
             Partition = partition,
@@ -1745,23 +1765,27 @@ public sealed partial class ShareConsumerRenewalTests
             Value = "value",
             DeliveryCount = 1
         };
+    }
 
     private static Task InvokeShareFetchAsync(
         KafkaShareConsumer<string, string> consumer,
         Dictionary<TopicPartition, List<AcknowledgementBatchData>> acknowledgements,
         List<TopicPartition>? partitions = null)
-        => (Task)InvokePrivate(
+    {
+        return (Task)InvokePrivate(
             consumer,
             "SendShareFetchForPartitionsAsync",
             1,
             partitions ?? [new TopicPartition("topic", 0)],
             acknowledgements,
             CancellationToken.None)!;
+    }
 
     private static Task InvokeShareAcknowledgeAsync(
         KafkaShareConsumer<string, string> consumer,
         Dictionary<TopicPartition, List<AcknowledgementBatchData>> acknowledgements)
-        => (Task)InvokePrivate(
+    {
+        return (Task)InvokePrivate(
             consumer,
             "SendAcknowledgeAsync",
             1,
@@ -1769,20 +1793,25 @@ public sealed partial class ShareConsumerRenewalTests
             false,
             CancellationToken.None,
             false)!;
+    }
 
     private static void ApplySuccessfulAcknowledgements(
         KafkaShareConsumer<string, string> consumer,
         Dictionary<TopicPartition, List<AcknowledgementBatchData>> acknowledgements)
-        => InvokePrivate(consumer, "ApplySuccessfulAcknowledgements", acknowledgements, System.Diagnostics.Stopwatch.GetTimestamp());
+    {
+        InvokePrivate(consumer, "ApplySuccessfulAcknowledgements", acknowledgements, System.Diagnostics.Stopwatch.GetTimestamp());
+    }
 
     private static List<ShareConsumeResult<string, string>> GetActiveRenewedRecords(
         KafkaShareConsumer<string, string> consumer,
         IReadOnlySet<TopicPartition> assignment)
-        => (List<ShareConsumeResult<string, string>>)InvokePrivate(
+    {
+        return (List<ShareConsumeResult<string, string>>)InvokePrivate(
             consumer,
             "GetActiveRenewedRecords",
             assignment,
             10)!;
+    }
 
     private static bool HasPendingAcknowledgements(
         KafkaShareConsumer<string, string> consumer)
@@ -1848,9 +1877,11 @@ public sealed partial class ShareConsumerRenewalTests
         KafkaShareConsumer<string, string> consumer,
         string methodName,
         params object?[] arguments)
-        => typeof(KafkaShareConsumer<string, string>)
+    {
+        return typeof(KafkaShareConsumer<string, string>)
             .GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(consumer, arguments);
+    }
 
     private static void SetMemberId(
         KafkaShareConsumer<string, string> consumer,
@@ -2052,9 +2083,11 @@ public sealed partial class ShareConsumerRenewalTests
             TRequest request, short apiVersion, CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => BeforeWrite is null
+        {
+            return BeforeWrite is null
                 ? SendCoreAsync<TRequest, TResponse>(request, apiVersion, cancellationToken)
                 : SendAfterWriteWaitAsync<TRequest, TResponse>(request, apiVersion, null, cancellationToken);
+        }
 
         public ValueTask<TResponse> SendWithWriteObservationAsync<TRequest, TResponse>(
             TRequest request, short apiVersion, Action requestWriteStarted,
@@ -2077,7 +2110,9 @@ public sealed partial class ShareConsumerRenewalTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         private async ValueTask<TResponse> SendAfterWriteWaitAsync<TRequest, TResponse>(
             TRequest request, short apiVersion, Action? requestWriteStarted, CancellationToken cancellationToken)
@@ -2227,15 +2262,21 @@ public sealed partial class ShareConsumerRenewalTests
 
         private static async ValueTask<TResponse> AwaitFetchAsync<TResponse>(ValueTask<ShareFetchResponse> response)
             where TResponse : IKafkaResponse
-            => (TResponse)(IKafkaResponse)await response;
+        {
+            return (TResponse)(IKafkaResponse)await response;
+        }
 
         private static async ValueTask<TResponse> AwaitAcknowledgementAsync<TResponse>(ValueTask<ShareAcknowledgeResponse> response)
             where TResponse : IKafkaResponse
-            => (TResponse)(IKafkaResponse)await response;
+        {
+            return (TResponse)(IKafkaResponse)await response;
+        }
 
         private static async ValueTask<TResponse> AwaitMetadataAsync<TResponse>(ValueTask<MetadataResponse> pending)
             where TResponse : IKafkaResponse
-            => (TResponse)(IKafkaResponse)await pending;
+        {
+            return (TResponse)(IKafkaResponse)await pending;
+        }
 
         private static async Task<TResponse> CompletePausedFetchAsync<TResponse>(Task pause, TResponse response,
             CancellationToken cancellationToken)
@@ -2268,7 +2309,9 @@ public sealed partial class ShareConsumerRenewalTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(
             TRequest request,
@@ -2276,7 +2319,9 @@ public sealed partial class ShareConsumerRenewalTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
@@ -2284,7 +2329,9 @@ public sealed partial class ShareConsumerRenewalTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
@@ -2292,11 +2339,18 @@ public sealed partial class ShareConsumerRenewalTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
-            => ValueTask.CompletedTask;
+        {
+            return ValueTask.CompletedTask;
+        }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 }

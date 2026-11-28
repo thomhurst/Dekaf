@@ -150,7 +150,9 @@ public sealed class PooledCompletionSourceMetricsTests
 
     private static bool Complete(
         PooledValueTaskSource<RecordMetadata> source,
-        CompletionKind completionKind) => completionKind switch
+        CompletionKind completionKind)
+    {
+        return completionKind switch
         {
             CompletionKind.Result => PooledCompletionSource.TrySetResult(source, new RecordMetadata
             {
@@ -165,6 +167,7 @@ public sealed class PooledCompletionSourceMetricsTests
             CompletionKind.Canceled => PooledCompletionSource.TrySetCanceled(source, CancellationToken.None),
             _ => throw new ArgumentOutOfRangeException(nameof(completionKind))
         };
+    }
 
     public enum CompletionKind
     {

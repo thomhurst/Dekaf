@@ -170,13 +170,16 @@ public sealed class ConsumerRecordFilterIntegrationTests(KafkaTestContainer kafk
         IKafkaProducer<string, string> producer,
         string topic,
         string route,
-        string value) => producer.ProduceAsync(new ProducerMessage<string, string>
+        string value)
+    {
+        return producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = route,
             Value = value,
             Headers = Headers.Create("route", route)
         });
+    }
 
     private sealed class RouteHeaderFilter : IConsumerRecordFilter
     {

@@ -86,15 +86,18 @@ public sealed class ResourceTrendAnalyzerTests
         await Assert.That(analysis.Failures).Contains(x => x.Contains("at least 60", StringComparison.OrdinalIgnoreCase));
     }
 
-    private static ResourceTrendThresholds CreateThresholds() => new()
+    private static ResourceTrendThresholds CreateThresholds()
     {
-        WarmupMinutes = 30,
-        MinimumSampleCount = 30,
-        MaxWorkingSetSlopeMibPerHour = 8,
-        MaxGcHeapSlopeMibPerHour = 4,
-        MaxLohSlopeMibPerHour = 2,
-        MaxThroughputDecayPercentPerHour = 5
-    };
+        return new()
+        {
+            WarmupMinutes = 30,
+            MinimumSampleCount = 30,
+            MaxWorkingSetSlopeMibPerHour = 8,
+            MaxGcHeapSlopeMibPerHour = 4,
+            MaxLohSlopeMibPerHour = 2,
+            MaxThroughputDecayPercentPerHour = 5
+        };
+    }
 
     private static List<ResourceSample> CreateSamples(
         int count,

@@ -3077,14 +3077,16 @@ public sealed class JsonSchemaValidationTests
     private static SchemaRule CreateRule(
         string name,
         string type,
-        SchemaRuleMode mode = SchemaRuleMode.Write) =>
-        new()
+        SchemaRuleMode mode = SchemaRuleMode.Write)
+    {
+        return new()
         {
             Name = name,
             Type = type,
             Kind = SchemaRuleKind.Transform,
             Mode = mode
         };
+    }
 
     private static byte[] CreateDeepEqualityPayload(int depth, int rightLeaf)
     {
@@ -3222,19 +3224,27 @@ public sealed class JsonSchemaValidationTests
             string topic,
             string? recordType,
             bool isKey,
-            CancellationToken cancellationToken = default) =>
-            new(subject);
+            CancellationToken cancellationToken = default)
+        {
+            return new(subject);
+        }
     }
 
     private sealed class PassThroughRuleExecutor : ISchemaRegistryRuleExecutor
     {
         public ReadOnlyMemory<byte> TransformSerializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleContext context) => payload;
+            SchemaRegistryRuleContext context)
+        {
+            return payload;
+        }
 
         public ReadOnlyMemory<byte> TransformDeserializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleContext context) => payload;
+            SchemaRegistryRuleContext context)
+        {
+            return payload;
+        }
     }
 
     private sealed class PassThroughRuleHandler(string type, bool copyPayload = false) :
@@ -3244,11 +3254,17 @@ public sealed class JsonSchemaValidationTests
 
         public ReadOnlyMemory<byte> TransformSerializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleHandlerContext context) => copyPayload ? payload.ToArray() : payload;
+            SchemaRegistryRuleHandlerContext context)
+        {
+            return copyPayload ? payload.ToArray() : payload;
+        }
 
         public ReadOnlyMemory<byte> TransformDeserializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleHandlerContext context) => copyPayload ? payload.ToArray() : payload;
+            SchemaRegistryRuleHandlerContext context)
+        {
+            return copyPayload ? payload.ToArray() : payload;
+        }
 
         public ReadOnlyMemory<byte> TransformDeserializedPayload(
             ReadOnlyMemory<byte> payload,
@@ -3264,11 +3280,17 @@ public sealed class JsonSchemaValidationTests
     {
         public ReadOnlyMemory<byte> TransformSerializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleContext context) => copyPayload ? payload.ToArray() : payload;
+            SchemaRegistryRuleContext context)
+        {
+            return copyPayload ? payload.ToArray() : payload;
+        }
 
         public ReadOnlyMemory<byte> TransformDeserializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleContext context) => copyPayload ? payload.ToArray() : payload;
+            SchemaRegistryRuleContext context)
+        {
+            return copyPayload ? payload.ToArray() : payload;
+        }
     }
 
     private sealed class ReplacingLegacyRuleExecutor(ReadOnlyMemory<byte> replacement)
@@ -3276,11 +3298,17 @@ public sealed class JsonSchemaValidationTests
     {
         public ReadOnlyMemory<byte> TransformSerializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleContext context) => payload;
+            SchemaRegistryRuleContext context)
+        {
+            return payload;
+        }
 
         public ReadOnlyMemory<byte> TransformDeserializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleContext context) => replacement;
+            SchemaRegistryRuleContext context)
+        {
+            return replacement;
+        }
     }
 
     private sealed class ReplacingRuleHandler(

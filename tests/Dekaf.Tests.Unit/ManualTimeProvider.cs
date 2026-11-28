@@ -10,8 +10,14 @@ internal sealed class ManualTimeProvider : TimeProvider
     private long _ticks = TimeSpan.TicksPerSecond;
 
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-    public override long GetTimestamp() => Interlocked.Read(ref _ticks);
-    public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch.AddTicks(GetTimestamp());
+    public override long GetTimestamp()
+    {
+        return Interlocked.Read(ref _ticks);
+    }
+    public override DateTimeOffset GetUtcNow()
+    {
+        return DateTimeOffset.UnixEpoch.AddTicks(GetTimestamp());
+    }
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
@@ -115,7 +121,10 @@ internal sealed class ManualTimeProvider : TimeProvider
             return true;
         }
 
-        internal void Invoke() => callback(state);
+        internal void Invoke()
+        {
+            callback(state);
+        }
         public void Dispose()
         {
             lock (owner._gate)

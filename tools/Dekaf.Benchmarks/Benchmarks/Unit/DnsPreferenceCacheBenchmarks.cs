@@ -35,17 +35,29 @@ public class DnsPreferenceCacheBenchmarks
     }
 
     [Benchmark]
-    public void MarkSuccessful() => _resolver.MarkSuccessful(
-        _hosts[_index++ & (HostCount - 1)], 9092, ClientDnsLookup.UseAllDnsIps, _successful);
+    public void MarkSuccessful()
+    {
+        _resolver.MarkSuccessful(
+            _hosts[_index++ & (HostCount - 1)], 9092, ClientDnsLookup.UseAllDnsIps, _successful);
+    }
 
     [Benchmark]
-    public IPAddress Resolve() => _resolver.ResolveAsync(
-        _hosts[_index++ & (HostCount - 1)], 9092, ClientDnsLookup.UseAllDnsIps, default).GetAwaiter().GetResult()[0].Address;
+    public IPAddress Resolve()
+    {
+        return _resolver.ResolveAsync(
+            _hosts[_index++ & (HostCount - 1)], 9092, ClientDnsLookup.UseAllDnsIps, default).GetAwaiter().GetResult()[0].Address;
+    }
 
     private sealed class Lookup(IPAddress successful) : IDnsLookup
     {
         private readonly IPAddress[] _addresses = [IPAddress.Parse("192.0.2.10"), successful];
-        public ValueTask<IPAddress[]> GetHostAddressesAsync(string host, CancellationToken cancellationToken) => ValueTask.FromResult(_addresses);
-        public ValueTask<IPHostEntry> GetHostEntryAsync(string host, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public ValueTask<IPAddress[]> GetHostAddressesAsync(string host, CancellationToken cancellationToken)
+        {
+            return ValueTask.FromResult(_addresses);
+        }
+        public ValueTask<IPHostEntry> GetHostEntryAsync(string host, CancellationToken cancellationToken)
+        {
+            throw new NotSupportedException();
+        }
     }
 }

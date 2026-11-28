@@ -35,7 +35,9 @@ public static class AspireDekafShareConsumerExtensions
         string connectionName,
         Action<DekafShareConsumerSettings>? configureSettings = null,
         Action<IServiceProvider, ShareConsumerBuilder<TKey, TValue>>? configureBuilder = null)
-        => AddShareConsumer(builder, connectionName, serviceKey: null, configureSettings, configureBuilder);
+    {
+        AddShareConsumer(builder, connectionName, serviceKey: null, configureSettings, configureBuilder);
+    }
 
     /// <inheritdoc cref="AddDekafShareConsumer{TKey, TValue}(IHostApplicationBuilder, string, Action{DekafShareConsumerSettings}?, Action{IServiceProvider, ShareConsumerBuilder{TKey, TValue}}?)"/>
     [RequiresDynamicCode(DekafAspireRegistration.RequiresDynamicCodeMessage)]
@@ -106,7 +108,9 @@ public static class AspireDekafShareConsumerExtensions
         Action<DekafShareConsumerSettings>? configureSettings = null,
         Action<IServiceProvider, ShareConsumerBuilder<TKey, TValue>>? configureBuilder = null)
         where TService : KafkaShareConsumerService<TKey, TValue>
-        => AddShareConsumerService<TService, TKey, TValue>(builder, connectionName, serviceKey: null, configureSettings, configureBuilder);
+    {
+        AddShareConsumerService<TService, TKey, TValue>(builder, connectionName, serviceKey: null, configureSettings, configureBuilder);
+    }
 
     /// <summary>Registers a keyed share consumer and a hosted <typeparamref name="TService"/> that processes its records.</summary>
     /// <typeparam name="TService">The hosted share consumer service.</typeparam>

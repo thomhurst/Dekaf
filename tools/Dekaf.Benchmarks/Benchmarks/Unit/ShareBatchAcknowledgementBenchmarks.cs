@@ -129,7 +129,10 @@ public class ShareBatchAcknowledgementBenchmarks
     }
 
     [GlobalCleanup]
-    public ValueTask Cleanup() => _consumer.DisposeAsync();
+    public ValueTask Cleanup()
+    {
+        return _consumer.DisposeAsync();
+    }
 
     private ValueTask<ShareConsumeBatch<int, int>> ParseAsync()
     {
@@ -151,5 +154,8 @@ public class ShareBatchAcknowledgementBenchmarks
         return batch.DeliveredCount;
     }
 
-    private static AcknowledgeType Disposition(int index) => (AcknowledgeType)(1 + index % 3);
+    private static AcknowledgeType Disposition(int index)
+    {
+        return (AcknowledgeType)(1 + index % 3);
+    }
 }

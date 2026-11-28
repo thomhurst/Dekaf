@@ -35,26 +35,36 @@ public class ConsumeResultConstructionBenchmarks
     }
 
     [GlobalSetup]
-    public void Setup() =>
+    public void Setup()
+    {
         _headerOwner = PendingFetchData.Create(
             "benchmark-topic",
             partitionIndex: 0,
             Array.Empty<RecordBatch>());
+    }
 
     [GlobalCleanup]
-    public void Cleanup() => _headerOwner.Dispose();
+    public void Cleanup()
+    {
+        _headerOwner.Dispose();
+    }
 
     [Benchmark(Baseline = true)]
-    public ConsumeResult<string, string> SynchronousDeserializers() =>
-        Create(Serializers.String, Serializers.String);
+    public ConsumeResult<string, string> SynchronousDeserializers()
+    {
+        return Create(Serializers.String, Serializers.String);
+    }
 
     [Benchmark]
-    public ConsumeResult<string, string> NullDeserializers() =>
-        Create(keyDeserializer: null, valueDeserializer: null);
+    public ConsumeResult<string, string> NullDeserializers()
+    {
+        return Create(keyDeserializer: null, valueDeserializer: null);
+    }
 
     [Benchmark]
-    public ConsumeResult<string, string> AlreadyDeserializedConstructor() =>
-        new(
+    public ConsumeResult<string, string> AlreadyDeserializedConstructor()
+    {
+        return new(
             topic: "benchmark-topic",
             partition: 0,
             offset: 1,
@@ -66,16 +76,20 @@ public class ConsumeResultConstructionBenchmarks
             timestampMs: 0,
             timestampType: TimestampType.CreateTime,
             leaderEpoch: null);
+    }
 
     [Benchmark]
-    public ConsumeResult<string, string> PartitionEof() =>
-        ConsumeResult<string, string>.CreatePartitionEof("benchmark-topic", partition: 0, offset: 1);
+    public ConsumeResult<string, string> PartitionEof()
+    {
+        return ConsumeResult<string, string>.CreatePartitionEof("benchmark-topic", partition: 0, offset: 1);
+    }
 
     private static ConsumeResult<string, string> Create(
         IDeserializer<string>? keyDeserializer,
         IDeserializer<string>? valueDeserializer,
-        bool isPartitionEof = false) =>
-        new(
+        bool isPartitionEof = false)
+    {
+        return new(
             topic: "benchmark-topic",
             partition: 0,
             offset: 1,
@@ -90,4 +104,5 @@ public class ConsumeResultConstructionBenchmarks
             keyDeserializer,
             valueDeserializer,
             isPartitionEof);
+    }
 }

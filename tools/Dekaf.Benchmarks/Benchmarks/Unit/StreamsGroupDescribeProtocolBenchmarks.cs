@@ -19,13 +19,22 @@ public class StreamsGroupDescribeProtocolBenchmarks
     private readonly byte[] _responseV1WithDescription = Encode(version: 1, includeDescription: true);
 
     [Benchmark(Baseline = true)]
-    public int ReadDescribeResponseV0() => Read(_responseV0, version: 0);
+    public int ReadDescribeResponseV0()
+    {
+        return Read(_responseV0, version: 0);
+    }
 
     [Benchmark]
-    public int ReadDescribeResponseV1() => Read(_responseV1, version: 1);
+    public int ReadDescribeResponseV1()
+    {
+        return Read(_responseV1, version: 1);
+    }
 
     [Benchmark]
-    public int ReadDescribeResponseV1WithTopologyDescription() => Read(_responseV1WithDescription, version: 1);
+    public int ReadDescribeResponseV1WithTopologyDescription()
+    {
+        return Read(_responseV1WithDescription, version: 1);
+    }
 
     private static int Read(byte[] payload, short version)
     {
@@ -99,23 +108,26 @@ public class StreamsGroupDescribeProtocolBenchmarks
         };
     }
 
-    private static StreamsTopologyDescriptionData Description() => new()
+    private static StreamsTopologyDescriptionData Description()
     {
-        Subtopologies =
-        [
-            new StreamsTopologyDescriptionSubtopologyData
-            {
-                SubtopologyId = "0",
-                Nodes =
-                [
-                    Node("KSTREAM-SOURCE-0000000000", 1, ["input"], null, [], ["KSTREAM-AGGREGATE-0000000001"]),
-                    Node("KSTREAM-AGGREGATE-0000000001", 2, [], null, ["counts"], ["KSTREAM-SINK-0000000002"]),
-                    Node("KSTREAM-SINK-0000000002", 3, [], "output", [], [])
-                ]
-            }
-        ],
-        GlobalStores = []
-    };
+        return new()
+        {
+            Subtopologies =
+            [
+                new StreamsTopologyDescriptionSubtopologyData
+                {
+                    SubtopologyId = "0",
+                    Nodes =
+                    [
+                        Node("KSTREAM-SOURCE-0000000000", 1, ["input"], null, [], ["KSTREAM-AGGREGATE-0000000001"]),
+                        Node("KSTREAM-AGGREGATE-0000000001", 2, [], null, ["counts"], ["KSTREAM-SINK-0000000002"]),
+                        Node("KSTREAM-SINK-0000000002", 3, [], "output", [], [])
+                    ]
+                }
+            ],
+            GlobalStores = []
+        };
+    }
 
     private static StreamsTopologyDescriptionNodeData Node(
         string name,
@@ -123,7 +135,9 @@ public class StreamsGroupDescribeProtocolBenchmarks
         IReadOnlyList<string> sourceTopics,
         string? sinkTopic,
         IReadOnlyList<string> stores,
-        IReadOnlyList<string> successors) => new()
+        IReadOnlyList<string> successors)
+    {
+        return new()
         {
             Name = name,
             NodeType = nodeType,
@@ -132,4 +146,5 @@ public class StreamsGroupDescribeProtocolBenchmarks
             Stores = stores,
             Successors = successors
         };
+    }
 }

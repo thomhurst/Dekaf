@@ -71,20 +71,24 @@ public sealed class TopicRoutingSerializer<TBase> :
     public ValueTask PrepareAsync(
         TBase value,
         SerializationContext context,
-        CancellationToken cancellationToken = default) =>
-        _routes.RequiresSerializerPreparation && value is not null &&
+        CancellationToken cancellationToken = default)
+    {
+        return _routes.RequiresSerializerPreparation && value is not null &&
         _routes.TryGetRoute(context.Topic, out var route)
             ? route.PrepareAsync(value, context, cancellationToken)
             : default;
+    }
 
     ValueTask<SerializerPreparationAdmission> IAsyncSerializerPreparationAdmission<TBase>.PrepareForSerializationAsync(
         TBase value,
         SerializationContext context,
-        CancellationToken cancellationToken) =>
-        _routes.RequiresSerializerPreparation && value is not null &&
+        CancellationToken cancellationToken)
+    {
+        return _routes.RequiresSerializerPreparation && value is not null &&
         _routes.TryGetRoute(context.Topic, out var route)
             ? route.PrepareForSerializationAsync(value, context, cancellationToken)
             : default;
+    }
 
     void IAsyncSerializerPreparationAdmission<TBase>.SerializePrepared<TWriter>(
         TBase value,
@@ -104,12 +108,14 @@ public sealed class TopicRoutingSerializer<TBase> :
     private static SerializationException MissingRoute(
         string routeKind,
         string routeValue,
-        SerializationContext context) =>
-        new($"No {routeKind} serializer route is registered for '{routeValue}'.")
+        SerializationContext context)
+    {
+        return new($"No {routeKind} serializer route is registered for '{routeValue}'.")
         {
             Topic = context.Topic,
             Component = context.Component
         };
+    }
 }
 
 /// <summary>
@@ -188,20 +194,24 @@ public sealed class TypeRoutingSerializer<TBase> :
     public ValueTask PrepareAsync(
         TBase value,
         SerializationContext context,
-        CancellationToken cancellationToken = default) =>
-        _routes.RequiresSerializerPreparation && value is not null &&
+        CancellationToken cancellationToken = default)
+    {
+        return _routes.RequiresSerializerPreparation && value is not null &&
         _routes.TryGetRoute(value.GetType(), out var route)
             ? route.PrepareAsync(value, context, cancellationToken)
             : default;
+    }
 
     ValueTask<SerializerPreparationAdmission> IAsyncSerializerPreparationAdmission<TBase>.PrepareForSerializationAsync(
         TBase value,
         SerializationContext context,
-        CancellationToken cancellationToken) =>
-        _routes.RequiresSerializerPreparation && value is not null &&
+        CancellationToken cancellationToken)
+    {
+        return _routes.RequiresSerializerPreparation && value is not null &&
         _routes.TryGetRoute(value.GetType(), out var route)
             ? route.PrepareForSerializationAsync(value, context, cancellationToken)
             : default;
+    }
 
     void IAsyncSerializerPreparationAdmission<TBase>.SerializePrepared<TWriter>(
         TBase value,
@@ -279,10 +289,12 @@ internal sealed class SerializerRoute<TBase, TDerived>(ISerializer<TDerived> ser
     internal override ValueTask PrepareAsync(
         TBase value,
         SerializationContext context,
-        CancellationToken cancellationToken) =>
-        _preparer is not null && value is TDerived typedValue
+        CancellationToken cancellationToken)
+    {
+        return _preparer is not null && value is TDerived typedValue
             ? _preparer.PrepareAsync(typedValue, context, cancellationToken)
             : default;
+    }
 
     internal override ValueTask<SerializerPreparationAdmission> PrepareForSerializationAsync(
         TBase value,

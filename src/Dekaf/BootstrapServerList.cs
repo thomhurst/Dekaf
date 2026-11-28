@@ -135,8 +135,10 @@ internal static class BootstrapServerList
         return true;
     }
 
-    private static ArgumentException InvalidEntry(string server, string paramName) =>
-        new(
+    private static ArgumentException InvalidEntry(string server, string paramName)
+    {
+        return new(
             $"Invalid bootstrap server '{server}'. Expected [PROTOCOL://]host:port or [PROTOCOL://][ipv6]:port.",
             paramName);
+    }
 }

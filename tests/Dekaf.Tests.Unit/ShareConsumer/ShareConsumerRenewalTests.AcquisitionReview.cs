@@ -10,7 +10,9 @@ namespace Dekaf.Tests.Unit.ShareConsumer;
 public sealed partial class ShareConsumerRenewalTests
 {
     private static IEnumerable<byte> ExpandAcknowledgementTypes(long firstOffset, long lastOffset, IReadOnlyList<byte> types)
-        => types.Count == 1 ? Enumerable.Repeat(types[0], checked((int)(lastOffset - firstOffset + 1))) : types;
+    {
+        return types.Count == 1 ? Enumerable.Repeat(types[0], checked((int)(lastOffset - firstOffset + 1))) : types;
+    }
 
     [Test]
     [Arguments(false, false, false)]
@@ -400,18 +402,21 @@ public sealed partial class ShareConsumerRenewalTests
             .IsEquivalentTo([(byte)AcknowledgeType.Accept, (byte)AcknowledgeType.Release, (byte)AcknowledgeType.Release]);
     }
 
-    private static ShareFetchResponse TwoPartitionResponse(int firstCount, int secondCount) => new()
+    private static ShareFetchResponse TwoPartitionResponse(int firstCount, int secondCount)
     {
-        ErrorCode = ErrorCode.None,
-        NodeEndpoints = [],
-        Responses = [new ShareFetchResponseTopic
+        return new()
         {
-            TopicId = TopicId,
-            Partitions =
-            [
-                CreateFetchResponse(0, 100, firstCount).Responses[0].Partitions[0],
-                CreateFetchResponse(1, 200, secondCount).Responses[0].Partitions[0]
-            ]
-        }]
-    };
+            ErrorCode = ErrorCode.None,
+            NodeEndpoints = [],
+            Responses = [new ShareFetchResponseTopic
+            {
+                TopicId = TopicId,
+                Partitions =
+                [
+                    CreateFetchResponse(0, 100, firstCount).Responses[0].Partitions[0],
+                    CreateFetchResponse(1, 200, secondCount).Responses[0].Partitions[0]
+                ]
+            }]
+        };
+    }
 }

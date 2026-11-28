@@ -102,12 +102,16 @@ public readonly struct Record<TKey, TValue>
     }
 
     /// <summary>Returns a record with the same key, timestamp and headers and a new value.</summary>
-    public Record<TKey, TNewValue> WithValue<TNewValue>(TNewValue value) =>
-        new(Key, value, Timestamp, Headers, _keyIsNull, valueIsNull: false);
+    public Record<TKey, TNewValue> WithValue<TNewValue>(TNewValue value)
+    {
+        return new(Key, value, Timestamp, Headers, _keyIsNull, valueIsNull: false);
+    }
 
     /// <summary>Returns a record with the same value, timestamp and headers and a new key.</summary>
-    public Record<TNewKey, TValue> WithKey<TNewKey>(TNewKey key) =>
-        new(key, Value, Timestamp, Headers, keyIsNull: false, _valueIsNull);
+    public Record<TNewKey, TValue> WithKey<TNewKey>(TNewKey key)
+    {
+        return new(key, Value, Timestamp, Headers, keyIsNull: false, _valueIsNull);
+    }
 }
 
 /// <summary>A key qualified by the time window it was aggregated in.</summary>

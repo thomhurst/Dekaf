@@ -56,8 +56,9 @@ internal static class TransactionErrorClassifier
     /// deliberately stay abortable per KIP-1050: the transaction is lost either way, and aborting it
     /// keeps the producer usable. Everything else follows <see cref="Classify"/>.
     /// </summary>
-    internal static TransactionErrorClassification ClassifyTxnOffsetCommit(Protocol.ErrorCode errorCode, bool tv2) =>
-        errorCode switch
+    internal static TransactionErrorClassification ClassifyTxnOffsetCommit(Protocol.ErrorCode errorCode, bool tv2)
+    {
+        return errorCode switch
         {
             _ when IsConsumerGroupMismatch(errorCode) => TransactionErrorClassification.Abortable,
             Protocol.ErrorCode.FencedInstanceId => TransactionErrorClassification.Abortable,
@@ -65,6 +66,7 @@ internal static class TransactionErrorClassifier
             Protocol.ErrorCode.UnsupportedForMessageFormat => TransactionErrorClassification.Fatal,
             _ => Classify(errorCode, tv2)
         };
+    }
 
     /// <summary>
     /// A <c>TxnOffsetCommit</c> error that means the consumer group metadata the offsets were sent
@@ -73,23 +75,28 @@ internal static class TransactionErrorClassifier
     /// a missing group as <c>IllegalGeneration</c>, from v6 as <c>StaleMemberEpoch</c> or
     /// <c>GroupIdNotFound</c>.
     /// </summary>
-    internal static bool IsConsumerGroupMismatch(Protocol.ErrorCode errorCode) =>
-        errorCode is Protocol.ErrorCode.UnknownMemberId
+    internal static bool IsConsumerGroupMismatch(Protocol.ErrorCode errorCode)
+    {
+        return errorCode is Protocol.ErrorCode.UnknownMemberId
             or Protocol.ErrorCode.IllegalGeneration
             or Protocol.ErrorCode.GroupIdNotFound
             or Protocol.ErrorCode.StaleMemberEpoch;
+    }
 
     /// <summary>
     /// The error code a failed batch reports to the transaction: the delivery timeout as
     /// <c>RequestTimedOut</c>, a Kafka error as its code, anything else (a local failure such as
     /// compression or disposal) as <c>UnknownServerError</c>, which is abortable.
     /// </summary>
-    internal static Protocol.ErrorCode GetFailedBatchErrorCode(Exception exception) => exception switch
+    internal static Protocol.ErrorCode GetFailedBatchErrorCode(Exception exception)
     {
-        Errors.KafkaTimeoutException => Protocol.ErrorCode.RequestTimedOut,
-        Errors.KafkaException { ErrorCode: { } errorCode } => errorCode,
-        _ => Protocol.ErrorCode.UnknownServerError
-    };
+        return exception switch
+        {
+            Errors.KafkaTimeoutException => Protocol.ErrorCode.RequestTimedOut,
+            Errors.KafkaException { ErrorCode: { } errorCode } => errorCode,
+            _ => Protocol.ErrorCode.UnknownServerError
+        };
+    }
 
     /// <summary>
     /// Classifies a produce batch of a transactional producer that failed terminally (Java
@@ -100,13 +107,15 @@ internal static class TransactionErrorClassifier
     /// (KIP-588): on a produce it can also mean the coordinator timed the transaction out and bumped
     /// the epoch, and the abort's EndTxn reports a real fence.
     /// </summary>
-    internal static TransactionErrorClassification ClassifyFailedBatch(Protocol.ErrorCode errorCode) =>
-        errorCode is Protocol.ErrorCode.ProducerFenced
+    internal static TransactionErrorClassification ClassifyFailedBatch(Protocol.ErrorCode errorCode)
+    {
+        return errorCode is Protocol.ErrorCode.ProducerFenced
             or Protocol.ErrorCode.TransactionalIdAuthorizationFailed
             or Protocol.ErrorCode.ClusterAuthorizationFailed
             or Protocol.ErrorCode.InvalidProducerIdMapping
             ? TransactionErrorClassification.Fatal
             : TransactionErrorClassification.Abortable;
+    }
 
     /// <summary>
     /// A failed-batch error that answers only the producer ID and epoch the batch was stamped with
@@ -115,8 +124,10 @@ internal static class TransactionErrorClassifier
     /// and producer-ID-mapping failures are not scoped to the stamp: they are fatal for the
     /// producer whatever epoch the batch carries. Error paths only.
     /// </summary>
-    internal static bool IsScopedToProducerEpoch(Protocol.ErrorCode errorCode) =>
-        errorCode is Protocol.ErrorCode.ProducerFenced or Protocol.ErrorCode.InvalidProducerEpoch;
+    internal static bool IsScopedToProducerEpoch(Protocol.ErrorCode errorCode)
+    {
+        return errorCode is Protocol.ErrorCode.ProducerFenced or Protocol.ErrorCode.InvalidProducerEpoch;
+    }
 
     /// <summary>
     /// The exception a batch fails with when the broker fenced a producer identity an abort has
@@ -127,11 +138,13 @@ internal static class TransactionErrorClassifier
         Protocol.ErrorCode errorCode,
         string topic,
         int partition,
-        string? transactionalId) =>
-        new(errorCode,
+        string? transactionalId)
+    {
+        return new(errorCode,
             $"Produce to {topic}-{partition} failed: {errorCode} for an earlier producer epoch. " +
             "The transaction this record belonged to has already ended; the producer is still usable.")
         {
             TransactionalId = transactionalId
         };
+    }
 }

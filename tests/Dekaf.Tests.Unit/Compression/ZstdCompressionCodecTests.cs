@@ -195,7 +195,10 @@ public class ZstdCompressionCodecTests
         {
             get;
         } = new();
-        public void Advance(int count) => Buffer.Advance(count);
+        public void Advance(int count)
+        {
+            Buffer.Advance(count);
+        }
         public Memory<byte> GetMemory(int sizeHint = 0)
         {
             if (sizeHint > 256 * 1024)
@@ -206,7 +209,10 @@ public class ZstdCompressionCodecTests
             var memory = Buffer.GetMemory(sizeHint);
             return memory[..Math.Min(256 * 1024, memory.Length)];
         }
-        public Span<byte> GetSpan(int sizeHint = 0) => GetMemory(sizeHint).Span;
+        public Span<byte> GetSpan(int sizeHint = 0)
+        {
+            return GetMemory(sizeHint).Span;
+        }
     }
 
     [Test]

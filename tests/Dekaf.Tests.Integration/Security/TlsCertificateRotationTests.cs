@@ -135,7 +135,8 @@ public sealed class TlsCertificateRotationTests(TlsCertificateRotationKafkaConta
     }
 
     private ProducerBuilder<string, string> CreateProducerBuilder(string clientId, TlsConfig tlsConfig)
-        => Kafka.CreateProducer<string, string>()
+    {
+        return Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId(clientId)
             .UseTls(tlsConfig)
@@ -143,6 +144,7 @@ public sealed class TlsCertificateRotationTests(TlsCertificateRotationKafkaConta
             .WithRequestTimeout(TimeSpan.FromSeconds(5))
             .WithDeliveryTimeout(TimeSpan.FromSeconds(10))
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory());
+    }
 
     private async Task<List<string>> ConsumeValuesAsync(
         string topic,
@@ -173,12 +175,15 @@ public sealed class TlsCertificateRotationTests(TlsCertificateRotationKafkaConta
         return values;
     }
 
-    private static TlsConfig CreateTlsConfig(X509Certificate2 caCertificate) => new()
+    private static TlsConfig CreateTlsConfig(X509Certificate2 caCertificate)
     {
-        CaCertificateObject = caCertificate,
-        ValidateServerCertificate = true,
-        TargetHost = "localhost"
-    };
+        return new()
+        {
+            CaCertificateObject = caCertificate,
+            ValidateServerCertificate = true,
+            TargetHost = "localhost"
+        };
+    }
 
     private static async Task ProduceAsync(
         IKafkaProducer<string, string> producer,

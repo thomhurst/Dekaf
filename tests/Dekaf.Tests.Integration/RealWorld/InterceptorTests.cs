@@ -359,7 +359,10 @@ public sealed class InterceptorTests(KafkaTestContainer kafka) : KafkaIntegratio
         public int CommitCount => _commitCount;
         public ConcurrentBag<TopicPartitionOffset> CommittedOffsets => _committedOffsets;
 
-        public ConsumeResult<string, string> OnConsume(ConsumeResult<string, string> result) => result;
+        public ConsumeResult<string, string> OnConsume(ConsumeResult<string, string> result)
+        {
+            return result;
+        }
 
         public void OnCommit(IReadOnlyList<TopicPartitionOffset> offsets)
         {

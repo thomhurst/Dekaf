@@ -812,10 +812,12 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     // EarliestPendingUpload requires ListOffsets v11, which brokers only expose from Kafka 4.2.
     [Test]
     [SupportsKafka(420)]
-    public Task ListOffsetsAsync_EarliestPendingUpload_ReturnsExpectedOffsetWithoutTiering() =>
-        ListOffsetsAsync_StoragePosition_ReturnsExpectedOffsetWithoutTiering(
+    public Task ListOffsetsAsync_EarliestPendingUpload_ReturnsExpectedOffsetWithoutTiering()
+    {
+        return ListOffsetsAsync_StoragePosition_ReturnsExpectedOffsetWithoutTiering(
             OffsetSpec.EarliestPendingUpload,
             expectedOffset: -1L);
+    }
 
     #endregion
 

@@ -1470,14 +1470,16 @@ public sealed class AssociatedNameStrategyTests
         ISchemaRegistryClient client,
         AssociatedNameFallbackStrategy fallback = AssociatedNameFallbackStrategy.TopicName,
         int maxCachedSubjects = 1000,
-        TimeSpan? lookupTimeout = null) =>
-        new(client, new AssociatedNameStrategyOptions
+        TimeSpan? lookupTimeout = null)
+    {
+        return new(client, new AssociatedNameStrategyOptions
         {
             KafkaClusterId = ClusterId,
             FallbackStrategy = fallback,
             MaxCachedSubjects = maxCachedSubjects,
             LookupTimeout = lookupTimeout ?? TimeSpan.FromSeconds(30)
         });
+    }
 
     private static async Task ReplaceAssociationAsync(
         MockSchemaRegistryClient client,
@@ -1488,24 +1490,28 @@ public sealed class AssociatedNameStrategyTests
         await AssociateAsync(client, topic, subject);
     }
 
-    private static Association CreateAssociation(string topic, string subject) => new()
+    private static Association CreateAssociation(string topic, string subject)
     {
-        Subject = subject,
-        Guid = $"guid-{subject}",
-        ResourceName = topic,
-        ResourceNamespace = ClusterId,
-        ResourceId = ResourceId(topic),
-        ResourceType = "topic",
-        AssociationType = "value",
-        Lifecycle = "WEAK"
-    };
+        return new()
+        {
+            Subject = subject,
+            Guid = $"guid-{subject}",
+            ResourceName = topic,
+            ResourceNamespace = ClusterId,
+            ResourceId = ResourceId(topic),
+            ResourceType = "topic",
+            AssociationType = "value",
+            Lifecycle = "WEAK"
+        };
+    }
 
     private static Task<AssociationResponse> AssociateAsync(
         ISchemaRegistryClient client,
         string topic,
         string subject,
-        bool isKey = false) =>
-        client.CreateAssociationAsync(new AssociationCreateOrUpdateRequest
+        bool isKey = false)
+    {
+        return client.CreateAssociationAsync(new AssociationCreateOrUpdateRequest
         {
             ResourceName = topic,
             ResourceNamespace = ClusterId,
@@ -1521,8 +1527,12 @@ public sealed class AssociatedNameStrategyTests
                 }
             ]
         });
+    }
 
-    private static string ResourceId(string topic) => $"{ClusterId}:{topic}";
+    private static string ResourceId(string topic)
+    {
+        return $"{ClusterId}:{topic}";
+    }
 
     private sealed class CapturingRuleExecutor : ISchemaRegistryRuleExecutor
     {
@@ -1533,7 +1543,10 @@ public sealed class AssociatedNameStrategyTests
 
         public ReadOnlyMemory<byte> TransformSerializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleContext context) => payload;
+            SchemaRegistryRuleContext context)
+        {
+            return payload;
+        }
 
         public ReadOnlyMemory<byte> TransformDeserializedPayload(
             ReadOnlyMemory<byte> payload,

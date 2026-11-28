@@ -39,7 +39,9 @@ public static class AspireDekafSchemaRegistryExtensions
         string connectionName,
         Action<DekafSchemaRegistrySettings>? configureSettings = null,
         Func<IServiceProvider, SchemaRegistryConfig, ISchemaRegistryClient>? clientFactory = null)
-        => AddSchemaRegistryClient(builder, connectionName, serviceKey: null, configureSettings, clientFactory);
+    {
+        AddSchemaRegistryClient(builder, connectionName, serviceKey: null, configureSettings, clientFactory);
+    }
 
     /// <summary>Registers <see cref="ISchemaRegistryClient"/> as a keyed singleton with a registry health check.</summary>
     /// <param name="builder">The host application builder.</param>
@@ -144,7 +146,10 @@ public static class AspireDekafSchemaRegistryExtensions
         return merged.Build().Get<DekafSchemaRegistrySettings>() ?? new DekafSchemaRegistrySettings();
     }
 
-    private static bool IsUrlPath(string key) => UrlPaths.Any(path =>
+    private static bool IsUrlPath(string key)
+    {
+        return UrlPaths.Any(path =>
         key.Equals(path, StringComparison.OrdinalIgnoreCase)
         || key.StartsWith(path + ":", StringComparison.OrdinalIgnoreCase));
+    }
 }

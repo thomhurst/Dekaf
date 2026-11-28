@@ -315,11 +315,14 @@ public sealed partial class ShareConsumerRenewalTests
         }
     }
     private static ShareConsumerCoordinator IdleCoordinator(KafkaShareConsumer<string, string> consumer)
-        => (ShareConsumerCoordinator)typeof(KafkaShareConsumer<string, string>)
+    {
+        return (ShareConsumerCoordinator)typeof(KafkaShareConsumer<string, string>)
             .GetField("_coordinator", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(consumer)!;
+    }
 
     private static void PublishAssignment(ShareConsumerCoordinator coordinator, bool assigned)
-        => typeof(ShareConsumerCoordinator)
+    {
+        typeof(ShareConsumerCoordinator)
             .GetMethod("ProcessShareGroupAssignment", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(coordinator, [new ShareGroupHeartbeatAssignment
             {
@@ -327,4 +330,5 @@ public sealed partial class ShareConsumerRenewalTests
                     ? [new ShareGroupHeartbeatTopicPartitions { TopicId = TopicId, Partitions = [0] }]
                     : []
             }]);
+    }
 }

@@ -74,20 +74,26 @@ public sealed class RequiresLocalKerberosAttribute() : SkipAttribute(
 
 internal sealed class KerberosKafkaContainer(LocalKerberosRealm realm) : KafkaContainerDefault
 {
-    protected override KafkaBuilder ConfigureBuilder(KafkaBuilder builder) => base.ConfigureBuilder(builder)
-        .WithResourceMapping(File.ReadAllBytes(realm.ServerKeytab), FilePath.Of("/tmp/kafka.keytab"))
-        .WithResourceMapping(File.ReadAllBytes(realm.Configuration), FilePath.Of("/tmp/krb5.conf"))
-        .WithEnvironment("KAFKA_OPTS", "-Djava.security.krb5.conf=/tmp/krb5.conf")
-        .WithEnvironment("KAFKA_LISTENER_SECURITY_PROTOCOL_MAP", "PLAINTEXT:SASL_PLAINTEXT,BROKER:PLAINTEXT,CONTROLLER:PLAINTEXT")
-        .WithEnvironment("KAFKA_SASL_ENABLED_MECHANISMS", "GSSAPI")
-        .WithEnvironment("KAFKA_SASL_KERBEROS_SERVICE_NAME", "kafka")
-        .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_SASL_ENABLED_MECHANISMS", "GSSAPI")
-        .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_GSSAPI_SASL_JAAS_CONFIG",
-            "com.sun.security.auth.module.Krb5LoginModule required useKeyTab=true storeKey=true " +
-            $"doNotPrompt=true isInitiator=false keyTab=\"/tmp/kafka.keytab\" principal=\"kafka/{realm.BrokerHost}@{LocalKerberosRealm.Realm}\";");
+    protected override KafkaBuilder ConfigureBuilder(KafkaBuilder builder)
+    {
+        return base.ConfigureBuilder(builder)
+            .WithResourceMapping(File.ReadAllBytes(realm.ServerKeytab), FilePath.Of("/tmp/kafka.keytab"))
+            .WithResourceMapping(File.ReadAllBytes(realm.Configuration), FilePath.Of("/tmp/krb5.conf"))
+            .WithEnvironment("KAFKA_OPTS", "-Djava.security.krb5.conf=/tmp/krb5.conf")
+            .WithEnvironment("KAFKA_LISTENER_SECURITY_PROTOCOL_MAP", "PLAINTEXT:SASL_PLAINTEXT,BROKER:PLAINTEXT,CONTROLLER:PLAINTEXT")
+            .WithEnvironment("KAFKA_SASL_ENABLED_MECHANISMS", "GSSAPI")
+            .WithEnvironment("KAFKA_SASL_KERBEROS_SERVICE_NAME", "kafka")
+            .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_SASL_ENABLED_MECHANISMS", "GSSAPI")
+            .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_GSSAPI_SASL_JAAS_CONFIG",
+                "com.sun.security.auth.module.Krb5LoginModule required useKeyTab=true storeKey=true " +
+                $"doNotPrompt=true isInitiator=false keyTab=\"/tmp/kafka.keytab\" principal=\"kafka/{realm.BrokerHost}@{LocalKerberosRealm.Realm}\";");
+    }
 
-    public override IAdminClient CreateAdminClient() => new AdminClientBuilder()
-        .WithBootstrapServers(BootstrapServers).WithGssapi(new GssapiConfig()).Build();
+    public override IAdminClient CreateAdminClient()
+    {
+        return new AdminClientBuilder()
+            .WithBootstrapServers(BootstrapServers).WithGssapi(new GssapiConfig()).Build();
+    }
 }
 
 internal sealed class LocalKerberosRealm : IAsyncDisposable
@@ -209,7 +215,9 @@ internal sealed class LocalKerberosRealm : IAsyncDisposable
     }
 
     private Task RunAsync(string executable, string[] arguments, CancellationToken cancellationToken)
-        => RunAsync(StartInfo(executable, arguments), cancellationToken);
+    {
+        return RunAsync(StartInfo(executable, arguments), cancellationToken);
+    }
 
     private static async Task RunAsync(ProcessStartInfo info, CancellationToken cancellationToken)
     {

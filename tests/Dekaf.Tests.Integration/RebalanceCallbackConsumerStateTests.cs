@@ -254,12 +254,14 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
         }
     }
 
-    private static SemaphoreSlim GetAssignmentLock(KafkaConsumer<string, string> consumer) =>
-        (SemaphoreSlim)(typeof(KafkaConsumer<string, string>).GetField(
+    private static SemaphoreSlim GetAssignmentLock(KafkaConsumer<string, string> consumer)
+    {
+        return (SemaphoreSlim)(typeof(KafkaConsumer<string, string>).GetField(
                 "_assignmentLock",
                 BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_assignmentLock field not found."))
         .GetValue(consumer)!;
+    }
 
     private static async Task<List<ConsumeResult<string, string>>> ConsumeUntilPartitionAsync(
         IKafkaConsumer<string, string> consumer,
@@ -344,9 +346,15 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
             get; set;
         }
 
-        public Task<IReadOnlyList<TopicPartition>> NextRevocation() => Enqueue(_revocations);
+        public Task<IReadOnlyList<TopicPartition>> NextRevocation()
+        {
+            return Enqueue(_revocations);
+        }
 
-        public Task<IReadOnlyList<TopicPartition>> NextAssignment() => Enqueue(_assignments);
+        public Task<IReadOnlyList<TopicPartition>> NextAssignment()
+        {
+            return Enqueue(_assignments);
+        }
 
         protected void Assigned(IConsumerCallbackTarget target, IEnumerable<TopicPartition> partitions)
         {
@@ -408,12 +416,20 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
             return ValueTask.CompletedTask;
         }
 
-        public ValueTask OnPartitionsLostAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken) =>
-            ValueTask.CompletedTask;
+        public ValueTask OnPartitionsLostAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
 
-        public void Seek(TopicPartitionOffset offset) => Consumer!.Seek(offset);
+        public void Seek(TopicPartitionOffset offset)
+        {
+            Consumer!.Seek(offset);
+        }
 
-        public void Pause(params TopicPartition[] partitions) => Consumer!.Pause(partitions);
+        public void Pause(params TopicPartition[] partitions)
+        {
+            Consumer!.Pause(partitions);
+        }
     }
 
     private sealed class ConsumerAwareListener : RecordingListenerBase, IConsumerAwareRebalanceListener
@@ -439,14 +455,22 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
         public ValueTask OnPartitionsLostAsync(
             IRebalanceConsumer consumer,
             IEnumerable<TopicPartition> partitions,
-            CancellationToken cancellationToken) =>
-            ValueTask.CompletedTask;
+            CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         private sealed class ViewTarget(IRebalanceConsumer consumer) : IConsumerCallbackTarget
         {
-            public void Seek(TopicPartitionOffset offset) => consumer.Seek(offset);
+            public void Seek(TopicPartitionOffset offset)
+            {
+                consumer.Seek(offset);
+            }
 
-            public void Pause(params TopicPartition[] partitions) => consumer.Pause(partitions);
+            public void Pause(params TopicPartition[] partitions)
+            {
+                consumer.Pause(partitions);
+            }
         }
     }
 }

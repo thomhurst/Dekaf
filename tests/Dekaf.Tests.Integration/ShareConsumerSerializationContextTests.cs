@@ -127,6 +127,8 @@ public class ShareConsumerSerializationContextTests(KafkaTestContainer kafka) : 
             return true;
         }
         public ValueTask PrepareAsync(ReadOnlyMemory<byte> data, SerializationContext context, CancellationToken cancellationToken = default)
-            => throw new InvalidOperationException("The test deserializer is warm.");
+        {
+            throw new InvalidOperationException("The test deserializer is warm.");
+        }
     }
 }

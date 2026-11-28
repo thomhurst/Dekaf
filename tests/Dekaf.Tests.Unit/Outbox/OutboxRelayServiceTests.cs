@@ -224,27 +224,33 @@ public class OutboxRelayServiceTests
         }
     }
 
-    private static OutboxRelayOptions FastOptions(int bucketCount = 1, int batchSize = 500) => new()
+    private static OutboxRelayOptions FastOptions(int bucketCount = 1, int batchSize = 500)
     {
-        BucketCount = bucketCount,
-        BatchSize = batchSize,
-        PollInterval = TimeSpan.FromMilliseconds(1),
-        ErrorBackoff = TimeSpan.FromMilliseconds(1),
-        LeaseDuration = TimeSpan.FromSeconds(60),
-        LeaseRenewInterval = TimeSpan.FromSeconds(20),
-        MaxPublishDuration = TimeSpan.FromSeconds(5),
-        RelayId = "test-relay"
-    };
+        return new()
+        {
+            BucketCount = bucketCount,
+            BatchSize = batchSize,
+            PollInterval = TimeSpan.FromMilliseconds(1),
+            ErrorBackoff = TimeSpan.FromMilliseconds(1),
+            LeaseDuration = TimeSpan.FromSeconds(60),
+            LeaseRenewInterval = TimeSpan.FromSeconds(20),
+            MaxPublishDuration = TimeSpan.FromSeconds(5),
+            RelayId = "test-relay"
+        };
+    }
 
-    private static OutboxMessage Row(long id, int bucket = 0) => new()
+    private static OutboxMessage Row(long id, int bucket = 0)
     {
-        Id = id,
-        MessageId = Guid.NewGuid(),
-        Bucket = bucket,
-        Topic = "topic",
-        Value = [1],
-        CreatedAtUtc = DateTimeOffset.UnixEpoch
-    };
+        return new()
+        {
+            Id = id,
+            MessageId = Guid.NewGuid(),
+            Bucket = bucket,
+            Topic = "topic",
+            Value = [1],
+            CreatedAtUtc = DateTimeOffset.UnixEpoch
+        };
+    }
 
     [Test]
     public async Task Constructor_RenewIntervalNotBelowLeaseDuration_Throws()
@@ -609,7 +615,10 @@ public class OutboxRelayServiceTests
             }
         }
 
-        public async Task WaitForEmptyAsync(TimeSpan timeout) => await _empty.Task.WaitAsync(timeout);
+        public async Task WaitForEmptyAsync(TimeSpan timeout)
+        {
+            await _empty.Task.WaitAsync(timeout);
+        }
 
         public async ValueTask<IReadOnlyList<int>> AcquireBucketLeasesAsync(
             OutboxLeaseRequest request, CancellationToken cancellationToken = default)
@@ -767,6 +776,9 @@ public class OutboxRelayServiceTests
             return new OutboxPublishResult(acked, null);
         }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 }

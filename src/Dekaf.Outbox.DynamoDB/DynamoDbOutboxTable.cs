@@ -96,11 +96,15 @@ public static class DynamoDbOutboxTable
             "another table, or set PartitionKeyAttributeName and SortKeyAttributeName to the table's key attributes.");
     }
 
-    private static bool IsStringKey(TableDescription table, KeyType keyType, string attributeName) =>
-        (table.KeySchema ?? []).Any(key => key.KeyType == keyType && key.AttributeName == attributeName)
+    private static bool IsStringKey(TableDescription table, KeyType keyType, string attributeName)
+    {
+        return (table.KeySchema ?? []).Any(key => key.KeyType == keyType && key.AttributeName == attributeName)
         && AttributeType(table, attributeName) == ScalarAttributeType.S;
+    }
 
-    private static ScalarAttributeType? AttributeType(TableDescription table, string attributeName) =>
-        (table.AttributeDefinitions ?? []).FirstOrDefault(attribute => attribute.AttributeName == attributeName)
+    private static ScalarAttributeType? AttributeType(TableDescription table, string attributeName)
+    {
+        return (table.AttributeDefinitions ?? []).FirstOrDefault(attribute => attribute.AttributeName == attributeName)
             ?.AttributeType;
+    }
 }

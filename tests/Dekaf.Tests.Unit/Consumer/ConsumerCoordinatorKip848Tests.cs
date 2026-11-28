@@ -141,7 +141,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         IRebalanceListener[]? additionalRebalanceListeners = null,
         int sessionTimeoutMs = 45000,
         int defaultApiTimeoutMs = 60000,
-        int requestTimeoutMs = 30000) => new()
+        int requestTimeoutMs = 30000)
+    {
+        return new()
         {
             SessionTimeoutMs = sessionTimeoutMs,
             DefaultApiTimeoutMs = defaultApiTimeoutMs,
@@ -160,6 +162,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             RetryBackoffMs = retryBackoffMs,
             RetryBackoffMaxMs = retryBackoffMaxMs
         };
+    }
 
     [Test]
     public async Task FindCoordinator_GroupAuthorizationFailureIsTypedAndNeverRetried()
@@ -320,7 +323,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     private static ConsumerGroupHeartbeatAssignment CreateAssignmentWithNewPartitions(
         Guid topicId,
         IReadOnlyList<int> partitions,
-        IReadOnlyList<int> newPartitions) => new()
+        IReadOnlyList<int> newPartitions)
+    {
+        return new()
         {
             AssignedTopicPartitions =
             [
@@ -333,6 +338,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             ],
             PendingTopicPartitions = []
         };
+    }
 
     private static long GetCoordinatorLongField(ConsumerCoordinator coordinator, string fieldName)
     {
@@ -4379,19 +4385,22 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         ConnectionSetupTimedOut
     }
 
-    private static Exception CreateCoordinatorTransportFailure(CoordinatorTransportFailure failure) => failure switch
+    private static Exception CreateCoordinatorTransportFailure(CoordinatorTransportFailure failure)
     {
-        CoordinatorTransportFailure.ConnectionResetDuringTlsHandshake => new IOException(
-            "Received an unexpected EOF or 0 bytes from the transport stream.",
-            new SocketException((int)SocketError.ConnectionReset)),
-        CoordinatorTransportFailure.ConnectionRefused => new SocketException((int)SocketError.ConnectionRefused),
-        CoordinatorTransportFailure.DnsResolutionFailed => new DnsResolutionException(
-            "broker-1",
-            9092,
-            new SocketException((int)SocketError.HostNotFound)),
-        CoordinatorTransportFailure.ConnectionSetupTimedOut => new TimeoutException("Connection setup timed out."),
-        _ => throw new ArgumentOutOfRangeException(nameof(failure), failure, null)
-    };
+        return failure switch
+        {
+            CoordinatorTransportFailure.ConnectionResetDuringTlsHandshake => new IOException(
+                "Received an unexpected EOF or 0 bytes from the transport stream.",
+                new SocketException((int)SocketError.ConnectionReset)),
+            CoordinatorTransportFailure.ConnectionRefused => new SocketException((int)SocketError.ConnectionRefused),
+            CoordinatorTransportFailure.DnsResolutionFailed => new DnsResolutionException(
+                "broker-1",
+                9092,
+                new SocketException((int)SocketError.HostNotFound)),
+            CoordinatorTransportFailure.ConnectionSetupTimedOut => new TimeoutException("Connection setup timed out."),
+            _ => throw new ArgumentOutOfRangeException(nameof(failure), failure, null)
+        };
+    }
 
     // Regression tests for #3339: a broker that resets or refuses connections while the consumer
     // joins must not fail the poll. FindCoordinator succeeds on a healthy broker and names a
@@ -5702,13 +5711,16 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             });
         }
 
-        public static ConsumerGroupHeartbeatResponse CreateJoinResponse() => new()
+        public static ConsumerGroupHeartbeatResponse CreateJoinResponse()
         {
-            ErrorCode = ErrorCode.None,
-            MemberId = "member-1",
-            MemberEpoch = 1,
-            HeartbeatIntervalMs = 60_000
-        };
+            return new()
+            {
+                ErrorCode = ErrorCode.None,
+                MemberId = "member-1",
+                MemberEpoch = 1,
+                HeartbeatIntervalMs = 60_000
+            };
+        }
 
         /// <summary>
         /// Controls the coordinator's connection lease: <paramref name="failureForAttempt"/>
@@ -5730,7 +5742,10 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
         }
 
-        public ValueTask DisposeAsync() => MetadataManager.DisposeAsync();
+        public ValueTask DisposeAsync()
+        {
+            return MetadataManager.DisposeAsync();
+        }
     }
 
     private sealed class RetirableTestConnection(IKafkaConnection inner) :
@@ -5746,9 +5761,15 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         public int LeaseCount => Volatile.Read(ref _leaseCount);
         public int ActiveOperationCount => 0;
 
-        public bool TryAcquireLease() => Interlocked.CompareExchange(ref _leaseCount, 1, 0) == 0;
+        public bool TryAcquireLease()
+        {
+            return Interlocked.CompareExchange(ref _leaseCount, 1, 0) == 0;
+        }
 
-        public void ReleaseLease() => Interlocked.Decrement(ref _leaseCount);
+        public void ReleaseLease()
+        {
+            Interlocked.Decrement(ref _leaseCount);
+        }
 
         public void BeginRetirement()
         {
@@ -5764,7 +5785,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => inner.SendAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        {
+            return inner.SendAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
 
         public ValueTask SendFireAndForgetAsync<TRequest, TResponse>(
             TRequest request,
@@ -5772,7 +5795,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => inner.SendFireAndForgetAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        {
+            return inner.SendFireAndForgetAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
 
         public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(
             TRequest request,
@@ -5780,7 +5805,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => inner.SendPipelinedAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        {
+            return inner.SendPipelinedAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
 
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
@@ -5788,10 +5815,12 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => inner.SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(
+        {
+            return inner.SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(
                 request,
                 apiVersion,
                 cancellationToken);
+        }
 
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
@@ -5799,14 +5828,21 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => inner.SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(
+        {
+            return inner.SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(
                 request,
                 apiVersion,
                 cancellationToken);
+        }
 
         public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
-            => inner.ConnectAsync(cancellationToken);
+        {
+            return inner.ConnectAsync(cancellationToken);
+        }
 
-        public ValueTask DisposeAsync() => inner.DisposeAsync();
+        public ValueTask DisposeAsync()
+        {
+            return inner.DisposeAsync();
+        }
     }
 }

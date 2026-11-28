@@ -196,8 +196,14 @@ public sealed partial class ShareConsumerRenewalTests
         {
             get; private set;
         }
-        internal ValueTask BeforeWriteAsync(CancellationToken token) => afterWrite ? default : WaitAsync(token);
-        internal ValueTask BeforeResponseAsync(CancellationToken token) => afterWrite ? WaitAsync(token) : default;
+        internal ValueTask BeforeWriteAsync(CancellationToken token)
+        {
+            return afterWrite ? default : WaitAsync(token);
+        }
+        internal ValueTask BeforeResponseAsync(CancellationToken token)
+        {
+            return afterWrite ? WaitAsync(token) : default;
+        }
         private async ValueTask WaitAsync(CancellationToken token)
         {
             if (!_active)

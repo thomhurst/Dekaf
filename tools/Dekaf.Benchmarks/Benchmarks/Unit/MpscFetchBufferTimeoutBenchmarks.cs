@@ -86,7 +86,10 @@ public class MpscFetchBufferSignalBenchmarks
     }
 
     [GlobalSetup]
-    public void Setup() => SignalPendingWait();
+    public void Setup()
+    {
+        SignalPendingWait();
+    }
 
     [Benchmark]
     public bool SignalPendingWait()

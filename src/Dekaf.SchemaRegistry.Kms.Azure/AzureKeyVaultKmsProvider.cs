@@ -337,13 +337,15 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
         return IsTrustedVaultHost(authority);
     }
 
-    private static bool IsTrustedVaultHost(ReadOnlySpan<char> host) =>
-        HasVaultSuffix(host, ".vault.azure.net")
+    private static bool IsTrustedVaultHost(ReadOnlySpan<char> host)
+    {
+        return HasVaultSuffix(host, ".vault.azure.net")
         || HasVaultSuffix(host, ".vault.azure.cn")
         || HasVaultSuffix(host, ".vault.usgovcloudapi.net")
         || HasVaultSuffix(host, ".managedhsm.azure.net")
         || HasVaultSuffix(host, ".managedhsm.azure.cn")
         || HasVaultSuffix(host, ".managedhsm.usgovcloudapi.net");
+    }
 
     private static bool HasVaultSuffix(ReadOnlySpan<char> host, ReadOnlySpan<char> suffix)
     {
@@ -395,11 +397,13 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
         return material;
     }
 
-    private static bool ShouldSaveVersion(IReadOnlyDictionary<string, string>? properties) =>
-        properties is not null
+    private static bool ShouldSaveVersion(IReadOnlyDictionary<string, string>? properties)
+    {
+        return properties is not null
         && properties.TryGetValue(SaveVersionProperty, out var value)
         && bool.TryParse(value, out var enabled)
         && enabled;
+    }
 
     private static byte[] AddVersionHeader(byte[] ciphertext, string version)
     {
@@ -475,20 +479,26 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
         return true;
     }
 
-    private static bool IsAzureFailure(Exception exception) => exception is
+    private static bool IsAzureFailure(Exception exception)
+    {
+        return exception is
         RequestFailedException
         or AuthenticationFailedException
         or CredentialUnavailableException
         or CryptographicException
         or ArgumentException
         or OperationCanceledException;
+    }
 
-    private static bool ShouldEvictFailedVersionClient(Exception exception) => exception switch
+    private static bool ShouldEvictFailedVersionClient(Exception exception)
     {
-        RequestFailedException { Status: 0 or 408 or 429 or >= 500 } => false,
-        AuthenticationFailedException or CredentialUnavailableException or OperationCanceledException => false,
-        _ => true
-    };
+        return exception switch
+        {
+            RequestFailedException { Status: 0 or 408 or 429 or >= 500 } => false,
+            AuthenticationFailedException or CredentialUnavailableException or OperationCanceledException => false,
+            _ => true
+        };
+    }
 
     private static void ClearTemporaryBuffer(byte[]? temporaryBuffer)
     {
@@ -500,10 +510,13 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
 
     private readonly record struct KeyReference(Uri KeyId, Uri VersionlessKeyId, string? Version)
     {
-        internal KeyReference WithVersion(string version) => new(
+        internal KeyReference WithVersion(string version)
+        {
+            return new(
             new Uri($"{VersionlessKeyId.AbsoluteUri.TrimEnd('/')}/{version}", UriKind.Absolute),
             VersionlessKeyId,
             version);
+        }
     }
 
     private sealed class BoundedClientCache(
@@ -550,9 +563,12 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
 
         private static Lazy<CryptographyClient> CreateClientEntry(
             Uri keyId,
-            IAzureKeyVaultCryptographyClientFactory factory) => new(
+            IAzureKeyVaultCryptographyClientFactory factory)
+        {
+            return new(
                 () => factory.CreateClient(keyId),
                 LazyThreadSafetyMode.ExecutionAndPublication);
+        }
 
         internal void Remove(Uri keyId, Lazy<CryptographyClient> client)
         {
@@ -600,8 +616,11 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
     {
         private readonly TokenCredential _credential = credential ?? throw new ArgumentNullException(nameof(credential));
 
-        public CryptographyClient CreateClient(Uri keyId) => options is null
+        public CryptographyClient CreateClient(Uri keyId)
+        {
+            return options is null
             ? new CryptographyClient(keyId, _credential)
             : new CryptographyClient(keyId, _credential, options);
+        }
     }
 }

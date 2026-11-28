@@ -297,22 +297,31 @@ public sealed partial class MetadataManager : IAsyncDisposable
     /// <summary>
     /// Returns true if the broker reported support for the given API key during version negotiation.
     /// </summary>
-    public bool HasApiKey(ApiKey apiKey) => _brokerApiVersions.ContainsKey(apiKey);
+    public bool HasApiKey(ApiKey apiKey)
+    {
+        return _brokerApiVersions.ContainsKey(apiKey);
+    }
 
-    internal bool HasApiKey(IKafkaConnection connection, ApiKey apiKey) =>
-        connection is IKafkaCapabilityProvider provider
+    internal bool HasApiKey(IKafkaConnection connection, ApiKey apiKey)
+    {
+        return connection is IKafkaCapabilityProvider provider
             ? provider.Capabilities.HasApi(apiKey)
             : HasApiKey(apiKey);
+    }
 
-    internal bool SupportsApiVersion(ApiKey apiKey, short version) =>
-        _brokerApiVersions.TryGetValue(apiKey, out var versions) &&
+    internal bool SupportsApiVersion(ApiKey apiKey, short version)
+    {
+        return _brokerApiVersions.TryGetValue(apiKey, out var versions) &&
         versions.MinVersion <= version &&
         versions.MaxVersion >= version;
+    }
 
-    internal bool SupportsApiVersion(IKafkaConnection connection, ApiKey apiKey, short version) =>
-        connection is IKafkaCapabilityProvider provider
+    internal bool SupportsApiVersion(IKafkaConnection connection, ApiKey apiKey, short version)
+    {
+        return connection is IKafkaCapabilityProvider provider
             ? provider.Capabilities.SupportsVersion(apiKey, version)
             : SupportsApiVersion(apiKey, version);
+    }
 
     /// <summary>
     /// Seeds a broker API version entry. Internal — used by unit tests to bypass negotiation.
@@ -371,18 +380,21 @@ public sealed partial class MetadataManager : IAsyncDisposable
         IKafkaConnection connection,
         ApiKey apiKey,
         short ourMinVersion,
-        short ourMaxVersion) =>
-        connection is IKafkaCapabilityProvider provider
+        short ourMaxVersion)
+    {
+        return connection is IKafkaCapabilityProvider provider
             ? provider.Capabilities.NegotiateVersion(apiKey, ourMinVersion, ourMaxVersion)
             : GetNegotiatedApiVersion(apiKey, ourMinVersion, ourMaxVersion);
+    }
 
     internal bool TryGetNegotiatedApiVersion(
         IKafkaConnection connection,
         ApiKey apiKey,
         short ourMinVersion,
         short ourMaxVersion,
-        out short negotiatedVersion) =>
-        connection is IKafkaCapabilityProvider provider
+        out short negotiatedVersion)
+    {
+        return connection is IKafkaCapabilityProvider provider
             ? provider.Capabilities.TryNegotiateVersion(
                 apiKey,
                 ourMinVersion,
@@ -393,6 +405,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                 ourMinVersion,
                 ourMaxVersion,
                 out negotiatedVersion);
+    }
 
     /// <summary>
     /// Gets the highest API version supported by both the broker and client.
@@ -453,8 +466,10 @@ public sealed partial class MetadataManager : IAsyncDisposable
         return snapshot.GetFeatureStatus(featureName, out maxVersionLevel);
     }
 
-    internal bool TryGetFinalizedFeatureVersion(string featureName, out short maxVersionLevel) =>
-        GetFinalizedFeatureStatus(featureName, out maxVersionLevel) == FinalizedFeatureStatus.Present;
+    internal bool TryGetFinalizedFeatureVersion(string featureName, out short maxVersionLevel)
+    {
+        return GetFinalizedFeatureStatus(featureName, out maxVersionLevel) == FinalizedFeatureStatus.Present;
+    }
 
     internal void GetClusterFinalizedFeatureMetadata(
         out long finalizedFeaturesEpoch,
@@ -1178,7 +1193,9 @@ public sealed partial class MetadataManager : IAsyncDisposable
     /// Returns null if the partition leader is unknown (metadata not yet fetched or stale).
     /// </summary>
     public BrokerNode? TryGetCachedPartitionLeader(string topicName, int partition)
-        => _metadata.GetPartitionLeader(topicName, partition);
+    {
+        return _metadata.GetPartitionLeader(topicName, partition);
+    }
 
     /// <summary>
     /// Applies inline leader information from Produce/Fetch responses when it advances the cached epoch.
@@ -1272,13 +1289,15 @@ public sealed partial class MetadataManager : IAsyncDisposable
     public ValueTask RefreshMetadataAsync(
         IEnumerable<string>? topics,
         bool forceRefresh = false,
-        CancellationToken cancellationToken = default) =>
-        RefreshMetadataAsyncCore(
+        CancellationToken cancellationToken = default)
+    {
+        return RefreshMetadataAsyncCore(
             topics,
             forceRefresh,
             BootstrapResolutionFailureMode.PublicException,
             allowAutoTopicCreation: _options.AllowAutoTopicCreation,
             cancellationToken);
+    }
 
     /// <summary>
     /// Forces a metadata refresh for specific topics, overriding whether the request may
@@ -1287,29 +1306,35 @@ public sealed partial class MetadataManager : IAsyncDisposable
     internal ValueTask RefreshTopicMetadataAsync(
         IEnumerable<string> topics,
         bool allowAutoTopicCreation,
-        CancellationToken cancellationToken) =>
-        RefreshMetadataAsyncCore(
+        CancellationToken cancellationToken)
+    {
+        return RefreshMetadataAsyncCore(
             topics,
             forceRefresh: true,
             BootstrapResolutionFailureMode.PublicException,
             allowAutoTopicCreation,
             cancellationToken);
+    }
 
-    private ValueTask RefreshMetadataForInitializationAsync(CancellationToken cancellationToken) =>
-        RefreshMetadataAsyncCore(
+    private ValueTask RefreshMetadataForInitializationAsync(CancellationToken cancellationToken)
+    {
+        return RefreshMetadataAsyncCore(
             topics: null,
             forceRefresh: false,
             BootstrapResolutionFailureMode.Pending,
             allowAutoTopicCreation: _options.AllowAutoTopicCreation,
             cancellationToken);
+    }
 
-    private ValueTask RefreshMetadataAfterBootstrapResolutionAsync(CancellationToken cancellationToken) =>
-        RefreshMetadataAsyncCore(
+    private ValueTask RefreshMetadataAfterBootstrapResolutionAsync(CancellationToken cancellationToken)
+    {
+        return RefreshMetadataAsyncCore(
             topics: null,
             forceRefresh: false,
             BootstrapResolutionFailureMode.MetadataFailure,
             allowAutoTopicCreation: _options.AllowAutoTopicCreation,
             cancellationToken);
+    }
 
     private async ValueTask RefreshMetadataAsyncCore(
         IEnumerable<string>? topics,
@@ -2299,7 +2324,9 @@ public sealed partial class MetadataManager : IAsyncDisposable
     #region Logging
 
     private bool ShouldWarnAboutMetadataFailure()
-        => _hasSuccessfulRefresh || Volatile.Read(ref _initializationAttempt) >= BootstrapWarningAttempt;
+    {
+        return _hasSuccessfulRefresh || Volatile.Read(ref _initializationAttempt) >= BootstrapWarningAttempt;
+    }
 
     private void LogMetadataInitializationFailed(Exception ex, int attempt, int backoffMs)
     {

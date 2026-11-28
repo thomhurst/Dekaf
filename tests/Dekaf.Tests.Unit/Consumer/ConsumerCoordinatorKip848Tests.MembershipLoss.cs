@@ -2581,8 +2581,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     private static ValueTask<ConsumerGroupHeartbeatResponse> Joined(
         string memberId,
         int memberEpoch,
-        ConsumerGroupHeartbeatAssignment assignment) =>
-        ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
+        ConsumerGroupHeartbeatAssignment assignment)
+    {
+        return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
         {
             ErrorCode = ErrorCode.None,
             MemberId = memberId,
@@ -2590,15 +2591,18 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             HeartbeatIntervalMs = 60_000,
             Assignment = assignment
         });
+    }
 
-    private static ValueTask<ConsumerGroupHeartbeatResponse> Error(ErrorCode errorCode) =>
-        ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
+    private static ValueTask<ConsumerGroupHeartbeatResponse> Error(ErrorCode errorCode)
+    {
+        return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
         {
             ErrorCode = errorCode,
             ErrorMessage = errorCode.ToString(),
             MemberEpoch = 0,
             HeartbeatIntervalMs = 60_000
         });
+    }
 
     /// <summary>
     /// Answers ConsumerGroupHeartbeat from a replaceable script. The count passed to the script
@@ -2637,6 +2641,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             get;
         } = [];
 
-        public void Reset() => Interlocked.Exchange(ref _count, 0);
+        public void Reset()
+        {
+            Interlocked.Exchange(ref _count, 0);
+        }
     }
 }

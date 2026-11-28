@@ -76,9 +76,15 @@ internal sealed class LazyConsumeHeaders : IReadOnlyList<Header>
         }
     }
 
-    public IEnumerator<Header> GetEnumerator() => ((IEnumerable<Header>)GetSnapshot()).GetEnumerator();
+    public IEnumerator<Header> GetEnumerator()
+    {
+        return ((IEnumerable<Header>)GetSnapshot()).GetEnumerator();
+    }
 
-    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    IEnumerator IEnumerable.GetEnumerator()
+    {
+        return GetEnumerator();
+    }
 
     private Header[] GetSnapshot()
     {
@@ -126,7 +132,10 @@ internal sealed class LazyConsumeHeaders : IReadOnlyList<Header>
         return published ?? snapshot;
     }
 
-    private void ThrowIfStale() => ThrowIfStale(_owner, _generation);
+    private void ThrowIfStale()
+    {
+        ThrowIfStale(_owner, _generation);
+    }
 
     internal static void ThrowIfStale(PendingFetchData owner, int generation)
     {

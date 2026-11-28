@@ -432,20 +432,25 @@ public sealed class HeaderRoutingDeserializerTests
             .Throws<ArgumentException>();
     }
 
-    private static HeaderRoutingDeserializer<string> CreateRouter() => new(
-        "event-type",
-        new PrefixDeserializer("fallback"),
-        new HeaderDeserializerRoute<string>("created"u8.ToArray(), new PrefixDeserializer("created")),
-        new HeaderDeserializerRoute<string>("deleted"u8.ToArray(), new PrefixDeserializer("deleted")));
+    private static HeaderRoutingDeserializer<string> CreateRouter()
+    {
+        return new(
+            "event-type",
+            new PrefixDeserializer("fallback"),
+            new HeaderDeserializerRoute<string>("created"u8.ToArray(), new PrefixDeserializer("created")),
+            new HeaderDeserializerRoute<string>("deleted"u8.ToArray(), new PrefixDeserializer("deleted")));
+    }
 
     private static HeaderRoutingDeserializer<string> CreateNestedRouter(
         string headerName,
         byte[] routeValue,
-        IDeserializer<string> child) =>
-        new(
+        IDeserializer<string> child)
+    {
+        return new(
             headerName,
             new PrefixDeserializer("fallback"),
             new HeaderDeserializerRoute<string>(routeValue, child));
+    }
 
     private static (RecordHeaderRoutingPlan Plan, Header[] Headers) CreateNestedHeaderRoutingPlan(
         int routeCount)
@@ -470,22 +475,29 @@ public sealed class HeaderRoutingDeserializerTests
         return frame;
     }
 
-    private static SerializationContext CreateContext() => new()
+    private static SerializationContext CreateContext()
     {
-        Topic = "events",
-        Component = SerializationComponent.Value
-    };
+        return new()
+        {
+            Topic = "events",
+            Component = SerializationComponent.Value
+        };
+    }
 
     private sealed class PrefixDeserializer(string prefix) : IDeserializer<string>
     {
-        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
-            $"{prefix}:{Encoding.UTF8.GetString(data.Span)}";
+        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return $"{prefix}:{Encoding.UTF8.GetString(data.Span)}";
+        }
     }
 
     private sealed class HeaderPresenceDeserializer : IDeserializer<string>
     {
-        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
-            context.Headers is null ? "no-headers" : "headers";
+        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return context.Headers is null ? "no-headers" : "headers";
+        }
     }
 
     private sealed class PublicHeaderDeserializerDecorator(IDeserializer<string> inner) :
@@ -494,7 +506,9 @@ public sealed class HeaderRoutingDeserializerTests
     {
         public bool ConsumesRecordHeaders => true;
 
-        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
-            inner.Deserialize(data, context);
+        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return inner.Deserialize(data, context);
+        }
     }
 }

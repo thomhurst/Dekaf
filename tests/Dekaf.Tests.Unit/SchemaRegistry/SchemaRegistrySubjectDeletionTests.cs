@@ -246,11 +246,14 @@ public sealed class SchemaRegistrySubjectDeletionTests
         await Assert.That(registry.ContainsSubject("events")).IsTrue();
     }
 
-    private static SchemaRegistryClient CreateClient(StatefulRegistry registry, bool normalize = false) => new(new SchemaRegistryConfig
+    private static SchemaRegistryClient CreateClient(StatefulRegistry registry, bool normalize = false)
     {
-        Url = "https://registry.test",
-        NormalizeSchemas = normalize
-    }, registry);
+        return new(new SchemaRegistryConfig
+        {
+            Url = "https://registry.test",
+            NormalizeSchemas = normalize
+        }, registry);
+    }
 
     private static async Task ReadOrRegister(SchemaRegistryClient client, string operation, string subject, int id)
     {
@@ -308,7 +311,10 @@ public sealed class SchemaRegistrySubjectDeletionTests
             get; init;
         }
 
-        public static Guid SchemaGuid(int id) => Guid.Parse(id.ToString("x32"));
+        public static Guid SchemaGuid(int id)
+        {
+            return Guid.Parse(id.ToString("x32"));
+        }
 
         public int Seed(string subject, string schema)
         {
@@ -465,21 +471,30 @@ public sealed class SchemaRegistrySubjectDeletionTests
             throw new InvalidOperationException("Expected subject-qualified lookup");
         }
 
-        private static HttpResponseMessage SchemaResponse(string subject, string schema, int id) => Json(new
+        private static HttpResponseMessage SchemaResponse(string subject, string schema, int id)
         {
-            subject,
-            schema,
-            id,
-            version = 1,
-            schemaType = "AVRO",
-            guid = SchemaGuid(id).ToString("D")
-        });
+            return Json(new
+            {
+                subject,
+                schema,
+                id,
+                version = 1,
+                schemaType = "AVRO",
+                guid = SchemaGuid(id).ToString("D")
+            });
+        }
 
-        private static HttpResponseMessage Missing() => Json(new { error_code = 40401, message = "missing subject" }, HttpStatusCode.NotFound);
-
-        private static HttpResponseMessage Json<T>(T value, HttpStatusCode status = HttpStatusCode.OK) => new(status)
+        private static HttpResponseMessage Missing()
         {
-            Content = new StringContent(JsonSerializer.Serialize(value), Encoding.UTF8, "application/vnd.schemaregistry.v1+json")
-        };
+            return Json(new { error_code = 40401, message = "missing subject" }, HttpStatusCode.NotFound);
+        }
+
+        private static HttpResponseMessage Json<T>(T value, HttpStatusCode status = HttpStatusCode.OK)
+        {
+            return new(status)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(value), Encoding.UTF8, "application/vnd.schemaregistry.v1+json")
+            };
+        }
     }
 }

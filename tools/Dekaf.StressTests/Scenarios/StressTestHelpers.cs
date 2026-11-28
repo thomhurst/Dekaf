@@ -133,8 +133,10 @@ internal static class StressTestHelpers
     /// </summary>
     internal static ProducerBuilder<TKey, TValue> WithStressConnectionPolicy<TKey, TValue>(
         this ProducerBuilder<TKey, TValue> builder,
-        StressTestOptions options) =>
-        options.AdaptiveConnections ? builder : builder.WithoutAdaptiveConnections();
+        StressTestOptions options)
+    {
+        return options.AdaptiveConnections ? builder : builder.WithoutAdaptiveConnections();
+    }
 
     /// <summary>
     /// Producer scenarios sample true end-to-end delivery latency on 1 in N messages.
@@ -185,7 +187,10 @@ internal static class StressTestHelpers
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static string GetKey(long index) => PreAllocatedKeys[index % PreAllocatedKeys.Length];
+    internal static string GetKey(long index)
+    {
+        return PreAllocatedKeys[index % PreAllocatedKeys.Length];
+    }
 
     /// <summary>
     /// Histogram for sampled delivery latency. The sample includes time queued in the
@@ -194,8 +199,10 @@ internal static class StressTestHelpers
     /// Capture outliers from 100ms so the bounded timeline includes the multi-hundred-ms
     /// stalls that producer diagnostics correlate against probes, GC, and throughput.
     /// </summary>
-    internal static LatencyTracker CreateDeliveryLatencyTracker() =>
-        new(maxValueMs: 30_000, bucketWidthUs: 100, outlierThresholdMs: 100);
+    internal static LatencyTracker CreateDeliveryLatencyTracker()
+    {
+        return new(maxValueMs: 30_000, bucketWidthUs: 100, outlierThresholdMs: 100);
+    }
 
     /// <summary>
     /// Queries the high watermark of each partition, giving the fixed end offsets that
@@ -351,12 +358,14 @@ internal static class StressTestHelpers
         long acceptedMessages,
         ThroughputTracker throughput,
         string operation)
-        => WaitForEndOffsetCatchUpAsync(
+    {
+        return WaitForEndOffsetCatchUpAsync(
             () => QueryTotalEndOffsetAsync(bootstrapServers, topic, partitionCount),
             startOffset,
             acceptedMessages,
             throughput,
             operation);
+    }
 
     /// <summary>
     /// Client-agnostic catch-up loop shared by the Dekaf and Confluent scenarios; each
@@ -424,8 +433,10 @@ internal static class StressTestHelpers
     /// </summary>
     internal static Task FlushWithTimeoutAsync<TKey, TValue>(
         IKafkaProducer<TKey, TValue> producer,
-        ThroughputTracker throughput) =>
-        FlushWithinDeadlineAsync(producer, throughput, OperationTimeout, CancellationToken.None);
+        ThroughputTracker throughput)
+    {
+        return FlushWithinDeadlineAsync(producer, throughput, OperationTimeout, CancellationToken.None);
+    }
 
     internal static async Task FlushWithinDeadlineAsync<TKey, TValue>(
         IKafkaProducer<TKey, TValue> producer, ThroughputTracker throughput,
@@ -459,8 +470,10 @@ internal static class StressTestHelpers
     /// </summary>
     internal static Task DisposeWithTimeoutAsync(
         IKafkaProducer<string, string> producer,
-        ThroughputTracker throughput) =>
-        DisposeWithTimeoutAsync(producer, throughput, OperationTimeout);
+        ThroughputTracker throughput)
+    {
+        return DisposeWithTimeoutAsync(producer, throughput, OperationTimeout);
+    }
 
     internal static async Task DisposeWithTimeoutAsync(
         IKafkaProducer<string, string> producer,
@@ -547,8 +560,10 @@ internal static class StressTestHelpers
     }
 
     internal static ConsumerDiagnosticSnapshot? CaptureConsumerDiagnostics<TKey, TValue>(
-        IKafkaConsumer<TKey, TValue> consumer) =>
-        (consumer as KafkaConsumer<TKey, TValue>)?.CaptureDiagnosticSnapshot();
+        IKafkaConsumer<TKey, TValue> consumer)
+    {
+        return (consumer as KafkaConsumer<TKey, TValue>)?.CaptureDiagnosticSnapshot();
+    }
 
     /// <summary>
     /// Produces one message via ProduceAsync and records the full delivery round-trip
@@ -593,8 +608,10 @@ internal static class StressTestHelpers
 
     internal static ThroughputSampler StartSampler(
         ThroughputTracker throughput,
-        CancellationToken cancellationToken) =>
-        new(throughput, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return new(throughput, cancellationToken);
+    }
 
     internal sealed class ThroughputSampler : IAsyncDisposable
     {
@@ -626,11 +643,13 @@ internal static class StressTestHelpers
         }
     }
 
-    internal static Task RunSamplerAsync(ThroughputTracker throughput, CancellationToken cancellationToken) =>
-        RunPeriodicAsync(
+    internal static Task RunSamplerAsync(ThroughputTracker throughput, CancellationToken cancellationToken)
+    {
+        return RunPeriodicAsync(
             TimeSpan.FromSeconds(SamplerIntervalSeconds),
             throughput.TakeSample,
             cancellationToken);
+    }
 
     internal static async Task RunResourceMonitorAsync(CancellationToken cancellationToken)
     {

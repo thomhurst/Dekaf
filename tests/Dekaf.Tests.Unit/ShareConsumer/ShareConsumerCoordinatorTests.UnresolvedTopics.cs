@@ -253,8 +253,9 @@ public sealed partial class ShareConsumerCoordinatorTests
 
     private static ValueTask<ShareGroupHeartbeatResponse> Beat(
         ShareGroupHeartbeatAssignment? assignment,
-        int heartbeatIntervalMs = 60_000) =>
-        ValueTask.FromResult(new ShareGroupHeartbeatResponse
+        int heartbeatIntervalMs = 60_000)
+    {
+        return ValueTask.FromResult(new ShareGroupHeartbeatResponse
         {
             ErrorCode = ErrorCode.None,
             MemberId = "member-1",
@@ -262,6 +263,7 @@ public sealed partial class ShareConsumerCoordinatorTests
             HeartbeatIntervalMs = heartbeatIntervalMs,
             Assignment = assignment
         });
+    }
 
     // A join whose assignment names only a topic metadata does not know yet publishes nothing and
     // counts as one rebalance. Resolving that same assignment later is not another one; a new
@@ -350,14 +352,17 @@ public sealed partial class ShareConsumerCoordinatorTests
         await Assert.That(RebalanceCount(metrics)).IsEqualTo(2d);
     }
 
-    private static ShareGroupHeartbeatAssignment CreateLateAssignment() => new()
+    private static ShareGroupHeartbeatAssignment CreateLateAssignment()
     {
-        TopicPartitions =
-        [
-            new ShareGroupHeartbeatTopicPartitions { TopicId = KnownTopicId, Partitions = [0] },
-            new ShareGroupHeartbeatTopicPartitions { TopicId = LateTopicId, Partitions = [0] }
-        ]
-    };
+        return new()
+        {
+            TopicPartitions =
+            [
+                new ShareGroupHeartbeatTopicPartitions { TopicId = KnownTopicId, Partitions = [0] },
+                new ShareGroupHeartbeatTopicPartitions { TopicId = LateTopicId, Partitions = [0] }
+            ]
+        };
+    }
 
     private static MetadataResponse CreateClusterMetadata(
         bool includeLateTopic, bool includeFirstTopic = true, Guid? firstTopicId = null)

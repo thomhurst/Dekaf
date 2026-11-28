@@ -39,8 +39,14 @@ public class ShareConsumerPartialPollBenchmarks
     }
 
     [Benchmark]
-    public ValueTask<long> PollOneRecord() => _poll.PollWindow();
+    public ValueTask<long> PollOneRecord()
+    {
+        return _poll.PollWindow();
+    }
 
     [GlobalCleanup]
-    public Task Cleanup() => _poll.Cleanup();
+    public Task Cleanup()
+    {
+        return _poll.Cleanup();
+    }
 }

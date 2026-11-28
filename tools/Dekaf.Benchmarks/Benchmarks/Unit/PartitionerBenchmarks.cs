@@ -51,11 +51,15 @@ public class PartitionerBenchmarks
 
     [Benchmark(Baseline = true, OperationsPerInvoke = 1_000)]
     public int HashThenPartitionKeyedRecords()
-        => PartitionKeyedRecords(_baselinePartitioner);
+    {
+        return PartitionKeyedRecords(_baselinePartitioner);
+    }
 
     [Benchmark(OperationsPerInvoke = 1_000)]
     public int PartitionKeyedRecords()
-        => PartitionKeyedRecords(_partitioner);
+    {
+        return PartitionKeyedRecords(_partitioner);
+    }
 
     [Benchmark(OperationsPerInvoke = 1_000)]
     public int PartitionAndRecordNullKeys()
@@ -138,6 +142,8 @@ public class PartitionerBenchmarks
     private sealed class HashingDefaultPartitioner : IPartitioner
     {
         public int Partition(string topic, ReadOnlySpan<byte> key, bool keyIsNull, int partitionCount)
-            => (int)((Murmur2.Hash(key) & PositiveMask) % (uint)partitionCount);
+        {
+            return (int)((Murmur2.Hash(key) & PositiveMask) % (uint)partitionCount);
+        }
     }
 }

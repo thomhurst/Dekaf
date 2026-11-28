@@ -37,7 +37,10 @@ internal sealed class AcknowledgementTracker
 
     // Only the callback-free classic fetch path borrows these containers. Request
     // models copy batch descriptors and keep their immutable disposition arrays.
-    internal Dictionary<TopicPartition, List<AcknowledgementBatchData>> FlushForPoll() => FlushCore(false, reuseForPoll: true);
+    internal Dictionary<TopicPartition, List<AcknowledgementBatchData>> FlushForPoll()
+    {
+        return FlushCore(false, reuseForPoll: true);
+    }
 
     internal void ReturnPollBatches(Dictionary<TopicPartition, List<AcknowledgementBatchData>>? batches)
     {
@@ -896,7 +899,10 @@ internal readonly record struct AcknowledgementBatchData(long FirstOffset, long 
     internal bool IsGapRange => IsGapOnly && LastOffset > FirstOffset;
     internal int OffsetCount => AcknowledgeTypes.Length == 1
         ? checked((int)(LastOffset - FirstOffset + 1)) : AcknowledgeTypes.Length;
-    internal byte GetAcknowledgeType(int index) => AcknowledgeTypes.Length == 1 ? AcknowledgeTypes[0] : AcknowledgeTypes[index];
+    internal byte GetAcknowledgeType(int index)
+    {
+        return AcknowledgeTypes.Length == 1 ? AcknowledgeTypes[0] : AcknowledgeTypes[index];
+    }
 
     internal void CopyTypesTo(Span<byte> destination)
     {

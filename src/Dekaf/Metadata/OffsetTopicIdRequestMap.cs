@@ -63,11 +63,18 @@ internal sealed class OffsetTopicIdRequestMap
         return topicName;
     }
 
-    public ClusterMetadataSnapshot CaptureResponseSnapshot() => _metadata.CaptureSnapshot();
+    public ClusterMetadataSnapshot CaptureResponseSnapshot()
+    {
+        return _metadata.CaptureSnapshot();
+    }
 
-    private static KafkaException CreateUnknownTopicIdException(string message) =>
-        new(ErrorCode.UnknownTopicId, message);
+    private static KafkaException CreateUnknownTopicIdException(string message)
+    {
+        return new(ErrorCode.UnknownTopicId, message);
+    }
 
-    private static KafkaException CreateResponseMismatchException(string message, bool isRetriable) =>
-        new(ErrorCode.UnknownTopicId, message, isRetriable);
+    private static KafkaException CreateResponseMismatchException(string message, bool isRetriable)
+    {
+        return new(ErrorCode.UnknownTopicId, message, isRetriable);
+    }
 }

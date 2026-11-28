@@ -221,12 +221,15 @@ public sealed class FetchSessionHandlerTests
         await Assert.That(topic).IsEqualTo("topic-a");
     }
 
-    private static FetchResponse Response(int sessionId, ErrorCode errorCode = ErrorCode.None) => new()
+    private static FetchResponse Response(int sessionId, ErrorCode errorCode = ErrorCode.None)
     {
-        SessionId = sessionId,
-        ErrorCode = errorCode,
-        Responses = []
-    };
+        return new()
+        {
+            SessionId = sessionId,
+            ErrorCode = errorCode,
+            Responses = []
+        };
+    }
 
     private static byte[] Serialize(FetchSessionBuildResult build, short version)
     {
@@ -277,8 +280,9 @@ public sealed class FetchSessionHandlerTests
         return result;
     }
 
-    private static List<FetchRequestTopic> TopicsWithEpoch(int lastFetchedEpoch) =>
-    [
+    private static List<FetchRequestTopic> TopicsWithEpoch(int lastFetchedEpoch)
+    {
+        return [
         new FetchRequestTopic
         {
             Topic = "topic-a",
@@ -295,6 +299,7 @@ public sealed class FetchSessionHandlerTests
             ]
         }
     ];
+    }
 
     private static ClusterMetadata Metadata(string topic, Guid topicId)
     {
@@ -303,8 +308,9 @@ public sealed class FetchSessionHandlerTests
         return metadata;
     }
 
-    private static MetadataResponse CreateMetadataResponse(string topic, Guid topicId) =>
-        new()
+    private static MetadataResponse CreateMetadataResponse(string topic, Guid topicId)
+    {
+        return new()
         {
             Brokers = [new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 }],
             Topics =
@@ -318,4 +324,5 @@ public sealed class FetchSessionHandlerTests
                 }
             ]
         };
+    }
 }

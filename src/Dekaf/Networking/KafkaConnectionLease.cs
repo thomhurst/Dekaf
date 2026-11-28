@@ -9,7 +9,10 @@ internal readonly struct KafkaConnectionLease(
         get;
     } = connection;
 
-    public void Dispose() => retirableConnection?.ReleaseLease();
+    public void Dispose()
+    {
+        retirableConnection?.ReleaseLease();
+    }
 
     internal static bool TryAcquire(IKafkaConnection connection, out KafkaConnectionLease lease)
     {

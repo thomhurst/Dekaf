@@ -50,14 +50,20 @@ internal sealed class TransactionalSequenceOracle
 
     internal bool AllSentinelsSeen => _sentinelsSeen == _seenSentinels.Length;
 
-    internal static string CommittedKey(string runId, long index) =>
-        $"{runId}:c:{index.ToString(CultureInfo.InvariantCulture)}";
+    internal static string CommittedKey(string runId, long index)
+    {
+        return $"{runId}:c:{index.ToString(CultureInfo.InvariantCulture)}";
+    }
 
-    internal static string AbortedKey(string runId, long index) =>
-        $"{runId}:a:{index.ToString(CultureInfo.InvariantCulture)}";
+    internal static string AbortedKey(string runId, long index)
+    {
+        return $"{runId}:a:{index.ToString(CultureInfo.InvariantCulture)}";
+    }
 
-    internal static string SentinelKey(string runId, int partition) =>
-        $"{runId}:s:{partition.ToString(CultureInfo.InvariantCulture)}";
+    internal static string SentinelKey(string runId, int partition)
+    {
+        return $"{runId}:s:{partition.ToString(CultureInfo.InvariantCulture)}";
+    }
 
     internal void Observe(string? key)
     {

@@ -168,7 +168,10 @@ public sealed class BatchConsumerInterceptorTests(KafkaTestContainer kafka) : Ka
     private sealed class CallbackInterceptor(Func<ConsumeResult<string, string>, ConsumeResult<string, string>> callback)
         : IConsumerInterceptor<string, string>
     {
-        public ConsumeResult<string, string> OnConsume(ConsumeResult<string, string> result) => callback(result);
+        public ConsumeResult<string, string> OnConsume(ConsumeResult<string, string> result)
+        {
+            return callback(result);
+        }
         public void OnCommit(IReadOnlyList<TopicPartitionOffset> offsets)
         {
         }

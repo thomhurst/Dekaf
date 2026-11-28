@@ -217,16 +217,21 @@ public sealed class ShareConsumerOffsetResetTests
         await Assert.That(ShareAutoOffsetResetStrategy.GetConfigValue(options)).IsEqualTo(expectedConfigValue);
     }
 
-    internal static ShareConsumerOptions GetOptions(IKafkaShareConsumer<string, string> consumer) =>
-        (ShareConsumerOptions)consumer.GetType().GetField("_options", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(consumer)!;
-
-    private static ShareConsumerOptions Options(AutoOffsetReset? reset = null, int? milliseconds = null) => new()
+    internal static ShareConsumerOptions GetOptions(IKafkaShareConsumer<string, string> consumer)
     {
-        BootstrapServers = ["localhost:9092"],
-        GroupId = "offset-reset",
-        AutoOffsetReset = reset,
-        AutoOffsetResetDuration = milliseconds is { } value ? TimeSpan.FromMilliseconds(value) : null
-    };
+        return (ShareConsumerOptions)consumer.GetType().GetField("_options", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(consumer)!;
+    }
+
+    private static ShareConsumerOptions Options(AutoOffsetReset? reset = null, int? milliseconds = null)
+    {
+        return new()
+        {
+            BootstrapServers = ["localhost:9092"],
+            GroupId = "offset-reset",
+            AutoOffsetReset = reset,
+            AutoOffsetResetDuration = milliseconds is { } value ? TimeSpan.FromMilliseconds(value) : null
+        };
+    }
 
     internal sealed class Fixture : IAsyncDisposable
     {
@@ -261,11 +266,14 @@ public sealed class ShareConsumerOffsetResetTests
             Consumer = new KafkaShareConsumer<string, string>(options,
                 Substitute.For<IDeserializer<string>>(), Substitute.For<IDeserializer<string>>(), Pool, _metadata);
         }
-        internal IncrementalAlterConfigsResponse Response() => new()
+        internal IncrementalAlterConfigsResponse Response()
         {
-            Responses = [new IncrementalAlterConfigsResourceResponse
-                { ResourceType = (sbyte)ConfigResourceType.Group, ResourceName = "offset-reset", ErrorCode = Error }]
-        };
+            return new()
+            {
+                Responses = [new IncrementalAlterConfigsResourceResponse
+                    { ResourceType = (sbyte)ConfigResourceType.Group, ResourceName = "offset-reset", ErrorCode = Error }]
+            };
+        }
         public async ValueTask DisposeAsync()
         {
             await Consumer.DisposeAsync();

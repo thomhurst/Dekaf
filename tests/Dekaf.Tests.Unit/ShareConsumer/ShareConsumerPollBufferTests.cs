@@ -635,7 +635,10 @@ public sealed partial class ShareConsumerRenewalTests
         }
 
         public ValueTask PrepareAsync(ReadOnlyMemory<byte> data, SerializationContext context,
-            CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class LaterWindowPreparer : IDeserializer<string>, IAsyncDeserializerPreparer<string>
@@ -691,7 +694,10 @@ public sealed partial class ShareConsumerRenewalTests
             _calls = 0;
             Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }
-        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) => Serializers.String.Deserialize(data, context);
+        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return Serializers.String.Deserialize(data, context);
+        }
         public bool TryDeserialize(ReadOnlyMemory<byte> data, SerializationContext context, out string value)
         {
             value = Deserialize(data, context);

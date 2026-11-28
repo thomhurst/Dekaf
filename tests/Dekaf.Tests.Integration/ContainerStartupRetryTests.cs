@@ -191,5 +191,8 @@ public sealed class ContainerStartupRetryTests
         await Assert.That(KafkaTestContainer.StartupCommand).Contains("exec /bin/sh /testcontainers.sh");
     }
 
-    private static Task NoDelayAsync(TimeSpan _) => Task.CompletedTask;
+    private static Task NoDelayAsync(TimeSpan _)
+    {
+        return Task.CompletedTask;
+    }
 }

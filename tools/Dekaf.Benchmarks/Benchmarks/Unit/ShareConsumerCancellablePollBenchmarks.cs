@@ -50,13 +50,22 @@ public class ShareConsumerCancellablePollBenchmarks
     }
 
     [Benchmark]
-    public ValueTask<long> PollCompatibilityBatch() => _poll.PollCompatibilityBatch();
+    public ValueTask<long> PollCompatibilityBatch()
+    {
+        return _poll.PollCompatibilityBatch();
+    }
 
     [Benchmark]
-    public ValueTask<long> PollBorrowedBatch() => _poll.PollBorrowedBatch();
+    public ValueTask<long> PollBorrowedBatch()
+    {
+        return _poll.PollBorrowedBatch();
+    }
 
     [Benchmark]
-    public ValueTask<long> PollBufferedCompatibilityBatch() => _buffered.PollCompatibilityBatch();
+    public ValueTask<long> PollBufferedCompatibilityBatch()
+    {
+        return _buffered.PollCompatibilityBatch();
+    }
 
     [GlobalCleanup]
     public async ValueTask Cleanup()

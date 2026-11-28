@@ -510,26 +510,31 @@ public sealed class ConsumerConnectionOwnershipTests
     private static KafkaConsumer<string, string> CreateStandaloneConsumer(
         IConnectionPool pool,
         MetadataManager metadataManager)
-        => new(
+    {
+        return new(
             CreateOptions(),
             Serializers.String,
             Serializers.String,
             pool,
             metadataManager);
+    }
 
     private static KafkaConsumer<string, string> CreateSharedConsumer(
         IConnectionPool pool,
         MetadataManager metadataManager)
-        => new(
+    {
+        return new(
             CreateOptions(),
             Serializers.String,
             Serializers.String,
             pool,
             metadataManager,
             new TestMemoryBudget());
+    }
 
-    private static ConsumerOptions CreateOptions() =>
-        new()
+    private static ConsumerOptions CreateOptions()
+    {
+        return new()
         {
             BootstrapServers = ["localhost:9092"],
             ClientId = "connection-ownership-test",
@@ -539,6 +544,7 @@ public sealed class ConsumerConnectionOwnershipTests
             QueuedMaxMessagesKbytes = 1,
             IsAutoTuned = false
         };
+    }
 
     private static void TriggerScaleDown(KafkaConsumer<string, string> consumer)
     {
@@ -560,19 +566,23 @@ public sealed class ConsumerConnectionOwnershipTests
         scaler.MaybeScale();
     }
 
-    private static T GetField<T>(object instance, string fieldName) =>
-        (T)(instance.GetType().GetField(
+    private static T GetField<T>(object instance, string fieldName)
+    {
+        return (T)(instance.GetType().GetField(
             fieldName,
             BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException($"{fieldName} field not found"))
         .GetValue(instance)!;
+    }
 
-    private static void SetField<T>(object instance, string fieldName, T value) =>
+    private static void SetField<T>(object instance, string fieldName, T value)
+    {
         (instance.GetType().GetField(
             fieldName,
             BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException($"{fieldName} field not found"))
         .SetValue(instance, value);
+    }
 
     private sealed class TrackedConnection(
         bool hasPendingRequest,
@@ -627,7 +637,10 @@ public sealed class ConsumerConnectionOwnershipTests
             _activeRequest.TrySetResult();
         }
 
-        public void CompleteOperation() => Interlocked.Decrement(ref _activeOperationCount);
+        public void CompleteOperation()
+        {
+            Interlocked.Decrement(ref _activeOperationCount);
+        }
 
         public void Touch()
         {
@@ -640,7 +653,10 @@ public sealed class ConsumerConnectionOwnershipTests
             return true;
         }
 
-        public void ReleaseLease() => Interlocked.Decrement(ref _leaseCount);
+        public void ReleaseLease()
+        {
+            Interlocked.Decrement(ref _leaseCount);
+        }
 
         public void BeginRetirement()
         {
@@ -650,8 +666,10 @@ public sealed class ConsumerConnectionOwnershipTests
         {
         }
 
-        public ValueTask ConnectAsync(CancellationToken cancellationToken = default) =>
-            ValueTask.CompletedTask;
+        public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask<TResponse> SendAsync<TRequest, TResponse>(
             TRequest request,
@@ -674,32 +692,40 @@ public sealed class ConsumerConnectionOwnershipTests
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse =>
+            where TResponse : IKafkaResponse
+        {
             throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse =>
+            where TResponse : IKafkaResponse
+        {
             throw new NotSupportedException();
+        }
 
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse =>
+            where TResponse : IKafkaResponse
+        {
             throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse =>
+            where TResponse : IKafkaResponse
+        {
             throw new NotSupportedException();
+        }
 
         public ValueTask DisposeAsync()
         {
@@ -717,8 +743,14 @@ public sealed class ConsumerConnectionOwnershipTests
 
     private sealed class TestMemoryBudget : IDekafMemoryBudget
     {
-        public ulong PreviewProducerLimit() => 1;
-        public ulong PreviewConsumerLimit() => 1;
+        public ulong PreviewProducerLimit()
+        {
+            return 1;
+        }
+        public ulong PreviewConsumerLimit()
+        {
+            return 1;
+        }
         public void RegisterProducer(IBudgetedInstance instance)
         {
         }

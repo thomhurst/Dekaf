@@ -1273,7 +1273,8 @@ public sealed class AdminClientIdempotentRetryTests
     }
 
     // group-a is coordinated by node 1 and every other group by node 2.
-    private static void SetupCoordinatorPerGroup(IKafkaConnection connection) =>
+    private static void SetupCoordinatorPerGroup(IKafkaConnection connection)
+    {
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                 Arg.Any<FindCoordinatorRequest>(),
                 Arg.Any<short>(),
@@ -1296,6 +1297,7 @@ public sealed class AdminClientIdempotentRetryTests
                     ]
                 });
             });
+    }
 
     [Test]
     public async Task RemoveRaftVoterAsync_VoterNotFoundWithoutPriorSendFailure_Throws()
@@ -1358,12 +1360,15 @@ public sealed class AdminClientIdempotentRetryTests
 
     // Mixed batches: one item times out, its sibling gets a definitive answer in the same
     // response. The sibling's answer is final; the timeout must not make it look applied.
-    private static AdminClientOptions MixedBatchOptions() => new()
+    private static AdminClientOptions MixedBatchOptions()
     {
-        BootstrapServers = ["localhost:9092"],
-        RetryBackoffMs = 1,
-        RetryBackoffMaxMs = 5
-    };
+        return new()
+        {
+            BootstrapServers = ["localhost:9092"],
+            RetryBackoffMs = 1,
+            RetryBackoffMaxMs = 5
+        };
+    }
 
     [Test]
     public async Task CreateTopicsAsync_SiblingTimesOut_DefinitiveTopicAlreadyExistsStillFails()
@@ -1665,8 +1670,10 @@ public sealed class AdminClientIdempotentRetryTests
         return () => Volatile.Read(ref calls);
     }
 
-    private static void SetupQuorumVoters(IKafkaConnection connection, params (int Id, Guid DirectoryId)[] voters) =>
+    private static void SetupQuorumVoters(IKafkaConnection connection, params (int Id, Guid DirectoryId)[] voters)
+    {
         SetupQuorumVoters(connection, VoterEndpoint, voters);
+    }
 
     // Each voter advertises the given endpoint, as DescribeQuorum v2 reports it.
     private static void SetupQuorumVoters(
@@ -1725,10 +1732,12 @@ public sealed class AdminClientIdempotentRetryTests
             }));
     }
 
-    private static IConnectionPool GetPool(AdminClient admin) =>
-        (IConnectionPool)typeof(AdminClient)
+    private static IConnectionPool GetPool(AdminClient admin)
+    {
+        return (IConnectionPool)typeof(AdminClient)
             .GetField("_connectionPool", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .GetValue(admin)!;
+    }
 
     private static void SetupFindCoordinator(IKafkaConnection connection)
     {
@@ -1752,28 +1761,35 @@ public sealed class AdminClientIdempotentRetryTests
             }));
     }
 
-    private static DeleteTopicsResponse CreateUnknownTopicResponse() => new()
+    private static DeleteTopicsResponse CreateUnknownTopicResponse()
     {
-        Responses =
-        [
-            new DeleteTopicsResponseTopic
-            {
-                Name = TopicName,
-                ErrorCode = ErrorCode.UnknownTopicOrPartition
-            }
-        ]
-    };
+        return new()
+        {
+            Responses =
+            [
+                new DeleteTopicsResponseTopic
+                {
+                    Name = TopicName,
+                    ErrorCode = ErrorCode.UnknownTopicOrPartition
+                }
+            ]
+        };
+    }
 
     internal static (AdminClient Admin, IKafkaConnection Connection) CreateAdminWithMockConnection(
-        params ApiKey[] extraApiKeys) =>
-        CreateAdminWithMockConnection(
+        params ApiKey[] extraApiKeys)
+    {
+        return CreateAdminWithMockConnection(
             new AdminClientOptions { BootstrapServers = ["localhost:9092"] },
             extraApiKeys);
+    }
 
     internal static (AdminClient Admin, IKafkaConnection Connection) CreateAdminWithMockConnection(
         AdminClientOptions options,
-        params ApiKey[] extraApiKeys) =>
-        CreateAdminWithConnection(options, static connection => connection, extraApiKeys);
+        params ApiKey[] extraApiKeys)
+    {
+        return CreateAdminWithConnection(options, static connection => connection, extraApiKeys);
+    }
 
     // wrapConnection decorates the configured substitute; the pool hands out the decorator.
     internal static (AdminClient Admin, IKafkaConnection Connection) CreateAdminWithConnection(
@@ -1830,61 +1846,64 @@ public sealed class AdminClientIdempotentRetryTests
         return (admin, connection);
     }
 
-    private static MetadataResponse CreateMetadataResponse() => new()
+    private static MetadataResponse CreateMetadataResponse()
     {
-        Brokers =
-        [
-            new BrokerMetadata
-            {
-                NodeId = 1,
-                Host = "localhost",
-                Port = 9092
-            }
-        ],
-        ClusterId = "test-cluster",
-        ControllerId = 1,
-        Topics =
-        [
-            new TopicMetadata
-            {
-                Name = TopicName,
-                ErrorCode = ErrorCode.None,
-                Partitions =
-                [
-                    new PartitionMetadata
-                    {
-                        PartitionIndex = 0,
-                        LeaderId = 1,
-                        LeaderEpoch = 1,
-                        ReplicaNodes = [1],
-                        IsrNodes = [1],
-                        OfflineReplicas = [],
-                        ErrorCode = ErrorCode.None
-                    },
-                    new PartitionMetadata
-                    {
-                        PartitionIndex = 1,
-                        LeaderId = 1,
-                        LeaderEpoch = 1,
-                        ReplicaNodes = [1],
-                        IsrNodes = [1],
-                        OfflineReplicas = [],
-                        ErrorCode = ErrorCode.None
-                    },
-                    new PartitionMetadata
-                    {
-                        PartitionIndex = 2,
-                        LeaderId = 1,
-                        LeaderEpoch = 1,
-                        ReplicaNodes = [1],
-                        IsrNodes = [1],
-                        OfflineReplicas = [],
-                        ErrorCode = ErrorCode.None
-                    }
-                ]
-            }
-        ]
-    };
+        return new()
+        {
+            Brokers =
+            [
+                new BrokerMetadata
+                {
+                    NodeId = 1,
+                    Host = "localhost",
+                    Port = 9092
+                }
+            ],
+            ClusterId = "test-cluster",
+            ControllerId = 1,
+            Topics =
+            [
+                new TopicMetadata
+                {
+                    Name = TopicName,
+                    ErrorCode = ErrorCode.None,
+                    Partitions =
+                    [
+                        new PartitionMetadata
+                        {
+                            PartitionIndex = 0,
+                            LeaderId = 1,
+                            LeaderEpoch = 1,
+                            ReplicaNodes = [1],
+                            IsrNodes = [1],
+                            OfflineReplicas = [],
+                            ErrorCode = ErrorCode.None
+                        },
+                        new PartitionMetadata
+                        {
+                            PartitionIndex = 1,
+                            LeaderId = 1,
+                            LeaderEpoch = 1,
+                            ReplicaNodes = [1],
+                            IsrNodes = [1],
+                            OfflineReplicas = [],
+                            ErrorCode = ErrorCode.None
+                        },
+                        new PartitionMetadata
+                        {
+                            PartitionIndex = 2,
+                            LeaderId = 1,
+                            LeaderEpoch = 1,
+                            ReplicaNodes = [1],
+                            IsrNodes = [1],
+                            OfflineReplicas = [],
+                            ErrorCode = ErrorCode.None
+                        }
+                    ]
+                }
+            ]
+        };
+    }
 
     // Reports the frame-write start of DeleteAcls sends through DeleteAclsHandler, as
     // KafkaConnection does, and delegates everything else to the configured substitute.
@@ -1916,8 +1935,9 @@ public sealed class AdminClientIdempotentRetryTests
         public ValueTask<TResponse> SendAsync<TRequest, TResponse>(
             TRequest request, short apiVersion, CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse =>
-            request is ExpireDelegationTokenRequest && ExpireDelegationTokenHandler is { } expire
+            where TResponse : IKafkaResponse
+        {
+            return request is ExpireDelegationTokenRequest && ExpireDelegationTokenHandler is { } expire
                 ? (ValueTask<TResponse>)(object)expire(
                     static () =>
                     {
@@ -1933,6 +1953,7 @@ public sealed class AdminClientIdempotentRetryTests
                         cancellationToken
                     )
                     : inner.SendAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
 
         public ValueTask<TResponse> SendWithWriteObservationAsync<TRequest, TResponse>(
             TRequest request, short apiVersion, Action requestWriteStarted, CancellationToken cancellationToken = default)
@@ -1961,36 +1982,51 @@ public sealed class AdminClientIdempotentRetryTests
         public ValueTask<PipelinedResponse<TResponse>> SendPipelinedWithWriteObservationAfterWriteAsync<TRequest, TResponse>(
             TRequest request, short apiVersion, Action requestWriteStarted, CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse =>
+            where TResponse : IKafkaResponse
+        {
             throw new NotSupportedException();
+        }
 
         public ValueTask SendFireAndForgetAsync<TRequest, TResponse>(
             TRequest request, short apiVersion, CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse =>
-            inner.SendFireAndForgetAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+            where TResponse : IKafkaResponse
+        {
+            return inner.SendFireAndForgetAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
 
         public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(
             TRequest request, short apiVersion, CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse =>
-            inner.SendPipelinedAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+            where TResponse : IKafkaResponse
+        {
+            return inner.SendPipelinedAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
 
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request, short apiVersion, CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse =>
-            inner.SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+            where TResponse : IKafkaResponse
+        {
+            return inner.SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
 
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request, short apiVersion, CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse =>
-            inner.SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+            where TResponse : IKafkaResponse
+        {
+            return inner.SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
 
-        public ValueTask ConnectAsync(CancellationToken cancellationToken = default) =>
-            inner.ConnectAsync(cancellationToken);
+        public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
+        {
+            return inner.ConnectAsync(cancellationToken);
+        }
 
-        public ValueTask DisposeAsync() => inner.DisposeAsync();
+        public ValueTask DisposeAsync()
+        {
+            return inner.DisposeAsync();
+        }
     }
 }

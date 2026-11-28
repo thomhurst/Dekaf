@@ -76,7 +76,10 @@ public sealed class OutboxRelationalMetricsTests
 
     public sealed class Context(DbContextOptions<Context> options) : DbContext(options)
     {
-        protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.UseDekafOutbox();
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.UseDekafOutbox();
+        }
     }
 
     private sealed class Commands : DbCommandInterceptor

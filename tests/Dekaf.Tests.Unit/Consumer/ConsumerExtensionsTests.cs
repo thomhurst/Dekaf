@@ -429,8 +429,9 @@ public sealed class ConsumerExtensionsTests
         await Task.CompletedTask;
     }
 
-    private static ConsumeResult<string, string> CreateResult(string topic, int partition, long offset) =>
-        new(
+    private static ConsumeResult<string, string> CreateResult(string topic, int partition, long offset)
+    {
+        return new(
             topic: topic,
             partition: partition,
             offset: offset,
@@ -444,6 +445,7 @@ public sealed class ConsumerExtensionsTests
             leaderEpoch: null,
             keyDeserializer: null,
             valueDeserializer: null);
+    }
 
     #endregion
 }

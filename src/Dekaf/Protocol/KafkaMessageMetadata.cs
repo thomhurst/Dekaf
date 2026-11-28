@@ -17,14 +17,25 @@ internal static class KafkaMessageMetadata<
 
     public static short HighestSupportedVersion => TRequest.HighestSupportedVersion;
 
-    public static short GetRequestHeaderVersion(short version) => TRequest.GetRequestHeaderVersion(version);
+    public static short GetRequestHeaderVersion(short version)
+    {
+        return TRequest.GetRequestHeaderVersion(version);
+    }
 
-    public static short GetResponseHeaderVersion(short version) => TRequest.GetResponseHeaderVersion(version);
+    public static short GetResponseHeaderVersion(short version)
+    {
+        return TRequest.GetResponseHeaderVersion(version);
+    }
 
     public static TResponse ReadResponse(ref KafkaProtocolReader reader, short version)
-        => (TResponse)TResponse.Read(ref reader, version);
+    {
+        return (TResponse)TResponse.Read(ref reader, version);
+    }
 
-    public static int GetThrottleTimeMs(TResponse response) => response.ThrottleTimeMs;
+    public static int GetThrottleTimeMs(TResponse response)
+    {
+        return response.ThrottleTimeMs;
+    }
 #else
     private delegate short HeaderVersionDelegate(short version);
 
@@ -53,15 +64,24 @@ internal static class KafkaMessageMetadata<
     } = ReadVersion(nameof(HighestSupportedVersion));
 
     public static short GetRequestHeaderVersion(short version)
-        => s_getRequestHeaderVersion?.Invoke(version) ?? 2;
+    {
+        return s_getRequestHeaderVersion?.Invoke(version) ?? 2;
+    }
 
     public static short GetResponseHeaderVersion(short version)
-        => s_getResponseHeaderVersion?.Invoke(version) ?? 1;
+    {
+        return s_getResponseHeaderVersion?.Invoke(version) ?? 1;
+    }
 
     public static TResponse ReadResponse(ref KafkaProtocolReader reader, short version)
-        => (TResponse)s_readResponse(ref reader, version);
+    {
+        return (TResponse)s_readResponse(ref reader, version);
+    }
 
-    public static int GetThrottleTimeMs(TResponse response) => s_getThrottleTimeMs(response);
+    public static int GetThrottleTimeMs(TResponse response)
+    {
+        return s_getThrottleTimeMs(response);
+    }
 
     private static ApiKey ReadApiKey()
     {

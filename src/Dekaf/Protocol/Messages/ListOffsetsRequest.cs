@@ -65,9 +65,11 @@ public sealed class ListOffsetsRequest : IKafkaRequest<ListOffsetsResponse>, IRe
         get; init;
     }
 
-    private void OnRequestWriteStarted() =>
+    private void OnRequestWriteStarted()
+    {
         _writeSequence = _writeSequenceSource?.NextRequestWriteSequence()
             ?? throw new InvalidOperationException("Request write sequence source is not configured.");
+    }
 
     public void Write(ref KafkaProtocolWriter writer, short version)
     {

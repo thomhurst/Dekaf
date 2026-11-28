@@ -3127,8 +3127,9 @@ public sealed class InMemoryConsumerFaultTests
         OffsetCommitMode offsetCommitMode = OffsetCommitMode.Manual,
         OffsetStoreTiming offsetStoreTiming = OffsetStoreTiming.OnDelivery,
         string groupId = GroupId,
-        string? memberId = null) =>
-        new(
+        string? memberId = null)
+    {
+        return new(
             cluster,
             new InMemoryConsumerOptions
             {
@@ -3139,12 +3140,14 @@ public sealed class InMemoryConsumerFaultTests
                 OffsetStoreTiming = offsetStoreTiming,
                 MemberId = memberId
             });
+    }
 
     private static InMemoryConsumer<string, string> CreateAsyncConsumer(
         InMemoryKafkaCluster cluster,
         IAsyncDeserializer<string> deserializer,
-        string? memberId = null) =>
-        new(
+        string? memberId = null)
+    {
+        return new(
             cluster,
             deserializer,
             deserializer,
@@ -3157,6 +3160,7 @@ public sealed class InMemoryConsumerFaultTests
                 OffsetStoreTiming = OffsetStoreTiming.OnDelivery,
                 MemberId = memberId
             });
+    }
 
     private static IEnumerable<TopicPartitionOffset> YieldOffset(TopicPartitionOffset offset)
     {
@@ -3177,10 +3181,15 @@ public sealed class InMemoryConsumerFaultTests
             }
         }
 
-        public IEnumerator<TopicPartitionOffset> GetEnumerator() =>
+        public IEnumerator<TopicPartitionOffset> GetEnumerator()
+        {
             throw new InvalidOperationException("Indexed collection was enumerated.");
+        }
 
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
     }
 
     private sealed class DelegatingFaultPlan(KafkaFaultPlan inner) : IKafkaFaultPlan
@@ -3222,14 +3231,20 @@ public sealed class InMemoryConsumerFaultTests
 
         public long Version => inner.Version;
 
-        public void ObserveNextCount(Action callback) =>
+        public void ObserveNextCount(Action callback)
+        {
             _countObserved = callback;
+        }
 
-        public void ObserveNextMatchingProbe(Action callback) =>
+        public void ObserveNextMatchingProbe(Action callback)
+        {
             _matchingObserved = callback;
+        }
 
-        public void ObserveNextCommitProbe(Action callback) =>
+        public void ObserveNextCommitProbe(Action callback)
+        {
             _commitProbeObserved = callback;
+        }
 
         public bool HasMatchingFault(in KafkaFaultScope operationScope)
         {
@@ -3259,25 +3274,42 @@ public sealed class InMemoryConsumerFaultTests
         public bool TryApplyFirstMatchingFault(
             ReadOnlySpan<KafkaFaultScope> operationScopes,
             out ValueTask application,
-            CancellationToken cancellationToken = default) =>
-            inner.TryApplyFirstMatchingFault(operationScopes, out application, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return inner.TryApplyFirstMatchingFault(operationScopes, out application, cancellationToken);
+        }
 
-        public void Fail(KafkaFaultScope scope, Exception exception, int occurrenceCount = 1) =>
+        public void Fail(KafkaFaultScope scope, Exception exception, int occurrenceCount = 1)
+        {
             inner.Fail(scope, exception, occurrenceCount);
+        }
 
-        public void FailPersistently(KafkaFaultScope scope, Exception exception) =>
+        public void FailPersistently(KafkaFaultScope scope, Exception exception)
+        {
             inner.FailPersistently(scope, exception);
+        }
 
-        public KafkaFaultBarrier PauseNext(KafkaFaultScope scope) => inner.PauseNext(scope);
+        public KafkaFaultBarrier PauseNext(KafkaFaultScope scope)
+        {
+            return inner.PauseNext(scope);
+        }
 
         public ValueTask ApplyAsync(
             KafkaFaultScope operationScope,
-            CancellationToken cancellationToken = default) =>
-            inner.ApplyAsync(operationScope, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return inner.ApplyAsync(operationScope, cancellationToken);
+        }
 
-        public int Clear(KafkaFaultScope scope) => inner.Clear(scope);
+        public int Clear(KafkaFaultScope scope)
+        {
+            return inner.Clear(scope);
+        }
 
-        public int Clear() => inner.Clear();
+        public int Clear()
+        {
+            return inner.Clear();
+        }
     }
 
     private sealed class BlockingAsyncDeserializer : IAsyncDeserializer<string>
@@ -3297,9 +3329,15 @@ public sealed class InMemoryConsumerFaultTests
             return Encoding.UTF8.GetString(data.Span);
         }
 
-        public Task WaitUntilEnteredAsync() => _entered.Task;
+        public Task WaitUntilEnteredAsync()
+        {
+            return _entered.Task;
+        }
 
-        public void Release() => _release.TrySetResult();
+        public void Release()
+        {
+            _release.TrySetResult();
+        }
     }
 
     private sealed class AsyncStringDeserializer : IAsyncDeserializer<string>
@@ -3307,8 +3345,10 @@ public sealed class InMemoryConsumerFaultTests
         public ValueTask<string> DeserializeAsync(
             ReadOnlyMemory<byte> data,
             SerializationContext context,
-            CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(Encoding.UTF8.GetString(data.Span));
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromResult(Encoding.UTF8.GetString(data.Span));
+        }
     }
 
     private sealed class CallbackOnceDeserializer(Action callback) : IDeserializer<string>
@@ -3348,8 +3388,14 @@ public sealed class InMemoryConsumerFaultTests
             return Encoding.UTF8.GetString(data.Span);
         }
 
-        public Task WaitUntilEnteredAsync() => _entered.Task;
+        public Task WaitUntilEnteredAsync()
+        {
+            return _entered.Task;
+        }
 
-        public void Release() => _release.TrySetResult();
+        public void Release()
+        {
+            _release.TrySetResult();
+        }
     }
 }

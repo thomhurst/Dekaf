@@ -28,7 +28,10 @@ internal sealed class RetainedByteBudget
     /// Sets the byte limit. Lowering it does not evict pooled items; later reservations fail
     /// until releases bring the total under the new limit.
     /// </summary>
-    public void SetLimit(long bytes) => Volatile.Write(ref _limit, bytes);
+    public void SetLimit(long bytes)
+    {
+        Volatile.Write(ref _limit, bytes);
+    }
 
     /// <summary>
     /// Reserves <paramref name="bytes"/> for an item about to be pooled.

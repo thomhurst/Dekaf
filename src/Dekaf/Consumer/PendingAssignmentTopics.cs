@@ -44,8 +44,10 @@ internal static class PendingAssignmentTopics
 
     // An error entry (UNKNOWN_TOPIC_OR_PARTITION on a refresh) keeps the name with an empty ID;
     // only a non-empty different ID proves the topic was recreated.
-    private static bool NamesAnotherTopic(ClusterMetadataSnapshot snapshot, string name, Guid topicId) =>
-        snapshot.Topics.TryGetValue(name, out var topic)
+    private static bool NamesAnotherTopic(ClusterMetadataSnapshot snapshot, string name, Guid topicId)
+    {
+        return snapshot.Topics.TryGetValue(name, out var topic)
         && topic.TopicId != Guid.Empty
         && topic.TopicId != topicId;
+    }
 }

@@ -292,15 +292,18 @@ public sealed class KafkaClientStatusTests
         await Assert.That(activity!.GetTagItem("messaging.kafka.cluster.id")).IsNull();
     }
 
-    private static MetadataResponse CreateMetadata(string clusterId) => new()
+    private static MetadataResponse CreateMetadata(string clusterId)
     {
-        ClusterId = clusterId,
-        Brokers =
-        [
-            new BrokerMetadata { NodeId = 0, Host = "localhost", Port = 9092 }
-        ],
-        Topics = Array.Empty<TopicMetadata>()
-    };
+        return new()
+        {
+            ClusterId = clusterId,
+            Brokers =
+            [
+                new BrokerMetadata { NodeId = 0, Host = "localhost", Port = 9092 }
+            ],
+            Topics = Array.Empty<TopicMetadata>()
+        };
+    }
 
     private static Activity? StartProducerActivity(KafkaProducer<string, string> producer)
     {
@@ -325,10 +328,12 @@ public sealed class KafkaClientStatusTests
         return (Activity?)method.Invoke(consumer, [pending, null, 42L, false, false]);
     }
 
-    private static T GetField<T>(object instance, string name) =>
-        (T)instance.GetType()
+    private static T GetField<T>(object instance, string name)
+    {
+        return (T)instance.GetType()
             .GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue(instance)!;
+    }
 
     private static void SetClientInstanceId(object client, Guid clientInstanceId)
     {
@@ -345,7 +350,8 @@ public sealed class KafkaClientStatusTests
                 RequestedMetrics: []));
     }
 
-    private static void SetTrustedClusterId(MetadataManager metadataManager, string clusterId) =>
+    private static void SetTrustedClusterId(MetadataManager metadataManager, string clusterId)
+    {
         typeof(MetadataManager)
             .GetMethod(
                 "UpdateMetadataClusterId",
@@ -354,4 +360,5 @@ public sealed class KafkaClientStatusTests
                 [typeof(string)],
                 modifiers: null)!
             .Invoke(metadataManager, [clusterId]);
+    }
 }

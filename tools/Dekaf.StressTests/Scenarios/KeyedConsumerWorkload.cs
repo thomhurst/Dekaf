@@ -11,13 +11,16 @@ internal static class KeyedConsumerWorkload
     internal const int BufferedRecords = 256;
     internal const int YieldInterval = 64;
 
-    internal static int KeySize(string shape) => shape switch
+    internal static int KeySize(string shape)
     {
-        "scalar" => sizeof(int),
-        "binary" => 16,
-        "large-distinct" or "large-colliding" => 4096,
-        _ => throw new ArgumentException($"Unknown keyed consumer shape: {shape}.")
-    };
+        return shape switch
+        {
+            "scalar" => sizeof(int),
+            "binary" => 16,
+            "large-distinct" or "large-colliding" => 4096,
+            _ => throw new ArgumentException($"Unknown keyed consumer shape: {shape}.")
+        };
+    }
 
     internal static void Validate(string shape, int partitions, int recordsPerPartition, int messageSize)
     {

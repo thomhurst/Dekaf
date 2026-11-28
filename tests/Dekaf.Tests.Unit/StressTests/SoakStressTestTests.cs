@@ -267,14 +267,17 @@ public sealed class SoakStressTestTests
         return path;
     }
 
-    private static StressTestOptions CreateOptions(ProgressWatchdog watchdog, int messagesPerSecond) => new()
+    private static StressTestOptions CreateOptions(ProgressWatchdog watchdog, int messagesPerSecond)
     {
-        BootstrapServers = "localhost:9092",
-        Topic = "soak-topic",
-        DurationMinutes = 1,
-        MessageSizeBytes = 100,
-        ProgressWatchdog = watchdog,
-        SoakMessagesPerSecond = messagesPerSecond
-    };
+        return new()
+        {
+            BootstrapServers = "localhost:9092",
+            Topic = "soak-topic",
+            DurationMinutes = 1,
+            MessageSizeBytes = 100,
+            ProgressWatchdog = watchdog,
+            SoakMessagesPerSecond = messagesPerSecond
+        };
+    }
 }
 #endif

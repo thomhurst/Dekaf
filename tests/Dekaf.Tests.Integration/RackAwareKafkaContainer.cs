@@ -296,36 +296,44 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
 
     public Task<int> FindGroupCoordinatorIdAsync(
         string groupId,
-        CancellationToken cancellationToken = default) =>
-        FindCoordinatorIdAsync(groupId, CoordinatorType.Group, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return FindCoordinatorIdAsync(groupId, CoordinatorType.Group, cancellationToken);
+    }
 
     public Task<int> FindTransactionCoordinatorIdAsync(
         string transactionalId,
-        CancellationToken cancellationToken = default) =>
-        FindCoordinatorIdAsync(transactionalId, CoordinatorType.Transaction, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return FindCoordinatorIdAsync(transactionalId, CoordinatorType.Transaction, cancellationToken);
+    }
 
     public Task<int> WaitForTransactionCoordinatorChangeAsync(
         string transactionalId,
         int previousCoordinatorId,
-        CancellationToken cancellationToken = default) =>
-        WaitForCoordinatorChangeAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return WaitForCoordinatorChangeAsync(
             token => FindTransactionCoordinatorIdAsync(transactionalId, token),
             previousCoordinatorId,
             $"Transactional id '{transactionalId}'",
             cancellationToken);
+    }
 
     private static Task<int> WaitForCoordinatorChangeAsync(
         Func<CancellationToken, Task<int>> lookupCoordinatorId,
         int previousCoordinatorId,
         string subject,
-        CancellationToken cancellationToken) =>
-        PollUntilAsync(
+        CancellationToken cancellationToken)
+    {
+        return PollUntilAsync(
             lookupCoordinatorId,
             coordinatorId => coordinatorId >= 0 && coordinatorId != previousCoordinatorId,
             maxAttempts: 90,
             delay: TimeSpan.FromMilliseconds(500),
             timeoutMessage: $"{subject} did not move from coordinator {previousCoordinatorId}.",
             cancellationToken: cancellationToken);
+    }
 
     private async Task<int> FindCoordinatorIdAsync(
         string key,
@@ -399,12 +407,14 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
     public Task<int> WaitForGroupCoordinatorChangeAsync(
         string groupId,
         int previousCoordinatorId,
-        CancellationToken cancellationToken = default) =>
-        WaitForCoordinatorChangeAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return WaitForCoordinatorChangeAsync(
             token => GetGroupCoordinatorIdAsync(groupId, token),
             previousCoordinatorId,
             $"Group '{groupId}'",
             cancellationToken);
+    }
 
     public async Task<string> CreateUncleanElectionTopicAsync()
     {
@@ -442,8 +452,10 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
         return descriptions[topic].Partitions.Single().LeaderId;
     }
 
-    public Task StopBrokerAsync(int nodeId, CancellationToken cancellationToken = default) =>
-        GetBroker(nodeId).StopAsync(cancellationToken);
+    public Task StopBrokerAsync(int nodeId, CancellationToken cancellationToken = default)
+    {
+        return GetBroker(nodeId).StopAsync(cancellationToken);
+    }
 
     /// <summary>
     /// Kills the broker process (SIGKILL) so the container exits without a controlled shutdown.
@@ -761,7 +773,13 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
         }
     }
 
-    private static string BrokerAlias(int nodeId) => $"broker-{nodeId}";
+    private static string BrokerAlias(int nodeId)
+    {
+        return $"broker-{nodeId}";
+    }
 
-    private static string GetRack(int nodeId) => nodeId == 1 ? "rack-b" : "rack-a";
+    private static string GetRack(int nodeId)
+    {
+        return nodeId == 1 ? "rack-b" : "rack-a";
+    }
 }

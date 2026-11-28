@@ -661,11 +661,17 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
 
         public ValueTask OnPartitionsAssignedAsync(
             IEnumerable<TopicPartition> partitions,
-            CancellationToken cancellationToken) => ValueTask.CompletedTask;
+            CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask OnPartitionsRevokedAsync(
             IEnumerable<TopicPartition> partitions,
-            CancellationToken cancellationToken) => ValueTask.CompletedTask;
+            CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask OnPartitionsLostAsync(
             IEnumerable<TopicPartition> partitions,

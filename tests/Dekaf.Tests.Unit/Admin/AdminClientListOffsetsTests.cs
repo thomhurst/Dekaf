@@ -190,45 +190,48 @@ public sealed class AdminClientListOffsetsTests
         return new Fixture(admin, metadataManager, connections);
     }
 
-    private static MetadataResponse CreateMetadataResponse() => new()
+    private static MetadataResponse CreateMetadataResponse()
     {
-        Brokers =
-        [
-            new BrokerMetadata { NodeId = 1, Host = "broker-1", Port = 9091 },
-            new BrokerMetadata { NodeId = 2, Host = "broker-2", Port = 9092 }
-        ],
-        ClusterId = "test-cluster",
-        ControllerId = 1,
-        Topics =
-        [
-            new TopicMetadata
-            {
-                ErrorCode = ErrorCode.None,
-                Name = "orders",
-                Partitions =
-                [
-                    new PartitionMetadata
-                    {
-                        ErrorCode = ErrorCode.None,
-                        PartitionIndex = 0,
-                        LeaderId = 1,
-                        LeaderEpoch = 7,
-                        ReplicaNodes = [1, 2],
-                        IsrNodes = [1, 2]
-                    },
-                    new PartitionMetadata
-                    {
-                        ErrorCode = ErrorCode.None,
-                        PartitionIndex = 1,
-                        LeaderId = 2,
-                        LeaderEpoch = 8,
-                        ReplicaNodes = [1, 2],
-                        IsrNodes = [1, 2]
-                    }
-                ]
-            }
-        ]
-    };
+        return new()
+        {
+            Brokers =
+            [
+                new BrokerMetadata { NodeId = 1, Host = "broker-1", Port = 9091 },
+                new BrokerMetadata { NodeId = 2, Host = "broker-2", Port = 9092 }
+            ],
+            ClusterId = "test-cluster",
+            ControllerId = 1,
+            Topics =
+            [
+                new TopicMetadata
+                {
+                    ErrorCode = ErrorCode.None,
+                    Name = "orders",
+                    Partitions =
+                    [
+                        new PartitionMetadata
+                        {
+                            ErrorCode = ErrorCode.None,
+                            PartitionIndex = 0,
+                            LeaderId = 1,
+                            LeaderEpoch = 7,
+                            ReplicaNodes = [1, 2],
+                            IsrNodes = [1, 2]
+                        },
+                        new PartitionMetadata
+                        {
+                            ErrorCode = ErrorCode.None,
+                            PartitionIndex = 1,
+                            LeaderId = 2,
+                            LeaderEpoch = 8,
+                            ReplicaNodes = [1, 2],
+                            IsrNodes = [1, 2]
+                        }
+                    ]
+                }
+            ]
+        };
+    }
 
     private sealed class RecordingConnection(
         int brokerId,
@@ -296,9 +299,14 @@ public sealed class AdminClientListOffsetsTests
         }
 
         public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
-            => ValueTask.CompletedTask;
+        {
+            return ValueTask.CompletedTask;
+        }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask SendFireAndForgetAsync<TRequest, TResponse>(
             TRequest request,
@@ -306,7 +314,9 @@ public sealed class AdminClientListOffsetsTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(
             TRequest request,
@@ -314,7 +324,9 @@ public sealed class AdminClientListOffsetsTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
@@ -322,7 +334,9 @@ public sealed class AdminClientListOffsetsTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
@@ -330,7 +344,9 @@ public sealed class AdminClientListOffsetsTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
     }
 
     private sealed class Fixture(

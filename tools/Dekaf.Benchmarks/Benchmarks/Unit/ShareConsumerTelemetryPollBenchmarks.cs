@@ -58,11 +58,20 @@ public class ShareConsumerTelemetryPollBenchmarks
     }
 
     [Benchmark]
-    public ValueTask<long> PollClassic() => _poll.PollCompatibilityBatch();
+    public ValueTask<long> PollClassic()
+    {
+        return _poll.PollCompatibilityBatch();
+    }
 
     [Benchmark]
-    public ValueTask<long> PollBorrowed() => _poll.PollBorrowedBatch();
+    public ValueTask<long> PollBorrowed()
+    {
+        return _poll.PollBorrowedBatch();
+    }
 
     [GlobalCleanup]
-    public ValueTask Cleanup() => _poll.Cleanup();
+    public ValueTask Cleanup()
+    {
+        return _poll.Cleanup();
+    }
 }

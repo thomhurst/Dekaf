@@ -28,7 +28,10 @@ internal readonly record struct TransactionPartitionEnrollmentResult(
 {
     public static TransactionPartitionEnrollmentResult Enrolled => new(true, null);
     public static TransactionPartitionEnrollmentResult Pending => new(false, null);
-    public static TransactionPartitionEnrollmentResult Failed(Exception error) => new(false, error);
+    public static TransactionPartitionEnrollmentResult Failed(Exception error)
+    {
+        return new(false, error);
+    }
 }
 
 /// <summary>
@@ -368,9 +371,11 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
         [DoesNotReturn]
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void ThrowExternalOwnershipClaimRejected() =>
+        private static void ThrowExternalOwnershipClaimRejected()
+        {
             throw new InvalidOperationException(
                 "Pooled pipelined response rejected its external ownership claim.");
+        }
 
         /// <summary>
         /// True for the default-valued tombstone left in a pending list by
@@ -385,7 +390,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool IsSameIncarnation(int i)
-            => Batches[i] is not null && Batches[i].IsCurrentIncarnation(BatchGenerations[i]);
+        {
+            return Batches[i] is not null && Batches[i].IsCurrentIncarnation(BatchGenerations[i]);
+        }
 
         /// <summary>
         /// Clears batch references and returns pooled arrays to <see cref="ArrayPool{T}.Shared"/>.
@@ -410,23 +417,35 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             return true;
         }
 
-        internal bool TryAbandonArrayOwnership() => TryClaimArrayOwnership();
+        internal bool TryAbandonArrayOwnership()
+        {
+            return TryClaimArrayOwnership();
+        }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private bool TryClaimArrayOwnership() => ReturnGuard?.TryClaim()
+        private bool TryClaimArrayOwnership()
+        {
+            return ReturnGuard?.TryClaim()
             ?? ResponseTask.TryReleaseExternalOwner();
+        }
     }
 
     internal readonly record struct ProduceResponseKey(string Topic, Guid TopicId, int Partition)
     {
-        public static ProduceResponseKey FromName(string topic, int partition) =>
-            new(topic, Guid.Empty, partition);
+        public static ProduceResponseKey FromName(string topic, int partition)
+        {
+            return new(topic, Guid.Empty, partition);
+        }
 
-        public static ProduceResponseKey FromId(Guid topicId, int partition) =>
-            new(string.Empty, topicId, partition);
+        public static ProduceResponseKey FromId(Guid topicId, int partition)
+        {
+            return new(string.Empty, topicId, partition);
+        }
 
-        public override string ToString() =>
-            TopicId == Guid.Empty ? $"{Topic}-{Partition}" : $"{TopicId}-{Partition}";
+        public override string ToString()
+        {
+            return TopicId == Guid.Empty ? $"{Topic}-{Partition}" : $"{TopicId}-{Partition}";
+        }
     }
 
     /// <summary>Single-claim flag backing <see cref="PendingResponse.TryReturnArrays"/>.</summary>
@@ -434,7 +453,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     {
         private int _claimed;
 
-        public bool TryClaim() => Interlocked.Exchange(ref _claimed, 1) == 0;
+        public bool TryClaim()
+        {
+            return Interlocked.Exchange(ref _claimed, 1) == 0;
+        }
     }
 
     internal enum SendLoopEventType : byte
@@ -458,7 +480,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool IsCurrentIncarnation() => Batch.IsCurrentIncarnation(Generation);
+        public bool IsCurrentIncarnation()
+        {
+            return Batch.IsCurrentIncarnation(Generation);
+        }
     }
 
     [StructLayout(LayoutKind.Auto)]
@@ -481,21 +506,40 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             EnrollmentError = enrollmentError;
         }
 
-        public static SendLoopEvent NewBatch(ReadyBatch batch) => NewBatch(batch, batch.Generation);
+        public static SendLoopEvent NewBatch(ReadyBatch batch)
+        {
+            return NewBatch(batch, batch.Generation);
+        }
 
         public static SendLoopEvent NewBatch(ReadyBatch batch, int generation)
-            => new(SendLoopEventType.NewBatch, batch, generation);
+        {
+            return new(SendLoopEventType.NewBatch, batch, generation);
+        }
 
-        public BatchReference GetBatchReference() => new(Batch!, BatchGeneration);
+        public BatchReference GetBatchReference()
+        {
+            return new(Batch!, BatchGeneration);
+        }
 
-        public static SendLoopEvent ResponseReady() => new(SendLoopEventType.ResponseReady);
+        public static SendLoopEvent ResponseReady()
+        {
+            return new(SendLoopEventType.ResponseReady);
+        }
 
-        public static SendLoopEvent Unmute() => new(SendLoopEventType.Unmute);
+        public static SendLoopEvent Unmute()
+        {
+            return new(SendLoopEventType.Unmute);
+        }
 
-        public static SendLoopEvent RerouteBarrier() => new(SendLoopEventType.RerouteBarrier);
+        public static SendLoopEvent RerouteBarrier()
+        {
+            return new(SendLoopEventType.RerouteBarrier);
+        }
 
-        public static SendLoopEvent TransactionEnrollmentReady(Exception? error) =>
-            new(SendLoopEventType.TransactionEnrollmentReady, enrollmentError: error);
+        public static SendLoopEvent TransactionEnrollmentReady(Exception? error)
+        {
+            return new(SendLoopEventType.TransactionEnrollmentReady, enrollmentError: error);
+        }
     }
 
     /// <summary>
@@ -809,7 +853,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         }
 
         public void SetEarliestCreatedTicks(long earliestCreatedTicks)
-            => _earliestCreatedTicks = earliestCreatedTicks;
+        {
+            _earliestCreatedTicks = earliestCreatedTicks;
+        }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void TrackAddedBatch(BatchReference batchRef)
@@ -1376,8 +1422,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         }
     }
 
-    private static ValueTask DelayForThrottleAsync(int delayMs, CancellationToken cancellationToken) =>
-        new(Task.Delay(delayMs, cancellationToken));
+    private static ValueTask DelayForThrottleAsync(int delayMs, CancellationToken cancellationToken)
+    {
+        return new(Task.Delay(delayMs, cancellationToken));
+    }
 
     /// <summary>
     /// Returns true if the send loop is still running. When false, this BrokerSender
@@ -1468,7 +1516,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     /// when a retry discovers the leader moved). TryWrite on unbounded channel always succeeds
     /// unless the channel is completed.
     /// </summary>
-    public void Enqueue(ReadyBatch batch) => Enqueue(batch, batch.Generation);
+    public void Enqueue(ReadyBatch batch)
+    {
+        Enqueue(batch, batch.Generation);
+    }
 
     internal void Enqueue(ReadyBatch batch, int expectedGeneration)
     {
@@ -3092,8 +3143,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             normalBatchRequestBodySize);
     }
 
-    internal void PublishRerouteBarrier() =>
+    internal void PublishRerouteBarrier()
+    {
         _eventChannel.Writer.TryWrite(SendLoopEvent.RerouteBarrier());
+    }
 
     private void CompletePartitionReroutes(PartitionCarryOver carryOver)
     {
@@ -3149,10 +3202,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         Guid expectedTopicId,
         ProduceResponseTopicData responseTopic,
         int responsePartition)
-        => (apiVersion >= ProduceRequest.TopicIdVersion
+    {
+        return (apiVersion >= ProduceRequest.TopicIdVersion
                 ? expectedTopicId == responseTopic.TopicId
                 : expected.Topic == responseTopic.Name)
             && expected.Partition == responsePartition;
+    }
 
     internal static (int QuietMicroseconds, int MaximumMicroseconds) SelectWaveCoalesceBounds(int lingerMs)
     {
@@ -3208,8 +3263,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         return Math.Min(configuredQuietTicks, Math.Max(minimumTailTicks, arrivalTailTicks));
     }
 
-    private static long MicrosecondsToStopwatchTicks(long microseconds) =>
-        Math.Max(1, microseconds * Stopwatch.Frequency / 1_000_000);
+    private static long MicrosecondsToStopwatchTicks(long microseconds)
+    {
+        return Math.Max(1, microseconds * Stopwatch.Frequency / 1_000_000);
+    }
 
     /// <summary>
     /// Origin timestamp for the governed delivery-delay sample of one request: the oldest
@@ -3483,7 +3540,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     }
 
     private bool HasPendingResponseForPartition(TopicPartition topicPartition)
-        => HasInflightForPartition(GetConnectionForPartition(topicPartition), topicPartition);
+    {
+        return HasInflightForPartition(GetConnectionForPartition(topicPartition), topicPartition);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void RecordSendLoopPressureIfScaleUseful()
@@ -3878,7 +3937,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool ShouldHoldForSequenceRestart(ReadyBatch batch)
-        => _sequenceRestartHoldArmed && ShouldHoldForSequenceRestartArmed(batch);
+    {
+        return _sequenceRestartHoldArmed && ShouldHoldForSequenceRestartArmed(batch);
+    }
 
     private bool ShouldHoldForSequenceRestartArmed(ReadyBatch batch)
     {
@@ -5043,8 +5104,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     private void HandleRetriableBatch(ReadyBatch batch, int generation, ErrorCode errorCode,
         PartitionCarryOver carryOver, CancellationToken cancellationToken,
         bool networkRetryPrepared = false)
-        => HandleRetriableBatch(batch, generation, errorCode, null, [], carryOver, cancellationToken,
+    {
+        HandleRetriableBatch(batch, generation, errorCode, null, [], carryOver, cancellationToken,
             networkRetryPrepared);
+    }
 
     private void HandleRetriableBatch(
         ReadyBatch batch,
@@ -5286,20 +5349,30 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
     private ValueTask WaitForNoPendingCarryOverAsync(
         int wakeupMs,
-        CancellationToken cancellationToken) =>
-        WaitForAnyResponseAsync(Math.Min(wakeupMs, 100), cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return WaitForAnyResponseAsync(Math.Min(wakeupMs, 100), cancellationToken);
+    }
 
     internal static bool ShouldPublishResponseReadyEvent(int totalMaxInFlight)
-        => totalMaxInFlight > 1;
+    {
+        return totalMaxInFlight > 1;
+    }
 
     internal static int SelectPendingResponseWaitMs(int nextWakeupMs)
-        => Math.Max(1, nextWakeupMs);
+    {
+        return Math.Max(1, nextWakeupMs);
+    }
 
     internal static int ComputeThrottledResponseWaitMs(int throttleDelayMs, int batchDeadlineMs)
-        => Math.Min(ResponsePollIntervalMs, Math.Min(throttleDelayMs, batchDeadlineMs));
+    {
+        return Math.Min(ResponsePollIntervalMs, Math.Min(throttleDelayMs, batchDeadlineMs));
+    }
 
     private long GetInFlightByteBudget(int connectionCount)
-        => BrokerUnackedByteBudget.ComputeCap(_options.BatchSize, connectionCount);
+    {
+        return BrokerUnackedByteBudget.ComputeCap(_options.BatchSize, connectionCount);
+    }
 
     /// <summary>
     /// Recomputes the written-unacked pipeline ceiling for the given routing width and
@@ -6149,10 +6222,14 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             public static readonly ReadyBatchTopicComparer Instance = new();
 
             public int Compare(ReadyBatch? x, ReadyBatch? y)
-                => string.Compare(x?.TopicPartition.Topic, y?.TopicPartition.Topic, StringComparison.Ordinal);
+            {
+                return string.Compare(x?.TopicPartition.Topic, y?.TopicPartition.Topic, StringComparison.Ordinal);
+            }
 
             int System.Collections.IComparer.Compare(object? x, object? y)
-                => Compare((ReadyBatch?)x, (ReadyBatch?)y);
+            {
+                return Compare((ReadyBatch?)x, (ReadyBatch?)y);
+            }
         }
 
         /// <summary>
@@ -6371,12 +6448,14 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     internal static int GetProduceRequestVersion(
         int negotiatedVersion,
         bool isTransactional,
-        bool usesTransactionV2) =>
-        isTransactional && !usesTransactionV2
+        bool usesTransactionV2)
+    {
+        return isTransactional && !usesTransactionV2
             ? Math.Min(
                 negotiatedVersion,
                 ProduceRequest.ImplicitTransactionPartitionEnrollmentVersion - 1)
             : negotiatedVersion;
+    }
 
     /// <summary>
     /// Resets a per-connection timeout CTS for reuse, or recreates it if TryReset fails.
@@ -7011,7 +7090,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     }
 
     private bool RegisterLoopExitRecovery(ReadyBatch batch, int expectedGeneration)
-        => _accumulator.TryRegisterLoopExitRecovery(batch, expectedGeneration);
+    {
+        return _accumulator.TryRegisterLoopExitRecovery(batch, expectedGeneration);
+    }
 
     private static bool PrepareLoopExitRedelivery(ReadyBatch batch, int expectedGeneration)
     {
@@ -7360,7 +7441,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     /// batches always completes. Internal for testing.
     /// </summary>
     internal void RedeliverOrFailOnLoopExit(ReadyBatch batch, bool redeliver, ObjectDisposedException disposedException)
-        => RedeliverOrFailOnLoopExit(batch, batch.Generation, redeliver, disposedException);
+    {
+        RedeliverOrFailOnLoopExit(batch, batch.Generation, redeliver, disposedException);
+    }
 
     private void RedeliverOrFailOnLoopExit(
         ReadyBatch batch,
@@ -7664,10 +7747,13 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         Diagnostics.DekafMetrics.PendingResponseCleanupRecovered.Add(recoveredCount, BrokerIdTags());
     }
 
-    private TagList BrokerIdTags() => new()
+    private TagList BrokerIdTags()
+    {
+        return new()
     {
         { Diagnostics.DekafDiagnostics.DekafBrokerId, _brokerId }
     };
+    }
 
     public async ValueTask DisposeAsync()
     {
@@ -8467,27 +8553,33 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         return Math.Min(currentConnections + step, maxConnections);
     }
 
-    internal static long ComputeScalePressureDelta(long bufferPressureDelta, long sendLoopPressureDelta) =>
-        Math.Max(bufferPressureDelta, sendLoopPressureDelta);
+    internal static long ComputeScalePressureDelta(long bufferPressureDelta, long sendLoopPressureDelta)
+    {
+        return Math.Max(bufferPressureDelta, sendLoopPressureDelta);
+    }
 
     internal static bool IsPartitionPressureScaleUseful(
         bool adaptiveScalingEnabled,
         int connectionCount,
         int maxConnectionsPerBroker,
-        int knownPartitionCount) =>
-        adaptiveScalingEnabled
+        int knownPartitionCount)
+    {
+        return adaptiveScalingEnabled
         && connectionCount < maxConnectionsPerBroker
         && knownPartitionCount > connectionCount;
+    }
 
     internal static bool IsPartitionLimitedScalePressure(
         bool adaptiveScalingEnabled,
         int connectionCount,
         int maxConnectionsPerBroker,
-        int knownPartitionCount) =>
-        adaptiveScalingEnabled
+        int knownPartitionCount)
+    {
+        return adaptiveScalingEnabled
         && connectionCount < maxConnectionsPerBroker
         && knownPartitionCount > 0
         && connectionCount >= knownPartitionCount;
+    }
 
     #region Logging
 

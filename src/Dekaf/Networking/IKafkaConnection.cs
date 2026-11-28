@@ -233,15 +233,24 @@ internal readonly struct PipelinedResponse<TResponse>
 
     public int Id => _task?.Id ?? 0;
 
-    public TResponse GetResult() => _task is not null
+    public TResponse GetResult()
+    {
+        return _task is not null
         ? _task.GetAwaiter().GetResult()
         : _source!.GetResult(_token);
+    }
 
-    public ValueTask<TResponse> AsValueTask() => _task is not null
+    public ValueTask<TResponse> AsValueTask()
+    {
+        return _task is not null
         ? new ValueTask<TResponse>(_task)
         : new ValueTask<TResponse>(_source!, _token);
+    }
 
-    public Task<TResponse> AsTask() => _task ?? AsValueTask().AsTask();
+    public Task<TResponse> AsTask()
+    {
+        return _task ?? AsValueTask().AsTask();
+    }
 
     public void UnsafeOnCompleted(Action continuation)
     {
@@ -258,7 +267,10 @@ internal readonly struct PipelinedResponse<TResponse>
             ValueTaskSourceOnCompletedFlags.None);
     }
 
-    public void Abandon() => _source?.Abandon(_token);
+    public void Abandon()
+    {
+        _source?.Abandon(_token);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public ExternalOwnershipClaimResult TryRetainExternalOwner()
@@ -274,6 +286,8 @@ internal readonly struct PipelinedResponse<TResponse>
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool TryReleaseExternalOwner() =>
-        (_source as IPipelinedResponseExternalOwnership)?.TryReleaseExternalOwner(_ownershipGeneration) == true;
+    public bool TryReleaseExternalOwner()
+    {
+        return (_source as IPipelinedResponseExternalOwnership)?.TryReleaseExternalOwner(_ownershipGeneration) == true;
+    }
 }

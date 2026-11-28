@@ -653,63 +653,87 @@ public sealed class DynamoDbOutboxStoreTests
         await Assert.That(client.ReceivedCalls()).IsEmpty();
     }
 
-    private static void ReturnCoordination(IAmazonDynamoDB client, List<Dictionary<string, AttributeValue>> items) =>
+    private static void ReturnCoordination(IAmazonDynamoDB client, List<Dictionary<string, AttributeValue>> items)
+    {
         client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>())
             .Returns(new QueryResponse { Items = items });
+    }
 
-    private static void RefuseLeaseWrites(IAmazonDynamoDB client, int bucket) =>
+    private static void RefuseLeaseWrites(IAmazonDynamoDB client, int bucket)
+    {
         client.UpdateItemAsync(
                 Arg.Is<UpdateItemRequest>(request => request.Key["SK"].S == DynamoDbOutboxSchema.LeaseSortKey(bucket)),
                 Arg.Any<CancellationToken>())
             .Returns<UpdateItemResponse>(_ => throw new ConditionalCheckFailedException("The conditional request failed"));
+    }
 
-    private static IEnumerable<Dictionary<string, AttributeValue>> Leases(string owner, int first, int last) =>
-        Enumerable.Range(first, last - first + 1).Select(bucket => new Dictionary<string, AttributeValue>
+    private static IEnumerable<Dictionary<string, AttributeValue>> Leases(string owner, int first, int last)
+    {
+        return Enumerable.Range(first, last - first + 1).Select(bucket => new Dictionary<string, AttributeValue>
         {
             ["PK"] = new() { S = "OUTBOX#COORDINATION" },
             ["SK"] = new() { S = DynamoDbOutboxSchema.LeaseSortKey(bucket) },
             ["Owner"] = new() { S = owner },
             ["ExpiresAtUtc"] = DynamoDbOutboxSchema.Number(Now.AddSeconds(20).UtcTicks)
         });
+    }
 
-    private static Dictionary<string, AttributeValue> Relay(string relayId) => new()
+    private static Dictionary<string, AttributeValue> Relay(string relayId)
     {
-        ["PK"] = new() { S = "OUTBOX#COORDINATION" },
-        ["SK"] = new() { S = DynamoDbOutboxSchema.RelaySortKey(relayId) },
-        ["LastSeenUtc"] = DynamoDbOutboxSchema.Number(Now.AddSeconds(-10).UtcTicks)
-    };
+        return new()
+        {
+            ["PK"] = new() { S = "OUTBOX#COORDINATION" },
+            ["SK"] = new() { S = DynamoDbOutboxSchema.RelaySortKey(relayId) },
+            ["LastSeenUtc"] = DynamoDbOutboxSchema.Number(Now.AddSeconds(-10).UtcTicks)
+        };
+    }
 
-    private static Dictionary<string, AttributeValue> Message(long sequence) => new()
+    private static Dictionary<string, AttributeValue> Message(long sequence)
     {
-        ["PK"] = new() { S = "OUTBOX#MESSAGES#4" },
-        ["SK"] = new() { S = DynamoDbOutboxSchema.MessageSortKey(sequence) },
-        ["MessageId"] = new() { S = Guid.NewGuid().ToString() },
-        ["Topic"] = new() { S = "orders" },
-        ["CreatedAtUtc"] = DynamoDbOutboxSchema.Number(Now.UtcTicks),
-        ["BucketCount"] = DynamoDbOutboxSchema.Number(8)
-    };
+        return new()
+        {
+            ["PK"] = new() { S = "OUTBOX#MESSAGES#4" },
+            ["SK"] = new() { S = DynamoDbOutboxSchema.MessageSortKey(sequence) },
+            ["MessageId"] = new() { S = Guid.NewGuid().ToString() },
+            ["Topic"] = new() { S = "orders" },
+            ["CreatedAtUtc"] = DynamoDbOutboxSchema.Number(Now.UtcTicks),
+            ["BucketCount"] = DynamoDbOutboxSchema.Number(8)
+        };
+    }
 
-    private static OutboxMessage Published(int sequence) => new()
+    private static OutboxMessage Published(int sequence)
     {
-        Id = sequence,
-        MessageId = Guid.NewGuid(),
-        Bucket = 4,
-        Topic = "orders",
-        CreatedAtUtc = Now
-    };
+        return new()
+        {
+            Id = sequence,
+            MessageId = Guid.NewGuid(),
+            Bucket = 4,
+            Topic = "orders",
+            CreatedAtUtc = Now
+        };
+    }
 
     private sealed class FixedClock : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => Now;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return Now;
+        }
     }
 
     private sealed class SteppedClock : TimeProvider
     {
         private DateTimeOffset _now = Now;
 
-        public void Step(TimeSpan step) => _now += step;
+        public void Step(TimeSpan step)
+        {
+            _now += step;
+        }
 
-        public override DateTimeOffset GetUtcNow() => _now;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return _now;
+        }
     }
 
     /// <summary>Fires every timer at once, so retry backoff costs the test no time.</summary>
@@ -723,13 +747,19 @@ public sealed class DynamoDbOutboxStoreTests
 
         private sealed class Timer : ITimer
         {
-            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                return true;
+            }
 
             public void Dispose()
             {
             }
 
-            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+            public ValueTask DisposeAsync()
+            {
+                return ValueTask.CompletedTask;
+            }
         }
     }
 }

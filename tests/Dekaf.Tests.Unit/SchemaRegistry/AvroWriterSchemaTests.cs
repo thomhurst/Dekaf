@@ -10,16 +10,25 @@ namespace Dekaf.Tests.Unit.SchemaRegistry;
 /// </summary>
 public sealed class AvroWriterSchemaTests
 {
-    private static string Record(string fields, string extra = "") =>
-        "{\"type\":\"record\",\"name\":\"R\",\"namespace\":\"n\"" + extra + ",\"fields\":[" + fields + "]}";
+    private static string Record(string fields, string extra = "")
+    {
+        return "{\"type\":\"record\",\"name\":\"R\",\"namespace\":\"n\"" + extra + ",\"fields\":[" + fields + "]}";
+    }
 
-    private static string IntField(string extra) => Record("{\"name\":\"a\",\"type\":\"int\"" + extra + "}");
+    private static string IntField(string extra)
+    {
+        return Record("{\"name\":\"a\",\"type\":\"int\"" + extra + "}");
+    }
 
-    private static string DoubleDefault(string value) =>
-        Record("{\"name\":\"a\",\"type\":\"double\",\"default\":" + value + "}");
+    private static string DoubleDefault(string value)
+    {
+        return Record("{\"name\":\"a\",\"type\":\"double\",\"default\":" + value + "}");
+    }
 
-    private static string MapDefault(string value) =>
-        Record("{\"name\":\"a\",\"type\":{\"type\":\"map\",\"values\":\"int\"},\"default\":" + value + "}");
+    private static string MapDefault(string value)
+    {
+        return Record("{\"name\":\"a\",\"type\":{\"type\":\"map\",\"values\":\"int\"},\"default\":" + value + "}");
+    }
 
     private const string Recursive =
         """{"type":"record","name":"L","fields":[{"name":"n","type":["null","L"]}]}""";
@@ -262,8 +271,10 @@ public sealed class AvroWriterSchemaTests
             .WithMessageContaining("Undefined name: Address");
     }
 
-    private static bool SameShape(ApacheSchema expected, AvroWriterSchema actual) =>
-        SameShape(expected, actual, new HashSet<AvroWriterSchema>(ReferenceEqualityComparer.Instance));
+    private static bool SameShape(ApacheSchema expected, AvroWriterSchema actual)
+    {
+        return SameShape(expected, actual, new HashSet<AvroWriterSchema>(ReferenceEqualityComparer.Instance));
+    }
 
     private static bool SameShape(ApacheSchema expected, AvroWriterSchema actual, HashSet<AvroWriterSchema> visited)
     {

@@ -40,7 +40,10 @@ internal sealed class FetchedLeaderEpoch
         Volatile.Write(ref _version, version + 2);
     }
 
-    public void Clear() => Volatile.Write(ref _fetchOffset, NotRecorded);
+    public void Clear()
+    {
+        Volatile.Write(ref _fetchOffset, NotRecorded);
+    }
 
     /// <returns>
     /// False when nothing is recorded. Otherwise true, with the epoch recorded for

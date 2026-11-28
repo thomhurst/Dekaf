@@ -10,17 +10,21 @@ namespace Dekaf.Tests.Unit.Producer;
 /// </summary>
 public class LingerDeadlineWaitTests
 {
-    private static ProducerOptions CreateOptions(int lingerMs) => new()
+    private static ProducerOptions CreateOptions(int lingerMs)
     {
-        BootstrapServers = ["localhost:9092"],
-        LingerMs = lingerMs
-    };
+        return new()
+        {
+            BootstrapServers = ["localhost:9092"],
+            LingerMs = lingerMs
+        };
+    }
 
     private static ValueTask<bool> AppendAsync(
         RecordAccumulator accumulator,
         PooledValueTaskSource<RecordMetadata>? completionSource = null,
-        int partition = 0) =>
-        accumulator.AppendAsync(
+        int partition = 0)
+    {
+        return accumulator.AppendAsync(
             "test-topic",
             partition,
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -31,12 +35,17 @@ public class LingerDeadlineWaitTests
             completionSource,
             callback: null,
             CancellationToken.None);
+    }
 
-    private static long GetOldestBatchHint(RecordAccumulator accumulator) =>
-        AccumulatorTestHelpers.GetPrivateField<long>(accumulator, "_oldestBatchCreatedTicks");
+    private static long GetOldestBatchHint(RecordAccumulator accumulator)
+    {
+        return AccumulatorTestHelpers.GetPrivateField<long>(accumulator, "_oldestBatchCreatedTicks");
+    }
 
-    private static int GetUnsealedBatchCount(RecordAccumulator accumulator) =>
-        AccumulatorTestHelpers.GetPrivateField<int>(accumulator, "_unsealedBatchCount");
+    private static int GetUnsealedBatchCount(RecordAccumulator accumulator)
+    {
+        return AccumulatorTestHelpers.GetPrivateField<int>(accumulator, "_unsealedBatchCount");
+    }
 
     private static void ExpireCurrentBatch(RecordAccumulator accumulator, int partition)
     {

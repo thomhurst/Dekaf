@@ -575,15 +575,23 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
         await kafka.WaitForSubscriptionAsync(clientId, names, 500, cancellationToken);
     }
 
-    private static Dictionary<string, string> ResourceAttributes(ReceivedTelemetry payload) =>
-        MetricsData.Parser.ParseFrom(payload.Data).ResourceMetrics.Single().Resource?.Attributes
+    private static Dictionary<string, string> ResourceAttributes(ReceivedTelemetry payload)
+    {
+        return MetricsData.Parser.ParseFrom(payload.Data).ResourceMetrics.Single().Resource?.Attributes
             .ToDictionary(attribute => attribute.Key, attribute => attribute.Value.StringValue) ?? [];
+    }
 
-    private static double ExportedTotal(IReadOnlyList<ReceivedTelemetry> payloads, string name) => payloads
-        .SelectMany(Decode).Where(metric => metric.Name == name)
-        .Sum(metric => metric.Sum.DataPoints.Single().AsDouble);
+    private static double ExportedTotal(IReadOnlyList<ReceivedTelemetry> payloads, string name)
+    {
+        return payloads
+            .SelectMany(Decode).Where(metric => metric.Name == name)
+            .Sum(metric => metric.Sum.DataPoints.Single().AsDouble);
+    }
 
-    private static Metric[] Decode(ReceivedTelemetry payload) => MetricsData.Parser.ParseFrom(payload.Data)
-        .ResourceMetrics.SelectMany(resource => resource.ScopeMetrics)
-        .SelectMany(scope => scope.Metrics).ToArray();
+    private static Metric[] Decode(ReceivedTelemetry payload)
+    {
+        return MetricsData.Parser.ParseFrom(payload.Data)
+            .ResourceMetrics.SelectMany(resource => resource.ScopeMetrics)
+            .SelectMany(scope => scope.Metrics).ToArray();
+    }
 }

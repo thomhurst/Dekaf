@@ -109,17 +109,23 @@ internal static class MarkdownReporter
     }
 
     private static IOrderedEnumerable<IGrouping<(string Scenario, int BrokerCount), StressTestResult>>
-        GroupByScenarioAndBrokers(IEnumerable<StressTestResult> results) =>
-        results
+        GroupByScenarioAndBrokers(IEnumerable<StressTestResult> results)
+    {
+        return results
             .GroupBy(r => (r.Scenario, r.BrokerCount))
             .OrderBy(g => g.Key.Scenario)
             .ThenBy(g => g.Key.BrokerCount);
+    }
 
-    private static string FormatGroupTitle(string title, int brokerCount) =>
-        brokerCount > 1 ? $"{title}, {brokerCount} Brokers" : title;
+    private static string FormatGroupTitle(string title, int brokerCount)
+    {
+        return brokerCount > 1 ? $"{title}, {brokerCount} Brokers" : title;
+    }
 
-    private static int GetClientColumnWidth(List<StressTestResult> results) =>
-        Math.Max(9, results.Max(r => r.Client.Length));
+    private static int GetClientColumnWidth(List<StressTestResult> results)
+    {
+        return Math.Max(9, results.Max(r => r.Client.Length));
+    }
 
     private static void GenerateThroughputTable(StringBuilder sb, string title, List<StressTestResult> results)
     {
@@ -202,10 +208,12 @@ internal static class MarkdownReporter
         }
     }
 
-    private static IOrderedEnumerable<StressTestResult> OrderThroughputResults(List<StressTestResult> results) =>
-        results
+    private static IOrderedEnumerable<StressTestResult> OrderThroughputResults(List<StressTestResult> results)
+    {
+        return results
             .OrderByDescending(ComparisonMessagesPerSecond)
             .ThenBy(r => r.CpuMicrosPerMessage ?? double.MaxValue);
+    }
 
     private static void GenerateConnectionScaleTimeline(
         StringBuilder sb,
@@ -491,8 +499,10 @@ internal static class MarkdownReporter
         sb.AppendLine();
     }
 
-    private static double ComparisonMessagesPerSecond(StressTestResult result) =>
-        result.MedianIntervalMessagesPerSecond ?? result.EffectiveMessagesPerSecond;
+    private static double ComparisonMessagesPerSecond(StressTestResult result)
+    {
+        return result.MedianIntervalMessagesPerSecond ?? result.EffectiveMessagesPerSecond;
+    }
 
     private static void GenerateLatencyOutlierTimeline(
         StringBuilder sb,
@@ -780,45 +790,57 @@ internal static class MarkdownReporter
         sb.AppendLine();
     }
 
-    private static string FormatScenarioTitle(string scenario) => scenario switch
+    private static string FormatScenarioTitle(string scenario)
     {
-        "producer" => "Producer (Fire-and-Forget) Throughput",
-        "producer-idempotent" => "Producer (Fire-and-Forget, Idempotent) Throughput",
-        "producer-acks-all" => "Producer (Acks All) Throughput",
-        "producer-async" => "Producer (Async) Throughput",
-        "producer-async-idempotent" => "Producer (Async, Idempotent) Throughput",
-        "producer-transactional" => "Producer (Transactional EOS) Throughput",
-        "producer-roundtrip-steady" => "Producer → Consumer Round-Trip Steady-State Throughput",
-        "consumer" => "Consumer Throughput",
-        "consumer-batch" => "Consumer (Batch) Throughput",
-        "consumer-raw" => "Consumer (Raw Bytes) Throughput",
-        "consumer-raw-batch" => "Consumer (Raw Batch) Throughput",
-        "outbox" => "EF Outbox Active Delivery Throughput",
-        "soak" => "Mixed Produce/Consume Soak",
-        _ => $"{scenario} Throughput"
-    };
+        return scenario switch
+        {
+            "producer" => "Producer (Fire-and-Forget) Throughput",
+            "producer-idempotent" => "Producer (Fire-and-Forget, Idempotent) Throughput",
+            "producer-acks-all" => "Producer (Acks All) Throughput",
+            "producer-async" => "Producer (Async) Throughput",
+            "producer-async-idempotent" => "Producer (Async, Idempotent) Throughput",
+            "producer-transactional" => "Producer (Transactional EOS) Throughput",
+            "producer-roundtrip-steady" => "Producer → Consumer Round-Trip Steady-State Throughput",
+            "consumer" => "Consumer Throughput",
+            "consumer-batch" => "Consumer (Batch) Throughput",
+            "consumer-raw" => "Consumer (Raw Bytes) Throughput",
+            "consumer-raw-batch" => "Consumer (Raw Batch) Throughput",
+            "outbox" => "EF Outbox Active Delivery Throughput",
+            "soak" => "Mixed Produce/Consume Soak",
+            _ => $"{scenario} Throughput"
+        };
+    }
 
-    private static string FormatScenarioLabel(string scenario) => scenario switch
+    private static string FormatScenarioLabel(string scenario)
     {
-        "producer" => "Fire-and-Forget",
-        "producer-idempotent" => "Fire-and-Forget (Idempotent)",
-        "producer-acks-all" => "Acks All",
-        "producer-async" => "Async",
-        "producer-async-idempotent" => "Async (Idempotent)",
-        "producer-transactional" => "Transactional EOS",
-        "producer-roundtrip-steady" => "Producer → Consumer Round-Trip Steady State",
-        "consumer" => "Consumer",
-        "consumer-batch" => "Consumer (Batch)",
-        "consumer-raw" => "Consumer (Raw Bytes)",
-        "consumer-raw-batch" => "Consumer (Raw Batch)",
-        "outbox" => "EF Outbox (Active Delivery)",
-        "soak" => "Mixed Soak",
-        _ => scenario
-    };
+        return scenario switch
+        {
+            "producer" => "Fire-and-Forget",
+            "producer-idempotent" => "Fire-and-Forget (Idempotent)",
+            "producer-acks-all" => "Acks All",
+            "producer-async" => "Async",
+            "producer-async-idempotent" => "Async (Idempotent)",
+            "producer-transactional" => "Transactional EOS",
+            "producer-roundtrip-steady" => "Producer → Consumer Round-Trip Steady State",
+            "consumer" => "Consumer",
+            "consumer-batch" => "Consumer (Batch)",
+            "consumer-raw" => "Consumer (Raw Bytes)",
+            "consumer-raw-batch" => "Consumer (Raw Batch)",
+            "outbox" => "EF Outbox (Active Delivery)",
+            "soak" => "Mixed Soak",
+            _ => scenario
+        };
+    }
 
-    private static string FormatBytes(long numBytes) => FormatBytes(numBytes, 2, useBinaryPrefixes: false);
+    private static string FormatBytes(long numBytes)
+    {
+        return FormatBytes(numBytes, 2, useBinaryPrefixes: false);
+    }
 
-    internal static string FormatDiagnosticBytes(double bytes) => FormatBytes(bytes, 1, useBinaryPrefixes: true);
+    internal static string FormatDiagnosticBytes(double bytes)
+    {
+        return FormatBytes(bytes, 1, useBinaryPrefixes: true);
+    }
 
     private static string FormatBytes(double bytes, int decimalPlaces, bool useBinaryPrefixes)
     {
@@ -833,16 +855,20 @@ internal static class MarkdownReporter
         return unit == "B" ? $"{value:F0} {unit}" : $"{value.ToString(format)} {unit}";
     }
 
-    private static string EscapeTableCell(string value) =>
-        value
+    private static string EscapeTableCell(string value)
+    {
+        return value
             .Replace("\\", "\\\\")
             .Replace("|", "\\|")
             .Replace("\r\n", "<br>")
             .Replace("\n", "<br>")
             .Replace("\r", "<br>");
+    }
 
-    private static string Truncate(string value, int maxLength) =>
-        value.Length <= maxLength ? value : $"{value[..Math.Max(0, maxLength - 3)]}...";
+    private static string Truncate(string value, int maxLength)
+    {
+        return value.Length <= maxLength ? value : $"{value[..Math.Max(0, maxLength - 3)]}...";
+    }
 
     private static string FormatLatencyUs(double us)
     {

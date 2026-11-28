@@ -132,24 +132,27 @@ public sealed class LeaveGroupMessageTests
         await Assert.That(remaining).IsEqualTo(0);
     }
 
-    private static LeaveGroupRequest CreateRequest() => new()
+    private static LeaveGroupRequest CreateRequest()
     {
-        GroupId = "orders",
-        Members =
-        [
-            new LeaveGroupRequestMember
-            {
-                GroupInstanceId = "worker-a",
-                Reason = "stale deployment"
-            },
-            new LeaveGroupRequestMember
-            {
-                MemberId = "member-b",
-                GroupInstanceId = "worker-b",
-                Reason = "stale deployment"
-            }
-        ]
-    };
+        return new()
+        {
+            GroupId = "orders",
+            Members =
+            [
+                new LeaveGroupRequestMember
+                {
+                    GroupInstanceId = "worker-a",
+                    Reason = "stale deployment"
+                },
+                new LeaveGroupRequestMember
+                {
+                    MemberId = "member-b",
+                    GroupInstanceId = "worker-b",
+                    Reason = "stale deployment"
+                }
+            ]
+        };
+    }
 
     private static void WriteResponse(ref KafkaProtocolWriter writer, short version)
     {

@@ -1125,28 +1125,36 @@ public sealed partial class OffsetStoreTimingTests
     private static KafkaConsumer<string, string> CreateInitializedConsumer(
         OffsetCommitMode offsetCommitMode,
         params PendingFetchData[] fetches)
-        => CreateInitializedConsumer(offsetCommitMode, OffsetStoreTiming.AfterProcessing, fetches);
+    {
+        return CreateInitializedConsumer(offsetCommitMode, OffsetStoreTiming.AfterProcessing, fetches);
+    }
 
     private static KafkaConsumer<string, string> CreateInitializedConsumer(
         OffsetCommitMode offsetCommitMode,
         OffsetStoreTiming offsetStoreTiming,
         params PendingFetchData[] fetches)
-        => CreateInitializedConsumer(offsetCommitMode, offsetStoreTiming, Serializers.String, true, fetches);
+    {
+        return CreateInitializedConsumer(offsetCommitMode, offsetStoreTiming, Serializers.String, true, fetches);
+    }
 
     private static KafkaConsumer<string, string> CreateInitializedConsumer(
         OffsetCommitMode offsetCommitMode,
         OffsetStoreTiming offsetStoreTiming,
         bool enableAutoOffsetStore,
         params PendingFetchData[] fetches)
-        => CreateInitializedConsumer(
+    {
+        return CreateInitializedConsumer(
             offsetCommitMode, offsetStoreTiming, Serializers.String, enableAutoOffsetStore, fetches);
+    }
 
     private static KafkaConsumer<string, string> CreateInitializedConsumer(
         OffsetCommitMode offsetCommitMode,
         IDeserializer<string> valueDeserializer,
         params PendingFetchData[] fetches)
-        => CreateInitializedConsumer(
+    {
+        return CreateInitializedConsumer(
             offsetCommitMode, OffsetStoreTiming.AfterProcessing, valueDeserializer, true, fetches);
+    }
 
     private static KafkaConsumer<string, string> CreateInitializedConsumer(
         OffsetCommitMode offsetCommitMode,
@@ -1284,18 +1292,26 @@ public sealed partial class OffsetStoreTimingTests
 
     private static IReadOnlyDictionary<TopicPartition, long> GetDirtyStoredOffsets(
         KafkaConsumer<string, string> consumer)
-        => consumer.DirtyStoredOffsetsForTest;
+    {
+        return consumer.DirtyStoredOffsetsForTest;
+    }
 
     private static ConcurrentDictionary<TopicPartition, long> GetPositions(
         KafkaConsumer<string, string> consumer)
-        => (ConcurrentDictionary<TopicPartition, long>)GetField("_positions").GetValue(consumer)!;
+    {
+        return (ConcurrentDictionary<TopicPartition, long>)GetField("_positions").GetValue(consumer)!;
+    }
 
     private static ConcurrentDictionary<TopicPartition, long> GetFetchPositions(
         KafkaConsumer<string, string> consumer)
-        => (ConcurrentDictionary<TopicPartition, long>)GetField("_fetchPositions").GetValue(consumer)!;
+    {
+        return (ConcurrentDictionary<TopicPartition, long>)GetField("_fetchPositions").GetValue(consumer)!;
+    }
 
     private static Queue<PendingFetchData> GetPendingFetches(KafkaConsumer<string, string> consumer)
-        => (Queue<PendingFetchData>)GetField("_pendingFetches").GetValue(consumer)!;
+    {
+        return (Queue<PendingFetchData>)GetField("_pendingFetches").GetValue(consumer)!;
+    }
 
     private static bool TryConsumeOneFromPendingFetches(
         KafkaConsumer<string, string> consumer,
@@ -1341,8 +1357,10 @@ public sealed partial class OffsetStoreTimingTests
     }
 
     private static FieldInfo GetField(string fieldName)
-        => typeof(KafkaConsumer<string, string>).GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)
+    {
+        return typeof(KafkaConsumer<string, string>).GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)
            ?? throw new InvalidOperationException($"{fieldName} field not found.");
+    }
 
     private static RecordBatch CreateBatch(long baseOffset, params Record[] records)
     {

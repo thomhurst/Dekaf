@@ -12,8 +12,10 @@ internal sealed class NonDisposingHttpMessageHandler : HttpMessageHandler
 
     protected override Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
-        CancellationToken cancellationToken) =>
-        _invoker.SendAsync(request, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return _invoker.SendAsync(request, cancellationToken);
+    }
 
     protected override void Dispose(bool disposing)
     {

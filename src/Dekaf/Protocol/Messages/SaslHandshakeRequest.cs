@@ -18,9 +18,18 @@ public sealed class SaslHandshakeRequest : IKafkaRequest<SaslHandshakeResponse>
         get; init;
     }
 
-    public static bool IsFlexibleVersion(short version) => false;
-    public static short GetRequestHeaderVersion(short version) => 1;
-    public static short GetResponseHeaderVersion(short version) => 0;
+    public static bool IsFlexibleVersion(short version)
+    {
+        return false;
+    }
+    public static short GetRequestHeaderVersion(short version)
+    {
+        return 1;
+    }
+    public static short GetResponseHeaderVersion(short version)
+    {
+        return 0;
+    }
 
     public void Write(ref KafkaProtocolWriter writer, short version)
     {

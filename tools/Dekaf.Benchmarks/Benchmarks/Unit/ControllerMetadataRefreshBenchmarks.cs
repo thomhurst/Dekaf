@@ -30,7 +30,10 @@ public class ControllerMetadataRefreshBenchmarks
     }
 
     [Benchmark]
-    public ValueTask Refresh() => _manager.RefreshAsync(CancellationToken.None);
+    public ValueTask Refresh()
+    {
+        return _manager.RefreshAsync(CancellationToken.None);
+    }
 
     [GlobalCleanup]
     public async ValueTask Cleanup()
@@ -47,34 +50,61 @@ public class ControllerMetadataRefreshBenchmarks
         public ValueTask<IKafkaConnection> GetConnectionAsync(
             string host,
             int port,
-            CancellationToken cancellationToken = default) => ValueTask.FromResult(_connection);
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromResult(_connection);
+        }
 
         public ValueTask<IKafkaConnection> GetConnectionAsync(
             int brokerId,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public ValueTask<IKafkaConnection> GetConnectionByIndexAsync(
             int brokerId,
             int index,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
-        public void RegisterBroker(int brokerId, string host, int port) => throw new NotSupportedException();
+        public void RegisterBroker(int brokerId, string host, int port)
+        {
+            throw new NotSupportedException();
+        }
 
         public ValueTask<int> ScaleConnectionGroupAsync(
             int brokerId,
             int newCount,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public ValueTask<IKafkaConnection?> ShrinkConnectionGroupAsync(
             int brokerId,
             int newCount,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
-        public ValueTask RemoveConnectionAsync(int brokerId) => throw new NotSupportedException();
+        public ValueTask RemoveConnectionAsync(int brokerId)
+        {
+            throw new NotSupportedException();
+        }
 
-        public ValueTask CloseAllAsync() => ValueTask.CompletedTask;
+        public ValueTask CloseAllAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
 
-        public ValueTask DisposeAsync() => _connection.DisposeAsync();
+        public ValueTask DisposeAsync()
+        {
+            return _connection.DisposeAsync();
+        }
     }
 
     private sealed class TestConnection : IKafkaConnection
@@ -109,31 +139,49 @@ public class ControllerMetadataRefreshBenchmarks
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
 
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
 
-        public ValueTask ConnectAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 }

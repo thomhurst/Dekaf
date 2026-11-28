@@ -30,7 +30,9 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
     // failures. RECOVERY→RUNNING is the broker-unfenced transition: the broker is
     // registered and serving. Shared by every raw-builder broker container here.
     internal static IWaitForContainerOS BrokerServingWaitStrategy()
-        => Wait.ForUnixContainer().UntilMessageIsLogged(".*Transitioning from RECOVERY to RUNNING.*");
+    {
+        return Wait.ForUnixContainer().UntilMessageIsLogged(".*Transitioning from RECOVERY to RUNNING.*");
+    }
 
     // Testcontainers.Kafka emits a trailing comma in KAFKA_ADVERTISED_LISTENERS
     // when no extra listener is configured. Kafka 4.2+ rejects that empty value.
@@ -580,12 +582,14 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
         Console.WriteLine($"Deleted topic: {topic}");
     }
 
-    private static IAdminClient CreateAdminClient(string bootstrapServers) =>
-        Kafka.CreateAdminClient()
+    private static IAdminClient CreateAdminClient(string bootstrapServers)
+    {
+        return Kafka.CreateAdminClient()
             .WithLoggerFactory(StressClientLogging.LoggerFactory)
             .WithBootstrapServers(bootstrapServers)
             .WithClientId("stress-test-admin")
             .Build();
+    }
 
     private static async Task AdminCreateTopicAsync(
         string bootstrapServers, string topic, int partitions, int replicationFactor,

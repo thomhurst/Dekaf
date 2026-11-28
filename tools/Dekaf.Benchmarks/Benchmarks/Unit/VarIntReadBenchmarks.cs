@@ -114,6 +114,9 @@ public class VarIntReadBenchmarks
             RunningIndex = runningIndex;
         }
 
-        public void SetNext(BufferSegment next) => Next = next;
+        public void SetNext(BufferSegment next)
+        {
+            Next = next;
+        }
     }
 }

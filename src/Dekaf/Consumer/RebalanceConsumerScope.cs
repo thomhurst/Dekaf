@@ -45,23 +45,34 @@ internal sealed class RebalanceConsumerScope<TKey, TValue> : IRebalanceConsumerS
     public string? MemberId => GetConsumer().MemberId;
     public ConsumerGroupMetadata? ConsumerGroupMetadata => GetConsumer().ConsumerGroupMetadata;
 
-    public ValueTask CommitAsync(CancellationToken cancellationToken = default) =>
-        GetConsumer().CommitAsync(cancellationToken);
+    public ValueTask CommitAsync(CancellationToken cancellationToken = default)
+    {
+        return GetConsumer().CommitAsync(cancellationToken);
+    }
 
     public ValueTask CommitAsync(
         IEnumerable<TopicPartitionOffset> offsets,
-        CancellationToken cancellationToken = default) =>
-        GetConsumer().CommitAsync(offsets, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return GetConsumer().CommitAsync(offsets, cancellationToken);
+    }
 
-    public void StoreOffset(TopicPartitionOffset offset) => GetConsumer().StoreOffset(offset);
+    public void StoreOffset(TopicPartitionOffset offset)
+    {
+        GetConsumer().StoreOffset(offset);
+    }
 
     public ValueTask<long?> GetCommittedOffsetAsync(
         TopicPartition partition,
-        CancellationToken cancellationToken = default) =>
-        GetConsumer().Positions.GetCommittedOffsetAsync(partition, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return GetConsumer().Positions.GetCommittedOffsetAsync(partition, cancellationToken);
+    }
 
-    public long? GetPosition(TopicPartition partition) =>
-        GetPositionCore(partition);
+    public long? GetPosition(TopicPartition partition)
+    {
+        return GetPositionCore(partition);
+    }
 
     public void Seek(TopicPartitionOffset offset)
     {
@@ -76,33 +87,54 @@ internal sealed class RebalanceConsumerScope<TKey, TValue> : IRebalanceConsumerS
         }
     }
 
-    public void SeekToBeginning(params TopicPartition[] partitions) =>
+    public void SeekToBeginning(params TopicPartition[] partitions)
+    {
         SeekPartitions(partitions, TopicPartitionTimestamp.Earliest);
+    }
 
-    public void SeekToEnd(params TopicPartition[] partitions) =>
+    public void SeekToEnd(params TopicPartition[] partitions)
+    {
         SeekPartitions(partitions, TopicPartitionTimestamp.Latest);
+    }
 
-    public void Pause(params TopicPartition[] partitions) => GetConsumer().Pause(partitions);
-    public void Resume(params TopicPartition[] partitions) => GetConsumer().Resume(partitions);
+    public void Pause(params TopicPartition[] partitions)
+    {
+        GetConsumer().Pause(partitions);
+    }
+    public void Resume(params TopicPartition[] partitions)
+    {
+        GetConsumer().Resume(partitions);
+    }
 
     public ValueTask<IReadOnlyDictionary<TopicPartition, long>> GetOffsetsForTimesAsync(
         IEnumerable<TopicPartitionTimestamp> timestampsToSearch,
-        CancellationToken cancellationToken = default) =>
-        GetConsumer().Offsets.GetOffsetsForTimesAsync(timestampsToSearch, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return GetConsumer().Offsets.GetOffsetsForTimesAsync(timestampsToSearch, cancellationToken);
+    }
 
-    public WatermarkOffsets? GetWatermarkOffsets(TopicPartition topicPartition) =>
-        GetConsumer().Offsets.GetWatermarkOffsets(topicPartition);
+    public WatermarkOffsets? GetWatermarkOffsets(TopicPartition topicPartition)
+    {
+        return GetConsumer().Offsets.GetWatermarkOffsets(topicPartition);
+    }
 
     public ValueTask<WatermarkOffsets> QueryWatermarkOffsetsAsync(
         TopicPartition topicPartition,
-        CancellationToken cancellationToken = default) =>
-        GetConsumer().Offsets.QueryWatermarkOffsetsAsync(topicPartition, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return GetConsumer().Offsets.QueryWatermarkOffsetsAsync(topicPartition, cancellationToken);
+    }
 
-    public void Invalidate() => Interlocked.Exchange(ref _consumer, null);
+    public void Invalidate()
+    {
+        Interlocked.Exchange(ref _consumer, null);
+    }
 
-    private IKafkaConsumer<TKey, TValue> GetConsumer() =>
-        Volatile.Read(ref _consumer) ?? throw new InvalidOperationException(
+    private IKafkaConsumer<TKey, TValue> GetConsumer()
+    {
+        return Volatile.Read(ref _consumer) ?? throw new InvalidOperationException(
             "The rebalance consumer view is no longer valid because its callback has completed.");
+    }
 
     private long? GetPositionCore(TopicPartition partition)
     {

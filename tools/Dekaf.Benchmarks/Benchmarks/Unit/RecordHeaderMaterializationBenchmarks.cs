@@ -50,11 +50,15 @@ public class RecordHeaderMaterializationBenchmarks
     }
 
     [GlobalCleanup]
-    public void Cleanup() => _headerOwner.Dispose();
+    public void Cleanup()
+    {
+        _headerOwner.Dispose();
+    }
 
     [Benchmark]
-    public ConsumeResult<string, string> TwoDecoratorsWith32Headers() =>
-        ConsumeResult<string, string>.CreateWithHeaderRouting(
+    public ConsumeResult<string, string> TwoDecoratorsWith32Headers()
+    {
+        return ConsumeResult<string, string>.CreateWithHeaderRouting(
             topic: "benchmark-topic",
             partition: 0,
             offset: 1,
@@ -72,18 +76,22 @@ public class RecordHeaderMaterializationBenchmarks
             _materializedHeaders,
             _keyDeserializer,
             _valueDeserializer);
+    }
 
     [Benchmark]
-    public Header LazyHeadersFirstAccessWith32Headers() =>
-        LazyConsumeHeaders.Create(
+    public Header LazyHeadersFirstAccessWith32Headers()
+    {
+        return LazyConsumeHeaders.Create(
             _pooledHeaders,
             _pooledHeaders.Length,
             _headerOwner,
             _headerOwner.HeaderGeneration)[0];
+    }
 
     [Benchmark]
-    public bool TryGetHeaderWith32Headers() =>
-        new ConsumeResult<string, string>(
+    public bool TryGetHeaderWith32Headers()
+    {
+        return new ConsumeResult<string, string>(
             topic: "benchmark-topic",
             partition: 0,
             offset: 1,
@@ -99,12 +107,15 @@ public class RecordHeaderMaterializationBenchmarks
             leaderEpoch: null,
             keyDeserializer: null,
             valueDeserializer: null).TryGetHeader("header-31", out _);
+    }
 
     private sealed class HeaderDeserializer : IDeserializer<string>, IRecordHeaderDeserializer
     {
         public bool ConsumesRecordHeaders => true;
 
-        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
-            context.Headers is null ? string.Empty : "value";
+        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return context.Headers is null ? string.Empty : "value";
+        }
     }
 }

@@ -106,5 +106,8 @@ public sealed class PartitionedStopTimeoutIntegrationTests(KafkaTestContainer ka
         await Task.WhenAll(verified[0].Task, verified[1].Task).WaitAsync(TimeSpan.FromSeconds(10));
     }
 
-    private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private static TaskCompletionSource NewSignal()
+    {
+        return new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 }

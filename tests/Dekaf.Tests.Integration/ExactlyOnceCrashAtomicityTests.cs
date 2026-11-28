@@ -257,9 +257,18 @@ public sealed class ExactlyOnceCrashAtomicityTests(KafkaTestContainer kafka) : T
             $"invalid values: [{string.Join(", ", invalidValues)}].");
     }
 
-    internal static string InputKey(int index) => $"input-{index}";
+    internal static string InputKey(int index)
+    {
+        return $"input-{index}";
+    }
 
-    internal static string InputValue(int index) => $"payload-{index}";
+    internal static string InputValue(int index)
+    {
+        return $"payload-{index}";
+    }
 
-    internal static string Transform(string value) => $"transformed-{value}";
+    internal static string Transform(string value)
+    {
+        return $"transformed-{value}";
+    }
 }

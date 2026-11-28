@@ -390,14 +390,19 @@ public partial class VaultKmsProviderTests
         await Assert.That(loginCount).IsEqualTo(2);
     }
 
-    private static SchemaRegistryKmsKeyReference CreateKeyReference(string keyId = KeyReference) => new()
+    private static SchemaRegistryKmsKeyReference CreateKeyReference(string keyId = KeyReference)
     {
-        KmsType = VaultKmsProvider.DefaultType,
-        KmsKeyId = keyId
-    };
+        return new()
+        {
+            KmsType = VaultKmsProvider.DefaultType,
+            KmsKeyId = keyId
+        };
+    }
 
-    private static bool MemoryEquals(ReadOnlyMemory<byte> actual, byte[] expected) =>
-        actual.Span.SequenceEqual(expected);
+    private static bool MemoryEquals(ReadOnlyMemory<byte> actual, byte[] expected)
+    {
+        return actual.Span.SequenceEqual(expected);
+    }
 
     private static async Task<byte[]> WaitForCancellationAsync(CancellationToken cancellationToken)
     {
@@ -411,17 +416,23 @@ public partial class VaultKmsProviderTests
         return plaintext.ToArray();
     }
 
-    private static HttpResponseMessage JsonResponse(string json) => new(HttpStatusCode.OK)
+    private static HttpResponseMessage JsonResponse(string json)
     {
-        Content = new StringContent(json, Encoding.UTF8, "application/json")
-    };
+        return new(HttpStatusCode.OK)
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json")
+        };
+    }
 
     private sealed class RecordingHandler(
         Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
-            CancellationToken cancellationToken) => send(request, cancellationToken);
+            CancellationToken cancellationToken)
+        {
+            return send(request, cancellationToken);
+        }
     }
 
     private sealed class AsynchronousDisposeStream : MemoryStream
@@ -433,7 +444,10 @@ public partial class VaultKmsProviderTests
 
         internal Task DisposeStarted => _disposeStarted.Task;
 
-        internal void CompleteDispose() => _disposeCompletion.TrySetResult();
+        internal void CompleteDispose()
+        {
+            _disposeCompletion.TrySetResult();
+        }
 
         public override async ValueTask DisposeAsync()
         {
@@ -480,17 +494,29 @@ public partial class VaultKmsProviderTests
             get;
         } = [];
 
-        public override byte[] Rent(int minimumLength) => new byte[minimumLength];
+        public override byte[] Rent(int minimumLength)
+        {
+            return new byte[minimumLength];
+        }
 
-        public override void Return(byte[] array, bool clearArray = false) => ReturnedBuffers.Add(array);
+        public override void Return(byte[] array, bool clearArray = false)
+        {
+            ReturnedBuffers.Add(array);
+        }
     }
 
     private sealed class TestTimeProvider(DateTimeOffset utcNow) : TimeProvider
     {
         private DateTimeOffset _utcNow = utcNow;
 
-        public override DateTimeOffset GetUtcNow() => _utcNow;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return _utcNow;
+        }
 
-        internal void Advance(TimeSpan duration) => _utcNow += duration;
+        internal void Advance(TimeSpan duration)
+        {
+            _utcNow += duration;
+        }
     }
 }

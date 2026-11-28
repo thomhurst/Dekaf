@@ -1339,14 +1339,16 @@ public sealed class InMemoryProducerFaultTests
 
     private static Task<RecordMetadata> ProduceToPartitionAsync(
         InMemoryProducer<string, string> producer,
-        int partition) =>
-        producer.ProduceAsync(new ProducerMessage<string, string>
+        int partition)
+    {
+        return producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = "orders",
             Partition = partition,
             Key = "k",
             Value = "v"
         }).AsTask();
+    }
 
     private readonly struct ProducerKeyA;
 
@@ -1378,6 +1380,8 @@ public sealed class InMemoryProducerFaultTests
             SerializationContext context)
             where TWriter : IBufferWriter<byte>
             , allows ref struct
-            => throw new InvalidOperationException("Injected serialization failure.");
+        {
+            throw new InvalidOperationException("Injected serialization failure.");
+        }
     }
 }

@@ -37,10 +37,16 @@ public class TxnOffsetCommitV5Benchmarks
     }
 
     [Benchmark(Baseline = true, Description = "TV1: explicit enrollment (3 RPCs)")]
-    public Task Tv1ThreeRpcs() => RunAsync(_tv1, expectedRpcCount: 3);
+    public Task Tv1ThreeRpcs()
+    {
+        return RunAsync(_tv1, expectedRpcCount: 3);
+    }
 
     [Benchmark(Description = "TV2: implicit enrollment (2 RPCs)")]
-    public Task Tv2TwoRpcs() => RunAsync(_tv2, expectedRpcCount: 2);
+    public Task Tv2TwoRpcs()
+    {
+        return RunAsync(_tv2, expectedRpcCount: 2);
+    }
 
     private static async Task RunAsync(Harness harness, int expectedRpcCount)
     {
@@ -114,10 +120,12 @@ public class TxnOffsetCommitV5Benchmarks
         return new Harness(producer, connectionPool, metadataManager, connection);
     }
 
-    private static void SetField<T>(object target, string name, T value) =>
+    private static void SetField<T>(object target, string name, T value)
+    {
         target.GetType()
             .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(target, value);
+    }
 
     private sealed class Harness(
         KafkaProducer<string, string> producer,
@@ -168,7 +176,10 @@ public class TxnOffsetCommitV5Benchmarks
                 ]
             });
 
-        internal void ResetRpcCount() => Interlocked.Exchange(ref _rpcCount, 0);
+        internal void ResetRpcCount()
+        {
+            Interlocked.Exchange(ref _rpcCount, 0);
+        }
 
         public async ValueTask<TResponse> SendAsync<TRequest, TResponse>(
             TRequest request,
@@ -219,37 +230,54 @@ public class TxnOffsetCommitV5Benchmarks
             return (TResponse)response;
         }
 
-        public ValueTask ConnectAsync(CancellationToken cancellationToken = default) =>
-            ValueTask.CompletedTask;
+        public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask SendFireAndForgetAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
 
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
     }
 }

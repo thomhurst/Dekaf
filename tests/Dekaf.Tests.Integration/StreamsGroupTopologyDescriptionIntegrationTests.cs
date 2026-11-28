@@ -84,8 +84,11 @@ public sealed class StreamsGroupTopologyDescriptionIntegrationTests(TopologyDesc
         await Assert.That(deletedAgain[deletableGroupId].ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
     }
 
-    private KafkaClient Connect() => Kafka.Connect(kafka.BootstrapServers, builder =>
-        builder.WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()));
+    private KafkaClient Connect()
+    {
+        return Kafka.Connect(kafka.BootstrapServers, builder =>
+            builder.WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()));
+    }
 
     private static async Task<IStreamsGroupMember> JoinWithDescriptionAsync(
         KafkaClient client, string groupId, string topic, CancellationToken cancellationToken)
@@ -135,8 +138,9 @@ public sealed class StreamsGroupTopologyDescriptionIntegrationTests(TopologyDesc
     // The coordinator asks for the description on a heartbeat once the topology is configured;
     // the member publishes it in the background.
     private static Task<StreamsGroupDescription> WaitForStoredDescriptionAsync(
-        IAdminClient admin, string groupId, CancellationToken cancellationToken) =>
-        TestWait.WaitForConditionAsync(
+        IAdminClient admin, string groupId, CancellationToken cancellationToken)
+    {
+        return TestWait.WaitForConditionAsync(
             async () => (await admin.DescribeStreamsGroupsAsync(
                 [groupId],
                 new DescribeStreamsGroupsOptions { IncludeTopologyDescription = true },
@@ -145,50 +149,56 @@ public sealed class StreamsGroupTopologyDescriptionIntegrationTests(TopologyDesc
             maxRetries: 20,
             description: "the published topology description to be readable",
             formatObserved: static group => group.TopologyDescriptionStatus.ToString());
+    }
 
-    private static async Task LeaveAsync(IStreamsGroupMember member, CancellationToken cancellationToken) =>
+    private static async Task LeaveAsync(IStreamsGroupMember member, CancellationToken cancellationToken)
+    {
         await member.CloseAsync(new StreamsGroupCloseOptions
         {
             GroupMembershipOperation = StreamsGroupMembershipOperation.LeaveGroup
         }, cancellationToken);
+    }
 
-    private static StreamsGroupTopologyDescription CreateDescription(string topic) => new()
+    private static StreamsGroupTopologyDescription CreateDescription(string topic)
     {
-        Subtopologies =
-        [
-            new StreamsGroupTopologyDescriptionSubtopology
-            {
-                SubtopologyId = "0",
-                Nodes =
-                [
-                    new StreamsGroupTopologyNode
-                    {
-                        Name = "KSTREAM-SOURCE-0000000000",
-                        NodeType = StreamsGroupTopologyNodeType.Source,
-                        SourceTopics = [topic],
-                        Stores = [],
-                        Successors = ["KSTREAM-PROCESSOR-0000000001"]
-                    },
-                    new StreamsGroupTopologyNode
-                    {
-                        Name = "KSTREAM-PROCESSOR-0000000001",
-                        NodeType = StreamsGroupTopologyNodeType.Processor,
-                        SourceTopics = [],
-                        Stores = ["counts-store"],
-                        Successors = ["KSTREAM-SINK-0000000002"]
-                    },
-                    new StreamsGroupTopologyNode
-                    {
-                        Name = "KSTREAM-SINK-0000000002",
-                        NodeType = StreamsGroupTopologyNodeType.Sink,
-                        SourceTopics = [],
-                        SinkTopic = $"{topic}-output",
-                        Stores = [],
-                        Successors = []
-                    }
-                ]
-            }
-        ],
-        GlobalStores = []
-    };
+        return new()
+        {
+            Subtopologies =
+            [
+                new StreamsGroupTopologyDescriptionSubtopology
+                {
+                    SubtopologyId = "0",
+                    Nodes =
+                    [
+                        new StreamsGroupTopologyNode
+                        {
+                            Name = "KSTREAM-SOURCE-0000000000",
+                            NodeType = StreamsGroupTopologyNodeType.Source,
+                            SourceTopics = [topic],
+                            Stores = [],
+                            Successors = ["KSTREAM-PROCESSOR-0000000001"]
+                        },
+                        new StreamsGroupTopologyNode
+                        {
+                            Name = "KSTREAM-PROCESSOR-0000000001",
+                            NodeType = StreamsGroupTopologyNodeType.Processor,
+                            SourceTopics = [],
+                            Stores = ["counts-store"],
+                            Successors = ["KSTREAM-SINK-0000000002"]
+                        },
+                        new StreamsGroupTopologyNode
+                        {
+                            Name = "KSTREAM-SINK-0000000002",
+                            NodeType = StreamsGroupTopologyNodeType.Sink,
+                            SourceTopics = [],
+                            SinkTopic = $"{topic}-output",
+                            Stores = [],
+                            Successors = []
+                        }
+                    ]
+                }
+            ],
+            GlobalStores = []
+        };
+    }
 }

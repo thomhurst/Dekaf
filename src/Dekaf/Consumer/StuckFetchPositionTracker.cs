@@ -35,9 +35,15 @@ internal sealed class StuckFetchPositionTracker
             isRetriable: false);
     }
 
-    public void Reset(TopicPartition partition) => _observations.TryRemove(partition, out _);
+    public void Reset(TopicPartition partition)
+    {
+        _observations.TryRemove(partition, out _);
+    }
 
-    public void Clear() => _observations.Clear();
+    public void Clear()
+    {
+        _observations.Clear();
+    }
 
     private readonly record struct Observation(long Position, int Count);
 }

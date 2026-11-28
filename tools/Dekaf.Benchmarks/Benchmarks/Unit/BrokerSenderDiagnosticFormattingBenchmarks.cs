@@ -31,13 +31,19 @@ public class BrokerSenderDiagnosticFormattingBenchmarks
     }
 
     [Benchmark(Baseline = true)]
-    public string CapturingLinq() => string.Join(", ",
-        Enumerable.Range(0, BatchCount)
-            .Where(i => _batches[i] is not null)
-            .Select(i => $"{_batches[i].TopicPartition.Topic}-{_batches[i].TopicPartition.Partition}"));
+    public string CapturingLinq()
+    {
+        return string.Join(", ",
+            Enumerable.Range(0, BatchCount)
+                .Where(i => _batches[i] is not null)
+                .Select(i => $"{_batches[i].TopicPartition.Topic}-{_batches[i].TopicPartition.Partition}"));
+    }
 
     [Benchmark]
-    public string IndexedStringCreate() => BrokerSender.FormatBatchKeys(_batches, BatchCount);
+    public string IndexedStringCreate()
+    {
+        return BrokerSender.FormatBatchKeys(_batches, BatchCount);
+    }
 
     private static ReadyBatch CreateBatch(string topic, int partition)
     {

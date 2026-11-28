@@ -660,7 +660,9 @@ public sealed partial class ClientTelemetryManagerTests
         IReadOnlyList<sbyte>? acceptedCompressionTypes = null,
         int telemetryMaxBytes = 1024,
         bool deltaTemporality = true,
-        IReadOnlyList<string>? requestedMetrics = null) => new()
+        IReadOnlyList<string>? requestedMetrics = null)
+    {
+        return new()
         {
             ErrorCode = ErrorCode.None,
             ClientInstanceId = clientInstanceId,
@@ -671,6 +673,7 @@ public sealed partial class ClientTelemetryManagerTests
             DeltaTemporality = deltaTemporality,
             RequestedMetrics = requestedMetrics ?? ["kafka."]
         };
+    }
 
     private sealed class TelemetryTestContext : IAsyncDisposable
     {
@@ -776,30 +779,49 @@ public sealed partial class ClientTelemetryManagerTests
             get;
         } = new();
 
-        public ValueTask<IKafkaConnection> GetConnectionAsync(int brokerId, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult<IKafkaConnection>(Connection);
+        public ValueTask<IKafkaConnection> GetConnectionAsync(int brokerId, CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromResult<IKafkaConnection>(Connection);
+        }
 
-        public ValueTask<IKafkaConnection> GetConnectionByIndexAsync(int brokerId, int index, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult<IKafkaConnection>(Connection);
+        public ValueTask<IKafkaConnection> GetConnectionByIndexAsync(int brokerId, int index, CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromResult<IKafkaConnection>(Connection);
+        }
 
-        public ValueTask<IKafkaConnection> GetConnectionAsync(string host, int port, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult<IKafkaConnection>(Connection);
+        public ValueTask<IKafkaConnection> GetConnectionAsync(string host, int port, CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromResult<IKafkaConnection>(Connection);
+        }
 
         public void RegisterBroker(int brokerId, string host, int port)
         {
         }
 
-        public ValueTask<int> ScaleConnectionGroupAsync(int brokerId, int newCount, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(newCount);
+        public ValueTask<int> ScaleConnectionGroupAsync(int brokerId, int newCount, CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromResult(newCount);
+        }
 
-        public ValueTask<IKafkaConnection?> ShrinkConnectionGroupAsync(int brokerId, int newCount, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult<IKafkaConnection?>(null);
+        public ValueTask<IKafkaConnection?> ShrinkConnectionGroupAsync(int brokerId, int newCount, CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromResult<IKafkaConnection?>(null);
+        }
 
-        public ValueTask RemoveConnectionAsync(int brokerId) => ValueTask.CompletedTask;
+        public ValueTask RemoveConnectionAsync(int brokerId)
+        {
+            return ValueTask.CompletedTask;
+        }
 
-        public ValueTask CloseAllAsync() => ValueTask.CompletedTask;
+        public ValueTask CloseAllAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class TestKafkaConnection : IKafkaConnection, IRetirableKafkaConnection
@@ -842,7 +864,10 @@ public sealed partial class ClientTelemetryManagerTests
         {
         }
 
-        public Task WaitForLeasesDrainedAsync(TimeSpan timeout) => _leasesDrained!.Task.WaitAsync(timeout);
+        public Task WaitForLeasesDrainedAsync(TimeSpan timeout)
+        {
+            return _leasesDrained!.Task.WaitAsync(timeout);
+        }
 
         public int BrokerId => 0;
         public string Host => "localhost";
@@ -850,11 +875,15 @@ public sealed partial class ClientTelemetryManagerTests
         public bool IsConnected => true;
 
         public void Enqueue<TResponse>(TResponse response)
-            where TResponse : IKafkaResponse =>
+            where TResponse : IKafkaResponse
+        {
             _responses.Enqueue(response);
+        }
 
-        public IReadOnlyList<T> RequestsOfType<T>() =>
-            _requests.ToArray().OfType<T>().ToArray();
+        public IReadOnlyList<T> RequestsOfType<T>()
+        {
+            return _requests.ToArray().OfType<T>().ToArray();
+        }
 
         public void BlockNextRequest<TRequest>(bool observeCancellation = true)
         {
@@ -965,34 +994,45 @@ public sealed partial class ClientTelemetryManagerTests
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse =>
-            ValueTask.CompletedTask;
+            where TResponse : IKafkaResponse
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse =>
-            Task.FromResult(default(TResponse)!);
+            where TResponse : IKafkaResponse
+        {
+            return Task.FromResult(default(TResponse)!);
+        }
 
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse =>
-            ValueTask.CompletedTask;
+            where TResponse : IKafkaResponse
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse =>
-            Task.FromResult(default(TResponse)!);
+            where TResponse : IKafkaResponse
+        {
+            return Task.FromResult(default(TResponse)!);
+        }
 
-        public ValueTask ConnectAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask DisposeAsync()
         {

@@ -26,13 +26,15 @@ public sealed class TopologyDescriptionKafkaContainer : KafkaContainerDefault
 
     public override string ContainerName => _image?.FullName ?? base.ContainerName;
 
-    protected override KafkaBuilder ConfigureBuilder(KafkaBuilder builder) =>
-        _image is null
+    protected override KafkaBuilder ConfigureBuilder(KafkaBuilder builder)
+    {
+        return _image is null
             ? base.ConfigureBuilder(builder)
             : base.ConfigureBuilder(builder)
                 .WithEnvironment(
                     "KAFKA_GROUP_STREAMS_TOPOLOGY_DESCRIPTION_PLUGIN_CLASS",
                     "dekaf.testing.FailingDeleteTopologyDescriptionPlugin");
+    }
 
     public override async Task InitializeAsync()
     {

@@ -57,7 +57,10 @@ public class SchemaResolutionFiniteTtlBenchmarks<TValue>
     }
 
     [Benchmark]
-    public ValueTask<TValue> ResolveHit() => Resolve();
+    public ValueTask<TValue> ResolveHit()
+    {
+        return Resolve();
+    }
 
     [Benchmark]
     public TValue LookupHit()
@@ -66,6 +69,9 @@ public class SchemaResolutionFiniteTtlBenchmarks<TValue>
         return value;
     }
 
-    private ValueTask<TValue> Resolve() => _cache.ResolveAsync(
-        _subject, _schema, _resolved, static (resolved, _, _) => resolved, CancellationToken.None);
+    private ValueTask<TValue> Resolve()
+    {
+        return _cache.ResolveAsync(
+            _subject, _schema, _resolved, static (resolved, _, _) => resolved, CancellationToken.None);
+    }
 }

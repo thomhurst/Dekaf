@@ -438,17 +438,20 @@ public sealed class AdminClientFeatureTests
         return connection;
     }
 
-    private static MetadataResponse CreateMetadataResponse(int controllerId) => new()
+    private static MetadataResponse CreateMetadataResponse(int controllerId)
     {
-        Brokers =
-        [
-            new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 },
-            new BrokerMetadata { NodeId = 2, Host = "localhost", Port = 9093 }
-        ],
-        ClusterId = "test-cluster",
-        ControllerId = controllerId,
-        Topics = []
-    };
+        return new()
+        {
+            Brokers =
+            [
+                new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 },
+                new BrokerMetadata { NodeId = 2, Host = "localhost", Port = 9093 }
+            ],
+            ClusterId = "test-cluster",
+            ControllerId = controllerId,
+            Topics = []
+        };
+    }
 
     private sealed class CapabilityConnection(IKafkaConnection inner, ApiVersionsResponse response)
         : IKafkaConnection, IKafkaCapabilityProvider
@@ -464,38 +467,59 @@ public sealed class AdminClientFeatureTests
         public ValueTask<TResponse> SendAsync<TRequest, TResponse>(
             TRequest request, short apiVersion, CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => inner.SendAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+            where TResponse : IKafkaResponse
+        {
+            return inner.SendAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
 
         public ValueTask SendFireAndForgetAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
 
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
 
-        public ValueTask ConnectAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 }

@@ -126,8 +126,9 @@ public class ConsumerCommitObserverTests(KafkaTestContainer kafka) : KafkaIntegr
         return topic;
     }
 
-    private ConsumerBuilder<string, string> CreateConsumer(RecordingObserver observer, TimeSpan autoCommitInterval) =>
-        Kafka.CreateConsumer<string, string>()
+    private ConsumerBuilder<string, string> CreateConsumer(RecordingObserver observer, TimeSpan autoCommitInterval)
+    {
+        return Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"test-group-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -135,6 +136,7 @@ public class ConsumerCommitObserverTests(KafkaTestContainer kafka) : KafkaIntegr
             .WithOffsetCommitMode(OffsetCommitMode.Auto)
             .WithCommitObserver(observer)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory());
+    }
 
     private static async Task ConsumeAsync(IKafkaConsumer<string, string> consumer, int count)
     {
@@ -162,7 +164,10 @@ public class ConsumerCommitObserverTests(KafkaTestContainer kafka) : KafkaIntegr
 
         public IEnumerable<ObservedCommit> Completed => _completed;
 
-        public object? OnCommitStarting(OffsetCommitObservation observation) => observation.Reason;
+        public object? OnCommitStarting(OffsetCommitObservation observation)
+        {
+            return observation.Reason;
+        }
 
         public void OnCommitCompleted(OffsetCommitObservation observation, object? state, Exception? exception)
         {

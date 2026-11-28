@@ -16,5 +16,7 @@ public static class TracerProviderBuilderExtensions
     /// <param name="builder">The <see cref="TracerProviderBuilder"/> to configure.</param>
     /// <returns>The builder for chaining.</returns>
     public static TracerProviderBuilder AddDekafInstrumentation(this TracerProviderBuilder builder)
-        => builder.AddSource(DekafDiagnostics.ActivitySourceName);
+    {
+        return builder.AddSource(DekafDiagnostics.ActivitySourceName);
+    }
 }

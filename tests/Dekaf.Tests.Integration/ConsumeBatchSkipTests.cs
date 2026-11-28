@@ -179,7 +179,10 @@ public sealed class ConsumeBatchSkipTests(KafkaTestContainer kafka) : KafkaInteg
         } = partition;
 
         // Enumerates the batch on demand. A skipped batch is never enumerated.
-        public long[] Offsets() => offsets();
+        public long[] Offsets()
+        {
+            return offsets();
+        }
     }
 
     private static async IAsyncEnumerable<BatchView> Batches(
@@ -203,32 +206,38 @@ public sealed class ConsumeBatchSkipTests(KafkaTestContainer kafka) : KafkaInteg
         }
     }
 
-    private ValueTask<IKafkaProducer<string, string>> CreateProducerAsync() =>
-        Kafka.CreateProducer<string, string>()
+    private ValueTask<IKafkaProducer<string, string>> CreateProducerAsync()
+    {
+        return Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("batch-skip-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
+    }
 
     private ValueTask<IKafkaConsumer<string, string>> CreateConsumerAsync(
         bool prefetch,
-        int maxPollRecords = 500) =>
-        Kafka.CreateConsumer<string, string>()
+        int maxPollRecords = 500)
+    {
+        return Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("batch-skip-consumer")
             .WithQueuedMinMessages(prefetch ? 100 : 1)
             .WithMaxPollRecords(maxPollRecords)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
+    }
 
-    private ValueTask<IKafkaConsumer<string, string>> CreateGroupConsumerAsync(string groupId, bool prefetch) =>
-        Kafka.CreateConsumer<string, string>()
+    private ValueTask<IKafkaConsumer<string, string>> CreateGroupConsumerAsync(string groupId, bool prefetch)
+    {
+        return Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithQueuedMinMessages(prefetch ? 100 : 1)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
+    }
 
     private static async Task ProduceAsync(
         IKafkaProducer<string, string> producer,

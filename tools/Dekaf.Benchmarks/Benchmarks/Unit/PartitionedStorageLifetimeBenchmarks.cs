@@ -92,10 +92,12 @@ public class PartitionedStorageLifetimeBenchmarks
     }
 
     [Benchmark]
-    public object CreateKeyDispatcher() =>
-        new KeyOrderedPartitionDispatcher<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>(
+    public object CreateKeyDispatcher()
+    {
+        return new KeyOrderedPartitionDispatcher<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>(
             _context, maxBatchSize: 1, maxConcurrentHandlers: 1, maxBufferedRecords: 1024,
             processor: static (_, _) => default);
+    }
 
     [Benchmark]
     public void FetchLifecycle()

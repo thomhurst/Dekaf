@@ -333,8 +333,9 @@ public sealed class AdminResponseArrayBoundsTests
         writer.WriteRawBytes(new byte[payloadLength]);
     }
 
-    private static bool UsesLegacyEncoding(ArrayTarget target) =>
-        target is ArrayTarget.AlterClientEntriesLegacy
+    private static bool UsesLegacyEncoding(ArrayTarget target)
+    {
+        return target is ArrayTarget.AlterClientEntriesLegacy
             or ArrayTarget.AlterClientEntityLegacy
             or ArrayTarget.DelegationTokensLegacy
             or ArrayTarget.DelegationRenewersLegacy
@@ -342,6 +343,7 @@ public sealed class AdminResponseArrayBoundsTests
             or ArrayTarget.QuotaEntriesLegacy
             or ArrayTarget.QuotaEntityLegacy
             or ArrayTarget.QuotaValuesLegacy;
+    }
 
     private static void ReadContiguous(byte[] payload, ArrayTarget target)
     {

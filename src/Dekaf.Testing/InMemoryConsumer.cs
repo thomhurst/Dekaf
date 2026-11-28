@@ -1165,9 +1165,12 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         }
     }
 
-    private string GetCommitGroupId() => _groupId
+    private string GetCommitGroupId()
+    {
+        return _groupId
         ?? throw new InvalidOperationException(
             "Offset commits require a consumer group. Configure one with ConsumerBuilder.WithGroupId(...).");
+    }
 
     public void StoreOffset(ConsumeResult<TKey, TValue> result)
     {
@@ -1273,8 +1276,10 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         }
     }
 
-    public ValueTask CloseAsync(CancellationToken cancellationToken = default) =>
-        CloseAsync(new ConsumerCloseOptions(), cancellationToken);
+    public ValueTask CloseAsync(CancellationToken cancellationToken = default)
+    {
+        return CloseAsync(new ConsumerCloseOptions(), cancellationToken);
+    }
 
     public ValueTask CloseAsync(
         ConsumerCloseOptions options,
@@ -2046,9 +2051,11 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     }
 
     [DoesNotReturn]
-    private static void ThrowSnapshotStateChanged() =>
+    private static void ThrowSnapshotStateChanged()
+    {
         throw new InvalidOperationException(
             "The consumer assignment or pause state changed while a snapshot enumeration was active.");
+    }
 
     /// <summary>
     /// Consume path used when fault injection is active or a component has an
@@ -2570,11 +2577,13 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         }
     }
 
-    private bool IsInDoubtAutoCommitAdvancementPendingUnderLock() =>
-        _inDoubtNextOffset >= 0 &&
+    private bool IsInDoubtAutoCommitAdvancementPendingUnderLock()
+    {
+        return _inDoubtNextOffset >= 0 &&
         _pendingAutoCommitAdvancements is not null &&
         _pendingAutoCommitAdvancements.TryGetValue(_inDoubtPartition, out var pending) &&
         pending.Position == _inDoubtNextOffset;
+    }
 
     private void DiscardInDoubtRecordUnderLock(TopicPartition partition)
     {
@@ -2718,8 +2727,9 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         DeserializationExceptionOrigin origin,
         TopicPartition topicPartition,
         InMemoryRecord record,
-        Exception innerException) =>
-        ConsumeResult<TKey, TValue>.CreateDeserializationException(
+        Exception innerException)
+    {
+        return ConsumeResult<TKey, TValue>.CreateDeserializationException(
             origin,
             topicPartition.Topic,
             topicPartition.Partition,
@@ -2736,6 +2746,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             pooledHeaders: null,
             pooledHeaderCount: 0,
             innerException);
+    }
 
     private void ReplaceAssignment(IEnumerable<TopicPartition> partitions, bool initializePositions = true)
     {
@@ -2845,7 +2856,9 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     }
 
     private void CommitStoredOffsets()
-        => CommitOffsetsFrom(_storedOffsets);
+    {
+        CommitOffsetsFrom(_storedOffsets);
+    }
 
     private CapturedCommitOffsets CaptureCommitOffsetsUnderLock(
         TopicPartitionOffset? inDoubtOffset)
@@ -3031,11 +3044,13 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
     private static bool CanBorrowStoredInput<T>(
         IDeserializer<T> deserializer,
-        IAsyncDeserializer<T>? asyncDeserializer) =>
-        asyncDeserializer is null
+        IAsyncDeserializer<T>? asyncDeserializer)
+    {
+        return asyncDeserializer is null
             ? deserializer is IInputIsolatedDeserializer
               && deserializer is not ICallerOwnedHeaderDeserializer<T>
             : asyncDeserializer is IInputIsolatedDeserializer;
+    }
 
     private bool TryPrepareOnDeliveryAutoCommitFault(
         TopicPartition partition,
@@ -3375,9 +3390,11 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     }
 
     [DoesNotReturn]
-    private static void ThrowAutoCommitAdvancementPending() =>
+    private static void ThrowAutoCommitAdvancementPending()
+    {
         throw new InvalidOperationException(
             "Cannot change consumer assignment or position while an automatic commit fault is pending.");
+    }
 
     private ValueTask<CapturedAutoCommitProof?> ApplyInDoubtAutoCommitFaultAsync(
         CancellationToken cancellationToken)
@@ -3459,8 +3476,10 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
     private static async ValueTask<CapturedAutoCommitProof?> AwaitPendingAutoCommitProofAsync(
         Task<CapturedAutoCommitProof> completion,
-        CancellationToken cancellationToken) =>
-        await completion.WaitAsync(cancellationToken).ConfigureAwait(false);
+        CancellationToken cancellationToken)
+    {
+        return await completion.WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
 
     private async ValueTask<CapturedAutoCommitProof?> ApplyInDoubtAutoCommitFaultAndClearAsync(
         ValueTask faultApplication,
@@ -3616,13 +3635,17 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         MarkOffsetsCommittedUnderLock(capturedCommit.Offsets);
     }
 
-    private bool IsCapturedCommitCurrentUnderLock(in CapturedCommitOffsets capturedCommit) =>
-        capturedCommit.ConsumerGroupGeneration < 0 ||
+    private bool IsCapturedCommitCurrentUnderLock(in CapturedCommitOffsets capturedCommit)
+    {
+        return capturedCommit.ConsumerGroupGeneration < 0 ||
         _groupId is not null &&
         _cluster.GetConsumerGroupGeneration(_groupId) == capturedCommit.ConsumerGroupGeneration;
+    }
 
-    private bool HasPotentialConsumerFault() =>
-        HasPotentialConsumerFault(expectedConsumerStateVersion: -1, expectedConsumerGroupGeneration: -1);
+    private bool HasPotentialConsumerFault()
+    {
+        return HasPotentialConsumerFault(expectedConsumerStateVersion: -1, expectedConsumerGroupGeneration: -1);
+    }
 
     private bool HasPotentialConsumerFault(
         int expectedConsumerStateVersion,
@@ -3810,7 +3833,9 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     }
 
     private bool HasMatchingFault(in KafkaFaultScope operationScope)
-        => _cluster.FaultPlan.HasMatchingFault(operationScope);
+    {
+        return _cluster.FaultPlan.HasMatchingFault(operationScope);
+    }
 
     private void StoreOffsetUnderLock(TopicPartitionOffset offset)
     {
@@ -3834,8 +3859,10 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         _storedOffsetsVersion++;
     }
 
-    private IReadOnlySet<TopicPartition> GetCurrentAssignmentUnderLock() =>
-        GetCurrentAssignmentUnderLock(out _);
+    private IReadOnlySet<TopicPartition> GetCurrentAssignmentUnderLock()
+    {
+        return GetCurrentAssignmentUnderLock(out _);
+    }
 
     private TopicPartition[] GetOrderedCurrentAssignmentUnderLock(
         out int consumerGroupGeneration)
@@ -4140,8 +4167,10 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     }
 
     // An administrative removal evicted the subscribed member; Unsubscribe clears the registration instead.
-    private bool IsGroupMembershipLostUnderLock() =>
-        _subscriptionTopologyVersion >= 0 && _consumerGroupRegistrationId != 0 && _consumerGroupGeneration < 0;
+    private bool IsGroupMembershipLostUnderLock()
+    {
+        return _subscriptionTopologyVersion >= 0 && _consumerGroupRegistrationId != 0 && _consumerGroupGeneration < 0;
+    }
 
     private void RemoveDepartingOffsetsUnderLock(IEnumerable<TopicPartition> partitions)
     {

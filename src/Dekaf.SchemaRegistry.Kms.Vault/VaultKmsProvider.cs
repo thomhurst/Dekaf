@@ -244,13 +244,16 @@ public sealed class VaultKmsProvider : ISchemaRegistryKmsProvider
         return material;
     }
 
-    private static bool IsVaultFailure(Exception exception) => exception is
+    private static bool IsVaultFailure(Exception exception)
+    {
+        return exception is
         HttpRequestException
         or JsonException
         or FormatException
         or InvalidOperationException
         or ArgumentException
         or OperationCanceledException;
+    }
 
     private readonly record struct VaultKeyReference(string MountPoint, string KeyName);
 }

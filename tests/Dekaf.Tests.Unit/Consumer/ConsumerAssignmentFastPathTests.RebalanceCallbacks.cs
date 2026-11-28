@@ -731,11 +731,13 @@ public sealed partial class ConsumerAssignmentFastPathTests
         throw new InvalidOperationException("Cancellation wait completed without cancellation");
     }
 
-    private static int GetPendingRebalanceSeekCount(KafkaConsumer<string, string> consumer) =>
-        ((System.Collections.ICollection)typeof(KafkaConsumer<string, string>).GetField(
+    private static int GetPendingRebalanceSeekCount(KafkaConsumer<string, string> consumer)
+    {
+        return ((System.Collections.ICollection)typeof(KafkaConsumer<string, string>).GetField(
                 "_pendingRebalanceSeeks",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
             .GetValue(consumer)!).Count;
+    }
 
     public enum AbandonKind
     {
@@ -784,33 +786,45 @@ public sealed partial class ConsumerAssignmentFastPathTests
         }
     }
 
-    private static long ExpectedSeekOffset(SeekKind kind) => kind switch
+    private static long ExpectedSeekOffset(SeekKind kind)
     {
-        SeekKind.Offset => 42L,
-        SeekKind.Beginning => TopicPartitionTimestamp.Earliest,
-        _ => TopicPartitionTimestamp.Latest
-    };
+        return kind switch
+        {
+            SeekKind.Offset => 42L,
+            SeekKind.Beginning => TopicPartitionTimestamp.Earliest,
+            _ => TopicPartitionTimestamp.Latest
+        };
+    }
 
-    private static ConsumerGroupHeartbeatResponse AssignedResponse(int memberEpoch, params int[] partitions) =>
-        CreateHeartbeatResponse(CreateAssignment(partitions), memberEpoch);
-
-    private static ConsumerGroupHeartbeatResponse FencedResponse() => new()
+    private static ConsumerGroupHeartbeatResponse AssignedResponse(int memberEpoch, params int[] partitions)
     {
-        ErrorCode = Dekaf.Protocol.ErrorCode.FencedMemberEpoch,
-        MemberId = "member-1",
-        MemberEpoch = -1,
-        HeartbeatIntervalMs = 60000
-    };
+        return CreateHeartbeatResponse(CreateAssignment(partitions), memberEpoch);
+    }
+
+    private static ConsumerGroupHeartbeatResponse FencedResponse()
+    {
+        return new()
+        {
+            ErrorCode = Dekaf.Protocol.ErrorCode.FencedMemberEpoch,
+            MemberId = "member-1",
+            MemberEpoch = -1,
+            HeartbeatIntervalMs = 60000
+        };
+    }
 
     private static async Task<CallbackHarness> CreateCallbackHarnessAsync(
         CallbackListener listener,
-        params ConsumerGroupHeartbeatResponse[] script) =>
-        await CreateCallbackHarnessCoreAsync(listener, null, script);
+        params ConsumerGroupHeartbeatResponse[] script)
+    {
+        return await CreateCallbackHarnessCoreAsync(listener, null, script);
+    }
 
     private static async Task<CallbackHarness> CreateCallbackHarnessAsync(
         IConsumerAwareRebalanceListener consumerAwareListener,
-        params ConsumerGroupHeartbeatResponse[] script) =>
-        await CreateCallbackHarnessCoreAsync(null, consumerAwareListener, script);
+        params ConsumerGroupHeartbeatResponse[] script)
+    {
+        return await CreateCallbackHarnessCoreAsync(null, consumerAwareListener, script);
+    }
 
     private static async Task<CallbackHarness> CreateCallbackHarnessCoreAsync(
         IRebalanceListener? listener,
@@ -921,8 +935,10 @@ public sealed partial class ConsumerAssignmentFastPathTests
             }
         }
 
-        public ValueTask OnPartitionsRevokedAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken) =>
-            ValueTask.CompletedTask;
+        public ValueTask OnPartitionsRevokedAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask OnPartitionsLostAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
         {
@@ -942,13 +958,17 @@ public sealed partial class ConsumerAssignmentFastPathTests
         public ValueTask OnPartitionsRevokedAsync(
             IRebalanceConsumer consumer,
             IEnumerable<TopicPartition> partitions,
-            CancellationToken cancellationToken) =>
-            ValueTask.CompletedTask;
+            CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask OnPartitionsLostAsync(
             IRebalanceConsumer consumer,
             IEnumerable<TopicPartition> partitions,
-            CancellationToken cancellationToken) =>
-            ValueTask.CompletedTask;
+            CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 }

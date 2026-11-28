@@ -404,12 +404,17 @@ public class InMemoryConsumerBenchmarks
 
     [Benchmark]
     [InvocationCount(4194304)]
-    public void StoreOffsetNoFault() => _consumer.StoreOffset(StoredOffset);
+    public void StoreOffsetNoFault()
+    {
+        _consumer.StoreOffset(StoredOffset);
+    }
 
     [Benchmark]
     [InvocationCount(4194304)]
-    public void StoreOffsetUnrelatedFault() =>
+    public void StoreOffsetUnrelatedFault()
+    {
         _unrelatedFaultConsumer.StoreOffset(StoredOffset);
+    }
 
     [Benchmark]
     [InvocationCount(131072)]
@@ -429,8 +434,10 @@ public class InMemoryConsumerBenchmarks
         public ValueTask<Ignore> DeserializeAsync(
             ReadOnlyMemory<byte> data,
             SerializationContext context,
-            CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(default(Ignore));
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromResult(default(Ignore));
+        }
     }
 
     private sealed class DelegatingFaultPlan(KafkaFaultPlan inner) : IKafkaFaultPlan
@@ -451,41 +458,64 @@ public class InMemoryConsumerBenchmarks
 
         public long Version => inner.Version;
 
-        public bool HasMatchingFault(in KafkaFaultScope operationScope) =>
-            inner.HasMatchingFault(operationScope);
+        public bool HasMatchingFault(in KafkaFaultScope operationScope)
+        {
+            return inner.HasMatchingFault(operationScope);
+        }
 
         public bool HasPotentialFault(
             KafkaFaultOperation operation,
             string? groupId,
-            IReadOnlySet<TopicPartition> resources) =>
-            inner.HasPotentialFault(operation, groupId, resources);
+            IReadOnlySet<TopicPartition> resources)
+        {
+            return inner.HasPotentialFault(operation, groupId, resources);
+        }
 
         public bool TryGetFirstMatchingFaultScope(
             ReadOnlySpan<KafkaFaultScope> operationScopes,
-            out KafkaFaultScope operationScope) =>
-            inner.TryGetFirstMatchingFaultScope(operationScopes, out operationScope);
+            out KafkaFaultScope operationScope)
+        {
+            return inner.TryGetFirstMatchingFaultScope(operationScopes, out operationScope);
+        }
 
         public bool TryApplyFirstMatchingFault(
             ReadOnlySpan<KafkaFaultScope> operationScopes,
             out ValueTask application,
-            CancellationToken cancellationToken = default) =>
-            inner.TryApplyFirstMatchingFault(operationScopes, out application, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return inner.TryApplyFirstMatchingFault(operationScopes, out application, cancellationToken);
+        }
 
-        public void Fail(KafkaFaultScope scope, Exception exception, int occurrenceCount = 1) =>
+        public void Fail(KafkaFaultScope scope, Exception exception, int occurrenceCount = 1)
+        {
             inner.Fail(scope, exception, occurrenceCount);
+        }
 
-        public void FailPersistently(KafkaFaultScope scope, Exception exception) =>
+        public void FailPersistently(KafkaFaultScope scope, Exception exception)
+        {
             inner.FailPersistently(scope, exception);
+        }
 
-        public KafkaFaultBarrier PauseNext(KafkaFaultScope scope) => inner.PauseNext(scope);
+        public KafkaFaultBarrier PauseNext(KafkaFaultScope scope)
+        {
+            return inner.PauseNext(scope);
+        }
 
         public ValueTask ApplyAsync(
             KafkaFaultScope operationScope,
-            CancellationToken cancellationToken = default) =>
-            inner.ApplyAsync(operationScope, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return inner.ApplyAsync(operationScope, cancellationToken);
+        }
 
-        public int Clear(KafkaFaultScope scope) => inner.Clear(scope);
+        public int Clear(KafkaFaultScope scope)
+        {
+            return inner.Clear(scope);
+        }
 
-        public int Clear() => inner.Clear();
+        public int Clear()
+        {
+            return inner.Clear();
+        }
     }
 }

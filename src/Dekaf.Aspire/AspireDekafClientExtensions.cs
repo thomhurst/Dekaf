@@ -33,7 +33,9 @@ public static class AspireDekafClientExtensions
         string connectionName,
         Action<DekafClientSettings>? configureSettings = null,
         Action<IServiceProvider, KafkaClientBuilder>? configureBuilder = null)
-        => AddClient(builder, connectionName, serviceKey: null, configureSettings, configureBuilder);
+    {
+        AddClient(builder, connectionName, serviceKey: null, configureSettings, configureBuilder);
+    }
 
     /// <summary>Registers a <see cref="KafkaClient"/> as a keyed singleton with a broker connectivity health check.</summary>
     /// <param name="builder">The host application builder.</param>

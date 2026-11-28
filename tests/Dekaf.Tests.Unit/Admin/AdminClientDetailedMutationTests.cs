@@ -362,8 +362,14 @@ public sealed class AdminClientDetailedMutationTests
                 throw failure;
             }
         }
-        public IEnumerator<CreateTopicsResponseTopic> GetEnumerator() => throw failure;
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+        public IEnumerator<CreateTopicsResponseTopic> GetEnumerator()
+        {
+            throw failure;
+        }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
     }
 
     [Test]
@@ -618,17 +624,22 @@ public sealed class AdminClientDetailedMutationTests
         await Assert.ThrowsAsync<NotSupportedException>(() => unsupported.CreateTopicsDetailedAsync([]).AsTask());
     }
 
-    private static (AdminClient, IKafkaConnection) CreateAdmin() =>
-        AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(ApiKey.CreateTopics, ApiKey.DeleteTopics,
-            ApiKey.CreatePartitions, ApiKey.AlterPartitionReassignments);
-
-    private static ValueTask<IReadOnlyDictionary<string, AdminMutationResult>> Invoke(AdminClient admin, string operation) => operation switch
+    private static (AdminClient, IKafkaConnection) CreateAdmin()
     {
-        "create" => admin.CreateTopicsDetailedAsync([new() { Name = "good" }, new() { Name = "bad" }]),
-        "delete" => admin.DeleteTopicsDetailedAsync(["good", "bad"]),
-        "expand" => admin.CreatePartitionsDetailedAsync(new Dictionary<string, int> { ["good"] = 3, ["bad"] = 3 }),
-        _ => throw new ArgumentOutOfRangeException(nameof(operation))
-    };
+        return AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(ApiKey.CreateTopics, ApiKey.DeleteTopics,
+            ApiKey.CreatePartitions, ApiKey.AlterPartitionReassignments);
+    }
+
+    private static ValueTask<IReadOnlyDictionary<string, AdminMutationResult>> Invoke(AdminClient admin, string operation)
+    {
+        return operation switch
+        {
+            "create" => admin.CreateTopicsDetailedAsync([new() { Name = "good" }, new() { Name = "bad" }]),
+            "delete" => admin.DeleteTopicsDetailedAsync(["good", "bad"]),
+            "expand" => admin.CreatePartitionsDetailedAsync(new Dictionary<string, int> { ["good"] = 3, ["bad"] = 3 }),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation))
+        };
+    }
 
     private static void Setup(IKafkaConnection connection, string operation,
         Func<string[], (string Name, ErrorCode Code, string? Message)[]> respond)

@@ -34,7 +34,9 @@ internal struct WaveCoalesceGate
 
     /// <summary>Whether the next wave may enter the coalesce spin.</summary>
     public readonly bool ShouldSpin(long nowTicks)
-        => !IsSuppressed || nowTicks >= _nextProbeTimestamp;
+    {
+        return !IsSuppressed || nowTicks >= _nextProbeTimestamp;
+    }
 
     /// <summary>
     /// Records the outcome of a spin permitted by <see cref="ShouldSpin"/>.

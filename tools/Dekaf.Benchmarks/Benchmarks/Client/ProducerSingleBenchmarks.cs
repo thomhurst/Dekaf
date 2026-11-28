@@ -38,28 +38,40 @@ public class ProducerSingleBenchmarks
         nameof(Confluent_ProduceSingleNoLinger),
         nameof(Dekaf_ProduceSingleNoLinger)
     })]
-    public Task SetupNoLinger() => SetupAsync(lingerMs: 0);
+    public Task SetupNoLinger()
+    {
+        return SetupAsync(lingerMs: 0);
+    }
 
     [GlobalCleanup(Targets = new[]
     {
         nameof(Confluent_ProduceSingleNoLinger),
         nameof(Dekaf_ProduceSingleNoLinger)
     })]
-    public Task CleanupNoLinger() => CleanupAsync();
+    public Task CleanupNoLinger()
+    {
+        return CleanupAsync();
+    }
 
     [GlobalSetup(Targets = new[]
     {
         nameof(Confluent_ProduceSingleLinger5),
         nameof(Dekaf_ProduceSingleLinger5)
     })]
-    public Task SetupLinger5() => SetupAsync(lingerMs: 5);
+    public Task SetupLinger5()
+    {
+        return SetupAsync(lingerMs: 5);
+    }
 
     [GlobalCleanup(Targets = new[]
     {
         nameof(Confluent_ProduceSingleLinger5),
         nameof(Dekaf_ProduceSingleLinger5)
     })]
-    public Task CleanupLinger5() => CleanupAsync();
+    public Task CleanupLinger5()
+    {
+        return CleanupAsync();
+    }
 
     private async Task SetupAsync(double lingerMs)
     {
@@ -125,28 +137,36 @@ public class ProducerSingleBenchmarks
     [BenchmarkCategory("SingleProduceNoLinger")]
     [Benchmark(Baseline = true)]
     public Task<Confluent.Kafka.DeliveryResult<string, string>> Confluent_ProduceSingleNoLinger()
-        => _confluentProducer.ProduceAsync(Topic, new Confluent.Kafka.Message<string, string>
+    {
+        return _confluentProducer.ProduceAsync(Topic, new Confluent.Kafka.Message<string, string>
         {
             Key = "key",
             Value = _messageValue
         });
+    }
 
     [BenchmarkCategory("SingleProduceNoLinger")]
     [Benchmark]
     public ValueTask<DekafProducer.RecordMetadata> Dekaf_ProduceSingleNoLinger()
-        => _dekafProducer.ProduceAsync(Topic, "key", _messageValue, CancellationToken.None);
+    {
+        return _dekafProducer.ProduceAsync(Topic, "key", _messageValue, CancellationToken.None);
+    }
 
     [BenchmarkCategory("SingleProduceLinger5")]
     [Benchmark(Baseline = true)]
     public Task<Confluent.Kafka.DeliveryResult<string, string>> Confluent_ProduceSingleLinger5()
-        => _confluentProducer.ProduceAsync(Topic, new Confluent.Kafka.Message<string, string>
+    {
+        return _confluentProducer.ProduceAsync(Topic, new Confluent.Kafka.Message<string, string>
         {
             Key = "key",
             Value = _messageValue
         });
+    }
 
     [BenchmarkCategory("SingleProduceLinger5")]
     [Benchmark]
     public ValueTask<DekafProducer.RecordMetadata> Dekaf_ProduceSingleLinger5()
-        => _dekafProducer.ProduceAsync(Topic, "key", _messageValue, CancellationToken.None);
+    {
+        return _dekafProducer.ProduceAsync(Topic, "key", _messageValue, CancellationToken.None);
+    }
 }

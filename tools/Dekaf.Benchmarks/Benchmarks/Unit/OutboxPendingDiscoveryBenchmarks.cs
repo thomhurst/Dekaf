@@ -65,13 +65,22 @@ public class OutboxPendingDiscoveryBenchmarks
     }
 
     [Benchmark]
-    public ValueTask<IReadOnlyList<int>> Probe() => _store.GetBucketsWithPendingAsync(_buckets);
+    public ValueTask<IReadOnlyList<int>> Probe()
+    {
+        return _store.GetBucketsWithPendingAsync(_buckets);
+    }
 
     [GlobalCleanup]
-    public void Cleanup() => _connection.Dispose();
+    public void Cleanup()
+    {
+        _connection.Dispose();
+    }
 
     public sealed class Context(DbContextOptions<Context> options) : DbContext(options)
     {
-        protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.UseDekafOutbox();
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.UseDekafOutbox();
+        }
     }
 }

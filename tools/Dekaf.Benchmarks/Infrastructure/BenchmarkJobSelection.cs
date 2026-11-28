@@ -61,16 +61,19 @@ internal static class BenchmarkJobSelection
         return null;
     }
 
-    private static BenchmarkJob? Resolve(string value) => value.ToUpperInvariant() switch
+    private static BenchmarkJob? Resolve(string value)
     {
-        "DRY" => BenchmarkJob.Dry,
-        "SHORT" => BenchmarkJob.Short,
-        "MEDIUM" => BenchmarkJob.Medium,
-        "LONG" => BenchmarkJob.Long,
-        "VERYLONG" => BenchmarkJob.VeryLong,
-        "DEFAULT" => BenchmarkJob.Default,
-        _ => null
-    };
+        return value.ToUpperInvariant() switch
+        {
+            "DRY" => BenchmarkJob.Dry,
+            "SHORT" => BenchmarkJob.Short,
+            "MEDIUM" => BenchmarkJob.Medium,
+            "LONG" => BenchmarkJob.Long,
+            "VERYLONG" => BenchmarkJob.VeryLong,
+            "DEFAULT" => BenchmarkJob.Default,
+            _ => null
+        };
+    }
 
     // Mirrors BenchmarkDotNet's ConfigParser response-file tokenization.
     private static IEnumerable<string> ConsumeTokens(string line)

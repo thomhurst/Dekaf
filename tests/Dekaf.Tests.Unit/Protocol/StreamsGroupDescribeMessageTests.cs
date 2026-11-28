@@ -316,27 +316,32 @@ public sealed class StreamsGroupDescribeMessageTests
         return buffer.WrittenSpan.ToArray();
     }
 
-    private static StreamsGroupDescribeResponse CreateV1Response() => new()
+    private static StreamsGroupDescribeResponse CreateV1Response()
     {
-        Groups =
-        [
-            MinimalGroup("streams-a", 3, CreateDescription(), "sticky"),
-            new StreamsGroupDescribeGroup
-            {
-                ErrorCode = ErrorCode.GroupIdNotFound,
-                ErrorMessage = "missing",
-                GroupId = "streams-missing",
-                GroupState = "",
-                Members = []
-            }
-        ]
-    };
+        return new()
+        {
+            Groups =
+            [
+                MinimalGroup("streams-a", 3, CreateDescription(), "sticky"),
+                new StreamsGroupDescribeGroup
+                {
+                    ErrorCode = ErrorCode.GroupIdNotFound,
+                    ErrorMessage = "missing",
+                    GroupId = "streams-missing",
+                    GroupState = "",
+                    Members = []
+                }
+            ]
+        };
+    }
 
     private static StreamsGroupDescribeGroup MinimalGroup(
         string groupId,
         sbyte status,
         StreamsTopologyDescriptionData? description,
-        string? assignorName) => new()
+        string? assignorName)
+    {
+        return new()
         {
             GroupId = groupId,
             GroupState = "Stable",
@@ -346,31 +351,35 @@ public sealed class StreamsGroupDescribeMessageTests
             TopologyDescriptionStatus = status,
             AssignorName = assignorName
         };
+    }
 
-    private static StreamsTopologyDescriptionData CreateDescription() => new()
+    private static StreamsTopologyDescriptionData CreateDescription()
     {
-        Subtopologies =
-        [
-            new StreamsTopologyDescriptionSubtopologyData
-            {
-                SubtopologyId = "0",
-                Nodes =
-                [
-                    Node("source", 1, sourceTopics: ["input"], successors: ["process"]),
-                    Node("process", 2, stores: ["counts"], successors: ["sink"]),
-                    Node("sink", 3, sinkTopic: "output")
-                ]
-            }
-        ],
-        GlobalStores =
-        [
-            new StreamsTopologyDescriptionGlobalStoreData
-            {
-                Source = Node("global-source", 1, sourceTopics: ["global-input"], successors: ["global-processor"]),
-                Processor = Node("global-processor", 2, stores: ["global-store"])
-            }
-        ]
-    };
+        return new()
+        {
+            Subtopologies =
+            [
+                new StreamsTopologyDescriptionSubtopologyData
+                {
+                    SubtopologyId = "0",
+                    Nodes =
+                    [
+                        Node("source", 1, sourceTopics: ["input"], successors: ["process"]),
+                        Node("process", 2, stores: ["counts"], successors: ["sink"]),
+                        Node("sink", 3, sinkTopic: "output")
+                    ]
+                }
+            ],
+            GlobalStores =
+            [
+                new StreamsTopologyDescriptionGlobalStoreData
+                {
+                    Source = Node("global-source", 1, sourceTopics: ["global-input"], successors: ["global-processor"]),
+                    Processor = Node("global-processor", 2, stores: ["global-store"])
+                }
+            ]
+        };
+    }
 
     private static StreamsTopologyDescriptionNodeData Node(
         string name,
@@ -378,7 +387,9 @@ public sealed class StreamsGroupDescribeMessageTests
         IReadOnlyList<string>? sourceTopics = null,
         string? sinkTopic = null,
         IReadOnlyList<string>? stores = null,
-        IReadOnlyList<string>? successors = null) => new()
+        IReadOnlyList<string>? successors = null)
+    {
+        return new()
         {
             Name = name,
             NodeType = nodeType,
@@ -387,40 +398,50 @@ public sealed class StreamsGroupDescribeMessageTests
             Stores = stores ?? [],
             Successors = successors ?? []
         };
+    }
 
-    private static StreamsGroupDescribeTopicInfo TopicInfo(string name) => new()
+    private static StreamsGroupDescribeTopicInfo TopicInfo(string name)
     {
-        Name = name,
-        Partitions = 2,
-        ReplicationFactor = 3,
-        TopicConfigs =
-        [
-            new StreamsGroupDescribeKeyValue
-            {
-                Key = "cleanup.policy",
-                Value = "compact"
-            }
-        ]
-    };
+        return new()
+        {
+            Name = name,
+            Partitions = 2,
+            ReplicationFactor = 3,
+            TopicConfigs =
+            [
+                new StreamsGroupDescribeKeyValue
+                {
+                    Key = "cleanup.policy",
+                    Value = "compact"
+                }
+            ]
+        };
+    }
 
-    private static StreamsGroupDescribeAssignment Assignment(string subtopologyId, IReadOnlyList<int> partitions) => new()
+    private static StreamsGroupDescribeAssignment Assignment(string subtopologyId, IReadOnlyList<int> partitions)
     {
-        ActiveTasks =
-        [
-            new StreamsGroupDescribeTaskIds
-            {
-                SubtopologyId = subtopologyId,
-                Partitions = partitions
-            }
-        ],
-        StandbyTasks = [],
-        WarmupTasks = []
-    };
+        return new()
+        {
+            ActiveTasks =
+            [
+                new StreamsGroupDescribeTaskIds
+                {
+                    SubtopologyId = subtopologyId,
+                    Partitions = partitions
+                }
+            ],
+            StandbyTasks = [],
+            WarmupTasks = []
+        };
+    }
 
-    private static StreamsGroupDescribeAssignment EmptyAssignment() => new()
+    private static StreamsGroupDescribeAssignment EmptyAssignment()
     {
-        ActiveTasks = [],
-        StandbyTasks = [],
-        WarmupTasks = []
-    };
+        return new()
+        {
+            ActiveTasks = [],
+            StandbyTasks = [],
+            WarmupTasks = []
+        };
+    }
 }

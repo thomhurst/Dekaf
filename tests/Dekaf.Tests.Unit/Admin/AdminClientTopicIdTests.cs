@@ -412,60 +412,75 @@ public sealed class AdminClientTopicIdTests
         await Assert.That(Delete).Throws<NotSupportedException>();
     }
 
-    private static TopicMetadata Topic(string name, Guid topicId, ErrorCode errorCode, bool isInternal = false) => new()
+    private static TopicMetadata Topic(string name, Guid topicId, ErrorCode errorCode, bool isInternal = false)
     {
-        Name = name,
-        TopicId = topicId,
-        ErrorCode = errorCode,
-        IsInternal = isInternal,
-        Partitions = errorCode == ErrorCode.None
-            ?
-            [
-                new PartitionMetadata
-                {
-                    PartitionIndex = 0,
-                    LeaderId = 1,
-                    LeaderEpoch = 3,
-                    ReplicaNodes = [1],
-                    IsrNodes = [1],
-                    OfflineReplicas = [],
-                    ErrorCode = ErrorCode.None
-                }
-            ]
-            : []
-    };
+        return new()
+        {
+            Name = name,
+            TopicId = topicId,
+            ErrorCode = errorCode,
+            IsInternal = isInternal,
+            Partitions = errorCode == ErrorCode.None
+                ?
+                [
+                    new PartitionMetadata
+                    {
+                        PartitionIndex = 0,
+                        LeaderId = 1,
+                        LeaderEpoch = 3,
+                        ReplicaNodes = [1],
+                        IsrNodes = [1],
+                        OfflineReplicas = [],
+                        ErrorCode = ErrorCode.None
+                    }
+                ]
+                : []
+        };
+    }
 
-    private static MetadataResponse MetadataResponseFor(params TopicMetadata[] topics) => new()
+    private static MetadataResponse MetadataResponseFor(params TopicMetadata[] topics)
     {
-        Brokers = [Broker()],
-        ClusterId = "test-cluster",
-        ControllerId = 1,
-        Topics = topics
-    };
+        return new()
+        {
+            Brokers = [Broker()],
+            ClusterId = "test-cluster",
+            ControllerId = 1,
+            Topics = topics
+        };
+    }
 
     private static DeleteTopicsResponseTopic DeleteResult(
         string name,
         Guid topicId,
         ErrorCode errorCode,
-        string? errorMessage = null) => new()
+        string? errorMessage = null)
+    {
+        return new()
         {
             Name = name,
             TopicId = topicId,
             ErrorCode = errorCode,
             ErrorMessage = errorMessage
         };
+    }
 
-    private static DeleteTopicsResponse DeleteResponse(params DeleteTopicsResponseTopic[] topics) => new()
+    private static DeleteTopicsResponse DeleteResponse(params DeleteTopicsResponseTopic[] topics)
     {
-        Responses = topics
-    };
+        return new()
+        {
+            Responses = topics
+        };
+    }
 
-    private static BrokerMetadata Broker() => new()
+    private static BrokerMetadata Broker()
     {
-        NodeId = 1,
-        Host = "localhost",
-        Port = 9092
-    };
+        return new()
+        {
+            NodeId = 1,
+            Host = "localhost",
+            Port = 9092
+        };
+    }
 
     private sealed class AdminTestContext : IAsyncDisposable
     {
@@ -563,9 +578,18 @@ public sealed class AdminClientTopicIdTests
             get;
         } = [];
 
-        public void EnqueueMetadataResponse(MetadataResponse response) => _metadataResponses.Enqueue(response);
-        public void SetMetadata(params TopicMetadata[] topics) => _metadataManager.Metadata.Update(MetadataResponseFor(topics));
-        public void EnqueueDeleteResponse(DeleteTopicsResponse response) => _deleteResponses.Enqueue(response);
+        public void EnqueueMetadataResponse(MetadataResponse response)
+        {
+            _metadataResponses.Enqueue(response);
+        }
+        public void SetMetadata(params TopicMetadata[] topics)
+        {
+            _metadataManager.Metadata.Update(MetadataResponseFor(topics));
+        }
+        public void EnqueueDeleteResponse(DeleteTopicsResponse response)
+        {
+            _deleteResponses.Enqueue(response);
+        }
 
         public async ValueTask DisposeAsync()
         {

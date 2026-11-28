@@ -20,9 +20,13 @@ public sealed class DefaultDeadLetterPolicy<TKey, TValue> : IDeadLetterPolicy<TK
 
     /// <inheritdoc/>
     public bool ShouldDeadLetter(ConsumeResult<TKey, TValue> result, Exception exception, int failureCount)
-        => failureCount >= _options.MaxFailures;
+    {
+        return failureCount >= _options.MaxFailures;
+    }
 
     /// <inheritdoc/>
     public string GetDeadLetterTopic(string sourceTopic)
-        => sourceTopic + _options.TopicSuffix;
+    {
+        return sourceTopic + _options.TopicSuffix;
+    }
 }

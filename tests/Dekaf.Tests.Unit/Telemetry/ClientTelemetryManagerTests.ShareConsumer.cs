@@ -228,12 +228,15 @@ public sealed partial class ClientTelemetryManagerTests
         await Assert.That(collector.ShareConsumerMetrics.Enabled(ShareConsumerTelemetryMetrics.Groups.Heartbeat)).IsFalse();
     }
 
-    private static ShareConsumerOptions ShareOptions(params ApplicationTelemetryMetric[] metrics) => new()
+    private static ShareConsumerOptions ShareOptions(params ApplicationTelemetryMetric[] metrics)
     {
-        BootstrapServers = ["localhost:9092"],
-        GroupId = "share-telemetry",
-        ApplicationMetrics = metrics
-    };
+        return new()
+        {
+            BootstrapServers = ["localhost:9092"],
+            GroupId = "share-telemetry",
+            ApplicationMetrics = metrics
+        };
+    }
 
     private static async Task PushShareMetricsAsync(TelemetryTestContext context)
     {

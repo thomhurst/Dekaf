@@ -289,19 +289,28 @@ public sealed class InMemoryShareIsolationTests
     }
 
     private static ValueTask<IReadOnlyDictionary<ConfigResource, AdminMutationResult>> MutateDetailedAsync(
-        InMemoryAdminClient admin, bool incremental, string? value, bool validateOnly) => incremental
-        ? admin.IncrementalAlterConfigsDetailedAsync(IncrementalChanges(value), new() { ValidateOnly = validateOnly })
-        : admin.AlterConfigsDetailedAsync(ReplacementChanges(value), new() { ValidateOnly = validateOnly });
-
-    private static Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>> IncrementalChanges(string? value) => new()
+        InMemoryAdminClient admin, bool incremental, string? value, bool validateOnly)
     {
-        [Workers] = [value is null ? ConfigAlter.Delete(IsolationConfig) : ConfigAlter.Set(IsolationConfig, value)]
-    };
+        return incremental
+            ? admin.IncrementalAlterConfigsDetailedAsync(IncrementalChanges(value), new() { ValidateOnly = validateOnly })
+            : admin.AlterConfigsDetailedAsync(ReplacementChanges(value), new() { ValidateOnly = validateOnly });
+    }
 
-    private static Dictionary<ConfigResource, IReadOnlyList<ConfigEntry>> ReplacementChanges(string? value) => new()
+    private static Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>> IncrementalChanges(string? value)
     {
-        [Workers] = value is null ? [] : [new() { Name = IsolationConfig, Value = value }]
-    };
+        return new()
+        {
+            [Workers] = [value is null ? ConfigAlter.Delete(IsolationConfig) : ConfigAlter.Set(IsolationConfig, value)]
+        };
+    }
+
+    private static Dictionary<ConfigResource, IReadOnlyList<ConfigEntry>> ReplacementChanges(string? value)
+    {
+        return new()
+        {
+            [Workers] = value is null ? [] : [new() { Name = IsolationConfig, Value = value }]
+        };
+    }
 
     private static async Task ConfigureAsync(InMemoryKafkaCluster cluster, string? isolation)
     {

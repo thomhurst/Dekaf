@@ -142,11 +142,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             .Returns(call => refresh(call.ArgAt<CancellationToken>(2)));
     }
 
-    private static MetadataResponse RecoveredBrokerMetadata() => new()
+    private static MetadataResponse RecoveredBrokerMetadata()
     {
-        Brokers = [new BrokerMetadata { NodeId = 0, Host = "localhost", Port = 9092 }],
-        Topics = []
-    };
+        return new()
+        {
+            Brokers = [new BrokerMetadata { NodeId = 0, Host = "localhost", Port = 9092 }],
+            Topics = []
+        };
+    }
 
     private static async ValueTask<MetadataResponse> WaitForMetadataCancellationAsync(CancellationToken token)
     {

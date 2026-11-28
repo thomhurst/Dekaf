@@ -166,6 +166,5 @@ dotnet_diagnostic.IDE1006.severity = warning
 # suggestions so editors still offer the fixes without flooding every build log (#4198).
 # Raise a rule back to warning once its violations are fixed.
 dotnet_diagnostic.IDE0008.severity = suggestion
-dotnet_diagnostic.IDE0022.severity = suggestion
 dotnet_diagnostic.IDE0055.severity = suggestion
 dotnet_diagnostic.IDE1006.severity = suggestion

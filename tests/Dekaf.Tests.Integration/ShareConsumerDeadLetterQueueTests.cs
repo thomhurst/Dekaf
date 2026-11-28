@@ -131,8 +131,9 @@ public class ShareConsumerDeadLetterQueueTests(KafkaTestContainer kafka) : Kafka
     }
 
     private async Task<IKafkaShareConsumer<string, string>> BuildConsumerAsync(
-        string group, string deadLetterTopic, bool copyRecord, string topic, CancellationToken cancellationToken) =>
-        await Kafka.CreateShareConsumer<string, string>()
+        string group, string deadLetterTopic, bool copyRecord, string topic, CancellationToken cancellationToken)
+    {
+        return await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(group)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -141,6 +142,7 @@ public class ShareConsumerDeadLetterQueueTests(KafkaTestContainer kafka) : Kafka
             .WithMaxPollRecords(1)
             .SubscribeTo(topic)
             .BuildAsync(cancellationToken);
+    }
 
     private async Task AssertDeadLetterRecordAsync(
         string deadLetterTopic, string topic, string group, bool copyRecord, int expectedDeliveryCount, CancellationToken cancellationToken)

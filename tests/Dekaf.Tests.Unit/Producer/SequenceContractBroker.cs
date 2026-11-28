@@ -205,11 +205,17 @@ internal sealed class SequenceContractBroker
 
     // Java DefaultRecordBatch.incrementSequence: the sequence space is [0, int.MaxValue].
     private static int LastSequenceOf(int baseSequence, int recordCount)
-        => unchecked(baseSequence + recordCount - 1) & int.MaxValue;
+    {
+        return unchecked(baseSequence + recordCount - 1) & int.MaxValue;
+    }
 
     private static int NextSequenceAfter(int lastSequence)
-        => lastSequence < 0 ? 0 : unchecked(lastSequence + 1) & int.MaxValue;
+    {
+        return lastSequence < 0 ? 0 : unchecked(lastSequence + 1) & int.MaxValue;
+    }
 
     private static bool IsAtOrBefore(int sequence, int other)
-        => (unchecked(other - sequence) & int.MaxValue) < (1 << 30);
+    {
+        return (unchecked(other - sequence) & int.MaxValue) < (1 << 30);
+    }
 }

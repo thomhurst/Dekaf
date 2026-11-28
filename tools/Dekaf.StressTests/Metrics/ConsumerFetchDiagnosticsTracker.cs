@@ -110,7 +110,10 @@ internal sealed class ConsumerFetchDiagnosticsTracker : IDisposable
             (long)Math.Round(durationSeconds * TimeSpan.TicksPerSecond));
     }
 
-    internal void RecordBytesReceived(long bytes) => Interlocked.Add(ref _receivedBytes, bytes);
+    internal void RecordBytesReceived(long bytes)
+    {
+        Interlocked.Add(ref _receivedBytes, bytes);
+    }
 
     internal void TakeSample(ConsumerDiagnosticSnapshot snapshot)
     {
@@ -168,13 +171,15 @@ internal sealed class ConsumerFetchDiagnosticsTracker : IDisposable
 
     internal Task RunSamplerAsync(
         Func<ConsumerDiagnosticSnapshot?> captureSnapshot,
-        CancellationToken cancellationToken) =>
-        _enabled
+        CancellationToken cancellationToken)
+    {
+        return _enabled
             ? StressTestHelpers.RunPeriodicAsync(
                 SampleInterval,
                 () => TryTakeSample(captureSnapshot),
                 cancellationToken)
             : Task.CompletedTask;
+    }
 
     internal void TryTakeSample(Func<ConsumerDiagnosticSnapshot?> captureSnapshot)
     {
@@ -196,13 +201,16 @@ internal sealed class ConsumerFetchDiagnosticsTracker : IDisposable
         }
     }
 
-    internal ConsumerFetchDiagnosticsSnapshot? GetSnapshot() => _enabled
-        ? new()
-        {
-            Samples = [.. _samples],
-            ConnectionReapEvents = [.. _connectionReapEvents]
-        }
-        : null;
+    internal ConsumerFetchDiagnosticsSnapshot? GetSnapshot()
+    {
+        return _enabled
+            ? new()
+            {
+                Samples = [.. _samples],
+                ConnectionReapEvents = [.. _connectionReapEvents]
+            }
+            : null;
+    }
 
     private bool HasTopic(ReadOnlySpan<KeyValuePair<string, object?>> tags)
     {
@@ -236,8 +244,9 @@ internal sealed class ConsumerFetchDiagnosticsTracker : IDisposable
 
     private static int ReadConfigurationInt32(
         IReadOnlyDictionary<string, object> configuration,
-        string key) =>
-        configuration.TryGetValue(key, out var value)
+        string key)
+    {
+        return configuration.TryGetValue(key, out var value)
             ? value switch
             {
                 int result => result,
@@ -246,6 +255,7 @@ internal sealed class ConsumerFetchDiagnosticsTracker : IDisposable
                 _ => -1
             }
             : -1;
+    }
 
     public void Dispose()
     {

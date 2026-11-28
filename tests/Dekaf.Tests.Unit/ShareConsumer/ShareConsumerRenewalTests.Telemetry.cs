@@ -125,7 +125,9 @@ public sealed partial class ShareConsumerRenewalTests
         }
 
         public ValueTask PrepareAsync(ReadOnlyMemory<byte> data, SerializationContext context, CancellationToken cancellationToken)
-            => ValueTask.FromException(new InvalidOperationException("Second record preparation failed."));
+        {
+            return ValueTask.FromException(new InvalidOperationException("Second record preparation failed."));
+        }
     }
 
     [Test]

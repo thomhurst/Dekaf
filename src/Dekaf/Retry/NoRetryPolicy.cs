@@ -18,5 +18,8 @@ public sealed class NoRetryPolicy : IRetryPolicy
     }
 
     /// <inheritdoc />
-    public TimeSpan? GetNextDelay(int attemptNumber, Exception exception) => null;
+    public TimeSpan? GetNextDelay(int attemptNumber, Exception exception)
+    {
+        return null;
+    }
 }

@@ -25,10 +25,14 @@ public sealed partial class InMemoryKafkaCluster
         }
     }
 
-    internal ErrorCode DeleteConsumerGroupOffsetDetailed(string groupId, TopicPartition partition) =>
-        ConsumerOffsetError(DeleteStreamsGroupOffsets(groupId, [partition])[partition]);
+    internal ErrorCode DeleteConsumerGroupOffsetDetailed(string groupId, TopicPartition partition)
+    {
+        return ConsumerOffsetError(DeleteStreamsGroupOffsets(groupId, [partition])[partition]);
+    }
 
     // The simulator's consumer-group APIs accept topic names. OffsetDelete has no topic-ID version.
-    private static ErrorCode ConsumerOffsetError(ErrorCode error) =>
-        error == ErrorCode.UnknownTopicId ? ErrorCode.UnknownTopicOrPartition : error;
+    private static ErrorCode ConsumerOffsetError(ErrorCode error)
+    {
+        return error == ErrorCode.UnknownTopicId ? ErrorCode.UnknownTopicOrPartition : error;
+    }
 }

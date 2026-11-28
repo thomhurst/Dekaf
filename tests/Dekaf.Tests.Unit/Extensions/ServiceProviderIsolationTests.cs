@@ -144,11 +144,14 @@ public sealed class ServiceProviderIsolationTests
     }
 
     private static (IKafkaProducer<string, string>, IKafkaConsumer<string, string>) ResolveClients(
-        ServiceProvider provider, bool keyed) => keyed
-        ? (provider.GetRequiredKeyedService<IKafkaProducer<string, string>>("client"),
-           provider.GetRequiredKeyedService<IKafkaConsumer<string, string>>("client"))
-        : (provider.GetRequiredService<IKafkaProducer<string, string>>(),
-           provider.GetRequiredService<IKafkaConsumer<string, string>>());
+        ServiceProvider provider, bool keyed)
+    {
+        return keyed
+            ? (provider.GetRequiredKeyedService<IKafkaProducer<string, string>>("client"),
+               provider.GetRequiredKeyedService<IKafkaConsumer<string, string>>("client"))
+            : (provider.GetRequiredService<IKafkaProducer<string, string>>(),
+               provider.GetRequiredService<IKafkaConsumer<string, string>>());
+    }
 
     private static async Task AssertClientsAsync(ServiceProvider provider, bool keyed, List<string> calls)
     {
@@ -185,8 +188,10 @@ public sealed class ServiceProviderIsolationTests
         await Assert.That(expected.EnabledCheckCount).IsEqualTo(checksBefore + 1);
     }
 
-    private static T GetField<T>(object instance, string name) =>
-        (T)instance.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(instance)!;
+    private static T GetField<T>(object instance, string name)
+    {
+        return (T)instance.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(instance)!;
+    }
 
     private sealed class ProviderInterceptor(List<string> calls)
         : IProducerInterceptor<string, string>, IConsumerInterceptor<string, string>, IDisposable
@@ -213,7 +218,10 @@ public sealed class ServiceProviderIsolationTests
         public void OnCommit(IReadOnlyList<TopicPartitionOffset> offsets)
         {
         }
-        public void Dispose() => Disposed = true;
+        public void Dispose()
+        {
+            Disposed = true;
+        }
     }
 
     private sealed class InstanceInterceptor(List<string> calls)
@@ -255,12 +263,18 @@ public sealed class ServiceProviderIsolationTests
         public void AddProvider(ILoggerProvider provider)
         {
         }
-        public void Dispose() => Disposed = true;
+        public void Dispose()
+        {
+            Disposed = true;
+        }
     }
 
     private sealed class TestLogger : ILogger
     {
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+        {
+            return null;
+        }
         public int EnabledCheckCount
         {
             get; private set;

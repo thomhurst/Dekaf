@@ -83,7 +83,10 @@ public class ConsumeAsyncStagingSerdeBenchmarks
     /// </summary>
     private sealed class ConstantStringDeserializer : IDeserializer<string>
     {
-        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) => "constant";
+        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return "constant";
+        }
     }
 
     [GlobalSetup]
@@ -180,22 +183,40 @@ public class ConsumeAsyncStagingSerdeBenchmarks
     }
 
     [IterationSetup(Targets = [nameof(Raw_ManualCommit)])]
-    public void RawManualIterationSetup() => ReseedPendingFetches(_rawManualConsumer);
+    public void RawManualIterationSetup()
+    {
+        ReseedPendingFetches(_rawManualConsumer);
+    }
 
     [IterationSetup(Targets = [nameof(Raw_AutoCommitAtLeastOnce)])]
-    public void RawAtLeastOnceIterationSetup() => ReseedPendingFetches(_rawAtLeastOnceConsumer);
+    public void RawAtLeastOnceIterationSetup()
+    {
+        ReseedPendingFetches(_rawAtLeastOnceConsumer);
+    }
 
     [IterationSetup(Targets = [nameof(Raw_AutoCommitAtMostOnce)])]
-    public void RawAtMostOnceIterationSetup() => ReseedPendingFetches(_rawAtMostOnceConsumer);
+    public void RawAtMostOnceIterationSetup()
+    {
+        ReseedPendingFetches(_rawAtMostOnceConsumer);
+    }
 
     [IterationSetup(Targets = [nameof(ConstantStringValue_AutoCommit)])]
-    public void ConstantStringIterationSetup() => ReseedPendingFetches(_constantStringConsumer);
+    public void ConstantStringIterationSetup()
+    {
+        ReseedPendingFetches(_constantStringConsumer);
+    }
 
     [IterationSetup(Targets = [nameof(StringValue_AutoCommit)])]
-    public void StringValueIterationSetup() => ReseedPendingFetches(_stringValueConsumer);
+    public void StringValueIterationSetup()
+    {
+        ReseedPendingFetches(_stringValueConsumer);
+    }
 
     [IterationSetup(Targets = [nameof(StressShape_AutoCommit)])]
-    public void StressShapeIterationSetup() => ReseedPendingFetches(_stressShapeConsumer);
+    public void StressShapeIterationSetup()
+    {
+        ReseedPendingFetches(_stressShapeConsumer);
+    }
 
     // Empty on purpose: an IterationSetup forces the same engine configuration
     // (InvocationCount = 1, UnrollFactor = 1) as the drain rows, so the control's
@@ -214,22 +235,40 @@ public class ConsumeAsyncStagingSerdeBenchmarks
     }
 
     [Benchmark(Baseline = true, OperationsPerInvoke = MessageCount)]
-    public Task<int> Raw_ManualCommit() => DrainAsync(_rawManualConsumer);
+    public Task<int> Raw_ManualCommit()
+    {
+        return DrainAsync(_rawManualConsumer);
+    }
 
     [Benchmark(OperationsPerInvoke = MessageCount)]
-    public Task<int> Raw_AutoCommitAtLeastOnce() => DrainAsync(_rawAtLeastOnceConsumer);
+    public Task<int> Raw_AutoCommitAtLeastOnce()
+    {
+        return DrainAsync(_rawAtLeastOnceConsumer);
+    }
 
     [Benchmark(OperationsPerInvoke = MessageCount)]
-    public Task<int> Raw_AutoCommitAtMostOnce() => DrainAsync(_rawAtMostOnceConsumer);
+    public Task<int> Raw_AutoCommitAtMostOnce()
+    {
+        return DrainAsync(_rawAtMostOnceConsumer);
+    }
 
     [Benchmark(OperationsPerInvoke = MessageCount)]
-    public Task<int> ConstantStringValue_AutoCommit() => DrainAsync(_constantStringConsumer);
+    public Task<int> ConstantStringValue_AutoCommit()
+    {
+        return DrainAsync(_constantStringConsumer);
+    }
 
     [Benchmark(OperationsPerInvoke = MessageCount)]
-    public Task<int> StringValue_AutoCommit() => DrainAsync(_stringValueConsumer);
+    public Task<int> StringValue_AutoCommit()
+    {
+        return DrainAsync(_stringValueConsumer);
+    }
 
     [Benchmark(OperationsPerInvoke = MessageCount)]
-    public Task<int> StressShape_AutoCommit() => DrainAsync(_stressShapeConsumer);
+    public Task<int> StressShape_AutoCommit()
+    {
+        return DrainAsync(_stressShapeConsumer);
+    }
 
     [Benchmark(OperationsPerInvoke = MessageCount)]
     public int Utf8Decode_Control()

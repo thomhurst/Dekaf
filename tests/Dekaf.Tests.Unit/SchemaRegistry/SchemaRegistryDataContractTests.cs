@@ -193,42 +193,45 @@ public sealed class SchemaRegistryDataContractTests
         await Assert.That(handler.RequestCount).IsEqualTo(2);
     }
 
-    private static Schema CreateDataContractSchema() => new()
+    private static Schema CreateDataContractSchema()
     {
-        SchemaType = SchemaType.Json,
-        SchemaString = """{ "type": "object" }""",
-        Metadata = new SchemaMetadata
+        return new()
         {
-            Tags = new Dictionary<string, IReadOnlySet<string>>
+            SchemaType = SchemaType.Json,
+            SchemaString = """{ "type": "object" }""",
+            Metadata = new SchemaMetadata
             {
-                ["$.name"] = new HashSet<string>(StringComparer.Ordinal) { "PII" }
-            },
-            Properties = new Dictionary<string, string>(StringComparer.Ordinal)
-            {
-                ["owner"] = "payments"
-            },
-            Sensitive = new HashSet<string>(StringComparer.Ordinal) { "owner" }
-        },
-        RuleSet = new SchemaRuleSet
-        {
-            EncodingRules =
-            [
-                new SchemaRule
+                Tags = new Dictionary<string, IReadOnlySet<string>>
                 {
-                    Name = "encryptPii",
-                    Doc = "Encrypt PII fields",
-                    Kind = SchemaRuleKind.Transform,
-                    Mode = SchemaRuleMode.WriteRead,
-                    Type = "ENCRYPT",
-                    Tags = new HashSet<string>(StringComparer.Ordinal) { "PII" },
-                    Parameters = new Dictionary<string, string>(StringComparer.Ordinal)
+                    ["$.name"] = new HashSet<string>(StringComparer.Ordinal) { "PII" }
+                },
+                Properties = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["owner"] = "payments"
+                },
+                Sensitive = new HashSet<string>(StringComparer.Ordinal) { "owner" }
+            },
+            RuleSet = new SchemaRuleSet
+            {
+                EncodingRules =
+                [
+                    new SchemaRule
                     {
-                        ["encrypt.kek.name"] = "payments-kek"
+                        Name = "encryptPii",
+                        Doc = "Encrypt PII fields",
+                        Kind = SchemaRuleKind.Transform,
+                        Mode = SchemaRuleMode.WriteRead,
+                        Type = "ENCRYPT",
+                        Tags = new HashSet<string>(StringComparer.Ordinal) { "PII" },
+                        Parameters = new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["encrypt.kek.name"] = "payments-kek"
+                        }
                     }
-                }
-            ]
-        }
-    };
+                ]
+            }
+        };
+    }
 
     private sealed class CapturingSchemaRegistryHandler(string responseContent) : HttpMessageHandler
     {

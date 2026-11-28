@@ -2330,11 +2330,13 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         await Assert.That(client.GetKekCallCount).IsEqualTo(0);
     }
 
-    private static SchemaRegistryCsfleRuleHandler CreateHandler(FakeDekRegistryClient client) =>
-        new(client, [new LocalKmsProvider(new Dictionary<string, byte[]>(StringComparer.Ordinal)
+    private static SchemaRegistryCsfleRuleHandler CreateHandler(FakeDekRegistryClient client)
+    {
+        return new(client, [new LocalKmsProvider(new Dictionary<string, byte[]>(StringComparer.Ordinal)
         {
             ["local://payments"] = KekMaterial
         })]);
+    }
 
     private sealed class AliCloudTestClientFactory : IAliCloudKmsClientFactory, IAliCloudKmsClient
     {
@@ -2344,7 +2346,10 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         internal int EncryptCount => Volatile.Read(ref _encryptCount);
         internal int DecryptCount => Volatile.Read(ref _decryptCount);
 
-        public IAliCloudKmsClient CreateClient(AliCloudKmsClientConfiguration configuration) => this;
+        public IAliCloudKmsClient CreateClient(AliCloudKmsClientConfiguration configuration)
+        {
+            return this;
+        }
 
         public ValueTask<byte[]> EncryptAsync(
             string keyId,
@@ -2386,17 +2391,21 @@ public sealed partial class SchemaRegistryCsfleRuleTests
 
         public ReadOnlyMemory<byte> TransformSerializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleHandlerContext context) =>
-            transformer.Transform(
+            SchemaRegistryRuleHandlerContext context)
+        {
+            return transformer.Transform(
                 payload,
                 context,
                 replacement,
                 static (_, _, value) => value ?? throw new SchemaRegistryRuleException("Expected failure."));
+        }
 
         public ReadOnlyMemory<byte> TransformDeserializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleHandlerContext context) =>
-            TransformSerializedPayload(payload, context);
+            SchemaRegistryRuleHandlerContext context)
+        {
+            return TransformSerializedPayload(payload, context);
+        }
     }
 
     private sealed class ReentrantSerializeAction(string outerTopic) : ISchemaRegistryRuleAction
@@ -2462,18 +2471,21 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     private static SchemaRegistryRuleHandlerContext CreateHandlerContext(
         SchemaRule rule,
         Schema? schema = null,
-        string subject = "orders-value") =>
-        new()
+        string subject = "orders-value")
+    {
+        return new()
         {
             PayloadContext = CreateRuleContext(schema ?? CreateRuleSchema(rule), subject),
             Rule = rule,
             Direction = SchemaRegistryRuleDirection.Write
         };
+    }
 
     private static SchemaRegistryRuleContext CreateRuleContext(
         Schema? schema,
-        string subject = "orders-value") =>
-        new()
+        string subject = "orders-value")
+    {
+        return new()
         {
             Topic = "orders",
             Component = SerializationComponent.Value,
@@ -2484,9 +2496,11 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 ? SchemaRegistryPayloadFormat.Json
                 : SchemaRegistryPayloadFormat.Custom
         };
+    }
 
-    private static Schema CreateTaggedSchema(SchemaRule rule) =>
-        new()
+    private static Schema CreateTaggedSchema(SchemaRule rule)
+    {
+        return new()
         {
             SchemaType = SchemaType.Json,
             SchemaString = """{"type":"object"}""",
@@ -2502,9 +2516,11 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 EncodingRules = [rule]
             }
         };
+    }
 
-    private static Schema CreateRuleSchema(SchemaRule rule) =>
-        new()
+    private static Schema CreateRuleSchema(SchemaRule rule)
+    {
+        return new()
         {
             SchemaType = SchemaType.Avro,
             SchemaString = "{}",
@@ -2513,12 +2529,14 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 EncodingRules = [rule]
             }
         };
+    }
 
     private static SchemaRule CreateRule(
         SchemaRuleMode mode = SchemaRuleMode.WriteRead,
         IReadOnlySet<string>? tags = null,
-        IReadOnlyDictionary<string, string>? parameters = null) =>
-        new()
+        IReadOnlyDictionary<string, string>? parameters = null)
+    {
+        return new()
         {
             Name = "encryptPii",
             Kind = SchemaRuleKind.Transform,
@@ -2530,6 +2548,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 ["encrypt.kek.name"] = "payments-kek"
             }
         };
+    }
 
     private static byte[] WriteAvroRecord(Avro.RecordSchema schema, byte[] value)
     {
@@ -2716,23 +2735,50 @@ public sealed partial class SchemaRegistryCsfleRuleTests
 
         public int Count => _tags.Count;
 
-        public bool Contains(string item) => _tags.Contains(item);
+        public bool Contains(string item)
+        {
+            return _tags.Contains(item);
+        }
 
-        public IEnumerator<string> GetEnumerator() => _tags.GetEnumerator();
+        public IEnumerator<string> GetEnumerator()
+        {
+            return _tags.GetEnumerator();
+        }
 
-        public bool IsProperSubsetOf(IEnumerable<string> other) => _tags.IsProperSubsetOf(other);
+        public bool IsProperSubsetOf(IEnumerable<string> other)
+        {
+            return _tags.IsProperSubsetOf(other);
+        }
 
-        public bool IsProperSupersetOf(IEnumerable<string> other) => _tags.IsProperSupersetOf(other);
+        public bool IsProperSupersetOf(IEnumerable<string> other)
+        {
+            return _tags.IsProperSupersetOf(other);
+        }
 
-        public bool IsSubsetOf(IEnumerable<string> other) => _tags.IsSubsetOf(other);
+        public bool IsSubsetOf(IEnumerable<string> other)
+        {
+            return _tags.IsSubsetOf(other);
+        }
 
-        public bool IsSupersetOf(IEnumerable<string> other) => _tags.IsSupersetOf(other);
+        public bool IsSupersetOf(IEnumerable<string> other)
+        {
+            return _tags.IsSupersetOf(other);
+        }
 
-        public bool Overlaps(IEnumerable<string> other) => _tags.Overlaps(other);
+        public bool Overlaps(IEnumerable<string> other)
+        {
+            return _tags.Overlaps(other);
+        }
 
-        public bool SetEquals(IEnumerable<string> other) => _tags.SetEquals(other);
+        public bool SetEquals(IEnumerable<string> other)
+        {
+            return _tags.SetEquals(other);
+        }
 
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
     }
 
     private sealed class FakeDekRegistryClient : ISchemaRegistryClient
@@ -2892,16 +2938,20 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             string subject,
             DekAlgorithm? algorithm = null,
             bool deleted = false,
-            CancellationToken cancellationToken = default) =>
-            GetDekAsync(kekName, subject, 1, algorithm ?? DekAlgorithm.Aes256Gcm, deleted, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return GetDekAsync(kekName, subject, 1, algorithm ?? DekAlgorithm.Aes256Gcm, deleted, cancellationToken);
+        }
 
         public Task<Dek> GetDekAsync(
             string kekName,
             string subject,
             int version,
             bool deleted = false,
-            CancellationToken cancellationToken = default) =>
-            GetDekAsync(kekName, subject, version, DekAlgorithm.Aes256Gcm, deleted, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return GetDekAsync(kekName, subject, version, DekAlgorithm.Aes256Gcm, deleted, cancellationToken);
+        }
 
         public Task<Dek> GetDekAsync(
             string kekName,
@@ -3108,7 +3158,9 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         }
 
         public Task<IReadOnlyList<string>> GetAllSubjectsAsync(CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<string>>(_schemasBySubject.Keys.ToList());
+        {
+            return Task.FromResult<IReadOnlyList<string>>(_schemasBySubject.Keys.ToList());
+        }
 
         public Task<IReadOnlyList<int>> GetVersionsAsync(string subject, CancellationToken cancellationToken = default)
         {
@@ -3125,7 +3177,9 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             Schema schema,
             string version = "latest",
             CancellationToken cancellationToken = default)
-            => Task.FromResult(true);
+        {
+            return Task.FromResult(true);
+        }
 
         public Task<IReadOnlyList<int>> DeleteSubjectAsync(
             string subject,

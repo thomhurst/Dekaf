@@ -17,7 +17,9 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
 
     // Legacy hosts do not supply a separate shutdown budget. Keep their per-call cancellation.
     void IHostedShareConsumer.ObserveAcknowledgements(ShareAcknowledgementCommitCallback observer)
-        => ((IHostedShareConsumer)this).ObserveAcknowledgements(observer, default);
+    {
+        ((IHostedShareConsumer)this).ObserveAcknowledgements(observer, default);
+    }
 
     void IHostedShareConsumer.ObserveAcknowledgements(ShareAcknowledgementCommitCallback observer,
         CancellationToken requestCancellationToken)

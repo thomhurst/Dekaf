@@ -96,14 +96,21 @@ public sealed class ClientTelemetryResourceTests
         await Assert.That(Decode(admin.Collect(Subscription())).Resource).IsNull();
     }
 
-    private static ClientTelemetryMetricSnapshot Snapshot() => new(false,
-        [new ClientTelemetryMetric("com.example.depth", ClientTelemetryMetricKind.Gauge, 42,
-            [new("node_id", "3"), new("tenant", "application")])]);
+    private static ClientTelemetryMetricSnapshot Snapshot()
+    {
+        return new(false,
+            [new ClientTelemetryMetric("com.example.depth", ClientTelemetryMetricKind.Gauge, 42,
+                [new("node_id", "3"), new("tenant", "application")])]);
+    }
 
-    private static ClientTelemetrySubscription Subscription(bool delta = false) =>
-        new(Guid.NewGuid(), 1, 0, 1000, 1000000, delta, [string.Empty]);
+    private static ClientTelemetrySubscription Subscription(bool delta = false)
+    {
+        return new(Guid.NewGuid(), 1, 0, 1000, 1000000, delta, [string.Empty]);
+    }
 
-    private static ResourceMetrics Decode(ClientTelemetryMetricSnapshot snapshot) =>
-        MetricsData.Parser.ParseFrom(new ClientTelemetryPayloadProvider().Collect(Subscription(), snapshot, false).ToArray())
+    private static ResourceMetrics Decode(ClientTelemetryMetricSnapshot snapshot)
+    {
+        return MetricsData.Parser.ParseFrom(new ClientTelemetryPayloadProvider().Collect(Subscription(), snapshot, false).ToArray())
             .ResourceMetrics.Single();
+    }
 }

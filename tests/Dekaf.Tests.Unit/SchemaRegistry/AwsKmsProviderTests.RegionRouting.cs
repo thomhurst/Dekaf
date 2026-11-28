@@ -234,13 +234,16 @@ public partial class AwsKmsProviderTests
         await Assert.That(transport.Requests).IsEmpty();
     }
 
-    private static AmazonKeyManagementServiceConfig CreateRoutingConfig(KmsHttpClientFactory transport) => new()
+    private static AmazonKeyManagementServiceConfig CreateRoutingConfig(KmsHttpClientFactory transport)
     {
-        RegionEndpoint = RegionEndpoint.USEast1,
-        DefaultAWSCredentials = new BasicAWSCredentials("test-access-key", "test-secret-key"),
-        HttpClientFactory = transport,
-        HttpClientCacheSize = 1
-    };
+        return new()
+        {
+            RegionEndpoint = RegionEndpoint.USEast1,
+            DefaultAWSCredentials = new BasicAWSCredentials("test-access-key", "test-secret-key"),
+            HttpClientFactory = transport,
+            HttpClientCacheSize = 1
+        };
+    }
 
     private sealed class KmsHttpClientFactory : HttpClientFactory
     {
@@ -267,8 +270,14 @@ public partial class AwsKmsProviderTests
 
         // A null GetConfigUniqueString keeps the SDK cache local to each service client.
         // Disposing that client then disposes its transport, rather than each request doing so.
-        public override bool UseSDKHttpClientCaching(IClientConfig clientConfig) => true;
-        public override bool DisposeHttpClientsAfterUse(IClientConfig clientConfig) => false;
+        public override bool UseSDKHttpClientCaching(IClientConfig clientConfig)
+        {
+            return true;
+        }
+        public override bool DisposeHttpClientsAfterUse(IClientConfig clientConfig)
+        {
+            return false;
+        }
 
         public sealed class KmsHttpHandler(KmsHttpClientFactory owner) : HttpMessageHandler
         {

@@ -287,28 +287,37 @@ public sealed class OAuthBearerJwtBearerBuilderTests
             builder => builder.WithOAuthBearerJwtBearer(invalidOptions));
     }
 
-    private static OAuthBearerJwtBearerOptions CreateOptions(AsymmetricAlgorithm privateKey) => new()
+    private static OAuthBearerJwtBearerOptions CreateOptions(AsymmetricAlgorithm privateKey)
     {
-        TokenEndpoint = "https://auth.example.test/token",
-        ClientId = "client",
-        PrivateKey = privateKey,
-        Audience = "kafka"
-    };
+        return new()
+        {
+            TokenEndpoint = "https://auth.example.test/token",
+            ClientId = "client",
+            PrivateKey = privateKey,
+            Audience = "kafka"
+        };
+    }
 
-    private static OAuthBearerAzureImdsOptions CreateAzureImdsOptions() => new()
+    private static OAuthBearerAzureImdsOptions CreateAzureImdsOptions()
     {
-        Resource = "api://kafka",
-        ClientId = "managed-identity-client"
-    };
+        return new()
+        {
+            Resource = "api://kafka",
+            ClientId = "managed-identity-client"
+        };
+    }
 
     private static OAuthBearerClientAssertionOptions CreateClientAssertionOptions(
-        AsymmetricAlgorithm privateKey) => new()
+        AsymmetricAlgorithm privateKey)
+    {
+        return new()
         {
             TokenEndpoint = "https://auth.example.test/token",
             ClientId = "client",
             PrivateKey = privateKey,
             Audience = "https://auth.example.test/token"
         };
+    }
 
     private static async Task AssertInvalidOAuthOptionsDoNotChangeSaslMechanism<TBuilder>(
         TBuilder builder,

@@ -485,7 +485,9 @@ internal readonly record struct ResponseFrame(
     public static ResponseFrame EndOfStream => new(IsEndOfStream: true, 0, default);
 
     public static ResponseFrame ForResponse(int correlationId, PooledResponseBuffer buffer)
-        => new(IsEndOfStream: false, correlationId, buffer);
+    {
+        return new(IsEndOfStream: false, correlationId, buffer);
+    }
 }
 
 internal readonly record struct BoundedResponseFrame(
@@ -506,10 +508,14 @@ internal readonly record struct BoundedResponseFrame(
         int correlationId,
         PooledResponseBuffer buffer,
         IResponseMemoryReservation? reservation)
-        => new(IsEndOfStream: false, IsDiscarded: false, correlationId, buffer, reservation);
+    {
+        return new(IsEndOfStream: false, IsDiscarded: false, correlationId, buffer, reservation);
+    }
 
     public static BoundedResponseFrame ForDiscarded(int correlationId)
-        => new(IsEndOfStream: false, IsDiscarded: true, correlationId, default, null);
+    {
+        return new(IsEndOfStream: false, IsDiscarded: true, correlationId, default, null);
+    }
 }
 
 internal readonly record struct ResponseFrameAdmission(
