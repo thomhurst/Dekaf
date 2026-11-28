@@ -302,3 +302,12 @@ Dekaf.Consumer.PartitionedProcessingOptions.TransactionalProducer.get -> Dekaf.C
 Dekaf.Consumer.PartitionedProcessingOptions.TransactionalProducer.init -> void
 Dekaf.Consumer.PartitionedTransactionalProducer
 static Dekaf.Consumer.PartitionedTransactionalProducer.Create<TKey, TValue>(Dekaf.Producer.IKafkaProducer<TKey, TValue>! producer) -> Dekaf.Consumer.PartitionedTransactionalProducer!
+Dekaf.Admin.AdminClient.DescribeTopicsAsync(System.Collections.Generic.IEnumerable<string!>! topicNames, Dekaf.Admin.DescribeTopicsOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyDictionary<string!, Dekaf.Admin.TopicDescription!>!>
+Dekaf.Admin.AdminClientTopicDescriptionExtensions
+Dekaf.Admin.DescribeTopicsOptions
+Dekaf.Admin.DescribeTopicsOptions.AllowAutoTopicCreation.get -> bool?
+Dekaf.Admin.DescribeTopicsOptions.AllowAutoTopicCreation.init -> void
+Dekaf.Admin.DescribeTopicsOptions.DescribeTopicsOptions() -> void
+Dekaf.Admin.ITopicDescriptionAdminClient
+Dekaf.Admin.ITopicDescriptionAdminClient.DescribeTopicsAsync(System.Collections.Generic.IEnumerable<string!>! topicNames, Dekaf.Admin.DescribeTopicsOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyDictionary<string!, Dekaf.Admin.TopicDescription!>!>
+static Dekaf.Admin.AdminClientTopicDescriptionExtensions.DescribeTopicsAsync(this Dekaf.Admin.IAdminClient! adminClient, System.Collections.Generic.IEnumerable<string!>! topicNames, Dekaf.Admin.DescribeTopicsOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyDictionary<string!, Dekaf.Admin.TopicDescription!>!>

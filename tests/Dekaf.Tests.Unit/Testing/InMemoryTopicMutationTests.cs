@@ -162,6 +162,32 @@ public sealed class InMemoryTopicMutationTests
     }
 
     [Test]
+    public async Task DescribeTopics_AutoCreationDisabled_DoesNotCreateMissingTopic()
+    {
+        var cluster = new InMemoryKafkaCluster();
+        await using var admin = new InMemoryAdminClient(cluster);
+
+        async Task Describe() => await admin.DescribeTopicsAsync(
+            ["orders"],
+            new DescribeTopicsOptions { AllowAutoTopicCreation = false });
+
+        await Assert.That(Describe).Throws<InvalidOperationException>();
+        await Assert.That(await admin.ListTopicsAsync()).IsEmpty();
+    }
+
+    [Test]
+    public async Task DescribeTopics_AutoCreationUnset_UsesClusterSetting()
+    {
+        var cluster = new InMemoryKafkaCluster();
+        await using var admin = new InMemoryAdminClient(cluster);
+
+        var result = await admin.DescribeTopicsAsync(["orders"], new DescribeTopicsOptions());
+
+        await Assert.That(result["orders"].Partitions.Count).IsEqualTo(1);
+        await Assert.That((await admin.ListTopicsAsync()).Single().Name).IsEqualTo("orders");
+    }
+
+    [Test]
     public async Task CreateTopics_AutoCreatedTopic_Throws()
     {
         var cluster = new InMemoryKafkaCluster();
