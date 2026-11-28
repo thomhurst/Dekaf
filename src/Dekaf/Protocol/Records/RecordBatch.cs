@@ -522,9 +522,11 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal long GetRecordTimestamp(long timestampDelta)
-        => (Attributes & RecordBatchAttributes.TimestampTypeLogAppendTime) != 0
+    {
+        return (Attributes & RecordBatchAttributes.TimestampTypeLogAppendTime) != 0
             ? MaxTimestamp
             : BaseTimestamp + timestampDelta;
+    }
     public long ProducerId
     {
         get; set;

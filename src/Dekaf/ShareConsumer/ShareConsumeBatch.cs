@@ -156,7 +156,10 @@ public sealed class ShareConsumeBatch<TKey, TValue> : IDisposable
     /// <summary>Gets the topic and partition shared by all records in this batch.</summary>
     public TopicPartition TopicPartition => _storage.TopicPartition;
     internal long BaseOffset => _storage.BaseOffset;
-    internal long GetRecordTimestamp(long timestampDelta) => _storage.GetRecordTimestamp(timestampDelta);
+    internal long GetRecordTimestamp(long timestampDelta)
+    {
+        return _storage.GetRecordTimestamp(timestampDelta);
+    }
     /// <summary>Gets the number of available records in this lease.</summary>
     public int Count => _count;
     /// <summary>Gets the number of records enumerated from this lease.</summary>
@@ -287,7 +290,10 @@ internal sealed class ShareBatchStorage<TKey, TValue>
     }
     internal long BaseOffset => _source.BaseOffset;
     internal long BaseTimestamp => _source.BaseTimestamp;
-    internal long GetRecordTimestamp(long timestampDelta) => _source.GetRecordTimestamp(timestampDelta);
+    internal long GetRecordTimestamp(long timestampDelta)
+    {
+        return _source.GetRecordTimestamp(timestampDelta);
+    }
     internal int Count
     {
         get; set;

@@ -811,7 +811,9 @@ internal sealed class PendingFetchData : IDisposable
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal long GetRecordTimestamp(long timestampDelta)
-        => CurrentBaseTimestamp + (timestampDelta & _currentTimestampDeltaMask);
+    {
+        return CurrentBaseTimestamp + (timestampDelta & _currentTimestampDeltaMask);
+    }
     /// <summary>
     /// Cached timestamp type for the current batch.
     /// Computed once per batch transition instead of per-message.
