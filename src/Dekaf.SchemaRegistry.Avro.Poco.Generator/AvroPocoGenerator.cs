@@ -244,6 +244,10 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         return builder.ToString();
     }
 
+    private static readonly SymbolDisplayFormat NullableAnnotatedFormat =
+        SymbolDisplayFormat.FullyQualifiedFormat.AddMiscellaneousOptions(
+            SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
+
     private sealed class ModelBuilder
     {
         private readonly SourceProductionContext _context;
@@ -664,7 +668,11 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 return inner is null ? null : TypeModel.Nullable(symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), inner);
             }
 
-            var display = symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            // Keep nested nullable annotations (List<string?>) so generated locals and
+            // collection constructions match the member type; the top-level annotation is
+            // represented by the Nullable wrapper below.
+            var display = symbol.WithNullableAnnotation(NullableAnnotation.NotAnnotated)
+                .ToDisplayString(NullableAnnotatedFormat);
             TypeModel? model = symbol.SpecialType switch
             {
                 SpecialType.System_Boolean => TypeModel.Primitive(TypeKindModel.Boolean, display),
@@ -851,7 +859,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
             if (symbol.NullableAnnotation == NullableAnnotation.Annotated && symbol.IsReferenceType)
             {
-                return TypeModel.Nullable(display, model);
+                return TypeModel.Nullable(display + "?", model);
             }
             return model;
         }
@@ -973,13 +981,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         private static bool IsAvroNameStart(char value) =>
             value is '_' or (>= 'A' and <= 'Z') or (>= 'a' and <= 'z');
 
-        private static string GetClrType(ITypeSymbol symbol)
-        {
-            var display = symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            return symbol.IsReferenceType && symbol.NullableAnnotation == NullableAnnotation.Annotated
-                ? display + "?"
-                : display;
-        }
+        private static string GetClrType(ITypeSymbol symbol) => symbol.ToDisplayString(NullableAnnotatedFormat);
 
         private static string GetUnionIdentity(TypeModel type) => type.Kind switch
         {
@@ -1309,6 +1311,14 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         {
             if (type.Kind == TypeKindModel.Nullable || type.Kind == TypeKindModel.Union)
             {
+                if (!SyntaxFacts.IsValidIdentifier(value))
+                {
+                    // Nullable flow analysis does not track element accesses such as
+                    // items[i], so test and write one local instead of the expression.
+                    var local = "__nullableValue" + _localId++;
+                    code.Append(indent).Append("var ").Append(local).Append(" = ").Append(value).AppendLine(";");
+                    value = local;
+                }
                 var branches = type.Branches;
                 var nullIndex = FindKind(branches, TypeKindModel.Null);
                 code.Append(indent).Append("if (").Append(value).AppendLine(" is null)");
