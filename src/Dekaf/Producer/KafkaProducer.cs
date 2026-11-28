@@ -790,7 +790,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             _connectionPool,
             _metadataManager,
             loggerFactory?.CreateLogger<ClientTelemetryManager>(),
-            _telemetryMetricCollector);
+            _telemetryMetricCollector,
+            enabled: options.EnableMetricsPush);
 
         // Re-ratchet shared pool sizes after metadata refresh discovers the real broker count.
         // Bootstrap servers are seed nodes — the actual cluster may have more brokers.

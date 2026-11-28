@@ -1,11 +1,13 @@
 using System.Net.Security;
 using System.Reflection;
+using Dekaf.Admin;
 using Dekaf.Consumer;
 using Dekaf.Metadata;
 using Dekaf.Networking;
 using Dekaf.Producer;
 using Dekaf.Security.Sasl;
 using Dekaf.Streams;
+using Dekaf.Telemetry;
 
 namespace Dekaf.Tests.Unit.Builder;
 
@@ -58,6 +60,49 @@ public sealed class KafkaClientBuilderTests
         var options = GetField<MetadataOptions>(manager, "_options");
 
         await Assert.That(options.AllowAutoTopicCreation).IsFalse();
+    }
+
+    [Test]
+    public async Task RootClient_MetricsPushDisabled_DisablesTelemetryUnlessChildReenablesIt()
+    {
+        await using var client = new KafkaClientBuilder()
+            .WithBootstrapServers("localhost:9092")
+            .WithMetricsPush(false)
+            .Build();
+        await using var producer = client.CreateProducer<string, string>().Build();
+        await using var consumer = client.CreateConsumer<string, string>("group-a").Build();
+        await using var admin = client.CreateAdminClient().Build();
+        await using var reenabled = client.CreateProducer<string, string>().WithMetricsPush(true).Build();
+
+        await Assert.That(GetField<ClientTelemetryManager>(producer, "_telemetryManager").IsDisabled).IsTrue();
+        await Assert.That(GetField<ClientTelemetryManager>(consumer, "_telemetryManager").IsDisabled).IsTrue();
+        await Assert.That(GetField<ClientTelemetryManager>(admin, "_telemetryManager").IsDisabled).IsTrue();
+        await Assert.That(GetField<ClientTelemetryManager>(reenabled, "_telemetryManager").IsDisabled).IsFalse();
+    }
+
+    [Test]
+    public async Task StandaloneBuilders_WithMetricsPushFalse_DisableTelemetry()
+    {
+        await using var producer = new ProducerBuilder<string, string>()
+            .WithBootstrapServers("localhost:9092")
+            .WithMetricsPush(false)
+            .Build();
+        await using var consumer = new ConsumerBuilder<string, string>()
+            .WithBootstrapServers("localhost:9092")
+            .WithMetricsPush(false)
+            .Build();
+        await using var admin = new AdminClientBuilder()
+            .WithBootstrapServers("localhost:9092")
+            .WithMetricsPush(false)
+            .Build();
+        await using var defaultProducer = new ProducerBuilder<string, string>()
+            .WithBootstrapServers("localhost:9092")
+            .Build();
+
+        await Assert.That(GetField<ClientTelemetryManager>(producer, "_telemetryManager").IsDisabled).IsTrue();
+        await Assert.That(GetField<ClientTelemetryManager>(consumer, "_telemetryManager").IsDisabled).IsTrue();
+        await Assert.That(GetField<ClientTelemetryManager>(admin, "_telemetryManager").IsDisabled).IsTrue();
+        await Assert.That(GetField<ClientTelemetryManager>(defaultProducer, "_telemetryManager").IsDisabled).IsFalse();
     }
 
     [Test]

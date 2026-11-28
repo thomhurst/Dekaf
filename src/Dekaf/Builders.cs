@@ -106,6 +106,7 @@ public sealed class ProducerBuilder<TKey, TValue>
     private long? _scaleCooldownMsOverride;
     private bool _enableDeliveryDiagnostics;
     private readonly Dictionary<string, ApplicationTelemetryMetric> _applicationMetrics = new(StringComparer.Ordinal);
+    private bool _enableMetricsPush = true;
 
     public ProducerBuilder()
     {
@@ -114,6 +115,7 @@ public sealed class ProducerBuilder<TKey, TValue>
     internal ProducerBuilder(KafkaClientInfrastructure clientInfrastructure)
     {
         _clientInfrastructure = clientInfrastructure;
+        _enableMetricsPush = clientInfrastructure.EnableMetricsPush;
         _bootstrapServers = clientInfrastructure.BootstrapServers;
         _loggerFactory = clientInfrastructure.LoggerFactory;
         _connectionsPerBroker = clientInfrastructure.ConnectionsPerBroker;
@@ -1272,6 +1274,19 @@ public sealed class ProducerBuilder<TKey, TValue>
         return this;
     }
 
+    /// <summary>
+    /// Controls whether built clients push their metrics to the cluster through KIP-714 client
+    /// telemetry (Java's <c>enable.metrics.push</c>). Default is true. When false, the client sends
+    /// no <c>GetTelemetrySubscriptions</c> or <c>PushTelemetry</c> requests and its client instance
+    /// ID stays null.
+    /// </summary>
+    /// <param name="enabled">Whether to push client metrics when the broker requests them.</param>
+    public ProducerBuilder<TKey, TValue> WithMetricsPush(bool enabled = true)
+    {
+        _enableMetricsPush = enabled;
+        return this;
+    }
+
     internal ProducerBuilder<TKey, TValue> WithMaxInFlightRequestsPerConnection(int maxInFlightRequestsPerConnection)
     {
         ThrowIfClientOwnedConnectionSettings();
@@ -1631,6 +1646,7 @@ public sealed class ProducerBuilder<TKey, TValue>
             MaxConnectionsPerBroker = _maxConnectionsPerBroker,
             ScaleCooldownMsOverride = _scaleCooldownMsOverride,
             EnableDeliveryDiagnostics = _enableDeliveryDiagnostics,
+            EnableMetricsPush = _enableMetricsPush,
             ApplicationMetrics = _applicationMetrics.Count > 0 ? _applicationMetrics.Values.ToArray() : []
         };
 
@@ -1870,6 +1886,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
     private bool _usesHighThroughputAdaptiveDefaults;
     private bool _enableFetchSessions = true;
     private readonly Dictionary<string, ApplicationTelemetryMetric> _applicationMetrics = new(StringComparer.Ordinal);
+    private bool _enableMetricsPush = true;
 
     public ConsumerBuilder()
     {
@@ -1878,6 +1895,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
     internal ConsumerBuilder(KafkaClientInfrastructure clientInfrastructure)
     {
         _clientInfrastructure = clientInfrastructure;
+        _enableMetricsPush = clientInfrastructure.EnableMetricsPush;
         _bootstrapServers = clientInfrastructure.BootstrapServers;
         _loggerFactory = clientInfrastructure.LoggerFactory;
         _connectionsPerBroker = clientInfrastructure.ConnectionsPerBroker;
@@ -3356,6 +3374,19 @@ public sealed class ConsumerBuilder<TKey, TValue>
         return this;
     }
 
+    /// <summary>
+    /// Controls whether built clients push their metrics to the cluster through KIP-714 client
+    /// telemetry (Java's <c>enable.metrics.push</c>). Default is true. When false, the client sends
+    /// no <c>GetTelemetrySubscriptions</c> or <c>PushTelemetry</c> requests and its client instance
+    /// ID stays null.
+    /// </summary>
+    /// <param name="enabled">Whether to push client metrics when the broker requests them.</param>
+    public ConsumerBuilder<TKey, TValue> WithMetricsPush(bool enabled = true)
+    {
+        _enableMetricsPush = enabled;
+        return this;
+    }
+
     internal ConsumerBuilder<TKey, TValue> WithMaxPollInterval(TimeSpan interval)
     {
         if (interval <= TimeSpan.Zero)
@@ -3624,6 +3655,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
             MaxConnectionsPerBroker = _maxConnectionsPerBroker,
             EnableAdaptiveFetchSizing = _enableAdaptiveFetchSizing,
             AdaptiveFetchSizingOptions = _adaptiveFetchSizingOptions,
+            EnableMetricsPush = _enableMetricsPush,
             ApplicationMetrics = _applicationMetrics.Count > 0 ? _applicationMetrics.Values.ToArray() : []
         };
 
@@ -3810,6 +3842,7 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
     private IRetryPolicy? _retryPolicy;
     private readonly List<string> _topicsToSubscribe = [];
     private readonly Dictionary<string, ApplicationTelemetryMetric> _applicationMetrics = new(StringComparer.Ordinal);
+    private bool _enableMetricsPush = true;
 
     internal string? BootstrapServersString => _bootstrapServers.Count == 0 ? null : string.Join(",", _bootstrapServers);
 
@@ -3820,6 +3853,7 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
     internal ShareConsumerBuilder(KafkaClientInfrastructure clientInfrastructure)
     {
         _clientInfrastructure = clientInfrastructure;
+        _enableMetricsPush = clientInfrastructure.EnableMetricsPush;
         _bootstrapServers = clientInfrastructure.BootstrapServers;
         _loggerFactory = clientInfrastructure.LoggerFactory;
         _connectionsPerBroker = clientInfrastructure.ConnectionsPerBroker;
@@ -4471,6 +4505,19 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
         return this;
     }
 
+    /// <summary>
+    /// Controls whether built clients push their metrics to the cluster through KIP-714 client
+    /// telemetry (Java's <c>enable.metrics.push</c>). Default is true. When false, the client sends
+    /// no <c>GetTelemetrySubscriptions</c> or <c>PushTelemetry</c> requests and its client instance
+    /// ID stays null.
+    /// </summary>
+    /// <param name="enabled">Whether to push client metrics when the broker requests them.</param>
+    public ShareConsumerBuilder<TKey, TValue> WithMetricsPush(bool enabled = true)
+    {
+        _enableMetricsPush = enabled;
+        return this;
+    }
+
     public ShareConsumerBuilder<TKey, TValue> WithRetryPolicy(IRetryPolicy retryPolicy)
     {
         _retryPolicy = retryPolicy;
@@ -4604,6 +4651,7 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
             MetadataClusterCheckEnabled = _metadataClusterCheckEnabled,
             BootstrapResolveTimeoutMs = _bootstrapResolveTimeoutMs,
             RetryPolicy = _retryPolicy,
+            EnableMetricsPush = _enableMetricsPush,
             ApplicationMetrics = _applicationMetrics.Count > 0 ? _applicationMetrics.Values.ToArray() : []
         };
     }

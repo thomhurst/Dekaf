@@ -141,6 +141,21 @@ Independently of OpenTelemetry, Dekaf implements [KIP-714 client metrics push te
 
 Applications can also contribute their own metrics to broker subscriptions via `ProducerOptions.ApplicationMetrics` / `ConsumerOptions.ApplicationMetrics` with `ApplicationTelemetryMetric` (name, kind, and an observe callback).
 
+### Turning metrics push off
+
+Call `WithMetricsPush(false)` on a producer, consumer, share consumer or admin client builder (the equivalent of
+`enable.metrics.push=false` in the Java client and librdkafka) to stop that client from taking part in broker telemetry.
+It then sends no `GetTelemetrySubscriptions` or `PushTelemetry` requests, records no telemetry metrics, and its client
+instance ID stays `null`. `KafkaClientBuilder.WithMetricsPush(false)` sets the default for every client created from that
+root client; a child builder can override it. In configuration binding the key is `EnableMetricsPush`.
+
+```csharp
+await using var admin = Kafka.CreateAdminClient()
+    .WithBootstrapServers("localhost:9092")
+    .WithMetricsPush(false)
+    .Build();
+```
+
 ### Standard producer and consumer metrics
 
 Ordinary producers and consumers export the following metrics when their names match
@@ -253,7 +268,7 @@ Guid? clientInstanceId = identity.ClientInstanceId;
 ```
 
 The property is `null` before telemetry negotiation succeeds, and remains `null` when
-telemetry is unavailable or unsupported by the broker. Reads use an allocation-free cache.
+telemetry is unavailable, unsupported by the broker, or turned off with `WithMetricsPush(false)`. Reads use an allocation-free cache.
 Admin clients configured with `BootstrapControllers` do not start broker client telemetry,
 so their client instance ID remains `null`.
 After assignment, a refreshed subscription publishes its latest accepted identity atomically;

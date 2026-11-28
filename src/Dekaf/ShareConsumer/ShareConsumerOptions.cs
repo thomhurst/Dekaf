@@ -24,6 +24,16 @@ public sealed class ShareConsumerOptions
     } = [];
 
     /// <summary>
+    /// Whether the client pushes its metrics to the cluster through KIP-714 client telemetry
+    /// (Java's <c>enable.metrics.push</c>). When false, the client sends no
+    /// <c>GetTelemetrySubscriptions</c> or <c>PushTelemetry</c> requests. Default is true.
+    /// </summary>
+    public bool EnableMetricsPush
+    {
+        get; init;
+    } = true;
+
+    /// <summary>
     /// Bootstrap servers (host:port,host:port).
     /// </summary>
     public required IReadOnlyList<string> BootstrapServers

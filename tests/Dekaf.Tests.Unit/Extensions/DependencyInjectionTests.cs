@@ -573,6 +573,7 @@ public class DependencyInjectionTests
             ["Aspire:Confluent:Kafka:Producer:Config:MetadataMaxAgeMs"] = "90000",
             ["Aspire:Confluent:Kafka:Producer:Config:SocketConnectionSetupTimeoutMs"] = "7000",
             ["Aspire:Confluent:Kafka:Producer:Config:SocketKeepaliveEnable"] = "true",
+            ["Aspire:Confluent:Kafka:Producer:Config:EnableMetricsPush"] = "false",
             ["Aspire:Confluent:Kafka:Producer:Config:SocketNagleDisable"] = "true",
             ["Aspire:Confluent:Kafka:Producer:Config:SocketSendBufferBytes"] = "32768",
             ["Aspire:Confluent:Kafka:Producer:Config:SecurityProtocol"] = "SaslSsl",
@@ -604,6 +605,7 @@ public class DependencyInjectionTests
         await Assert.That(options.ConnectionTimeout).IsEqualTo(TimeSpan.FromSeconds(7));
         await Assert.That(options.EnableTcpKeepAlive).IsTrue();
         await Assert.That(options.SocketSendBufferBytes).IsEqualTo(32768);
+        await Assert.That(options.EnableMetricsPush).IsFalse();
         await Assert.That(options.UseTls).IsTrue();
         await Assert.That(options.TlsConfig!.CaCertificatePath).IsEqualTo("ca.pem");
         await Assert.That(options.TlsConfig.ValidateServerCertificateHostName).IsFalse();
@@ -2020,6 +2022,7 @@ public class DependencyInjectionTests
             ["Kafka:Producers:Orders:MetadataRecoveryStrategy"] = "None",
             ["Kafka:Producers:Orders:MetadataClusterCheckEnabled"] = "false",
             ["Kafka:Producers:Orders:AllowAutoCreateTopics"] = "false",
+            ["Kafka:Producers:Orders:EnableMetricsPush"] = "false",
             ["Kafka:Producers:Orders:MetadataRecoveryRebootstrapTriggerMs"] = "60000",
             ["Kafka:Producers:Orders:ClientDnsLookup"] = "ResolveCanonicalBootstrapServersOnly",
             ["Kafka:Producers:Orders:BootstrapResolveTimeoutMs"] = "11000"
@@ -2076,6 +2079,7 @@ public class DependencyInjectionTests
         await Assert.That(options.MetadataRecoveryStrategy).IsEqualTo(MetadataRecoveryStrategy.None);
         await Assert.That(options.MetadataClusterCheckEnabled).IsFalse();
         await Assert.That(options.AllowAutoCreateTopics).IsFalse();
+        await Assert.That(options.EnableMetricsPush).IsFalse();
         await Assert.That(options.MetadataRecoveryRebootstrapTriggerMs).IsEqualTo(60000);
         await Assert.That(options.ClientDnsLookup).IsEqualTo(ClientDnsLookup.ResolveCanonicalBootstrapServersOnly);
         await Assert.That(options.BootstrapResolveTimeoutMs).IsEqualTo(11000);
@@ -2259,6 +2263,7 @@ public class DependencyInjectionTests
             ["Kafka:Consumers:Orders:MetadataRecoveryStrategy"] = "None",
             ["Kafka:Consumers:Orders:MetadataClusterCheckEnabled"] = "false",
             ["Kafka:Consumers:Orders:AllowAutoCreateTopics"] = "false",
+            ["Kafka:Consumers:Orders:EnableMetricsPush"] = "false",
             ["Kafka:Consumers:Orders:MetadataRecoveryRebootstrapTriggerMs"] = "90000",
             ["Kafka:Consumers:Orders:ClientDnsLookup"] = "ResolveCanonicalBootstrapServersOnly",
             ["Kafka:Consumers:Orders:BootstrapResolveTimeoutMs"] = "12000",
@@ -2327,6 +2332,7 @@ public class DependencyInjectionTests
         await Assert.That(options.MetadataRecoveryStrategy).IsEqualTo(MetadataRecoveryStrategy.None);
         await Assert.That(options.MetadataClusterCheckEnabled).IsFalse();
         await Assert.That(options.AllowAutoCreateTopics).IsFalse();
+        await Assert.That(options.EnableMetricsPush).IsFalse();
         await Assert.That(options.MetadataRecoveryRebootstrapTriggerMs).IsEqualTo(90000);
         await Assert.That(options.ClientDnsLookup).IsEqualTo(ClientDnsLookup.ResolveCanonicalBootstrapServersOnly);
         await Assert.That(options.BootstrapResolveTimeoutMs).IsEqualTo(12000);

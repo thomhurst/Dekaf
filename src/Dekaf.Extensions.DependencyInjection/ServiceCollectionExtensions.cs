@@ -1220,6 +1220,8 @@ internal static partial class DekafOptionsBinding
             builder.WithRetryPolicy(options.RetryPolicy);
         }
 
+        builder.WithMetricsPush(options.EnableMetricsPush);
+
         foreach (var metric in options.ApplicationMetrics)
         {
             builder.RegisterMetricForSubscription(metric);
@@ -1383,6 +1385,8 @@ internal static partial class DekafOptionsBinding
             builder.WithRetryPolicy(options.RetryPolicy);
         }
 
+        builder.WithMetricsPush(options.EnableMetricsPush);
+
         foreach (var metric in options.ApplicationMetrics)
         {
             builder.RegisterMetricForSubscription(metric);
@@ -1469,6 +1473,7 @@ internal static partial class DekafOptionsBinding
         builder.WithMetadataRecoveryRebootstrapTrigger(TimeSpan.FromMilliseconds(options.MetadataRecoveryRebootstrapTriggerMs));
         builder.WithClientDnsLookup(options.ClientDnsLookup);
         builder.WithBootstrapResolveTimeout(TimeSpan.FromMilliseconds(options.BootstrapResolveTimeoutMs));
+        builder.WithMetricsPush(options.EnableMetricsPush);
         foreach (var metric in options.ApplicationMetrics)
         {
             builder.RegisterMetricForSubscription(metric);
@@ -1817,6 +1822,11 @@ internal static class DekafConfigurationBinding
             builder.WithMetadataClusterCheck(metadataClusterCheckEnabled);
         }
 
+        if (TryGetValue<bool>(configuration, nameof(ProducerOptions.EnableMetricsPush), out var enableMetricsPush))
+        {
+            builder.WithMetricsPush(enableMetricsPush);
+        }
+
         if (TryGetValue<bool>(configuration, nameof(ProducerOptions.AllowAutoCreateTopics), out var allowAutoCreateTopics))
         {
             builder.WithAllowAutoCreateTopics(allowAutoCreateTopics);
@@ -2074,6 +2084,11 @@ internal static class DekafConfigurationBinding
             builder.WithMetadataClusterCheck(metadataClusterCheckEnabled);
         }
 
+        if (TryGetValue<bool>(configuration, nameof(ConsumerOptions.EnableMetricsPush), out var enableMetricsPush))
+        {
+            builder.WithMetricsPush(enableMetricsPush);
+        }
+
         if (TryGetValue<bool>(configuration, nameof(ConsumerOptions.AllowAutoCreateTopics), out var allowAutoCreateTopics))
         {
             builder.WithAllowAutoCreateTopics(allowAutoCreateTopics);
@@ -2184,6 +2199,11 @@ internal static class DekafConfigurationBinding
         if (TryGetValue<bool>(configuration, nameof(AdminClientOptions.MetadataClusterCheckEnabled), out var metadataClusterCheckEnabled))
         {
             builder.WithMetadataClusterCheck(metadataClusterCheckEnabled);
+        }
+
+        if (TryGetValue<bool>(configuration, nameof(AdminClientOptions.EnableMetricsPush), out var enableMetricsPush))
+        {
+            builder.WithMetricsPush(enableMetricsPush);
         }
 
         if (TryGetValue<int>(configuration, nameof(AdminClientOptions.MetadataRecoveryRebootstrapTriggerMs), out var rebootstrapMs))
@@ -2376,6 +2396,11 @@ internal static class DekafConfigurationBinding
         if (TryGetValue<bool>(configuration, nameof(ShareConsumerOptions.MetadataClusterCheckEnabled), out var metadataClusterCheckEnabled))
         {
             builder.WithMetadataClusterCheck(metadataClusterCheckEnabled);
+        }
+
+        if (TryGetValue<bool>(configuration, nameof(ShareConsumerOptions.EnableMetricsPush), out var enableMetricsPush))
+        {
+            builder.WithMetricsPush(enableMetricsPush);
         }
 
         if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.BootstrapResolveTimeoutMs), out var bootstrapResolveTimeoutMs))

@@ -75,7 +75,8 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
         ILogger<ClientTelemetryManager>? logger = null,
         ClientTelemetryMetricCollector? metricCollector = null,
         CompressionCodecRegistry? compressionCodecs = null,
-        IClientTelemetryPayloadProvider? payloadProvider = null)
+        IClientTelemetryPayloadProvider? payloadProvider = null,
+        bool enabled = true)
     {
         _connectionPool = connectionPool;
         _metadataManager = metadataManager;
@@ -83,6 +84,13 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
         _compressionCodecs = compressionCodecs ?? CompressionCodecRegistry.Default;
         _logger = logger ?? NullLogger<ClientTelemetryManager>.Instance;
         _payloadProvider = payloadProvider ?? new ClientTelemetryPayloadProvider(_compressionCodecs);
+        if (!enabled)
+        {
+            // Metrics push is off (enable.metrics.push=false): never request a subscription or push,
+            // and stop recording metrics that no push would read.
+            _disabled = 1;
+            _metricCollector?.Disable();
+        }
     }
 
     internal Guid? ClientInstanceId => Volatile.Read(ref _subscription)?.ClientInstanceId;

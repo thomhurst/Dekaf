@@ -311,3 +311,16 @@ Dekaf.Admin.DescribeTopicsOptions.DescribeTopicsOptions() -> void
 Dekaf.Admin.ITopicDescriptionAdminClient
 Dekaf.Admin.ITopicDescriptionAdminClient.DescribeTopicsAsync(System.Collections.Generic.IEnumerable<string!>! topicNames, Dekaf.Admin.DescribeTopicsOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyDictionary<string!, Dekaf.Admin.TopicDescription!>!>
 static Dekaf.Admin.AdminClientTopicDescriptionExtensions.DescribeTopicsAsync(this Dekaf.Admin.IAdminClient! adminClient, System.Collections.Generic.IEnumerable<string!>! topicNames, Dekaf.Admin.DescribeTopicsOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyDictionary<string!, Dekaf.Admin.TopicDescription!>!>
+Dekaf.Admin.AdminClientBuilder.WithMetricsPush(bool enabled = true) -> Dekaf.Admin.AdminClientBuilder!
+Dekaf.Admin.AdminClientOptions.EnableMetricsPush.get -> bool
+Dekaf.Admin.AdminClientOptions.EnableMetricsPush.init -> void
+Dekaf.ConsumerBuilder<TKey, TValue>.WithMetricsPush(bool enabled = true) -> Dekaf.ConsumerBuilder<TKey, TValue>!
+Dekaf.Consumer.ConsumerOptions.EnableMetricsPush.get -> bool
+Dekaf.Consumer.ConsumerOptions.EnableMetricsPush.init -> void
+Dekaf.KafkaClientBuilder.WithMetricsPush(bool enabled = true) -> Dekaf.KafkaClientBuilder!
+Dekaf.ProducerBuilder<TKey, TValue>.WithMetricsPush(bool enabled = true) -> Dekaf.ProducerBuilder<TKey, TValue>!
+Dekaf.Producer.ProducerOptions.EnableMetricsPush.get -> bool
+Dekaf.Producer.ProducerOptions.EnableMetricsPush.init -> void
+Dekaf.ShareConsumerBuilder<TKey, TValue>.WithMetricsPush(bool enabled = true) -> Dekaf.ShareConsumerBuilder<TKey, TValue>!
+Dekaf.ShareConsumer.ShareConsumerOptions.EnableMetricsPush.get -> bool
+Dekaf.ShareConsumer.ShareConsumerOptions.EnableMetricsPush.init -> void

@@ -800,6 +800,16 @@ public sealed class ConsumerOptions
     } = [];
 
     /// <summary>
+    /// Whether the client pushes its metrics to the cluster through KIP-714 client telemetry
+    /// (Java's <c>enable.metrics.push</c>). When false, the client sends no
+    /// <c>GetTelemetrySubscriptions</c> or <c>PushTelemetry</c> requests. Default is true.
+    /// </summary>
+    public bool EnableMetricsPush
+    {
+        get; init;
+    } = true;
+
+    /// <summary>
     /// Maximum number of overlapping prefetch operations.
     /// With depth 1, fetches are purely sequential (no eager pipelining).
     /// With depth 2, one eager fetch overlaps with the synchronous fetch.

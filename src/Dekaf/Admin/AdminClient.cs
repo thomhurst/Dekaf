@@ -126,7 +126,8 @@ public sealed partial class AdminClient :
             _connectionPool,
             _metadataManager,
             loggerFactory?.CreateLogger<ClientTelemetryManager>(),
-            _telemetryMetricCollector);
+            _telemetryMetricCollector,
+            enabled: options.EnableMetricsPush);
         _ownsResources = true;
     }
 
@@ -170,7 +171,8 @@ public sealed partial class AdminClient :
             _connectionPool,
             _metadataManager,
             loggerFactory?.CreateLogger<ClientTelemetryManager>(),
-            _telemetryMetricCollector);
+            _telemetryMetricCollector,
+            enabled: options.EnableMetricsPush);
         _ownsResources = ownsResources;
     }
 
@@ -7574,6 +7576,16 @@ public sealed class AdminClientOptions
     {
         get; init;
     } = [];
+
+    /// <summary>
+    /// Whether the client pushes its metrics to the cluster through KIP-714 client telemetry
+    /// (Java's <c>enable.metrics.push</c>). When false, the client sends no
+    /// <c>GetTelemetrySubscriptions</c> or <c>PushTelemetry</c> requests. Default is true.
+    /// </summary>
+    public bool EnableMetricsPush
+    {
+        get; init;
+    } = true;
 }
 
 /// <summary>
@@ -7620,6 +7632,7 @@ public sealed class AdminClientBuilder
     private int _bootstrapResolveTimeoutMs = 120000;
     private TimeSpan? _metadataMaxAge;
     private readonly Dictionary<string, ApplicationTelemetryMetric> _applicationMetrics = new(StringComparer.Ordinal);
+    private bool _enableMetricsPush = true;
 
     public AdminClientBuilder()
     {
@@ -7628,6 +7641,7 @@ public sealed class AdminClientBuilder
     internal AdminClientBuilder(KafkaClientInfrastructure clientInfrastructure)
     {
         _clientInfrastructure = clientInfrastructure;
+        _enableMetricsPush = clientInfrastructure.EnableMetricsPush;
         _bootstrapServers = clientInfrastructure.BootstrapServers;
         _loggerFactory = clientInfrastructure.LoggerFactory;
         _retryBackoffMs = clientInfrastructure.RetryBackoffMs;
@@ -7992,6 +8006,19 @@ public sealed class AdminClientBuilder
     }
 
     /// <summary>
+    /// Controls whether built clients push their metrics to the cluster through KIP-714 client
+    /// telemetry (Java's <c>enable.metrics.push</c>). Default is true. When false, the client sends
+    /// no <c>GetTelemetrySubscriptions</c> or <c>PushTelemetry</c> requests and its client instance
+    /// ID stays null.
+    /// </summary>
+    /// <param name="enabled">Whether to push client metrics when the broker requests them.</param>
+    public AdminClientBuilder WithMetricsPush(bool enabled = true)
+    {
+        _enableMetricsPush = enabled;
+        return this;
+    }
+
+    /// <summary>
     /// Sets the metadata recovery strategy for when all known brokers become unavailable.
     /// </summary>
     /// <param name="strategy">The recovery strategy to use.</param>
@@ -8309,6 +8336,7 @@ public sealed class AdminClientBuilder
             MetadataRecoveryRebootstrapTriggerMs = _metadataRecoveryRebootstrapTriggerMs,
             ClientDnsLookup = _clientDnsLookup,
             BootstrapResolveTimeoutMs = _bootstrapResolveTimeoutMs,
+            EnableMetricsPush = _enableMetricsPush,
             ApplicationMetrics = _applicationMetrics.Count > 0 ? _applicationMetrics.Values.ToArray() : []
         };
 
