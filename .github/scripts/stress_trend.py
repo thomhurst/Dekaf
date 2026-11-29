@@ -632,6 +632,20 @@ def _limit_observations_per_identity(runs):
     return list(reversed(retained_runs))
 
 
+def _lane_label(result):
+    """A readable form of _lane_identity: one label per VM, shared by all clients and orders."""
+    brokers = result.get("brokerCount", 1)
+    label = (
+        f"{result.get('scenario', 'unknown')} / "
+        f"{brokers} broker{'s' if brokers != 1 else ''} / "
+        f"{result.get('messageSizeBytes', '?')}B / {result.get('durationMinutes', '?')}m"
+    )
+    roundtrip_messages = _roundtrip_messages(result)
+    if roundtrip_messages is not None:
+        label += f" / {roundtrip_messages} messages"
+    return label
+
+
 def _scenario_label(result):
     brokers = result.get("brokerCount", 1)
     label = (
@@ -817,6 +831,7 @@ def evaluate_and_update(history, current_results, run_started_at):
             }
             if host_cpu is not None:
                 evaluation["hostCpu"] = host_cpu
+                evaluation["hostLane"] = _lane_label(result)
 
             if len(history_values) >= MIN_BASELINE_RUNS:
                 status, center, mad, lower, upper = _metric_status(
@@ -1028,8 +1043,9 @@ def format_markdown(evaluations):
         lines.extend([
             "",
             "> Environment shift suspected: a Confluent control regressed beyond its trailing "
-            "band; that lane's observations are excluded from absolute baselines. When the "
-            f"controls regressed in at least {SUITE_SHIFT_MIN_FRACTION:.0%} of the paired "
+            "band; that lane's observations are excluded from absolute baselines.",
+            ">",
+            f"> When the controls regressed in at least {SUITE_SHIFT_MIN_FRACTION:.0%} of the paired "
             f"lanes (and at least {SUITE_SHIFT_MIN_LANES}), the host pool changed: lanes "
             "without a Confluent control are excluded too, and their regressions warn "
             "instead of failing.",
@@ -1038,12 +1054,12 @@ def format_markdown(evaluations):
     hosts = {}
     for item in evaluations:
         if item.get("hostCpu"):
-            hosts.setdefault(item["hostCpu"], set()).add(item["scenario"])
+            hosts.setdefault(item["hostCpu"], set()).add(item["hostLane"])
     if hosts:
         lines.extend(["", "Host CPUs this run:"])
         lines.extend(
-            f"- {host}: {len(scenarios)} scenario(s)"
-            for host, scenarios in sorted(hosts.items())
+            f"- {host}: {len(lanes)} lane(s)"
+            for host, lanes in sorted(hosts.items())
         )
 
     lines.extend([

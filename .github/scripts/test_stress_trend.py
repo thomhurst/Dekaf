@@ -698,15 +698,21 @@ class StressTrendTests(unittest.TestCase):
         host = {"hostCpuModel": "AMD EPYC 9454P 48-Core Processor", "hostL3CacheSize": "32768K"}
         evaluations, updated, _ = evaluate_and_update(
             {"version": 1, "runs": [history_run(i) for i in range(1, 4)]},
-            [result(**host), result(scenario="consumer")],
+            [
+                result(**host),
+                result(client="Confluent", **host),
+                result(scenario="consumer"),
+            ],
             "2026-07-01T02:00:00Z",
         )
 
-        producer, consumer = updated["runs"][-1]["results"]
+        producer, control, consumer = updated["runs"][-1]["results"]
         self.assertEqual("AMD EPYC 9454P 48-Core Processor (L3 32768K)", producer["hostCpu"])
+        self.assertEqual(producer["hostCpu"], control["hostCpu"])
         self.assertNotIn("hostCpu", consumer)
+        # The Dekaf row and its Confluent control share one lane, so one VM.
         self.assertIn(
-            "- AMD EPYC 9454P 48-Core Processor (L3 32768K): 1 scenario(s)",
+            "- AMD EPYC 9454P 48-Core Processor (L3 32768K): 1 lane(s)",
             format_markdown(evaluations),
         )
 
