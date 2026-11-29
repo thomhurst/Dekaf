@@ -238,7 +238,7 @@ def _pair_identity(result):
     return _lane_identity(result) + (paired_order_identity(result),)
 
 
-def _shifted_lanes(results):
+def _shifted_lanes(results, control_lanes=None):
     """Lanes whose observations a host change makes untrustworthy as baselines.
 
     A lane is one paid VM, so a regressed Confluent control normally marks only
@@ -248,6 +248,11 @@ def _shifted_lanes(results):
     SUITE_SHIFT_MIN_FRACTION of the paired lanes (and in at least
     SUITE_SHIFT_MIN_LANES of them), the host pool itself changed, so the lanes
     with no Confluent control are flagged too (#4256).
+
+    control_lanes, when given, holds the run's paired and regressed control-lane
+    counts as recorded from its complete result set; history pruning drops rows
+    per configuration, so counting the retained rows could change the suite-wide
+    verdict of an old run.
     """
     paired = set()
     shifted = set()
@@ -263,12 +268,29 @@ def _shifted_lanes(results):
             for metric in _ENVIRONMENT_INDICATORS
         ):
             shifted.add(lane)
+    if control_lanes is None:
+        control_lanes = _control_lane_counts(paired, shifted)
     if (
-        len(shifted) >= SUITE_SHIFT_MIN_LANES
-        and len(shifted) >= SUITE_SHIFT_MIN_FRACTION * len(paired)
+        control_lanes["regressed"] >= SUITE_SHIFT_MIN_LANES
+        and control_lanes["regressed"] >= SUITE_SHIFT_MIN_FRACTION * control_lanes["paired"]
     ):
         shifted |= lanes - paired
     return shifted, paired
+
+
+def _control_lane_counts(paired, shifted):
+    return {"paired": len(paired), "regressed": len(shifted)}
+
+
+def _stored_control_lanes(run):
+    counts = run.get("controlLanes")
+    if not isinstance(counts, dict):
+        return None
+    paired = counts.get("paired")
+    regressed = counts.get("regressed")
+    if not all(isinstance(value, int) and not isinstance(value, bool) for value in (paired, regressed)):
+        return None
+    return {"paired": paired, "regressed": regressed}
 
 
 def _apply_environment_shift(run):
@@ -276,10 +298,17 @@ def _apply_environment_shift(run):
 
     Derived from the stored trend fields on every load and write rather than
     trusted from the file, so the rule can change without migrating the committed
-    history.
+    history. The run's control-lane counts are recorded the first time it is
+    seen (from the complete result set for a new run) and reused afterwards, so
+    that pruning a run's rows cannot change its suite-wide verdict.
     """
     results = run.get("results", [])
-    shifted, _ = _shifted_lanes(results)
+    control_lanes = _stored_control_lanes(run)
+    shifted, paired = _shifted_lanes(results, control_lanes)
+    if control_lanes is None:
+        run["controlLanes"] = _control_lane_counts(
+            paired, {lane for lane in shifted if lane in paired},
+        )
     for item in results:
         if _lane_identity(item) in shifted:
             item["environmentShiftSuspected"] = True
@@ -986,7 +1015,7 @@ def evaluate_and_update(history, current_results, run_started_at):
     # Paired lanes are already normalised by their same-run control ratio; an
     # unpaired lane has no control, so in a suite-wide shift its absolute
     # regression is an environment warning rather than a failure.
-    shifted, paired = _shifted_lanes(observations)
+    shifted, paired = _shifted_lanes(observations, current_run["controlLanes"])
     for lane, evaluation in dekaf_lane_evaluations:
         if lane in shifted and lane not in paired and evaluation["status"] == "regression":
             evaluation["environmentShiftSuspected"] = True

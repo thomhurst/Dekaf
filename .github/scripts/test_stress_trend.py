@@ -694,6 +694,44 @@ class StressTrendTests(unittest.TestCase):
             if item["scenario"] == "consumer-batch"
         ))
 
+    def test_pruned_run_keeps_its_recorded_suite_shift_verdict(self):
+        # Two of eight controls regressed: lane-local. Pruning later drops the
+        # six stable control series, leaving two regressed controls out of two;
+        # the recorded counts keep the unpaired lane out of a suite-wide shift.
+        _, updated, _ = evaluate_and_update(
+            {"version": 1, "runs": self.host_shift_runs()},
+            self.host_shift_results(self.SHIFTED_PAIRED_LANES[:2]),
+            "2026-11-23T08:29:33Z",
+        )
+        run = updated["runs"][-1]
+        self.assertEqual({"paired": 8, "regressed": 2}, run["controlLanes"])
+        kept_lanes = set(self.SHIFTED_PAIRED_LANES[:2])
+        pruned = {
+            **run,
+            "results": [
+                item for item in run["results"]
+                if item["scenario"] == "consumer-batch"
+                or (item["scenario"], item["brokerCount"]) in kept_lanes
+            ],
+        }
+
+        def batch_flagged(history_run_entry):
+            _, reloaded, _ = evaluate_and_update(
+                {"version": 1, "runs": [json.loads(json.dumps(history_run_entry))]},
+                [result(scenario="consumer-batch")],
+                "2026-11-30T02:00:00Z",
+            )
+            return next(
+                item for item in reloaded["runs"][0]["results"]
+                if item["scenario"] == "consumer-batch"
+            ).get("environmentShiftSuspected", False)
+
+        self.assertFalse(batch_flagged(pruned))
+        # Without the recorded counts the retained rows alone would read as a
+        # suite-wide shift, which is the verdict change the counts prevent.
+        legacy = {key: value for key, value in pruned.items() if key != "controlLanes"}
+        self.assertTrue(batch_flagged(legacy))
+
     def test_host_cpu_is_recorded_and_reported(self):
         host = {"hostCpuModel": "AMD EPYC 9454P 48-Core Processor", "hostL3CacheSize": "32768K"}
         evaluations, updated, _ = evaluate_and_update(
