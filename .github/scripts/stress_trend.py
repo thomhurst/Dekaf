@@ -249,12 +249,13 @@ def _shifted_lanes(results, control_lanes=None):
     SUITE_SHIFT_MIN_LANES of them), the host pool itself changed, so the lanes
     with no Confluent control are flagged too (#4256).
 
-    control_lanes, when given, holds the run's paired and regressed control-lane
-    counts as recorded from its complete result set; history pruning drops rows
-    per configuration, so counting the retained rows could change the suite-wide
-    verdict of an old run.
+    control_lanes, when given, holds the run's paired lanes and regressed
+    control-lane count as recorded from its complete result set; history pruning
+    drops rows per configuration, so counting the retained rows could change the
+    suite-wide verdict of an old run, and a paired lane whose control rows were
+    pruned would otherwise read as unpaired.
     """
-    paired = set()
+    paired = set(control_lanes["pairedLanes"]) if control_lanes is not None else set()
     shifted = set()
     lanes = set()
     for item in results:
@@ -269,28 +270,37 @@ def _shifted_lanes(results, control_lanes=None):
         ):
             shifted.add(lane)
     if control_lanes is None:
-        control_lanes = _control_lane_counts(paired, shifted)
+        control_lanes = _control_lanes(paired, shifted)
     if (
         control_lanes["regressed"] >= SUITE_SHIFT_MIN_LANES
-        and control_lanes["regressed"] >= SUITE_SHIFT_MIN_FRACTION * control_lanes["paired"]
+        and control_lanes["regressed"] >= SUITE_SHIFT_MIN_FRACTION * len(control_lanes["pairedLanes"])
     ):
         shifted |= lanes - paired
     return shifted, paired
 
 
-def _control_lane_counts(paired, shifted):
-    return {"paired": len(paired), "regressed": len(shifted)}
+def _control_lanes(paired, shifted):
+    """The run's control-lane record: its paired lanes (stored as JSON lists) and regressed count."""
+    return {
+        "pairedLanes": sorted((list(lane) for lane in paired), key=json.dumps),
+        "regressed": len(shifted),
+    }
 
 
 def _stored_control_lanes(run):
-    counts = run.get("controlLanes")
-    if not isinstance(counts, dict):
+    record = run.get("controlLanes")
+    if not isinstance(record, dict):
         return None
-    paired = counts.get("paired")
-    regressed = counts.get("regressed")
-    if not all(isinstance(value, int) and not isinstance(value, bool) for value in (paired, regressed)):
+    paired = record.get("pairedLanes")
+    regressed = record.get("regressed")
+    if (
+        not isinstance(paired, list)
+        or not all(isinstance(lane, list) for lane in paired)
+        or not isinstance(regressed, int)
+        or isinstance(regressed, bool)
+    ):
         return None
-    return {"paired": paired, "regressed": regressed}
+    return {"pairedLanes": [tuple(lane) for lane in paired], "regressed": regressed}
 
 
 def _apply_environment_shift(run):
@@ -300,13 +310,14 @@ def _apply_environment_shift(run):
     trusted from the file, so the rule can change without migrating the committed
     history. The run's control-lane counts are recorded the first time it is
     seen (from the complete result set for a new run) and reused afterwards, so
-    that pruning a run's rows cannot change its suite-wide verdict.
+    that pruning a run's rows cannot change its suite-wide verdict or make a
+    paired lane read as unpaired.
     """
     results = run.get("results", [])
     control_lanes = _stored_control_lanes(run)
     shifted, paired = _shifted_lanes(results, control_lanes)
     if control_lanes is None:
-        run["controlLanes"] = _control_lane_counts(
+        run["controlLanes"] = _control_lanes(
             paired, {lane for lane in shifted if lane in paired},
         )
     for item in results:
@@ -1015,7 +1026,7 @@ def evaluate_and_update(history, current_results, run_started_at):
     # Paired lanes are already normalised by their same-run control ratio; an
     # unpaired lane has no control, so in a suite-wide shift its absolute
     # regression is an environment warning rather than a failure.
-    shifted, paired = _shifted_lanes(observations, current_run["controlLanes"])
+    shifted, paired = _shifted_lanes(observations, _stored_control_lanes(current_run))
     for lane, evaluation in dekaf_lane_evaluations:
         if lane in shifted and lane not in paired and evaluation["status"] == "regression":
             evaluation["environmentShiftSuspected"] = True

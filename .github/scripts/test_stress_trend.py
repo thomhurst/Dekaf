@@ -704,7 +704,8 @@ class StressTrendTests(unittest.TestCase):
             "2026-11-23T08:29:33Z",
         )
         run = updated["runs"][-1]
-        self.assertEqual({"paired": 8, "regressed": 2}, run["controlLanes"])
+        self.assertEqual(8, len(run["controlLanes"]["pairedLanes"]))
+        self.assertEqual(2, run["controlLanes"]["regressed"])
         kept_lanes = set(self.SHIFTED_PAIRED_LANES[:2])
         pruned = {
             **run,
@@ -731,6 +732,44 @@ class StressTrendTests(unittest.TestCase):
         # suite-wide shift, which is the verdict change the counts prevent.
         legacy = {key: value for key, value in pruned.items() if key != "controlLanes"}
         self.assertTrue(batch_flagged(legacy))
+
+    def test_pruned_control_keeps_its_lane_paired(self):
+        # Six of eight controls regressed: suite-wide, so only unpaired lanes and
+        # the regressed paired lanes are flagged. Pruning later drops a stable
+        # paired lane's Confluent row but keeps its Dekaf row; the recorded
+        # paired lanes keep that row paired, so it stays a usable baseline.
+        _, updated, _ = evaluate_and_update(
+            {"version": 1, "runs": self.host_shift_runs()},
+            self.host_shift_results(self.SHIFTED_PAIRED_LANES),
+            "2026-11-23T08:29:33Z",
+        )
+        run = updated["runs"][-1]
+        stable_scenario, stable_brokers = self.STABLE_PAIRED_LANES[0]
+
+        def is_stable_lane(item):
+            return item["scenario"] == stable_scenario and item["brokerCount"] == stable_brokers
+
+        pruned = {
+            **run,
+            "results": [
+                item for item in run["results"]
+                if not (is_stable_lane(item) and item["client"] == "Confluent")
+            ],
+        }
+        _, reloaded, _ = evaluate_and_update(
+            {"version": 1, "runs": [json.loads(json.dumps(pruned))]},
+            [result(scenario="consumer-batch")],
+            "2026-11-30T02:00:00Z",
+        )
+        stable_dekaf = next(
+            item for item in reloaded["runs"][0]["results"] if is_stable_lane(item)
+        )
+        self.assertNotIn("environmentShiftSuspected", stable_dekaf)
+        batch = next(
+            item for item in reloaded["runs"][0]["results"]
+            if item["scenario"] == "consumer-batch"
+        )
+        self.assertTrue(batch["environmentShiftSuspected"])
 
     def test_host_cpu_is_recorded_and_reported(self):
         host = {"hostCpuModel": "AMD EPYC 9454P 48-Core Processor", "hostL3CacheSize": "32768K"}
