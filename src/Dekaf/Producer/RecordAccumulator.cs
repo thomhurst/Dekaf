@@ -296,19 +296,19 @@ internal static class ProducerDebugCounters
 #if DEBUG
         return new ProducerDebugCounterSnapshot
         {
-            MessagesAppended = Volatile.Read(ref _messagesAppended),
-            MessagesAppendedWithCompletion = Volatile.Read(ref _messagesAppendedWithCompletion),
-            MessagesAppendedFireAndForget = Volatile.Read(ref _messagesAppendedFireAndForget),
-            CompletionSourcesStoredInBatch = Volatile.Read(ref _completionSourcesStoredInBatch),
-            BatchesCompleted = Volatile.Read(ref _batchesCompleted),
-            BatchesSentSuccessfully = Volatile.Read(ref _batchesSentSuccessfully),
-            BatchesFailed = Volatile.Read(ref _batchesFailed),
-            CompletionSourcesCompleted = Volatile.Read(ref _completionSourcesCompleted),
-            CompletionSourcesFailed = Volatile.Read(ref _completionSourcesFailed),
-            ReadyBatchesRented = Volatile.Read(ref _readyBatchesRented),
-            ReadyBatchesReturned = Volatile.Read(ref _readyBatchesReturned),
-            ReadyBatchDuplicateReturns = Volatile.Read(ref _readyBatchDuplicateReturns),
-            FlushCalls = Volatile.Read(ref _flushCalls)
+            MessagesAppended = Volatile.Read(ref s_messagesAppended),
+            MessagesAppendedWithCompletion = Volatile.Read(ref s_messagesAppendedWithCompletion),
+            MessagesAppendedFireAndForget = Volatile.Read(ref s_messagesAppendedFireAndForget),
+            CompletionSourcesStoredInBatch = Volatile.Read(ref s_completionSourcesStoredInBatch),
+            BatchesCompleted = Volatile.Read(ref s_batchesCompleted),
+            BatchesSentSuccessfully = Volatile.Read(ref s_batchesSentSuccessfully),
+            BatchesFailed = Volatile.Read(ref s_batchesFailed),
+            CompletionSourcesCompleted = Volatile.Read(ref s_completionSourcesCompleted),
+            CompletionSourcesFailed = Volatile.Read(ref s_completionSourcesFailed),
+            ReadyBatchesRented = Volatile.Read(ref s_readyBatchesRented),
+            ReadyBatchesReturned = Volatile.Read(ref s_readyBatchesReturned),
+            ReadyBatchDuplicateReturns = Volatile.Read(ref s_readyBatchDuplicateReturns),
+            FlushCalls = Volatile.Read(ref s_flushCalls)
         };
 #else
         return default;
@@ -321,33 +321,33 @@ internal static class ProducerDebugCounters
         return $"""
             [ProducerDebugCounters Summary]
             Stage 1 - Append:
-              Messages appended: {_messagesAppended}
-              - With completion source: {_messagesAppendedWithCompletion}
-              - Fire-and-forget: {_messagesAppendedFireAndForget}
-              Completion sources stored (inside lock): {_completionSourcesStoredInBatch}
-              LOSS AT APPEND: {_messagesAppendedWithCompletion - _completionSourcesStoredInBatch}
+              Messages appended: {s_messagesAppended}
+              - With completion source: {s_messagesAppendedWithCompletion}
+              - Fire-and-forget: {s_messagesAppendedFireAndForget}
+              Completion sources stored (inside lock): {s_completionSourcesStoredInBatch}
+              LOSS AT APPEND: {s_messagesAppendedWithCompletion - s_completionSourcesStoredInBatch}
             Stage 2 - Batch Complete:
-              Batches completed: {_batchesCompleted}
-              Completion sources in completed batches: {_completionSourcesInCompletedBatches}
-              LOSS AT COMPLETE: {_completionSourcesStoredInBatch - _completionSourcesInCompletedBatches}
-              Batches queued to ready channel: {_batchesQueuedToReadyChannel}
-              Batches failed to queue: {_batchesFailedToQueue}
+              Batches completed: {s_batchesCompleted}
+              Completion sources in completed batches: {s_completionSourcesInCompletedBatches}
+              LOSS AT COMPLETE: {s_completionSourcesStoredInBatch - s_completionSourcesInCompletedBatches}
+              Batches queued to ready channel: {s_batchesQueuedToReadyChannel}
+              Batches failed to queue: {s_batchesFailedToQueue}
             Stage 3 - Completion Loop:
-              Batches processed: {_batchesProcessedByCompletionLoop}
-              Batches forwarded to sendable: {_batchesForwardedToSendable}
+              Batches processed: {s_batchesProcessedByCompletionLoop}
+              Batches forwarded to sendable: {s_batchesForwardedToSendable}
             Stage 4 - Sender Loop:
-              Batches sent successfully: {_batchesSentSuccessfully}
-              Batches failed: {_batchesFailed}
-              Completion sources completed: {_completionSourcesCompleted}
-              Completion sources failed: {_completionSourcesFailed}
-              Inline continuation exceptions: {_inlineContinuationExceptions}
+              Batches sent successfully: {s_batchesSentSuccessfully}
+              Batches failed: {s_batchesFailed}
+              Completion sources completed: {s_completionSourcesCompleted}
+              Completion sources failed: {s_completionSourcesFailed}
+              Inline continuation exceptions: {s_inlineContinuationExceptions}
             Stage 5 - Flush/Dispose:
-              Flush calls: {_flushCalls}
-              Batches flushed from dictionary: {_batchesFlushedFromDictionary}
+              Flush calls: {s_flushCalls}
+              Batches flushed from dictionary: {s_batchesFlushedFromDictionary}
             DISCREPANCY CHECK:
-              Expected callbacks: {_messagesAppendedWithCompletion}
-              Actual callbacks: {_completionSourcesCompleted + _completionSourcesFailed}
-              Missing: {_messagesAppendedWithCompletion - _completionSourcesCompleted - _completionSourcesFailed}
+              Expected callbacks: {s_messagesAppendedWithCompletion}
+              Actual callbacks: {s_completionSourcesCompleted + s_completionSourcesFailed}
+              Missing: {s_messagesAppendedWithCompletion - s_completionSourcesCompleted - s_completionSourcesFailed}
             """;
 #else
         return "[ProducerDebugCounters disabled in Release build]";
@@ -14183,7 +14183,7 @@ internal sealed class ReadyBatch
             if (_completionSourcesCount > 0 && _completionSourcesArray is not null)
             {
 #if DEBUG
-                var completedCount = 0;
+                int completedCount = 0;
 #endif
                 for (int deliveryIndex = 0; deliveryIndex < _completionSourcesCount; deliveryIndex++)
                 {
@@ -14403,7 +14403,7 @@ internal sealed class ReadyBatch
             if (_completionSourcesCount > 0 && _completionSourcesArray is not null)
             {
 #if DEBUG
-                var failedCount = 0;
+                int failedCount = 0;
 #endif
                 for (int deliveryIndex = 0; deliveryIndex < _completionSourcesCount; deliveryIndex++)
                 {

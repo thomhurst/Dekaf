@@ -140,7 +140,7 @@ public sealed class ProducerBatchLifecycleHammerTests
             }
 
 #if DEBUG
-            var counters = ProducerDebugCounters.GetSnapshot();
+            ProducerDebugCounterSnapshot counters = ProducerDebugCounters.GetSnapshot();
             await Assert.That(counters.MessagesAppended).IsEqualTo(IterationCount * 2);
             await Assert.That(counters.MessagesAppendedWithCompletion).IsEqualTo(IterationCount);
             await Assert.That(counters.MessagesAppendedFireAndForget).IsEqualTo(IterationCount);

@@ -67,7 +67,7 @@ public sealed class ProducerMemoryLeakGateTests
             }
 
 #if DEBUG
-            var counters = ProducerDebugCounters.GetSnapshot();
+            ProducerDebugCounterSnapshot counters = ProducerDebugCounters.GetSnapshot();
             const int TotalMessages = CycleCount * MessagesPerCycle;
             const int AwaitedMessages = CycleCount * AwaitedPerCycle;
             await Assert.That(counters.MessagesAppended).IsEqualTo(TotalMessages);
