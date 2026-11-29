@@ -87,11 +87,11 @@ public sealed class AwsContainerCredentialsIntegrationTests
             headers.Add(line);
         }
 
-        const string json = """
+        const string Json = """
             {"AccessKeyId":"loopback-access","SecretAccessKey":"loopback-secret","Token":"loopback-token","Expiration":"2099-01-01T00:00:00Z"}
             """;
         byte[] response = Encoding.ASCII.GetBytes(
-            $"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {Encoding.ASCII.GetByteCount(json)}\r\nConnection: close\r\n\r\n{json}");
+            $"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {Encoding.ASCII.GetByteCount(Json)}\r\nConnection: close\r\n\r\n{Json}");
         await stream.WriteAsync(response, cancellationToken);
         return headers.ToArray();
     }

@@ -9,22 +9,22 @@ namespace Dekaf.Tests.Unit.Consumer;
 
 public sealed class ConsumerFetchPoolsTests
 {
-    private static readonly MethodInfo BuildFetchRequestTopicsMethod =
+    private static readonly MethodInfo s_buildFetchRequestTopicsMethod =
         typeof(KafkaConsumer<string, string>).GetMethod(
             "BuildFetchRequestTopics",
             BindingFlags.Instance | BindingFlags.NonPublic)
         ?? throw new InvalidOperationException("Could not find BuildFetchRequestTopics");
-    private static readonly MethodInfo BuildFetchRequestTopicsForConnectionMethod =
+    private static readonly MethodInfo s_buildFetchRequestTopicsForConnectionMethod =
         typeof(KafkaConsumer<string, string>).GetMethod(
             "BuildFetchRequestTopicsForConnection",
             BindingFlags.Instance | BindingFlags.NonPublic)
         ?? throw new InvalidOperationException("Could not find BuildFetchRequestTopicsForConnection");
-    private static readonly FieldInfo FetchRequestTemplateCacheField =
+    private static readonly FieldInfo s_fetchRequestTemplateCacheField =
         typeof(KafkaConsumer<string, string>).GetField(
             "_fetchRequestTemplateCache",
             BindingFlags.Instance | BindingFlags.NonPublic)
         ?? throw new InvalidOperationException("Could not find _fetchRequestTemplateCache");
-    private static readonly FieldInfo FetchPositionsField =
+    private static readonly FieldInfo s_fetchPositionsField =
         typeof(KafkaConsumer<string, string>).GetField(
             "_fetchPositions",
             BindingFlags.Instance | BindingFlags.NonPublic)
@@ -367,13 +367,13 @@ public sealed class ConsumerFetchPoolsTests
         int count,
         int brokerId = 1)
     {
-        var fetchPositions = (ConcurrentDictionary<TopicPartition, long>)FetchPositionsField.GetValue(consumer)!;
+        var fetchPositions = (ConcurrentDictionary<TopicPartition, long>)s_fetchPositionsField.GetValue(consumer)!;
         for (int i = startIndex; i < startIndex + count; i++)
         {
             fetchPositions.TryAdd(partitions[i], 0);
         }
 
-        return (List<FetchRequestTopic>)BuildFetchRequestTopicsMethod.Invoke(
+        return (List<FetchRequestTopic>)s_buildFetchRequestTopicsMethod.Invoke(
             consumer,
             [partitions, startIndex, count, brokerId])!;
     }
@@ -384,20 +384,20 @@ public sealed class ConsumerFetchPoolsTests
         int connectionIndex,
         int brokerId = 1)
     {
-        var fetchPositions = (ConcurrentDictionary<TopicPartition, long>)FetchPositionsField.GetValue(consumer)!;
+        var fetchPositions = (ConcurrentDictionary<TopicPartition, long>)s_fetchPositionsField.GetValue(consumer)!;
         for (int i = 0; i < partitions.Count; i++)
         {
             fetchPositions.TryAdd(partitions[i], 0);
         }
 
-        return (List<FetchRequestTopic>)BuildFetchRequestTopicsForConnectionMethod.Invoke(
+        return (List<FetchRequestTopic>)s_buildFetchRequestTopicsForConnectionMethod.Invoke(
             consumer,
             [partitions, 0, partitions.Count, brokerId, connectionIndex])!;
     }
 
     private static int GetFetchRequestTemplateCacheCount(KafkaConsumer<string, string> consumer)
     {
-        object cache = FetchRequestTemplateCacheField.GetValue(consumer)
+        object cache = s_fetchRequestTemplateCacheField.GetValue(consumer)
             ?? throw new InvalidOperationException("Fetch request template cache is null");
         return ((System.Collections.ICollection)cache).Count;
     }

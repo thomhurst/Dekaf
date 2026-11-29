@@ -19,8 +19,8 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
     private const int PartitionCount = 6;
     private const int MessagesPerPartition = 20;
     private const int MessageCount = PartitionCount * MessagesPerPartition;
-    private static readonly TimeSpan SessionTimeout = TimeSpan.FromSeconds(15);
-    private static readonly TimeSpan CoordinatorRecoveryTimeout = TimeSpan.FromSeconds(45);
+    private static readonly TimeSpan s_sessionTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan s_coordinatorRecoveryTimeout = TimeSpan.FromSeconds(45);
 
     /// <summary>
     /// Bound for a group to settle on a complete, non-overlapping assignment, and for consumers
@@ -29,7 +29,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
     /// timeout and reported nothing but "timed out". Each bounded wait fails with the state it
     /// was stuck on instead, and three of them still fit inside the test timeout.
     /// </summary>
-    private static readonly TimeSpan ConvergenceTimeout = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan s_convergenceTimeout = TimeSpan.FromSeconds(60);
 
     [After(Test)]
     public void PrintClassicDiagnostics()
@@ -345,7 +345,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
             var nextOffsets = new Dictionary<int, long>();
             using (var drain = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             {
-                drain.CancelAfter(ConvergenceTimeout);
+                drain.CancelAfter(s_convergenceTimeout);
                 int consumed = 0;
                 while (consumed < MessageCount)
                 {
@@ -424,7 +424,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
             var nextOffsets = new Dictionary<int, long>();
             using (var drain = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             {
-                drain.CancelAfter(ConvergenceTimeout);
+                drain.CancelAfter(s_convergenceTimeout);
                 int consumed = 0;
                 while (consumed < MessageCount)
                 {
@@ -484,7 +484,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
     public async Task CoordinatorCrash_SecondConsumerJoinsAndInitializesPositions(
         CancellationToken cancellationToken)
     {
-        const int committedPerPartition = 5;
+        const int CommittedPerPartition = 5;
         string groupId = $"coordinator-crash-second-member-{Guid.NewGuid():N}";
         (string topic, int expectedCoordinatorId) = await CreateScenarioAsync(groupId, cancellationToken)
             .ConfigureAwait(false);
@@ -505,11 +505,11 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
 
         try
         {
-            await ProduceRangeAsync(topic, startPerPartition: 0, committedPerPartition, cancellationToken)
+            await ProduceRangeAsync(topic, startPerPartition: 0, CommittedPerPartition, cancellationToken)
                 .ConfigureAwait(false);
             await WaitForProgressOrFailureAsync(
                     firstRecords,
-                    expectedCount: PartitionCount * committedPerPartition,
+                    expectedCount: PartitionCount * CommittedPerPartition,
                     consumeTasks,
                     cancellationToken)
                 .ConfigureAwait(false);
@@ -544,8 +544,8 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
 
             await ProduceRangeAsync(
                     topic,
-                    startPerPartition: committedPerPartition,
-                    countPerPartition: MessagesPerPartition - committedPerPartition,
+                    startPerPartition: CommittedPerPartition,
+                    countPerPartition: MessagesPerPartition - CommittedPerPartition,
                     cancellationToken)
                 .ConfigureAwait(false);
 
@@ -560,7 +560,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
                     }
                 }
 
-                if (System.Diagnostics.Stopwatch.GetElapsedTime(drainStarted) > ConvergenceTimeout + ConvergenceTimeout)
+                if (System.Diagnostics.Stopwatch.GetElapsedTime(drainStarted) > s_convergenceTimeout + s_convergenceTimeout)
                 {
                     throw new InvalidOperationException(
                         $"Group did not drain: first={firstRecords.Count}, second={secondRecords.Count}.");
@@ -572,7 +572,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
             // The second member never saw the group before. A record below the offsets the first
             // member committed before the crash can reach it only through a failed OffsetFetch
             // falling back to auto.offset.reset=earliest.
-            (int Partition, long Offset)[] replayed = secondRecords.Keys.Where(static key => key.Offset < committedPerPartition).ToArray();
+            (int Partition, long Offset)[] replayed = secondRecords.Keys.Where(static key => key.Offset < CommittedPerPartition).ToArray();
             if (replayed.Length > 0)
             {
                 throw new InvalidOperationException(
@@ -610,7 +610,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
     [Timeout(240_000)]
     public async Task LeaderCrash_NoCommittedOffset_PositionInitRetries(CancellationToken cancellationToken)
     {
-        const int recordCount = 10;
+        const int RecordCount = 10;
         string groupId = $"leader-crash-position-init-{Guid.NewGuid():N}";
         string topic = await kafka.CreateReplicatedTopicAsync().ConfigureAwait(false);
         int? crashedBrokerId = null;
@@ -622,7 +622,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
             .BuildAsync(cancellationToken)
             .ConfigureAwait(false))
         {
-            for (int i = 0; i < recordCount; i++)
+            for (int i = 0; i < RecordCount; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -646,8 +646,8 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
             consumer.Subscribe(topic);
             var offsets = new List<long>();
             using var drain = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            drain.CancelAfter(ConvergenceTimeout + ConvergenceTimeout);
-            while (offsets.Count < recordCount)
+            drain.CancelAfter(s_convergenceTimeout + s_convergenceTimeout);
+            while (offsets.Count < RecordCount)
             {
                 ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), drain.Token)
                     .ConfigureAwait(false);
@@ -657,10 +657,10 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
                 }
             }
 
-            if (!offsets.SequenceEqual(Enumerable.Range(0, recordCount).Select(static offset => (long)offset)))
+            if (!offsets.SequenceEqual(Enumerable.Range(0, RecordCount).Select(static offset => (long)offset)))
             {
                 throw new InvalidOperationException(
-                    $"Expected offsets 0..{recordCount - 1} in order, actual {string.Join(",", offsets)}.");
+                    $"Expected offsets 0..{RecordCount - 1} in order, actual {string.Join(",", offsets)}.");
             }
 
             await kafka.StartBrokerAsync(crashedBrokerId.Value, cancellationToken).ConfigureAwait(false);
@@ -918,7 +918,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
             .WithClientId($"coordinator-failover-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithOffsetCommitMode(OffsetCommitMode.Manual)
-            .WithSessionTimeout(SessionTimeout)
+            .WithSessionTimeout(s_sessionTimeout)
             .WithHeartbeatInterval(TimeSpan.FromSeconds(1))
             .WithDefaultApiTimeout(TimeSpan.FromSeconds(45))
             .WithLoggerFactory(CreateConsumerLoggerFactory());
@@ -958,7 +958,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
             AutoOffsetReset = ConfluentKafka.AutoOffsetReset.Earliest,
             EnableAutoCommit = false,
             EnableAutoOffsetStore = false,
-            SessionTimeoutMs = (int)SessionTimeout.TotalMilliseconds,
+            SessionTimeoutMs = (int)s_sessionTimeout.TotalMilliseconds,
             HeartbeatIntervalMs = 1_000,
             // Keep native state changes for the next convergence failure. Native callbacks
             // lack TUnit's execution context, so the owning test writes the bounded log later.
@@ -1208,7 +1208,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
 
     /// <summary>
     /// Polls <paramref name="condition"/> until it holds, one of the background tasks faults,
-    /// or <see cref="ConvergenceTimeout"/> elapses. On timeout the failure carries
+    /// or <see cref="s_convergenceTimeout"/> elapses. On timeout the failure carries
     /// <paramref name="describeState"/>, so a stuck group names the state it was stuck in.
     /// </summary>
     private static async Task WaitForConvergenceAsync(
@@ -1226,10 +1226,10 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
                 await failed.ConfigureAwait(false);
             }
 
-            if (TimeProvider.System.GetElapsedTime(startedAt) >= ConvergenceTimeout)
+            if (TimeProvider.System.GetElapsedTime(startedAt) >= s_convergenceTimeout)
             {
                 throw new TimeoutException(
-                    $"Did not converge within {ConvergenceTimeout.TotalSeconds:F0}s: {describeState()}");
+                    $"Did not converge within {s_convergenceTimeout.TotalSeconds:F0}s: {describeState()}");
             }
 
             await Task.Delay(100, cancellationToken).ConfigureAwait(false);
@@ -1346,7 +1346,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
         long startedAt = TimeProvider.System.GetTimestamp();
         int memberCount = 0;
 
-        while (TimeProvider.System.GetElapsedTime(startedAt) < CoordinatorRecoveryTimeout)
+        while (TimeProvider.System.GetElapsedTime(startedAt) < s_coordinatorRecoveryTimeout)
         {
             Task? failed = pollTasks.FirstOrDefault(static task => task.IsFaulted);
             if (failed is not null)

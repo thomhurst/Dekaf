@@ -21,7 +21,7 @@ public sealed class KafkaProducerMetricsTests
         string? durationTopic = null;
 
         using MeterListener listener = AccumulatorTestHelpers.StartMeterListener(
-            ProducerSuccessMetrics,
+            s_producerSuccessMetrics,
             onLong: (instrument, measurement, tags, _) =>
             {
                 if (GetTag(tags, DekafDiagnostics.MessagingDestinationName) != topic)
@@ -194,7 +194,7 @@ public sealed class KafkaProducerMetricsTests
         return AccumulatorTestHelpers.GetTag(tags, key);
     }
 
-    private static readonly string[] ProducerSuccessMetrics =
+    private static readonly string[] s_producerSuccessMetrics =
     [
         "messaging.client.sent.messages",
         "dekaf.producer.sent.bytes",

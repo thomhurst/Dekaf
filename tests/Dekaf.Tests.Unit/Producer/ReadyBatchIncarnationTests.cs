@@ -23,11 +23,11 @@ namespace Dekaf.Tests.Unit.Producer;
 /// </summary>
 public sealed class ReadyBatchIncarnationTests
 {
-    private static readonly Type PendingResponseType = typeof(BrokerSender).GetNestedType(
+    private static readonly Type s_pendingResponseType = typeof(BrokerSender).GetNestedType(
         "PendingResponse",
         BindingFlags.NonPublic)!;
 
-    private static readonly Type ProduceRequestScratchType = typeof(BrokerSender).GetNestedType(
+    private static readonly Type s_produceRequestScratchType = typeof(BrokerSender).GetNestedType(
         "ProduceRequestScratch",
         BindingFlags.NonPublic)!;
 
@@ -176,11 +176,11 @@ public sealed class ReadyBatchIncarnationTests
             Task.FromResult(new ProduceResponse()));
         long timestamp = Stopwatch.GetTimestamp();
         object pending = Activator.CreateInstance(
-            PendingResponseType,
+            s_pendingResponseType,
             responseTask, batches, generations, null, (short)12, 1,
             (long)batch.EncodedSize, (long)batch.DataSize, timestamp,
             default(BrokerUnackedByteBudget.DeliverySnapshot))!;
-        MethodInfo isSameIncarnation = PendingResponseType.GetMethod("IsSameIncarnation")!;
+        MethodInfo isSameIncarnation = s_pendingResponseType.GetMethod("IsSameIncarnation")!;
 
         Interlocked.Exchange(ref batch._returnedToPool, 1);
 
@@ -200,11 +200,11 @@ public sealed class ReadyBatchIncarnationTests
         ReadyBatch[] batches = new[] { laterTopicBatch, earlierTopicBatch };
         int[] generations = new[] { laterTopicBatch.Generation, earlierTopicBatch.Generation };
         object scratch = Activator.CreateInstance(
-            ProduceRequestScratchType,
+            s_produceRequestScratchType,
             new ProducerOptions { BootstrapServers = ["localhost:9092"] },
             new CompressionCodecRegistry(),
             4)!;
-        MethodInfo build = ProduceRequestScratchType.GetMethod("Build")!;
+        MethodInfo build = s_produceRequestScratchType.GetMethod("Build")!;
         await using var metadataManager = new MetadataManager(
             Substitute.For<IConnectionPool>(),
             ["localhost:9092"]);
@@ -255,13 +255,13 @@ public sealed class ReadyBatchIncarnationTests
         ReadyBatch[] batches = new[] { knownTopicBatch, missingTopicBatch };
         int[] generations = new[] { knownTopicBatch.Generation, missingTopicBatch.Generation };
         object scratch = Activator.CreateInstance(
-            ProduceRequestScratchType,
+            s_produceRequestScratchType,
             new ProducerOptions { BootstrapServers = ["localhost:9092"] },
             new CompressionCodecRegistry(),
             4)!;
-        MethodInfo build = ProduceRequestScratchType.GetMethod("Build")!;
-        MethodInfo clearReferences = ProduceRequestScratchType.GetMethod("ClearReferences")!;
-        var recordBatches = (RecordBatch[][])ProduceRequestScratchType.GetField(
+        MethodInfo build = s_produceRequestScratchType.GetMethod("Build")!;
+        MethodInfo clearReferences = s_produceRequestScratchType.GetMethod("ClearReferences")!;
+        var recordBatches = (RecordBatch[][])s_produceRequestScratchType.GetField(
             "_recordBatches",
             BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(scratch)!;
         await using var metadataManager = new MetadataManager(

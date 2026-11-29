@@ -774,12 +774,12 @@ public sealed class AdminClientClassicGroupDescriptionTests
     [Arguments(true)]
     public async Task EmptyTopicAssignments_DoNotReservePartitionStorage(bool includePartition)
     {
-        const int emptyTopics = 1024;
+        const int EmptyTopics = 1024;
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
         writer.WriteInt16(0);
-        writer.WriteInt32(emptyTopics + (includePartition ? 1 : 0));
-        for (int i = 0; i < emptyTopics; i++)
+        writer.WriteInt32(EmptyTopics + (includePartition ? 1 : 0));
+        for (int i = 0; i < EmptyTopics; i++)
         {
             writer.WriteString("t");
             writer.WriteInt32(0);
@@ -805,7 +805,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
 
         // Allow decoded topic strings and generous fixed overhead, but not a
         // partition array sized from the number of empty topics in the frame.
-        await Assert.That(allocated).IsLessThan(32L * emptyTopics + 1024);
+        await Assert.That(allocated).IsLessThan(32L * EmptyTopics + 1024);
         await Assert.That(assignments!.Count).IsEqualTo(includePartition ? 1 : 0);
         if (includePartition)
         {

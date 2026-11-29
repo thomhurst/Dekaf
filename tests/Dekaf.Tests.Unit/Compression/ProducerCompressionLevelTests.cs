@@ -13,7 +13,7 @@ namespace Dekaf.Tests.Unit.Compression;
 
 public sealed class ProducerCompressionLevelTests
 {
-    private static readonly byte[] Data = Encoding.UTF8.GetBytes(
+    private static readonly byte[] s_data = Encoding.UTF8.GetBytes(
         string.Concat(Enumerable.Repeat("Producer compression level isolation. ", 500)));
 
     [Before(Class)]
@@ -146,20 +146,20 @@ public sealed class ProducerCompressionLevelTests
 
     private static int GetLevel(ICompressionCodec codec)
     {
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
         if (codec is Lz4CompressionCodec)
         {
-            var settings = (LZ4EncoderSettings)codec.GetType().GetField("_encoderSettings", flags)!.GetValue(codec)!;
+            var settings = (LZ4EncoderSettings)codec.GetType().GetField("_encoderSettings", Flags)!.GetValue(codec)!;
             return (int)settings.CompressionLevel;
         }
 
-        return Convert.ToInt32(codec.GetType().GetField("_compressionLevel", flags)!.GetValue(codec));
+        return Convert.ToInt32(codec.GetType().GetField("_compressionLevel", Flags)!.GetValue(codec));
     }
 
     private static byte[] Compress(ICompressionCodec codec)
     {
         var writer = new ArrayBufferWriter<byte>();
-        codec.Compress(new ReadOnlySequence<byte>(Data), writer);
+        codec.Compress(new ReadOnlySequence<byte>(s_data), writer);
         return writer.WrittenSpan.ToArray();
     }
 }

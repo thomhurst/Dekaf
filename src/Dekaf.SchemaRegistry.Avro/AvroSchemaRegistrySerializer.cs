@@ -50,7 +50,7 @@ public sealed class AvroSchemaRegistrySerializer<
     private const int InitialAvroPayloadBufferSize = 1024;
     private const int MaxRetainedAvroPayloadBufferSize = 1024 * 1024;
     private const int MaxAssociatedNameInvalidationRetries = 4;
-    private static readonly TimeSpan SchemaRegistryTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_schemaRegistryTimeout = TimeSpan.FromSeconds(30);
     private readonly ISchemaRegistryClient _schemaRegistry;
     private readonly AvroSerializerConfig _config;
     private readonly SchemaIdSerializerStrategy _schemaIdStrategy;
@@ -861,7 +861,7 @@ public sealed class AvroSchemaRegistrySerializer<
             this,
             static (serializer, resolvedSubject, resolvedSchema) =>
                 serializer.FetchSchemaWithTimeoutAsync(resolvedSubject, resolvedSchema),
-            SchemaRegistryTimeout);
+            s_schemaRegistryTimeout);
     }
 
     private ValueTask<SubjectSchemaIdCache.SubjectSchemaIdCacheValue> ResolveSchemaAsync(
@@ -884,7 +884,7 @@ public sealed class AvroSchemaRegistrySerializer<
     {
         return SchemaRegistryOperationTimeout.ExecuteAsync(
             cancellationToken => FetchSchemaAsync(subject, registrySchema, cancellationToken),
-            SchemaRegistryTimeout,
+            s_schemaRegistryTimeout,
             "Schema Registry resolution timed out.");
     }
 

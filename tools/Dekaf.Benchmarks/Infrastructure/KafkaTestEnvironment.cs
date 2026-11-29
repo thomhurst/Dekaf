@@ -15,7 +15,7 @@ public sealed class KafkaTestEnvironment : IAsyncDisposable
 
     // Testcontainers.Kafka emits a trailing comma in KAFKA_ADVERTISED_LISTENERS
     // when no extra listener is configured. Kafka 4.2+ rejects that empty value.
-    private static readonly byte[] RunWrapperScript = Encoding.UTF8.GetBytes(
+    private static readonly byte[] s_runWrapperScript = Encoding.UTF8.GetBytes(
         "#!/bin/bash\n" +
         ". /etc/kafka/docker/bash-config\n" +
         "export KAFKA_ADVERTISED_LISTENERS=$(echo \"$KAFKA_ADVERTISED_LISTENERS\" | sed 's/,$//')\n" +
@@ -57,7 +57,7 @@ public sealed class KafkaTestEnvironment : IAsyncDisposable
         _container = new KafkaBuilder(KafkaImage)
             .WithPortBinding(9092, true)
             .WithResourceMapping(
-                RunWrapperScript,
+                s_runWrapperScript,
                 FilePath.Of("/etc/kafka/docker/run"),
                 0,
                 0,

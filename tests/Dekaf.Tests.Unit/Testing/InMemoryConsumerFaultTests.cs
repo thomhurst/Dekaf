@@ -10,7 +10,7 @@ public sealed class InMemoryConsumerFaultTests
 {
     private const string Topic = "orders";
     private const string GroupId = "workers";
-    private static readonly TopicPartition Partition = new(Topic, 0);
+    private static readonly TopicPartition s_partition = new(Topic, 0);
 
     [Test]
     public async Task ConsumeOneAsync_FetchFailurePreservesPositionForRetry()
@@ -25,13 +25,13 @@ public sealed class InMemoryConsumerFaultTests
             () => consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
-        await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(0);
+        await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(0);
 
         ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Offset).IsEqualTo(0);
-        await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(1);
+        await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(1);
     }
 
     [Test]
@@ -48,14 +48,14 @@ public sealed class InMemoryConsumerFaultTests
         await consumer.CommitAsync();
 
         await Assert.That(actual).IsSameReferenceAs(failure);
-        await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(0);
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsNull();
+        await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(0);
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsNull();
 
         _ = await consumer.ConsumeOneAsync(TimeSpan.Zero);
         await consumer.CommitAsync();
 
-        await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(1);
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsEqualTo(1);
+        await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(1);
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsEqualTo(1);
     }
 
     [Test]
@@ -77,7 +77,7 @@ public sealed class InMemoryConsumerFaultTests
         await Assert.That(second).IsSameReferenceAs(consumeFailure);
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Offset).IsEqualTo(0);
-        await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(1);
+        await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(1);
     }
 
     [Test]
@@ -336,7 +336,7 @@ public sealed class InMemoryConsumerFaultTests
         cancellation.Cancel();
 
         _ = await Assert.ThrowsAsync<OperationCanceledException>(() => operation);
-        await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(0);
+        await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(0);
         await Assert.That(barrier.Release()).IsTrue();
 
         ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
@@ -373,11 +373,11 @@ public sealed class InMemoryConsumerFaultTests
         Exception? actual = await Assert.ThrowsAsync<Exception>(() => consumer.CommitAsync().AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsNull();
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsNull();
 
         await consumer.CommitAsync();
 
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsEqualTo(1);
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsEqualTo(1);
     }
 
     [Test]
@@ -388,7 +388,7 @@ public sealed class InMemoryConsumerFaultTests
         var cluster = new InMemoryKafkaCluster(new InMemoryKafkaClusterOptions(), faultPlan);
         cluster.CreateTopic(Topic);
         InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
-        consumer.Assign(Partition);
+        consumer.Assign(s_partition);
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 0, 1));
         var failure = new InvalidOperationException("resource commit failed");
         innerPlan.Fail(
@@ -399,7 +399,7 @@ public sealed class InMemoryConsumerFaultTests
             consumer.CommitAsync().AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsNull();
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsNull();
     }
 
     [Test]
@@ -465,7 +465,7 @@ public sealed class InMemoryConsumerFaultTests
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             consumer.CommitAsync([new TopicPartitionOffset(Topic, 0, -1)]).AsTask());
 
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsNull();
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsNull();
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(withPendingFault ? 1 : 0);
     }
 
@@ -477,7 +477,7 @@ public sealed class InMemoryConsumerFaultTests
 
         consumer.Seek(new TopicPartitionOffset(Topic, 0, TopicPartitionTimestamp.Latest));
 
-        await Assert.That(consumer.GetPosition(Partition)).IsNull();
+        await Assert.That(consumer.GetPosition(s_partition)).IsNull();
     }
 
     [Test]
@@ -525,8 +525,8 @@ public sealed class InMemoryConsumerFaultTests
             new TopicPartitionOffset(Topic, 0, 1),
             new TopicPartitionOffset(Topic, 1, 1)
         };
-        firstConsumer.Assign([Partition, secondPartition]);
-        secondConsumer.Assign([Partition, secondPartition]);
+        firstConsumer.Assign([s_partition, secondPartition]);
+        secondConsumer.Assign([s_partition, secondPartition]);
         firstConsumer.StoreOffsets(offsets);
         secondConsumer.StoreOffsets(offsets);
         KafkaFaultBarrier firstBarrier = cluster.FaultPlan.PauseNext(
@@ -554,7 +554,7 @@ public sealed class InMemoryConsumerFaultTests
         cluster.CreateTopic(Topic, partitionCount: 2);
         await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
         var secondPartition = new TopicPartition(Topic, 1);
-        consumer.Assign(Partition, secondPartition);
+        consumer.Assign(s_partition, secondPartition);
         consumer.StoreOffsets([
             new TopicPartitionOffset(Topic, 0, 1),
             new TopicPartitionOffset(Topic, 1, 1)
@@ -564,17 +564,17 @@ public sealed class InMemoryConsumerFaultTests
 
         Task commit = consumer.CommitAsync().AsTask();
         await barrier.WaitUntilEnteredAsync();
-        consumer.IncrementalUnassign([Partition]);
+        consumer.IncrementalUnassign([s_partition]);
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 1, 9));
         await Assert.That(barrier.Release()).IsTrue();
         await commit;
 
-        await Assert.That(cluster.GetCommittedOffset(GroupId, Partition)).IsNull();
+        await Assert.That(cluster.GetCommittedOffset(GroupId, s_partition)).IsNull();
         await Assert.That(cluster.GetCommittedOffset(GroupId, secondPartition)).IsNull();
 
         await consumer.CommitAsync();
 
-        await Assert.That(cluster.GetCommittedOffset(GroupId, Partition)).IsNull();
+        await Assert.That(cluster.GetCommittedOffset(GroupId, s_partition)).IsNull();
         await Assert.That(cluster.GetCommittedOffset(GroupId, secondPartition)).IsEqualTo(9);
     }
 
@@ -604,7 +604,7 @@ public sealed class InMemoryConsumerFaultTests
             offsetCommitMode: OffsetCommitMode.Auto,
             offsetStoreTiming: OffsetStoreTiming.AfterProcessing);
         var secondPartition = new TopicPartition(Topic, 1);
-        consumer.Assign(Partition, secondPartition);
+        consumer.Assign(s_partition, secondPartition);
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 1, 1));
         ConsumeResult<string, string>? first = await consumer.ConsumeOneAsync(TimeSpan.Zero);
         await Assert.That(first).IsNotNull();
@@ -619,7 +619,7 @@ public sealed class InMemoryConsumerFaultTests
         await Assert.That(barrier.Release()).IsTrue();
         await commit;
 
-        await Assert.That(cluster.GetCommittedOffset(GroupId, Partition)).IsEqualTo(1);
+        await Assert.That(cluster.GetCommittedOffset(GroupId, s_partition)).IsEqualTo(1);
         await Assert.That(cluster.GetCommittedOffset(GroupId, secondPartition)).IsEqualTo(1);
 
         cluster.FaultPlan.Fail(
@@ -657,7 +657,7 @@ public sealed class InMemoryConsumerFaultTests
         await Assert.That(barrier.Release()).IsTrue();
         await staleCommit;
 
-        await Assert.That(cluster.GetCommittedOffset(GroupId, Partition)).IsEqualTo(9);
+        await Assert.That(cluster.GetCommittedOffset(GroupId, s_partition)).IsEqualTo(9);
     }
 
     [Test]
@@ -676,7 +676,7 @@ public sealed class InMemoryConsumerFaultTests
         await Assert.That(barrier.Release()).IsTrue();
         await commit;
 
-        await Assert.That(cluster.GetCommittedOffset(GroupId, Partition)).IsEqualTo(1);
+        await Assert.That(cluster.GetCommittedOffset(GroupId, s_partition)).IsEqualTo(1);
     }
 
     [Test]
@@ -697,7 +697,7 @@ public sealed class InMemoryConsumerFaultTests
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto);
         var secondPartition = new TopicPartition(Topic, 1);
-        consumer.Assign(Partition, secondPartition);
+        consumer.Assign(s_partition, secondPartition);
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 1, 1));
         KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, Topic, 0, GroupId));
@@ -708,7 +708,7 @@ public sealed class InMemoryConsumerFaultTests
         await Assert.That(barrier.Release()).IsTrue();
         _ = await consume;
 
-        await Assert.That(cluster.GetCommittedOffset(GroupId, Partition)).IsEqualTo(1);
+        await Assert.That(cluster.GetCommittedOffset(GroupId, s_partition)).IsEqualTo(1);
         await Assert.That(cluster.GetCommittedOffset(GroupId, secondPartition)).IsEqualTo(1);
     }
 
@@ -738,7 +738,7 @@ public sealed class InMemoryConsumerFaultTests
         await Assert.That(barrier.Release()).IsTrue();
 
         await Assert.That(await staleConsume).IsNull();
-        await Assert.That(cluster.GetCommittedOffset(GroupId, Partition)).IsEqualTo(9);
+        await Assert.That(cluster.GetCommittedOffset(GroupId, s_partition)).IsEqualTo(9);
     }
 
     [Test]
@@ -759,7 +759,7 @@ public sealed class InMemoryConsumerFaultTests
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto);
         var secondPartition = new TopicPartition(Topic, 1);
-        consumer.Assign(Partition, secondPartition);
+        consumer.Assign(s_partition, secondPartition);
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 1, 1));
         KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, Topic, 0, GroupId));
@@ -772,8 +772,8 @@ public sealed class InMemoryConsumerFaultTests
         _ = await consume;
 
         await Assert.That(consumer.Paused).Contains(secondPartition);
-        await Assert.That(consumer.Paused).DoesNotContain(Partition);
-        await Assert.That(cluster.GetCommittedOffset(GroupId, Partition)).IsEqualTo(1);
+        await Assert.That(consumer.Paused).DoesNotContain(s_partition);
+        await Assert.That(cluster.GetCommittedOffset(GroupId, s_partition)).IsEqualTo(1);
         await Assert.That(cluster.GetCommittedOffset(GroupId, secondPartition)).IsEqualTo(1);
     }
 
@@ -809,7 +809,7 @@ public sealed class InMemoryConsumerFaultTests
 
         await Assert.That(result).IsNotNull();
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(1);
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsEqualTo(1);
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsEqualTo(1);
     }
 
     [Test]
@@ -836,8 +836,8 @@ public sealed class InMemoryConsumerFaultTests
 
         await Assert.That(actual).IsSameReferenceAs(failure);
         await Assert.That(reentrantResult).IsNull();
-        await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(0);
-        await Assert.That(cluster.GetCommittedOffset(GroupId, Partition)).IsNull();
+        await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(0);
+        await Assert.That(cluster.GetCommittedOffset(GroupId, s_partition)).IsNull();
     }
 
     [Test]
@@ -858,7 +858,7 @@ public sealed class InMemoryConsumerFaultTests
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto);
         var secondPartition = new TopicPartition(Topic, 1);
-        consumer.Assign(Partition, secondPartition);
+        consumer.Assign(s_partition, secondPartition);
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 1, 1));
         KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, Topic, 0, GroupId));
@@ -870,7 +870,7 @@ public sealed class InMemoryConsumerFaultTests
         await Assert.That(barrier.Release()).IsTrue();
         _ = await consume;
 
-        await Assert.That(cluster.GetCommittedOffset(GroupId, Partition)).IsEqualTo(1);
+        await Assert.That(cluster.GetCommittedOffset(GroupId, s_partition)).IsEqualTo(1);
         await Assert.That(cluster.GetCommittedOffset(GroupId, secondPartition)).IsEqualTo(1);
     }
 
@@ -889,13 +889,13 @@ public sealed class InMemoryConsumerFaultTests
         cluster.FaultPlan.Fail(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId),
             failure);
-        cluster.FaultPlan.FaultConsumed += _ => consumer.Pause(Partition);
+        cluster.FaultPlan.FaultConsumed += _ => consumer.Pause(s_partition);
 
         InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
-        await Assert.That(consumer.Paused).Contains(Partition);
+        await Assert.That(consumer.Paused).Contains(s_partition);
     }
 
     [Test]
@@ -911,15 +911,15 @@ public sealed class InMemoryConsumerFaultTests
         consumer.Subscribe(Topic);
         KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
-        cluster.FaultPlan.FaultConsumed += _ => consumer.Pause(Partition);
+        cluster.FaultPlan.FaultConsumed += _ => consumer.Pause(s_partition);
 
         Task<ConsumeResult<string, string>?> consume = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
         await barrier.WaitUntilEnteredAsync();
 
-        await Assert.That(consumer.Paused).Contains(Partition);
+        await Assert.That(consumer.Paused).Contains(s_partition);
         await Assert.That(barrier.Release()).IsTrue();
         _ = await consume;
-        await Assert.That(consumer.Paused).Contains(Partition);
+        await Assert.That(consumer.Paused).Contains(s_partition);
     }
 
     [Test]
@@ -937,7 +937,7 @@ public sealed class InMemoryConsumerFaultTests
                 cluster,
                 enableAutoOffsetStore: true,
                 offsetCommitMode: OffsetCommitMode.Auto);
-            consumer.Assign(Partition);
+            consumer.Assign(s_partition);
             cluster.FaultPlan.Fail(
                 new KafkaFaultScope(KafkaFaultOperation.Commit, Topic, 0, GroupId),
                 failure);
@@ -965,7 +965,7 @@ public sealed class InMemoryConsumerFaultTests
         var cluster = new InMemoryKafkaCluster(new InMemoryKafkaClusterOptions(), faultPlan);
         cluster.CreateTopic(Topic);
         InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
-        consumer.Assign(Partition);
+        consumer.Assign(s_partition);
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 0, 1));
         var resourceFailure = new InvalidOperationException("stored resource commit failed");
         innerPlan.Fail(
@@ -1032,11 +1032,11 @@ public sealed class InMemoryConsumerFaultTests
             consumer.CommitAsync(offsets).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsNull();
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsNull();
 
         await consumer.CommitAsync(offsets);
 
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsEqualTo(1);
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsEqualTo(1);
     }
 
     [Test]
@@ -1108,12 +1108,12 @@ public sealed class InMemoryConsumerFaultTests
         cancellation.Cancel();
 
         _ = await Assert.ThrowsAsync<OperationCanceledException>(() => operation);
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsNull();
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsNull();
         await Assert.That(barrier.Release()).IsTrue();
 
         await consumer.CommitAsync();
 
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsEqualTo(1);
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsEqualTo(1);
     }
 
     [Test]
@@ -1136,14 +1136,14 @@ public sealed class InMemoryConsumerFaultTests
             () => consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
-        await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(0);
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsNull();
+        await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(0);
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsNull();
 
         ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(result).IsNotNull();
-        await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(1);
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsEqualTo(1);
+        await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(1);
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsEqualTo(1);
     }
 
     [Test]
@@ -1163,15 +1163,15 @@ public sealed class InMemoryConsumerFaultTests
         Task<ConsumeResult<string, string>?> operation = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
         await barrier.WaitUntilEnteredAsync();
 
-        await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(0);
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsNull();
+        await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(0);
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsNull();
         await Assert.That(barrier.Release()).IsTrue();
 
         ConsumeResult<string, string>? result = await operation;
 
         await Assert.That(result).IsNotNull();
-        await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(1);
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsEqualTo(1);
+        await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(1);
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsEqualTo(1);
     }
 
     [Test]
@@ -1200,7 +1200,7 @@ public sealed class InMemoryConsumerFaultTests
 
         await Assert.That(await concurrentConsume).IsNotNull();
         await Assert.That(await snapshotMove).IsFalse();
-        await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(1);
+        await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(1);
     }
 
     [Test]
@@ -1299,20 +1299,20 @@ public sealed class InMemoryConsumerFaultTests
             consumer.Seek(new TopicPartitionOffset(Topic, 0, 1)));
 
         await Assert.That(actual.Message).Contains("automatic commit fault");
-        await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(0);
+        await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(0);
         await Assert.That(consumer.Paused).IsEmpty();
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsNull();
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsNull();
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.Zero)).IsNull();
         await Assert.That(barrier.Release()).IsTrue();
 
         ConsumeResult<string, string>? result = await operation;
 
         await Assert.That(result).IsNotNull();
-        await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(1);
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsEqualTo(1);
+        await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(1);
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsEqualTo(1);
 
         consumer.Seek(new TopicPartitionOffset(Topic, 0, 0));
-        await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(0);
+        await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(0);
     }
 
     [Test]
@@ -1339,8 +1339,8 @@ public sealed class InMemoryConsumerFaultTests
         _ = await Assert.ThrowsAsync<OperationCanceledException>(() => operation);
         consumer.Seek(new TopicPartitionOffset(Topic, 0, 1));
 
-        await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(1);
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsNull();
+        await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(1);
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsNull();
         await Assert.That(barrier.Release()).IsTrue();
     }
 
@@ -1430,7 +1430,7 @@ public sealed class InMemoryConsumerFaultTests
 
         await Assert.That(await operation).IsNull();
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(1);
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsNull();
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsNull();
 
         consumer.Seek(new TopicPartitionOffset(Topic, 0, 0));
         InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -1455,12 +1455,12 @@ public sealed class InMemoryConsumerFaultTests
 
         Task<ConsumeResult<string, string>?> operation = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
         await deserializer.WaitUntilEnteredAsync();
-        consumer.Pause(Partition);
+        consumer.Pause(s_partition);
         deserializer.Release();
 
         await Assert.That(await operation).IsNull();
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(1);
-        consumer.Resume(Partition);
+        consumer.Resume(s_partition);
         InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
 
@@ -1501,7 +1501,7 @@ public sealed class InMemoryConsumerFaultTests
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
         InMemoryConsumer<string, string>? consumer = null;
-        var deserializer = new CallbackOnceDeserializer(() => consumer!.Pause(Partition));
+        var deserializer = new CallbackOnceDeserializer(() => consumer!.Pause(s_partition));
         await using (consumer = new InMemoryConsumer<string, string>(
             cluster,
             deserializer,
@@ -1520,9 +1520,9 @@ public sealed class InMemoryConsumerFaultTests
             ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
             await Assert.That(result).IsNull();
-            await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(0);
-            await Assert.That(consumer.Paused).Contains(Partition);
-            await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsNull();
+            await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(0);
+            await Assert.That(consumer.Paused).Contains(s_partition);
+            await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsNull();
         }
     }
 
@@ -1552,7 +1552,7 @@ public sealed class InMemoryConsumerFaultTests
         ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(result).IsNull();
-        await Assert.That(consumer.GetPosition(Partition)).IsNull();
+        await Assert.That(consumer.GetPosition(s_partition)).IsNull();
         await Assert.That(joiningConsumer).IsNotNull();
         await Assert.That(innerPlan.Count).IsEqualTo(1);
         await Assert.That(innerPlan.Clear(commitScope)).IsEqualTo(1);
@@ -1681,7 +1681,7 @@ public sealed class InMemoryConsumerFaultTests
         await Assert.That(barrier.Release()).IsTrue();
 
         await Assert.That(await completion).IsFalse();
-        await Assert.That(cluster.GetCommittedOffset(GroupId, Partition)).IsEqualTo(1);
+        await Assert.That(cluster.GetCommittedOffset(GroupId, s_partition)).IsEqualTo(1);
     }
 
     [Test]
@@ -1711,7 +1711,7 @@ public sealed class InMemoryConsumerFaultTests
         InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() => moveNext);
 
         await Assert.That(actual!.Message).Contains("snapshot enumeration");
-        await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(retainsOwnership ? (long?)0 : null);
+        await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(retainsOwnership ? (long?)0 : null);
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(0);
     }
 
@@ -1824,7 +1824,7 @@ public sealed class InMemoryConsumerFaultTests
         InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() => moveNext);
 
         await Assert.That(actual).IsSameReferenceAs(failure);
-        await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(0);
+        await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(0);
 
         ConsumeResult<string, string>? retry = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
@@ -1878,7 +1878,7 @@ public sealed class InMemoryConsumerFaultTests
 
         await Assert.That(result).IsNotNull();
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(1);
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsNull();
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsNull();
 
         consumer.StoreOffset(result!.Value);
         InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -1914,7 +1914,7 @@ public sealed class InMemoryConsumerFaultTests
             consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
-        await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(0);
+        await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(0);
         ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Offset).IsEqualTo(0);
@@ -2002,12 +2002,12 @@ public sealed class InMemoryConsumerFaultTests
             consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsNull();
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsNull();
 
         ConsumeResult<string, string>? next = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(next).IsNull();
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsEqualTo(1);
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsEqualTo(1);
     }
 
     [Test]
@@ -2032,15 +2032,15 @@ public sealed class InMemoryConsumerFaultTests
         ConsumeResult<string, string>? concurrentResult = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(concurrentResult).IsNull();
-        await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(1);
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsNull();
+        await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(1);
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsNull();
         await Assert.That(barrier.Release()).IsTrue();
 
         ConsumeResult<string, string>? result = await reservedConsume;
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsEqualTo("key-1");
-        await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(2);
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsEqualTo(1);
+        await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(2);
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsEqualTo(1);
     }
 
     [Test]
@@ -2072,7 +2072,7 @@ public sealed class InMemoryConsumerFaultTests
         await Assert.That(barrier.Release()).IsTrue();
 
         await Assert.That(await staleConsume).IsNull();
-        await Assert.That(cluster.GetCommittedOffset(GroupId, Partition)).IsEqualTo(9);
+        await Assert.That(cluster.GetCommittedOffset(GroupId, s_partition)).IsEqualTo(9);
     }
 
     [Test]
@@ -2134,7 +2134,7 @@ public sealed class InMemoryConsumerFaultTests
             offsetCommitMode: OffsetCommitMode.Auto,
             offsetStoreTiming: OffsetStoreTiming.AfterProcessing);
         var secondPartition = new TopicPartition(Topic, 1);
-        consumer.Assign(Partition, secondPartition);
+        consumer.Assign(s_partition, secondPartition);
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 1, 1));
         _ = await consumer.ConsumeOneAsync(TimeSpan.Zero);
         KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
@@ -2147,7 +2147,7 @@ public sealed class InMemoryConsumerFaultTests
         await Assert.That(barrier.Release()).IsTrue();
         _ = await consume;
 
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsEqualTo(1);
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsEqualTo(1);
         await Assert.That(await consumer.GetCommittedOffsetAsync(secondPartition)).IsEqualTo(1);
     }
 
@@ -2187,7 +2187,7 @@ public sealed class InMemoryConsumerFaultTests
         await Assert.That(results.Count(static result => result is not null)).IsEqualTo(1);
         await Assert.That(results.Single(static result => result is not null)!.Value.Key)
             .IsEqualTo("key-1");
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsEqualTo(1);
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsEqualTo(1);
 
         var commitFault = new InvalidOperationException("commit failed");
         cluster.FaultPlan.Fail(
@@ -2237,7 +2237,7 @@ public sealed class InMemoryConsumerFaultTests
         await Assert.That(concurrent).IsNotNull();
         await Assert.That(concurrent!.Value.Key).IsEqualTo("key-1");
         await Assert.That(sharedMove.IsCompleted).IsFalse();
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsEqualTo(1);
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsEqualTo(1);
 
         await consumer.CommitAsync();
 
@@ -2328,7 +2328,7 @@ public sealed class InMemoryConsumerFaultTests
         await Assert.That(barrier.Release()).IsTrue();
         await Assert.That(await sharedMove.WaitAsync(TimeSpan.FromSeconds(1))).IsTrue();
         await Assert.That(stream.Current.Key).IsEqualTo("key-1");
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsEqualTo(1);
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsEqualTo(1);
     }
 
     [Test]
@@ -2445,7 +2445,7 @@ public sealed class InMemoryConsumerFaultTests
                 EnableAutoOffsetStore = true,
                 OffsetStoreTiming = OffsetStoreTiming.AfterProcessing
             });
-        consumer.Assign(Partition, new TopicPartition(Topic, 1));
+        consumer.Assign(s_partition, new TopicPartition(Topic, 1));
         await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
         await Assert.That(await snapshot.MoveNextAsync()).IsTrue();
         await Assert.That(snapshot.Current.Key).IsEqualTo("snapshot-0");
@@ -2487,7 +2487,7 @@ public sealed class InMemoryConsumerFaultTests
             offsetStoreTiming: OffsetStoreTiming.AfterProcessing);
         consumer.Subscribe(Topic);
         _ = await consumer.ConsumeOneAsync(TimeSpan.Zero);
-        consumer.Pause(Partition);
+        consumer.Pause(s_partition);
         KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
 
@@ -2496,8 +2496,8 @@ public sealed class InMemoryConsumerFaultTests
         await Assert.That(barrier.Release()).IsTrue();
 
         await Assert.That(await operation).IsNull();
-        await Assert.That(consumer.Paused).Contains(Partition);
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsEqualTo(1);
+        await Assert.That(consumer.Paused).Contains(s_partition);
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsEqualTo(1);
     }
 
     [Test]
@@ -2556,7 +2556,7 @@ public sealed class InMemoryConsumerFaultTests
 
         await Assert.That(attempts).IsEqualTo(3);
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(1);
-        await Assert.That(cluster.GetCommittedOffset(GroupId, Partition)).IsNull();
+        await Assert.That(cluster.GetCommittedOffset(GroupId, s_partition)).IsNull();
         _ = await Assert.ThrowsAsync<ObjectDisposedException>(() =>
             consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
         await consumer.DisposeAsync();
@@ -2593,7 +2593,7 @@ public sealed class InMemoryConsumerFaultTests
         }
 
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(0);
-        await Assert.That(cluster.GetCommittedOffset(GroupId, Partition)).IsEqualTo(1);
+        await Assert.That(cluster.GetCommittedOffset(GroupId, s_partition)).IsEqualTo(1);
         _ = await Assert.ThrowsAsync<ObjectDisposedException>(() =>
             consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
     }
@@ -2622,7 +2622,7 @@ public sealed class InMemoryConsumerFaultTests
 
         await Assert.That(failure!.CancellationToken).IsEqualTo(cancellation.Token);
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(1);
-        await Assert.That(cluster.GetCommittedOffset(GroupId, Partition)).IsNull();
+        await Assert.That(cluster.GetCommittedOffset(GroupId, s_partition)).IsNull();
         _ = await Assert.ThrowsAsync<ObjectDisposedException>(() =>
             consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
         await consumer.DisposeAsync();
@@ -2646,7 +2646,7 @@ public sealed class InMemoryConsumerFaultTests
         await consumer.CloseAsync();
 
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(1);
-        await Assert.That(cluster.GetCommittedOffset(GroupId, Partition)).IsNull();
+        await Assert.That(cluster.GetCommittedOffset(GroupId, s_partition)).IsNull();
         _ = await Assert.ThrowsAsync<ObjectDisposedException>(() =>
             consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
     }
@@ -2671,11 +2671,11 @@ public sealed class InMemoryConsumerFaultTests
 
         await Assert.That(secondClose).IsSameReferenceAs(firstClose);
         await Assert.That(secondClose.IsCompleted).IsFalse();
-        await Assert.That(cluster.GetCommittedOffset(GroupId, Partition)).IsNull();
+        await Assert.That(cluster.GetCommittedOffset(GroupId, s_partition)).IsNull();
         await Assert.That(barrier.Release()).IsTrue();
         await Task.WhenAll(firstClose, secondClose);
 
-        await Assert.That(cluster.GetCommittedOffset(GroupId, Partition)).IsEqualTo(1);
+        await Assert.That(cluster.GetCommittedOffset(GroupId, s_partition)).IsEqualTo(1);
     }
 
     [Test]
@@ -2698,7 +2698,7 @@ public sealed class InMemoryConsumerFaultTests
         await Assert.That(barrier.Release()).IsTrue();
         await close;
 
-        await Assert.That(cluster.GetCommittedOffset(GroupId, Partition)).IsEqualTo(1);
+        await Assert.That(cluster.GetCommittedOffset(GroupId, s_partition)).IsEqualTo(1);
     }
 
     [Test]
@@ -2727,7 +2727,7 @@ public sealed class InMemoryConsumerFaultTests
         await Assert.That(barrier.Release()).IsTrue();
         await staleClose;
 
-        await Assert.That(cluster.GetCommittedOffset(GroupId, Partition)).IsEqualTo(9);
+        await Assert.That(cluster.GetCommittedOffset(GroupId, s_partition)).IsEqualTo(9);
     }
 
     [Test]
@@ -2745,7 +2745,7 @@ public sealed class InMemoryConsumerFaultTests
 
         await consumer.CommitAsync(offsets.Select(static offset => offset));
 
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsEqualTo(1);
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsEqualTo(1);
     }
 
     [Test]
@@ -2782,7 +2782,7 @@ public sealed class InMemoryConsumerFaultTests
 
         await consumer.CommitAsync(offsets);
 
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsEqualTo(1);
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsEqualTo(1);
     }
 
     [Test]
@@ -2799,12 +2799,12 @@ public sealed class InMemoryConsumerFaultTests
         await consumer.CommitAsync();
 
         await Assert.That(actual).IsSameReferenceAs(failure);
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsNull();
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsNull();
 
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 0, 1));
         await consumer.CommitAsync();
 
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsEqualTo(1);
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsEqualTo(1);
     }
 
     [Test]
@@ -2823,7 +2823,7 @@ public sealed class InMemoryConsumerFaultTests
         await consumer.CommitAsync();
 
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(1);
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsEqualTo(1);
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsEqualTo(1);
     }
 
     [Test]
@@ -2842,7 +2842,7 @@ public sealed class InMemoryConsumerFaultTests
         consumer.StoreOffsets(offsets);
         await consumer.CommitAsync();
 
-        await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsEqualTo(1);
+        await Assert.That(await consumer.GetCommittedOffsetAsync(s_partition)).IsEqualTo(1);
     }
 
     [Test]
@@ -2965,7 +2965,7 @@ public sealed class InMemoryConsumerFaultTests
         await Assert.That(actual.Message).Contains("automatic commit fault");
         await Assert.That(consume is not null).IsTrue();
         await Assert.That(consumer.Subscription).IsEquivalentTo([Topic]);
-        await Assert.That(consumer.Assignment).IsEquivalentTo([Partition]);
+        await Assert.That(consumer.Assignment).IsEquivalentTo([s_partition]);
         await Assert.That(commitBarrier.Release()).IsTrue();
         await consume!;
     }
@@ -2992,7 +2992,7 @@ public sealed class InMemoryConsumerFaultTests
         consumer.Subscribe(topics);
 
         await Assert.That(consumer.Subscription).IsEquivalentTo([Topic]);
-        await Assert.That(consumer.Assignment).IsEquivalentTo([Partition]);
+        await Assert.That(consumer.Assignment).IsEquivalentTo([s_partition]);
     }
 
     [Arguments("Subscribe")]
@@ -3045,7 +3045,7 @@ public sealed class InMemoryConsumerFaultTests
 
         await Assert.That(actual).IsSameReferenceAs(failure);
         await Assert.That(consumer.Subscription).IsEquivalentTo([Topic]);
-        await Assert.That(consumer.Assignment).IsEquivalentTo([Partition]);
+        await Assert.That(consumer.Assignment).IsEquivalentTo([s_partition]);
 
         consumer.Subscribe("payments");
 
@@ -3087,9 +3087,9 @@ public sealed class InMemoryConsumerFaultTests
             new KafkaFaultScope(KafkaFaultOperation.Rebalance),
             failure);
 
-        consumer.Assign(Partition);
+        consumer.Assign(s_partition);
         consumer.IncrementalAssign([new TopicPartitionOffset(Topic, 0, 0)]);
-        consumer.IncrementalUnassign([Partition]);
+        consumer.IncrementalUnassign([s_partition]);
         consumer.Unassign();
 
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(3);

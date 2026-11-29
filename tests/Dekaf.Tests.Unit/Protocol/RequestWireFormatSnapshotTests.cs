@@ -17,7 +17,7 @@ public class RequestWireFormatSnapshotTests
     private const int CorrelationId = 0x10203040;
     private const string ClientId = "dekaf-snapshot";
 
-    private static readonly IReadOnlyDictionary<string, Type> RequestTypes = typeof(IKafkaMessage).Assembly
+    private static readonly IReadOnlyDictionary<string, Type> s_requestTypes = typeof(IKafkaMessage).Assembly
         .GetTypes()
         .Where(static type => !type.IsAbstract && GetRequestInterface(type) is not null)
         .OrderBy(static type => type.FullName, StringComparer.Ordinal)
@@ -27,7 +27,7 @@ public class RequestWireFormatSnapshotTests
     [MethodDataSource(nameof(RequestVersions))]
     public async Task SerializedRequestFrame_MatchesGoldenSnapshot(string requestType, short version)
     {
-        Type type = RequestTypes[requestType];
+        Type type = s_requestTypes[requestType];
         object request = DeterministicRequestFactory.Create(type);
         KafkaRequestSerializer.SerializedRequest serialized = KafkaRequestSerializer.Serialize(type, request, version);
         ApiKey apiKey = GetStaticProperty<ApiKey>(type, "ApiKey");
@@ -70,7 +70,7 @@ public class RequestWireFormatSnapshotTests
 
     public static IEnumerable<(string RequestType, short Version)> RequestVersions()
     {
-        foreach ((string name, Type type) in RequestTypes)
+        foreach ((string name, Type type) in s_requestTypes)
         {
             short lowestVersion = GetStaticProperty<short>(type, "LowestSupportedVersion");
             short highestVersion = GetStaticProperty<short>(type, "HighestSupportedVersion");
@@ -84,7 +84,7 @@ public class RequestWireFormatSnapshotTests
 
     private static class KafkaRequestSerializer
     {
-        private static readonly MethodInfo SerializeCoreMethod = typeof(KafkaRequestSerializer)
+        private static readonly MethodInfo s_serializeCoreMethod = typeof(KafkaRequestSerializer)
             .GetMethod(nameof(SerializeCore), BindingFlags.NonPublic | BindingFlags.Static)!;
 
         public static SerializedRequest Serialize(Type requestType, object request, short version)
@@ -95,7 +95,7 @@ public class RequestWireFormatSnapshotTests
 
             try
             {
-                return (SerializedRequest)SerializeCoreMethod
+                return (SerializedRequest)s_serializeCoreMethod
                     .MakeGenericMethod(requestType, responseType)
                     .Invoke(null, [request, version])!;
             }
@@ -136,7 +136,7 @@ public class RequestWireFormatSnapshotTests
 
     private static class DeterministicRequestFactory
     {
-        private static readonly Guid FixedGuid = new("00112233-4455-6677-8899-aabbccddeeff");
+        private static readonly Guid s_fixedGuid = new("00112233-4455-6677-8899-aabbccddeeff");
 
         public static object Create(Type requestType)
         {
@@ -168,7 +168,7 @@ public class RequestWireFormatSnapshotTests
 
             if (type == typeof(Guid))
             {
-                return FixedGuid;
+                return s_fixedGuid;
             }
 
             if (type == typeof(bool))

@@ -76,7 +76,7 @@ public sealed class ProducerLeakUnderLoadTests
             await Assert.That(retainedGrowth).IsLessThan(MaxRetainedGrowthBytes);
 
 #if DEBUG
-            var counters = ProducerDebugCounters.GetSnapshot();
+            ProducerDebugCounterSnapshot counters = ProducerDebugCounters.GetSnapshot();
             await Assert.That(counters.MessagesAppended).IsEqualTo(2 * Appenders * MessagesPerAppender);
             await Assert.That(counters.CompletionSourcesStoredInBatch).IsEqualTo(totalAwaited);
             await Assert.That(counters.CompletionSourcesCompleted + counters.CompletionSourcesFailed)
@@ -165,8 +165,8 @@ public sealed class ProducerLeakUnderLoadTests
             await Assert.That(accumulator.PendingAppendCountForTest).IsEqualTo(0);
 
 #if DEBUG
-            var snapshot = ProducerDebugCounters.GetSnapshot();
-            var awaited = appenderResults.Sum(static r => r.CompletionTasks.Count);
+            ProducerDebugCounterSnapshot snapshot = ProducerDebugCounters.GetSnapshot();
+            int awaited = appenderResults.Sum(static r => r.CompletionTasks.Count);
             await Assert.That(snapshot.CompletionSourcesStoredInBatch).IsEqualTo(awaited);
             await Assert.That(snapshot.CompletionSourcesCompleted + snapshot.CompletionSourcesFailed)
                 .IsEqualTo(awaited);

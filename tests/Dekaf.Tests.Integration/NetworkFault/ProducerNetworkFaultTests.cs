@@ -18,13 +18,13 @@ namespace Dekaf.Tests.Integration.NetworkFault;
 public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kafka)
 {
     private const int MessagesPerWave = 20;
-    private static readonly TimeSpan TestTimeout = TimeSpan.FromMinutes(3);
-    private static readonly TimeSpan FaultDuration = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan s_testTimeout = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan s_faultDuration = TimeSpan.FromSeconds(2);
 
     [Test]
     public async Task ProduceAsync_ConnectionResetWithRequestsInFlight_DeliversEveryRecordOnceInOrder()
     {
-        using var testTimeout = new CancellationTokenSource(TestTimeout);
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
         CancellationToken cancellationToken = testTimeout.Token;
 
         await ProduceThroughFaultAsync(
@@ -35,7 +35,7 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
     [Test]
     public async Task ProduceAsync_ConnectionCutMidResponse_DeliversEveryRecordOnceInOrder()
     {
-        using var testTimeout = new CancellationTokenSource(TestTimeout);
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
         CancellationToken cancellationToken = testTimeout.Token;
 
         // Ten bytes is less than any response frame, so the broker appends the batch and the
@@ -49,7 +49,7 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
     [Test]
     public async Task ProduceAsync_SharedClientResponsesBlackHoled_ShorterProducerRequestTimeoutOpensNewConnection()
     {
-        using var testTimeout = new CancellationTokenSource(TestTimeout);
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
         CancellationToken cancellationToken = testTimeout.Token;
         string topic = await kafka.CreateTestTopicAsync();
         using var handshakes = new ConnectionHandshakeObserver();
@@ -104,7 +104,7 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
     [Test]
     public async Task InitTransactionsAsync_BlackHoledCoordinator_TimesOutWithinMaxBlockAndRecovers()
     {
-        using var testTimeout = new CancellationTokenSource(TestTimeout);
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
         CancellationToken cancellationToken = testTimeout.Token;
         string topic = await kafka.CreateTestTopicAsync();
         var maxBlock = TimeSpan.FromSeconds(3);
@@ -149,7 +149,7 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
     [Test]
     public async Task CommitAsync_BlackHoledCoordinator_TimesOutWithinMaxBlock_AndTheTransactionStaysAtomic()
     {
-        using var testTimeout = new CancellationTokenSource(TestTimeout);
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
         CancellationToken cancellationToken = testTimeout.Token;
         string topic = await kafka.CreateTestTopicAsync();
         string transactionalId = $"network-fault-commit-{Guid.NewGuid():N}";
@@ -250,7 +250,7 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
             // A handshake after the injection means the fault cut the connection and the client
             // is reconnecting into it, so the test cannot pass on a fault that never bit.
             await handshakes.WaitForHandshakeAfterAsync(handshakesBeforeFault, cancellationToken);
-            await Task.Delay(FaultDuration, cancellationToken);
+            await Task.Delay(s_faultDuration, cancellationToken);
         }
         finally
         {

@@ -14,9 +14,9 @@ public sealed class TopologyDescriptionKafkaContainer : KafkaContainerDefault
 {
     public const string FailingDeleteGroupPrefix = "dekaf-delete-fails-";
 
-    private static readonly bool PluginSupported = SupportsVersion(ImageTag, 440);
+    private static readonly bool s_pluginSupported = SupportsVersion(ImageTag, 440);
 
-    private readonly IFutureDockerImage? _image = PluginSupported
+    private readonly IFutureDockerImage? _image = s_pluginSupported
         ? new ImageFromDockerfileBuilder()
             .WithName($"apache/kafka:dekaf-topology-description-{Guid.NewGuid():N}")
             .WithDockerfileDirectory(Path.Combine(AppContext.BaseDirectory, "TopologyDescriptionPlugin"))

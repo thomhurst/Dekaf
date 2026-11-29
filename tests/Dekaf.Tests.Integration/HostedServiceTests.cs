@@ -75,13 +75,13 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
 
             for (int wave = 0; wave < 2; wave++)
             {
-                const int messagesPerWave = 5;
-                for (int i = 0; i < messagesPerWave; i++)
+                const int MessagesPerWave = 5;
+                for (int i = 0; i < MessagesPerWave; i++)
                 {
                     await producer.ProduceAsync(topic, $"key-{wave}-{i}", $"value-{wave}-{i}", CancellationToken.None);
                 }
 
-                int expectedOffset = 1 + (wave + 1) * messagesPerWave;
+                int expectedOffset = 1 + (wave + 1) * MessagesPerWave;
                 await WaitForConditionAsync(
                     () => receivedMessages.Count == expectedOffset,
                     TimeSpan.FromSeconds(30),
@@ -108,7 +108,7 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
         string topic = await KafkaContainer.CreateTestTopicAsync();
         string groupId = $"hosted-service-{Guid.NewGuid():N}";
         var receivedMessages = new ConcurrentBag<string>();
-        const int messageCount = 5;
+        const int MessageCount = 5;
 
         // Create and initialize the producer BEFORE starting the host.
         // This ensures the producer's connection and metadata are established
@@ -152,7 +152,7 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
             TimeSpan.FromSeconds(30),
             description: "hosted consumer partition assignment");
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -164,10 +164,10 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
 
         // Wait for messages to be processed
         await WaitForConditionAsync(
-            () => receivedMessages.Count >= messageCount,
+            () => receivedMessages.Count >= MessageCount,
             TimeSpan.FromSeconds(30));
 
-        await Assert.That(receivedMessages.Count).IsGreaterThanOrEqualTo(messageCount);
+        await Assert.That(receivedMessages.Count).IsGreaterThanOrEqualTo(MessageCount);
 
         using var stopCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await host.StopAsync(stopCts.Token).ConfigureAwait(false);
@@ -231,10 +231,10 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
     [Test]
     public async Task KeyedSameServiceAndGroup_RebalancesAndProcessesEveryPartition()
     {
-        const int partitionCount = 10;
-        const string firstServiceKey = "orders-1";
-        const string secondServiceKey = "orders-2";
-        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
+        const int PartitionCount = 10;
+        const string FirstServiceKey = "orders-1";
+        const string SecondServiceKey = "orders-2";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: PartitionCount);
         string groupId = $"hosted-scale-out-{Guid.NewGuid():N}";
         var tracker = new ScaleOutTracker();
 
@@ -256,24 +256,24 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
                     .WithAutoOffsetReset(AutoOffsetReset.Earliest);
             }
 
-            dekaf.AddConsumerService<ScaleOutConsumerService, string, string>(firstServiceKey, Configure);
-            dekaf.AddConsumerService<ScaleOutConsumerService, string, string>(secondServiceKey, Configure);
+            dekaf.AddConsumerService<ScaleOutConsumerService, string, string>(FirstServiceKey, Configure);
+            dekaf.AddConsumerService<ScaleOutConsumerService, string, string>(SecondServiceKey, Configure);
         });
 
         IHost host = builder.Build();
-        IKafkaConsumer<string, string> firstConsumer = host.Services.GetRequiredKeyedService<IKafkaConsumer<string, string>>(firstServiceKey);
-        IKafkaConsumer<string, string> secondConsumer = host.Services.GetRequiredKeyedService<IKafkaConsumer<string, string>>(secondServiceKey);
+        IKafkaConsumer<string, string> firstConsumer = host.Services.GetRequiredKeyedService<IKafkaConsumer<string, string>>(FirstServiceKey);
+        IKafkaConsumer<string, string> secondConsumer = host.Services.GetRequiredKeyedService<IKafkaConsumer<string, string>>(SecondServiceKey);
 
         try
         {
             await host.StartAsync().ConfigureAwait(false);
 
             await WaitForConditionAsync(
-                () => HasEvenNonOverlappingAssignment(firstConsumer, secondConsumer, topic, partitionCount),
+                () => HasEvenNonOverlappingAssignment(firstConsumer, secondConsumer, topic, PartitionCount),
                 TimeSpan.FromSeconds(30));
 
-            string[] expectedValues = new string[partitionCount];
-            for (int partition = 0; partition < partitionCount; partition++)
+            string[] expectedValues = new string[PartitionCount];
+            for (int partition = 0; partition < PartitionCount; partition++)
             {
                 string value = $"partition-{partition}";
                 expectedValues[partition] = value;
@@ -287,7 +287,7 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
             }
 
             await WaitForConditionAsync(
-                () => tracker.Processed.Count >= partitionCount,
+                () => tracker.Processed.Count >= PartitionCount,
                 TimeSpan.FromSeconds(30));
 
             ScaleOutProcessedMessage[] processed = tracker.Processed.ToArray();
@@ -299,7 +299,7 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
             foreach (IGrouping<int, ScaleOutProcessedMessage> serviceRecords in processed.GroupBy(message => message.ServiceId))
             {
                 await Assert.That(serviceRecords.Select(message => message.Partition).Distinct().Count())
-                    .IsEqualTo(partitionCount / 2);
+                    .IsEqualTo(PartitionCount / 2);
             }
         }
         finally

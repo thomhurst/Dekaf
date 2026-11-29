@@ -517,14 +517,14 @@ public class PartitionedCompletionStorageTests
     [Arguments(4097)]
     public async Task LargeReservation_InitializesOnlyPublishedChunks(int published)
     {
-        const int capacity = 131072;
+        const int Capacity = 131072;
         // Rent and clear an exclusively owned slab, then return it to this thread's
         // pool slot. No await or parallel test may replace it before the next rent.
-        CompletedOffsetNode[] slab = ArrayPool<CompletedOffsetNode>.Shared.Rent(capacity);
+        CompletedOffsetNode[] slab = ArrayPool<CompletedOffsetNode>.Shared.Rent(Capacity);
         Array.Clear(slab);
         ArrayPool<CompletedOffsetNode>.Shared.Return(slab);
         PartitionLane<string, string> lane = CreateLane();
-        OffsetCompletionBatch batch = lane.CreateCompletionBatch(capacity)!;
+        OffsetCompletionBatch batch = lane.CreateCompletionBatch(Capacity)!;
         bool reusedSlab = ReferenceEquals(slab, batch.Nodes);
         int initializedBeforePublication = CountInitializedNodes(slab);
         var records = new ConsumeResult<string, string>[published];
@@ -560,7 +560,7 @@ public class PartitionedCompletionStorageTests
         // A partially initialized slab must preserve its existing nodes and grow
         // its initialized prefix when the next fetch publishes another chunk.
         CompletedOffsetNode firstNode = slab[0];
-        OffsetCompletionBatch next = lane.CreateCompletionBatch(capacity)!;
+        OffsetCompletionBatch next = lane.CreateCompletionBatch(Capacity)!;
         bool reusedPartialSlab = ReferenceEquals(slab, next.Nodes);
         int nextPublished = published == 0 ? 0 : published + 1024;
         for (int index = 0; index < nextPublished; index++)
@@ -590,19 +590,19 @@ public class PartitionedCompletionStorageTests
     [NotInParallel]
     public async Task ConcurrentPublicationAcrossChunks_ReservesBeforeFragmentedCompletion()
     {
-        const int count = 4098;
-        CompletedOffsetNode[] slab = ArrayPool<CompletedOffsetNode>.Shared.Rent(count);
+        const int Count = 4098;
+        CompletedOffsetNode[] slab = ArrayPool<CompletedOffsetNode>.Shared.Rent(Count);
         Array.Clear(slab);
         ArrayPool<CompletedOffsetNode>.Shared.Return(slab);
         PartitionLane<string, string> lane = CreateLane();
-        OffsetCompletionBatch batch = lane.CreateCompletionBatch(count)!;
+        OffsetCompletionBatch batch = lane.CreateCompletionBatch(Count)!;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var writer = Task.Run(async () =>
         {
             int published = 0;
             try
             {
-                for (; published < count; published++)
+                for (; published < Count; published++)
                 {
                     var message = new ConsumeResult<string, string>("completion", 0, 10 + published * 2L,
                         "key", "value", null, 0, TimestampType.CreateTime, 1);
@@ -618,7 +618,7 @@ public class PartitionedCompletionStorageTests
             }
         }, timeout.Token);
 
-        for (int index = 0; index < count; index += 2)
+        for (int index = 0; index < Count; index += 2)
         {
             ConsumeResult<string, string> first;
             while (!lane.TryReadMessage(out first))
@@ -637,7 +637,7 @@ public class PartitionedCompletionStorageTests
         }
 
         await writer.WaitAsync(timeout.Token);
-        await Assert.That(lane.GetCommitOffset()?.Offset).IsEqualTo(10 + (count - 1) * 2L + 1);
+        await Assert.That(lane.GetCommitOffset()?.Offset).IsEqualTo(10 + (Count - 1) * 2L + 1);
         await Assert.That(batch.Nodes).IsNull();
     }
 

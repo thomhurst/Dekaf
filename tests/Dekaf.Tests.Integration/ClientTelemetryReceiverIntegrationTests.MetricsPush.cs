@@ -11,7 +11,7 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests
     [Timeout(120_000)]
     public async Task MetricsPushDisabled_ClientsWorkWithoutSendingTelemetry(CancellationToken cancellationToken)
     {
-        const string applicationName = "com.example.telemetry.optout.depth";
+        const string ApplicationName = "com.example.telemetry.optout.depth";
         string clientId = $"telemetry-optout-{Guid.NewGuid():N}";
         string topic = await kafka.CreateTestTopicAsync(partitions: 1);
         await using (IAdminClient configAdmin = kafka.CreateAdminClient())
@@ -20,15 +20,15 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests
             {
                 [new ConfigResource { Type = ConfigResourceType.ClientMetrics, Name = clientId }] =
                 [
-                    ConfigAlter.Set("metrics", applicationName),
+                    ConfigAlter.Set("metrics", ApplicationName),
                     ConfigAlter.Set("interval.ms", "500"),
                     ConfigAlter.Set("match", $"client_id={clientId}")
                 ]
             }, cancellationToken: cancellationToken);
         }
 
-        await kafka.WaitForSubscriptionAsync(clientId, [applicationName], 500, cancellationToken);
-        var metric = new ApplicationTelemetryMetric(applicationName, ApplicationTelemetryMetricKind.Gauge, () => 1);
+        await kafka.WaitForSubscriptionAsync(clientId, [ApplicationName], 500, cancellationToken);
+        var metric = new ApplicationTelemetryMetric(ApplicationName, ApplicationTelemetryMetricKind.Gauge, () => 1);
 
         // Each opted-out client still runs its Kafka operations through initialization,
         // normal work and disposal. The share consumer's offset-reset setting also runs its

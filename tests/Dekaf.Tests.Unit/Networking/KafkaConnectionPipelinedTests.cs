@@ -28,12 +28,12 @@ public sealed class KafkaConnectionPipelinedTests
         };
 
         var connection = new KafkaConnection("localhost", 9092);
-        const int correlationId = 42;
+        const int CorrelationId = 42;
         await ReservePendingRequestSlotAsync(connection);
         var request = new PooledPendingRequest();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
         ValueTask<PooledResponseBuffer> pendingTask = request.AsValueTask();
-        AddPendingRequest(connection, correlationId, request);
+        AddPendingRequest(connection, CorrelationId, request);
 
         try
         {
@@ -49,7 +49,7 @@ public sealed class KafkaConnectionPipelinedTests
                 }
                 finally
                 {
-                    removed = TryRemovePendingRequest(connection, correlationId);
+                    removed = TryRemovePendingRequest(connection, CorrelationId);
                 }
             });
 
@@ -464,8 +464,8 @@ public sealed class KafkaConnectionPipelinedTests
     {
         var connection = new KafkaConnection("localhost", 9092);
         int correlationId = 123;
-        const int payloadSize = 8; // correlation id + a v0 header-only body
-        byte[] frame = ResponseFrameTestHelpers.BuildFrame(correlationId, payloadSize);
+        const int PayloadSize = 8; // correlation id + a v0 header-only body
+        byte[] frame = ResponseFrameTestHelpers.BuildFrame(correlationId, PayloadSize);
 
         using var stream = new ScriptedReadStream([frame], blockAfterChunks: true);
         using ResponseFrameReader frameReader = CreateFrameReader(stream);
@@ -481,7 +481,7 @@ public sealed class KafkaConnectionPipelinedTests
         Task receiveTask = StartReceiveLoop(connection, receiveCts.Token);
 
         PooledResponseBuffer response = await requestTask.WaitAsync(TimeSpan.FromSeconds(2));
-        await Assert.That(response.Length).IsEqualTo(payloadSize - 4); // header (correlation id) sliced off
+        await Assert.That(response.Length).IsEqualTo(PayloadSize - 4); // header (correlation id) sliced off
         response.Dispose();
 
         await receiveCts.CancelAsync();

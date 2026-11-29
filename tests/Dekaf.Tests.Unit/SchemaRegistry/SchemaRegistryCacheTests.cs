@@ -18,7 +18,7 @@ namespace Dekaf.Tests.Unit.SchemaRegistry;
 
 public sealed class SchemaRegistryCacheTests
 {
-    private static readonly JsonSerializerOptions CamelCaseJsonOptions = new()
+    private static readonly JsonSerializerOptions s_camelCaseJsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
@@ -228,10 +228,10 @@ public sealed class SchemaRegistryCacheTests
     {
         var cache = new SubjectSchemaIdCache();
 
-        const int extraEntries = 2;
+        const int ExtraEntries = 2;
         int overflowEntryCount = SubjectSchemaIdCache.FixedOverflowCapacity
             + SubjectSchemaIdCache.TurnoverRetentionCapacity
-            + extraEntries;
+            + ExtraEntries;
         for (int i = 0; i < SubjectSchemaIdCache.MaxCachedEntries + overflowEntryCount; i++)
         {
             _ = cache.GetOrAdd(
@@ -253,7 +253,7 @@ public sealed class SchemaRegistryCacheTests
         }
 
         for (int index = SubjectSchemaIdCache.FixedOverflowCapacity;
-             index < SubjectSchemaIdCache.FixedOverflowCapacity + extraEntries;
+             index < SubjectSchemaIdCache.FixedOverflowCapacity + ExtraEntries;
              index++)
         {
             await Assert.That(cache.TryGet(
@@ -262,7 +262,7 @@ public sealed class SchemaRegistryCacheTests
                 out _)).IsFalse();
         }
 
-        for (int index = SubjectSchemaIdCache.FixedOverflowCapacity + extraEntries;
+        for (int index = SubjectSchemaIdCache.FixedOverflowCapacity + ExtraEntries;
              index < overflowEntryCount;
              index++)
         {
@@ -351,9 +351,9 @@ public sealed class SchemaRegistryCacheTests
         var turnover = (Array)turnoverField.GetValue(cache)!;
         object firstSlot = turnover.GetValue(0)!;
         FieldInfo versionField = firstSlot.GetType().GetField("_version", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        const int stableVersion = 2;
-        const int writerOwnedVersion = 3;
-        versionField.SetValue(firstSlot, writerOwnedVersion);
+        const int StableVersion = 2;
+        const int WriterOwnedVersion = 3;
+        versionField.SetValue(firstSlot, WriterOwnedVersion);
 
         string turnoverTopic = $"preemption-{SubjectSchemaIdCache.MaxCachedEntries + SubjectSchemaIdCache.FixedOverflowCapacity}";
         Task<bool> lookup = Task.Run(() => cache.TryGet(turnoverTopic, isKey: false, out _));
@@ -363,7 +363,7 @@ public sealed class SchemaRegistryCacheTests
         }
         finally
         {
-            versionField.SetValue(firstSlot, stableVersion);
+            versionField.SetValue(firstSlot, StableVersion);
         }
     }
 
@@ -767,7 +767,7 @@ public sealed class SchemaRegistryCacheTests
         await Assert.That(written[0]).IsEqualTo((byte)0);
         await Assert.That(schemaId).IsEqualTo(registry.GetSchemaId("topic-value"));
 
-        byte[] expectedPayload = JsonSerializer.SerializeToUtf8Bytes(payload, CamelCaseJsonOptions);
+        byte[] expectedPayload = JsonSerializer.SerializeToUtf8Bytes(payload, s_camelCaseJsonOptions);
         await Assert.That(actualPayload).IsEquivalentTo(expectedPayload);
         await Assert.That(registry.GetCallCount("topic-value")).IsEqualTo(1);
     }

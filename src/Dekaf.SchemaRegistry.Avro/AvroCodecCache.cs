@@ -31,10 +31,10 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
 {
     internal static readonly AvroSchemaLogicalComparer Instance = new();
 
-    private static readonly JTokenEqualityComparer JTokenComparer = new();
+    private static readonly JTokenEqualityComparer s_jTokenComparer = new();
 
     [ThreadStatic]
-    private static AvroSchemaComparisonState? _state;
+    private static AvroSchemaComparisonState? s_state;
 
     private AvroSchemaLogicalComparer()
     {
@@ -52,7 +52,7 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
             return false;
         }
 
-        AvroSchemaComparisonState state = _state ??= new AvroSchemaComparisonState();
+        AvroSchemaComparisonState state = s_state ??= new AvroSchemaComparisonState();
         state.EqualityPairs.Clear();
         try
         {
@@ -66,7 +66,7 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
 
     public int GetHashCode(AvroSchema schema)
     {
-        AvroSchemaComparisonState state = _state ??= new AvroSchemaComparisonState();
+        AvroSchemaComparisonState state = s_state ??= new AvroSchemaComparisonState();
         state.HashedSchemas.Clear();
         try
         {
@@ -184,7 +184,7 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
     {
         return string.Equals(x.Name, y.Name, StringComparison.Ordinal) &&
         OptionalStringEquals(x.Documentation, y.Documentation) &&
-        JTokenComparer.Equals(x.DefaultValue, y.DefaultValue) &&
+        s_jTokenComparer.Equals(x.DefaultValue, y.DefaultValue) &&
         x.Ordering == y.Ordering &&
         StringListEquals(x.Aliases, y.Aliases) &&
         PropertiesEqual(
@@ -373,7 +373,7 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
         int hash = Combine(GetStringHashCode(field.Name), GetOptionalStringHashCode(field.Documentation));
         hash = Combine(
             hash,
-            field.DefaultValue is null ? 0 : JTokenComparer.GetHashCode(field.DefaultValue));
+            field.DefaultValue is null ? 0 : s_jTokenComparer.GetHashCode(field.DefaultValue));
         hash = Combine(hash, (int?)field.Ordering ?? -1);
         hash = Combine(hash, GetStringListHashCode(field.Aliases));
         hash = Combine(

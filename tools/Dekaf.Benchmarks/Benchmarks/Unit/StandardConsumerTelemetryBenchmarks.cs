@@ -10,7 +10,7 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 [MemoryDiagnoser]
 public class StandardConsumerTelemetryBenchmarks
 {
-    private static readonly string[] MetricPrefixes = ["org.apache.kafka.consumer."];
+    private static readonly string[] s_metricPrefixes = ["org.apache.kafka.consumer."];
     private KafkaConsumer<Ignore, ReadOnlyMemory<byte>> _consumer = null!;
 
     [Params(false, true)]
@@ -34,7 +34,7 @@ public class StandardConsumerTelemetryBenchmarks
             object collector = BufferedConsumerHarness.GetPrivateField(_consumer, "_telemetryMetricCollector")!;
             // Enable the new subscription on the candidate; the baseline has no standard recorder.
             collector.GetType().GetMethod("Subscribe", BindingFlags.Instance | BindingFlags.NonPublic)?
-                .Invoke(collector, [MetricPrefixes]);
+                .Invoke(collector, [s_metricPrefixes]);
         }
     }
 

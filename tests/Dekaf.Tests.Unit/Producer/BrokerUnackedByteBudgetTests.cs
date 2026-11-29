@@ -9,7 +9,7 @@ namespace Dekaf.Tests.Unit.Producer;
 /// </summary>
 public sealed class BrokerUnackedByteBudgetTests
 {
-    private static readonly long T0 = Stopwatch.Frequency;
+    private static readonly long s_t0 = Stopwatch.Frequency;
 
     private static long Seconds(double seconds)
     {
@@ -82,7 +82,7 @@ public sealed class BrokerUnackedByteBudgetTests
             initialRequestBytes: 100,
             latencyGovernorEnabled: true);
 
-        long now = T0;
+        long now = s_t0;
         long admissionBlocks = 0L;
         for (int i = 0; i < 64; i++)
         {
@@ -105,7 +105,7 @@ public sealed class BrokerUnackedByteBudgetTests
 
         // The first acknowledgement ends the gate at the slow-start window, not the full
         // optimistic initial size — a cold broker never receives one unmeasured burst.
-        long now = T0 + Seconds(0.001);
+        long now = s_t0 + Seconds(0.001);
         budget.OnAcked(
             ackedBytes: 100,
             budget.SnapshotDelivery(now - Seconds(0.001), appLimited: false),
@@ -130,10 +130,10 @@ public sealed class BrokerUnackedByteBudgetTests
     {
         BrokerUnackedByteBudget budget = CreateColdStartBudget();
 
-        budget.SetCap(capBytes: 30_000, coldStartBudgetBytes: 300, nowTicks: T0);
+        budget.SetCap(capBytes: 30_000, coldStartBudgetBytes: 300, nowTicks: s_t0);
         await Assert.That(budget.BudgetBytes).IsEqualTo(300);
 
-        budget.SetCap(capBytes: 10_000, coldStartBudgetBytes: 100, nowTicks: T0);
+        budget.SetCap(capBytes: 10_000, coldStartBudgetBytes: 100, nowTicks: s_t0);
         await Assert.That(budget.BudgetBytes).IsEqualTo(100);
     }
 
@@ -162,7 +162,7 @@ public sealed class BrokerUnackedByteBudgetTests
         await Assert.That(budget.BudgetBytes).IsEqualTo(200);
 
         // Slow start still owns subsequent growth once clean acknowledged passes complete.
-        long now = T0 + Seconds(0.001);
+        long now = s_t0 + Seconds(0.001);
         budget.OnAcked(
             ackedBytes: 100,
             budget.SnapshotDelivery(now - Seconds(0.001), appLimited: false),
@@ -176,7 +176,7 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task DelayOverTarget_DescendsBelowLegacyFloorThenWithholdsGrowth()
     {
         BrokerWindowController controller = CreateController(latencyGovernorEnabled: true);
-        long now = T0;
+        long now = s_t0;
         long admissionBlocks = 0L;
         _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
 
@@ -226,7 +226,7 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task DelayOverTarget_ProbesDownByQuarterWindow()
     {
         BrokerWindowController controller = CreateController(latencyGovernorEnabled: true);
-        long now = T0;
+        long now = s_t0;
         long admissionBlocks = 0L;
 
         // A fixed ambient delay lets slow start reach its optimistic 16-quantum window. Once
@@ -261,7 +261,7 @@ public sealed class BrokerUnackedByteBudgetTests
             capBytes: 1_000,
             initialRequestBytes: 100,
             latencyGovernorEnabled: true);
-        long now = T0;
+        long now = s_t0;
         long admissionBlocks = 0L;
 
         for (int pass = 0; pass < 4; pass++)
@@ -287,7 +287,7 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task AcceleratedDescent_StopsAtNormalPipelineFloor()
     {
         BrokerWindowController controller = CreateController(latencyGovernorEnabled: true);
-        long now = T0;
+        long now = s_t0;
         long admissionBlocks = 0L;
 
         for (int pass = 0; pass < 4; pass++)
@@ -343,7 +343,7 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task RejectedAcceleratedDescent_RetriesWithNormalStep()
     {
         BrokerWindowController controller = CreateController(latencyGovernorEnabled: true);
-        long now = T0;
+        long now = s_t0;
         long admissionBlocks = 0L;
 
         for (int pass = 0; pass < 4; pass++)
@@ -389,7 +389,7 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task DeepDescent_RequiresDemonstratedDelayGain()
     {
         BrokerWindowController controller = CreateController(latencyGovernorEnabled: true);
-        long now = T0;
+        long now = s_t0;
         long admissionBlocks = 0L;
         _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
 
@@ -412,7 +412,7 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task DelayUnderTarget_KeepsLegacyFloor()
     {
         BrokerWindowController controller = CreateController(latencyGovernorEnabled: true);
-        long now = T0;
+        long now = s_t0;
         long admissionBlocks = 0L;
         _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
 
@@ -430,7 +430,7 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task BlockedDemand_RecoversWindowWithoutGoodputGain()
     {
         BrokerWindowController controller = CreateController();
-        long now = T0;
+        long now = s_t0;
         long admissionBlocks = 0L;
         _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
 
@@ -449,7 +449,7 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task SlowStart_StopsDoublingWhenDelayGrowsOverTarget()
     {
         BrokerWindowController controller = CreateController(latencyGovernorEnabled: true);
-        long now = T0;
+        long now = s_t0;
 
         // First pass: on-target delay records the baseline and doubles (200 -> 400).
         for (int i = 0; i < 8; i++)
@@ -481,7 +481,7 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task SlowStart_AmbientOverTargetDelayKeepsDoubling()
     {
         BrokerWindowController controller = CreateController(latencyGovernorEnabled: true);
-        long now = T0;
+        long now = s_t0;
 
         // A fixed 50ms delay that does not respond to the window (slow broker, long link)
         // is over target from the first acknowledgement but shows no growth between
@@ -500,7 +500,7 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task AdmissionWait_AloneDrivesDescentBelowLegacyFloor()
     {
         BrokerWindowController controller = CreateController(latencyGovernorEnabled: true);
-        long now = T0;
+        long now = s_t0;
         long admissionBlocks = 0L;
         _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
 
@@ -528,10 +528,10 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task AdmissionWait_SurfacesInPublishedDeliveryLatencyEwma()
     {
         BrokerUnackedByteBudget budget = CreateBudget(capBytes: 10_000, initialRequestBytes: 100);
-        budget.CompleteAckedPass(T0);
+        budget.CompleteAckedPass(s_t0);
 
         budget.RecordAdmissionWait(Seconds(0.050));
-        DriveBudgetEpoch(budget, T0 + Seconds(0.510), 100, 0.001);
+        DriveBudgetEpoch(budget, s_t0 + Seconds(0.510), 100, 0.001);
 
         await Assert.That(budget.DeliveryLatencyEwmaMicros).IsGreaterThan(40_000);
     }
@@ -540,7 +540,7 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task ProbeFailures_BackOffTheProbeSchedule()
     {
         BrokerWindowController controller = CreateController();
-        long now = T0;
+        long now = s_t0;
         long admissionBlocks = 0L;
         _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
 
@@ -564,7 +564,7 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task OverTargetProbeFailures_DoNotBackOffTheSchedule()
     {
         BrokerWindowController controller = CreateController(latencyGovernorEnabled: true);
-        long now = T0;
+        long now = s_t0;
         long admissionBlocks = 0L;
         _ = controller.CompleteInterval(0, 0, now, 0);
 
@@ -596,7 +596,7 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task UpProbeTreatment_AbortsEarlyOnDelayBlowThrough()
     {
         BrokerWindowController controller = CreateController();
-        long now = T0;
+        long now = s_t0;
         long admissionBlocks = 0L;
         _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
 
@@ -765,7 +765,7 @@ public sealed class BrokerUnackedByteBudgetTests
         BrokerUnackedByteBudget budget = CreateBudget(capBytes: 10_000, initialRequestBytes: 100);
         long generation = budget.CurrentGeneration;
 
-        budget.SetCap(250, T0);
+        budget.SetCap(250, s_t0);
 
         await Assert.That(budget.BudgetBytes).IsEqualTo(250);
         await Assert.That(budget.CurrentGeneration).IsGreaterThan(generation);
@@ -775,9 +775,9 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task FragmentedAcknowledgements_DoNotRedefineWindowQuantum()
     {
         BrokerUnackedByteBudget budget = CreateBudget(capBytes: 10_000, initialRequestBytes: 100);
-        budget.CompleteAckedPass(T0);
+        budget.CompleteAckedPass(s_t0);
 
-        long now = T0;
+        long now = s_t0;
         for (int i = 0; i < 4; i++)
         {
             now += Seconds(0.510);
@@ -793,12 +793,12 @@ public sealed class BrokerUnackedByteBudgetTests
     {
         BrokerUnackedByteBudget budget = CreateBudget(capBytes: 10_000, initialRequestBytes: 100);
         long initialGeneration = budget.CurrentGeneration;
-        budget.CompleteAckedPass(T0);
+        budget.CompleteAckedPass(s_t0);
         long initialWindow = budget.BudgetBytes;
 
         DriveBudgetEpoch(
             budget,
-            T0 + Seconds(0.510),
+            s_t0 + Seconds(0.510),
             100,
             0.001,
             admissionGeneration: initialGeneration - 1);
@@ -810,7 +810,7 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task IdleAppLimitedTraffic_DoesNotStartCapacityProbe()
     {
         BrokerWindowController controller = CreateController();
-        long now = T0;
+        long now = s_t0;
         long admissionBlocks = 0L;
         long initialWindow = controller.WindowBytes;
         _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
@@ -834,7 +834,7 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task OccupancyPressure_AloneStartsCapacityProbe()
     {
         BrokerWindowController controller = CreateController();
-        long now = T0;
+        long now = s_t0;
         long admissionBlocks = 0L;
         _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
 
@@ -856,7 +856,7 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task AdmissionPressure_AloneStartsCapacityProbe()
     {
         BrokerWindowController controller = CreateController();
-        long now = T0;
+        long now = s_t0;
         long admissionBlocks = 0L;
         _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
 
@@ -877,7 +877,7 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task LoadedEpoch_AloneStartsCapacityProbe()
     {
         BrokerWindowController controller = CreateController();
-        long now = T0;
+        long now = s_t0;
         long admissionBlocks = 0L;
         _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
 
@@ -898,13 +898,13 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task PersistentQueueDelay_DoesNotBypassSettledProbeSchedule()
     {
         BrokerUnackedByteBudget budget = CreateBudget(capBytes: 10_000, initialRequestBytes: 100);
-        budget.CompleteAckedPass(T0);
-        DriveBudgetEpoch(budget, T0 + Seconds(0.510), 100, 0.001);
+        budget.CompleteAckedPass(s_t0);
+        DriveBudgetEpoch(budget, s_t0 + Seconds(0.510), 100, 0.001);
         long initialWindow = budget.BudgetBytes;
 
-        DriveBudgetEpoch(budget, T0 + Seconds(1.020), 100, 0.030);
-        DriveBudgetEpoch(budget, T0 + Seconds(1.530), 100, 0.030);
-        DriveBudgetEpoch(budget, T0 + Seconds(2.040), 100, 0.030);
+        DriveBudgetEpoch(budget, s_t0 + Seconds(1.020), 100, 0.030);
+        DriveBudgetEpoch(budget, s_t0 + Seconds(1.530), 100, 0.030);
+        DriveBudgetEpoch(budget, s_t0 + Seconds(2.040), 100, 0.030);
 
         await Assert.That(budget.Phase).IsEqualTo(BrokerWindowPhase.Steady);
         await Assert.That(budget.BudgetBytes).IsEqualTo(initialWindow);
@@ -915,7 +915,7 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task DownProbe_KeepsSmallerWindowWhenGoodputIsPreserved()
     {
         BrokerWindowController controller = CreateController();
-        long now = T0;
+        long now = s_t0;
         long admissionBlocks = 0L;
         _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
         ReachSteady(controller, ref now, ref admissionBlocks);
@@ -946,7 +946,7 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task DownProbe_RevertsSmallerWindowWhenGoodputFalls()
     {
         BrokerWindowController controller = CreateController();
-        long now = T0;
+        long now = s_t0;
         long admissionBlocks = 0L;
         _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
         long baselineWindow = controller.WindowBytes;
@@ -973,7 +973,7 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task DownProbe_DoesNotUseIncompletePostSealDelayAsVeto()
     {
         BrokerWindowController controller = CreateController();
-        long now = T0;
+        long now = s_t0;
         long admissionBlocks = 0L;
         _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
         long baselineWindow = controller.WindowBytes;
@@ -999,7 +999,7 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task ActiveProbe_MixedGenerationsAbortAndRestoreBaseline()
     {
         BrokerWindowController controller = CreateController();
-        long now = T0;
+        long now = s_t0;
         long admissionBlocks = 0L;
         _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
         long baselineWindow = controller.WindowBytes;
@@ -1030,7 +1030,7 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task UpProbe_RejectsWindowGrowthWithoutGoodputGrowth()
     {
         BrokerWindowController controller = CreateController();
-        long now = T0;
+        long now = s_t0;
         long admissionBlocks = 0L;
         _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
         ReachSteady(controller, ref now, ref admissionBlocks);
@@ -1062,7 +1062,7 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task UpProbe_KeepsLargerWindowWhenGoodputGrows()
     {
         BrokerWindowController controller = CreateController();
-        long now = T0;
+        long now = s_t0;
         long admissionBlocks = 0L;
         _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
 
@@ -1091,7 +1091,7 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task UpProbe_RejectsGoodputGrowthWithControlledDelayInflation()
     {
         BrokerWindowController controller = CreateController();
-        long now = T0;
+        long now = s_t0;
         long admissionBlocks = 0L;
         _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
 
@@ -1119,7 +1119,7 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task UpProbe_SandwichCancelsLinearRunnerTrend()
     {
         BrokerWindowController controller = CreateController();
-        long now = T0;
+        long now = s_t0;
         long admissionBlocks = 0L;
         _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
 
@@ -1151,7 +1151,7 @@ public sealed class BrokerUnackedByteBudgetTests
     public async Task CapacityProbes_NeverShrinkBelowFixedPipelineFloor()
     {
         BrokerWindowController controller = CreateController();
-        long now = T0;
+        long now = s_t0;
         long admissionBlocks = 0L;
         _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
         _ = DriveControllerEpoch(controller, ref now, ref admissionBlocks, rttSeconds: 0.001);
@@ -1174,8 +1174,8 @@ public sealed class BrokerUnackedByteBudgetTests
         };
         var batch = new PartitionBatch(new TopicPartition("topic", 0), options);
         BrokerUnackedByteBudget budget = CreateBudget(capBytes: 10_000, initialRequestBytes: 100);
-        const int leaseBytes = 1_024;
-        await Assert.That(budget.TryReserve(leaseBytes, out long generation)).IsTrue();
+        const int LeaseBytes = 1_024;
+        await Assert.That(budget.TryReserve(LeaseBytes, out long generation)).IsTrue();
 
         RecordAppendResult append = batch.TryAppendFromSpans(
             timestamp: 1,
@@ -1188,7 +1188,7 @@ public sealed class BrokerUnackedByteBudgetTests
             completionSource: null,
             callback: null,
             estimatedSize: 200);
-        batch.AddAdmissionLease(budget, generation, leaseBytes);
+        batch.AddAdmissionLease(budget, generation, LeaseBytes);
         ReadyBatch ready = batch.Complete()!;
 
         await Assert.That(append.Success).IsTrue();
@@ -1249,11 +1249,11 @@ public sealed class BrokerUnackedByteBudgetTests
                 BatchSize = 1_024
             });
         BrokerUnackedByteBudget budget = CreateBudget(capBytes: 10_000, initialRequestBytes: 100);
-        const int leaseBytes = 1_024;
-        await Assert.That(budget.TryReserve(leaseBytes, out long generation)).IsTrue();
+        const int LeaseBytes = 1_024;
+        await Assert.That(budget.TryReserve(LeaseBytes, out long generation)).IsTrue();
 
-        batch.AddAdmissionLease(budget, generation, leaseBytes / 2);
-        batch.AddAdmissionLease(budget, generation + 1, leaseBytes / 2);
+        batch.AddAdmissionLease(budget, generation, LeaseBytes / 2);
+        batch.AddAdmissionLease(budget, generation + 1, LeaseBytes / 2);
         RecordAppendResult append = batch.TryAppendFromSpans(
             timestamp: 1,
             keyData: ReadOnlySpan<byte>.Empty,
@@ -1288,9 +1288,9 @@ public sealed class BrokerUnackedByteBudgetTests
                 BatchSize = 1_024
             });
         BrokerUnackedByteBudget budget = CreateBudget(capBytes: 10_000, initialRequestBytes: 100);
-        const int leaseBytes = 64;
-        await Assert.That(budget.TryReserve(leaseBytes, out long generation)).IsTrue();
-        batch.AddAdmissionLease(budget, generation, leaseBytes);
+        const int LeaseBytes = 64;
+        await Assert.That(budget.TryReserve(LeaseBytes, out long generation)).IsTrue();
+        batch.AddAdmissionLease(budget, generation, LeaseBytes);
 
         RecordAppendResult append = batch.TryAppendFromSpans(
             timestamp: 1,
@@ -1306,7 +1306,7 @@ public sealed class BrokerUnackedByteBudgetTests
         ReadyBatch ready = batch.Complete()!;
 
         await Assert.That(append.Success).IsTrue();
-        await Assert.That(ready.DataSize).IsGreaterThan(leaseBytes);
+        await Assert.That(ready.DataSize).IsGreaterThan(LeaseBytes);
         await Assert.That(ready.AdmissionGeneration).IsEqualTo(0);
         await Assert.That(ready.UnackedReservedBytes).IsEqualTo(ready.DataSize);
         await Assert.That(budget.UnackedBytes).IsEqualTo(ready.DataSize);

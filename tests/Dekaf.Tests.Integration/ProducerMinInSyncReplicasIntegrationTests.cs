@@ -247,9 +247,9 @@ public sealed class ProducerMinInSyncReplicasIntegrationTests(RackAwareKafkaCont
         List<int> stoppedBrokers,
         CancellationToken cancellationToken)
     {
-        const int followerId = 2;
-        await kafka.StopBrokerAsync(followerId, cancellationToken).ConfigureAwait(false);
-        stoppedBrokers.Add(followerId);
+        const int FollowerId = 2;
+        await kafka.StopBrokerAsync(FollowerId, cancellationToken).ConfigureAwait(false);
+        stoppedBrokers.Add(FollowerId);
         await kafka.WaitForInSyncReplicasAsync(topic, 2, cancellationToken).ConfigureAwait(false);
     }
 

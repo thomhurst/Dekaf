@@ -135,8 +135,8 @@ internal sealed class BrokerWindowController
     // stops charging the remaining treatment epochs of standing queue to live traffic.
     private const double UpProbeAbortDelayFactor = 2.0;
 
-    private static readonly long ControlIntervalTicks = Math.Max(1, Stopwatch.Frequency / 2);
-    private static readonly long MinimumRttRefreshTicks = 60 * Stopwatch.Frequency;
+    private static readonly long s_controlIntervalTicks = Math.Max(1, Stopwatch.Frequency / 2);
+    private static readonly long s_minimumRttRefreshTicks = 60 * Stopwatch.Frequency;
 
     private readonly long _floorBytes;
     private readonly long _requestQuantumBytes;
@@ -335,7 +335,7 @@ internal sealed class BrokerWindowController
         }
 
         long elapsedTicks = nowTicks - _epochStartedAt;
-        if (elapsedTicks < ControlIntervalTicks)
+        if (elapsedTicks < s_controlIntervalTicks)
         {
             return CurrentDecision();
         }
@@ -705,7 +705,7 @@ internal sealed class BrokerWindowController
     {
         int bucket = GetSizeBucket(logicalBytes);
         long minimum = _minimumRttBySizeTicks[bucket];
-        bool expired = nowTicks - _minimumRttTimestamps[bucket] >= MinimumRttRefreshTicks;
+        bool expired = nowTicks - _minimumRttTimestamps[bucket] >= s_minimumRttRefreshTicks;
         if (minimum == 0 || rttTicks < minimum || expired)
         {
             _minimumRttBySizeTicks[bucket] = rttTicks;

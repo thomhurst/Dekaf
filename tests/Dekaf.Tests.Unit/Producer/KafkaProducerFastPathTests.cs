@@ -201,9 +201,9 @@ public class KafkaProducerFastPathTests
     [Test]
     public async Task FireAsync_CustomPartitionerReusingCallerHeaders_PreservesOuterStagedHeaders()
     {
-        const string topic = "reentrant-caller-headers";
+        const string Topic = "reentrant-caller-headers";
         int startedActivityCount = 0;
-        string activityName = DekafDiagnostics.SendSpanName(topic);
+        string activityName = DekafDiagnostics.SendSpanName(Topic);
         using var listener = new ActivityListener
         {
             ShouldListenTo = source => source.Name == DekafDiagnostics.ActivitySourceName,
@@ -238,7 +238,7 @@ public class KafkaProducerFastPathTests
             new RecordHeaderStringSerializer(),
             Serializers.String);
         await StopProducerBackgroundLoopsAsync(producer);
-        SeedProducerMetadata(producer, topic: topic);
+        SeedProducerMetadata(producer, topic: Topic);
         SetInstanceField(producer, "_initialized", true);
         AccumulatorTestHelpers.KeepBatchesOpenDespiteAppLimitedBypass(producer.RecordAccumulator);
         var headers = new Headers();
@@ -249,7 +249,7 @@ public class KafkaProducerFastPathTests
         {
             ValueTask innerProduce = producer.FireAsync(new ProducerMessage<string, string>
             {
-                Topic = topic,
+                Topic = Topic,
                 Key = "inner",
                 Value = "inner-value",
                 Headers = headers
@@ -265,13 +265,13 @@ public class KafkaProducerFastPathTests
 
         await producer.FireAsync(new ProducerMessage<string, string>
         {
-            Topic = topic,
+            Topic = Topic,
             Key = "outer",
             Value = "outer-value",
             Headers = headers
         });
 
-        ReadyBatch readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(topic, 0));
+        ReadyBatch readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
         await Assert.That(startedActivityCount).IsEqualTo(2);
         await Assert.That(restoredHeaderCount).IsEqualTo(1);
         await Assert.That(restoredHeaderKey).IsEqualTo("traceparent");
@@ -1263,7 +1263,7 @@ public class KafkaProducerFastPathTests
     [Test]
     public async Task FireAsync_KeyedMessageOnStickyPartition_DoesNotAdvanceUniformStickyCounter()
     {
-        const int partitionCount = 3;
+        const int PartitionCount = 3;
         var options = new ProducerOptions
         {
             BootstrapServers = ["localhost:9092"],
@@ -1284,12 +1284,12 @@ public class KafkaProducerFastPathTests
             Serializers.String,
             Serializers.String);
         await StopProducerBackgroundLoopsAsync(producer);
-        SeedProducerMetadata(producer, partitionCount);
+        SeedProducerMetadata(producer, PartitionCount);
         SetInstanceField(producer, "_initialized", true);
 
         IPartitioner partitioner = GetInstanceField<IPartitioner>(producer, "_partitioner");
-        int stickyPartition = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount);
-        string keyOnStickyPartition = FindKeyForPartition(partitioner, stickyPartition, partitionCount);
+        int stickyPartition = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, PartitionCount);
+        string keyOnStickyPartition = FindKeyForPartition(partitioner, stickyPartition, PartitionCount);
 
         await producer.FireAsync(Topic, key: null, value: "sticky");
         long bufferedAfterStickyAppend = producer.RecordAccumulator.BufferedBytes;
@@ -1305,7 +1305,7 @@ public class KafkaProducerFastPathTests
             Topic,
             ReadOnlySpan<byte>.Empty,
             keyIsNull: true,
-            partitionCount);
+            PartitionCount);
 
         await Assert.That(partitionAfterKeyedAppends).IsEqualTo(stickyPartition);
     }
@@ -1315,11 +1315,11 @@ public class KafkaProducerFastPathTests
     {
         await using KafkaProducer<string, string> producer = await CreateBufferBoundaryProducerAsync(maxBlockMs: 30_000);
         RecordAccumulator accumulator = producer.RecordAccumulator;
-        const string key = "key";
-        const string value = "value";
+        const string Key = "key";
+        const string Value = "value";
         int recordSize = PartitionBatch.EstimateRecordSize(
-            Encoding.UTF8.GetByteCount(key),
-            Encoding.UTF8.GetByteCount(value),
+            Encoding.UTF8.GetByteCount(Key),
+            Encoding.UTF8.GetByteCount(Value),
             null,
             0);
 
@@ -1332,7 +1332,7 @@ public class KafkaProducerFastPathTests
             await Assert.That(accumulator.TryReserveMemoryForTest(1)).IsFalse();
 
             long pressureBefore = accumulator.BufferPressureEvents;
-            Task fireTask = producer.FireAsync(Topic, key, value).AsTask();
+            Task fireTask = producer.FireAsync(Topic, Key, Value).AsTask();
 
             await TestWait.UntilAsync(
                 () => accumulator.BufferPressureEvents > pressureBefore,
@@ -1416,8 +1416,8 @@ public class KafkaProducerFastPathTests
     [Test]
     public async Task FireAsync_BufferMemoryFull_MaxBlockExpiryThrowsKafkaTimeoutException()
     {
-        const int maxBlockMs = 100;
-        await using KafkaProducer<string, string> producer = await CreateBufferBoundaryProducerAsync(maxBlockMs);
+        const int MaxBlockMs = 100;
+        await using KafkaProducer<string, string> producer = await CreateBufferBoundaryProducerAsync(MaxBlockMs);
         RecordAccumulator accumulator = producer.RecordAccumulator;
 
         await Assert.That(accumulator.TryReserveMemoryForTest(BufferMemoryLimit)).IsTrue();
@@ -1429,7 +1429,7 @@ public class KafkaProducerFastPathTests
                     .WaitAsync(TimeSpan.FromSeconds(30)));
 
             await Assert.That(exception!.TimeoutKind).IsEqualTo(TimeoutKind.MaxBlock);
-            await Assert.That(exception.Configured).IsEqualTo(TimeSpan.FromMilliseconds(maxBlockMs));
+            await Assert.That(exception.Configured).IsEqualTo(TimeSpan.FromMilliseconds(MaxBlockMs));
         }
         finally
         {
@@ -1440,8 +1440,8 @@ public class KafkaProducerFastPathTests
     [Test]
     public async Task FireAsync_WithCallback_BufferMemoryFull_DeliversMaxBlockTimeoutToCallback()
     {
-        const int maxBlockMs = 100;
-        await using KafkaProducer<string, string> producer = await CreateBufferBoundaryProducerAsync(maxBlockMs);
+        const int MaxBlockMs = 100;
+        await using KafkaProducer<string, string> producer = await CreateBufferBoundaryProducerAsync(MaxBlockMs);
         RecordAccumulator accumulator = producer.RecordAccumulator;
         var callbackResult = new TaskCompletionSource<Exception?>(
             TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1464,7 +1464,7 @@ public class KafkaProducerFastPathTests
             await Assert.That(exception).IsTypeOf<KafkaTimeoutException>();
             var timeout = (KafkaTimeoutException)exception!;
             await Assert.That(timeout.TimeoutKind).IsEqualTo(TimeoutKind.MaxBlock);
-            await Assert.That(timeout.Configured).IsEqualTo(TimeSpan.FromMilliseconds(maxBlockMs));
+            await Assert.That(timeout.Configured).IsEqualTo(TimeSpan.FromMilliseconds(MaxBlockMs));
         }
         finally
         {
@@ -1729,17 +1729,17 @@ public class KafkaProducerFastPathTests
 
     private static T GetInstanceField<T>(object target, string name)
     {
-        const BindingFlags instanceFieldFlags =
+        const BindingFlags InstanceFieldFlags =
             BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
-        FieldInfo? field = target.GetType().GetField(name, instanceFieldFlags);
+        FieldInfo? field = target.GetType().GetField(name, InstanceFieldFlags);
         return (T)field!.GetValue(target)!;
     }
 
     private static void SetInstanceField<T>(object target, string name, T value)
     {
-        const BindingFlags instanceFieldFlags =
+        const BindingFlags InstanceFieldFlags =
             BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
-        FieldInfo? field = target.GetType().GetField(name, instanceFieldFlags);
+        FieldInfo? field = target.GetType().GetField(name, InstanceFieldFlags);
         field!.SetValue(target, value);
     }
 
@@ -1840,7 +1840,7 @@ public class KafkaProducerFastPathTests
         IAsyncSerializerPreparationAdmission<string>,
         IRecordHeaderSerializer
     {
-        private static readonly object PreparedSchema = new();
+        private static readonly object s_preparedSchema = new();
 
         public bool ProducesRecordHeaders => true;
         public int SerializePreparedCount
@@ -1861,7 +1861,7 @@ public class KafkaProducerFastPathTests
             SerializationContext context,
             CancellationToken cancellationToken = default)
         {
-            return new(new SerializerPreparationAdmission("subject", 1, PreparedSchema));
+            return new(new SerializerPreparationAdmission("subject", 1, s_preparedSchema));
         }
 
         public void Serialize<TWriter>(string value, ref TWriter destination, SerializationContext context)
@@ -1890,7 +1890,7 @@ public class KafkaProducerFastPathTests
         IAsyncSerializerPreparationAdmission<string>,
         IRecordHeaderSerializer
     {
-        private static readonly object PreparedSchema = new();
+        private static readonly object s_preparedSchema = new();
         private readonly TaskCompletionSource _preparation =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -1915,7 +1915,7 @@ public class KafkaProducerFastPathTests
             CancellationToken cancellationToken = default)
         {
             await _preparation.Task.WaitAsync(cancellationToken);
-            return new SerializerPreparationAdmission("subject", 1, PreparedSchema);
+            return new SerializerPreparationAdmission("subject", 1, s_preparedSchema);
         }
 
         public void Serialize<TWriter>(string value, ref TWriter destination, SerializationContext context)

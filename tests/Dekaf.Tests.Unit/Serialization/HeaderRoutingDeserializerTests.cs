@@ -238,8 +238,8 @@ public sealed class HeaderRoutingDeserializerTests
     [Test]
     public async Task LazyRecordList_AttachingPlanAfterParsingBuildsCompletePooledHeaderIndex()
     {
-        const int routeCount = 18;
-        (RecordHeaderRoutingPlan plan, Header[] headers) = CreateNestedHeaderRoutingPlan(routeCount);
+        const int RouteCount = 18;
+        (RecordHeaderRoutingPlan plan, Header[] headers) = CreateNestedHeaderRoutingPlan(RouteCount);
         var record = new Record
         {
             Value = "payload"u8.ToArray(),
@@ -254,20 +254,20 @@ public sealed class HeaderRoutingDeserializerTests
 
         records.ConfigureHeaderRouting(plan);
         Record parsed = records[0];
-        parsed.Headers![routeCount - 1] = default;
+        parsed.Headers![RouteCount - 1] = default;
         RecordHeaderRoutingLookup lookup = parsed.CreateHeaderRoutingLookup(plan);
 
-        bool found = lookup.TryGetLast($"route-{routeCount - 1}", out Header indexedHeader);
+        bool found = lookup.TryGetLast($"route-{RouteCount - 1}", out Header indexedHeader);
 
         await Assert.That(found).IsTrue();
-        await Assert.That(indexedHeader.Key).IsEqualTo($"route-{routeCount - 1}");
+        await Assert.That(indexedHeader.Key).IsEqualTo($"route-{RouteCount - 1}");
     }
 
     [Test]
     public async Task RecordBatch_AttachingPlanAfterPartialParsingBuildsCompletePooledHeaderIndex()
     {
-        const int routeCount = 18;
-        (RecordHeaderRoutingPlan plan, Header[] headers) = CreateNestedHeaderRoutingPlan(routeCount);
+        const int RouteCount = 18;
+        (RecordHeaderRoutingPlan plan, Header[] headers) = CreateNestedHeaderRoutingPlan(RouteCount);
         var record = new Record
         {
             Value = "payload"u8.ToArray(),
@@ -291,22 +291,22 @@ public sealed class HeaderRoutingDeserializerTests
                 batch.ConfigureHeaderRouting(plan);
                 Record parsedBeforeAttach = batch.Records[0];
                 Record parsedAfterAttach = batch.Records[1];
-                parsedBeforeAttach.Headers![routeCount - 1] = default;
-                parsedAfterAttach.Headers![routeCount - 1] = default;
+                parsedBeforeAttach.Headers![RouteCount - 1] = default;
+                parsedAfterAttach.Headers![RouteCount - 1] = default;
                 RecordHeaderRoutingLookup lookupBeforeAttach = parsedBeforeAttach.CreateHeaderRoutingLookup(plan);
                 RecordHeaderRoutingLookup lookupAfterAttach = parsedAfterAttach.CreateHeaderRoutingLookup(plan);
 
                 bool foundBeforeAttach = lookupBeforeAttach.TryGetLast(
-                    $"route-{routeCount - 1}",
+                    $"route-{RouteCount - 1}",
                     out Header indexedBeforeAttach);
                 bool foundAfterAttach = lookupAfterAttach.TryGetLast(
-                    $"route-{routeCount - 1}",
+                    $"route-{RouteCount - 1}",
                     out Header indexedAfterAttach);
 
                 await Assert.That(foundBeforeAttach).IsTrue();
-                await Assert.That(indexedBeforeAttach.Key).IsEqualTo($"route-{routeCount - 1}");
+                await Assert.That(indexedBeforeAttach.Key).IsEqualTo($"route-{RouteCount - 1}");
                 await Assert.That(foundAfterAttach).IsTrue();
-                await Assert.That(indexedAfterAttach.Key).IsEqualTo($"route-{routeCount - 1}");
+                await Assert.That(indexedAfterAttach.Key).IsEqualTo($"route-{RouteCount - 1}");
             }
         }
         finally

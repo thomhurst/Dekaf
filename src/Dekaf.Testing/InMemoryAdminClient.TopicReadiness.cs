@@ -7,7 +7,7 @@ public sealed partial class InMemoryAdminClient : ITopicReadinessAdminClient
 {
     // In-memory topics have a leader for every partition as soon as they exist, so readiness is
     // existence. The poll interval only matters for a topic another caller creates during the wait.
-    private static readonly TimeSpan TopicReadinessPollInterval = TimeSpan.FromMilliseconds(5);
+    private static readonly TimeSpan s_topicReadinessPollInterval = TimeSpan.FromMilliseconds(5);
 
     /// <inheritdoc />
     public async ValueTask WaitForTopicsAsync(
@@ -43,7 +43,7 @@ public sealed partial class InMemoryAdminClient : ITopicReadinessAdminClient
                 await ApplyAdminFaultAsync(token).ConfigureAwait(false);
                 while ((missingTopic = FindMissingTopic(names)) is not null)
                 {
-                    await Task.Delay(TopicReadinessPollInterval, token).ConfigureAwait(false);
+                    await Task.Delay(s_topicReadinessPollInterval, token).ConfigureAwait(false);
                 }
 
                 return true;

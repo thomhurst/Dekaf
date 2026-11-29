@@ -17,7 +17,7 @@ public sealed class PartitionIdTelemetryTests(KafkaTestContainer kafka) : KafkaI
     [Test]
     public async Task SendAndConsumeSpans_TagPartitionIdAsString()
     {
-        const int partition = 2;
+        const int Partition = 2;
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
         var sendSpans = new ConcurrentBag<Activity>();
         var consumeSpans = new ConcurrentBag<Activity>();
@@ -51,11 +51,11 @@ public sealed class PartitionIdTelemetryTests(KafkaTestContainer kafka) : KafkaI
         RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
-            Partition = partition,
+            Partition = Partition,
             Key = "key",
             Value = "value"
         });
-        await Assert.That(metadata.Partition).IsEqualTo(partition);
+        await Assert.That(metadata.Partition).IsEqualTo(Partition);
 
         await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -63,7 +63,7 @@ public sealed class PartitionIdTelemetryTests(KafkaTestContainer kafka) : KafkaI
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
-        consumer.Assign(new TopicPartition(topic, partition));
+        consumer.Assign(new TopicPartition(topic, Partition));
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellation.Token);
         await Assert.That(record).IsNotNull();

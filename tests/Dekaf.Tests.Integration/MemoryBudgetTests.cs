@@ -94,12 +94,12 @@ public class MemoryBudgetTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
     [Arguments(true)]
     public async Task ConcurrentProducers_RebalanceAfterBuildAndDisposal(bool useClientBudget)
     {
-        const ulong budget = 1200UL * 1024 * 1024;
+        const ulong Budget = 1200UL * 1024 * 1024;
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
         DekafMemoryBudget.ResetForTesting();
-        DekafMemoryBudget.SetBudget(budget);
+        DekafMemoryBudget.SetBudget(Budget);
         await using KafkaClient? client = useClientBudget
-            ? Kafka.Connect(KafkaContainer.BootstrapServers, builder => builder.WithMemoryBudget(budget))
+            ? Kafka.Connect(KafkaContainer.BootstrapServers, builder => builder.WithMemoryBudget(Budget))
             : null;
 
         async Task<KafkaProducer<string, string>> BuildProducerAsync(int index)
@@ -129,7 +129,7 @@ public class MemoryBudgetTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         try
         {
             KafkaProducer<string, string>[] producers = await Task.WhenAll(builds);
-            ulong sharedLimit = budget / 3 / DekafMemoryBudget.ProducerOverheadDivisor;
+            ulong sharedLimit = Budget / 3 / DekafMemoryBudget.ProducerOverheadDivisor;
             foreach (KafkaProducer<string, string> producer in producers)
             {
                 await WaitForConditionAsync(
@@ -156,10 +156,10 @@ public class MemoryBudgetTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
             await Task.WhenAll(disposals);
 
             await WaitForConditionAsync(
-                () => producers[0].RecordAccumulator.MaxBufferMemory == budget / DekafMemoryBudget.ProducerOverheadDivisor,
+                () => producers[0].RecordAccumulator.MaxBufferMemory == Budget / DekafMemoryBudget.ProducerOverheadDivisor,
                 TimeSpan.FromSeconds(5));
             await Assert.That(producers[0].RecordAccumulator.MaxBufferMemory)
-                .IsEqualTo(budget / DekafMemoryBudget.ProducerOverheadDivisor);
+                .IsEqualTo(Budget / DekafMemoryBudget.ProducerOverheadDivisor);
             RecordMetadata finalResult = await producers[0].ProduceAsync(topic, "survivor", "value");
             await Assert.That(finalResult.Offset).IsGreaterThanOrEqualTo(0);
         }

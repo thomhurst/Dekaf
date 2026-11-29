@@ -21,9 +21,9 @@ public partial class VaultKmsProviderTests
             JsonResponse(++calls == 1 ? body : SuccessfulLogin))));
         var provider = new VaultAppRoleTokenProvider(http, "role", "secret");
 
-        await Assert.That(async () => await provider.GetTokenAsync(VaultAddress, null)).Throws<InvalidOperationException>();
-        await Assert.That(await provider.GetTokenAsync(VaultAddress, null)).IsEqualTo("recovered-token");
-        await Assert.That(await provider.GetTokenAsync(VaultAddress, null)).IsEqualTo("recovered-token");
+        await Assert.That(async () => await provider.GetTokenAsync(s_vaultAddress, null)).Throws<InvalidOperationException>();
+        await Assert.That(await provider.GetTokenAsync(s_vaultAddress, null)).IsEqualTo("recovered-token");
+        await Assert.That(await provider.GetTokenAsync(s_vaultAddress, null)).IsEqualTo("recovered-token");
         await Assert.That(calls).IsEqualTo(2);
     }
 
@@ -46,14 +46,14 @@ public partial class VaultKmsProviderTests
 
         if (malformedJson)
         {
-            await Assert.That(async () => await provider.GetTokenAsync(VaultAddress, null)).Throws<JsonException>();
+            await Assert.That(async () => await provider.GetTokenAsync(s_vaultAddress, null)).Throws<JsonException>();
         }
         else
         {
-            await Assert.That(async () => await provider.GetTokenAsync(VaultAddress, null)).Throws<HttpRequestException>();
+            await Assert.That(async () => await provider.GetTokenAsync(s_vaultAddress, null)).Throws<HttpRequestException>();
         }
 
-        string recovered = await provider.GetTokenAsync(VaultAddress, null).AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        string recovered = await provider.GetTokenAsync(s_vaultAddress, null).AsTask().WaitAsync(TimeSpan.FromSeconds(10));
         await Assert.That(recovered).IsEqualTo("recovered-token");
         await Assert.That(calls).IsEqualTo(2);
     }
@@ -78,9 +78,9 @@ public partial class VaultKmsProviderTests
         }));
         var provider = new VaultAppRoleTokenProvider(http, "role", "secret");
         using var cancellation = new CancellationTokenSource();
-        Task<string> owner = provider.GetTokenAsync(VaultAddress, null, cancelOwner ? cancellation.Token : default).AsTask();
+        Task<string> owner = provider.GetTokenAsync(s_vaultAddress, null, cancelOwner ? cancellation.Token : default).AsTask();
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        Task<string> waiter = provider.GetTokenAsync(VaultAddress, null, cancelOwner ? default : cancellation.Token).AsTask();
+        Task<string> waiter = provider.GetTokenAsync(s_vaultAddress, null, cancelOwner ? default : cancellation.Token).AsTask();
         try
         {
             cancellation.Cancel();
@@ -93,7 +93,7 @@ public partial class VaultKmsProviderTests
 
         string survivor = await (cancelOwner ? waiter : owner).WaitAsync(TimeSpan.FromSeconds(10));
         await Assert.That(survivor).IsEqualTo("recovered-token");
-        await Assert.That(await provider.GetTokenAsync(VaultAddress, null)).IsEqualTo(survivor);
+        await Assert.That(await provider.GetTokenAsync(s_vaultAddress, null)).IsEqualTo(survivor);
         await Assert.That(calls).IsEqualTo(cancelOwner ? 2 : 1);
     }
 
@@ -109,11 +109,11 @@ public partial class VaultKmsProviderTests
             _ => JsonResponse(SuccessfulLogin)
         })));
         var provider = new VaultAppRoleTokenProvider(http, "role", "secret", "approle", time);
-        await Assert.That(await provider.GetTokenAsync(VaultAddress, null)).IsEqualTo("old-token");
+        await Assert.That(await provider.GetTokenAsync(s_vaultAddress, null)).IsEqualTo("old-token");
         time.Advance(TimeSpan.FromSeconds(60));
 
-        await Assert.That(async () => await provider.GetTokenAsync(VaultAddress, null)).Throws<HttpRequestException>();
-        await Assert.That(await provider.GetTokenAsync(VaultAddress, null)).IsEqualTo("recovered-token");
+        await Assert.That(async () => await provider.GetTokenAsync(s_vaultAddress, null)).Throws<HttpRequestException>();
+        await Assert.That(await provider.GetTokenAsync(s_vaultAddress, null)).IsEqualTo("recovered-token");
         await Assert.That(calls).IsEqualTo(3);
     }
 }

@@ -296,8 +296,8 @@ internal sealed class InflightEntryPool
 /// </summary>
 internal sealed class PartitionInflightTracker : IDisposable
 {
-    private static readonly long PruneTtlTicks = Stopwatch.Frequency * 300; // 5 minutes
-    private static readonly TimeSpan PruneInterval = TimeSpan.FromMinutes(5);
+    private static readonly long s_pruneTtlTicks = Stopwatch.Frequency * 300; // 5 minutes
+    private static readonly TimeSpan s_pruneInterval = TimeSpan.FromMinutes(5);
 
     private readonly ConcurrentDictionary<TopicPartition, PartitionState> _partitions = new();
     private readonly InflightEntryPool _pool;
@@ -319,8 +319,8 @@ internal sealed class PartitionInflightTracker : IDisposable
             _pruneTimer = new Timer(
                 static state => ((PartitionInflightTracker)state!).PruneStalePartitions(),
                 this,
-                PruneInterval,
-                PruneInterval);
+                s_pruneInterval,
+                s_pruneInterval);
         }
     }
 
@@ -979,7 +979,7 @@ internal sealed class PartitionInflightTracker : IDisposable
     {
         try
         {
-            PruneWithCutoff(Stopwatch.GetTimestamp() - PruneTtlTicks);
+            PruneWithCutoff(Stopwatch.GetTimestamp() - s_pruneTtlTicks);
         }
         catch (Exception)
         {

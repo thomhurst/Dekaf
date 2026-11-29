@@ -14,7 +14,7 @@ public static class OutboxBucket
     // Kafka's frozen Murmur2 key hash (the default partitioner's hash): buckets are persisted
     // in customer tables, so the hash can never change, and reusing the partitioner's hash
     // keeps bucket affinity aligned with partition affinity for keyed records.
-    private static readonly Murmur2Partitioner Partitioner = new();
+    private static readonly Murmur2Partitioner s_partitioner = new();
 
     /// <summary>
     /// Computes the bucket for a record, honoring an explicit partition override: records
@@ -54,11 +54,11 @@ public static class OutboxBucket
         // rows are spread by message id; they carry no ordering requirement.
         if (key is not null)
         {
-            return Partitioner.Partition(string.Empty, key, keyIsNull: false, bucketCount);
+            return s_partitioner.Partition(string.Empty, key, keyIsNull: false, bucketCount);
         }
 
         Span<byte> idBytes = stackalloc byte[16];
         MemoryMarshal.TryWrite(idBytes, in messageId);
-        return Partitioner.Partition(string.Empty, idBytes, keyIsNull: false, bucketCount);
+        return s_partitioner.Partition(string.Empty, idBytes, keyIsNull: false, bucketCount);
     }
 }

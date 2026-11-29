@@ -21,7 +21,7 @@ namespace Dekaf.Tests.Unit.Producer;
 /// </summary>
 public sealed class PendingResponseArrayOwnershipTests : ScriptedProduceResponseFixture
 {
-    private static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan s_waitTimeout = TimeSpan.FromSeconds(15);
 
     [Test]
     public async Task ArrayReturnGuard_FirstClaimWins_SecondIsRefused()
@@ -126,11 +126,11 @@ public sealed class PendingResponseArrayOwnershipTests : ScriptedProduceResponse
         // Leak invariant: after every delivered wave the accumulator's buffered-byte counter
         // must return to zero. In run 29594249742 a delivered wave's reservations were never
         // released, so all subsequent appends starved for the full max.block.ms.
-        const int waves = 20;
-        const int dataSize = 100;
+        const int Waves = 20;
+        const int DataSize = 100;
         string topic = "test-topic";
         var responseQueue = new Queue<TaskCompletionSource<ProduceResponse>>();
-        for (int i = 0; i < waves; i++)
+        for (int i = 0; i < Waves; i++)
         {
             var response = new TaskCompletionSource<ProduceResponse>();
             response.SetResult(CreateSuccessResponse(topic, partition: 0, baseOffset: i));
@@ -162,18 +162,18 @@ public sealed class PendingResponseArrayOwnershipTests : ScriptedProduceResponse
 
         try
         {
-            for (int wave = 0; wave < waves; wave++)
+            for (int wave = 0; wave < Waves; wave++)
             {
-                await Assert.That(accumulator.TryReserveMemory(dataSize)).IsTrue();
+                await Assert.That(accumulator.TryReserveMemory(DataSize)).IsTrue();
                 sender.Enqueue(CreateTestBatch(
                     valueTaskSourcePool, topic, partition: 0,
-                    markMemoryReleased: false, dataSize: dataSize));
+                    markMemoryReleased: false, dataSize: DataSize));
 
                 int expectedAcks = wave + 1;
                 await TestWait.UntilAsync(
                     () => Volatile.Read(ref acked) == expectedAcks
                         && accumulator.BufferedBytes == 0,
-                    WaitTimeout,
+                    s_waitTimeout,
                     () => $"Wave {expectedAcks}: acked={Volatile.Read(ref acked)}, " +
                         $"bufferedBytes={accumulator.BufferedBytes} (expected 0 — orphaned reservation)",
                     guarded,

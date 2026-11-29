@@ -382,7 +382,7 @@ namespace Dekaf.NetStandard
 
     internal static class GCCompat
     {
-        private static readonly Func<long>? GetRuntimeTotalAvailableMemoryBytes = CreateRuntimeMemoryInfoAccessor();
+        private static readonly Func<long>? s_getRuntimeTotalAvailableMemoryBytes = CreateRuntimeMemoryInfoAccessor();
 
         public static T[] AllocateUninitializedArray<T>(int length, bool pinned = false)
         {
@@ -391,7 +391,7 @@ namespace Dekaf.NetStandard
 
         public static GCMemoryInfoCompat GetGCMemoryInfo()
         {
-            return new(GetRuntimeTotalAvailableMemoryBytes?.Invoke() ?? 0);
+            return new(s_getRuntimeTotalAvailableMemoryBytes?.Invoke() ?? 0);
         }
 
         private static Func<long>? CreateRuntimeMemoryInfoAccessor()

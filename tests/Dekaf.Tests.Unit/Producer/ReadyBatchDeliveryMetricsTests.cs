@@ -14,7 +14,7 @@ namespace Dekaf.Tests.Unit.Producer;
 /// </summary>
 public sealed class ReadyBatchDeliveryMetricsTests
 {
-    private static readonly string[] SentInstrumentNames =
+    private static readonly string[] s_sentInstrumentNames =
         ["messaging.client.sent.messages", "dekaf.producer.sent.bytes"];
 
     [Test]
@@ -122,7 +122,7 @@ public sealed class ReadyBatchDeliveryMetricsTests
     {
         var counters = new SentCounters();
         MeterListener listener = AccumulatorTestHelpers.StartMeterListener(
-            SentInstrumentNames,
+            s_sentInstrumentNames,
             onLong: (instrument, measurement, tags, _) =>
             {
                 if (AccumulatorTestHelpers.GetTag(tags, DekafDiagnostics.MessagingDestinationName) != topic)

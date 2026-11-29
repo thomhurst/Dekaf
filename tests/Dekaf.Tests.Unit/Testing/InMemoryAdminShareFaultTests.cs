@@ -63,16 +63,16 @@ public sealed class InMemoryAdminShareFaultTests
     {
         var cluster = new InMemoryKafkaCluster();
         var admin = new InMemoryAdminClient(cluster);
-        const string groupId = "streams-app";
+        const string GroupId = "streams-app";
         var partition = new TopicPartition("input", 0);
         var scope = new KafkaFaultScope(
             KafkaFaultOperation.Admin,
             partition.Topic,
             partition.Partition,
-            groupId);
+            GroupId);
         cluster.CreateTopic(partition.Topic);
         _ = await admin.AlterStreamsGroupOffsetsAsync(
-            groupId,
+            GroupId,
             [new TopicPartitionOffset(partition.Topic, partition.Partition, 42)]);
 
         var listFailure = new InvalidOperationException("list blocked");
@@ -81,34 +81,34 @@ public sealed class InMemoryAdminShareFaultTests
             admin.ListStreamsGroupOffsetsAsync(
                 new Dictionary<string, ListStreamsGroupOffsetsSpec>
                 {
-                    [groupId] = new() { TopicPartitions = [partition] }
+                    [GroupId] = new() { TopicPartitions = [partition] }
                 }).AsTask());
 
         var alterFailure = new InvalidOperationException("alter blocked");
         cluster.FaultPlan.Fail(scope, alterFailure);
         InvalidOperationException? actualAlterFailure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             admin.AlterStreamsGroupOffsetsAsync(
-                groupId,
+                GroupId,
                 [new TopicPartitionOffset(partition.Topic, partition.Partition, 84)]).AsTask());
 
         var deleteOffsetsFailure = new InvalidOperationException("offset deletion blocked");
         cluster.FaultPlan.Fail(scope, deleteOffsetsFailure);
         InvalidOperationException? actualDeleteOffsetsFailure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            admin.DeleteStreamsGroupOffsetsAsync(groupId, [partition]).AsTask());
+            admin.DeleteStreamsGroupOffsetsAsync(GroupId, [partition]).AsTask());
 
         var deleteGroupFailure = new InvalidOperationException("group deletion blocked");
         cluster.FaultPlan.Fail(
-            new KafkaFaultScope(KafkaFaultOperation.Admin, groupId: groupId),
+            new KafkaFaultScope(KafkaFaultOperation.Admin, groupId: GroupId),
             deleteGroupFailure);
         InvalidOperationException? actualDeleteGroupFailure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            admin.DeleteStreamsGroupsAsync([groupId]).AsTask());
+            admin.DeleteStreamsGroupsAsync([GroupId]).AsTask());
 
         await Assert.That(actualListFailure).IsSameReferenceAs(listFailure);
         await Assert.That(actualAlterFailure).IsSameReferenceAs(alterFailure);
         await Assert.That(actualDeleteOffsetsFailure).IsSameReferenceAs(deleteOffsetsFailure);
         await Assert.That(actualDeleteGroupFailure).IsSameReferenceAs(deleteGroupFailure);
-        await Assert.That(cluster.GetGroupOffsetDetails(groupId)[partition].Offset).IsEqualTo(42);
-        await Assert.That(cluster.ListGroups()).Contains(groupId);
+        await Assert.That(cluster.GetGroupOffsetDetails(GroupId)[partition].Offset).IsEqualTo(42);
+        await Assert.That(cluster.ListGroups()).Contains(GroupId);
     }
 
     [Test]
@@ -116,29 +116,29 @@ public sealed class InMemoryAdminShareFaultTests
     {
         var cluster = new InMemoryKafkaCluster();
         var admin = new InMemoryAdminClient(cluster);
-        const string groupId = "streams-app";
+        const string GroupId = "streams-app";
         var partition = new TopicPartition("input", 0);
         cluster.CreateTopic(partition.Topic);
         _ = await admin.AlterStreamsGroupOffsetsAsync(
-            groupId,
+            GroupId,
             [new TopicPartitionOffset(partition.Topic, partition.Partition, 42)]);
         KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(
                 KafkaFaultOperation.Admin,
                 partition.Topic,
                 partition.Partition,
-                groupId));
+                GroupId));
         using var cancellation = new CancellationTokenSource();
 
         Task<IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult>> pending = admin.DeleteStreamsGroupOffsetsAsync(
-            groupId,
+            GroupId,
             [partition],
             cancellationToken: cancellation.Token).AsTask();
         await barrier.WaitUntilEnteredAsync();
         cancellation.Cancel();
 
         _ = await Assert.ThrowsAsync<OperationCanceledException>(() => pending);
-        await Assert.That(cluster.GetGroupOffsetDetails(groupId)[partition].Offset).IsEqualTo(42);
+        await Assert.That(cluster.GetGroupOffsetDetails(GroupId)[partition].Offset).IsEqualTo(42);
         await Assert.That(barrier.Release()).IsTrue();
     }
 
@@ -1092,21 +1092,21 @@ public sealed class InMemoryAdminShareFaultTests
         var admin = new InMemoryAdminClient(cluster);
         CancellationTokenSource? timeoutSource = null;
         admin.ConfigureTimeoutSourceTestHook = source => timeoutSource = source;
-        const string groupId = "streams-timeout";
+        const string GroupId = "streams-timeout";
         var partition = new TopicPartition("input", 0);
         cluster.CreateTopic(partition.Topic);
         _ = await admin.AlterStreamsGroupOffsetsAsync(
-            groupId,
+            GroupId,
             [new TopicPartitionOffset(partition.Topic, partition.Partition, 42)]);
         KafkaFaultScope scope = partitionScoped
             ? new KafkaFaultScope(
                 KafkaFaultOperation.Admin,
                 partition.Topic,
                 partition.Partition,
-                groupId)
-            : new KafkaFaultScope(KafkaFaultOperation.Admin, groupId: groupId);
+                GroupId)
+            : new KafkaFaultScope(KafkaFaultOperation.Admin, groupId: GroupId);
         KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(scope);
-        Task pending = operation(admin, groupId, partition);
+        Task pending = operation(admin, GroupId, partition);
 
         try
         {
@@ -1124,8 +1124,8 @@ public sealed class InMemoryAdminShareFaultTests
             barrier.Release();
         }
 
-        await Assert.That(cluster.GetGroupOffsetDetails(groupId)[partition].Offset).IsEqualTo(42);
-        await Assert.That(cluster.ListGroups()).Contains(groupId);
+        await Assert.That(cluster.GetGroupOffsetDetails(GroupId)[partition].Offset).IsEqualTo(42);
+        await Assert.That(cluster.ListGroups()).Contains(GroupId);
     }
 
     private static async Task AssertEmptyAdminBatchConsumesFaultAsync(

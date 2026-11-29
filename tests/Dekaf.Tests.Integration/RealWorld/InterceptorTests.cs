@@ -63,8 +63,8 @@ public sealed class InterceptorTests(KafkaTestContainer kafka) : KafkaIntegratio
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        const int messageCount = 5;
-        for (int i = 0; i < messageCount; i++)
+        const int MessageCount = 5;
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -77,8 +77,8 @@ public sealed class InterceptorTests(KafkaTestContainer kafka) : KafkaIntegratio
         // Wait briefly for async acknowledgement callbacks
         await Task.Delay(500);
 
-        await Assert.That(interceptor.SendCount).IsEqualTo(messageCount);
-        await Assert.That(interceptor.SuccessCount).IsEqualTo(messageCount);
+        await Assert.That(interceptor.SendCount).IsEqualTo(MessageCount);
+        await Assert.That(interceptor.SuccessCount).IsEqualTo(MessageCount);
         await Assert.That(interceptor.ErrorCount).IsEqualTo(0);
     }
 

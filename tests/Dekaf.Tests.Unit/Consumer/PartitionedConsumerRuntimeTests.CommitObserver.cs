@@ -261,7 +261,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                     await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                     {
                         received.Add(message);
-                        if (received.Count < GappedOffsets.Length)
+                        if (received.Count < s_gappedOffsets.Length)
                         {
                             continue;
                         }
@@ -298,7 +298,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
             },
             cts.Token).AsTask();
 
-        consumer.Enqueue(GappedOffsets.Select(offset => CreateResult(partition, offset)).ToArray());
+        consumer.Enqueue(s_gappedOffsets.Select(offset => CreateResult(partition, offset)).ToArray());
         await Assert.That(() => observer.Completions.Any(static c => c.Offsets[0].Offset == 10))
             .Eventually(found => found.IsTrue(), TimeSpan.FromSeconds(5));
 
@@ -496,11 +496,11 @@ public sealed partial class PartitionedConsumerRuntimeTests
     }
 
     // Compacted offsets: three records spanning offsets 0 to 9.
-    private static readonly long[] GappedOffsets = [0, 4, 9];
+    private static readonly long[] s_gappedOffsets = [0, 4, 9];
 
     private static ValueTask SignalLast(TaskCompletionSource lastSeen, ConsumeResult<string, string> message)
     {
-        if (message.Offset == GappedOffsets[^1])
+        if (message.Offset == s_gappedOffsets[^1])
         {
             lastSeen.TrySetResult();
         }
@@ -532,7 +532,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         TaskCompletionSource lastSeen = NewCompletionSource();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         Task runTask = run(consumer, options, lastSeen, cts.Token).AsTask();
-        consumer.Enqueue(GappedOffsets.Select(offset => CreateResult(partition, offset, key: $"key-{offset}")).ToArray());
+        consumer.Enqueue(s_gappedOffsets.Select(offset => CreateResult(partition, offset, key: $"key-{offset}")).ToArray());
         await lastSeen.Task.WaitAsync(cts.Token).ConfigureAwait(false);
         await StopRuntimeAsync(cts, runTask).ConfigureAwait(false);
         await observer.Completed.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);

@@ -635,8 +635,8 @@ public sealed class IdempotentInitializationTests
         await using var harness = new ProducerInitializationHarness();
         await harness.Producer.InitializeAsync(cancellationToken);
         RecordAccumulator accumulator = harness.Producer.RecordAccumulator;
-        accumulator.GetAndIncrementSequence(Tp0, 10);
-        accumulator.GetAndIncrementSequence(Tp1, 20);
+        accumulator.GetAndIncrementSequence(s_tp0, 10);
+        accumulator.GetAndIncrementSequence(s_tp1, 20);
 
         ValueTask<ProducerIdAndEpoch> bump = harness.Producer.BumpEpochForRecoveryAsync(7, cancellationToken);
 
@@ -647,10 +647,10 @@ public sealed class IdempotentInitializationTests
         await Assert.That(accumulator.ProducerId).IsEqualTo(1234L);
         await Assert.That(accumulator.ProducerEpoch).IsEqualTo((short)8);
         // The bump touches no counter; each partition restarts at 0 on its next send under epoch 8.
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 1)).IsEqualTo(10);
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 1, state, out bool restarted)).IsEqualTo(0);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp0, 1)).IsEqualTo(10);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp0, 1, state, out bool restarted)).IsEqualTo(0);
         await Assert.That(restarted).IsTrue();
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp1, 1, state, out restarted)).IsEqualTo(0);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp1, 1, state, out restarted)).IsEqualTo(0);
         await Assert.That(restarted).IsTrue();
         await Assert.That(harness.Requests.Count).IsEqualTo(1);
     }
@@ -664,10 +664,10 @@ public sealed class IdempotentInitializationTests
         await using var harness = new ProducerInitializationHarness();
         await harness.Producer.InitializeAsync(cancellationToken);
         RecordAccumulator accumulator = harness.Producer.RecordAccumulator;
-        accumulator.GetAndIncrementSequence(Tp0, 10);
-        accumulator.GetAndIncrementSequence(Tp1, 20);
+        accumulator.GetAndIncrementSequence(s_tp0, 10);
+        accumulator.GetAndIncrementSequence(s_tp1, 20);
         ProducerIdAndEpoch first = await harness.Producer.BumpEpochForRecoveryAsync(7, cancellationToken);
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 3, first, out _)).IsEqualTo(0);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp0, 3, first, out _)).IsEqualTo(0);
 
         ValueTask<ProducerIdAndEpoch> second = harness.Producer.BumpEpochForRecoveryAsync(7, cancellationToken);
 
@@ -676,10 +676,10 @@ public sealed class IdempotentInitializationTests
         await Assert.That(state).IsSameReferenceAs(first);
         await Assert.That(state.Epoch).IsEqualTo((short)8);
         await Assert.That(accumulator.ProducerEpoch).IsEqualTo((short)8);
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 1, state, out bool restarted)).IsEqualTo(3);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp0, 1, state, out bool restarted)).IsEqualTo(3);
         await Assert.That(restarted).IsFalse();
         // A partition that has not sent under epoch 8 yet restarts on its next send.
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp1, 1, state, out restarted)).IsEqualTo(0);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp1, 1, state, out restarted)).IsEqualTo(0);
         await Assert.That(restarted).IsTrue();
         await Assert.That(harness.Requests.Count).IsEqualTo(1);
     }
@@ -693,12 +693,12 @@ public sealed class IdempotentInitializationTests
         await harness.Producer.InitializeAsync(cancellationToken);
         RecordAccumulator accumulator = harness.Producer.RecordAccumulator;
         await ExhaustEpochSpaceAsync(harness, cancellationToken);
-        accumulator.GetAndIncrementSequence(Tp0, 10);
-        accumulator.GetAndIncrementSequence(Tp1, 20);
+        accumulator.GetAndIncrementSequence(s_tp0, 10);
+        accumulator.GetAndIncrementSequence(s_tp1, 20);
         harness.Send = (_, _) => ValueTask.FromResult(ReplacementProducerId());
         ProducerIdAndEpoch replaced = await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken);
         // Partitions restart lazily under the replacement ID, on their first send under it.
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp1, 3, replaced, out bool restarted)).IsEqualTo(0);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp1, 3, replaced, out bool restarted)).IsEqualTo(0);
         await Assert.That(restarted).IsTrue();
 
         ProducerIdAndEpoch state = await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken);
@@ -706,7 +706,7 @@ public sealed class IdempotentInitializationTests
         await Assert.That(state).IsSameReferenceAs(replaced);
         await Assert.That(state.ProducerId).IsEqualTo(5678L);
         await Assert.That(state.Epoch).IsEqualTo((short)0);
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp1, 1, state, out restarted)).IsEqualTo(3);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp1, 1, state, out restarted)).IsEqualTo(3);
         await Assert.That(restarted).IsFalse();
         await Assert.That(harness.Requests.Count).IsEqualTo(2);
     }
@@ -720,8 +720,8 @@ public sealed class IdempotentInitializationTests
         await harness.Producer.InitializeAsync(cancellationToken);
         RecordAccumulator accumulator = harness.Producer.RecordAccumulator;
         await ExhaustEpochSpaceAsync(harness, cancellationToken);
-        accumulator.GetAndIncrementSequence(Tp0, 10);
-        accumulator.GetAndIncrementSequence(Tp1, 20);
+        accumulator.GetAndIncrementSequence(s_tp0, 10);
+        accumulator.GetAndIncrementSequence(s_tp1, 20);
         harness.Send = (_, _) => ValueTask.FromResult(ReplacementProducerId());
 
         ProducerIdAndEpoch state = await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken);
@@ -732,9 +732,9 @@ public sealed class IdempotentInitializationTests
         await Assert.That(accumulator.ProducerEpoch).IsEqualTo((short)0);
         // The broker holds no state for the new ID, so every partition restarts at 0, not only
         // Tp0: lazily, on its first send under the new ID, like the restart after a bump.
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 1, state, out bool restarted)).IsEqualTo(0);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp0, 1, state, out bool restarted)).IsEqualTo(0);
         await Assert.That(restarted).IsTrue();
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp1, 1, state, out restarted)).IsEqualTo(0);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp1, 1, state, out restarted)).IsEqualTo(0);
         await Assert.That(restarted).IsTrue();
         await Assert.That(harness.Requests.Count).IsEqualTo(2);
         (int _, InitProducerIdRequest resetRequest) = harness.Requests[1];
@@ -796,7 +796,7 @@ public sealed class IdempotentInitializationTests
         await harness.Producer.InitializeAsync(cancellationToken);
         RecordAccumulator accumulator = harness.Producer.RecordAccumulator;
         await ExhaustEpochSpaceAsync(harness, cancellationToken);
-        accumulator.GetAndIncrementSequence(Tp0, 10);
+        accumulator.GetAndIncrementSequence(s_tp0, 10);
         harness.Send = (_, _) => ValueTask.FromResult(new InitProducerIdResponse { ErrorCode = ErrorCode.ClusterAuthorizationFailed });
 
         KafkaException? exception = await Assert.That(async () =>
@@ -806,7 +806,7 @@ public sealed class IdempotentInitializationTests
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.ClusterAuthorizationFailed);
         await Assert.That(accumulator.ProducerId).IsEqualTo(1234L);
         await Assert.That(accumulator.ProducerEpoch).IsEqualTo(short.MaxValue);
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 1)).IsEqualTo(10);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp0, 1)).IsEqualTo(10);
 
         harness.Send = (_, _) => ValueTask.FromResult(ReplacementProducerId());
         ProducerIdAndEpoch state = await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken);
@@ -815,8 +815,8 @@ public sealed class IdempotentInitializationTests
         await Assert.That(harness.Requests.Count).IsEqualTo(3);
     }
 
-    private static readonly TopicPartition Tp0 = new("test-topic", 0);
-    private static readonly TopicPartition Tp1 = new("test-topic", 1);
+    private static readonly TopicPartition s_tp0 = new("test-topic", 0);
+    private static readonly TopicPartition s_tp1 = new("test-topic", 1);
 
     private static InitProducerIdResponse ReplacementProducerId()
     {

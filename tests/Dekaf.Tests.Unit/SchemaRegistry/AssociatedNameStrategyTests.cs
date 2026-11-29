@@ -621,13 +621,13 @@ public sealed class AssociatedNameStrategyTests
     public async Task AvroDeserializer_GuidHeader_PreparesFromRoutedHeaders(bool configureAsyncSubject)
     {
         string subject = configureAsyncSubject ? "configured-associated" : "orders-value";
-        const string schemaString =
+        const string SchemaString =
             """{"type":"record","name":"Order","fields":[{"name":"id","type":"int"}]}""";
         using var client = new MockSchemaRegistryClient();
         int schemaId = await client.RegisterSchemaAsync(subject, new Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = schemaString
+            SchemaString = SchemaString
         });
         FixedAsyncSubjectNameStrategy? strategy = configureAsyncSubject ? new FixedAsyncSubjectNameStrategy(subject) : null;
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(
@@ -1056,13 +1056,13 @@ public sealed class AssociatedNameStrategyTests
     public async Task GenericDeserializer_AssociatedNamePreparesBeforeReadRules()
     {
         using var client = new MockSchemaRegistryClient();
-        const string subject = "orders-associated-value";
-        int schemaId = await client.RegisterSchemaAsync(subject, new Schema
+        const string Subject = "orders-associated-value";
+        int schemaId = await client.RegisterSchemaAsync(Subject, new Schema
         {
             SchemaType = SchemaType.Json,
             SchemaString = """{"type":"integer"}"""
         });
-        await AssociateAsync(client, "orders", subject);
+        await AssociateAsync(client, "orders", Subject);
         var executor = new CapturingRuleExecutor();
         await using var deserializer = new SchemaRegistryDeserializer<int>(
             client,
@@ -1091,7 +1091,7 @@ public sealed class AssociatedNameStrategyTests
         await Assert.That(cold).IsFalse();
         await Assert.That(warm).IsTrue();
         await Assert.That(value).IsEqualTo(42);
-        await Assert.That(executor.Subject).IsEqualTo(subject);
+        await Assert.That(executor.Subject).IsEqualTo(Subject);
         await Assert.That(client.AssociationLookupCallCount).IsEqualTo(1);
     }
 
@@ -1099,13 +1099,13 @@ public sealed class AssociatedNameStrategyTests
     public async Task GenericDeserializer_InvalidationAfterAdmissionUsesPreparedSubject()
     {
         using var client = new MockSchemaRegistryClient();
-        const string subject = "orders-associated-value";
-        int schemaId = await client.RegisterSchemaAsync(subject, new Schema
+        const string Subject = "orders-associated-value";
+        int schemaId = await client.RegisterSchemaAsync(Subject, new Schema
         {
             SchemaType = SchemaType.Json,
             SchemaString = """{"type":"integer"}"""
         });
-        await AssociateAsync(client, "orders", subject);
+        await AssociateAsync(client, "orders", Subject);
         AssociatedNameStrategy resolver = CreateResolver(client);
         await using var deserializer = new SchemaRegistryDeserializer<int>(
             client,
@@ -1142,13 +1142,13 @@ public sealed class AssociatedNameStrategyTests
     public async Task JsonDeserializer_InvalidationAfterAdmissionUsesPreparedSubject()
     {
         using var client = new MockSchemaRegistryClient();
-        const string subject = "orders-associated-value";
-        int schemaId = await client.RegisterSchemaAsync(subject, new Schema
+        const string Subject = "orders-associated-value";
+        int schemaId = await client.RegisterSchemaAsync(Subject, new Schema
         {
             SchemaType = SchemaType.Json,
             SchemaString = """{"type":"integer"}"""
         });
-        await AssociateAsync(client, "orders", subject);
+        await AssociateAsync(client, "orders", Subject);
         AssociatedNameStrategy resolver = CreateResolver(client);
         await using var deserializer = new JsonSchemaRegistryDeserializer<int>(
             client,
@@ -1183,15 +1183,15 @@ public sealed class AssociatedNameStrategyTests
     public async Task AvroDeserializer_InvalidationAfterAdmissionUsesPreparedSubject()
     {
         using var client = new MockSchemaRegistryClient();
-        const string subject = "orders-associated-value";
-        const string schemaString =
+        const string Subject = "orders-associated-value";
+        const string SchemaString =
             """{"type":"record","name":"Order","fields":[{"name":"id","type":"int"}]}""";
-        int schemaId = await client.RegisterSchemaAsync(subject, new Schema
+        int schemaId = await client.RegisterSchemaAsync(Subject, new Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = schemaString
+            SchemaString = SchemaString
         });
-        await AssociateAsync(client, "orders", subject);
+        await AssociateAsync(client, "orders", Subject);
         AssociatedNameStrategy resolver = CreateResolver(client);
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(
             client,
@@ -1226,13 +1226,13 @@ public sealed class AssociatedNameStrategyTests
     public async Task ProtobufDeserializer_InvalidationAfterAdmissionUsesPreparedSubject()
     {
         using var client = new MockSchemaRegistryClient();
-        const string subject = "orders-associated-value";
-        int schemaId = await client.RegisterSchemaAsync(subject, new Schema
+        const string Subject = "orders-associated-value";
+        int schemaId = await client.RegisterSchemaAsync(Subject, new Schema
         {
             SchemaType = SchemaType.Protobuf,
             SchemaString = TestMessage.Descriptor.File.SerializedData.ToBase64()
         });
-        await AssociateAsync(client, "orders", subject);
+        await AssociateAsync(client, "orders", Subject);
         AssociatedNameStrategy resolver = CreateResolver(client);
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(
             client,

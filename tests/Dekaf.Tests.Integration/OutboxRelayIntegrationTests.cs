@@ -358,7 +358,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
     [Test]
     public async Task Backlog_DrainsFairlyAcrossBuckets_WithoutDiscoveryPerBatch()
     {
-        const int hotRows = 1024;
+        const int HotRows = 1024;
         string topic = $"outbox-fair-{Guid.NewGuid():N}";
         await KafkaContainer.CreateTopicAsync(topic, partitions: 2);
         string databasePath = Path.Combine(Path.GetTempPath(), $"dekaf-outbox-fair-{Guid.NewGuid():N}.db");
@@ -370,7 +370,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
             await using (OutboxContext context = await factory.CreateDbContextAsync())
             {
                 await context.Database.EnsureCreatedAsync();
-                for (int index = 0; index < hotRows; index++)
+                for (int index = 0; index < HotRows; index++)
                 {
                     context.AddOutboxMessage(topic, "hot", index.ToString(), Serializers.String, Serializers.String,
                         bucketCount: 2, partition: 0);
@@ -381,7 +381,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
                 await context.SaveChangesAsync();
             }
 
-            var store = new DrainObservedStore(new EfCoreOutboxStore<OutboxContext>(factory), hotRows + 1);
+            var store = new DrainObservedStore(new EfCoreOutboxStore<OutboxContext>(factory), HotRows + 1);
             await using var publisher = new DekafOutboxPublisher(OutboxServiceCollectionExtensions.CreateRelayProducerBuilder(
                 builder => builder.WithBootstrapServers(KafkaContainer.BootstrapServers), null).Build());
             // Freeze only fallback time. The test completes through immediate busy sweeps,
@@ -418,13 +418,13 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
                         quietReceived++;
                     }
 
-                    if (hotReceived + quietReceived == hotRows + 1)
+                    if (hotReceived + quietReceived == HotRows + 1)
                     {
                         break;
                     }
                 }
 
-                await Assert.That(hotReceived).IsEqualTo(hotRows);
+                await Assert.That(hotReceived).IsEqualTo(HotRows);
                 await Assert.That(quietReceived).IsEqualTo(1);
             }
             finally

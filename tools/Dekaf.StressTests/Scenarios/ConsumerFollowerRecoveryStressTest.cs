@@ -19,22 +19,22 @@ internal sealed class ConsumerFollowerRecoveryStressTest : IStressTestScenario
         }
 
         string[] servers = options.BootstrapServers.Split(',');
-        const int connections = 3;
-        const string clientId = "stress-follower-recovery";
-        var pool = new FollowerRecoveryPool(new ConnectionPool(clientId, new ConnectionOptions(),
-            StressClientLogging.LoggerFactory, connections), options.Topic);
+        const int Connections = 3;
+        const string ClientId = "stress-follower-recovery";
+        var pool = new FollowerRecoveryPool(new ConnectionPool(ClientId, new ConnectionOptions(),
+            StressClientLogging.LoggerFactory, Connections), options.Topic);
         var metadata = new MetadataManager(pool, servers);
         await using var consumer = new KafkaConsumer<string, string>(new ConsumerOptions
         {
             BootstrapServers = servers,
-            ClientId = clientId,
+            ClientId = ClientId,
             ClientRack = "rack-a",
             AutoOffsetReset = AutoOffsetReset.None,
             OffsetCommitMode = OffsetCommitMode.Manual,
             EnableAutoOffsetStore = false,
             EnableFetchSessions = false,
-            ConnectionsPerBroker = connections,
-            MaxConnectionsPerBroker = connections,
+            ConnectionsPerBroker = Connections,
+            MaxConnectionsPerBroker = Connections,
             EnableAdaptiveConnections = false,
             PrefetchPipelineDepth = 5,
             MaxPollRecords = 1000,
@@ -97,7 +97,7 @@ internal sealed class ConsumerFollowerRecoveryStressTest : IStressTestScenario
                         throughput.RecordError(new InvalidOperationException("The phase did not exercise follower recovery and a complete replay."), "follower recovery coverage");
                     }
                 }
-            }, connections, captureConsumerDiagnostics: () => StressTestHelpers.CaptureConsumerDiagnostics(consumer),
+            }, Connections, captureConsumerDiagnostics: () => StressTestHelpers.CaptureConsumerDiagnostics(consumer),
             cancellationToken: cancellationToken).ConfigureAwait(false);
         result.FollowerRecovery = measured;
         return result;

@@ -24,7 +24,7 @@ namespace Dekaf.Testing;
 /// </remarks>
 public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGroupOffsetCommitter
 {
-    private static readonly StreamsGroupAssignment EmptyAssignment = new()
+    private static readonly StreamsGroupAssignment s_emptyAssignment = new()
     {
         ActiveTasks = [],
         StandbyTasks = [],
@@ -38,7 +38,7 @@ public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGr
     private readonly StreamsGroupAssignmentNotifier? _assignmentNotifier;
     private StreamsGroupMemberSnapshot _snapshot = new()
     {
-        Assignment = EmptyAssignment,
+        Assignment = s_emptyAssignment,
         PartitionsByUserEndpoint = [],
         Status = []
     };
@@ -348,7 +348,7 @@ public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGr
         IReadOnlyList<StreamsGroupTaskSet>? standbyTasks = isTopologyJoin ? null : CopyTaskSets(update.StandbyTasks);
         IReadOnlyList<StreamsGroupTaskSet>? warmupTasks = isTopologyJoin ? null : CopyTaskSets(update.WarmupTasks);
         StreamsGroupMemberSnapshot previous = _snapshot;
-        StreamsGroupAssignment fallbackAssignment = isTopologyJoin ? EmptyAssignment : previous.Assignment;
+        StreamsGroupAssignment fallbackAssignment = isTopologyJoin ? s_emptyAssignment : previous.Assignment;
         var assignment = new StreamsGroupAssignment
         {
             ActiveTasks = activeTasks ?? fallbackAssignment.ActiveTasks,
@@ -402,7 +402,7 @@ public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGr
             {
                 memberId = $"in-memory-streams-member-{++group.NextMemberNumber}";
                 memberEpoch = 1;
-                assignment = EmptyAssignment;
+                assignment = s_emptyAssignment;
                 group.Members.Add(this);
             }
 

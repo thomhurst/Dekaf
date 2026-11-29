@@ -20,7 +20,7 @@ namespace Dekaf.Tests.Unit.SchemaRegistry;
 [NotInParallel("AvroSerialization")]
 public sealed class AvroSerializerTests
 {
-    private static readonly int[] CustomLogicalValueTypeValues = [1, 2];
+    private static readonly int[] s_customLogicalValueTypeValues = [1, 2];
 
     private const string SimpleRecordSchema = """
         {
@@ -422,12 +422,12 @@ public sealed class AvroSerializerTests
     [Test]
     public async Task HeaderStrategy_LookupMode_UsesRuntimeGenericRecordSchema()
     {
-        const string subject = "avro-lookup-value";
-        const string writerSchemaText =
+        const string Subject = "avro-lookup-value";
+        const string WriterSchemaText =
             """
             {"type":"record","name":"LookupRecord","fields":[{"name":"id","type":"int"}]}
             """;
-        const string latestSchemaText =
+        const string LatestSchemaText =
             """
             {"type":"record","name":"LookupRecord","fields":[{"name":"id","type":"int"},{"name":"name","type":"string","default":""}]}
             """;
@@ -436,16 +436,16 @@ public sealed class AvroSerializerTests
             LookupRequiresRuleSetPresenceMatch = true
         };
         int writerSchemaId = await schemaRegistry.RegisterSchemaAsync(
-            subject,
+            Subject,
             new RegistrySchema
             {
                 SchemaType = SchemaType.Avro,
-                SchemaString = writerSchemaText,
+                SchemaString = WriterSchemaText,
                 RuleSet = new SchemaRuleSet { DomainRules = [] }
             });
         _ = await schemaRegistry.RegisterSchemaAsync(
-            subject,
-            new RegistrySchema { SchemaType = SchemaType.Avro, SchemaString = latestSchemaText });
+            Subject,
+            new RegistrySchema { SchemaType = SchemaType.Avro, SchemaString = LatestSchemaText });
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(
             schemaRegistry,
             new AvroSerializerConfig
@@ -453,7 +453,7 @@ public sealed class AvroSerializerTests
                 AutoRegisterSchemas = false,
                 SchemaIdStrategy = SchemaIdSerializerStrategy.Header
             });
-        var writerSchema = (Avro.RecordSchema)AvroSchema.Parse(writerSchemaText);
+        var writerSchema = (Avro.RecordSchema)AvroSchema.Parse(WriterSchemaText);
         var record = new GenericRecord(writerSchema);
         record.Add("id", 42);
         var destination = new ArrayBufferWriter<byte>();
@@ -474,25 +474,25 @@ public sealed class AvroSerializerTests
     [Test]
     public async Task HeaderStrategy_InlineValidationCacheDistinguishesGuidSchemas()
     {
-        const string ruleFreeSchemaText =
+        const string RuleFreeSchemaText =
             "{\"type\":\"record\",\"name\":\"GuidValidationRecord\",\"fields\":[{\"name\":\"id\",\"type\":\"int\"}]}";
-        const string ruledSchemaText =
+        const string RuledSchemaText =
             "{\"type\":\"record\",\"name\":\"GuidValidationRecord\",\"fields\":[{\"name\":\"id\",\"type\":\"int\",\"confluent:rules\":[{\"name\":\"positive\",\"expr\":\"this > 0\"}]}]}";
         using var registry = new MockSchemaRegistryClient();
         int ruleFreeId = await registry.RegisterSchemaAsync("guid-rule-free", new RegistrySchema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = ruleFreeSchemaText
+            SchemaString = RuleFreeSchemaText
         });
         int ruledId = await registry.RegisterSchemaAsync("guid-ruled", new RegistrySchema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = ruledSchemaText
+            SchemaString = RuledSchemaText
         });
-        var ruleFreeSchema = (Avro.RecordSchema)AvroSchema.Parse(ruleFreeSchemaText);
+        var ruleFreeSchema = (Avro.RecordSchema)AvroSchema.Parse(RuleFreeSchemaText);
         var ruleFreeRecord = new GenericRecord(ruleFreeSchema);
         ruleFreeRecord.Add("id", -1);
-        var ruledSchema = (Avro.RecordSchema)AvroSchema.Parse(ruledSchemaText);
+        var ruledSchema = (Avro.RecordSchema)AvroSchema.Parse(RuledSchemaText);
         var ruledRecord = new GenericRecord(ruledSchema);
         ruledRecord.Add("id", -1);
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(
@@ -533,11 +533,11 @@ public sealed class AvroSerializerTests
     public async Task GuidStrategy_ReferencedGenericRecord_ResolvesWriterReferences(
         SchemaIdDeserializerStrategy strategy)
     {
-        const string addressSchemaJson =
+        const string AddressSchemaJson =
             """
             {"type":"record","name":"Address","namespace":"test","fields":[{"name":"city","type":"string"}]}
             """;
-        const string rootSchemaJson =
+        const string RootSchemaJson =
             """
             {"type":"record","name":"ReferencedRoot","namespace":"test","fields":[{"name":"address","type":"test.Address"}]}
             """;
@@ -547,14 +547,14 @@ public sealed class AvroSerializerTests
             new RegistrySchema
             {
                 SchemaType = SchemaType.Avro,
-                SchemaString = addressSchemaJson
+                SchemaString = AddressSchemaJson
             });
         int rootSchemaId = await schemaRegistry.RegisterSchemaAsync(
             "avro-reference-value",
             new RegistrySchema
             {
                 SchemaType = SchemaType.Avro,
-                SchemaString = rootSchemaJson,
+                SchemaString = RootSchemaJson,
                 References =
                 [
                     new SchemaReference
@@ -566,8 +566,8 @@ public sealed class AvroSerializerTests
                 ]
             });
         var names = new Avro.SchemaNames();
-        var addressSchema = (Avro.RecordSchema)AvroSchema.Parse(addressSchemaJson, names);
-        var rootSchema = (Avro.RecordSchema)AvroSchema.Parse(rootSchemaJson, names);
+        var addressSchema = (Avro.RecordSchema)AvroSchema.Parse(AddressSchemaJson, names);
+        var rootSchema = (Avro.RecordSchema)AvroSchema.Parse(RootSchemaJson, names);
         var address = new GenericRecord(addressSchema);
         address.Add("city", "London");
         var record = new GenericRecord(rootSchema);
@@ -835,7 +835,7 @@ public sealed class AvroSerializerTests
             }
             """);
         var record = new GenericRecord(schema);
-        record.Add("values", CustomLogicalValueTypeValues);
+        record.Add("values", s_customLogicalValueTypeValues);
 
         await Assert.That(Serialize).Throws<Avro.AvroTypeException>();
 
@@ -1206,7 +1206,7 @@ public sealed class AvroSerializerTests
             }
             """);
         var record = new GenericRecord(schema);
-        record.Add("values", CustomLogicalValueTypeValues);
+        record.Add("values", s_customLogicalValueTypeValues);
 
         await Assert.That(Serialize).Throws<Avro.AvroTypeException>();
 
@@ -2100,10 +2100,10 @@ public sealed class AvroSerializerTests
     [Test]
     public async Task Serializer_UseSchemaIdWithJsonSchema_Throws()
     {
-        const string topic = "avro-wrong-format";
+        const string Topic = "avro-wrong-format";
         using var schemaRegistry = new MockSchemaRegistryClient();
         int schemaId = await schemaRegistry.RegisterSchemaAsync(
-            $"{topic}-value",
+            $"{Topic}-value",
             new RegistrySchema { SchemaType = SchemaType.Json, SchemaString = "{\"type\":\"object\"}" });
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(
             schemaRegistry,
@@ -2113,20 +2113,20 @@ public sealed class AvroSerializerTests
         record.Add("id", 1);
         record.Add("name", "wrong-format");
 
-        await Assert.That(async () => await serializer.WarmupAsync(topic, record))
+        await Assert.That(async () => await serializer.WarmupAsync(Topic, record))
             .Throws<InvalidOperationException>();
     }
 
     [Test]
     public async Task Serializer_UseSchemaIdWithDifferentAvroSchema_Throws()
     {
-        const string topic = "avro-wrong-writer-schema";
-        const string differentSchema =
+        const string Topic = "avro-wrong-writer-schema";
+        const string DifferentSchema =
             "{\"type\":\"record\",\"name\":\"DifferentRecord\",\"fields\":[{\"name\":\"id\",\"type\":\"int\"}]}";
         using var schemaRegistry = new MockSchemaRegistryClient();
         int schemaId = await schemaRegistry.RegisterSchemaAsync(
-            $"{topic}-value",
-            new RegistrySchema { SchemaType = SchemaType.Avro, SchemaString = differentSchema });
+            $"{Topic}-value",
+            new RegistrySchema { SchemaType = SchemaType.Avro, SchemaString = DifferentSchema });
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(
             schemaRegistry,
             new AvroSerializerConfig { UseSchemaId = schemaId });
@@ -2135,7 +2135,7 @@ public sealed class AvroSerializerTests
         record.Add("id", 1);
         record.Add("name", "wrong-schema");
 
-        await Assert.That(async () => await serializer.WarmupAsync(topic, record))
+        await Assert.That(async () => await serializer.WarmupAsync(Topic, record))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("does not match");
     }
@@ -2143,13 +2143,13 @@ public sealed class AvroSerializerTests
     [Test]
     public async Task Serializer_UseLatestVersionWithDifferentAvroSchema_Throws()
     {
-        const string topic = "avro-latest-wrong-writer-schema";
-        const string differentSchema =
+        const string Topic = "avro-latest-wrong-writer-schema";
+        const string DifferentSchema =
             "{\"type\":\"record\",\"name\":\"DifferentRecord\",\"fields\":[{\"name\":\"id\",\"type\":\"int\"}]}";
         using var schemaRegistry = new MockSchemaRegistryClient();
         _ = await schemaRegistry.RegisterSchemaAsync(
-            $"{topic}-value",
-            new RegistrySchema { SchemaType = SchemaType.Avro, SchemaString = differentSchema });
+            $"{Topic}-value",
+            new RegistrySchema { SchemaType = SchemaType.Avro, SchemaString = DifferentSchema });
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(
             schemaRegistry,
             new AvroSerializerConfig { UseLatestVersion = true });
@@ -2158,7 +2158,7 @@ public sealed class AvroSerializerTests
         record.Add("id", 1);
         record.Add("name", "wrong-latest-schema");
 
-        await Assert.That(async () => await serializer.WarmupAsync(topic, record))
+        await Assert.That(async () => await serializer.WarmupAsync(Topic, record))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("does not match");
     }
@@ -2166,29 +2166,29 @@ public sealed class AvroSerializerTests
     [Test]
     public async Task Serializer_StandaloneUseLatestValidatesReferencedSchemaWithoutWarmup()
     {
-        const string addressSchemaJson =
+        const string AddressSchemaJson =
             """
             {"type":"record","name":"Address","namespace":"test","fields":[{"name":"city","type":"string"}]}
             """;
-        const string rootSchemaJson =
+        const string RootSchemaJson =
             """
             {"type":"record","name":"ReferencedRoot","namespace":"test","confluent:rules":[{"name":"london","expr":"this.address.city == 'London'"}],"fields":[{"name":"address","type":"test.Address"}]}
             """;
-        const string topic = "avro-standalone-referenced-validation";
+        const string Topic = "avro-standalone-referenced-validation";
         using var schemaRegistry = new MockSchemaRegistryClient();
         _ = await schemaRegistry.RegisterSchemaAsync(
             "standalone-address-value",
             new RegistrySchema
             {
                 SchemaType = SchemaType.Avro,
-                SchemaString = addressSchemaJson
+                SchemaString = AddressSchemaJson
             });
         _ = await schemaRegistry.RegisterSchemaAsync(
-            $"{topic}-value",
+            $"{Topic}-value",
             new RegistrySchema
             {
                 SchemaType = SchemaType.Avro,
-                SchemaString = rootSchemaJson,
+                SchemaString = RootSchemaJson,
                 References =
                 [
                     new SchemaReference
@@ -2207,8 +2207,8 @@ public sealed class AvroSerializerTests
                 ValidationRulesExecution = ValidationRulesExecution.BeforeDomainRules
             });
         var names = new Avro.SchemaNames();
-        var addressSchema = (Avro.RecordSchema)AvroSchema.Parse(addressSchemaJson, names);
-        var rootSchema = (Avro.RecordSchema)AvroSchema.Parse(rootSchemaJson, names);
+        var addressSchema = (Avro.RecordSchema)AvroSchema.Parse(AddressSchemaJson, names);
+        var rootSchema = (Avro.RecordSchema)AvroSchema.Parse(RootSchemaJson, names);
         var address = new GenericRecord(addressSchema);
         address.Add("city", "Paris");
         var record = new GenericRecord(rootSchema);
@@ -2216,7 +2216,7 @@ public sealed class AvroSerializerTests
         var destination = new ArrayBufferWriter<byte>();
 
         ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
-            serializer.Serialize(record, ref destination, CreateContext(topic)));
+            serializer.Serialize(record, ref destination, CreateContext(Topic)));
 
         await Assert.That(exception.Violations[0].Rule.Name).IsEqualTo("london");
     }

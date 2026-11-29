@@ -13,7 +13,7 @@ public static class AspireDekafAdminClientExtensions
     private const string Role = "AdminClient";
     private const string BootstrapControllers = nameof(AdminClientOptions.BootstrapControllers);
 
-    private static readonly string[] ConnectionPaths =
+    private static readonly string[] s_connectionPaths =
         [.. DekafAspireRegistration.BrokerConnectionPaths, $"Config:{BootstrapControllers}"];
 
     /// <summary>Registers <see cref="IAdminClient"/> as a singleton with a broker connectivity health check.</summary>
@@ -67,7 +67,7 @@ public static class AspireDekafAdminClientExtensions
         Action<IServiceProvider, AdminClientServiceBuilder>? configureBuilder)
     {
         (DekafAdminClientSettings settings, IConfiguration native) = DekafAspireRegistration.ReadSettings(
-            builder, Role, connectionName, configureSettings, ConnectionPaths);
+            builder, Role, connectionName, configureSettings, s_connectionPaths);
 
         if (settings.ConnectionString is not null)
         {

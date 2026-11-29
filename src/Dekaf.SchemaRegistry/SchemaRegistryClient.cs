@@ -19,7 +19,7 @@ namespace Dekaf.SchemaRegistry;
 public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClient, ISchemaRegistryCache
 {
     private const string AcceptUnknownPropertiesHeader = "Confluent-Accept-Unknown-Properties";
-    private static readonly TimeSpan PooledConnectionLifetime = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan s_pooledConnectionLifetime = TimeSpan.FromMinutes(2);
 
     private readonly HttpClient _httpClient;
     private readonly SchemaRegistryConfig _config;
@@ -130,7 +130,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
                 : SchemaRegistryCertificateMaterial.Load(tlsConfig);
             handler = new SocketsHttpHandler
             {
-                PooledConnectionLifetime = PooledConnectionLifetime,
+                PooledConnectionLifetime = s_pooledConnectionLifetime,
                 UseProxy = config.UseProxy,
                 Proxy = config.Proxy
             };

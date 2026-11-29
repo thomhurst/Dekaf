@@ -41,7 +41,7 @@ namespace Dekaf.StressTests;
 public static class Program
 {
     private const int ConsumerSeedBatchSizeBytes = 16 * 1024;
-    private static readonly ConcurrentQueue<Exception> UnobservedTaskExceptions = new();
+    private static readonly ConcurrentQueue<Exception> s_unobservedTaskExceptions = new();
 
     public static async Task<int> Main(string[] args)
     {
@@ -51,7 +51,7 @@ public static class Program
         // error path — collected here and escalated to a run failure at the end.
         TaskScheduler.UnobservedTaskException += (_, e) =>
         {
-            UnobservedTaskExceptions.Enqueue(e.Exception);
+            s_unobservedTaskExceptions.Enqueue(e.Exception);
             e.SetObserved();
         };
 
@@ -668,7 +668,7 @@ public static class Program
         GC.WaitForPendingFinalizers();
         GC.Collect();
 
-        return EscalateUnobservedTaskExceptions(exitCode, UnobservedTaskExceptions);
+        return EscalateUnobservedTaskExceptions(exitCode, s_unobservedTaskExceptions);
     }
 
     internal static int EscalateUnobservedTaskExceptions(

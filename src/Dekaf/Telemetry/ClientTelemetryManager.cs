@@ -45,9 +45,9 @@ internal sealed class EmptyClientTelemetryPayloadProvider : IClientTelemetryPayl
 
 internal sealed partial class ClientTelemetryManager : IAsyncDisposable
 {
-    private static readonly TimeSpan DefaultStopTimeout = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan DefaultSubscriptionRetryBackoff = TimeSpan.FromSeconds(1);
-    private static readonly TimeSpan DefaultSubscriptionRetryMaxBackoff = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_defaultStopTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan s_defaultSubscriptionRetryBackoff = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan s_defaultSubscriptionRetryMaxBackoff = TimeSpan.FromSeconds(30);
 
     private readonly IConnectionPool _connectionPool;
     private readonly MetadataManager _metadataManager;
@@ -104,11 +104,11 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
     internal TimeSpan SubscriptionRetryBackoff
     {
         get; init;
-    } = DefaultSubscriptionRetryBackoff;
+    } = s_defaultSubscriptionRetryBackoff;
     internal TimeSpan SubscriptionRetryMaxBackoff
     {
         get; init;
-    } = DefaultSubscriptionRetryMaxBackoff;
+    } = s_defaultSubscriptionRetryMaxBackoff;
 
     public async ValueTask StartAsync(CancellationToken cancellationToken = default)
     {
@@ -172,7 +172,7 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
 
         if (timeout <= TimeSpan.Zero && timeout != Timeout.InfiniteTimeSpan)
         {
-            timeout = DefaultStopTimeout;
+            timeout = s_defaultStopTimeout;
         }
 
         using var timeoutCts = new CancellationTokenSource(timeout);
@@ -323,7 +323,7 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
             return;
         }
 
-        await StopAsync(DefaultStopTimeout).ConfigureAwait(false);
+        await StopAsync(s_defaultStopTimeout).ConfigureAwait(false);
         await _stopCompletion.Task.ConfigureAwait(false);
 
         // A caller can pass the lifecycle pre-check immediately before disposal marks the manager

@@ -336,8 +336,8 @@ public class ConsumeResultTests
     public async Task Timestamp_ComputedLazilyFromTimestampMs()
     {
         // Specific Unix timestamp: 2024-01-15T12:30:00Z = 1705318200000 ms
-        const long timestampMs = 1705318200000;
-        var expected = DateTimeOffset.FromUnixTimeMilliseconds(timestampMs);
+        const long TimestampMs = 1705318200000;
+        var expected = DateTimeOffset.FromUnixTimeMilliseconds(TimestampMs);
 
         var result = new ConsumeResult<string, string>(
             topic: "test-topic",
@@ -348,20 +348,20 @@ public class ConsumeResultTests
             valueData: default,
             isValueNull: true,
             headers: null,
-            timestampMs: timestampMs,
+            timestampMs: TimestampMs,
             timestampType: TimestampType.CreateTime,
             leaderEpoch: null,
             keyDeserializer: null,
             valueDeserializer: null);
 
-        await Assert.That(result.TimestampMs).IsEqualTo(timestampMs);
+        await Assert.That(result.TimestampMs).IsEqualTo(TimestampMs);
         await Assert.That(result.Timestamp).IsEqualTo(expected);
     }
 
     [Test]
     public async Task TimestampMs_ReturnsRawUnixMilliseconds()
     {
-        const long timestampMs = 1705318200000;
+        const long TimestampMs = 1705318200000;
 
         var result = new ConsumeResult<string, string>(
             topic: "test-topic",
@@ -372,13 +372,13 @@ public class ConsumeResultTests
             valueData: default,
             isValueNull: true,
             headers: null,
-            timestampMs: timestampMs,
+            timestampMs: TimestampMs,
             timestampType: TimestampType.CreateTime,
             leaderEpoch: null,
             keyDeserializer: null,
             valueDeserializer: null);
 
-        await Assert.That(result.TimestampMs).IsEqualTo(timestampMs);
+        await Assert.That(result.TimestampMs).IsEqualTo(TimestampMs);
     }
 
     [Test]

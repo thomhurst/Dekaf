@@ -131,9 +131,9 @@ public sealed class CustomPartitionerTests(KafkaTestContainer kafka) : KafkaInte
             .BuildAsync();
 
         // Act - produce messages and consume them to verify partition assignment
-        const int messageCount = 30;
+        const int MessageCount = 30;
         var producedResults = new List<RecordMetadata>();
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -160,8 +160,8 @@ public sealed class CustomPartitionerTests(KafkaTestContainer kafka) : KafkaInte
     public async Task CustomPartitioner_ReceivesCorrectTopicAndPartitionCount()
     {
         // Arrange
-        const int partitionCount = 3;
-        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
+        const int PartitionCount = 3;
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: PartitionCount);
         var partitioner = new RecordingPartitioner();
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
@@ -190,7 +190,7 @@ public sealed class CustomPartitionerTests(KafkaTestContainer kafka) : KafkaInte
         (string Topic, bool KeyIsNull, int PartitionCount) invocation = invocations[0];
         await Assert.That(invocation.Topic).IsEqualTo(topic);
         await Assert.That(invocation.KeyIsNull).IsFalse();
-        await Assert.That(invocation.PartitionCount).IsEqualTo(partitionCount);
+        await Assert.That(invocation.PartitionCount).IsEqualTo(PartitionCount);
     }
 
     [Test]
@@ -261,9 +261,9 @@ public sealed class CustomPartitionerTests(KafkaTestContainer kafka) : KafkaInte
             .BuildAsync();
 
         // Act - produce multiple messages; the stateful partitioner cycles through partitions
-        const int messageCount = 9;
+        const int MessageCount = 9;
         var results = new List<RecordMetadata>();
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -275,7 +275,7 @@ public sealed class CustomPartitionerTests(KafkaTestContainer kafka) : KafkaInte
         }
 
         // Assert - partitioner state should persist: call count matches message count
-        await Assert.That(partitioner.CallCount).IsEqualTo(messageCount);
+        await Assert.That(partitioner.CallCount).IsEqualTo(MessageCount);
 
         // The stateful partitioner distributes round-robin: 0, 1, 2, 0, 1, 2, 0, 1, 2
         var partitionCounts = results.GroupBy(r => r.Partition).ToDictionary(g => g.Key, g => g.Count());

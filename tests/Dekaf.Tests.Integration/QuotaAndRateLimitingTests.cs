@@ -125,10 +125,10 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
     [Test]
     public async Task ProducerThrottle_NonZeroBrokerDelay_PreservesEveryRecordExactlyOnce()
     {
-        const string quotaKey = "producer_byte_rate";
-        const double bytesPerSecond = 16_384;
-        const int maxMessages = 24;
-        const int messagesAfterThrottle = 2;
+        const string QuotaKey = "producer_byte_rate";
+        const double BytesPerSecond = 16_384;
+        const int MaxMessages = 24;
+        const int MessagesAfterThrottle = 2;
 
         string topic = await KafkaContainer.CreateTestTopicAsync();
         string clientId = $"test-producer-throttle-{Guid.NewGuid():N}";
@@ -140,11 +140,11 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
         {
             await admin.AlterClientQuotasAsync(
             [
-                ClientQuotaAlteration.Set(quotaEntity, quotaKey, bytesPerSecond)
+                ClientQuotaAlteration.Set(quotaEntity, QuotaKey, BytesPerSecond)
             ]);
 
             await WaitForClientQuotaAsync(
-                admin, quotaEntity, clientId, quotaKey, bytesPerSecond);
+                admin, quotaEntity, clientId, QuotaKey, BytesPerSecond);
 
             await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -161,7 +161,7 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
             var expectedKeys = new List<string>();
             int firstThrottledMessage = -1;
 
-            for (int i = 0; i < maxMessages; i++)
+            for (int i = 0; i < MaxMessages; i++)
             {
                 string key = $"quota-boundary-{i}";
                 expectedKeys.Add(key);
@@ -177,7 +177,7 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
                     firstThrottledMessage = i;
                 }
 
-                if (firstThrottledMessage >= 0 && i >= firstThrottledMessage + messagesAfterThrottle)
+                if (firstThrottledMessage >= 0 && i >= firstThrottledMessage + MessagesAfterThrottle)
                 {
                     break;
                 }
@@ -188,7 +188,7 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
             await Assert.That(diagnostics.MaxObservedBrokerThrottleTimeMs).IsGreaterThan(0);
             await Assert.That(firstThrottledMessage).IsGreaterThanOrEqualTo(0);
             await Assert.That(produced.Count - firstThrottledMessage - 1)
-                .IsEqualTo(messagesAfterThrottle);
+                .IsEqualTo(MessagesAfterThrottle);
             await Assert.That(produced.Select(result => result.Offset).Distinct().Count())
                 .IsEqualTo(produced.Count);
 
@@ -217,7 +217,7 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
             {
                 await admin.AlterClientQuotasAsync(
                 [
-                    ClientQuotaAlteration.Remove(quotaEntity, quotaKey)
+                    ClientQuotaAlteration.Remove(quotaEntity, QuotaKey)
                 ]);
             }
             catch (Errors.KafkaException)
@@ -233,9 +233,9 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
         // DescribeCluster has ThrottleTimeMs from v0 and became client-throttled with the
         // Kafka 4.4 schema rule. A tiny request_percentage quota makes the broker report a
         // non-zero throttle; the connection must then hold the next request until it ends.
-        const string quotaKey = "request_percentage";
-        const double requestPercentage = 0.01;
-        const int maxRequests = 500;
+        const string QuotaKey = "request_percentage";
+        const double RequestPercentage = 0.01;
+        const int MaxRequests = 500;
 
         string clientId = $"test-request-throttle-{Guid.NewGuid():N}";
         var quotaEntity = ClientQuotaEntity.For(ClientQuotaEntityComponent.ClientId(clientId));
@@ -245,11 +245,11 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
         {
             await admin.AlterClientQuotasAsync(
             [
-                ClientQuotaAlteration.Set(quotaEntity, quotaKey, requestPercentage)
+                ClientQuotaAlteration.Set(quotaEntity, QuotaKey, RequestPercentage)
             ]);
 
             await WaitForClientQuotaAsync(
-                admin, quotaEntity, clientId, quotaKey, requestPercentage);
+                admin, quotaEntity, clientId, QuotaKey, RequestPercentage);
 
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
             await using var pool = new ConnectionPool(
@@ -265,7 +265,7 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
                 DescribeClusterRequest.HighestSupportedVersion);
 
             int reportedThrottleMs = 0;
-            for (int i = 0; i < maxRequests && reportedThrottleMs == 0; i++)
+            for (int i = 0; i < MaxRequests && reportedThrottleMs == 0; i++)
             {
                 DescribeClusterResponse response = await connection.SendAsync<DescribeClusterRequest, DescribeClusterResponse>(
                     new DescribeClusterRequest(), version, timeout.Token);
@@ -292,7 +292,7 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
             {
                 await admin.AlterClientQuotasAsync(
                 [
-                    ClientQuotaAlteration.Remove(quotaEntity, quotaKey)
+                    ClientQuotaAlteration.Remove(quotaEntity, QuotaKey)
                 ]);
             }
             catch (Errors.KafkaException)
@@ -330,11 +330,11 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
                 .BuildAsync();
 
             // Act - produce messages that exceed the quota
-            const int messageCount = 20;
+            const int MessageCount = 20;
             string messageValue = new string('x', 500); // ~500 bytes per message
 
             var results = new List<RecordMetadata>();
-            for (int i = 0; i < messageCount; i++)
+            for (int i = 0; i < MessageCount; i++)
             {
                 RecordMetadata result = await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -346,7 +346,7 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
             }
 
             // Assert - all messages should be delivered despite throttling
-            await Assert.That(results.Count).IsEqualTo(messageCount);
+            await Assert.That(results.Count).IsEqualTo(MessageCount);
             foreach (RecordMetadata result in results)
             {
                 await Assert.That(result.Offset).IsGreaterThanOrEqualTo(0);
@@ -393,10 +393,10 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
                 .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
                 .BuildAsync();
 
-            const int messageCount = 30;
+            const int MessageCount = 30;
             string messageValue = new string('x', 500);
 
-            for (int i = 0; i < messageCount; i++)
+            for (int i = 0; i < MessageCount; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -429,14 +429,14 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
             await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
             {
                 consumed.Add(msg);
-                if (consumed.Count >= messageCount)
+                if (consumed.Count >= MessageCount)
                 {
                     break;
                 }
             }
 
             // Assert - all messages should be consumed despite throttling (just slower)
-            await Assert.That(consumed.Count).IsEqualTo(messageCount);
+            await Assert.That(consumed.Count).IsEqualTo(MessageCount);
         }
         catch (Errors.KafkaException ex) when (ex.Message.Contains("quota") ||
             ex.Message.Contains("not a valid") ||
@@ -465,7 +465,7 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
         string topic = await KafkaContainer.CreateTestTopicAsync();
         int brokerId = 0;
 
-        const int messageCount = 50;
+        const int MessageCount = 50;
         string messageValue = new string('x', 1000); // ~1KB per message
 
         await using IAdminClient admin = CreateAdminClient();
@@ -485,7 +485,7 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
                 .BuildAsync();
 
             var baselineSw = Stopwatch.StartNew();
-            for (int i = 0; i < messageCount; i++)
+            for (int i = 0; i < MessageCount; i++)
             {
                 await baselineProducer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -518,7 +518,7 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
 
             var throttledSw = Stopwatch.StartNew();
             var results = new List<RecordMetadata>();
-            for (int i = 0; i < messageCount; i++)
+            for (int i = 0; i < MessageCount; i++)
             {
                 RecordMetadata result = await throttledProducer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -533,7 +533,7 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
             throttledSw.Stop();
 
             // Assert - all messages delivered (throughput degraded but no errors)
-            await Assert.That(results.Count).IsEqualTo(messageCount);
+            await Assert.That(results.Count).IsEqualTo(MessageCount);
             foreach (RecordMetadata result in results)
             {
                 await Assert.That(result.Offset).IsGreaterThanOrEqualTo(0);
@@ -580,12 +580,12 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
             .BuildAsync();
 
         // Act - produce a burst of messages
-        const int messageCount = 500;
+        const int MessageCount = 500;
         string messageValue = new string('x', 500);
 
         var sw = Stopwatch.StartNew();
         var produceTasks = new List<Task<RecordMetadata>>();
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             produceTasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -605,7 +605,7 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
         sw.Stop();
 
         // Assert - all messages delivered
-        await Assert.That(results.Count).IsEqualTo(messageCount);
+        await Assert.That(results.Count).IsEqualTo(MessageCount);
         foreach (RecordMetadata result in results)
         {
             await Assert.That(result.Offset).IsGreaterThanOrEqualTo(0);
@@ -615,7 +615,7 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
         // 500 messages * ~500 bytes = ~250KB should complete well under 60 seconds unthrottled
         await Assert.That(sw.Elapsed.TotalSeconds).IsLessThan(60);
 
-        Console.WriteLine($"[QuotaTest] {messageCount} messages produced in {sw.ElapsedMilliseconds}ms " +
-                          $"({messageCount / sw.Elapsed.TotalSeconds:F0} msgs/sec)");
+        Console.WriteLine($"[QuotaTest] {MessageCount} messages produced in {sw.ElapsedMilliseconds}ms " +
+                          $"({MessageCount / sw.Elapsed.TotalSeconds:F0} msgs/sec)");
     }
 }

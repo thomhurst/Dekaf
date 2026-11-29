@@ -120,7 +120,7 @@ public sealed class LargeMessageTests(KafkaTestContainer kafka) : KafkaIntegrati
         // Arrange
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3).ConfigureAwait(false);
         string groupId = $"test-group-{Guid.NewGuid():N}";
-        const int messageCount = 2_000;
+        const int MessageCount = 2_000;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -132,7 +132,7 @@ public sealed class LargeMessageTests(KafkaTestContainer kafka) : KafkaIntegrati
             .BuildAsync();
 
         // Act - produce 10K small messages using fire-and-forget for speed
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.FireAsync(topic, $"k{i}", $"v{i}");
         }
@@ -155,14 +155,14 @@ public sealed class LargeMessageTests(KafkaTestContainer kafka) : KafkaIntegrati
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token).ConfigureAwait(false))
         {
             consumedCount++;
-            if (consumedCount >= messageCount)
+            if (consumedCount >= MessageCount)
             {
                 break;
             }
         }
 
         // Assert
-        await Assert.That(consumedCount).IsEqualTo(messageCount);
+        await Assert.That(consumedCount).IsEqualTo(MessageCount);
     }
 
     [Test]

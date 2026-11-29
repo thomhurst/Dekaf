@@ -40,7 +40,7 @@ internal sealed class AvroWriterSchema
     /// <summary>Newtonsoft.Json's default depth, which bounds a schema document Apache.Avro parses.</summary>
     private const int MaxDocumentDepth = 64;
 
-    private static readonly JsonDocumentOptions DocumentOptions = new() { MaxDepth = MaxDocumentDepth };
+    private static readonly JsonDocumentOptions s_documentOptions = new() { MaxDepth = MaxDocumentDepth };
 
     private AvroWriterSchema(AvroWriterSchemaTag tag, (string Name, JsonElement Value)[] props)
     {
@@ -117,7 +117,7 @@ internal sealed class AvroWriterSchema
         JsonDocument document;
         try
         {
-            document = JsonDocument.Parse(trimmed, DocumentOptions);
+            document = JsonDocument.Parse(trimmed, s_documentOptions);
         }
         catch (JsonException exception)
         {

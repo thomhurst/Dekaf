@@ -162,11 +162,11 @@ public sealed class MetadataRefreshTests(KafkaTestContainer kafka) : KafkaIntegr
 
         // Act - produce messages continuously over a period longer than metadata max age
         // This ensures multiple metadata refreshes happen during production
-        const int messageCount = 50;
+        const int MessageCount = 50;
         var results = new List<RecordMetadata>();
         var errors = new List<Exception>();
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             try
             {
@@ -193,7 +193,7 @@ public sealed class MetadataRefreshTests(KafkaTestContainer kafka) : KafkaIntegr
         // Assert - all messages should succeed despite frequent metadata refreshes
         await Assert.That(errors).Count().IsEqualTo(0)
             .Because($"No errors expected, but got: {string.Join("; ", errors.Select(e => e.Message))}");
-        await Assert.That(results).Count().IsEqualTo(messageCount);
+        await Assert.That(results).Count().IsEqualTo(MessageCount);
 
         foreach (RecordMetadata result in results)
         {

@@ -17,7 +17,7 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 [MemoryDiagnoser]
 public class ShareFetchResponseDecodingBenchmarks
 {
-    private static readonly Guid TopicId = Guid.Parse("01234567-89ab-cdef-0123-456789abcdef");
+    private static readonly Guid s_topicId = Guid.Parse("01234567-89ab-cdef-0123-456789abcdef");
     private byte[] _encoded = null!;
     private ResponseBufferPool _pool = null!;
     private Func<PooledResponseBuffer, short, bool, IResponseMemoryReservation?, ShareFetchResponse> _parse = null!;
@@ -123,7 +123,7 @@ public class ShareFetchResponseDecodingBenchmarks
         }
 
         ShareFetchResponseTopic topic = response.Responses[0];
-        if (topic.TopicId != TopicId || topic.Partitions.Count != 1)
+        if (topic.TopicId != s_topicId || topic.Partitions.Count != 1)
         {
             throw new InvalidOperationException("ShareFetch topic metadata changed.");
         }
@@ -150,7 +150,7 @@ public class ShareFetchResponseDecodingBenchmarks
         writer.WriteCompactString(null);
         writer.WriteInt32(30000); // acquisition lock timeout
         writer.WriteUnsignedVarInt(2); // one topic
-        writer.WriteUuid(TopicId);
+        writer.WriteUuid(s_topicId);
         writer.WriteUnsignedVarInt(2); // one partition
         writer.WriteInt32(0);
         writer.WriteInt16(0);

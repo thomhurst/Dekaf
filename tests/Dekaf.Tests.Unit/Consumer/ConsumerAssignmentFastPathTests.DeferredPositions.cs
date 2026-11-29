@@ -15,7 +15,7 @@ namespace Dekaf.Tests.Unit.Consumer;
 /// </summary>
 public sealed partial class ConsumerAssignmentFastPathTests
 {
-    private static readonly FieldInfo DeferredPositionRetryDueField = typeof(KafkaConsumer<string, string>).GetField(
+    private static readonly FieldInfo s_deferredPositionRetryDueField = typeof(KafkaConsumer<string, string>).GetField(
             "_deferredPositionRetryDueMs",
             BindingFlags.NonPublic | BindingFlags.Instance)
         ?? throw new InvalidOperationException("_deferredPositionRetryDueMs field not found.");
@@ -70,13 +70,13 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await Assert.That(Volatile.Read(ref requests)).IsEqualTo(1);
 
         Volatile.Write(ref transactionOpen, 0);
-        DeferredPositionRetryDueField.SetValue(consumer, 1L);
+        s_deferredPositionRetryDueField.SetValue(consumer, 1L);
         await consumer.EnsureAssignmentAsync(timeout.Token);
 
         await Assert.That(Volatile.Read(ref requests)).IsEqualTo(2);
         await Assert.That(GetFetchPositions(consumer)[unstablePartition]).IsEqualTo(20L);
         await Assert.That(GetFetchPositions(consumer)[stablePartition]).IsEqualTo(10L);
-        await Assert.That((long)DeferredPositionRetryDueField.GetValue(consumer)!).IsEqualTo(0L);
+        await Assert.That((long)s_deferredPositionRetryDueField.GetValue(consumer)!).IsEqualTo(0L);
     }
 
     [Test]
@@ -108,7 +108,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         // Partition 1 is still deferred and its retry is due; partition 0 is initialized. A retry
         // pass initializes only partition 1, so a seek left staged for partition 0 would never apply.
         var stablePartition = new TopicPartition("test-topic", 0);
-        DeferredPositionRetryDueField.SetValue(consumer, 1L);
+        s_deferredPositionRetryDueField.SetValue(consumer, 1L);
         consumer.StageRebalanceSeek(new TopicPartitionOffset("test-topic", 0, 99));
 
         await Assert.That(GetFetchPositions(consumer)[stablePartition]).IsEqualTo(99L);
@@ -167,7 +167,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         // or wait for the 30 s request timeout. Already positioned records remain deliverable.
         for (int attempt = 0; attempt < 2; attempt++)
         {
-            DeferredPositionRetryDueField.SetValue(consumer, 1L);
+            s_deferredPositionRetryDueField.SetValue(consumer, 1L);
             await consumer.EnsureAssignmentForPollAsync(timeout.Token);
             await Assert.That(Volatile.Read(ref requests)).IsEqualTo(attempt + 2);
             await Assert.That(GetAssignmentLock(consumer).CurrentCount).IsEqualTo(1);
@@ -180,13 +180,13 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         await Assert.That(consumer.Assignment).Count().IsEqualTo(2);
         await Assert.That(GetFetchPositions(consumer).ContainsKey(new TopicPartition("test-topic", 1))).IsFalse();
-        await Assert.That((long)DeferredPositionRetryDueField.GetValue(consumer)!).IsNotEqualTo(0L);
+        await Assert.That((long)s_deferredPositionRetryDueField.GetValue(consumer)!).IsNotEqualTo(0L);
 
         SetupOffsetFetch(connection);
-        DeferredPositionRetryDueField.SetValue(consumer, 1L);
+        s_deferredPositionRetryDueField.SetValue(consumer, 1L);
         await consumer.EnsureAssignmentForPollAsync(timeout.Token);
         await Assert.That(GetFetchPositions(consumer)[new TopicPartition("test-topic", 1)]).IsEqualTo(20L);
-        await Assert.That((long)DeferredPositionRetryDueField.GetValue(consumer)!).IsEqualTo(0L);
+        await Assert.That((long)s_deferredPositionRetryDueField.GetValue(consumer)!).IsEqualTo(0L);
     }
 
     [Test]
@@ -243,13 +243,13 @@ public sealed partial class ConsumerAssignmentFastPathTests
         {
             await consumer.EnsureAssignmentForPollAsync(timeout.Token);
             failing = true;
-            DeferredPositionRetryDueField.SetValue(consumer, 1L);
+            s_deferredPositionRetryDueField.SetValue(consumer, 1L);
             await consumer.EnsureAssignmentForPollAsync(timeout.Token);
             await refreshStarted.Task.WaitAsync(timeout.Token);
 
             // A blocked refresh never holds the assignment lock or delays positioned records.
             await Assert.That(GetAssignmentLock(consumer).CurrentCount).IsEqualTo(1);
-            DeferredPositionRetryDueField.SetValue(consumer, 1L);
+            s_deferredPositionRetryDueField.SetValue(consumer, 1L);
             await consumer.EnsureAssignmentForPollAsync(timeout.Token);
             await Assert.That(Volatile.Read(ref refreshes)).IsEqualTo(1);
             GetPendingFetches(consumer).Enqueue(CreateFetch(0, 10, "during-refresh"));
@@ -277,11 +277,11 @@ public sealed partial class ConsumerAssignmentFastPathTests
                         }]
                     });
                 });
-            DeferredPositionRetryDueField.SetValue(consumer, 1L);
+            s_deferredPositionRetryDueField.SetValue(consumer, 1L);
             await consumer.EnsureAssignmentForPollAsync(timeout.Token);
             await Assert.That(requestedTopicId).IsEqualTo(recreatedTopicId);
             await Assert.That(GetFetchPositions(consumer)[new TopicPartition("test-topic", 1)]).IsEqualTo(20L);
-            await Assert.That((long)DeferredPositionRetryDueField.GetValue(consumer)!).IsEqualTo(0L);
+            await Assert.That((long)s_deferredPositionRetryDueField.GetValue(consumer)!).IsEqualTo(0L);
         }
         finally
         {
@@ -324,7 +324,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await Assert.That(async () => await consumer.EnsureAssignmentForPollAsync(cancellation.Token))
             .Throws<OperationCanceledException>();
         await Assert.That(GetAssignmentLock(consumer).CurrentCount).IsEqualTo(1);
-        await Assert.That((long)DeferredPositionRetryDueField.GetValue(consumer)!).IsEqualTo(0L);
+        await Assert.That((long)s_deferredPositionRetryDueField.GetValue(consumer)!).IsEqualTo(0L);
     }
 
     [Test]
@@ -365,7 +365,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             });
         typeof(ConsumerCoordinator).GetField("_coordinatorId", BindingFlags.NonPublic | BindingFlags.Instance)!
             .SetValue(GetCoordinator(consumer), -1);
-        DeferredPositionRetryDueField.SetValue(consumer, 1L);
+        s_deferredPositionRetryDueField.SetValue(consumer, 1L);
         await consumer.EnsureAssignmentForPollAsync(timeout.Token);
         await Assert.That(Volatile.Read(ref discoveries)).IsEqualTo(1);
         await Assert.That(GetAssignmentLock(consumer).CurrentCount).IsEqualTo(1);
@@ -391,7 +391,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             await consumer.EnsureAssignmentAsync(CancellationToken.None));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.GroupAuthorizationFailed);
-        await Assert.That((long)DeferredPositionRetryDueField.GetValue(consumer)!).IsEqualTo(0L);
+        await Assert.That((long)s_deferredPositionRetryDueField.GetValue(consumer)!).IsEqualTo(0L);
     }
 
     private static void SetupOffsetFetchError(IKafkaConnection connection, ErrorCode errorCode)

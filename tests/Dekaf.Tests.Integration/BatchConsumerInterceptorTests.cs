@@ -18,11 +18,11 @@ public sealed class BatchConsumerInterceptorTests(KafkaTestContainer kafka) : Ka
     [Arguments("raw", 1000)]
     public async Task Delivery_AppliesOrderedInterceptorsExceptRaw(string delivery, int queuedMinMessages)
     {
-        const int count = 4;
+        const int Count = 4;
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
         await using Producer.IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync();
-        for (int index = 0; index < count; index++)
+        for (int index = 0; index < Count; index++)
         {
             await producer.ProduceAsync(topic, "key", $"value-{index}");
         }
@@ -65,7 +65,7 @@ public sealed class BatchConsumerInterceptorTests(KafkaTestContainer kafka) : Ka
         {
             delivered.Enqueue(record);
             received.Enqueue(record.Value);
-            if (received.Count == count)
+            if (received.Count == Count)
             {
                 done.TrySetResult();
             }
@@ -82,7 +82,7 @@ public sealed class BatchConsumerInterceptorTests(KafkaTestContainer kafka) : Ka
                     received.Enqueue(Encoding.UTF8.GetString(record.Value.Span));
                 }
 
-                if (received.Count == count)
+                if (received.Count == Count)
                 {
                     break;
                 }
@@ -97,7 +97,7 @@ public sealed class BatchConsumerInterceptorTests(KafkaTestContainer kafka) : Ka
                     await Handle(record);
                 }
 
-                if (received.Count == count)
+                if (received.Count == Count)
                 {
                     break;
                 }
@@ -145,8 +145,8 @@ public sealed class BatchConsumerInterceptorTests(KafkaTestContainer kafka) : Ka
         }
 
         await Assert.That(received.ToArray()).IsEquivalentTo(
-            Enumerable.Range(0, count).Select(index => delivery == "raw" ? $"value-{index}" : $"changed-{index}"));
-        string[] expectedCalls = delivery == "raw" ? [] : Enumerable.Range(0, count)
+            Enumerable.Range(0, Count).Select(index => delivery == "raw" ? $"value-{index}" : $"changed-{index}"));
+        string[] expectedCalls = delivery == "raw" ? [] : Enumerable.Range(0, Count)
             .SelectMany(index => new[] { $"first:value-{index}", $"throw:changed-{index}", $"last:changed-{index}" }).ToArray();
         await Assert.That(calls.SequenceEqual(expectedCalls)).IsTrue();
         foreach (ConsumeResult<string, string> record in delivered)
@@ -161,7 +161,7 @@ public sealed class BatchConsumerInterceptorTests(KafkaTestContainer kafka) : Ka
         {
             await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
             IReadOnlyDictionary<TopicPartition, long> committed = await admin.ListConsumerGroupOffsetsAsync(groupId);
-            await Assert.That(committed[new TopicPartition(topic, 0)]).IsEqualTo((long)count);
+            await Assert.That(committed[new TopicPartition(topic, 0)]).IsEqualTo((long)Count);
         }
     }
 

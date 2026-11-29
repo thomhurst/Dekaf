@@ -22,13 +22,13 @@ public sealed class OffsetCommitSafetyTests(KafkaTestContainer kafka) : KafkaInt
     [Test]
     public async Task AutoCommit_InFlightAndPrefetchedMessages_NeverCommitted()
     {
-        const int messageCount = 50;
-        const int heldMessageIndex = 5;
+        const int MessageCount = 50;
+        const int HeldMessageIndex = 5;
         string topic = await KafkaContainer.CreateTestTopicAsync();
         string groupId = $"offset-safety-inflight-{Guid.NewGuid():N}";
         var partition = new TopicPartition(topic, 0);
 
-        await ProduceMessagesAsync(topic, messageCount);
+        await ProduceMessagesAsync(topic, MessageCount);
 
         await using IAdminClient admin = KafkaContainer.CreateAdminClient();
 
@@ -42,7 +42,7 @@ public sealed class OffsetCommitSafetyTests(KafkaTestContainer kafka) : KafkaInt
             {
                 consumed++;
 
-                if (consumed == heldMessageIndex)
+                if (consumed == HeldMessageIndex)
                 {
                     // Hold this message in-flight while the 100ms auto-commit timer fires
                     // many times. Prefetch has buffered records far beyond this point, but
@@ -53,7 +53,7 @@ public sealed class OffsetCommitSafetyTests(KafkaTestContainer kafka) : KafkaInt
                         admin, groupId, partition, message.Offset, TimeSpan.FromSeconds(1.5), cts.Token);
                 }
 
-                if (consumed == messageCount)
+                if (consumed == MessageCount)
                 {
                     break;
                 }
@@ -68,18 +68,18 @@ public sealed class OffsetCommitSafetyTests(KafkaTestContainer kafka) : KafkaInt
         // redelivered on restart — at-least-once, never a loss. (Call CommitAsync() before
         // close for an exact handoff.)
         IReadOnlyDictionary<TopicPartition, long> finalOffsets = await admin.ListConsumerGroupOffsetsAsync(groupId);
-        await Assert.That(finalOffsets[partition]).IsEqualTo(messageCount - 1);
+        await Assert.That(finalOffsets[partition]).IsEqualTo(MessageCount - 1);
     }
 
     [Test]
     public async Task Rebalance_UncommittedProgress_RedeliveredNotSkipped()
     {
-        const int partitions = 2;
-        const int messagesPerPartition = 30;
-        string topic = await KafkaContainer.CreateTestTopicAsync(partitions);
+        const int Partitions = 2;
+        const int MessagesPerPartition = 30;
+        string topic = await KafkaContainer.CreateTestTopicAsync(Partitions);
         string groupId = $"offset-safety-rebalance-{Guid.NewGuid():N}";
 
-        await ProduceMessagesAsync(topic, messagesPerPartition, partitions);
+        await ProduceMessagesAsync(topic, MessagesPerPartition, Partitions);
 
         // Auto-commit mode with an interval that never elapses: all progress made by the
         // first consumer stays uncommitted, so when the second consumer joins and takes
@@ -100,15 +100,15 @@ public sealed class OffsetCommitSafetyTests(KafkaTestContainer kafka) : KafkaInt
         Task consumerBTask = ConsumeIntoAsync(consumerB, seen, TimeSpan.Zero, stopConsuming.Token);
 
         await WaitForConditionAsync(
-            () => seen.Count >= partitions * messagesPerPartition,
+            () => seen.Count >= Partitions * MessagesPerPartition,
             TimeSpan.FromSeconds(90));
 
         stopConsuming.Cancel();
         await Task.WhenAll(consumerATask, consumerBTask);
 
-        for (int p = 0; p < partitions; p++)
+        for (int p = 0; p < Partitions; p++)
         {
-            for (long offset = 0; offset < messagesPerPartition; offset++)
+            for (long offset = 0; offset < MessagesPerPartition; offset++)
             {
                 await Assert.That(seen.ContainsKey((p, offset)))
                     .IsTrue()
@@ -120,8 +120,8 @@ public sealed class OffsetCommitSafetyTests(KafkaTestContainer kafka) : KafkaInt
     [Test]
     public async Task Resume_CommittedOffsetInsideBatch_StartsExactlyAtCommittedOffset()
     {
-        const int messageCount = 10;
-        const long committedOffset = 5;
+        const int MessageCount = 10;
+        const long CommittedOffset = 5;
         string topic = await KafkaContainer.CreateTestTopicAsync();
         string groupId = $"offset-safety-midbatch-{Guid.NewGuid():N}";
 
@@ -129,7 +129,7 @@ public sealed class OffsetCommitSafetyTests(KafkaTestContainer kafka) : KafkaInt
         // so the committed offset lands inside a batch. The broker returns whole batches,
         // and the client must skip the leading records below the fetch position instead
         // of re-delivering already-committed records.
-        await ProduceMessagesAsync(topic, messageCount);
+        await ProduceMessagesAsync(topic, MessageCount);
 
         await using (IKafkaConsumer<string, string> committer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -139,7 +139,7 @@ public sealed class OffsetCommitSafetyTests(KafkaTestContainer kafka) : KafkaInt
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync())
         {
             committer.Subscribe(topic);
-            await committer.CommitAsync([new TopicPartitionOffset(topic, 0, committedOffset)]);
+            await committer.CommitAsync([new TopicPartitionOffset(topic, 0, CommittedOffset)]);
             await committer.CloseAsync();
         }
 
@@ -157,7 +157,7 @@ public sealed class OffsetCommitSafetyTests(KafkaTestContainer kafka) : KafkaInt
         await foreach (ConsumeResult<string, string> message in resumed.ConsumeAsync(cts.Token))
         {
             offsets.Add(message.Offset);
-            if (offsets.Count >= messageCount - committedOffset)
+            if (offsets.Count >= MessageCount - CommittedOffset)
             {
                 break;
             }
@@ -166,7 +166,7 @@ public sealed class OffsetCommitSafetyTests(KafkaTestContainer kafka) : KafkaInt
         // Exactly the records from the committed offset onwards, in order — no
         // re-delivery of committed records, no skipped records.
         await Assert.That(offsets).IsEquivalentTo(
-            Enumerable.Range((int)committedOffset, (int)(messageCount - committedOffset)).Select(i => (long)i).ToArray());
+            Enumerable.Range((int)CommittedOffset, (int)(MessageCount - CommittedOffset)).Select(i => (long)i).ToArray());
     }
 
     [Test]
@@ -175,7 +175,7 @@ public sealed class OffsetCommitSafetyTests(KafkaTestContainer kafka) : KafkaInt
         string topic = await KafkaContainer.CreateTestTopicAsync();
         string groupId = $"offset-safety-poison-{Guid.NewGuid():N}";
         var partition = new TopicPartition(topic, 0);
-        const long poisonOffset = 2;
+        const long PoisonOffset = 2;
 
         await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -227,13 +227,13 @@ public sealed class OffsetCommitSafetyTests(KafkaTestContainer kafka) : KafkaInt
             // Let the auto-commit timer fire repeatedly: it may commit the records
             // delivered before the poison one, but never the poison record itself.
             await AssertCommittedNeverExceedsAsync(
-                admin, groupId, partition, poisonOffset, TimeSpan.FromMilliseconds(500));
+                admin, groupId, partition, PoisonOffset, TimeSpan.FromMilliseconds(500));
 
             await consumer.CloseAsync();
         }
 
         IReadOnlyDictionary<TopicPartition, long> finalOffsets = await admin.ListConsumerGroupOffsetsAsync(groupId);
-        await Assert.That(finalOffsets[partition]).IsEqualTo(poisonOffset);
+        await Assert.That(finalOffsets[partition]).IsEqualTo(PoisonOffset);
 
         // A restarted consumer must be redelivered the poison record — it was never
         // processed, so committing past it would have lost it.
@@ -250,7 +250,7 @@ public sealed class OffsetCommitSafetyTests(KafkaTestContainer kafka) : KafkaInt
         ConsumeResult<string, string>? redelivered = await resumed.ConsumeOneAsync(TimeSpan.FromSeconds(30), resumeCts.Token);
 
         await Assert.That(redelivered).IsNotNull();
-        await Assert.That(redelivered!.Value.Offset).IsEqualTo(poisonOffset);
+        await Assert.That(redelivered!.Value.Offset).IsEqualTo(PoisonOffset);
         await Assert.That(redelivered.Value.Value).IsEqualTo(PoisonValueDeserializer.PoisonValue);
     }
 

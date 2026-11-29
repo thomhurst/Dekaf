@@ -17,8 +17,8 @@ public class ShareConsumerOwnershipLoadTests(KafkaTestContainer kafka) : KafkaIn
     [Arguments(128 * 1024)]
     public async Task RenewedBorrowedRecord_SurvivesSustainedMultiPartitionFetches(int payloadSize)
     {
-        const int rounds = 64;
-        const int recordsPerRound = 16;
+        const int Rounds = 64;
+        const int RecordsPerRound = 16;
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
         await using IKafkaProducer<string, byte[]> producer = await Kafka.CreateProducer<string, byte[]>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync();
@@ -27,7 +27,7 @@ public class ShareConsumerOwnershipLoadTests(KafkaTestContainer kafka) : KafkaIn
             .WithGroupId($"share-ownership-load-{Guid.NewGuid():N}")
             .WithValueDeserializer(Serializers.RawBytes)
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit)
-            .WithMaxPollRecords(recordsPerRound).WithFetchMaxBytes(256 * 1024).WithFetchMaxWaitMs(25)
+            .WithMaxPollRecords(RecordsPerRound).WithFetchMaxBytes(256 * 1024).WithFetchMaxWaitMs(25)
             // No cancelled priming poll: the broker can complete its in-flight ShareFetch with
             // round-0 records after cancellation. Those stay locked for 15 s, and the round-0
             // Renew then races the retained record's lock expiry. Earliest covers records
@@ -40,11 +40,11 @@ public class ShareConsumerOwnershipLoadTests(KafkaTestContainer kafka) : KafkaIn
         var received = new HashSet<int>();
         ShareConsumeResult<string, ReadOnlyMemory<byte>>? retained = null;
         int retainedId = -1;
-        for (int round = 0; round < rounds; round++)
+        for (int round = 0; round < Rounds; round++)
         {
-            for (int index = 0; index < recordsPerRound; index++)
+            for (int index = 0; index < RecordsPerRound; index++)
             {
-                int id = round * recordsPerRound + index;
+                int id = round * RecordsPerRound + index;
                 byte[] value = new byte[payloadSize];
                 value.AsSpan().Fill((byte)id);
                 BinaryPrimitives.WriteInt32LittleEndian(value, id);
@@ -85,7 +85,7 @@ public class ShareConsumerOwnershipLoadTests(KafkaTestContainer kafka) : KafkaIn
                     await AssertPayloadAsync(retained, retainedId, payloadSize);
                 }
 
-                if (received.Count == (round + 1) * recordsPerRound)
+                if (received.Count == (round + 1) * RecordsPerRound)
                 {
                     break;
                 }
@@ -98,7 +98,7 @@ public class ShareConsumerOwnershipLoadTests(KafkaTestContainer kafka) : KafkaIn
             await AssertPayloadAsync(retained!, retainedId, payloadSize);
         }
 
-        await Assert.That(received.Count).IsEqualTo(rounds * recordsPerRound);
+        await Assert.That(received.Count).IsEqualTo(Rounds * RecordsPerRound);
         consumer.Acknowledge(retained!, AcknowledgeType.Accept);
         await consumer.CommitAsync(timeout.Token);
         await consumer.CloseAsync(timeout.Token);

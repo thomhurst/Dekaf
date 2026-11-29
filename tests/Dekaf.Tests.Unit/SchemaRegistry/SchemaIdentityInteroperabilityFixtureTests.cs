@@ -15,16 +15,16 @@ public sealed class SchemaIdentityInteroperabilityFixtureTests
     private const string FixtureResource =
         "Dekaf.Tests.Unit.SchemaRegistry.IdentityFixtures.confluent-schema-identity-v2.15.0.json";
 
-    private static readonly JsonSerializerOptions FixtureJsonOptions = new()
+    private static readonly JsonSerializerOptions s_fixtureJsonOptions = new()
     {
         PropertyNameCaseInsensitive = true
     };
-    private static readonly JsonSerializerOptions PayloadJsonOptions = new()
+    private static readonly JsonSerializerOptions s_payloadJsonOptions = new()
     {
         PropertyNameCaseInsensitive = true
     };
 
-    private static readonly IdentityFixture[] Fixtures = LoadFixtures();
+    private static readonly IdentityFixture[] s_fixtures = LoadFixtures();
 
     [Test]
     public async Task Avro_ConfluentPrefixHeaderAndDualFixtures_Deserialize()
@@ -85,7 +85,7 @@ public sealed class SchemaIdentityInteroperabilityFixtureTests
     [Test]
     public async Task MockRegistry_DeleteSharedSubject_PreservesIdentityUntilLastAlias()
     {
-        const int schemaId = 41;
+        const int SchemaId = 41;
         var schemaGuid = Guid.Parse("bc703644-6486-4f78-98d3-c531c5c5a147");
         var schema = new Schema
         {
@@ -93,12 +93,12 @@ public sealed class SchemaIdentityInteroperabilityFixtureTests
             SchemaString = "{}"
         };
         using var registry = new MockSchemaRegistryClient();
-        registry.AddRegisteredSchema(schemaId, schemaGuid, "first-value", schema);
-        registry.AddSchemaSubject(schemaId, "second-value");
+        registry.AddRegisteredSchema(SchemaId, schemaGuid, "first-value", schema);
+        registry.AddSchemaSubject(SchemaId, "second-value");
 
         _ = await registry.DeleteSubjectAsync("first-value");
 
-        await Assert.That(await registry.GetSchemaAsync(schemaId)).IsSameReferenceAs(schema);
+        await Assert.That(await registry.GetSchemaAsync(SchemaId)).IsSameReferenceAs(schema);
         await Assert.That(await registry.GetSchemaByGuidAsync(schemaGuid.ToString())).IsSameReferenceAs(schema);
         await Assert.That((await registry.GetSchemaBySubjectAsync("second-value")).Guid)
             .IsEqualTo(schemaGuid.ToString());
@@ -117,7 +117,7 @@ public sealed class SchemaIdentityInteroperabilityFixtureTests
         using MockSchemaRegistryClient registry = CreateRegistry(fixture);
         await using var deserializer = new JsonSchemaRegistryDeserializer<IdentityFixtureJsonRecord>(
             registry,
-            PayloadJsonOptions,
+            s_payloadJsonOptions,
             new SchemaRegistryDeserializerConfig
             {
                 SchemaIdStrategy = SchemaIdDeserializerStrategy.Dual
@@ -175,7 +175,7 @@ public sealed class SchemaIdentityInteroperabilityFixtureTests
     {
         await using var deserializer = new JsonSchemaRegistryDeserializer<IdentityFixtureJsonRecord>(
             registry,
-            PayloadJsonOptions,
+            s_payloadJsonOptions,
             new SchemaRegistryDeserializerConfig { SchemaIdStrategy = strategy });
 
         IdentityFixtureJsonRecord value = deserializer.Deserialize(GetPayload(fixture, useHeader), CreateContext(fixture, useHeader));
@@ -227,7 +227,7 @@ public sealed class SchemaIdentityInteroperabilityFixtureTests
         await using var serializer = new JsonSchemaRegistrySerializer<IdentityFixtureJsonRecord>(
             registry,
             fixture.Schema,
-            PayloadJsonOptions,
+            s_payloadJsonOptions,
             new JsonSchemaSerializerConfig
             {
                 AutoRegisterSchemas = false,
@@ -347,14 +347,14 @@ public sealed class SchemaIdentityInteroperabilityFixtureTests
 
     private static IdentityFixture GetFixture(string format)
     {
-        return Fixtures.Single(fixture => fixture.Format == format);
+        return s_fixtures.Single(fixture => fixture.Format == format);
     }
 
     private static IdentityFixture[] LoadFixtures()
     {
         using Stream stream = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream(FixtureResource)
                            ?? throw new InvalidOperationException($"Missing fixture resource '{FixtureResource}'.");
-        return JsonSerializer.Deserialize<IdentityFixture[]>(stream, FixtureJsonOptions)
+        return JsonSerializer.Deserialize<IdentityFixture[]>(stream, s_fixtureJsonOptions)
                ?? throw new InvalidDataException("The Confluent schema identity fixture is empty.");
     }
 

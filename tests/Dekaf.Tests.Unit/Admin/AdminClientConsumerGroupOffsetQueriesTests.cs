@@ -12,7 +12,7 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
 {
     private const string Group = "consumer-query";
     private const string Topic = "input";
-    private static readonly Guid TopicId = Guid.Parse("00112233-4455-6677-8899-aabbccddeeff");
+    private static readonly Guid s_topicId = Guid.Parse("00112233-4455-6677-8899-aabbccddeeff");
 
     [Test]
     [Arguments((short)7, false)]
@@ -34,7 +34,7 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
                     retryRefreshes++;
                 }
 
-                return ValueTask.FromResult(MetadataResponseFor((Topic, TopicId)));
+                return ValueTask.FromResult(MetadataResponseFor((Topic, s_topicId)));
             });
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(Arg.Any<OffsetFetchRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
@@ -112,7 +112,7 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
         await Assert.That(group.Offsets[new(Topic, 2)].Offset).IsNull();
         await Assert.That(group.Offsets[new(Topic, 2)].ErrorCode).IsEqualTo(ErrorCode.TopicAuthorizationFailed);
         await connection.Received(1).SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
-            Arg.Is<OffsetFetchRequest>(request => version != 10 || request.Groups![0].Topics![0].TopicId == TopicId),
+            Arg.Is<OffsetFetchRequest>(request => version != 10 || request.Groups![0].Topics![0].TopicId == s_topicId),
             version, Arg.Any<CancellationToken>());
     }
 
@@ -269,7 +269,7 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
         await oldDestination.Received(1).SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
             Arg.Is<OffsetFetchRequest>(request => request.Topics![0].Name == Topic && request.Groups == null), 7, Arg.Any<CancellationToken>());
         await newDestination.Received(1).SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
-            Arg.Is<OffsetFetchRequest>(request => request.Groups![0].Topics![0].TopicId == TopicId), 10, Arg.Any<CancellationToken>());
+            Arg.Is<OffsetFetchRequest>(request => request.Groups![0].Topics![0].TopicId == s_topicId), 10, Arg.Any<CancellationToken>());
     }
 
     [Test]
@@ -353,7 +353,7 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
     {
         (AdminClient Admin, IKafkaConnection Connection, IConnectionPool Pool) fixture = CreateAdminWithPool(maximum, ownsResources: true);
         fixture.Connection.SendAsync<MetadataRequest, MetadataResponse>(Arg.Any<MetadataRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
-            .Returns(ValueTask.FromResult(MetadataResponseFor((Topic, TopicId))));
+            .Returns(ValueTask.FromResult(MetadataResponseFor((Topic, s_topicId))));
         return fixture;
     }
 
@@ -431,7 +431,7 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
 
     private static OffsetFetchResponse Response(OffsetFetchRequest request, short version, OffsetFetchResponsePartition[] partitions)
     {
-        OffsetFetchResponseTopic[] topics = [new() { Name = Topic, TopicId = TopicId, Partitions = partitions }];
+        OffsetFetchResponseTopic[] topics = [new() { Name = Topic, TopicId = s_topicId, Partitions = partitions }];
         return version < 8
             ? new OffsetFetchResponse { Topics = topics }
             : new OffsetFetchResponse { Groups = request.Groups!.Select(group => new OffsetFetchResponseGroup { GroupId = group.GroupId, ErrorCode = ErrorCode.None, Topics = topics }).ToArray() };

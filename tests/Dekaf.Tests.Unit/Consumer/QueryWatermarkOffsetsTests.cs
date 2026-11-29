@@ -16,7 +16,7 @@ public sealed class QueryWatermarkOffsetsTests
     private const int Partition = 0;
     private const long EarliestOffsetTimestamp = -2;
     private const long LatestOffsetTimestamp = -1;
-    private static readonly Guid InitialTopicId = Guid.Parse("00000000-0000-0000-0000-000000000001");
+    private static readonly Guid s_initialTopicId = Guid.Parse("00000000-0000-0000-0000-000000000001");
 
     [Test]
     public async Task QueryWatermarkOffsetsAsync_UsesCoordinationConnectionAndStartsRequestsConcurrently()
@@ -296,7 +296,7 @@ public sealed class QueryWatermarkOffsetsTests
             ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion,
             ListOffsetsRequest.HighestSupportedVersion);
-        metadataManager.Metadata.Update(CreateMetadataResponse(InitialTopicId));
+        metadataManager.Metadata.Update(CreateMetadataResponse(s_initialTopicId));
         await using var consumer = new KafkaConsumer<string, string>(
             new ConsumerOptions
             {
@@ -341,7 +341,7 @@ public sealed class QueryWatermarkOffsetsTests
             ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion,
             ListOffsetsRequest.HighestSupportedVersion);
-        metadataManager.Metadata.Update(CreateMetadataResponse(InitialTopicId));
+        metadataManager.Metadata.Update(CreateMetadataResponse(s_initialTopicId));
         await using var consumer = new KafkaConsumer<string, string>(
             new ConsumerOptions
             {
@@ -592,7 +592,7 @@ public sealed class QueryWatermarkOffsetsTests
             ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion,
             ListOffsetsRequest.HighestSupportedVersion);
-        metadataManager.Metadata.Update(CreateMetadataResponse(InitialTopicId));
+        metadataManager.Metadata.Update(CreateMetadataResponse(s_initialTopicId));
         await using var consumer = new KafkaConsumer<string, string>(
             new ConsumerOptions
             {
@@ -651,7 +651,7 @@ public sealed class QueryWatermarkOffsetsTests
             ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion,
             ListOffsetsRequest.HighestSupportedVersion);
-        metadataManager.Metadata.Update(CreateMetadataResponse(InitialTopicId));
+        metadataManager.Metadata.Update(CreateMetadataResponse(s_initialTopicId));
         await using var consumer = new KafkaConsumer<string, string>(
             new ConsumerOptions
             {

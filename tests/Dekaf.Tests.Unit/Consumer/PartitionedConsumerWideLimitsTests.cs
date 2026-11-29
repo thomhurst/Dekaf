@@ -7,7 +7,7 @@ namespace Dekaf.Tests.Unit.Consumer;
 
 public sealed class PartitionedConsumerWideLimitsTests
 {
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_timeout = TimeSpan.FromSeconds(30);
 
     [Test]
     public async Task Options_RejectNonPositiveConsumerWideLimits()
@@ -82,13 +82,13 @@ public sealed class PartitionedConsumerWideLimitsTests
         await Assert.That(secondWait.IsCompleted).IsFalse();
 
         slots.Release();
-        await firstWait.WaitAsync(Timeout);
+        await firstWait.WaitAsync(s_timeout);
         await Assert.That(secondWait.IsCompleted).IsFalse();
         // A queued waiter keeps a new caller from taking a released slot first.
         await Assert.That(slots.TryAcquire()).IsFalse();
 
         first.Release();
-        await secondWait.WaitAsync(Timeout);
+        await secondWait.WaitAsync(s_timeout);
         second.Release();
         await Assert.That(slots.Available).IsEqualTo(1);
     }
@@ -103,7 +103,7 @@ public sealed class PartitionedConsumerWideLimitsTests
 
         Task<bool> waiting = waiter.AcquireAsync(cancellation.Token).AsTask();
         await cancellation.CancelAsync();
-        await Assert.That(async () => await waiting.WaitAsync(Timeout)).Throws<OperationCanceledException>();
+        await Assert.That(async () => await waiting.WaitAsync(s_timeout)).Throws<OperationCanceledException>();
 
         slots.Release();
         await Assert.That(slots.Available).IsEqualTo(1);
@@ -149,7 +149,7 @@ public sealed class PartitionedConsumerWideLimitsTests
         await Assert.That(lane.TryEnqueueForTest(CreateResult(lane.TopicPartition, 1))).IsTrue();
 
         lane.Start(static async (_, token) => await Task.Delay(System.Threading.Timeout.Infinite, token));
-        Exception? exception = await lane.StopAsync(PartitionStopPolicy.Cancel, Timeout);
+        Exception? exception = await lane.StopAsync(PartitionStopPolicy.Cancel, s_timeout);
 
         await Assert.That(exception).IsNull();
         await Assert.That(limits.Buffer!.Count).IsEqualTo(0);
@@ -202,11 +202,11 @@ public sealed class PartitionedConsumerWideLimitsTests
         release.TrySetResult();
         if (fail)
         {
-            await Assert.That(async () => await running.WaitAsync(Timeout)).Throws<InvalidOperationException>();
+            await Assert.That(async () => await running.WaitAsync(s_timeout)).Throws<InvalidOperationException>();
         }
         else
         {
-            await running.WaitAsync(Timeout);
+            await running.WaitAsync(s_timeout);
         }
 
         await Assert.That(limits.Buffer.Count).IsEqualTo(0);
@@ -243,7 +243,7 @@ public sealed class PartitionedConsumerWideLimitsTests
         await Assert.That(Volatile.Read(ref processed)).IsEqualTo(0);
 
         slots.Release();
-        await running.WaitAsync(Timeout);
+        await running.WaitAsync(s_timeout);
         await Assert.That(processed).IsEqualTo(3);
         await Assert.That(slots.Available).IsEqualTo(1);
     }
@@ -273,7 +273,7 @@ public sealed class PartitionedConsumerWideLimitsTests
 
         await Assert.That(b.TryEnqueueForTest(CreateResult(b.TopicPartition, 0))).IsTrue();
         b.Start(processor);
-        await bEntered.Task.WaitAsync(Timeout);
+        await bEntered.Task.WaitAsync(s_timeout);
 
         await Assert.That(a.TryEnqueueForTest(CreateResult(a.TopicPartition, 0))).IsTrue();
         a.Start(processor);
@@ -283,13 +283,13 @@ public sealed class PartitionedConsumerWideLimitsTests
         }
 
         releaseB.TrySetResult();
-        await aEntered.Task.WaitAsync(Timeout);
+        await aEntered.Task.WaitAsync(s_timeout);
 
-        Exception? bStop = await b.StopAsync(PartitionStopPolicy.Drain, Timeout);
+        Exception? bStop = await b.StopAsync(PartitionStopPolicy.Drain, s_timeout);
         await Assert.That(bStop).IsNull();
 
         releaseA.TrySetResult();
-        Exception? aStop = await a.StopAsync(PartitionStopPolicy.Drain, Timeout);
+        Exception? aStop = await a.StopAsync(PartitionStopPolicy.Drain, s_timeout);
         await Assert.That(aStop).IsNull();
         await Assert.That(slots.Available).IsEqualTo(1);
     }
@@ -328,7 +328,7 @@ public sealed class PartitionedConsumerWideLimitsTests
 
         await Assert.That(b.TryEnqueueForTest(CreateResult(b.TopicPartition, 0, key: "k"))).IsTrue();
         b.Start(processor);
-        await bEntered.Task.WaitAsync(Timeout);
+        await bEntered.Task.WaitAsync(s_timeout);
 
         await Assert.That(a.TryEnqueueForTest(CreateResult(a.TopicPartition, 0, key: "k"))).IsTrue();
         a.Start(processor);
@@ -343,7 +343,7 @@ public sealed class PartitionedConsumerWideLimitsTests
         await Assert.That(aEntered.Task.IsCompleted).IsFalse();
 
         releaseB.TrySetResult();
-        Exception? bStop = await b.StopAsync(PartitionStopPolicy.Drain, Timeout);
+        Exception? bStop = await b.StopAsync(PartitionStopPolicy.Drain, s_timeout);
         await Assert.That(bStop).IsNull();
         await Assert.That(slots.Available).IsEqualTo(1);
     }
@@ -384,7 +384,7 @@ public sealed class PartitionedConsumerWideLimitsTests
 
         await Assert.That(b.TryEnqueueForTest(CreateResult(b.TopicPartition, 0))).IsTrue();
         b.Start(processor);
-        await bEntered.Task.WaitAsync(Timeout);
+        await bEntered.Task.WaitAsync(s_timeout);
 
         await Assert.That(a.TryEnqueueForTest(CreateResult(a.TopicPartition, 0))).IsTrue();
         a.Start(processor);
@@ -399,7 +399,7 @@ public sealed class PartitionedConsumerWideLimitsTests
         await Assert.That(aEntered.Task.IsCompleted).IsFalse();
 
         releaseB.TrySetResult();
-        Exception? bStop = await b.StopAsync(PartitionStopPolicy.Drain, Timeout);
+        Exception? bStop = await b.StopAsync(PartitionStopPolicy.Drain, s_timeout);
         await Assert.That(bStop).IsNull();
         await Assert.That(slots.Available).IsEqualTo(1);
     }
@@ -415,7 +415,7 @@ public sealed class PartitionedConsumerWideLimitsTests
         await Assert.That(waiting.IsCompleted).IsFalse();
 
         waiter.Interrupt();
-        await Assert.That(await waiting.WaitAsync(Timeout)).IsFalse();
+        await Assert.That(await waiting.WaitAsync(s_timeout)).IsFalse();
         await Assert.That(await waiter.AcquireAsync(CancellationToken.None)).IsFalse();
 
         // The interrupted waiter took no slot: the next caller gets the released one.
@@ -432,10 +432,10 @@ public sealed class PartitionedConsumerWideLimitsTests
     [Arguments(PartitionedProcessingOrder.Key, true)]
     public async Task Run_NeverExceedsConsumerWideHandlerLimit(PartitionedProcessingOrder ordering, bool batches)
     {
-        const int partitionCount = 4;
-        const int recordsPerPartition = 6;
-        const int limit = 2;
-        PartitionedConsumerRuntimeTests.TestConsumer consumer = CreateConsumer(partitionCount, recordsPerPartition);
+        const int PartitionCount = 4;
+        const int RecordsPerPartition = 6;
+        const int Limit = 2;
+        PartitionedConsumerRuntimeTests.TestConsumer consumer = CreateConsumer(PartitionCount, RecordsPerPartition);
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var limitReached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var allProcessed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -447,14 +447,14 @@ public sealed class PartitionedConsumerWideLimitsTests
         {
             int now = Interlocked.Increment(ref active);
             UpdateMax(ref maxActive, now);
-            if (now == limit)
+            if (now == Limit)
             {
                 limitReached.TrySetResult();
             }
 
             await gate.Task.WaitAsync(token);
             Interlocked.Decrement(ref active);
-            if (Interlocked.Add(ref processed, count) == partitionCount * recordsPerPartition)
+            if (Interlocked.Add(ref processed, count) == PartitionCount * RecordsPerPartition)
             {
                 allProcessed.TrySetResult();
             }
@@ -465,7 +465,7 @@ public sealed class PartitionedConsumerWideLimitsTests
             Ordering = ordering,
             MaxConcurrentHandlersPerPartition = 4,
             MaxHandlerBatchSize = 2,
-            MaxConcurrentHandlers = limit
+            MaxConcurrentHandlers = Limit
         };
         using var stop = new CancellationTokenSource();
         Task running = batches
@@ -474,10 +474,10 @@ public sealed class PartitionedConsumerWideLimitsTests
 
         try
         {
-            await limitReached.Task.WaitAsync(Timeout);
+            await limitReached.Task.WaitAsync(s_timeout);
             gate.TrySetResult();
-            await allProcessed.Task.WaitAsync(Timeout);
-            await Assert.That(Volatile.Read(ref maxActive)).IsEqualTo(limit);
+            await allProcessed.Task.WaitAsync(s_timeout);
+            await Assert.That(Volatile.Read(ref maxActive)).IsEqualTo(Limit);
         }
         finally
         {
@@ -497,9 +497,9 @@ public sealed class PartitionedConsumerWideLimitsTests
     {
         // A budget that leaked a single record, or a partition never resumed after the budget
         // drained, would stall this run before every record is processed.
-        const int partitionCount = 3;
-        const int recordsPerPartition = 40;
-        PartitionedConsumerRuntimeTests.TestConsumer consumer = CreateConsumer(partitionCount, recordsPerPartition);
+        const int PartitionCount = 3;
+        const int RecordsPerPartition = 40;
+        PartitionedConsumerRuntimeTests.TestConsumer consumer = CreateConsumer(PartitionCount, RecordsPerPartition);
         var allProcessed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var offsets = new ConcurrentDictionary<int, ConcurrentQueue<long>>();
         int processed = 0;
@@ -509,7 +509,7 @@ public sealed class PartitionedConsumerWideLimitsTests
         {
             await Task.Yield();
             offsets.GetOrAdd(context.TopicPartition.Partition, static _ => new()).Enqueue(message.Offset);
-            if (Interlocked.Increment(ref processed) == partitionCount * recordsPerPartition)
+            if (Interlocked.Increment(ref processed) == PartitionCount * RecordsPerPartition)
             {
                 allProcessed.TrySetResult();
             }
@@ -524,14 +524,14 @@ public sealed class PartitionedConsumerWideLimitsTests
 
         try
         {
-            await allProcessed.Task.WaitAsync(Timeout);
-            for (int partition = 0; partition < partitionCount; partition++)
+            await allProcessed.Task.WaitAsync(s_timeout);
+            for (int partition = 0; partition < PartitionCount; partition++)
             {
                 long[] seen = offsets[partition].ToArray();
-                await Assert.That(seen.Length).IsEqualTo(recordsPerPartition);
+                await Assert.That(seen.Length).IsEqualTo(RecordsPerPartition);
                 if (ordering == PartitionedProcessingOrder.Partition)
                 {
-                    await Assert.That(seen).IsEquivalentTo(Enumerable.Range(0, recordsPerPartition).Select(static i => (long)i));
+                    await Assert.That(seen).IsEquivalentTo(Enumerable.Range(0, RecordsPerPartition).Select(static i => (long)i));
                 }
             }
         }
@@ -564,7 +564,7 @@ public sealed class PartitionedConsumerWideLimitsTests
         await stop.CancelAsync();
         try
         {
-            await running.WaitAsync(Timeout);
+            await running.WaitAsync(s_timeout);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {

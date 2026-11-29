@@ -16,12 +16,12 @@ namespace Dekaf.Tests.Integration.NetworkFault;
 [NotInParallel("TransactionFaultKafkaContainer")]
 public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kafka)
 {
-    private static readonly TimeSpan TestTimeout = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan s_testTimeout = TimeSpan.FromMinutes(3);
 
     [Test]
     public async Task Join_BlackHoledCoordinator_StaysBoundedByTheRebalanceTimeoutAndRecovers()
     {
-        using var testTimeout = new CancellationTokenSource(TestTimeout);
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
         CancellationToken cancellationToken = testTimeout.Token;
         string topic = await kafka.CreateTestTopicAsync();
         await SeedAsync(topic, ["only-value"], cancellationToken);
@@ -77,7 +77,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
     [Test]
     public async Task Subscribe_WhileStable_HeartbeatCarryingTheChangeLost_IsResentAndAssignsTheNewTopic()
     {
-        using var testTimeout = new CancellationTokenSource(TestTimeout);
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
         CancellationToken cancellationToken = testTimeout.Token;
         string firstTopic = await kafka.CreateTestTopicAsync();
         string addedTopic = await kafka.CreateTestTopicAsync();
@@ -169,7 +169,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
     [Test]
     public async Task CommitAsync_ConnectionResetDuringTheCommit_SucceedsWithinTheApiTimeout()
     {
-        using var testTimeout = new CancellationTokenSource(TestTimeout);
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
         CancellationToken cancellationToken = testTimeout.Token;
         string topic = await kafka.CreateTestTopicAsync();
         string groupId = $"network-fault-commit-{Guid.NewGuid():N}";
@@ -230,18 +230,18 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
     [Test]
     public async Task Fetch_ConnectionCutMidResponse_MakesProgressAfterHealWithoutLossOrRedelivery()
     {
-        using var testTimeout = new CancellationTokenSource(TestTimeout);
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
         CancellationToken cancellationToken = testTimeout.Token;
         string topic = await kafka.CreateTestTopicAsync();
 
         // A few small records first, so every connection the consumer needs is open before the
         // fault and a later handshake can only mean a connection was cut.
-        const int warmupCount = 5;
-        const int largeCount = 200;
-        const int recordCount = warmupCount + largeCount;
+        const int WarmupCount = 5;
+        const int LargeCount = 200;
+        const int RecordCount = WarmupCount + LargeCount;
         await SeedAsync(
             topic,
-            Enumerable.Range(0, warmupCount).Select(static i => $"warmup-{i}").ToArray(),
+            Enumerable.Range(0, WarmupCount).Select(static i => $"warmup-{i}").ToArray(),
             cancellationToken);
 
         using var handshakes = new ConnectionHandshakeObserver();
@@ -256,8 +256,8 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
             .BuildAsync(cancellationToken);
         consumer.Subscribe(topic);
 
-        var offsets = new List<long>(recordCount);
-        while (offsets.Count < warmupCount)
+        var offsets = new List<long>(RecordCount);
+        while (offsets.Count < WarmupCount)
         {
             ConsumeResult<string, string> result = await ConsumeNextAsync(consumer, TimeSpan.FromSeconds(60), cancellationToken);
             offsets.Add(result.Offset);
@@ -273,7 +273,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
             string payload = new string('x', 4_096);
             await SeedAsync(
                 topic,
-                Enumerable.Range(0, largeCount).Select(i => $"{i}:{payload}").ToArray(),
+                Enumerable.Range(0, LargeCount).Select(i => $"{i}:{payload}").ToArray(),
                 cancellationToken);
 
             // Poll into the fault until the client has had to reconnect: a response was cut
@@ -297,7 +297,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
 
         // Progress, not just the absence of an exception: a truncated response must not leave
         // the fetch position stuck. Every record arrives on the same consumer instance.
-        while (offsets.Count < recordCount)
+        while (offsets.Count < RecordCount)
         {
             ConsumeResult<string, string> result = await ConsumeNextAsync(consumer, TimeSpan.FromSeconds(90), cancellationToken);
             offsets.Add(result.Offset);
@@ -306,14 +306,14 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
         // No rebalance and no seek happened, so at-least-once allows no redelivery here: the
         // offsets are exactly 0..n-1, in order. A gap is loss; a repeat is a partly delivered
         // response that was fetched again.
-        string expected = string.Join(',', Enumerable.Range(0, recordCount));
+        string expected = string.Join(',', Enumerable.Range(0, RecordCount));
         await Assert.That(string.Join(',', offsets)).IsEqualTo(expected);
     }
 
     [Test]
     public async Task CloseAsync_CoordinatorResponsesBlackHoled_StillLeavesSoASuccessorNeedNotWaitOutTheSession()
     {
-        using var testTimeout = new CancellationTokenSource(TestTimeout);
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
         CancellationToken cancellationToken = testTimeout.Token;
         string topic = await kafka.CreateTestTopicAsync();
         string groupId = $"network-fault-close-{Guid.NewGuid():N}";
@@ -388,7 +388,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
     [Test]
     public async Task RunPartitionedAsync_PeriodicCommitAfterTheMemberExpired_RejoinsInsteadOfFaulting()
     {
-        using var testTimeout = new CancellationTokenSource(TestTimeout);
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
         CancellationToken cancellationToken = testTimeout.Token;
         string topic = await kafka.CreateTestTopicAsync();
         string groupId = $"network-fault-partitioned-{Guid.NewGuid():N}";
@@ -461,7 +461,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
     [Test]
     public async Task ConsumeAsync_AutoCommitAfterTheMemberExpired_KeepsConsumingAfterRejoin()
     {
-        using var testTimeout = new CancellationTokenSource(TestTimeout);
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
         CancellationToken cancellationToken = testTimeout.Token;
         string topic = await kafka.CreateTestTopicAsync();
         string groupId = $"network-fault-autocommit-{Guid.NewGuid():N}";
@@ -527,7 +527,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
     [Test]
     public async Task CommitAsync_AfterTheMemberExpired_ThrowsNonRetriableGroupExceptionThenCommitsAfterPoll()
     {
-        using var testTimeout = new CancellationTokenSource(TestTimeout);
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
         CancellationToken cancellationToken = testTimeout.Token;
         string topic = await kafka.CreateTestTopicAsync();
         string groupId = $"network-fault-expired-commit-{Guid.NewGuid():N}";
@@ -588,7 +588,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
     public async Task RunPartitionedAsync_MemberExpiredWithCompletedWorkUncommitted_RejoinsInsteadOfFaulting(
         PartitionCommitPolicy commitPolicy)
     {
-        using var testTimeout = new CancellationTokenSource(TestTimeout);
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
         CancellationToken cancellationToken = testTimeout.Token;
         string topic = await kafka.CreateTestTopicAsync();
         string groupId = $"network-fault-partitioned-{commitPolicy}-{Guid.NewGuid():N}";

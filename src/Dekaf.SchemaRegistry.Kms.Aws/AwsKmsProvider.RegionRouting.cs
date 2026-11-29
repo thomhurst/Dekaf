@@ -6,7 +6,7 @@ namespace Dekaf.SchemaRegistry.Kms.Aws;
 
 public sealed partial class AwsKmsProvider
 {
-    private static readonly SearchValues<char> RegionCharacters = SearchValues.Create("abcdefghijklmnopqrstuvwxyz0123456789-");
+    private static readonly SearchValues<char> s_regionCharacters = SearchValues.Create("abcdefghijklmnopqrstuvwxyz0123456789-");
 
     private ClientLease GetClient(string keyId)
     {
@@ -17,7 +17,7 @@ public sealed partial class AwsKmsProvider
 
         string region = arn.Region;
         if (string.IsNullOrEmpty(region) || region.Length > 64 ||
-            region.AsSpan().ContainsAnyExcept(RegionCharacters))
+            region.AsSpan().ContainsAnyExcept(s_regionCharacters))
         {
             throw new SchemaRegistryKmsException("AWS KMS key ARN has an invalid region.");
         }

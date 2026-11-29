@@ -33,7 +33,7 @@ public sealed class ProducerLeakEdgeCaseTests
     private const int ValueSize = 1024;
     private const int KeySize = 16;
 
-    private static readonly byte[] TraceIdHeaderValue = "0123456789abcdef"u8.ToArray();
+    private static readonly byte[] s_traceIdHeaderValue = "0123456789abcdef"u8.ToArray();
 
     /// <summary>
     /// Saturates a 128 KB buffer with the drainer gated shut so appenders block in the
@@ -292,7 +292,7 @@ public sealed class ProducerLeakEdgeCaseTests
                     if (i % 3 == 0)
                     {
                         headers = ProducerContainerPools.Headers.Rent(2);
-                        headers[0] = new Header("trace-id", TraceIdHeaderValue);
+                        headers[0] = new Header("trace-id", s_traceIdHeaderValue);
                         headers[1] = new Header("origin", (byte[]?)null);
                         headerCount = 2;
                     }

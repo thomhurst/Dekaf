@@ -24,10 +24,10 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
     private const string ToxiproxyImage = "ghcr.io/shopify/toxiproxy:2.12.0";
     private const string ClusterId = "MkU3OEVBNTcwNTJENDM2Qg";
     private const int ToxiproxyControlPlaneMaxAttempts = 3;
-    private static readonly TimeSpan ToxiproxyControlPlaneRetryDelay = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan s_toxiproxyControlPlaneRetryDelay = TimeSpan.FromMilliseconds(250);
     // A removal that timed out is usually still flushing on the proxy; give it time to finish
     // before checking whether the toxic is gone.
-    private static readonly TimeSpan ToxicRemovalRetryDelay = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan s_toxicRemovalRetryDelay = TimeSpan.FromSeconds(5);
 
     private readonly INetwork _network;
     private readonly ToxiproxyContainer _toxiproxyContainer;
@@ -500,7 +500,7 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
                     $"remove toxic '{toxicName}' from proxy '{proxy.Name}'",
                     () => proxy.RemoveToxicAsync(toxicName),
                     CancellationToken.None,
-                    ToxicRemovalRetryDelay,
+                    s_toxicRemovalRetryDelay,
                     async () =>
                         !await IsToxicAppliedAsync(proxy, toxicName, CancellationToken.None).ConfigureAwait(false))
                     .ConfigureAwait(false);
@@ -527,7 +527,7 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(operation);
         ArgumentNullException.ThrowIfNull(action);
 
-        TimeSpan delay = retryDelay ?? ToxiproxyControlPlaneRetryDelay;
+        TimeSpan delay = retryDelay ?? s_toxiproxyControlPlaneRetryDelay;
         bool verifyApplicationBeforeRetry = false;
         for (int attempt = 1; attempt <= ToxiproxyControlPlaneMaxAttempts; attempt++)
         {

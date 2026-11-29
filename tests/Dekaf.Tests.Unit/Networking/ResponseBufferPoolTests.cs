@@ -27,10 +27,10 @@ public class ResponseBufferPoolTests
     public async Task Create_WithDefaultFetchMaxBytes_ScalesAboveDefault()
     {
         // Default FetchMaxBytes is 52428800 (50 MB) + 1 MB overhead = ~51 MB
-        const int defaultFetchMaxBytes = 52428800;
-        var pool = ResponseBufferPool.Create(defaultFetchMaxBytes);
+        const int DefaultFetchMaxBytes = 52428800;
+        var pool = ResponseBufferPool.Create(DefaultFetchMaxBytes);
 
-        int expected = defaultFetchMaxBytes + ResponseBufferPool.ProtocolOverheadBytes;
+        int expected = DefaultFetchMaxBytes + ResponseBufferPool.ProtocolOverheadBytes;
 
         await Assert.That(pool.MaxArrayLength).IsEqualTo(expected);
     }
@@ -39,10 +39,10 @@ public class ResponseBufferPoolTests
     public async Task Create_WithLargeFetchMaxBytes_ScalesAccordingly()
     {
         // 6 partitions x 4 MB = 24 MB fetch response; FetchMaxBytes would be set to 24 MB
-        const int fetchMaxBytes = 24 * 1024 * 1024;
-        var pool = ResponseBufferPool.Create(fetchMaxBytes);
+        const int FetchMaxBytes = 24 * 1024 * 1024;
+        var pool = ResponseBufferPool.Create(FetchMaxBytes);
 
-        int expected = fetchMaxBytes + ResponseBufferPool.ProtocolOverheadBytes;
+        int expected = FetchMaxBytes + ResponseBufferPool.ProtocolOverheadBytes;
 
         await Assert.That(pool.MaxArrayLength).IsEqualTo(expected);
     }
@@ -50,10 +50,10 @@ public class ResponseBufferPoolTests
     [Test]
     public async Task Create_WithSameFetchMaxBytes_ReturnsSharedInstance()
     {
-        const int fetchMaxBytes = 24 * 1024 * 1024;
+        const int FetchMaxBytes = 24 * 1024 * 1024;
 
-        var first = ResponseBufferPool.Create(fetchMaxBytes);
-        var second = ResponseBufferPool.Create(fetchMaxBytes);
+        var first = ResponseBufferPool.Create(FetchMaxBytes);
+        var second = ResponseBufferPool.Create(FetchMaxBytes);
 
         await Assert.That(first).IsSameReferenceAs(second);
     }
@@ -61,10 +61,10 @@ public class ResponseBufferPoolTests
     [Test]
     public async Task Create_WithFetchMaxBytesInSameMiBTier_ReturnsSharedInstance()
     {
-        const int baseFetchMaxBytes = 24 * 1024 * 1024;
+        const int BaseFetchMaxBytes = 24 * 1024 * 1024;
 
-        var first = ResponseBufferPool.Create(baseFetchMaxBytes + 1);
-        var second = ResponseBufferPool.Create(baseFetchMaxBytes + 512 * 1024);
+        var first = ResponseBufferPool.Create(BaseFetchMaxBytes + 1);
+        var second = ResponseBufferPool.Create(BaseFetchMaxBytes + 512 * 1024);
 
         await Assert.That(first.MaxArrayLength).IsEqualTo(26 * 1024 * 1024);
         await Assert.That(first).IsSameReferenceAs(second);
@@ -106,8 +106,8 @@ public class ResponseBufferPoolTests
     [Test]
     public async Task Pool_CanRentArraysUpToMaxLength()
     {
-        const int fetchMaxBytes = 32 * 1024 * 1024;
-        var pool = ResponseBufferPool.Create(fetchMaxBytes);
+        const int FetchMaxBytes = 32 * 1024 * 1024;
+        var pool = ResponseBufferPool.Create(FetchMaxBytes);
 
         // Should be able to rent an array at the max size without falling back to new byte[]
         byte[] array = pool.Pool.Rent(pool.MaxArrayLength);

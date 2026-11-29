@@ -76,7 +76,7 @@ public class EfCoreOutboxStoreTests
         await db.InsertRowsAsync(rows);
         commands.Count = 0;
         IReadOnlyList<int> pending = await store.GetBucketsWithPendingAsync([0, 2, 2]);
-        await Assert.That(pending).IsEquivalentTo(BucketsZeroAndTwo);
+        await Assert.That(pending).IsEquivalentTo(s_bucketsZeroAndTwo);
         await Assert.That(commands.Count).IsEqualTo(1);
         await Assert.That(commands.LastSql).Contains("EXISTS");
         await store.GetBucketsWithPendingAsync([]);
@@ -154,8 +154,8 @@ public class EfCoreOutboxStoreTests
         await Assert.That(await context.Set<OutboxMessage>().CountAsync()).IsEqualTo(2);
     }
 
-    private static readonly int[] AllBuckets = [0, 1, 2, 3];
-    private static readonly int[] BucketsZeroAndTwo = [0, 2];
+    private static readonly int[] s_allBuckets = [0, 1, 2, 3];
+    private static readonly int[] s_bucketsZeroAndTwo = [0, 2];
 
     [Test]
     public async Task ActivePublishRenewal_DoesNotReleaseBucketsToNewPeer()
@@ -207,7 +207,7 @@ public class EfCoreOutboxStoreTests
 
         // No clock advance: relay-a's leases and heartbeat would otherwise stay live for
         // a whole LeaseDuration and hold relay-b at half the table.
-        await Assert.That(await store.AcquireBucketLeasesAsync(Request("relay-b"))).IsEquivalentTo(AllBuckets);
+        await Assert.That(await store.AcquireBucketLeasesAsync(Request("relay-b"))).IsEquivalentTo(s_allBuckets);
     }
 
     [Test]
@@ -219,7 +219,7 @@ public class EfCoreOutboxStoreTests
 
         await store.ReleaseBucketLeasesAsync(Request("relay-a"), []);
 
-        await Assert.That(await store.AcquireBucketLeasesAsync(Request("relay-b"))).IsEquivalentTo(AllBuckets);
+        await Assert.That(await store.AcquireBucketLeasesAsync(Request("relay-b"))).IsEquivalentTo(s_allBuckets);
     }
 
     [Test]
@@ -242,7 +242,7 @@ public class EfCoreOutboxStoreTests
         }
 
         await Assert.That(await store.RenewBucketLeasesAsync(Request("relay-b"), takenOver)).IsTrue();
-        await Assert.That(await store.AcquireBucketLeasesAsync(Request("relay-b"))).IsEquivalentTo(AllBuckets);
+        await Assert.That(await store.AcquireBucketLeasesAsync(Request("relay-b"))).IsEquivalentTo(s_allBuckets);
     }
 
     [Test]
@@ -264,7 +264,7 @@ public class EfCoreOutboxStoreTests
                 $"UPDATE \"{leases}\" SET \"Owner\" = 'relay-a', \"ExpiresAtUtc\" = {expiryTicks} WHERE \"Bucket\" = 0");
         }
 
-        await store.ReleaseBucketLeasesAsync(Request("relay-a"), AllBuckets);
+        await store.ReleaseBucketLeasesAsync(Request("relay-a"), s_allBuckets);
 
         await Assert.That(straggler.Landed).IsTrue();
         await using (OutboxTestContext context = db.CreateContext())
@@ -280,14 +280,14 @@ public class EfCoreOutboxStoreTests
         EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
         await store.AcquireBucketLeasesAsync(Request("relay-a"));
 
-        await store.ReleaseBucketLeasesAsync(Request("relay-a"), AllBuckets);
+        await store.ReleaseBucketLeasesAsync(Request("relay-a"), s_allBuckets);
 
         // Stamped one tick past the heartbeat sent in the same tick, so that heartbeat, run
         // late, is refused.
         OutboxRelayInstance stopped = await RelayAsync(db, "relay-a");
         await Assert.That(stopped.StoppedAtUtc).IsEqualTo(db.Time.GetUtcNow().AddTicks(1));
         await Assert.That(stopped.LastSeenUtc).IsEqualTo(stopped.StoppedAtUtc!.Value);
-        await Assert.That(await store.AcquireBucketLeasesAsync(Request("relay-b"))).IsEquivalentTo(AllBuckets);
+        await Assert.That(await store.AcquireBucketLeasesAsync(Request("relay-b"))).IsEquivalentTo(s_allBuckets);
     }
 
     [Test]
@@ -323,7 +323,7 @@ public class EfCoreOutboxStoreTests
             && command.CommandText.Contains(RelaysTable, StringComparison.Ordinal));
         Task<IReadOnlyList<int>> cancelledRound = store.AcquireBucketLeasesAsync(Request("relay-a")).AsTask();
         await gate.Held;
-        await store.ReleaseBucketLeasesAsync(Request("relay-a"), AllBuckets);
+        await store.ReleaseBucketLeasesAsync(Request("relay-a"), s_allBuckets);
         gate.Open();
 
         await Assert.That(await cancelledRound).IsEmpty();
@@ -390,13 +390,13 @@ public class EfCoreOutboxStoreTests
     {
         using var db = new SqliteOutboxDatabase();
         await db.CreateStore().AcquireBucketLeasesAsync(Request("relay-a"));
-        await db.CreateStore().ReleaseBucketLeasesAsync(Request("relay-a"), AllBuckets);
+        await db.CreateStore().ReleaseBucketLeasesAsync(Request("relay-a"), s_allBuckets);
 
         // A new process under the same id: the stopped mark refuses stragglers, not a restart.
         db.Time.Advance(TimeSpan.FromSeconds(1));
         EfCoreOutboxStore<OutboxTestContext> restarted = db.CreateStore();
 
-        await Assert.That(await restarted.AcquireBucketLeasesAsync(Request("relay-a"))).IsEquivalentTo(AllBuckets);
+        await Assert.That(await restarted.AcquireBucketLeasesAsync(Request("relay-a"))).IsEquivalentTo(s_allBuckets);
         await Assert.That((await RelayAsync(db, "relay-a")).StoppedAtUtc).IsNull();
     }
 
@@ -406,7 +406,7 @@ public class EfCoreOutboxStoreTests
         using var db = new SqliteOutboxDatabase();
         EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
         await store.AcquireBucketLeasesAsync(Request("relay-a"));
-        await store.ReleaseBucketLeasesAsync(Request("relay-a"), AllBuckets);
+        await store.ReleaseBucketLeasesAsync(Request("relay-a"), s_allBuckets);
         await store.AcquireBucketLeasesAsync(Request("relay-b"));
 
         // Pruning runs every tenth heartbeat of a store; a dead relay's row would stay for ten
@@ -450,7 +450,7 @@ public class EfCoreOutboxStoreTests
             await Assert.That(await context.Set<OutboxLease>().CountAsync(lease => lease.Owner == "relay-a")).IsEqualTo(0);
         }
 
-        await Assert.That(await store.AcquireBucketLeasesAsync(Request("relay-b"))).IsEquivalentTo(AllBuckets);
+        await Assert.That(await store.AcquireBucketLeasesAsync(Request("relay-b"))).IsEquivalentTo(s_allBuckets);
     }
 
     /// <summary>
@@ -540,7 +540,7 @@ public class EfCoreOutboxStoreTests
         await Assert.That(await LeaseExpiriesAsync(db)).IsEquivalentTo(written);
 
         db.Time.Advance(TimeSpan.FromSeconds(25));
-        await Assert.That(await store.AcquireBucketLeasesAsync(Request("relay-a"))).IsEquivalentTo(AllBuckets);
+        await Assert.That(await store.AcquireBucketLeasesAsync(Request("relay-a"))).IsEquivalentTo(s_allBuckets);
     }
 
     [Test]
@@ -567,7 +567,7 @@ public class EfCoreOutboxStoreTests
         }
 
         db.Time.Advance(TimeSpan.FromSeconds(25));
-        await Assert.That(await store.AcquireBucketLeasesAsync(Request("relay-a"))).IsEquivalentTo(AllBuckets);
+        await Assert.That(await store.AcquireBucketLeasesAsync(Request("relay-a"))).IsEquivalentTo(s_allBuckets);
     }
 
     [Test]
@@ -579,7 +579,7 @@ public class EfCoreOutboxStoreTests
         List<DateTimeOffset> written = await LeaseExpiriesAsync(db);
 
         db.Time.Advance(TimeSpan.FromSeconds(-25));
-        bool renewed = await store.RenewBucketLeasesAsync(Request("relay-a"), AllBuckets);
+        bool renewed = await store.RenewBucketLeasesAsync(Request("relay-a"), s_allBuckets);
 
         // The relay reacquires instead of publishing under a lease it believes is longer
         // than the one its peers read.
@@ -653,7 +653,7 @@ public class EfCoreOutboxStoreTests
 
         IReadOnlyList<int> owned = await ((IOutboxLeaseOwnershipStore)store).AcquireBucketLeasesAsync(Request("relay-a"), [2]);
 
-        await Assert.That(owned).IsEquivalentTo(AllBuckets);
+        await Assert.That(owned).IsEquivalentTo(s_allBuckets);
     }
 
     private static OutboxLeaseRequest Request(string relayId, int bucketCount = 4)
@@ -674,7 +674,7 @@ public class EfCoreOutboxStoreTests
 
         IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request("relay-a"));
 
-        await Assert.That(owned).IsEquivalentTo(AllBuckets);
+        await Assert.That(owned).IsEquivalentTo(s_allBuckets);
     }
 
     [Test]
@@ -687,7 +687,7 @@ public class EfCoreOutboxStoreTests
         db.Time.Advance(TimeSpan.FromSeconds(20));
         IReadOnlyList<int> renewed = await store.AcquireBucketLeasesAsync(Request("relay-a"));
 
-        await Assert.That(renewed).IsEquivalentTo(AllBuckets);
+        await Assert.That(renewed).IsEquivalentTo(s_allBuckets);
 
         // 25 more seconds: past the original expiry but inside the renewed lease, so a
         // second relay can register but must not steal anything yet.
@@ -709,7 +709,7 @@ public class EfCoreOutboxStoreTests
 
         IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request("relay-b"));
 
-        await Assert.That(owned).IsEquivalentTo(AllBuckets);
+        await Assert.That(owned).IsEquivalentTo(s_allBuckets);
     }
 
     [Test]
@@ -850,7 +850,7 @@ public class EfCoreOutboxStoreTests
         IReadOnlyList<int> pending = await store.GetBucketsWithPendingAsync([0, 1, 2]);
 
         int[] sorted = pending.Order().ToArray();
-        await Assert.That(sorted).IsEquivalentTo(BucketsZeroAndTwo);
+        await Assert.That(sorted).IsEquivalentTo(s_bucketsZeroAndTwo);
         await Assert.That(await store.GetBucketsWithPendingAsync([])).IsEmpty();
     }
 
@@ -895,7 +895,7 @@ public class EfCoreOutboxStoreTests
         await Assert.That(b.Count).IsEqualTo(1);
         await Assert.That(c.Count).IsEqualTo(1);
         int[] union = a.Concat(b).Concat(c).Order().ToArray();
-        await Assert.That(union).IsEquivalentTo(AllBuckets);
+        await Assert.That(union).IsEquivalentTo(s_allBuckets);
     }
 
     [Test]
@@ -922,7 +922,7 @@ public class EfCoreOutboxStoreTests
         EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
         IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request("relay-a", bucketCount: 4));
 
-        await Assert.That(owned).IsEquivalentTo(AllBuckets);
+        await Assert.That(owned).IsEquivalentTo(s_allBuckets);
     }
 
     [Test]
@@ -938,7 +938,7 @@ public class EfCoreOutboxStoreTests
             .Throws<DbUpdateException>();
 
         IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request("relay-a"));
-        await Assert.That(owned).IsEquivalentTo(AllBuckets);
+        await Assert.That(owned).IsEquivalentTo(s_allBuckets);
     }
 
     [Test]
@@ -954,7 +954,7 @@ public class EfCoreOutboxStoreTests
             .Throws<DbUpdateException>();
 
         IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request("relay-a"));
-        await Assert.That(owned).IsEquivalentTo(AllBuckets);
+        await Assert.That(owned).IsEquivalentTo(s_allBuckets);
     }
 
     [Test]
@@ -1037,7 +1037,7 @@ public class EfCoreOutboxStoreTests
 
         var store = new EfCoreOutboxStore<CustomNamesContext>(new CustomNamesFactory(contextOptions));
         IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request("relay-a"));
-        await Assert.That(owned).IsEquivalentTo(AllBuckets);
+        await Assert.That(owned).IsEquivalentTo(s_allBuckets);
 
         IReadOnlyList<OutboxMessage> batch = await store.GetNextBatchAsync(bucket: 0, maxCount: 10);
         await Assert.That(batch.Count).IsEqualTo(1);

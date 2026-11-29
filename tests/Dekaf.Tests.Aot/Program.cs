@@ -28,13 +28,13 @@ await AotSmoke.RunAsync();
 
 internal static class AotSmoke
 {
-    private static readonly SerializationContext ValueContext = new()
+    private static readonly SerializationContext s_valueContext = new()
     {
         Topic = "aot-topic",
         Component = SerializationComponent.Value
     };
 
-    private static readonly SerializationContext PocoValueContext = new()
+    private static readonly SerializationContext s_pocoValueContext = new()
     {
         Topic = "aot-poco-topic",
         Component = SerializationComponent.Value
@@ -158,9 +158,9 @@ internal static class AotSmoke
         var payload = new AotPayload(7, "json");
         var buffer = new ArrayBufferWriter<byte>();
 
-        serializer.Serialize(payload, ref buffer, ValueContext);
+        serializer.Serialize(payload, ref buffer, s_valueContext);
 
-        AotPayload roundTrip = serializer.Deserialize(buffer.WrittenMemory, ValueContext);
+        AotPayload roundTrip = serializer.Deserialize(buffer.WrittenMemory, s_valueContext);
         Require(roundTrip == payload, "JSON serializer round-trip failed.");
     }
 
@@ -185,9 +185,9 @@ internal static class AotSmoke
             AotJsonContext.Default.AotPayload,
             validation);
 
-        serializer.Serialize(payload, ref buffer, ValueContext);
+        serializer.Serialize(payload, ref buffer, s_valueContext);
 
-        AotPayload roundTrip = deserializer.Deserialize(buffer.WrittenMemory, ValueContext);
+        AotPayload roundTrip = deserializer.Deserialize(buffer.WrittenMemory, s_valueContext);
         Require(roundTrip == payload, "Schema Registry JSON round-trip failed.");
 
         var headerContext = new SerializationContext
@@ -338,10 +338,10 @@ internal static class AotSmoke
         var payload = new AotAvroRecord { Id = 9, Name = "avro" };
         var buffer = new ArrayBufferWriter<byte>();
 
-        await serializer.WarmupAsync(ValueContext.Topic, payload);
-        serializer.Serialize(payload, ref buffer, ValueContext);
+        await serializer.WarmupAsync(s_valueContext.Topic, payload);
+        serializer.Serialize(payload, ref buffer, s_valueContext);
 
-        AotAvroRecord roundTrip = deserializer.Deserialize(buffer.WrittenMemory, ValueContext);
+        AotAvroRecord roundTrip = deserializer.Deserialize(buffer.WrittenMemory, s_valueContext);
         Require(roundTrip.Id == payload.Id, "Avro Schema Registry ID mismatch.");
         Require(roundTrip.Name == payload.Name, "Avro Schema Registry name mismatch.");
 
@@ -350,10 +350,10 @@ internal static class AotSmoke
         var poco = new AotAvroPoco { Id = 12, Name = "poco", Amount = 34.56m };
         var pocoBuffer = new ArrayBufferWriter<byte>();
 
-        await pocoSerializer.WarmupAsync(PocoValueContext.Topic);
-        pocoSerializer.Serialize(poco, ref pocoBuffer, PocoValueContext);
+        await pocoSerializer.WarmupAsync(s_pocoValueContext.Topic);
+        pocoSerializer.Serialize(poco, ref pocoBuffer, s_pocoValueContext);
 
-        AotAvroPoco pocoRoundTrip = pocoDeserializer.Deserialize(pocoBuffer.WrittenMemory, PocoValueContext);
+        AotAvroPoco pocoRoundTrip = pocoDeserializer.Deserialize(pocoBuffer.WrittenMemory, s_pocoValueContext);
         Require(pocoRoundTrip.Id == poco.Id, "POCO Avro Schema Registry ID mismatch.");
         Require(pocoRoundTrip.Name == poco.Name, "POCO Avro Schema Registry name mismatch.");
         Require(pocoRoundTrip.Amount == poco.Amount, "POCO Avro Schema Registry decimal mismatch.");
@@ -394,9 +394,9 @@ internal static class AotSmoke
         var payload = new AotProtobufMessage { Id = 10, Name = "protobuf", Value = 11.5 };
         var buffer = new ArrayBufferWriter<byte>();
 
-        serializer.Serialize(payload, ref buffer, ValueContext);
+        serializer.Serialize(payload, ref buffer, s_valueContext);
 
-        AotProtobufMessage roundTrip = deserializer.Deserialize(buffer.WrittenMemory, ValueContext);
+        AotProtobufMessage roundTrip = deserializer.Deserialize(buffer.WrittenMemory, s_valueContext);
         Require(roundTrip.Id == payload.Id, "Protobuf Schema Registry ID mismatch.");
         Require(roundTrip.Name == payload.Name, "Protobuf Schema Registry name mismatch.");
         Require(Math.Abs(roundTrip.Value - payload.Value) < 0.0001, "Protobuf Schema Registry value mismatch.");
@@ -407,7 +407,7 @@ internal static class AotSmoke
             serializer.Serialize(
                 new AotProtobufMessage { Id = 0, Name = "invalid" },
                 ref buffer,
-                ValueContext);
+                s_valueContext);
         }
         catch (ValidationRulesFailedException)
         {
@@ -524,10 +524,10 @@ internal static class AotSmoke
                 "JWT bearer grant type missing.");
             Require(body.Contains("assertion=", StringComparison.Ordinal), "JWT assertion missing.");
 
-            const string json = """{"access_token":"access-token","expires_in":3600,"sub":"aot-principal"}""";
+            const string Json = """{"access_token":"access-token","expires_in":3600,"sub":"aot-principal"}""";
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new StringContent(json, Encoding.UTF8, "application/json")
+                Content = new StringContent(Json, Encoding.UTF8, "application/json")
             };
         }
     }
@@ -1007,8 +1007,8 @@ internal sealed partial class AotAvroPoco
 
 internal sealed class AotProtobufMessage : IMessage<AotProtobufMessage>, IBufferMessage
 {
-    private static readonly MessageParser<AotProtobufMessage> ParserInstance = new(() => new AotProtobufMessage());
-    private static readonly MessageDescriptor DescriptorInstance;
+    private static readonly MessageParser<AotProtobufMessage> s_parserInstance = new(() => new AotProtobufMessage());
+    private static readonly MessageDescriptor s_descriptorInstance;
     private UnknownFieldSet? _unknownFields;
 
     static AotProtobufMessage()
@@ -1050,7 +1050,7 @@ internal sealed class AotProtobufMessage : IMessage<AotProtobufMessage>, IBuffer
             }
         });
 
-        DescriptorInstance = FileDescriptor.BuildFromByteStrings([fileDescriptorProto.ToByteString()])
+        s_descriptorInstance = FileDescriptor.BuildFromByteStrings([fileDescriptorProto.ToByteString()])
             .Single()
             .MessageTypes[0];
     }
@@ -1095,9 +1095,9 @@ internal sealed class AotProtobufMessage : IMessage<AotProtobufMessage>, IBuffer
     {
         get; set;
     }
-    public static MessageParser<AotProtobufMessage> Parser => ParserInstance;
-    public static MessageDescriptor Descriptor => DescriptorInstance;
-    MessageDescriptor IMessage.Descriptor => DescriptorInstance;
+    public static MessageParser<AotProtobufMessage> Parser => s_parserInstance;
+    public static MessageDescriptor Descriptor => s_descriptorInstance;
+    MessageDescriptor IMessage.Descriptor => s_descriptorInstance;
 
     public int CalculateSize()
     {

@@ -11,7 +11,7 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 public class ProduceTopicCorrelationBenchmarks
 {
     private const string Topic = "benchmark-produce-topic";
-    private static readonly Guid TopicId = new("00112233-4455-6677-8899-aabbccddeeff");
+    private static readonly Guid s_topicId = new("00112233-4455-6677-8899-aabbccddeeff");
     private readonly Dictionary<BrokerSender.ProduceResponseKey, ProduceResponsePartitionData> _responses = [];
     private ProduceResponsePartitionData _response;
 
@@ -39,7 +39,7 @@ public class ProduceTopicCorrelationBenchmarks
     public bool CorrelateV13TopicId()
     {
         _responses.Clear();
-        var key = BrokerSender.ProduceResponseKey.FromId(TopicId, 7);
+        var key = BrokerSender.ProduceResponseKey.FromId(s_topicId, 7);
         _responses[key] = _response;
         return _responses.TryGetValue(key, out _);
     }

@@ -60,7 +60,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         await Assert.That(coordinator.CaptureTelemetryMemberId()).IsNull();
     }
 
-    private static readonly Guid TestTopicId = Guid.Parse("00000000-0000-0000-0000-000000000001");
+    private static readonly Guid s_testTopicId = Guid.Parse("00000000-0000-0000-0000-000000000001");
 
     private readonly IConnectionPool _connectionPool;
     private readonly IKafkaConnection _connection;
@@ -95,7 +95,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 new TopicMetadata
                 {
                     Name = "test-topic",
-                    TopicId = TestTopicId,
+                    TopicId = s_testTopicId,
                     ErrorCode = ErrorCode.None,
                     Partitions =
                     [
@@ -557,7 +557,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         SetupFindCoordinator();
         SetupConsumerGroupHeartbeat(
             heartbeatIntervalMs: 60_000,
-            assignment: CreateAssignment(TestTopicId, 0, 1));
+            assignment: CreateAssignment(s_testTopicId, 0, 1));
         ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             maxPollIntervalMs: 300_000);
@@ -744,7 +744,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                     MemberId = "member-1",
                     MemberEpoch = request.MemberEpoch > 0 ? request.MemberEpoch : 1,
                     HeartbeatIntervalMs = 60_000,
-                    Assignment = CreateAssignment(TestTopicId, 0)
+                    Assignment = CreateAssignment(s_testTopicId, 0)
                 });
             });
 
@@ -1041,7 +1041,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                         MemberId = "member-1",
                         MemberEpoch = memberEpoch,
                         HeartbeatIntervalMs = 60_000,
-                        Assignment = CreateAssignment(TestTopicId, 0)
+                        Assignment = CreateAssignment(s_testTopicId, 0)
                     });
                 }
 
@@ -1082,7 +1082,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             MemberId = "member-1",
             MemberEpoch = 2,
             HeartbeatIntervalMs = 60_000,
-            Assignment = CreateAssignment(TestTopicId, 1)
+            Assignment = CreateAssignment(s_testTopicId, 1)
         });
         await inFlightHeartbeat;
 
@@ -1147,7 +1147,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                     MemberId = "member-1",
                     MemberEpoch = isInitial ? 1 : 2,
                     HeartbeatIntervalMs = 60_000,
-                    Assignment = CreateAssignment(TestTopicId, isInitial ? 0 : 1)
+                    Assignment = CreateAssignment(s_testTopicId, isInitial ? 0 : 1)
                 });
             });
 
@@ -1198,7 +1198,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                     MemberId = "member-1",
                     MemberEpoch = count,
                     HeartbeatIntervalMs = 60_000,
-                    Assignment = CreateAssignment(TestTopicId, count - 1)
+                    Assignment = CreateAssignment(s_testTopicId, count - 1)
                 });
             });
 
@@ -1268,7 +1268,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                     MemberId = "member-1",
                     MemberEpoch = count,
                     HeartbeatIntervalMs = 60_000,
-                    Assignment = CreateAssignment(TestTopicId, count - 1)
+                    Assignment = CreateAssignment(s_testTopicId, count - 1)
                 });
             });
 
@@ -1347,7 +1347,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                     MemberId = "member-1",
                     MemberEpoch = join,
                     HeartbeatIntervalMs = 60_000,
-                    Assignment = CreateAssignment(TestTopicId, join - 1)
+                    Assignment = CreateAssignment(s_testTopicId, join - 1)
                 });
             });
 
@@ -1426,7 +1426,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                     MemberId = "member-1",
                     MemberEpoch = join,
                     HeartbeatIntervalMs = 60_000,
-                    Assignment = CreateAssignment(TestTopicId, join - 1)
+                    Assignment = CreateAssignment(s_testTopicId, join - 1)
                 });
             });
 
@@ -1768,7 +1768,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Test]
     public async Task CommitOffsetsAsync_RejoinPreservesFenceUntilAssignmentSync()
     {
-        SetupSuccessfulConsumerProtocolJoin(assignment: CreateAssignment(TestTopicId, 0));
+        SetupSuccessfulConsumerProtocolJoin(assignment: CreateAssignment(s_testTopicId, 0));
         _metadataManager.SetApiVersion(
             ApiKey.OffsetCommit,
             OffsetCommitRequest.LowestSupportedVersion,
@@ -1831,7 +1831,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Test]
     public async Task CommitOffsetsAsync_BackgroundAssignmentSyncPreservesFenceUntilForegroundPoll()
     {
-        SetupSuccessfulConsumerProtocolJoin(assignment: CreateAssignment(TestTopicId, 0));
+        SetupSuccessfulConsumerProtocolJoin(assignment: CreateAssignment(s_testTopicId, 0));
         _metadataManager.SetApiVersion(
             ApiKey.OffsetCommit,
             OffsetCommitRequest.LowestSupportedVersion,
@@ -1873,7 +1873,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Test]
     public async Task ConsumerProtocol_SuccessfulJoin_WithAssignment_SetsPartitions()
     {
-        ConsumerGroupHeartbeatAssignment assignment = CreateAssignment(TestTopicId, 0, 1);
+        ConsumerGroupHeartbeatAssignment assignment = CreateAssignment(s_testTopicId, 0, 1);
         SetupSuccessfulConsumerProtocolJoin(assignment: assignment);
         ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
@@ -1888,7 +1888,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Test]
     public async Task ConsumerProtocol_Assignment_PublishesNewPartitionClassification()
     {
-        ConsumerGroupHeartbeatAssignment assignment = CreateAssignmentWithNewPartitions(TestTopicId, [0, 1], [1]);
+        ConsumerGroupHeartbeatAssignment assignment = CreateAssignmentWithNewPartitions(s_testTopicId, [0, 1], [1]);
         SetupSuccessfulConsumerProtocolJoin(assignment: assignment);
         ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
@@ -1920,8 +1920,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                     MemberEpoch = count,
                     HeartbeatIntervalMs = 60_000,
                     Assignment = count == 1
-                        ? CreateAssignmentWithNewPartitions(TestTopicId, [0, 1], [1])
-                        : CreateAssignment(TestTopicId, 0, 1)
+                        ? CreateAssignmentWithNewPartitions(s_testTopicId, [0, 1], [1])
+                        : CreateAssignment(s_testTopicId, 0, 1)
                 });
             });
         await using var coordinator = new ConsumerCoordinator(
@@ -1967,8 +1967,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                     MemberEpoch = count,
                     HeartbeatIntervalMs = 60_000,
                     Assignment = count == 1
-                        ? CreateAssignmentWithNewPartitions(TestTopicId, [0, 1], [1])
-                        : CreateAssignmentWithNewPartitions(TestTopicId, [0, 1], [0, 1])
+                        ? CreateAssignmentWithNewPartitions(s_testTopicId, [0, 1], [1])
+                        : CreateAssignmentWithNewPartitions(s_testTopicId, [0, 1], [0, 1])
                 });
             });
         await using var coordinator = new ConsumerCoordinator(
@@ -2016,9 +2016,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 int count = Interlocked.Increment(ref callCount);
                 ConsumerGroupHeartbeatAssignment assignment = count switch
                 {
-                    1 => CreateAssignment(TestTopicId, 0),
-                    2 => CreateAssignment(TestTopicId, 0),
-                    _ => CreateAssignment(TestTopicId, 0, 1)
+                    1 => CreateAssignment(s_testTopicId, 0),
+                    2 => CreateAssignment(s_testTopicId, 0),
+                    _ => CreateAssignment(s_testTopicId, 0, 1)
                 };
 
                 return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
@@ -2071,8 +2071,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                     MemberEpoch = count,
                     HeartbeatIntervalMs = 60000,
                     Assignment = count == 1
-                        ? CreateAssignment(TestTopicId, 0, 1)
-                        : CreateAssignment(TestTopicId, 1)
+                        ? CreateAssignment(s_testTopicId, 0, 1)
+                        : CreateAssignment(s_testTopicId, 1)
                 });
             });
 
@@ -2150,8 +2150,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                     MemberEpoch = count,
                     HeartbeatIntervalMs = 60_000,
                     Assignment = count == 1
-                        ? CreateAssignment(TestTopicId, 0, 1)
-                        : CreateAssignment(TestTopicId, 1)
+                        ? CreateAssignment(s_testTopicId, 0, 1)
+                        : CreateAssignment(s_testTopicId, 1)
                 });
             });
 
@@ -2169,8 +2169,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             });
 
         async ValueTask OnPartitionsRevokedAsync(
-            IReadOnlyList<TopicPartition> _partitions,
-            CancellationToken _cancellationToken)
+            IReadOnlyList<TopicPartition> partitions,
+            CancellationToken cancellationToken)
         {
             hookStarted.TrySetResult();
             await releaseHook.Task;
@@ -2235,7 +2235,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                     MemberId = $"member-{count}",
                     MemberEpoch = count,
                     HeartbeatIntervalMs = 60000,
-                    Assignment = count == 1 ? CreateAssignment(TestTopicId, 0) : null
+                    Assignment = count == 1 ? CreateAssignment(s_testTopicId, 0) : null
                 });
             });
 
@@ -2418,7 +2418,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                     MemberId = request.MemberId.Length == 0 ? "member-1" : request.MemberId,
                     MemberEpoch = request.MemberEpoch == 0 ? 1 : request.MemberEpoch,
                     HeartbeatIntervalMs = 60000,
-                    Assignment = call == 1 ? CreateAssignment(TestTopicId, 0, 1) : null
+                    Assignment = call == 1 ? CreateAssignment(s_testTopicId, 0, 1) : null
                 });
             });
 
@@ -2433,7 +2433,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         await Assert.That(requests[0].TopicPartitions).IsNotNull();
         await Assert.That(requests[0].TopicPartitions!).IsEmpty();
 
-        await AssertOwnedTopicPartitionsAsync(requests[1].TopicPartitions, TestTopicId, 0, 1);
+        await AssertOwnedTopicPartitionsAsync(requests[1].TopicPartitions, s_testTopicId, 0, 1);
 
         await Assert.That(requests[2].TopicPartitions).IsNull();
     }
@@ -2461,7 +2461,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                     MemberId = request.MemberId.Length == 0 ? "member-1" : request.MemberId,
                     MemberEpoch = request.MemberEpoch == 0 ? 1 : request.MemberEpoch,
                     HeartbeatIntervalMs = 60000,
-                    Assignment = call == 1 ? CreateAssignment(TestTopicId, 0, 1) : null
+                    Assignment = call == 1 ? CreateAssignment(s_testTopicId, 0, 1) : null
                 });
             });
 
@@ -2485,8 +2485,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         await Assert.That(caught).IsNotNull();
         await Assert.That(caught!.ErrorCode).IsEqualTo(ErrorCode.NotCoordinator);
         await Assert.That(requests).Count().IsEqualTo(3);
-        await AssertOwnedTopicPartitionsAsync(requests[1].TopicPartitions, TestTopicId, 0, 1);
-        await AssertOwnedTopicPartitionsAsync(requests[2].TopicPartitions, TestTopicId, 0, 1);
+        await AssertOwnedTopicPartitionsAsync(requests[1].TopicPartitions, s_testTopicId, 0, 1);
+        await AssertOwnedTopicPartitionsAsync(requests[2].TopicPartitions, s_testTopicId, 0, 1);
     }
 
     [Test]
@@ -2542,7 +2542,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Test]
     public async Task ConsumerProtocol_AssignmentWithRebalanceListener_FiresOnPartitionsAssigned()
     {
-        ConsumerGroupHeartbeatAssignment assignment = CreateAssignment(TestTopicId, 0, 1);
+        ConsumerGroupHeartbeatAssignment assignment = CreateAssignment(s_testTopicId, 0, 1);
         SetupSuccessfulConsumerProtocolJoin(assignment: assignment);
 
         var assignedPartitions = new List<TopicPartition>();
@@ -2565,7 +2565,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Test]
     public async Task ConsumerProtocol_Assignment_InvokesAdditiveListenersInOrderAndIsolatesFailure()
     {
-        ConsumerGroupHeartbeatAssignment assignment = CreateAssignment(TestTopicId, 0);
+        ConsumerGroupHeartbeatAssignment assignment = CreateAssignment(s_testTopicId, 0);
         SetupSuccessfulConsumerProtocolJoin(assignment: assignment);
         var calls = new List<string>();
         IRebalanceListener configured = CreateListener("configured");
@@ -2624,8 +2624,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                     MemberEpoch = count,
                     HeartbeatIntervalMs = 60_000,
                     Assignment = count == 1
-                        ? CreateAssignment(TestTopicId, 0, 1)
-                        : CreateAssignment(TestTopicId, 1)
+                        ? CreateAssignment(s_testTopicId, 0, 1)
+                        : CreateAssignment(s_testTopicId, 1)
                 });
             });
         var calls = new List<string>();
@@ -2703,7 +2703,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Test]
     public async Task ConsumerProtocol_ConsumerAwareAssignment_UsesAndInvalidatesScopedView()
     {
-        ConsumerGroupHeartbeatAssignment assignment = CreateAssignment(TestTopicId, 0, 1);
+        ConsumerGroupHeartbeatAssignment assignment = CreateAssignment(s_testTopicId, 0, 1);
         SetupSuccessfulConsumerProtocolJoin(assignment: assignment);
         IConsumerAwareRebalanceListener listener = Substitute.For<IConsumerAwareRebalanceListener>();
         IRebalanceConsumer? capturedView = null;
@@ -2755,7 +2755,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Test]
     public async Task ConsumerProtocol_ConsumerAwareFailure_StillInvalidatesScopedView()
     {
-        ConsumerGroupHeartbeatAssignment assignment = CreateAssignment(TestTopicId, 0);
+        ConsumerGroupHeartbeatAssignment assignment = CreateAssignment(s_testTopicId, 0);
         SetupSuccessfulConsumerProtocolJoin(assignment: assignment);
         IConsumerAwareRebalanceListener listener = Substitute.For<IConsumerAwareRebalanceListener>();
         listener.OnPartitionsAssignedAsync(
@@ -2806,8 +2806,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                     MemberEpoch = count,
                     HeartbeatIntervalMs = 60_000,
                     Assignment = count == 1
-                        ? CreateAssignment(TestTopicId, 0, 1)
-                        : CreateAssignment(TestTopicId, 1)
+                        ? CreateAssignment(s_testTopicId, 0, 1)
+                        : CreateAssignment(s_testTopicId, 1)
                 });
             });
         IRebalanceConsumer? revokedView = null;
@@ -2900,7 +2900,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             [
                 new ConsumerGroupHeartbeatTopicPartitions
                 {
-                    TopicId = TestTopicId,
+                    TopicId = s_testTopicId,
                     Partitions = [0, 1]
                 }
             ]
@@ -3015,7 +3015,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                     [
                         new OffsetCommitResponseTopic
                         {
-                            TopicId = TestTopicId,
+                            TopicId = s_testTopicId,
                             Partitions =
                             [
                                 new OffsetCommitResponsePartition
@@ -3038,7 +3038,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
 
         await Assert.That(capturedVersion).IsEqualTo((short)10);
         await Assert.That(capturedRequest).IsNotNull();
-        await Assert.That(capturedRequest!.Topics[0].TopicId).IsEqualTo(TestTopicId);
+        await Assert.That(capturedRequest!.Topics[0].TopicId).IsEqualTo(s_testTopicId);
     }
 
     [Test]
@@ -3114,7 +3114,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                         new TopicMetadata
                         {
                             Name = "test-topic",
-                            TopicId = TestTopicId,
+                            TopicId = s_testTopicId,
                             ErrorCode = ErrorCode.None,
                             Partitions =
                             [
@@ -3152,7 +3152,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
 
         await Assert.That(metadataRequestCount).IsEqualTo(1);
         await Assert.That(capturedRequest).IsNotNull();
-        await Assert.That(capturedRequest!.Topics[0].TopicId).IsEqualTo(TestTopicId);
+        await Assert.That(capturedRequest!.Topics[0].TopicId).IsEqualTo(s_testTopicId);
     }
 
     [Test]
@@ -3183,7 +3183,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                             [
                                 new OffsetFetchResponseTopic
                                 {
-                                    TopicId = TestTopicId,
+                                    TopicId = s_testTopicId,
                                     Partitions =
                                     [
                                         new OffsetFetchResponsePartition
@@ -3211,7 +3211,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
 
         await Assert.That(capturedVersion).IsEqualTo((short)10);
         await Assert.That(capturedRequest).IsNotNull();
-        await Assert.That(capturedRequest!.Groups![0].Topics![0].TopicId).IsEqualTo(TestTopicId);
+        await Assert.That(capturedRequest!.Groups![0].Topics![0].TopicId).IsEqualTo(s_testTopicId);
         await Assert.That(result[new TopicPartition("test-topic", 0)].Offset).IsEqualTo(42);
     }
 
@@ -3962,7 +3962,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         // The broker may have processed a heartbeat whose response was lost, and it resends an
         // assignment only on a full request. Without one a revocation sent in the lost response is
         // never seen again and the member keeps its partitions (#4162).
-        SetupSuccessfulConsumerProtocolJoin(assignment: CreateAssignment(TestTopicId, 0));
+        SetupSuccessfulConsumerProtocolJoin(assignment: CreateAssignment(s_testTopicId, 0));
         ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             retryBackoffMs: 1,
@@ -4023,7 +4023,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         await Assert.That(sent[2].SubscribedTopicNames!).Contains("test-topic");
         await Assert.That(sent[2].TopicPartitions).IsNotNull();
         await Assert.That(sent[2].TopicPartitions!.Count).IsEqualTo(1);
-        await Assert.That(sent[2].TopicPartitions![0].TopicId).IsEqualTo(TestTopicId);
+        await Assert.That(sent[2].TopicPartitions![0].TopicId).IsEqualTo(s_testTopicId);
         await Assert.That(sent[2].TopicPartitions![0].Partitions).Contains(0);
 
         // A successful response ends it: the next heartbeat is incremental again.
@@ -4039,7 +4039,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         // A rejoin requested while a heartbeat is in flight discards the assignment its response
         // carries. The broker counts it as delivered, so the rejoin, which resumes the same epoch,
         // must be a full request or the assignment is never sent again.
-        SetupSuccessfulConsumerProtocolJoin(assignment: CreateAssignment(TestTopicId, 0));
+        SetupSuccessfulConsumerProtocolJoin(assignment: CreateAssignment(s_testTopicId, 0));
         ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             retryBackoffMs: 1,
@@ -4076,7 +4076,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                     MemberId = "member-1",
                     MemberEpoch = 1,
                     HeartbeatIntervalMs = 60_000,
-                    Assignment = requests.Count == 2 ? CreateAssignment(TestTopicId) : null
+                    Assignment = requests.Count == 2 ? CreateAssignment(s_testTopicId) : null
                 });
             });
         SetPrivateField(coordinator, "_heartbeatIntervalMs", 1);
@@ -4104,7 +4104,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         // A steady heartbeat that is cancelled while it waits to apply the assignment its response
         // carried drops it. The broker counts it as delivered, so the next heartbeat must be a full
         // request or the assignment is never sent again.
-        SetupSuccessfulConsumerProtocolJoin(assignment: CreateAssignment(TestTopicId, 0));
+        SetupSuccessfulConsumerProtocolJoin(assignment: CreateAssignment(s_testTopicId, 0));
         ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             retryBackoffMs: 1,
@@ -4146,7 +4146,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                     MemberId = "member-1",
                     MemberEpoch = 1,
                     HeartbeatIntervalMs = 1,
-                    Assignment = count == 2 ? CreateAssignment(TestTopicId) : null
+                    Assignment = count == 2 ? CreateAssignment(s_testTopicId) : null
                 });
             });
         SetPrivateField(coordinator, "_heartbeatIntervalMs", 1);
@@ -4682,7 +4682,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         // partition for longer than the broker-answered retry count, failing a manual commit.
         await using var topology = new SplitCoordinatorTopology();
         topology.MetadataManager.SetApiVersion(ApiKey.OffsetCommit, 8, 8);
-        const int notCoordinatorAnswers = RetryHelper.MaxRetries + 3;
+        const int NotCoordinatorAnswers = RetryHelper.MaxRetries + 3;
         int commitRequests = 0;
         topology.CoordinatorConnection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                 Arg.Any<OffsetCommitRequest>(),
@@ -4700,7 +4700,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                             new OffsetCommitResponsePartition
                             {
                                 PartitionIndex = 0,
-                                ErrorCode = Interlocked.Increment(ref commitRequests) <= notCoordinatorAnswers
+                                ErrorCode = Interlocked.Increment(ref commitRequests) <= NotCoordinatorAnswers
                                     ? ErrorCode.NotCoordinator
                                     : ErrorCode.None
                             }
@@ -4723,8 +4723,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             coordinator.MembershipVersion,
             CancellationToken.None);
 
-        await Assert.That(commitRequests).IsEqualTo(notCoordinatorAnswers + 1);
-        await Assert.That(topology.FindCoordinatorCount).IsEqualTo(lookupsAfterJoin + notCoordinatorAnswers);
+        await Assert.That(commitRequests).IsEqualTo(NotCoordinatorAnswers + 1);
+        await Assert.That(topology.FindCoordinatorCount).IsEqualTo(lookupsAfterJoin + NotCoordinatorAnswers);
     }
 
     [Test]
@@ -5562,18 +5562,18 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     {
         ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
-        const int assignmentVersion = 7;
+        const int AssignmentVersion = 7;
         SetPrivateField(coordinator, "_state", CoordinatorState.Stable);
-        SetPrivateField(coordinator, "_assignmentVersion", assignmentVersion);
+        SetPrivateField(coordinator, "_assignmentVersion", AssignmentVersion);
 
-        await Assert.That(coordinator.IsAssignmentSyncCurrent(assignmentVersion)).IsTrue();
+        await Assert.That(coordinator.IsAssignmentSyncCurrent(AssignmentVersion)).IsTrue();
 
         SetPrivateField(
             coordinator,
             "_fatalHeartbeatException",
             new GroupException(ErrorCode.GroupAuthorizationFailed, "fatal heartbeat"));
 
-        await Assert.That(coordinator.IsAssignmentSyncCurrent(assignmentVersion)).IsFalse();
+        await Assert.That(coordinator.IsAssignmentSyncCurrent(AssignmentVersion)).IsFalse();
     }
 
     [Test]
@@ -5598,15 +5598,15 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     {
         ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
-        const int assignmentVersion = 7;
+        const int AssignmentVersion = 7;
         SetPrivateField(coordinator, "_state", CoordinatorState.Stable);
-        SetPrivateField(coordinator, "_assignmentVersion", assignmentVersion);
+        SetPrivateField(coordinator, "_assignmentVersion", AssignmentVersion);
 
-        await Assert.That(coordinator.IsAssignmentSyncCurrent(assignmentVersion)).IsTrue();
+        await Assert.That(coordinator.IsAssignmentSyncCurrent(AssignmentVersion)).IsTrue();
 
         SetPrivateField(coordinator, "_assignmentProcessingCount", 1);
 
-        await Assert.That(coordinator.IsAssignmentSyncCurrent(assignmentVersion)).IsFalse();
+        await Assert.That(coordinator.IsAssignmentSyncCurrent(AssignmentVersion)).IsFalse();
     }
 
     #endregion

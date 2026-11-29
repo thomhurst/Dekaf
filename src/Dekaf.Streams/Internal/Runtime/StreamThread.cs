@@ -18,8 +18,8 @@ namespace Dekaf.Streams.Internal.Runtime;
 /// </summary>
 internal sealed partial class StreamThread
 {
-    private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan RepartitionPurgeInterval = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_maxRetryDelay = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan s_repartitionPurgeInterval = TimeSpan.FromSeconds(30);
 
     // The commit timer is read once per this many records of a batch, not per record.
     private const long CommitCheckMask = 0xFF;
@@ -780,7 +780,7 @@ internal sealed partial class StreamThread
         StreamsMetrics.Commits.Add(1);
         StreamsMetrics.CommitDuration.Record(Stopwatch.GetElapsedTime(started).TotalSeconds);
 
-        if (Stopwatch.GetElapsedTime(_lastPurge) >= RepartitionPurgeInterval)
+        if (Stopwatch.GetElapsedTime(_lastPurge) >= s_repartitionPurgeInterval)
         {
             _lastPurge = Stopwatch.GetTimestamp();
             await PurgeRepartitionTopicsAsync(cancellationToken).ConfigureAwait(false);
@@ -881,7 +881,7 @@ internal sealed partial class StreamThread
         // Back off so a failure that repeats does not spin.
         var delay = TimeSpan.FromMilliseconds(Math.Min(
             _config.PollInterval.TotalMilliseconds * (1 << Math.Min(_consecutiveFailures++, 10)),
-            MaxRetryDelay.TotalMilliseconds));
+            s_maxRetryDelay.TotalMilliseconds));
         await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
     }
 

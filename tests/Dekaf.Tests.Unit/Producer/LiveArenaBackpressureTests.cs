@@ -347,7 +347,7 @@ public sealed class LiveArenaBackpressureTests
         // A first record larger than the batch's arena swaps in an arena of the record's size.
         // Both the swap and its retry fail on this thread until the flag clears; appends here
         // run synchronously on the test thread, and other tests' swaps are unaffected.
-        const int oversizedValueSize = 600_000;
+        const int OversizedValueSize = 600_000;
         int testThread = Environment.CurrentManagedThreadId;
         int failSwaps = 0;
         int failedSwaps = 0;
@@ -382,7 +382,7 @@ public sealed class LiveArenaBackpressureTests
             for (; partition < PartitionCount; partition++)
             {
                 BatchArena.ReleaseIdleArenasAfterOutOfMemory();
-                waiting = AppendValueAsync(accumulator, partition, oversizedValueSize);
+                waiting = AppendValueAsync(accumulator, partition, OversizedValueSize);
                 if (Volatile.Read(ref failedSwaps) > 0)
                 {
                     break;

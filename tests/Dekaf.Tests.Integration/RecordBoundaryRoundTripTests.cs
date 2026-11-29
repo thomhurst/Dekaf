@@ -57,23 +57,23 @@ public sealed class RecordBoundaryRoundTripTests(KafkaTestContainer kafka) : Kaf
     [Test]
     public async Task ProduceConsume_HighHeaderCount_PreservesOrder()
     {
-        const int highHeaderCount = 1024;
+        const int HighHeaderCount = 1024;
         // Reuse one key so this count boundary does not fill the process-global header-key cache.
-        const string repeatedHeaderKey = "boundary-high";
-        var headers = new Headers(highHeaderCount);
-        for (int i = 0; i < highHeaderCount; i++)
+        const string RepeatedHeaderKey = "boundary-high";
+        var headers = new Headers(HighHeaderCount);
+        for (int i = 0; i < HighHeaderCount; i++)
         {
-            headers.Add(repeatedHeaderKey, [(byte)(i % 251)]);
+            headers.Add(RepeatedHeaderKey, [(byte)(i % 251)]);
         }
 
         (string? Key, string? Value, Header[] Headers) consumed = await RoundTripAsync("many", "headers", headers);
 
         Header[] actualHeaders = consumed.Headers
-            .Where(header => header.Key == repeatedHeaderKey)
+            .Where(header => header.Key == RepeatedHeaderKey)
             .ToArray();
-        await Assert.That(actualHeaders.Length).IsEqualTo(highHeaderCount);
+        await Assert.That(actualHeaders.Length).IsEqualTo(HighHeaderCount);
         IEnumerable<byte> actualValues = actualHeaders.Select(header => header.Value.Span[0]);
-        IEnumerable<byte> expectedValues = Enumerable.Range(0, highHeaderCount).Select(i => (byte)(i % 251));
+        IEnumerable<byte> expectedValues = Enumerable.Range(0, HighHeaderCount).Select(i => (byte)(i % 251));
         await Assert.That(actualValues.SequenceEqual(expectedValues)).IsTrue();
     }
 

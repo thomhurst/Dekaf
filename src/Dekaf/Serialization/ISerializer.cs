@@ -386,7 +386,7 @@ internal static class RecordHeaderDeserializer
 internal static class RecordHeaderMaterializer
 {
     [ThreadStatic]
-    private static Headers? t_callerOwnedHeaders;
+    private static Headers? s_threadCallerOwnedHeaders;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static SerializationContext WithCallerOwnedHeaders(
@@ -400,7 +400,7 @@ internal static class RecordHeaderMaterializer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static Headers GetCallerOwnedHeaders(in RecordHeaderRoutingLookup headers)
     {
-        Headers callerOwnedHeaders = t_callerOwnedHeaders ??= new Headers();
+        Headers callerOwnedHeaders = s_threadCallerOwnedHeaders ??= new Headers();
         headers.CopyTo(callerOwnedHeaders);
         return callerOwnedHeaders;
     }

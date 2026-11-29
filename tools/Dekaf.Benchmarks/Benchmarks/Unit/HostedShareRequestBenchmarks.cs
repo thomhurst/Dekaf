@@ -134,24 +134,24 @@ public class HostedShareRequestBenchmarks
             }
         }
 
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
         var collector = (ClientTelemetryMetricCollector)typeof(KafkaShareConsumer<string, string>)
-            .GetField("_telemetryMetricCollector", flags)!.GetValue(_consumer)!;
+            .GetField("_telemetryMetricCollector", Flags)!.GetValue(_consumer)!;
         if (TelemetryMode != ShareRequestTelemetryMode.Unsubscribed)
         {
             collector.ShareConsumerMetrics!.Subscribe(["org.apache.kafka.consumer.share."]);
         }
 
-        typeof(KafkaShareConsumer<string, string>).GetField("_initialized", flags)!.SetValue(_consumer, true);
-        object coordinator = typeof(KafkaShareConsumer<string, string>).GetField("_coordinator", flags)!.GetValue(_consumer)!;
-        typeof(ShareConsumerCoordinator).GetField("_memberId", flags)!.SetValue(coordinator, "benchmark-member");
-        _fetch = typeof(KafkaShareConsumer<string, string>).GetMethod("SendShareFetchForPartitionsAsync", flags)!
+        typeof(KafkaShareConsumer<string, string>).GetField("_initialized", Flags)!.SetValue(_consumer, true);
+        object coordinator = typeof(KafkaShareConsumer<string, string>).GetField("_coordinator", Flags)!.GetValue(_consumer)!;
+        typeof(ShareConsumerCoordinator).GetField("_memberId", Flags)!.SetValue(coordinator, "benchmark-member");
+        _fetch = typeof(KafkaShareConsumer<string, string>).GetMethod("SendShareFetchForPartitionsAsync", Flags)!
             .CreateDelegate<Func<int, List<TopicPartition>, Dictionary<TopicPartition, List<AcknowledgementBatchData>>, CancellationToken, Task>>(_consumer);
-        _close = typeof(KafkaShareConsumer<string, string>).GetMethod("CloseSessionForBrokerAsync", flags)!
+        _close = typeof(KafkaShareConsumer<string, string>).GetMethod("CloseSessionForBrokerAsync", Flags)!
             .CreateDelegate<Func<int, List<TopicPartition>, CancellationToken, Task>>(_consumer);
         // Older products have four parameters; later revisions add optional trailing flags.
         // Bind the same direct-call adapter on every revision outside measurement.
-        MethodInfo acknowledge = typeof(KafkaShareConsumer<string, string>).GetMethod("SendAcknowledgeAsync", flags)!;
+        MethodInfo acknowledge = typeof(KafkaShareConsumer<string, string>).GetMethod("SendAcknowledgeAsync", Flags)!;
         ParameterExpression broker = Expression.Parameter(typeof(int));
         ParameterExpression acknowledgements = Expression.Parameter(typeof(Dictionary<TopicPartition, List<AcknowledgementBatchData>>));
         ParameterExpression retry = Expression.Parameter(typeof(bool));
@@ -173,7 +173,7 @@ public class HostedShareRequestBenchmarks
         await ShareFetch();
         await ShareAcknowledge();
         var sessions = (ShareSessionManager)typeof(KafkaShareConsumer<string, string>)
-            .GetField("_sessionManager", flags)!.GetValue(_consumer)!;
+            .GetField("_sessionManager", Flags)!.GetValue(_consumer)!;
         if (connection.RequestCount != 2 || sessions.GetSessionEpoch(1) != 1)
         {
             throw new InvalidOperationException("Both request paths must complete successful broker bookkeeping.");

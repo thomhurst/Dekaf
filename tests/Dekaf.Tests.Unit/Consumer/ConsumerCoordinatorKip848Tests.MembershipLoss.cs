@@ -28,7 +28,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         // The broker expired the member during the outage.
         script.Respond = (count, _) => count == 1
             ? Error(ErrorCode.UnknownMemberId)
-            : Joined("member-2", memberEpoch: 1, CreateAssignment(TestTopicId, 1));
+            : Joined("member-2", memberEpoch: 1, CreateAssignment(s_testTopicId, 1));
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
 
@@ -49,7 +49,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         // meantime and may come back, but their committed offsets can have advanced.
         script.Respond = (count, _) => count == 1
             ? Error(ErrorCode.FencedMemberEpoch)
-            : Joined("member-1", memberEpoch: 6, CreateAssignment(TestTopicId, 0, 1));
+            : Joined("member-1", memberEpoch: 6, CreateAssignment(s_testTopicId, 0, 1));
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
 
@@ -138,7 +138,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         await Assert.That(stopwatch.Elapsed).IsLessThan(TimeSpan.FromSeconds(5));
         await Assert.That(committedEpochs.Count).IsEqualTo(0);
 
-        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(TestTopicId, 0));
+        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(s_testTopicId, 0));
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
         await SynchronizeAssignmentAsync(coordinator);
 
@@ -239,7 +239,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
         calls.Clear();
         script.Reset();
-        script.Respond = (_, _) => Joined("member-2", memberEpoch: 1, CreateAssignment(TestTopicId, 1));
+        script.Respond = (_, _) => Joined("member-2", memberEpoch: 1, CreateAssignment(s_testTopicId, 1));
         SetupOffsetFetch(firstErrorCode: ErrorCode.UnknownMemberId);
 
         await coordinator.FetchOffsetsAsync([new TopicPartition("test-topic", 1)], CancellationToken.None);
@@ -266,7 +266,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         coordinator = await JoinAsync(script, listener, requestTimeoutMs: 2000);
         await using ConsumerCoordinator coordinatorLifetime = coordinator;
         script.Reset();
-        script.Respond = (_, _) => Joined("member-2", memberEpoch: 1, CreateAssignment(TestTopicId, 1));
+        script.Respond = (_, _) => Joined("member-2", memberEpoch: 1, CreateAssignment(s_testTopicId, 1));
         SetupOffsetFetch(firstErrorCode: ErrorCode.UnknownMemberId);
 
         // The fetch is fenced; its recovery rejoins and reports the loss, and the listener
@@ -365,7 +365,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             }
 
             published.TrySetResult();
-            return Joined("member-1", memberEpoch: 5, CreateAssignment(TestTopicId, 0, 1));
+            return Joined("member-1", memberEpoch: 5, CreateAssignment(s_testTopicId, 0, 1));
         };
         Task join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, caller.Token).AsTask();
         await published.Task.WaitAsync(timeout.Token);
@@ -447,7 +447,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         typeof(ConsumerCoordinator)
             .GetMethod("FenceMembership", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(coordinator, [false]);
-        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(TestTopicId, 1));
+        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(s_testTopicId, 1));
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
         await coordinator.StopHeartbeatAsync();
         await SynchronizeAssignmentAsync(coordinator);
@@ -510,7 +510,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             script.Requests.Clear();
         }
 
-        script.Respond = (_, _) => Joined("member-1", memberEpoch: 5, CreateAssignment(TestTopicId, 0, 1));
+        script.Respond = (_, _) => Joined("member-1", memberEpoch: 5, CreateAssignment(s_testTopicId, 0, 1));
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
         await coordinator.StopHeartbeatAsync();
         await SynchronizeAssignmentAsync(coordinator);
@@ -579,7 +579,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             script.Requests.Clear();
         }
 
-        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(TestTopicId, 1));
+        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(s_testTopicId, 1));
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
         await coordinator.StopHeartbeatAsync();
         await SynchronizeAssignmentAsync(coordinator);
@@ -627,7 +627,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         coordinator.RequestRejoin();
 
         // The broker answers the resumed join with a different member id: a new membership.
-        script.Respond = (_, _) => Joined("member-2", memberEpoch: 7, CreateAssignment(TestTopicId, 0, 1));
+        script.Respond = (_, _) => Joined("member-2", memberEpoch: 7, CreateAssignment(s_testTopicId, 0, 1));
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
         await coordinator.StopHeartbeatAsync();
         await SynchronizeAssignmentAsync(coordinator);
@@ -658,7 +658,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             .GetValue(coordinator)!;
         int membershipVersion = coordinator.MembershipVersion;
         coordinator.RequestRejoin();
-        script.Respond = (_, _) => Joined("member-1", memberEpoch: 5, CreateAssignment(TestTopicId, 0, 1));
+        script.Respond = (_, _) => Joined("member-1", memberEpoch: 5, CreateAssignment(s_testTopicId, 0, 1));
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
         await coordinator.StopHeartbeatAsync();
 
@@ -743,7 +743,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 callInfo.Arg<CancellationToken>()));
         var revocationCommits = new List<string>();
         SetupFindCoordinator();
-        script.Respond = (_, _) => Joined("member-1", memberEpoch: 5, CreateAssignment(TestTopicId, 0, 1));
+        script.Respond = (_, _) => Joined("member-1", memberEpoch: 5, CreateAssignment(s_testTopicId, 0, 1));
         await using var coordinator = new ConsumerCoordinator(
             CreateConsumerProtocolOptions(rebalanceListener: listener),
             _connectionPool,
@@ -777,7 +777,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 QueueLoss(coordinator, new TopicPartition("other-topic", 0));
             }
 
-            return Joined("member-1", memberEpoch: 6, CreateAssignment(TestTopicId, 0));
+            return Joined("member-1", memberEpoch: 6, CreateAssignment(s_testTopicId, 0));
         };
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
@@ -889,7 +889,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             }
 
             published.TrySetResult();
-            return Joined("member-1", memberEpoch: 5, CreateAssignment(TestTopicId, 0, 1));
+            return Joined("member-1", memberEpoch: 5, CreateAssignment(s_testTopicId, 0, 1));
         };
         Task join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, caller.Token).AsTask();
         await published.Task.WaitAsync(timeout.Token);
@@ -928,7 +928,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         int interruptNextCommit = 1;
         var completedCommits = new List<string>();
         SetupFindCoordinator();
-        script.Respond = (_, _) => Joined("member-1", memberEpoch: 5, CreateAssignment(TestTopicId, 0, 1));
+        script.Respond = (_, _) => Joined("member-1", memberEpoch: 5, CreateAssignment(s_testTopicId, 0, 1));
         await using var coordinator = new ConsumerCoordinator(
             CreateConsumerProtocolOptions(rebalanceListener: listener),
             _connectionPool,
@@ -956,7 +956,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
         // A rejoin revokes p1, and the caller cancels while its revocation commit runs.
         coordinator.RequestRejoin();
-        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(TestTopicId, 0));
+        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(s_testTopicId, 0));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
         Task join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, caller.Token).AsTask();
@@ -1015,7 +1015,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         calls.Clear();
         QueueLoss(coordinator, new TopicPartition("other-topic", 0));
 
-        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(TestTopicId, 1));
+        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(s_testTopicId, 1));
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
 
         await Assert.That(coordinator.State).IsEqualTo(CoordinatorState.Stable);
@@ -1076,7 +1076,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         }
 
         SetupFindCoordinator();
-        script.Respond = (_, _) => Joined("member-1", memberEpoch: 5, CreateAssignment(TestTopicId, 0, 1));
+        script.Respond = (_, _) => Joined("member-1", memberEpoch: 5, CreateAssignment(s_testTopicId, 0, 1));
         coordinator = new ConsumerCoordinator(
             CreateConsumerProtocolOptions(),
             _connectionPool,
@@ -1093,7 +1093,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         // to another member.
         coordinator.RequestRejoin();
         Volatile.Write(ref snapshotDuringRejoin, 1);
-        script.Respond = (_, _) => Joined("member-2", memberEpoch: 9, CreateAssignment(TestTopicId, 1));
+        script.Respond = (_, _) => Joined("member-2", memberEpoch: 9, CreateAssignment(s_testTopicId, 1));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, timeout.Token);
         await coordinator.StopHeartbeatAsync();
@@ -1149,7 +1149,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         }
 
         SetupFindCoordinator();
-        script.Respond = (_, _) => Joined("member-1", memberEpoch: 5, CreateAssignment(TestTopicId, 0, 1));
+        script.Respond = (_, _) => Joined("member-1", memberEpoch: 5, CreateAssignment(s_testTopicId, 0, 1));
         coordinator = new ConsumerCoordinator(
             CreateConsumerProtocolOptions(),
             _connectionPool,
@@ -1167,7 +1167,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         // heartbeat instead).
         coordinator.RequestRejoin();
         Volatile.Write(ref commitFromHook, 1);
-        script.Respond = (_, _) => Joined("member-2", memberEpoch: 6, CreateAssignment(TestTopicId, 1));
+        script.Respond = (_, _) => Joined("member-2", memberEpoch: 6, CreateAssignment(s_testTopicId, 1));
         var join = Task.Run(async () =>
             await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None));
 
@@ -1204,7 +1204,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         typeof(ConsumerCoordinator)
             .GetMethod("FenceMembership", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(coordinator, [false]);
-        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(TestTopicId, 1));
+        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(s_testTopicId, 1));
         var poll = Task.Run(async () =>
             await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None));
 
@@ -1249,7 +1249,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
         // The public constructor: no consumer acknowledges assignment syncs.
         SetupFindCoordinator();
-        script.Respond = (_, _) => Joined("member-1", memberEpoch: 5, CreateAssignment(TestTopicId, 0, 1));
+        script.Respond = (_, _) => Joined("member-1", memberEpoch: 5, CreateAssignment(s_testTopicId, 0, 1));
         await using var coordinator = new ConsumerCoordinator(
             CreateConsumerProtocolOptions(),
             _connectionPool,
@@ -1267,7 +1267,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         await Assert.That(fenced!.ErrorCode).IsEqualTo(ErrorCode.FencedMemberEpoch);
 
         // Once rejoined, the direct user commits again without any acknowledgement.
-        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(TestTopicId, 1));
+        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(s_testTopicId, 1));
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
         await coordinator.StopHeartbeatAsync();
         await coordinator.CommitOffsetsAsync([new TopicPartitionOffset("test-topic", 1, 10)], CancellationToken.None);
@@ -1290,7 +1290,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 return new ValueTask(releaseAssigned.Task);
             });
         SetupFindCoordinator();
-        script.Respond = (_, _) => Joined("member-1", memberEpoch: 5, CreateAssignment(TestTopicId, 0, 1));
+        script.Respond = (_, _) => Joined("member-1", memberEpoch: 5, CreateAssignment(s_testTopicId, 0, 1));
         await using var coordinator = new ConsumerCoordinator(
             CreateConsumerProtocolOptions(rebalanceListener: listener),
             _connectionPool,
@@ -1351,7 +1351,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
         await Assert.That(coordinator.State).IsEqualTo(CoordinatorState.Unjoined);
         await Assert.That(coordinator.Assignment.Count).IsEqualTo(0);
-        script.Respond = (_, _) => Joined("member-2", memberEpoch: 1, CreateAssignment(TestTopicId, 1));
+        script.Respond = (_, _) => Joined("member-2", memberEpoch: 1, CreateAssignment(s_testTopicId, 1));
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
         await Assert.That(string.Join(" | ", calls)).IsEqualTo("lost:test-topic-0,test-topic-1 | assigned:test-topic-1");
     }
@@ -1382,7 +1382,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         typeof(ConsumerCoordinator)
             .GetMethod("FenceMembership", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(coordinator, [false]);
-        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(TestTopicId, 0));
+        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(s_testTopicId, 0));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
         Task join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, caller.Token).AsTask();
@@ -1440,7 +1440,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             .GetMethod("FenceMembership", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(coordinator, [false]);
         Volatile.Write(ref interruptNextAssigned, 1);
-        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(TestTopicId, 0));
+        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(s_testTopicId, 0));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
         Task join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, caller.Token).AsTask();
@@ -1489,7 +1489,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             .GetMethod("FenceMembership", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(coordinator, [false]);
         Volatile.Write(ref interruptNextAssigned, 1);
-        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(TestTopicId, 0));
+        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(s_testTopicId, 0));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
         Task join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, caller.Token).AsTask();
@@ -1499,7 +1499,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
         // Before any poll, a steady heartbeat grows the assignment to [p0, p1]. The queued
         // callback is delivered while [p0] is still the published assignment.
-        script.Respond = (_, _) => Joined("member-1", memberEpoch: 7, CreateAssignment(TestTopicId, 0, 1));
+        script.Respond = (_, _) => Joined("member-1", memberEpoch: 7, CreateAssignment(s_testTopicId, 0, 1));
         await InvokeSteadyConsumerGroupHeartbeatAsync(coordinator);
         // Publication resumes on the next heartbeat after the queued callback completes.
         await InvokeSteadyConsumerGroupHeartbeatAsync(coordinator);
@@ -1556,7 +1556,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                     staleHeartbeatSent.TrySetResult();
                     return new ValueTask<ConsumerGroupHeartbeatResponse>(staleHeartbeatResponse.Task);
                 case 2:
-                    return Joined("member-2", memberEpoch: 1, CreateAssignment(TestTopicId, 1));
+                    return Joined("member-2", memberEpoch: 1, CreateAssignment(s_testTopicId, 1));
                 default:
                     // The stale loop survived its discarded response and beat again.
                     nextStaleLoopHeartbeat.TrySetResult();
@@ -1621,7 +1621,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         typeof(ConsumerCoordinator)
             .GetMethod("FenceMembership", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(coordinator, [false]);
-        script.Respond = (_, _) => Joined("member-2", memberEpoch: 1, CreateAssignment(TestTopicId, 1));
+        script.Respond = (_, _) => Joined("member-2", memberEpoch: 1, CreateAssignment(s_testTopicId, 1));
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, timeout.Token);
         await Assert.That(coordinator.MemberId).IsEqualTo("member-2");
 
@@ -1693,7 +1693,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         await Assert.That(Volatile.Read(ref firstLostCount)).IsEqualTo(1);
 
         // The retry before the rejoin assignment resumes at the interrupted listener.
-        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(TestTopicId, 0));
+        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(s_testTopicId, 0));
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, timeout.Token);
 
         await Assert.That(Volatile.Read(ref firstLostCount)).IsEqualTo(1);
@@ -1777,7 +1777,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
         // The interrupted callback never completed: the loss is still reported, before the
         // rejoin's assignment.
-        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(TestTopicId, 0));
+        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(s_testTopicId, 0));
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, timeout.Token);
 
         await Assert.That(string.Join(" | ", calls)).IsEqualTo("lost:test-topic-0,test-topic-1 | assigned:test-topic-0");
@@ -1838,7 +1838,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         await Assert.That(fenced!.ErrorCode).IsEqualTo(ErrorCode.FencedMemberEpoch);
         await Assert.That(Volatile.Read(ref commitCount)).IsEqualTo(0);
 
-        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(TestTopicId, 0));
+        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(s_testTopicId, 0));
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, timeout.Token);
         await Assert.That(string.Join(" | ", calls)).IsEqualTo("lost:test-topic-0,test-topic-1 | assigned:test-topic-0");
     }
@@ -1881,7 +1881,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
             script.Respond = (_, _) => Error(ErrorCode.FencedMemberEpoch);
             await RunHeartbeatLoopUntilItStopsAsync(coordinator);
-            script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(TestTopicId, 1));
+            script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(s_testTopicId, 1));
             await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, timeout.Token);
             await SynchronizeAssignmentAsync(coordinator);
         }
@@ -1952,7 +1952,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         }
 
         SetupFindCoordinator();
-        script.Respond = (_, _) => Joined("member-1", memberEpoch: 5, CreateAssignment(TestTopicId, 0, 1));
+        script.Respond = (_, _) => Joined("member-1", memberEpoch: 5, CreateAssignment(s_testTopicId, 0, 1));
         var coordinator = new ConsumerCoordinator(
             CreateConsumerProtocolOptions(),
             _connectionPool,
@@ -1975,7 +1975,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         // The coordinator was lost; the member rejoins as member-2 and loses partition 0.
         coordinator.RequestRejoin();
         Volatile.Write(ref commitDuringRejoin, 1);
-        script.Respond = (_, _) => Joined("member-2", memberEpoch: 9, CreateAssignment(TestTopicId, 1));
+        script.Respond = (_, _) => Joined("member-2", memberEpoch: 9, CreateAssignment(s_testTopicId, 1));
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, timeout.Token);
 
         await Assert.That(coordinator.MemberId).IsEqualTo("member-2");
@@ -2037,7 +2037,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 // Asserted below.
             }
 
-            return Joined("member-1", memberEpoch: 5, CreateAssignment(TestTopicId, 0, 1));
+            return Joined("member-1", memberEpoch: 5, CreateAssignment(s_testTopicId, 0, 1));
         };
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, timeout.Token);
 
@@ -2110,7 +2110,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         IKafkaConsumer<byte[], byte[]> consumer = Substitute.For<IKafkaConsumer<byte[], byte[]>>();
         consumer.Positions.Returns(Substitute.For<IConsumerPositions>());
         SetupFindCoordinator();
-        script.Respond = (_, _) => Joined("member-1", memberEpoch: 5, CreateAssignment(TestTopicId, 0, 1));
+        script.Respond = (_, _) => Joined("member-1", memberEpoch: 5, CreateAssignment(s_testTopicId, 0, 1));
         await using var coordinator = new ConsumerCoordinator(
             CreateConsumerProtocolOptions(
                 consumerAwareRebalanceListener: listener,
@@ -2142,7 +2142,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         script.Reset();
         script.Respond = (count, _) => count == 1
             ? Error(ErrorCode.FencedMemberEpoch)
-            : Joined("member-1", memberEpoch: 6, CreateAssignment(TestTopicId, 1));
+            : Joined("member-1", memberEpoch: 6, CreateAssignment(s_testTopicId, 1));
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
 
         await Assert.That(string.Join(" | ", calls)).IsEqualTo(
@@ -2213,7 +2213,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         script.Respond = (_, _) =>
         {
             published.TrySetResult();
-            return Joined("member-1", memberEpoch: 5, CreateAssignment(TestTopicId, 0, 1));
+            return Joined("member-1", memberEpoch: 5, CreateAssignment(s_testTopicId, 0, 1));
         };
         Task join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, caller.Token).AsTask();
         await published.Task.WaitAsync(timeout.Token);
@@ -2287,11 +2287,11 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         // the heartbeat being stopped, so the revocation stays queued and the loop gives up the
         // coordinator, leaving the member to rejoin before any poll drains the queue.
         Volatile.Write(ref throwNextRevoked, 1);
-        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(TestTopicId, 0));
+        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(s_testTopicId, 0));
         await RunHeartbeatLoopUntilItStopsAsync(coordinator);
         await Assert.That(coordinator.State).IsEqualTo(CoordinatorState.Unjoined);
 
-        script.Respond = (_, _) => Joined("member-1", memberEpoch: 7, CreateAssignment(TestTopicId, 1));
+        script.Respond = (_, _) => Joined("member-1", memberEpoch: 7, CreateAssignment(s_testTopicId, 1));
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
 
         // The queued revocation sees the assignment it describes, not the rejoin's newer one.
@@ -2357,7 +2357,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         // Rejoining alone does not lift the fence: until the consumer synchronizes the
         // assignment it still holds the offsets it stored for the lost partitions, and a commit
         // under the new epoch would send them.
-        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(TestTopicId, 1));
+        script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(s_testTopicId, 1));
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
         GroupException? stillFenced = await Assert.That(async () => await coordinator.CommitOffsetsAsync(
                 [new TopicPartitionOffset("test-topic", 0, 10)],
@@ -2492,7 +2492,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         int requestTimeoutMs = 30000)
     {
         SetupFindCoordinator();
-        script.Respond = (_, _) => Joined("member-1", memberEpoch: 5, CreateAssignment(TestTopicId, 0, 1));
+        script.Respond = (_, _) => Joined("member-1", memberEpoch: 5, CreateAssignment(s_testTopicId, 0, 1));
         ConsumerOptions options = CreateConsumerProtocolOptions(
             rebalanceListener: listener,
             additionalRebalanceListeners: additionalRebalanceListeners,

@@ -7,14 +7,14 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 [MemoryDiagnoser]
 public class OAuthBearerRefreshBenchmarks
 {
-    private static readonly OAuthBearerToken ValidToken = new()
+    private static readonly OAuthBearerToken s_validToken = new()
     {
         TokenValue = "cached-token",
         PrincipalName = "benchmark",
         Expiration = DateTimeOffset.MaxValue
     };
 
-    private static readonly OAuthBearerToken RefreshRequiredToken = new()
+    private static readonly OAuthBearerToken s_refreshRequiredToken = new()
     {
         TokenValue = "refresh-token",
         PrincipalName = "benchmark",
@@ -27,8 +27,8 @@ public class OAuthBearerRefreshBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        _cached = new OAuthBearerAuthenticator(ValidToken);
-        _refresh = new OAuthBearerAuthenticator(static _ => ValueTask.FromResult(RefreshRequiredToken));
+        _cached = new OAuthBearerAuthenticator(s_validToken);
+        _refresh = new OAuthBearerAuthenticator(static _ => ValueTask.FromResult(s_refreshRequiredToken));
         _refresh.GetTokenAsync().GetAwaiter().GetResult();
     }
 

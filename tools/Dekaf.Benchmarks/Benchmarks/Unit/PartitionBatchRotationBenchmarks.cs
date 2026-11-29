@@ -48,13 +48,13 @@ public class PartitionBatchRotationBenchmarks
         _estimatedSize = PartitionBatch.EstimateRecordSize(0, _value.Length, null, 0);
         _timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-        const int poolSize = BatchArena.DefaultPoolSize;
-        _readyBatchPool = new ReadyBatchPool(poolSize * 2);
-        _batchPool = new PartitionBatchPool(options, maxPoolSize: poolSize);
+        const int PoolSize = BatchArena.DefaultPoolSize;
+        _readyBatchPool = new ReadyBatchPool(PoolSize * 2);
+        _batchPool = new PartitionBatchPool(options, maxPoolSize: PoolSize);
         _batchPool.SetReadyBatchPool(_readyBatchPool);
         if (AllocationStrategy == BufferMemoryAllocationStrategy.Incremental)
         {
-            IncrementalBatchBuffer.RatchetPoolSize(poolSize * 2, BatchSize);
+            IncrementalBatchBuffer.RatchetPoolSize(PoolSize * 2, BatchSize);
             IncrementalBatchBuffer.PreWarm(16, BatchSize);
         }
         else

@@ -30,8 +30,8 @@ public class ConcurrentAdminTests(KafkaTestContainer kafka) : KafkaIntegrationTe
     {
         // Arrange
         await using IAdminClient admin = CreateAdminClient();
-        const int concurrency = 5;
-        var topicNames = Enumerable.Range(0, concurrency)
+        const int Concurrency = 5;
+        var topicNames = Enumerable.Range(0, Concurrency)
             .Select(_ => $"concurrent-create-{Guid.NewGuid():N}")
             .ToList();
 
@@ -50,7 +50,7 @@ public class ConcurrentAdminTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         // Assert - all topics should be describable
         IReadOnlyDictionary<string, TopicDescription> descriptions = await admin.DescribeTopicsAsync(topicNames).ConfigureAwait(false);
 
-        await Assert.That(descriptions.Count).IsEqualTo(concurrency);
+        await Assert.That(descriptions.Count).IsEqualTo(Concurrency);
         foreach (string topicName in topicNames)
         {
             await Assert.That(descriptions).ContainsKey(topicName);
@@ -70,10 +70,10 @@ public class ConcurrentAdminTests(KafkaTestContainer kafka) : KafkaIntegrationTe
     {
         // Arrange
         await using IAdminClient admin = CreateAdminClient();
-        const int concurrency = 5;
+        const int Concurrency = 5;
         var topicNames = new List<string>();
 
-        for (int i = 0; i < concurrency; i++)
+        for (int i = 0; i < Concurrency; i++)
         {
             int partitions = i + 1; // each topic has a different partition count
             string topic = await KafkaContainer.CreateTestTopicAsync(partitions).ConfigureAwait(false);
@@ -96,8 +96,8 @@ public class ConcurrentAdminTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         await Task.WhenAll(tasks).ConfigureAwait(false);
 
         // Assert - all topics should have correct partition counts
-        await Assert.That(results.Count).IsEqualTo(concurrency);
-        for (int i = 0; i < concurrency; i++)
+        await Assert.That(results.Count).IsEqualTo(Concurrency);
+        for (int i = 0; i < Concurrency; i++)
         {
             int expectedPartitions = i + 1;
             string topicName = topicNames[i];
@@ -115,17 +115,17 @@ public class ConcurrentAdminTests(KafkaTestContainer kafka) : KafkaIntegrationTe
     {
         // Arrange
         await using IAdminClient admin = CreateAdminClient();
-        const int concurrency = 5;
+        const int Concurrency = 5;
         var topicNames = new List<string>();
 
-        for (int i = 0; i < concurrency; i++)
+        for (int i = 0; i < Concurrency; i++)
         {
             string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
             topicNames.Add(topic);
         }
 
         // Act - alter configs concurrently with different retention values
-        var retentionValues = Enumerable.Range(0, concurrency)
+        var retentionValues = Enumerable.Range(0, Concurrency)
             .Select(i => ((i + 1) * 3600000).ToString()) // 1h, 2h, 3h, 4h, 5h
             .ToList();
 
@@ -144,7 +144,7 @@ public class ConcurrentAdminTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         await Task.WhenAll(tasks).ConfigureAwait(false);
 
         // Assert - each topic should have its specific retention value
-        for (int i = 0; i < concurrency; i++)
+        for (int i = 0; i < Concurrency; i++)
         {
             string topicName = topicNames[i];
             string expectedRetention = retentionValues[i];
@@ -214,7 +214,7 @@ public class ConcurrentAdminTests(KafkaTestContainer kafka) : KafkaIntegrationTe
     {
         // Arrange
         await using IAdminClient admin = CreateAdminClient();
-        const int concurrency = 3;
+        const int Concurrency = 3;
 
         // Create topics and produce/consume so groups actually exist with committed offsets.
         // This avoids CoordinatorNotAvailable errors that occur with brand-new groups
@@ -222,7 +222,7 @@ public class ConcurrentAdminTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         var groupIds = new List<string>();
         var topicNames = new List<string>();
 
-        for (int i = 0; i < concurrency; i++)
+        for (int i = 0; i < Concurrency; i++)
         {
             string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
             topicNames.Add(topic);
@@ -294,7 +294,7 @@ public class ConcurrentAdminTests(KafkaTestContainer kafka) : KafkaIntegrationTe
 
         // Assert - all calls should have completed without errors
         await Assert.That(exceptions).IsEmpty();
-        await Assert.That(results.Count).IsEqualTo(concurrency);
+        await Assert.That(results.Count).IsEqualTo(Concurrency);
 
         // Each group should have offsets committed
         foreach (string groupId in groupIds)
@@ -321,14 +321,14 @@ public class ConcurrentAdminTests(KafkaTestContainer kafka) : KafkaIntegrationTe
             .BuildAsync();
 
         // Act - produce messages while simultaneously performing admin operations
-        const int messageCount = 20;
+        const int MessageCount = 20;
         var produceExceptions = new ConcurrentBag<Exception>();
         var adminExceptions = new ConcurrentBag<Exception>();
         int producedCount = 0;
 
         var produceTask = Task.Run(async () =>
         {
-            for (int i = 0; i < messageCount; i++)
+            for (int i = 0; i < MessageCount; i++)
             {
                 try
                 {
@@ -377,7 +377,7 @@ public class ConcurrentAdminTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         // Assert - neither production nor admin operations should have failed
         await Assert.That(produceExceptions).IsEmpty();
         await Assert.That(adminExceptions).IsEmpty();
-        await Assert.That(producedCount).IsEqualTo(messageCount);
+        await Assert.That(producedCount).IsEqualTo(MessageCount);
     }
 
     [Test]
@@ -394,8 +394,8 @@ public class ConcurrentAdminTests(KafkaTestContainer kafka) : KafkaIntegrationTe
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        const int messageCount = 5;
-        for (int i = 0; i < messageCount; i++)
+        const int MessageCount = 5;
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -426,7 +426,7 @@ public class ConcurrentAdminTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         {
             try
             {
-                for (int i = 0; i < messageCount; i++)
+                for (int i = 0; i < MessageCount; i++)
                 {
                     ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), cts.Token)
                         .ConfigureAwait(false);
@@ -487,11 +487,11 @@ public class ConcurrentAdminTests(KafkaTestContainer kafka) : KafkaIntegrationTe
     public async Task MultipleAdminClients_ConcurrentDescribeCluster_AllSucceed()
     {
         // Arrange & Act - create multiple admin clients and use them concurrently
-        const int concurrency = 5;
+        const int Concurrency = 5;
         var results = new ConcurrentBag<ClusterDescription>();
         var exceptions = new ConcurrentBag<Exception>();
 
-        var tasks = Enumerable.Range(0, concurrency).Select(_ =>
+        var tasks = Enumerable.Range(0, Concurrency).Select(_ =>
             Task.Run(async () =>
             {
                 await using IAdminClient admin = CreateAdminClient();
@@ -511,7 +511,7 @@ public class ConcurrentAdminTests(KafkaTestContainer kafka) : KafkaIntegrationTe
 
         // Assert
         await Assert.That(exceptions).IsEmpty();
-        await Assert.That(results.Count).IsEqualTo(concurrency);
+        await Assert.That(results.Count).IsEqualTo(Concurrency);
 
         // All clients should report the same cluster info
         var controllerIds = results.Select(r => r.ControllerId).Distinct().ToList();

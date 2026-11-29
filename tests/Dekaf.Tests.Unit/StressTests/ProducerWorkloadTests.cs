@@ -12,7 +12,7 @@ public sealed class ProducerWorkloadTests
 {
     // Tests that complete delivery themselves must not race a real drain deadline:
     // under CPU contention the test can resume after any short deadline expires.
-    private static readonly TimeSpan NoDrainDeadline = TimeSpan.FromHours(1);
+    private static readonly TimeSpan s_noDrainDeadline = TimeSpan.FromHours(1);
 
     [Test]
     [Arguments(false)]
@@ -63,7 +63,7 @@ public sealed class ProducerWorkloadTests
             });
             Task<ProducerWorkloadResult> run = ProducerWorkload.RunAsync(producer, options, "Dekaf", "producer", throughput, new LatencyTracker(),
                 duration, awaitDelivery: false, CancellationToken.None,
-                drainTimeout: NoDrainDeadline, ingressTimeProvider: time);
+                drainTimeout: s_noDrainDeadline, ingressTimeProvider: time);
             try
             {
                 await firstFlush.Task;
@@ -401,7 +401,7 @@ public sealed class ProducerWorkloadTests
                         Error = new ConfluentKafka.Error(ConfluentKafka.ErrorCode.NoError)
                     });
                 run = ProducerWorkload.RunAsync(producer, options, "Confluent", "producer", throughput, latency,
-                    duration, awaitDelivery: false, CancellationToken.None, drainTimeout: NoDrainDeadline, ingressTimeProvider: time);
+                    duration, awaitDelivery: false, CancellationToken.None, drainTimeout: s_noDrainDeadline, ingressTimeProvider: time);
             }
             else
             {
@@ -424,7 +424,7 @@ public sealed class ProducerWorkloadTests
                 });
                 completeDelivery = () => sampledDelivery.TrySetResult(default);
                 run = ProducerWorkload.RunAsync(producer, options, "Dekaf", "producer", throughput, latency,
-                    duration, awaitDelivery: false, CancellationToken.None, drainTimeout: NoDrainDeadline, ingressTimeProvider: time);
+                    duration, awaitDelivery: false, CancellationToken.None, drainTimeout: s_noDrainDeadline, ingressTimeProvider: time);
             }
 
             try
@@ -510,7 +510,7 @@ public sealed class ProducerWorkloadTests
                     }
                 };
                 run = ProducerWorkload.RunAsync(producer, options, client, "producer-async-idempotent", throughput, latency,
-                    duration, awaitDelivery: true, CancellationToken.None, drainTimeout: NoDrainDeadline, ingressTimeProvider: time);
+                    duration, awaitDelivery: true, CancellationToken.None, drainTimeout: s_noDrainDeadline, ingressTimeProvider: time);
             }
             else
             {
@@ -539,7 +539,7 @@ public sealed class ProducerWorkloadTests
                     }
                 };
                 run = ProducerWorkload.RunAsync(producer, options, client, "producer-async-idempotent", throughput, latency,
-                    duration, awaitDelivery: true, CancellationToken.None, drainTimeout: NoDrainDeadline, ingressTimeProvider: time);
+                    duration, awaitDelivery: true, CancellationToken.None, drainTimeout: s_noDrainDeadline, ingressTimeProvider: time);
             }
 
             try

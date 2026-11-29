@@ -6,7 +6,7 @@ namespace Dekaf.Outbox;
 
 internal static class OutboxMetrics
 {
-    private static readonly ConcurrentDictionary<OutboxMetricState, byte> States = new();
+    private static readonly ConcurrentDictionary<OutboxMetricState, byte> s_states = new();
 
     internal static readonly Counter<long> Acknowledged = OutboxDiagnostics.Meter.CreateCounter<long>(
         "dekaf.outbox.publish.acknowledged", "{message}", "Acknowledged contiguous-prefix messages, including retries.");
@@ -21,25 +21,25 @@ internal static class OutboxMetrics
     internal static readonly Histogram<double> CycleDuration = OutboxDiagnostics.Meter.CreateHistogram<double>(
         "dekaf.outbox.cycle.duration", "s", "Relay cycle duration, excluding idle/error backoff.");
 
-    private static readonly ObservableGauge<long> OwnedBuckets = OutboxDiagnostics.Meter.CreateObservableGauge(
+    private static readonly ObservableGauge<long> s_ownedBuckets = OutboxDiagnostics.Meter.CreateObservableGauge(
         "dekaf.outbox.owned_buckets", static () => Observe(static value => (long?)value.OwnedBuckets), "{bucket}");
-    private static readonly ObservableGauge<long> PendingMessages = OutboxDiagnostics.Meter.CreateObservableGauge(
+    private static readonly ObservableGauge<long> s_pendingMessages = OutboxDiagnostics.Meter.CreateObservableGauge(
         "dekaf.outbox.pending.messages", static () => Observe(static value => value.PendingCount), "{message}");
-    private static readonly ObservableGauge<double> OldestAge = OutboxDiagnostics.Meter.CreateObservableGauge(
+    private static readonly ObservableGauge<double> s_oldestAge = OutboxDiagnostics.Meter.CreateObservableGauge(
         "dekaf.outbox.pending.oldest_age", static () => Observe(static value => value.PendingCount == 0 ? 0 : value.OldestAge), "s");
-    private static readonly ObservableGauge<long> PendingAvailable = OutboxDiagnostics.Meter.CreateObservableGauge(
+    private static readonly ObservableGauge<long> s_pendingAvailable = OutboxDiagnostics.Meter.CreateObservableGauge(
         "dekaf.outbox.pending.available", static () => Observe(static value => (long?)(value.PendingCount.HasValue ? 1 : 0)), "1");
 
     internal static bool PublishEnabled => Acknowledged.Enabled || Failures.Enabled || PublishDuration.Enabled;
-    internal static bool PendingEnabled => PendingMessages.Enabled || OldestAge.Enabled || PendingAvailable.Enabled;
+    internal static bool PendingEnabled => s_pendingMessages.Enabled || s_oldestAge.Enabled || s_pendingAvailable.Enabled;
 
     internal static void Register(OutboxMetricState state)
     {
-        States.TryAdd(state, 0);
+        s_states.TryAdd(state, 0);
     }
     internal static void Unregister(OutboxMetricState state)
     {
-        States.TryRemove(state, out _);
+        s_states.TryRemove(state, out _);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -92,7 +92,7 @@ internal static class OutboxMetrics
         // Collection is a cold exporter path. Group replicas by their configured logical
         // outbox name: ownership sums; whole-store backlog/age take max, avoiding duplicate counts.
         var groups = new Dictionary<string, Observation>(StringComparer.Ordinal);
-        foreach (KeyValuePair<OutboxMetricState, byte> entry in States)
+        foreach (KeyValuePair<OutboxMetricState, byte> entry in s_states)
         {
             OutboxMetricState state = entry.Key;
             groups.TryGetValue(state.Name, out Observation value);

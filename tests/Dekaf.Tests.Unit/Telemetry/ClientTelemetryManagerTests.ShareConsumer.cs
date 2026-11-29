@@ -15,12 +15,12 @@ public sealed partial class ClientTelemetryManagerTests
     [Test]
     public async Task ShareConsumer_TerminatingPushContainsRegisteredApplicationMetric()
     {
-        const string name = "com.example.share.depth";
+        const string Name = "com.example.share.depth";
         await using var context = new TelemetryTestContext(shareConsumerOptions: new ShareConsumerOptions
         {
             BootstrapServers = ["localhost:9092"],
             GroupId = "share-telemetry",
-            ApplicationMetrics = [new ApplicationTelemetryMetric(name, ApplicationTelemetryMetricKind.Gauge, () => 42)]
+            ApplicationMetrics = [new ApplicationTelemetryMetric(Name, ApplicationTelemetryMetricKind.Gauge, () => 42)]
         });
         var identity = Guid.NewGuid();
         context.Connection.Enqueue(Subscription(identity, 7, 60000, requestedMetrics: ["com.example.share."]));
@@ -33,7 +33,7 @@ public sealed partial class ClientTelemetryManagerTests
         await Assert.That(push.Terminating).IsTrue();
         Metric[] decoded = DecodeShareMetrics(push);
         await Assert.That(decoded).HasSingleItem();
-        await Assert.That(decoded[0].Name).IsEqualTo(name);
+        await Assert.That(decoded[0].Name).IsEqualTo(Name);
         await Assert.That(decoded[0].Gauge.DataPoints.Single().AsDouble).IsEqualTo(42);
     }
 
@@ -123,20 +123,20 @@ public sealed partial class ClientTelemetryManagerTests
     [Test]
     public async Task ShareConsumer_ReplacementAndRemovalResetCounterHistory()
     {
-        const string name = "com.example.share.count";
+        const string Name = "com.example.share.count";
         await using var context = new TelemetryTestContext(shareConsumerOptions: ShareOptions(
-            new ApplicationTelemetryMetric(name, ApplicationTelemetryMetricKind.Counter, () => 10)));
-        context.Connection.Enqueue(Subscription(Guid.NewGuid(), 7, 60000, requestedMetrics: [name]));
+            new ApplicationTelemetryMetric(Name, ApplicationTelemetryMetricKind.Counter, () => 10)));
+        context.Connection.Enqueue(Subscription(Guid.NewGuid(), 7, 60000, requestedMetrics: [Name]));
         await context.Manager.StartAsync();
         await PushShareMetricsAsync(context);
         context.ShareConsumer!.RegisterMetricForSubscription(
-            new ApplicationTelemetryMetric(name, ApplicationTelemetryMetricKind.Counter, () => 20));
+            new ApplicationTelemetryMetric(Name, ApplicationTelemetryMetricKind.Counter, () => 20));
         await PushShareMetricsAsync(context);
-        context.ShareConsumer.UnregisterMetricFromSubscription(name);
+        context.ShareConsumer.UnregisterMetricFromSubscription(Name);
         context.ShareConsumer.UnregisterMetricFromSubscription("missing");
         await PushShareMetricsAsync(context);
         context.ShareConsumer.RegisterMetricForSubscription(
-            new ApplicationTelemetryMetric(name, ApplicationTelemetryMetricKind.Counter, () => 30));
+            new ApplicationTelemetryMetric(Name, ApplicationTelemetryMetricKind.Counter, () => 30));
         await PushShareMetricsAsync(context);
         IReadOnlyList<PushTelemetryRequest> pushes = context.Connection.RequestsOfType<PushTelemetryRequest>();
         await Assert.That(DecodeShareMetrics(pushes[0]).Single().Sum.DataPoints.Single().AsDouble).IsEqualTo(10);
@@ -148,9 +148,9 @@ public sealed partial class ClientTelemetryManagerTests
     [Test]
     public async Task ShareConsumer_OptionsAndAttributesAreSnapshottedPerClient()
     {
-        const string name = "com.example.share.depth";
+        const string Name = "com.example.share.depth";
         var attributes = new Dictionary<string, string> { ["team"] = "first" };
-        var metric = new ApplicationTelemetryMetric(name, ApplicationTelemetryMetricKind.Gauge, () => 42, attributes);
+        var metric = new ApplicationTelemetryMetric(Name, ApplicationTelemetryMetricKind.Gauge, () => 42, attributes);
         var optionsMetrics = new List<ApplicationTelemetryMetric> { metric };
         await using var first = new TelemetryTestContext(shareConsumerOptions: new ShareConsumerOptions
         {
@@ -159,13 +159,13 @@ public sealed partial class ClientTelemetryManagerTests
             ApplicationMetrics = optionsMetrics
         });
         attributes["team"] = "changed";
-        optionsMetrics[0] = new ApplicationTelemetryMetric(name, ApplicationTelemetryMetricKind.Gauge, () => 99);
+        optionsMetrics[0] = new ApplicationTelemetryMetric(Name, ApplicationTelemetryMetricKind.Gauge, () => 99);
         await using var second = new TelemetryTestContext(shareConsumerOptions: ShareOptions(
-            new ApplicationTelemetryMetric(name, ApplicationTelemetryMetricKind.Gauge, () => 7,
+            new ApplicationTelemetryMetric(Name, ApplicationTelemetryMetricKind.Gauge, () => 7,
                 new Dictionary<string, string> { ["team"] = "second" })));
         foreach (TelemetryTestContext context in new[] { first, second })
         {
-            context.Connection.Enqueue(Subscription(Guid.NewGuid(), 7, 60000, requestedMetrics: [name]));
+            context.Connection.Enqueue(Subscription(Guid.NewGuid(), 7, 60000, requestedMetrics: [Name]));
             await context.Manager.StartAsync();
             await PushShareMetricsAsync(context);
         }
@@ -241,21 +241,21 @@ public sealed partial class ClientTelemetryManagerTests
     [Test]
     public async Task ShareConsumer_SubscriptionRefreshDeactivatesUnrequestedBuiltIns()
     {
-        const string prefix = "org.apache.kafka.consumer.share.";
-        const string applicationName = "com.example.share.refresh";
+        const string Prefix = "org.apache.kafka.consumer.share.";
+        const string ApplicationName = "com.example.share.refresh";
         await using var context = new TelemetryTestContext(shareConsumerOptions: ShareOptions(
-            new ApplicationTelemetryMetric(applicationName, ApplicationTelemetryMetricKind.Gauge, () => 42)));
+            new ApplicationTelemetryMetric(ApplicationName, ApplicationTelemetryMetricKind.Gauge, () => 42)));
         var identity = Guid.NewGuid();
-        context.Connection.Enqueue(Subscription(identity, 1, 10, telemetryMaxBytes: 8192, requestedMetrics: [prefix]));
+        context.Connection.Enqueue(Subscription(identity, 1, 10, telemetryMaxBytes: 8192, requestedMetrics: [Prefix]));
         context.Connection.Enqueue(new PushTelemetryResponse { ErrorCode = ErrorCode.UnknownSubscriptionId });
-        context.Connection.Enqueue(Subscription(identity, 2, 10, requestedMetrics: [applicationName]));
+        context.Connection.Enqueue(Subscription(identity, 2, 10, requestedMetrics: [ApplicationName]));
         context.Connection.Enqueue(new PushTelemetryResponse { ErrorCode = ErrorCode.None });
         await context.Manager.StartAsync();
         IReadOnlyList<PushTelemetryRequest> pushes = await context.Connection.WaitForRequestsAsync<PushTelemetryRequest>(2, TimeSpan.FromSeconds(2));
         await Assert.That(DecodeShareMetrics(pushes[0]).Length).IsEqualTo(28);
         Metric[] refreshed = DecodeShareMetrics(pushes[1]);
         await Assert.That(refreshed).HasSingleItem();
-        await Assert.That(refreshed[0].Name).IsEqualTo(applicationName);
+        await Assert.That(refreshed[0].Name).IsEqualTo(ApplicationName);
         var collector = (ClientTelemetryMetricCollector)typeof(KafkaShareConsumer<string, string>)
             .GetField("_telemetryMetricCollector", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(context.ShareConsumer)!;

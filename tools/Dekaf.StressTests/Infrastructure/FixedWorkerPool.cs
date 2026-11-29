@@ -6,7 +6,7 @@ namespace Dekaf.StressTests.Infrastructure;
 /// <summary>Establishes the explicitly requested worker pool before workload warmup.</summary>
 internal static class FixedWorkerPool
 {
-    private static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_startupTimeout = TimeSpan.FromSeconds(30);
 
     internal static int Initialize(string outputPath)
     {
@@ -68,7 +68,7 @@ internal static class FixedWorkerPool
                 }
             }
 
-            if (!startup.Ready.Wait(StartupTimeout))
+            if (!startup.Ready.Wait(s_startupTimeout))
             {
                 throw new TimeoutException("Could not start every configured worker before workload warmup.");
             }
@@ -83,7 +83,7 @@ internal static class FixedWorkerPool
             startup.Release.Set();
             // Observe every queued callback before disposing its synchronization state.
             // On timeout the callbacks retain the state until process failure/cleanup.
-            callbacksFinished = startup.Finished.Wait(StartupTimeout);
+            callbacksFinished = startup.Finished.Wait(s_startupTimeout);
             if (callbacksFinished)
             {
                 startup.Dispose();

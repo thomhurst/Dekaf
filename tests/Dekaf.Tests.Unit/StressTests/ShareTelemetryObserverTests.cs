@@ -8,8 +8,8 @@ namespace Dekaf.Tests.Unit.StressTests;
 
 public sealed class ShareTelemetryObserverTests
 {
-    private static readonly string[] Clients = ["first", "second"];
-    private static readonly Guid[] Identities = [Guid.Parse("11111111-1111-1111-1111-111111111111"), Guid.Parse("22222222-2222-2222-2222-222222222222")];
+    private static readonly string[] s_clients = ["first", "second"];
+    private static readonly Guid[] s_identities = [Guid.Parse("11111111-1111-1111-1111-111111111111"), Guid.Parse("22222222-2222-2222-2222-222222222222")];
 
     [Test]
     public async Task Snapshot_RoundTripPreservesRecordedSubscriptionDimensions()
@@ -22,20 +22,20 @@ public sealed class ShareTelemetryObserverTests
             MaximumPayloadBytes = 8192,
             RequestedMetrics = ["historical"],
             RetainedPayloads = 4,
-            Workers = ShareTelemetryObserver.Inspect(Complete(), Clients, Identities, true)!.Workers
+            Workers = ShareTelemetryObserver.Inspect(Complete(), s_clients, s_identities, true)!.Workers
         };
         ShareTelemetrySnapshot restored = JsonSerializer.Deserialize<ShareTelemetrySnapshot>(JsonSerializer.Serialize(snapshot))!;
         await Assert.That(restored.PushIntervalMilliseconds).IsEqualTo(2000);
         await Assert.That(restored.MaximumRetainedPayloads).IsEqualTo(32);
         await Assert.That(restored.MaximumPayloadBytes).IsEqualTo(8192);
         await Assert.That(restored.RequestedMetrics.Single()).IsEqualTo("historical");
-        await Assert.That(restored.Workers[1].ClientInstanceId).IsEqualTo(Identities[1]);
+        await Assert.That(restored.Workers[1].ClientInstanceId).IsEqualTo(s_identities[1]);
     }
 
     [Test]
     public async Task CompleteExports_ConfirmBothWorkersAndRetainedCounts()
     {
-        ShareTelemetrySnapshot result = ShareTelemetryObserver.Inspect(Complete(), Clients, Identities, true)!;
+        ShareTelemetrySnapshot result = ShareTelemetryObserver.Inspect(Complete(), s_clients, s_identities, true)!;
         await Assert.That(result.RetainedPayloads).IsEqualTo(4);
         await Assert.That(result.Workers.Length).IsEqualTo(2);
         foreach (ShareTelemetryWorkerSnapshot worker in result.Workers)
@@ -51,8 +51,8 @@ public sealed class ShareTelemetryObserverTests
     public async Task PeriodicExports_CannotProveTermination()
     {
         string periodic = Row(0, false) + Row(1, false);
-        await Assert.That(ShareTelemetryObserver.Inspect(periodic, Clients, Identities, false)).IsNotNull();
-        await Assert.That(ShareTelemetryObserver.Inspect(periodic, Clients, Identities, true)).IsNull();
+        await Assert.That(ShareTelemetryObserver.Inspect(periodic, s_clients, s_identities, false)).IsNotNull();
+        await Assert.That(ShareTelemetryObserver.Inspect(periodic, s_clients, s_identities, true)).IsNull();
     }
 
     [Test]
@@ -60,7 +60,7 @@ public sealed class ShareTelemetryObserverTests
     [Arguments(1)]
     public async Task MissingWorker_CannotPass(int worker)
     {
-        await Assert.That(ShareTelemetryObserver.Inspect(Row(worker, false) + Row(worker, true), Clients, Identities, true)).IsNull();
+        await Assert.That(ShareTelemetryObserver.Inspect(Row(worker, false) + Row(worker, true), s_clients, s_identities, true)).IsNull();
     }
 
     [Test]
@@ -71,7 +71,7 @@ public sealed class ShareTelemetryObserverTests
     {
         string raw = Row(0, false, metrics => metrics.Single(item => item.Name == metric).Sum.DataPoints[0].AsInt = 0)
             + Row(1, false) + Row(0, true) + Row(1, true);
-        await Assert.That(ShareTelemetryObserver.Inspect(raw, Clients, Identities, true)).IsNull();
+        await Assert.That(ShareTelemetryObserver.Inspect(raw, s_clients, s_identities, true)).IsNull();
     }
 
     [Test]
@@ -90,8 +90,8 @@ public sealed class ShareTelemetryObserverTests
     {
         string raw = mutation switch
         {
-            "identity" => Complete().Replace(Identities[0].ToString(), Guid.Empty.ToString()),
-            "client" => Complete().Replace(Encode(Clients[0]), Encode("unexpected")),
+            "identity" => Complete().Replace(s_identities[0].ToString(), Guid.Empty.ToString()),
+            "client" => Complete().Replace(Encode(s_clients[0]), Encode("unexpected")),
             "content-type" => Complete().Replace(Encode("OTLP"), Encode("JSON")),
             "gauge" => Row(0, false, metrics => metrics.Single(item => item.Name == ShareTelemetryObserver.ApplicationMetric).Gauge.DataPoints[0].AsDouble = 7),
             "acknowledgement-error" => Row(0, false, metrics => metrics.Add(SumMetric(ShareTelemetryObserver.AcknowledgementErrorsMetric))),
@@ -102,13 +102,13 @@ public sealed class ShareTelemetryObserverTests
             "empty-payload" => Envelope(0, false, []),
             _ => "malformed\n"
         };
-        await Assert.That(() => ShareTelemetryObserver.Inspect(raw, Clients, Identities, true)).Throws<InvalidDataException>();
+        await Assert.That(() => ShareTelemetryObserver.Inspect(raw, s_clients, s_identities, true)).Throws<InvalidDataException>();
     }
 
     [Test]
     public async Task DuplicateWorkerIdentity_IsRejected()
     {
-        await Assert.That(() => ShareTelemetryObserver.Inspect(Complete(), Clients, [Identities[0], Identities[0]], true))
+        await Assert.That(() => ShareTelemetryObserver.Inspect(Complete(), s_clients, [s_identities[0], s_identities[0]], true))
             .Throws<InvalidDataException>();
     }
 
@@ -146,7 +146,7 @@ public sealed class ShareTelemetryObserverTests
     }
     private static string Envelope(int worker, bool terminating, byte[] bytes)
     {
-        return $"{Identities[worker]}\t{terminating}\t{Encode(Clients[worker])}\t{Encode("OTLP")}\t{Convert.ToBase64String(bytes)}\n";
+        return $"{s_identities[worker]}\t{terminating}\t{Encode(s_clients[worker])}\t{Encode("OTLP")}\t{Convert.ToBase64String(bytes)}\n";
     }
     private static string Encode(string value)
     {

@@ -15,7 +15,7 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 [Config(typeof(FramingConfig))]
 public class SchemaIdentityFramingBenchmarks
 {
-    private static readonly Guid SchemaGuid = Guid.Parse("89791762-2336-4186-9674-299b90a802e2");
+    private static readonly Guid s_schemaGuid = Guid.Parse("89791762-2336-4186-9674-299b90a802e2");
 
     private readonly byte[] _idPrefix = [0, 0, 0, 0, 42, 7, 8];
     private byte[] _guidFrame = null!;
@@ -30,7 +30,7 @@ public class SchemaIdentityFramingBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        _guidFrame = SchemaIdentityFraming.CreateSchemaGuidFrame(SchemaGuid);
+        _guidFrame = SchemaIdentityFraming.CreateSchemaGuidFrame(s_schemaGuid);
         _identityHeader = new Header(SchemaIdentityHeaderNames.Value, _guidFrame);
 
         var multiHeaders = new Header[33];

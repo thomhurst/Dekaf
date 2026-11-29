@@ -38,7 +38,7 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
 
     // EF compiled queries are model-specific. Weak model keys support custom mappings
     // without retaining application models or sharing a delegate across different models.
-    private static readonly ConditionalWeakTable<IModel, Func<TContext, int[], IAsyncEnumerable<int>>> PendingBucketQueries = new();
+    private static readonly ConditionalWeakTable<IModel, Func<TContext, int[], IAsyncEnumerable<int>>> s_pendingBucketQueries = new();
 
     private readonly IDbContextFactory<TContext> _contextFactory;
     private readonly TimeProvider _timeProvider;
@@ -304,7 +304,7 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
         // DISTINCT over messages instead visits the entire owned backlog on some providers.
         if (_leasesSeeded)
         {
-            Func<TContext, int[], IAsyncEnumerable<int>> query = PendingBucketQueries.GetValue(context.Model, static _ => EF.CompileAsyncQuery<TContext, int[], int>(
+            Func<TContext, int[], IAsyncEnumerable<int>> query = s_pendingBucketQueries.GetValue(context.Model, static _ => EF.CompileAsyncQuery<TContext, int[], int>(
                 (TContext db, int[] requestedBuckets) => db.Set<OutboxLease>().AsNoTracking()
                     .Where(lease => requestedBuckets.Contains(lease.Bucket)
                         && db.Set<OutboxMessage>().Any(message => message.Bucket == lease.Bucket))

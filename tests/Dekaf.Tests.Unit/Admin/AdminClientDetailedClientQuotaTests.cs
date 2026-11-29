@@ -10,9 +10,9 @@ namespace Dekaf.Tests.Unit.Admin;
 
 public sealed class AdminClientDetailedClientQuotaTests
 {
-    private static readonly ClientQuotaEntity Default = ClientQuotaEntity.For(
+    private static readonly ClientQuotaEntity s_default = ClientQuotaEntity.For(
         ClientQuotaEntityComponent.User("alice"), ClientQuotaEntityComponent.ClientId(null));
-    private static readonly ClientQuotaEntity Named = ClientQuotaEntity.For(
+    private static readonly ClientQuotaEntity s_named = ClientQuotaEntity.For(
         ClientQuotaEntityComponent.User("alice"), ClientQuotaEntityComponent.ClientId(""));
 
     [Test]
@@ -27,10 +27,10 @@ public sealed class AdminClientDetailedClientQuotaTests
         });
         IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> results = await admin.AlterClientQuotasDetailedAsync(Alterations());
         await Assert.That(results.Count).IsEqualTo(2);
-        await Assert.That(results[Default].IsSuccess).IsTrue();
-        await Assert.That(results[Named].Outcome).IsEqualTo(AdminMutationOutcome.Failed);
-        await Assert.That(results[Named].ErrorCode).IsEqualTo(ErrorCode.ClusterAuthorizationFailed);
-        await Assert.That(results[Named].ErrorMessage).IsEqualTo("original denial");
+        await Assert.That(results[s_default].IsSuccess).IsTrue();
+        await Assert.That(results[s_named].Outcome).IsEqualTo(AdminMutationOutcome.Failed);
+        await Assert.That(results[s_named].ErrorCode).IsEqualTo(ErrorCode.ClusterAuthorizationFailed);
+        await Assert.That(results[s_named].ErrorMessage).IsEqualTo("original denial");
     }
 
     [Test]
@@ -110,9 +110,9 @@ public sealed class AdminClientDetailedClientQuotaTests
         });
         IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> results = await admin.AlterClientQuotasDetailedAsync(Alterations(), cancellationToken: cancellation.Token);
         await Assert.That(calls).IsEqualTo(2);
-        await Assert.That(results[Default].IsSuccess).IsTrue();
-        await Assert.That(results[Named].Outcome).IsEqualTo(AdminMutationOutcome.Unknown);
-        await Assert.That(results[Named].ErrorCode).IsEqualTo(failure == "timeout" ? ErrorCode.RequestTimedOut : (ErrorCode?)null);
+        await Assert.That(results[s_default].IsSuccess).IsTrue();
+        await Assert.That(results[s_named].Outcome).IsEqualTo(AdminMutationOutcome.Unknown);
+        await Assert.That(results[s_named].ErrorCode).IsEqualTo(failure == "timeout" ? ErrorCode.RequestTimedOut : (ErrorCode?)null);
     }
 
     [Test]
@@ -191,9 +191,9 @@ public sealed class AdminClientDetailedClientQuotaTests
             };
         });
         IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> results = await admin.AlterClientQuotasDetailedAsync(Alterations(), cancellationToken: cancellation.Token);
-        await Assert.That(results[Default].IsSuccess).IsTrue();
-        await Assert.That(results[Named].ErrorCode).IsEqualTo(ErrorCode.NotController);
-        await Assert.That(results[Named].ErrorMessage).IsEqualTo("moved");
+        await Assert.That(results[s_default].IsSuccess).IsTrue();
+        await Assert.That(results[s_named].ErrorCode).IsEqualTo(ErrorCode.NotController);
+        await Assert.That(results[s_named].ErrorMessage).IsEqualTo("moved");
     }
 
     [Test]
@@ -315,11 +315,11 @@ public sealed class AdminClientDetailedClientQuotaTests
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => admin.AlterClientQuotasDetailedAsync([], new() { TimeoutMs = -1 }).AsTask());
         await Assert.ThrowsAsync<OperationCanceledException>(() => admin.AlterClientQuotasDetailedAsync(Alterations(), cancellationToken: new(true)).AsTask());
         await Assert.ThrowsAsync<ArgumentException>(() => admin.AlterClientQuotasDetailedAsync(
-            [ClientQuotaAlteration.Set(Default, "a", 1), ClientQuotaAlteration.Set(ClientQuotaEntity.For(Default.Components.Reverse().ToArray()), "b", 2)]).AsTask());
+            [ClientQuotaAlteration.Set(s_default, "a", 1), ClientQuotaAlteration.Set(ClientQuotaEntity.For(s_default.Components.Reverse().ToArray()), "b", 2)]).AsTask());
         await Assert.ThrowsAsync<ArgumentException>(() => admin.AlterClientQuotasDetailedAsync(
             [ClientQuotaAlteration.Set(ClientQuotaEntity.For(ClientQuotaEntityComponent.User(null), ClientQuotaEntityComponent.User("a")), "a", 1)]).AsTask());
         await Assert.ThrowsAsync<ArgumentException>(() => admin.AlterClientQuotasDetailedAsync(
-            [new() { Entity = Default, Operations = [ClientQuotaOperation.Set("same", 1), ClientQuotaOperation.RemoveValue("same")] }]).AsTask());
+            [new() { Entity = s_default, Operations = [ClientQuotaOperation.Set("same", 1), ClientQuotaOperation.RemoveValue("same")] }]).AsTask());
         await Assert.That(connection.ReceivedCalls()).IsEmpty();
         IAdminClient unsupported = Substitute.For<IAdminClient>();
         await Assert.ThrowsAsync<NotSupportedException>(() => unsupported.AlterClientQuotasDetailedAsync([]).AsTask());
@@ -327,7 +327,7 @@ public sealed class AdminClientDetailedClientQuotaTests
 
     private static ClientQuotaAlteration[] Alterations()
     {
-        return [ClientQuotaAlteration.Set(Default, "consumer_byte_rate", 1024), ClientQuotaAlteration.Remove(Named, "producer_byte_rate")];
+        return [ClientQuotaAlteration.Set(s_default, "consumer_byte_rate", 1024), ClientQuotaAlteration.Remove(s_named, "producer_byte_rate")];
     }
 
     private static (AdminClient, IKafkaConnection) CreateAdmin(bool initializeMetadata = true, bool knownController = true)

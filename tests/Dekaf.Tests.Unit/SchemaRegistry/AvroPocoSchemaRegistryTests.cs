@@ -29,11 +29,11 @@ public sealed class AvroPocoSchemaRegistryTests
 {
     private const int AllocationWarmupCount = 10_000;
 
-    private static readonly string[] LegacyValues = ["ignored", "field"];
-    private static readonly byte[] PositiveDecimalWire = [0, 0, 0, 0, 1, 0x04, 0x30, 0x39];
-    private static readonly byte[] NegativeDecimalWire = [0, 0, 0, 0, 1, 0x04, 0xCF, 0xC7];
-    private static readonly byte[] EmptyCollectionsWire = [0, 0, 0, 0, 1, 0, 0, 0, 0x0E];
-    private static readonly byte[] MultipleCollectionBlocksWire =
+    private static readonly string[] s_legacyValues = ["ignored", "field"];
+    private static readonly byte[] s_positiveDecimalWire = [0, 0, 0, 0, 1, 0x04, 0x30, 0x39];
+    private static readonly byte[] s_negativeDecimalWire = [0, 0, 0, 0, 1, 0x04, 0xCF, 0xC7];
+    private static readonly byte[] s_emptyCollectionsWire = [0, 0, 0, 0, 1, 0, 0, 0, 0x0E];
+    private static readonly byte[] s_multipleCollectionBlocksWire =
     [
         0, 0, 0, 0, 1,
         0x02, 0x02, 0x04, 0x04, 0x06, 0,
@@ -193,11 +193,11 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_ResolvesReferencedWriterRecordDuringWarmup()
     {
-        const string addressSchemaJson =
+        const string AddressSchemaJson =
             """
             {"type":"record","name":"PocoAddress","namespace":"Dekaf.Tests","fields":[{"name":"City","type":"string"},{"name":"PostCode","type":"string"}]}
             """;
-        const string rootSchemaJson =
+        const string RootSchemaJson =
             """
             {"type":"record","name":"PocoReferencedRoot","namespace":"Dekaf.Tests","fields":[{"name":"Address","type":"Dekaf.Tests.PocoAddress"}]}
             """;
@@ -207,14 +207,14 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = addressSchemaJson
+                SchemaString = AddressSchemaJson
             });
         int rootSchemaId = await registry.RegisterSchemaAsync(
             "poco-referenced-root-value",
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = rootSchemaJson,
+                SchemaString = RootSchemaJson,
                 References =
                 [
                     new Dekaf.SchemaRegistry.SchemaReference
@@ -249,11 +249,11 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_ContextWarmupRetainsReferencedPlanThroughTaggedRules()
     {
-        const string addressSchemaJson =
+        const string AddressSchemaJson =
             """
             {"type":"record","name":"PocoAddress","namespace":"Dekaf.Tests","fields":[{"name":"City","type":"string"},{"name":"PostCode","type":"string"}]}
             """;
-        const string rootSchemaJson =
+        const string RootSchemaJson =
             """
             {"type":"record","name":"PocoReferencedRoot","namespace":"Dekaf.Tests","fields":[{"name":"Address","type":"Dekaf.Tests.PocoAddress"}]}
             """;
@@ -263,14 +263,14 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = addressSchemaJson
+                SchemaString = AddressSchemaJson
             });
         int rootSchemaId = await registry.RegisterSchemaAsync(
             "poco-tagged-referenced-root-value",
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = rootSchemaJson,
+                SchemaString = RootSchemaJson,
                 References =
                 [
                     new Dekaf.SchemaRegistry.SchemaReference
@@ -395,15 +395,15 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_ContextWarmupResolvesReferencedMigrationTarget()
     {
-        const string inlineRootSchemaJson =
+        const string InlineRootSchemaJson =
             """
             {"type":"record","name":"PocoReferencedRoot","namespace":"Dekaf.Tests","fields":[{"name":"Address","type":{"type":"record","name":"PocoAddress","fields":[{"name":"City","type":"string"},{"name":"PostCode","type":"string"}]}}]}
             """;
-        const string addressSchemaJson =
+        const string AddressSchemaJson =
             """
             {"type":"record","name":"PocoAddress","namespace":"Dekaf.Tests","fields":[{"name":"City","type":"string"},{"name":"PostCode","type":"string"}]}
             """;
-        const string referencedRootSchemaJson =
+        const string ReferencedRootSchemaJson =
             """
             {"type":"record","name":"PocoReferencedRoot","namespace":"Dekaf.Tests","fields":[{"name":"Address","type":"Dekaf.Tests.PocoAddress"}]}
             """;
@@ -420,21 +420,21 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = inlineRootSchemaJson
+                SchemaString = InlineRootSchemaJson
             });
         _ = await registry.RegisterSchemaAsync(
             "poco-migration-referenced-address-value",
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = addressSchemaJson
+                SchemaString = AddressSchemaJson
             });
         _ = await registry.RegisterSchemaAsync(
             "poco-migration-referenced-value",
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = referencedRootSchemaJson,
+                SchemaString = ReferencedRootSchemaJson,
                 References =
                 [
                     new Dekaf.SchemaRegistry.SchemaReference
@@ -596,8 +596,8 @@ public sealed class AvroPocoSchemaRegistryTests
     public async Task ReaderPlan_PrefersExactNumericAndLogicalUnionBranches(bool writerUnion)
     {
         string intType = writerUnion ? "[\"int\"]" : "\"int\"";
-        const string uuidType = "{\"type\":\"string\",\"logicalType\":\"uuid\"}";
-        string logicalType = writerUnion ? $"[{uuidType}]" : uuidType;
+        const string UuidType = "{\"type\":\"string\",\"logicalType\":\"uuid\"}";
+        string logicalType = writerUnion ? $"[{UuidType}]" : UuidType;
         string writerSchemaJson =
             $$"""
             {"type":"record","name":"PocoUnionResolution","namespace":"Dekaf.Tests","fields":[{"name":"Exact","type":{{intType}}},{"name":"Promoted","type":{{intType}}},{"name":"Logical","type":{{logicalType}}}]}
@@ -660,7 +660,7 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedSchema_IsDeterministicAndValidAvro()
     {
-        const string expectedSchemaJson =
+        const string ExpectedSchemaJson =
             """
             {"type":"record","name":"PocoOrder","namespace":"Dekaf.Tests","fields":[{"name":"Id","type":"int"},{"name":"Customer","type":"string"},{"name":"OptionalNote","type":["null","string"],"default":null},{"name":"Status","type":{"type":"enum","name":"PocoStatus","namespace":"Dekaf.Tests.Unit.SchemaRegistry","symbols":["Pending","Ready","Complete"]}},{"name":"Scores","type":{"type":"array","items":"int"}},{"name":"Tags","type":{"type":"array","items":"string"}},{"name":"Totals","type":{"type":"map","values":"long"}},{"name":"Address","type":{"type":"record","name":"PocoAddress","namespace":"Dekaf.Tests","fields":[{"name":"City","type":"string"},{"name":"PostCode","type":"string"}]}},{"name":"Created","type":{"type":"long","logicalType":"timestamp-micros"}},{"name":"CorrelationId","type":{"type":"string","logicalType":"uuid"}},{"name":"Amount","type":{"type":"bytes","logicalType":"decimal","precision":10,"scale":2}}]}
             """;
@@ -668,7 +668,7 @@ public sealed class AvroPocoSchemaRegistryTests
         byte[] schemaUtf8 = PocoOrder.AvroCodec.SchemaUtf8.ToArray();
 
         await Assert.That(parsed.Fullname).IsEqualTo("Dekaf.Tests.PocoOrder");
-        await Assert.That(PocoOrder.AvroCodec.SchemaJson).IsEqualTo(expectedSchemaJson);
+        await Assert.That(PocoOrder.AvroCodec.SchemaJson).IsEqualTo(ExpectedSchemaJson);
         await Assert.That(schemaUtf8).IsEquivalentTo(Encoding.UTF8.GetBytes(PocoOrder.AvroCodec.SchemaJson));
         await Assert.That(PocoOrder.AvroCodec.ParsingFingerprint64)
             .IsEqualTo(SchemaNormalization.ParsingFingerprint64(parsed));
@@ -858,11 +858,11 @@ public sealed class AvroPocoSchemaRegistryTests
         var destination = new ArrayBufferWriter<byte>();
 
         serializer.Serialize(new PocoDecimal { Amount = 123.45m }, ref destination, context);
-        await Assert.That(destination.WrittenSpan.SequenceEqual(PositiveDecimalWire)).IsTrue();
+        await Assert.That(destination.WrittenSpan.SequenceEqual(s_positiveDecimalWire)).IsTrue();
 
         destination.Clear();
         serializer.Serialize(new PocoDecimal { Amount = -123.45m }, ref destination, context);
-        await Assert.That(destination.WrittenSpan.SequenceEqual(NegativeDecimalWire)).IsTrue();
+        await Assert.That(destination.WrittenSpan.SequenceEqual(s_negativeDecimalWire)).IsTrue();
     }
 
     [Test]
@@ -888,7 +888,7 @@ public sealed class AvroPocoSchemaRegistryTests
         serializer.Serialize(value, ref destination, context);
         PocoEmptyCollections actual = deserializer.Deserialize(destination.WrittenMemory, context);
 
-        await Assert.That(destination.WrittenSpan.SequenceEqual(EmptyCollectionsWire)).IsTrue();
+        await Assert.That(destination.WrittenSpan.SequenceEqual(s_emptyCollectionsWire)).IsTrue();
         await Assert.That(actual.Items).IsEmpty();
         await Assert.That(actual.Names).IsEmpty();
         await Assert.That(actual.Values).IsEmpty();
@@ -947,14 +947,14 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_ReadsZeroWidthWriterRecordArrays()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoZeroWidthCollection","namespace":"Dekaf.Tests","fields":[{"name":"items","type":{"type":"array","items":{"type":"record","name":"PocoZeroWidthItem","fields":[]}}}]}
             """;
         using var registry = new MockSchemaRegistryClient();
         await using var writer = new AvroSchemaRegistrySerializer<GenericRecord>(registry);
         await using AvroPocoSchemaRegistryDeserializer<PocoZeroWidthCollection, PocoZeroWidthCollection.AvroCodec> reader = PocoZeroWidthCollection.CreateAvroDeserializer(registry);
-        var writerSchema = (RecordSchema)Schema.Parse(writerSchemaJson);
+        var writerSchema = (RecordSchema)Schema.Parse(WriterSchemaJson);
         var itemSchema = (RecordSchema)((ArraySchema)writerSchema["items"].Schema).ItemSchema;
         var root = new GenericRecord(writerSchema);
         root.Add("items", new object[] { new GenericRecord(itemSchema), new GenericRecord(itemSchema) });
@@ -976,7 +976,7 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_RejectsZeroWidthArrayAllocationAmplification()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoLargeZeroWidthCollection","namespace":"Dekaf.Tests","fields":[{"name":"items","type":{"type":"array","items":{"type":"record","name":"PocoLargeZeroWidthItem","fields":[]}}}]}
             """;
@@ -986,7 +986,7 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = writerSchemaJson
+                SchemaString = WriterSchemaJson
             });
         await using AvroPocoSchemaRegistryDeserializer<PocoLargeZeroWidthCollection, PocoLargeZeroWidthCollection.AvroCodec> reader = PocoLargeZeroWidthCollection.CreateAvroDeserializer(registry);
         var context = new SerializationContext
@@ -1008,18 +1008,18 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_GrowsMultiBlockArrayWithoutQuadraticAllocation()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoLargeZeroWidthCollection","namespace":"Dekaf.Tests","fields":[{"name":"items","type":{"type":"array","items":{"type":"record","name":"PocoLargeZeroWidthItem","fields":[]}}}]}
             """;
-        const int blockCount = 2_000;
+        const int BlockCount = 2_000;
         using var registry = new MockSchemaRegistryClient();
         int schemaId = await registry.RegisterSchemaAsync(
             "poco-multi-block-zero-width-value",
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = writerSchemaJson
+                SchemaString = WriterSchemaJson
             });
         await using AvroPocoSchemaRegistryDeserializer<PocoLargeZeroWidthCollection, PocoLargeZeroWidthCollection.AvroCodec> reader = PocoLargeZeroWidthCollection.CreateAvroDeserializer(registry);
         var context = new SerializationContext
@@ -1027,10 +1027,10 @@ public sealed class AvroPocoSchemaRegistryTests
             Topic = "poco-multi-block-zero-width",
             Component = SerializationComponent.Value
         };
-        byte[] payload = new byte[5 + blockCount * 2 + 1];
+        byte[] payload = new byte[5 + BlockCount * 2 + 1];
         BinaryPrimitives.WriteInt32BigEndian(payload.AsSpan(1, 4), schemaId);
         var writer = new AvroValueWriter(payload.AsSpan(5));
-        for (int index = 0; index < blockCount; index++)
+        for (int index = 0; index < BlockCount; index++)
         {
             writer.WriteBlockCount(1);
         }
@@ -1046,14 +1046,14 @@ public sealed class AvroPocoSchemaRegistryTests
         PocoLargeZeroWidthCollection actual = reader.Deserialize(payload, context);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
-        await Assert.That(actual.Items.Length).IsEqualTo(blockCount);
+        await Assert.That(actual.Items.Length).IsEqualTo(BlockCount);
         await Assert.That(allocated).IsLessThan(1024 * 1024);
     }
 
     [Test]
     public async Task GeneratedCodec_RejectsZeroWidthReferenceRecordAllocationAmplification()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoLargeZeroWidthReferenceCollection","namespace":"Dekaf.Tests","fields":[{"name":"items","type":{"type":"array","items":{"type":"record","name":"PocoLargeZeroWidthReferenceItem","fields":[]}}}]}
             """;
@@ -1063,7 +1063,7 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = writerSchemaJson
+                SchemaString = WriterSchemaJson
             });
         await using AvroPocoSchemaRegistryDeserializer<PocoLargeZeroWidthReferenceCollection, PocoLargeZeroWidthReferenceCollection.AvroCodec> reader = PocoLargeZeroWidthReferenceCollection.CreateAvroDeserializer(registry);
         var context = new SerializationContext
@@ -1085,7 +1085,7 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_RejectsNestedZeroWidthReferenceRecordAllocationAmplification()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoNestedZeroWidthReferenceCollection","namespace":"Dekaf.Tests","fields":[{"name":"items","type":{"type":"array","items":{"type":"record","name":"PocoNestedZeroWidthReferenceItem","fields":[{"name":"child","type":{"type":"record","name":"PocoNestedZeroWidthReferenceChild","fields":[]}}]}}}]}
             """;
@@ -1095,7 +1095,7 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = writerSchemaJson
+                SchemaString = WriterSchemaJson
             });
         await using AvroPocoSchemaRegistryDeserializer<PocoNestedZeroWidthReferenceCollection, PocoNestedZeroWidthReferenceCollection.AvroCodec> reader = PocoNestedZeroWidthReferenceCollection.CreateAvroDeserializer(registry);
         var context = new SerializationContext
@@ -1117,18 +1117,18 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_RejectsCumulativeNestedCollectionAllocationAmplification()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoNestedCollectionAllocation","namespace":"Dekaf.Tests","fields":[{"name":"items","type":{"type":"array","items":{"type":"record","name":"PocoNestedCollectionAllocationItem","fields":[{"name":"values","type":{"type":"array","items":{"type":"record","name":"PocoLargeZeroWidthItem","fields":[]}}}]}}}]}
             """;
-        const int innerCount = 170_000;
+        const int InnerCount = 170_000;
         using var registry = new MockSchemaRegistryClient();
         int schemaId = await registry.RegisterSchemaAsync(
             "poco-nested-collection-allocation-value",
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = writerSchemaJson
+                SchemaString = WriterSchemaJson
             });
         await using AvroPocoSchemaRegistryDeserializer<PocoNestedCollectionAllocation, PocoNestedCollectionAllocation.AvroCodec> reader = PocoNestedCollectionAllocation.CreateAvroDeserializer(registry);
         var context = new SerializationContext
@@ -1140,9 +1140,9 @@ public sealed class AvroPocoSchemaRegistryTests
         BinaryPrimitives.WriteInt32BigEndian(payload.AsSpan(1, 4), schemaId);
         var writer = new AvroValueWriter(payload.AsSpan(5));
         writer.WriteBlockCount(2);
-        writer.WriteBlockCount(innerCount);
+        writer.WriteBlockCount(InnerCount);
         writer.WriteBlockEnd();
-        writer.WriteBlockCount(innerCount);
+        writer.WriteBlockCount(InnerCount);
         writer.WriteBlockEnd();
         writer.WriteBlockEnd();
         Array.Resize(ref payload, 5 + writer.WrittenCount);
@@ -1155,7 +1155,7 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_RejectsStringObjectAllocationAmplification()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoStringCollection","namespace":"Dekaf.Tests","fields":[{"name":"values","type":{"type":"array","items":"string"}}]}
             """;
@@ -1165,7 +1165,7 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = writerSchemaJson
+                SchemaString = WriterSchemaJson
             });
         await using AvroPocoSchemaRegistryDeserializer<PocoStringCollection, PocoStringCollection.AvroCodec> reader = PocoStringCollection.CreateAvroDeserializer(registry);
         var context = new SerializationContext
@@ -1187,19 +1187,19 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_RejectsStringPayloadAllocationAmplification()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoStringCollection","namespace":"Dekaf.Tests","fields":[{"name":"values","type":{"type":"array","items":"string"}}]}
             """;
-        const int itemCount = 60_000;
-        const string value = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijkl";
+        const int ItemCount = 60_000;
+        const string Value = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijkl";
         using var registry = new MockSchemaRegistryClient();
         int schemaId = await registry.RegisterSchemaAsync(
             "poco-string-payload-allocation-value",
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = writerSchemaJson
+                SchemaString = WriterSchemaJson
             });
         await using AvroPocoSchemaRegistryDeserializer<PocoStringCollection, PocoStringCollection.AvroCodec> reader = PocoStringCollection.CreateAvroDeserializer(registry);
         var context = new SerializationContext
@@ -1207,13 +1207,13 @@ public sealed class AvroPocoSchemaRegistryTests
             Topic = "poco-string-payload-allocation",
             Component = SerializationComponent.Value
         };
-        byte[] payload = new byte[5 + itemCount * (value.Length + 2) + 16];
+        byte[] payload = new byte[5 + ItemCount * (Value.Length + 2) + 16];
         BinaryPrimitives.WriteInt32BigEndian(payload.AsSpan(1, 4), schemaId);
         var writer = new AvroValueWriter(payload.AsSpan(5));
-        writer.WriteBlockCount(itemCount);
-        for (int index = 0; index < itemCount; index++)
+        writer.WriteBlockCount(ItemCount);
+        for (int index = 0; index < ItemCount; index++)
         {
-            writer.WriteString(value);
+            writer.WriteString(Value);
         }
 
         writer.WriteBlockEnd();
@@ -1227,11 +1227,11 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_RejectsBytePayloadAllocationAmplification()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoBytesCollection","namespace":"Dekaf.Tests","fields":[{"name":"values","type":{"type":"array","items":"bytes"}}]}
             """;
-        const int itemCount = 60_000;
+        const int ItemCount = 60_000;
         byte[] value = new byte[128];
         using var registry = new MockSchemaRegistryClient();
         int schemaId = await registry.RegisterSchemaAsync(
@@ -1239,7 +1239,7 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = writerSchemaJson
+                SchemaString = WriterSchemaJson
             });
         await using AvroPocoSchemaRegistryDeserializer<PocoBytesCollection, PocoBytesCollection.AvroCodec> reader = PocoBytesCollection.CreateAvroDeserializer(registry);
         var context = new SerializationContext
@@ -1247,11 +1247,11 @@ public sealed class AvroPocoSchemaRegistryTests
             Topic = "poco-bytes-payload-allocation",
             Component = SerializationComponent.Value
         };
-        byte[] payload = new byte[5 + itemCount * (value.Length + 2) + 16];
+        byte[] payload = new byte[5 + ItemCount * (value.Length + 2) + 16];
         BinaryPrimitives.WriteInt32BigEndian(payload.AsSpan(1, 4), schemaId);
         var writer = new AvroValueWriter(payload.AsSpan(5));
-        writer.WriteBlockCount(itemCount);
-        for (int index = 0; index < itemCount; index++)
+        writer.WriteBlockCount(ItemCount);
+        for (int index = 0; index < ItemCount; index++)
         {
             writer.WriteBytes(value);
         }
@@ -1267,7 +1267,7 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_RejectsByteArrayDefaultAllocationAmplification()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoByteArrayDefaultCollection","namespace":"Dekaf.Tests","fields":[{"name":"values","type":{"type":"array","items":{"type":"record","name":"PocoByteArrayDefaultItem","fields":[]}}}]}
             """;
@@ -1277,7 +1277,7 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = writerSchemaJson
+                SchemaString = WriterSchemaJson
             });
         await using AvroPocoSchemaRegistryDeserializer<PocoByteArrayDefaultCollection, PocoByteArrayDefaultCollection.AvroCodec> reader = PocoByteArrayDefaultCollection.CreateAvroDeserializer(registry);
         var context = new SerializationContext
@@ -1300,7 +1300,7 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_RejectsUnboundedConstructorAllocationAmplification()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoAllocatingConstructorCollection","namespace":"Dekaf.Tests","fields":[{"name":"values","type":{"type":"array","items":{"type":"record","name":"PocoAllocatingConstructorItem","fields":[]}}}]}
             """;
@@ -1310,7 +1310,7 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = writerSchemaJson
+                SchemaString = WriterSchemaJson
             });
         await using AvroPocoSchemaRegistryDeserializer<PocoAllocatingConstructorCollection, PocoAllocatingConstructorCollection.AvroCodec> reader = PocoAllocatingConstructorCollection.CreateAvroDeserializer(registry);
         var context = new SerializationContext
@@ -1375,18 +1375,18 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_RejectsZeroWidthMapAllocationAmplification()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoLargeZeroWidthMap","namespace":"Dekaf.Tests","fields":[{"name":"values","type":{"type":"map","values":{"type":"record","name":"PocoLargeZeroWidthItem","fields":[]}}}]}
             """;
-        const int declaredCount = 140_000;
+        const int DeclaredCount = 140_000;
         using var registry = new MockSchemaRegistryClient();
         int schemaId = await registry.RegisterSchemaAsync(
             "poco-large-zero-width-map-value",
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = writerSchemaJson
+                SchemaString = WriterSchemaJson
             });
         await using AvroPocoSchemaRegistryDeserializer<PocoLargeZeroWidthMap, PocoLargeZeroWidthMap.AvroCodec> reader = PocoLargeZeroWidthMap.CreateAvroDeserializer(registry);
         var context = new SerializationContext
@@ -1394,10 +1394,10 @@ public sealed class AvroPocoSchemaRegistryTests
             Topic = "poco-large-zero-width-map",
             Component = SerializationComponent.Value
         };
-        byte[] payload = new byte[5 + declaredCount + 8];
+        byte[] payload = new byte[5 + DeclaredCount + 8];
         BinaryPrimitives.WriteInt32BigEndian(payload.AsSpan(1, 4), schemaId);
         var writer = new AvroValueWriter(payload.AsSpan(5));
-        writer.WriteBlockCount(declaredCount);
+        writer.WriteBlockCount(DeclaredCount);
 
         await Assert.That(() => reader.Deserialize(payload, context))
             .Throws<InvalidDataException>()
@@ -1407,18 +1407,18 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_RejectsMultiBlockMapAllocationAmplification()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoLargeZeroWidthMap","namespace":"Dekaf.Tests","fields":[{"name":"values","type":{"type":"map","values":{"type":"record","name":"PocoLargeZeroWidthItem","fields":[]}}}]}
             """;
-        const int secondBlockCount = 140_000;
+        const int SecondBlockCount = 140_000;
         using var registry = new MockSchemaRegistryClient();
         int schemaId = await registry.RegisterSchemaAsync(
             "poco-large-zero-width-multi-block-map-value",
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = writerSchemaJson
+                SchemaString = WriterSchemaJson
             });
         await using AvroPocoSchemaRegistryDeserializer<PocoLargeZeroWidthMap, PocoLargeZeroWidthMap.AvroCodec> reader = PocoLargeZeroWidthMap.CreateAvroDeserializer(registry);
         var context = new SerializationContext
@@ -1426,12 +1426,12 @@ public sealed class AvroPocoSchemaRegistryTests
             Topic = "poco-large-zero-width-multi-block-map",
             Component = SerializationComponent.Value
         };
-        byte[] payload = new byte[5 + secondBlockCount + 32];
+        byte[] payload = new byte[5 + SecondBlockCount + 32];
         BinaryPrimitives.WriteInt32BigEndian(payload.AsSpan(1, 4), schemaId);
         var writer = new AvroValueWriter(payload.AsSpan(5));
         writer.WriteBlockCount(1);
         writer.WriteString("first");
-        writer.WriteBlockCount(secondBlockCount);
+        writer.WriteBlockCount(SecondBlockCount);
 
         await Assert.That(() => reader.Deserialize(payload, context))
             .Throws<InvalidDataException>()
@@ -1710,8 +1710,8 @@ public sealed class AvroPocoSchemaRegistryTests
     public async Task GeneratedCodec_GuidHeader_InlineValidationSkipsConfiguredAsyncSubjectWithoutRules(
         bool useWarmup)
     {
-        const string topic = "poco-guid-async-subject";
-        string subject = $"{topic}-value";
+        const string Topic = "poco-guid-async-subject";
+        string subject = $"{Topic}-value";
         using var registry = new MockSchemaRegistryClient();
         await using AvroPocoSchemaRegistrySerializer<PocoNullableStructRecord, PocoNullableStructRecord.AvroCodec> serializer = PocoNullableStructRecord.CreateAvroSerializer(
             registry,
@@ -1729,7 +1729,7 @@ public sealed class AvroPocoSchemaRegistryTests
         var headers = new Headers();
         var context = new SerializationContext
         {
-            Topic = topic,
+            Topic = Topic,
             Component = SerializationComponent.Value,
             Headers = headers
         };
@@ -1738,7 +1738,7 @@ public sealed class AvroPocoSchemaRegistryTests
         {
             Value = new PocoReadonlyRecord { Id = 42 }
         };
-        int schemaId = await serializer.WarmupAsync(topic);
+        int schemaId = await serializer.WarmupAsync(Topic);
         serializer.Serialize(expected, ref destination, context);
 
         if (useWarmup)
@@ -2177,17 +2177,17 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_ResolvesAliasesDefaultsPromotionsAndSkippedFields()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoEvolved","namespace":"Dekaf.Tests","fields":[{"name":"legacy_id","type":"int"},{"name":"legacy_values","type":{"type":"array","items":"string"}}]}
             """;
         using var registry = new MockSchemaRegistryClient();
         await using var writer = new AvroSchemaRegistrySerializer<GenericRecord>(registry);
         await using AvroPocoSchemaRegistryDeserializer<PocoEvolved, PocoEvolved.AvroCodec> reader = PocoEvolved.CreateAvroDeserializer(registry);
-        var writerSchema = (RecordSchema)Schema.Parse(writerSchemaJson);
+        var writerSchema = (RecordSchema)Schema.Parse(WriterSchemaJson);
         var generic = new GenericRecord(writerSchema);
         generic.Add("legacy_id", 42);
-        generic.Add("legacy_values", LegacyValues);
+        generic.Add("legacy_values", s_legacyValues);
         var context = new SerializationContext
         {
             Topic = "poco-evolution",
@@ -2208,7 +2208,7 @@ public sealed class AvroPocoSchemaRegistryTests
     [Arguments(2)]
     public async Task GeneratedCodec_RejectsOutOfRangeWriterIntPromotion(int invalidFieldIndex)
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoNumericPromotions","namespace":"Dekaf.Tests","fields":[{"name":"LongValue","type":"int"},{"name":"FloatValue","type":"int"},{"name":"DoubleValue","type":"int"}]}
             """;
@@ -2218,7 +2218,7 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = writerSchemaJson
+                SchemaString = WriterSchemaJson
             });
         await using AvroPocoSchemaRegistryDeserializer<PocoNumericPromotions, PocoNumericPromotions.AvroCodec> reader = PocoNumericPromotions.CreateAvroDeserializer(registry);
         var context = new SerializationContext
@@ -2283,11 +2283,11 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_PromotesBetweenStringAndBytes()
     {
-        const string bytesWriterSchemaJson =
+        const string BytesWriterSchemaJson =
             """
             {"type":"record","name":"PocoStringPromotion","namespace":"Dekaf.Tests","fields":[{"name":"Value","type":"bytes"}]}
             """;
-        const string stringWriterSchemaJson =
+        const string StringWriterSchemaJson =
             """
             {"type":"record","name":"PocoBytesPromotion","namespace":"Dekaf.Tests","fields":[{"name":"Value","type":"string"}]}
             """;
@@ -2297,7 +2297,7 @@ public sealed class AvroPocoSchemaRegistryTests
         await using AvroPocoSchemaRegistryDeserializer<PocoBytesPromotion, PocoBytesPromotion.AvroCodec> bytesReader = PocoBytesPromotion.CreateAvroDeserializer(registry);
         var destination = new ArrayBufferWriter<byte>();
 
-        var bytesSchema = (RecordSchema)Schema.Parse(bytesWriterSchemaJson);
+        var bytesSchema = (RecordSchema)Schema.Parse(BytesWriterSchemaJson);
         var bytesRecord = new GenericRecord(bytesSchema);
         bytesRecord.Add("Value", Encoding.UTF8.GetBytes("bytes-to-string"));
         var bytesContext = new SerializationContext
@@ -2309,7 +2309,7 @@ public sealed class AvroPocoSchemaRegistryTests
         PocoStringPromotion promotedString = stringReader.Deserialize(destination.WrittenMemory, bytesContext);
 
         destination.Clear();
-        var stringSchema = (RecordSchema)Schema.Parse(stringWriterSchemaJson);
+        var stringSchema = (RecordSchema)Schema.Parse(StringWriterSchemaJson);
         var stringRecord = new GenericRecord(stringSchema);
         stringRecord.Add("Value", "string-to-bytes");
         var stringContext = new SerializationContext
@@ -2327,7 +2327,7 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_RejectsInvalidUtf8WhenPromotingStringToBytes()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoBytesPromotion","namespace":"Dekaf.Tests","fields":[{"name":"Value","type":"string"}]}
             """;
@@ -2337,7 +2337,7 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = writerSchemaJson
+                SchemaString = WriterSchemaJson
             });
         await using AvroPocoSchemaRegistryDeserializer<PocoBytesPromotion, PocoBytesPromotion.AvroCodec> reader = PocoBytesPromotion.CreateAvroDeserializer(registry);
         byte[] payload = new byte[16];
@@ -2360,14 +2360,14 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_SkipsFiniteRecursiveWriterRecord()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoEvolved","namespace":"Dekaf.Tests","fields":[{"name":"legacy_id","type":"int"},{"name":"recursive","type":["null","Dekaf.Tests.PocoEvolved"]}]}
             """;
         using var registry = new MockSchemaRegistryClient();
         await using var writer = new AvroSchemaRegistrySerializer<GenericRecord>(registry);
         await using AvroPocoSchemaRegistryDeserializer<PocoEvolved, PocoEvolved.AvroCodec> reader = PocoEvolved.CreateAvroDeserializer(registry);
-        var writerSchema = (RecordSchema)Schema.Parse(writerSchemaJson);
+        var writerSchema = (RecordSchema)Schema.Parse(WriterSchemaJson);
         var nested = new GenericRecord(writerSchema);
         nested.Add("legacy_id", 7);
         nested.Add("recursive", null);
@@ -2391,7 +2391,7 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_RejectsInvalidOrdinalInSkippedWriterEnum()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoEvolved","namespace":"Dekaf.Tests","fields":[{"name":"legacy_id","type":"int"},{"name":"removed","type":{"type":"enum","name":"RemovedStatus","symbols":["A","B"]}}]}
             """;
@@ -2401,7 +2401,7 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = writerSchemaJson
+                SchemaString = WriterSchemaJson
             });
         await using AvroPocoSchemaRegistryDeserializer<PocoEvolved, PocoEvolved.AvroCodec> reader = PocoEvolved.CreateAvroDeserializer(registry);
         var context = new SerializationContext
@@ -2443,11 +2443,11 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task AvroValueWriter_UndersizedStringBuffer_SkipsUtf8Scan()
     {
-        const string invalidUtf16 = "\uD800";
+        const string InvalidUtf16 = "\uD800";
         byte[] undersizedDestination = new byte[1];
         var undersizedWriter = new AvroValueWriter(undersizedDestination);
 
-        undersizedWriter.WriteString(invalidUtf16);
+        undersizedWriter.WriteString(InvalidUtf16);
 
         await Assert.That(undersizedWriter.IsComplete).IsFalse();
 
@@ -2455,7 +2455,7 @@ public sealed class AvroPocoSchemaRegistryTests
         await Assert.That(() =>
             {
                 var writer = new AvroValueWriter(sufficientDestination);
-                writer.WriteString(invalidUtf16);
+                writer.WriteString(InvalidUtf16);
             })
             .Throws<EncoderFallbackException>();
     }
@@ -2532,7 +2532,7 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_RejectsInvalidUtf8InSkippedMapKey()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoEvolved","namespace":"Dekaf.Tests","fields":[{"name":"legacy_id","type":"int"},{"name":"removed","type":{"type":"map","values":"null"}}]}
             """;
@@ -2542,7 +2542,7 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = writerSchemaJson
+                SchemaString = WriterSchemaJson
             });
         await using AvroPocoSchemaRegistryDeserializer<PocoEvolved, PocoEvolved.AvroCodec> reader = PocoEvolved.CreateAvroDeserializer(registry);
         byte[] payload = new byte[24];
@@ -2567,25 +2567,25 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_RejectsExcessiveRecursiveSkipDepth()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoEvolved","namespace":"Dekaf.Tests","fields":[{"name":"legacy_id","type":"int"},{"name":"recursive","type":["null","Dekaf.Tests.PocoEvolved"]}]}
             """;
-        const int nestedRecordCount = 300;
+        const int NestedRecordCount = 300;
         using var registry = new MockSchemaRegistryClient();
         int schemaId = await registry.RegisterSchemaAsync(
             "poco-recursive-depth-value",
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = writerSchemaJson
+                SchemaString = WriterSchemaJson
             });
         await using AvroPocoSchemaRegistryDeserializer<PocoEvolved, PocoEvolved.AvroCodec> reader = PocoEvolved.CreateAvroDeserializer(registry);
-        byte[] payload = new byte[5 + (nestedRecordCount + 1) * 2];
+        byte[] payload = new byte[5 + (NestedRecordCount + 1) * 2];
         payload[0] = 0;
         BinaryPrimitives.WriteInt32BigEndian(payload.AsSpan(1, 4), schemaId);
         var writer = new AvroValueWriter(payload.AsSpan(5));
-        for (int index = 0; index < nestedRecordCount; index++)
+        for (int index = 0; index < NestedRecordCount; index++)
         {
             writer.WriteInt32(0);
             writer.WriteIndex(1);
@@ -2608,8 +2608,8 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_RejectsExcessiveCompositeSkipDepth()
     {
-        const int nestedNodeCount = 300;
-        var kinds = new AvroPocoTypeKind[nestedNodeCount];
+        const int NestedNodeCount = 300;
+        var kinds = new AvroPocoTypeKind[NestedNodeCount];
         var node = new AvroPocoReadNode(AvroPocoTypeKind.Null);
         for (int index = 0; index < kinds.Length; index++)
         {
@@ -2627,7 +2627,7 @@ public sealed class AvroPocoSchemaRegistryTests
             };
         }
 
-        byte[] payload = new byte[nestedNodeCount * 2];
+        byte[] payload = new byte[NestedNodeCount * 2];
         var writer = new AvroValueWriter(payload);
         for (int index = kinds.Length - 1; index >= 0; index--)
         {
@@ -2660,7 +2660,7 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_RejectsCumulativeRemovedArrayCount()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoEvolved","namespace":"Dekaf.Tests","fields":[{"name":"legacy_id","type":"int"},{"name":"removed","type":{"type":"array","items":"null"}}]}
             """;
@@ -2670,7 +2670,7 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = writerSchemaJson
+                SchemaString = WriterSchemaJson
             });
         await using AvroPocoSchemaRegistryDeserializer<PocoEvolved, PocoEvolved.AvroCodec> reader = PocoEvolved.CreateAvroDeserializer(registry);
         byte[] payload = new byte[16];
@@ -2795,7 +2795,7 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_ContextWarmupWarmsScopedSchemaAndMigrationPlan()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoEvolved","namespace":"Dekaf.Tests","fields":[{"name":"legacy_id","type":"int"}]}
             """;
@@ -2805,7 +2805,7 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = writerSchemaJson
+                SchemaString = WriterSchemaJson
             });
         _ = await registry.RegisterSchemaAsync(
             "poco-async-migration-value",
@@ -2848,7 +2848,7 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_AsyncPreparationRefreshesExpiredMigrationPlan()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoEvolved","namespace":"Dekaf.Tests","fields":[{"name":"legacy_id","type":"int"}]}
             """;
@@ -2858,7 +2858,7 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = writerSchemaJson
+                SchemaString = WriterSchemaJson
             });
         _ = await registry.RegisterSchemaAsync(
             "poco-expired-migration-value",
@@ -2974,14 +2974,14 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_RejectsDecimalPrecisionOrScaleMismatch()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoDecimal","namespace":"Dekaf.Tests","fields":[{"name":"amount","type":{"type":"bytes","logicalType":"decimal","precision":9,"scale":3}}]}
             """;
         using var registry = new MockSchemaRegistryClient();
         await using var writer = new AvroSchemaRegistrySerializer<GenericRecord>(registry);
         await using AvroPocoSchemaRegistryDeserializer<PocoDecimal, PocoDecimal.AvroCodec> reader = PocoDecimal.CreateAvroDeserializer(registry);
-        var writerSchema = (RecordSchema)Schema.Parse(writerSchemaJson);
+        var writerSchema = (RecordSchema)Schema.Parse(WriterSchemaJson);
         var generic = new GenericRecord(writerSchema);
         generic.Add("amount", new AvroDecimal(new BigInteger(123_456), 3));
         var context = new SerializationContext
@@ -3000,14 +3000,14 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_ReadsFixedDecimalAndSkipsRemovedFixedField()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoFixedEvolution","namespace":"Dekaf.Tests","fields":[{"name":"Amount","type":{"type":{"type":"fixed","name":"AmountBytes","size":4},"logicalType":"decimal","precision":9,"scale":2}},{"name":"removed","type":{"type":"fixed","name":"RemovedBytes","size":3}},{"name":"Tail","type":"int"}]}
             """;
         using var registry = new MockSchemaRegistryClient();
         await using var writer = new AvroSchemaRegistrySerializer<GenericRecord>(registry);
         await using AvroPocoSchemaRegistryDeserializer<PocoFixedEvolution, PocoFixedEvolution.AvroCodec> reader = PocoFixedEvolution.CreateAvroDeserializer(registry);
-        var writerSchema = (RecordSchema)Schema.Parse(writerSchemaJson);
+        var writerSchema = (RecordSchema)Schema.Parse(WriterSchemaJson);
         var generic = new GenericRecord(writerSchema);
         generic.Add("Amount", new AvroDecimal(new BigInteger(12_345), 2));
         generic.Add("removed", new GenericFixed((FixedSchema)writerSchema.Fields[1].Schema, [1, 2, 3]));
@@ -3029,11 +3029,11 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_ValidatesLatestSchemaWithReferences()
     {
-        const string addressSchemaJson =
+        const string AddressSchemaJson =
             """
             {"type":"record","name":"PocoAddress","namespace":"Dekaf.Tests","fields":[{"name":"City","type":"string"},{"name":"PostCode","type":"string"}]}
             """;
-        const string rootSchemaJson =
+        const string RootSchemaJson =
             """
             {"type":"record","name":"PocoReferencedRoot","namespace":"Dekaf.Tests","fields":[{"name":"Address","type":"Dekaf.Tests.PocoAddress"}]}
             """;
@@ -3043,14 +3043,14 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = addressSchemaJson
+                SchemaString = AddressSchemaJson
             });
         _ = await registry.RegisterSchemaAsync(
             "poco-referenced-latest-value",
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = rootSchemaJson,
+                SchemaString = RootSchemaJson,
                 References =
                 [
                     new Dekaf.SchemaRegistry.SchemaReference
@@ -3092,7 +3092,7 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_RejectsDifferentLatestWriterSchema()
     {
-        const string latestSchemaJson =
+        const string LatestSchemaJson =
             """
             {"type":"record","name":"PocoWireRecord","namespace":"Dekaf.Tests","fields":[{"name":"Id","type":"int"},{"name":"Name","type":"string"},{"name":"Added","type":"int","default":0}]}
             """;
@@ -3102,7 +3102,7 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = latestSchemaJson
+                SchemaString = LatestSchemaJson
             });
         await using AvroPocoSchemaRegistrySerializer<PocoWireRecord, PocoWireRecord.AvroCodec> serializer = PocoWireRecord.CreateAvroSerializer(
             registry,
@@ -3115,7 +3115,7 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_RejectsLatestSchemaWithDifferentLogicalMetadata()
     {
-        const string latestSchemaJson =
+        const string LatestSchemaJson =
             """
             {"type":"record","name":"PocoDecimal","namespace":"Dekaf.Tests","fields":[{"name":"Amount","type":{"type":"bytes","logicalType":"decimal","precision":10,"scale":3}}]}
             """;
@@ -3125,7 +3125,7 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = latestSchemaJson
+                SchemaString = LatestSchemaJson
             });
         await using AvroPocoSchemaRegistrySerializer<PocoDecimal, PocoDecimal.AvroCodec> serializer = PocoDecimal.CreateAvroSerializer(
             registry,
@@ -3138,7 +3138,7 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_UsesIncomingWriterPlanWhenMigrationHasNoRules()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoEvolved","namespace":"Dekaf.Tests","fields":[{"name":"legacy_id","type":"int"}]}
             """;
@@ -3148,7 +3148,7 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = writerSchemaJson
+                SchemaString = WriterSchemaJson
             });
         _ = await registry.RegisterSchemaAsync(
             "poco-migration-value",
@@ -3161,7 +3161,7 @@ public sealed class AvroPocoSchemaRegistryTests
         await using AvroPocoSchemaRegistryDeserializer<PocoEvolved, PocoEvolved.AvroCodec> deserializer = PocoEvolved.CreateAvroDeserializer(
             registry,
             new AvroDeserializerConfig { UseLatestVersion = true });
-        var writerSchema = (RecordSchema)Schema.Parse(writerSchemaJson);
+        var writerSchema = (RecordSchema)Schema.Parse(WriterSchemaJson);
         var generic = new GenericRecord(writerSchema);
         generic.Add("legacy_id", 42);
         var context = new SerializationContext
@@ -3181,14 +3181,14 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_SkipsUnsupportedLogicalFieldByBaseType()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoEvolved","namespace":"Dekaf.Tests","fields":[{"name":"legacy_id","type":"int"},{"name":"removed_local_timestamp","type":{"type":"long","logicalType":"local-timestamp-micros"}}]}
             """;
         using var registry = new MockSchemaRegistryClient();
         await using var writer = new AvroSchemaRegistrySerializer<GenericRecord>(registry);
         await using AvroPocoSchemaRegistryDeserializer<PocoEvolved, PocoEvolved.AvroCodec> reader = PocoEvolved.CreateAvroDeserializer(registry);
-        var writerSchema = (RecordSchema)Schema.Parse(writerSchemaJson);
+        var writerSchema = (RecordSchema)Schema.Parse(WriterSchemaJson);
         var generic = new GenericRecord(writerSchema);
         generic.Add("legacy_id", 42);
         generic.Add("removed_local_timestamp", new DateTime(2026, 8, 18, 1, 0, 0));
@@ -3209,7 +3209,7 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_ReadsUnsupportedLogicalFieldByBaseType()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoEvolved","namespace":"Dekaf.Tests","fields":[{"name":"legacy_id","type":{"type":"long","logicalType":"local-timestamp-micros"}}]}
             """;
@@ -3219,7 +3219,7 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = writerSchemaJson
+                SchemaString = WriterSchemaJson
             });
         await using AvroPocoSchemaRegistryDeserializer<PocoEvolved, PocoEvolved.AvroCodec> reader = PocoEvolved.CreateAvroDeserializer(registry);
         byte[] payload = new byte[15];
@@ -3244,11 +3244,11 @@ public sealed class AvroPocoSchemaRegistryTests
     [Arguments(true)]
     public async Task GeneratedCodec_ReadsRecognizedLogicalFieldByBaseType(bool writerUnion)
     {
-        const string directWriterSchemaJson =
+        const string DirectWriterSchemaJson =
             """
             {"type":"record","name":"PocoEvolved","namespace":"Dekaf.Tests","fields":[{"name":"legacy_id","type":{"type":"long","logicalType":"timestamp-micros"}}]}
             """;
-        const string unionWriterSchemaJson =
+        const string UnionWriterSchemaJson =
             """
             {"type":"record","name":"PocoEvolved","namespace":"Dekaf.Tests","fields":[{"name":"legacy_id","type":["null",{"type":"long","logicalType":"timestamp-micros"}]}]}
             """;
@@ -3258,7 +3258,7 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = writerUnion ? unionWriterSchemaJson : directWriterSchemaJson
+                SchemaString = writerUnion ? UnionWriterSchemaJson : DirectWriterSchemaJson
             });
         await using AvroPocoSchemaRegistryDeserializer<PocoEvolved, PocoEvolved.AvroCodec> reader = PocoEvolved.CreateAvroDeserializer(registry);
         byte[] payload = new byte[16];
@@ -3286,7 +3286,7 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_ReadsRecognizedLogicalFieldIntoUnderlyingUnion()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoLogicalBaseUnion","namespace":"Dekaf.Tests","fields":[{"name":"Value","type":{"type":"long","logicalType":"timestamp-micros"}}]}
             """;
@@ -3296,7 +3296,7 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = writerSchemaJson
+                SchemaString = WriterSchemaJson
             });
         await using AvroPocoSchemaRegistryDeserializer<PocoLogicalBaseUnion, PocoLogicalBaseUnion.AvroCodec> reader = PocoLogicalBaseUnion.CreateAvroDeserializer(registry);
         byte[] payload = new byte[15];
@@ -3317,7 +3317,7 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_ReadsPrimitiveFieldAsLogicalType()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoTimestampEvolution","namespace":"Dekaf.Tests","fields":[{"name":"Value","type":"long"}]}
             """;
@@ -3327,7 +3327,7 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = writerSchemaJson
+                SchemaString = WriterSchemaJson
             });
         await using AvroPocoSchemaRegistryDeserializer<PocoTimestampEvolution, PocoTimestampEvolution.AvroCodec> reader = PocoTimestampEvolution.CreateAvroDeserializer(registry);
         byte[] payload = new byte[15];
@@ -3348,7 +3348,7 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_RejectsDifferentTimestampLogicalUnits()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoTimestampEvolution","namespace":"Dekaf.Tests","fields":[{"name":"Value","type":{"type":"long","logicalType":"timestamp-millis"}}]}
             """;
@@ -3358,7 +3358,7 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = writerSchemaJson
+                SchemaString = WriterSchemaJson
             });
         await using AvroPocoSchemaRegistryDeserializer<PocoTimestampEvolution, PocoTimestampEvolution.AvroCodec> reader = PocoTimestampEvolution.CreateAvroDeserializer(registry);
         byte[] payload = new byte[15];
@@ -3380,7 +3380,7 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_DefersMismatchedLogicalWriterUnionBranchUntilSelected()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoLogicalUnion","namespace":"Dekaf.Tests","fields":[{"name":"Value","type":[{"type":"long","logicalType":"timestamp-millis"},"string"]}]}
             """;
@@ -3389,7 +3389,7 @@ public sealed class AvroPocoSchemaRegistryTests
         await using var reader = new AvroPocoSchemaRegistryDeserializer<
             PocoLogicalUnionValue,
             PocoLogicalUnionCodec>(registry);
-        var writerSchema = (RecordSchema)Schema.Parse(writerSchemaJson);
+        var writerSchema = (RecordSchema)Schema.Parse(WriterSchemaJson);
         var expected = new GenericRecord(writerSchema);
         expected.Add("Value", "compatible");
         var context = new SerializationContext
@@ -3408,7 +3408,7 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_UsesIncomingWriterPlanWhenMigrationHasOnlyConditions()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoEvolved","namespace":"Dekaf.Tests","fields":[{"name":"legacy_id","type":"int"}]}
             """;
@@ -3425,7 +3425,7 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = writerSchemaJson
+                SchemaString = WriterSchemaJson
             });
         _ = await registry.RegisterSchemaAsync(
             "poco-condition-migration-value",
@@ -3444,7 +3444,7 @@ public sealed class AvroPocoSchemaRegistryTests
                 UseLatestVersion = true,
                 RuleExecutor = executor
             });
-        var writerSchema = (RecordSchema)Schema.Parse(writerSchemaJson);
+        var writerSchema = (RecordSchema)Schema.Parse(WriterSchemaJson);
         var generic = new GenericRecord(writerSchema);
         generic.Add("legacy_id", 42);
         var context = new SerializationContext
@@ -3464,7 +3464,7 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_UsesTargetWriterPlanAfterActiveMigration()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoEvolved","namespace":"Dekaf.Tests","fields":[{"name":"legacy_id","type":"int"}]}
             """;
@@ -3481,7 +3481,7 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = writerSchemaJson
+                SchemaString = WriterSchemaJson
             });
         _ = await registry.RegisterSchemaAsync(
             "poco-active-migration-value",
@@ -3508,7 +3508,7 @@ public sealed class AvroPocoSchemaRegistryTests
                 UseLatestVersion = true,
                 RuleExecutor = executor
             });
-        var writerSchema = (RecordSchema)Schema.Parse(writerSchemaJson);
+        var writerSchema = (RecordSchema)Schema.Parse(WriterSchemaJson);
         var generic = new GenericRecord(writerSchema);
         generic.Add("legacy_id", 42);
         var context = new SerializationContext
@@ -3530,15 +3530,15 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_UsesLastTransformedWriterPlanBeforeUntransformedTail()
     {
-        const string v1SchemaJson =
+        const string V1SchemaJson =
             """
             {"type":"record","name":"PocoEvolved","namespace":"Dekaf.Tests","fields":[{"name":"legacy_id","type":"int"}]}
             """;
-        const string v2SchemaJson =
+        const string V2SchemaJson =
             """
             {"type":"record","name":"PocoEvolved","namespace":"Dekaf.Tests","fields":[{"name":"id","type":"long"},{"name":"note","type":"string"}]}
             """;
-        const string v3SchemaJson =
+        const string V3SchemaJson =
             """
             {"type":"record","name":"PocoEvolved","namespace":"Dekaf.Tests","fields":[{"name":"id","type":"long"},{"name":"note","type":"string"},{"name":"tail","type":"int","default":0}]}
             """;
@@ -3555,14 +3555,14 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = v1SchemaJson
+                SchemaString = V1SchemaJson
             });
         _ = await registry.RegisterSchemaAsync(
             "poco-migration-tail-value",
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = v2SchemaJson,
+                SchemaString = V2SchemaJson,
                 RuleSet = new SchemaRuleSet { MigrationRules = [migrationRule] }
             });
         _ = await registry.RegisterSchemaAsync(
@@ -3570,7 +3570,7 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = v3SchemaJson
+                SchemaString = V3SchemaJson
             });
         byte[] migratedPayload = new byte[64];
         var migratedWriter = new AvroValueWriter(migratedPayload);
@@ -3587,7 +3587,7 @@ public sealed class AvroPocoSchemaRegistryTests
                 UseLatestVersion = true,
                 RuleExecutor = executor
             });
-        var writerSchema = (RecordSchema)Schema.Parse(v1SchemaJson);
+        var writerSchema = (RecordSchema)Schema.Parse(V1SchemaJson);
         var generic = new GenericRecord(writerSchema);
         generic.Add("legacy_id", 42);
         var context = new SerializationContext
@@ -3620,7 +3620,7 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_WithoutAutoRegistrationLooksUpGeneratedSchema()
     {
-        const string differentSchemaJson =
+        const string DifferentSchemaJson =
             """
             {"type":"record","name":"PocoWireRecord","namespace":"Dekaf.Tests","fields":[{"name":"Id","type":"int"},{"name":"Name","type":"string"},{"name":"Added","type":"int","default":0}]}
             """;
@@ -3637,7 +3637,7 @@ public sealed class AvroPocoSchemaRegistryTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = Dekaf.SchemaRegistry.SchemaType.Avro,
-                SchemaString = differentSchemaJson
+                SchemaString = DifferentSchemaJson
             });
         await using AvroPocoSchemaRegistrySerializer<PocoWireRecord, PocoWireRecord.AvroCodec> serializer = PocoWireRecord.CreateAvroSerializer(
             registry,
@@ -3691,7 +3691,7 @@ public sealed class AvroPocoSchemaRegistryTests
             Component = SerializationComponent.Value
         };
 
-        PocoBlocks actual = reader.Deserialize(MultipleCollectionBlocksWire, context);
+        PocoBlocks actual = reader.Deserialize(s_multipleCollectionBlocksWire, context);
 
         await Assert.That(actual.Items).IsEquivalentTo([1, 2, 3]);
         await Assert.That(actual.Names).IsEquivalentTo(["a", "b"]);
@@ -3701,14 +3701,14 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_ResolvesWriterUnionsForNonUnionFieldsAndCollections()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoWriterUnions","namespace":"Dekaf.Tests","fields":[{"name":"scalar","type":["int","long"]},{"name":"items","type":{"type":"array","items":["int","long"]}},{"name":"values","type":{"type":"map","values":["int","long"]}}]}
             """;
         using var registry = new MockSchemaRegistryClient();
         await using var writer = new AvroSchemaRegistrySerializer<GenericRecord>(registry);
         await using AvroPocoSchemaRegistryDeserializer<PocoWriterUnions, PocoWriterUnions.AvroCodec> reader = PocoWriterUnions.CreateAvroDeserializer(registry);
-        var writerSchema = (RecordSchema)Schema.Parse(writerSchemaJson);
+        var writerSchema = (RecordSchema)Schema.Parse(WriterSchemaJson);
         var generic = new GenericRecord(writerSchema);
         generic.Add("scalar", 42);
         generic.Add("items", new object[] { 1, 2L });
@@ -3732,14 +3732,14 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_DefersIncompatibleWriterUnionBranchUntilSelected()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoWriterUnions","namespace":"Dekaf.Tests","fields":[{"name":"scalar","type":["int","string"]},{"name":"items","type":{"type":"array","items":["int","string"]}},{"name":"values","type":{"type":"map","values":["int","string"]}}]}
             """;
         using var registry = new MockSchemaRegistryClient();
         await using var writer = new AvroSchemaRegistrySerializer<GenericRecord>(registry);
         await using AvroPocoSchemaRegistryDeserializer<PocoWriterUnions, PocoWriterUnions.AvroCodec> reader = PocoWriterUnions.CreateAvroDeserializer(registry);
-        var writerSchema = (RecordSchema)Schema.Parse(writerSchemaJson);
+        var writerSchema = (RecordSchema)Schema.Parse(WriterSchemaJson);
         var compatible = new GenericRecord(writerSchema);
         compatible.Add("scalar", 42);
         compatible.Add("items", new object[] { 1, 2 });
@@ -3792,14 +3792,14 @@ public sealed class AvroPocoSchemaRegistryTests
     [Test]
     public async Task GeneratedCodec_DefersMissingWriterEnumSymbolUntilSelected()
     {
-        const string writerSchemaJson =
+        const string WriterSchemaJson =
             """
             {"type":"record","name":"PocoEnumEvolution","namespace":"Dekaf.Tests","fields":[{"name":"status","type":{"type":"enum","name":"PocoNarrowStatus","namespace":"Dekaf.Tests.Unit.SchemaRegistry","symbols":["Current","Removed"]}}]}
             """;
         using var registry = new MockSchemaRegistryClient();
         await using var writer = new AvroSchemaRegistrySerializer<GenericRecord>(registry);
         await using AvroPocoSchemaRegistryDeserializer<PocoEnumEvolution, PocoEnumEvolution.AvroCodec> reader = PocoEnumEvolution.CreateAvroDeserializer(registry);
-        var writerSchema = (RecordSchema)Schema.Parse(writerSchemaJson);
+        var writerSchema = (RecordSchema)Schema.Parse(WriterSchemaJson);
         var enumSchema = (EnumSchema)writerSchema["status"].Schema;
         var compatible = new GenericRecord(writerSchema);
         compatible.Add("status", new GenericEnum(enumSchema, "Current"));
@@ -3826,8 +3826,8 @@ public sealed class AvroPocoSchemaRegistryTests
 
     private static byte[] CreateTemporalPayload(ReadOnlySpan<byte> wireHeader, long microseconds)
     {
-        const int maximumEncodedLongBytes = 10;
-        byte[] payload = new byte[wireHeader.Length + maximumEncodedLongBytes * 2];
+        const int MaximumEncodedLongBytes = 10;
+        byte[] payload = new byte[wireHeader.Length + MaximumEncodedLongBytes * 2];
         wireHeader.CopyTo(payload);
         var writer = new AvroValueWriter(payload.AsSpan(wireHeader.Length));
         writer.WriteInt64(0);
@@ -4893,7 +4893,7 @@ internal readonly struct CountingPocoPayloadCodec : IAvroPocoCodec<CountingPocoP
     ];
 
     [ThreadStatic]
-    private static int t_writeCount;
+    private static int s_threadWriteCount;
 
     public static string SchemaJson =>
         """
@@ -4909,16 +4909,16 @@ internal readonly struct CountingPocoPayloadCodec : IAvroPocoCodec<CountingPocoP
 
     public static ReadOnlyMemory<AvroPocoField> Fields => s_fields;
 
-    internal static int WriteCount => t_writeCount;
+    internal static int WriteCount => s_threadWriteCount;
 
     internal static void ResetWriteCount()
     {
-        t_writeCount = 0;
+        s_threadWriteCount = 0;
     }
 
     public static void Write(ref AvroValueWriter writer, CountingPocoPayload value)
     {
-        t_writeCount++;
+        s_threadWriteCount++;
         writer.WriteString(value.Value);
     }
 

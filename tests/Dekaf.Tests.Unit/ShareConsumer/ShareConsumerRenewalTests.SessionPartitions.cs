@@ -43,7 +43,7 @@ public sealed partial class ShareConsumerRenewalTests
         await Assert.That(FetchedPartitions(requests[0])).IsEquivalentTo([0, 1]);
         await Assert.That(ForgottenPartitions(requests[0])).IsEmpty();
         await Assert.That(FetchedPartitions(requests[1])).IsEquivalentTo([0]);
-        await Assert.That(requests[1].ForgottenTopicsData!.Single().TopicId).IsEqualTo(TopicId);
+        await Assert.That(requests[1].ForgottenTopicsData!.Single().TopicId).IsEqualTo(s_topicId);
         await Assert.That(ForgottenPartitions(requests[1])).IsEquivalentTo([1]);
         await Assert.That(ForgottenPartitions(requests[2])).IsEmpty();
         await Assert.That(newLeader.ShareFetchRequests.All(static request => ForgottenPartitions(request).Length == 0)).IsTrue();
@@ -220,7 +220,7 @@ public sealed partial class ShareConsumerRenewalTests
             [
                 new ShareFetchResponseTopic
                 {
-                    TopicId = TopicId,
+                    TopicId = s_topicId,
                     Partitions = [.. partition0.Responses[0].Partitions, .. partition1.Responses[0].Partitions]
                 }
             ],
@@ -260,7 +260,7 @@ public sealed partial class ShareConsumerRenewalTests
         List<ShareFetchRequest> requests = connection.ShareFetchRequests;
         await Assert.That(requests[1].Topics.Single().TopicId).IsEqualTo(recreatedTopicId!.Value);
         await Assert.That(FetchedPartitions(requests[1])).IsEquivalentTo([0]);
-        await Assert.That(requests[1].ForgottenTopicsData!.Single().TopicId).IsEqualTo(TopicId);
+        await Assert.That(requests[1].ForgottenTopicsData!.Single().TopicId).IsEqualTo(s_topicId);
         await Assert.That(ForgottenPartitions(requests[1])).IsEquivalentTo([0]);
         await Assert.That(ForgottenPartitions(requests[2])).IsEmpty();
     }
@@ -475,7 +475,7 @@ public sealed partial class ShareConsumerRenewalTests
                 {
                     ErrorCode = ErrorCode.None,
                     Name = "topic",
-                    TopicId = TopicId,
+                    TopicId = s_topicId,
                     Partitions =
                     [
                         new PartitionMetadata

@@ -14,8 +14,8 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 [SimpleJob(RunStrategy.Throughput, launchCount: 1, warmupCount: 5, iterationCount: 10)]
 public class PendingResponseOwnershipBenchmarks
 {
-    private static readonly ReadyBatch[] EmptyBatches = [];
-    private static readonly int[] EmptyGenerations = [];
+    private static readonly ReadyBatch[] s_emptyBatches = [];
+    private static readonly int[] s_emptyGenerations = [];
     private readonly ExternalOwnershipSource _source = new();
 
     [Benchmark(Baseline = true)]
@@ -23,8 +23,8 @@ public class PendingResponseOwnershipBenchmarks
     {
         var pending = new BrokerSender.PendingResponse(
             default,
-            EmptyBatches,
-            EmptyGenerations,
+            s_emptyBatches,
+            s_emptyGenerations,
             topicIds: null,
             apiVersion: 12,
             count: 1,
@@ -41,8 +41,8 @@ public class PendingResponseOwnershipBenchmarks
         _source.Reset();
         var pending = BrokerSender.PendingResponse.Create(
             new PipelinedResponse<ProduceResponse>(_source, token: 0),
-            EmptyBatches,
-            EmptyGenerations,
+            s_emptyBatches,
+            s_emptyGenerations,
             topicIds: null,
             apiVersion: 12,
             count: 1,

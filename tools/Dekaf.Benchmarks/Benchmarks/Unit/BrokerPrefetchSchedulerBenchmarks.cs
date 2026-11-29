@@ -59,7 +59,7 @@ public class BrokerPrefetchSchedulerDrainBenchmarks
 {
     private const int OperationsPerInvoke = 32_768;
     private const int PendingTasksPerScheduler = 3;
-    private static readonly Task PendingTask = new TaskCompletionSource().Task;
+    private static readonly Task s_pendingTask = new TaskCompletionSource().Task;
     private BrokerPrefetchScheduler[] _schedulers = null!;
     private Dictionary<(int BrokerId, int ConnectionIndex), Task>[] _baselineInFlight = null!;
     private List<KeyValuePair<(int BrokerId, int ConnectionIndex), Task>>[] _baselineCompleted = null!;
@@ -84,8 +84,8 @@ public class BrokerPrefetchSchedulerDrainBenchmarks
             for (int pending = 1; pending <= PendingTasksPerScheduler; pending++)
             {
                 (int BrokerId, int ConnectionIndex) key = (BrokerId: pending, ConnectionIndex: 0);
-                scheduler.TryStart(key, static () => PendingTask);
-                baselineInFlight.Add(key, PendingTask);
+                scheduler.TryStart(key, static () => s_pendingTask);
+                baselineInFlight.Add(key, s_pendingTask);
             }
 
             _schedulers[operation] = scheduler;

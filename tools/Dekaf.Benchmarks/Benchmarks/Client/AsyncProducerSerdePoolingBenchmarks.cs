@@ -25,7 +25,7 @@ public class AsyncProducerSerdePoolingBenchmarks
     private const int Operations = 100;
     private const long FixtureCapacityBytes = 1L << 30;
 
-    private static readonly string[] Keys = BenchmarkData.CreateKeys(Operations);
+    private static readonly string[] s_keys = BenchmarkData.CreateKeys(Operations);
 
     private DekafProducer.KafkaProducer<string, string> _producer = null!;
     private DekafProducer.KafkaProducer<string, string> _yieldingProducer = null!;
@@ -45,13 +45,13 @@ public class AsyncProducerSerdePoolingBenchmarks
         _messageWithoutHeaders = new DekafProducer.ProducerMessage<string, string>
         {
             Topic = Topic,
-            Key = Keys[0],
+            Key = s_keys[0],
             Value = _value
         };
         _messageWithHeaders = new DekafProducer.ProducerMessage<string, string>
         {
             Topic = Topic,
-            Key = Keys[0],
+            Key = s_keys[0],
             Value = _value,
             Headers = new Headers(1).Add("caller", "value")
         };
@@ -94,9 +94,9 @@ public class AsyncProducerSerdePoolingBenchmarks
 
         for (int i = 0; i < 1_000; i++)
         {
-            await _producer.ProduceAsync(Topic, Keys[i % Keys.Length], _value)
+            await _producer.ProduceAsync(Topic, s_keys[i % s_keys.Length], _value)
                 .ConfigureAwait(false);
-            await _yieldingProducer.ProduceAsync(YieldingTopic, Keys[i % Keys.Length], _value)
+            await _yieldingProducer.ProduceAsync(YieldingTopic, s_keys[i % s_keys.Length], _value)
                 .ConfigureAwait(false);
         }
     }
@@ -127,7 +127,7 @@ public class AsyncProducerSerdePoolingBenchmarks
         _messageWithCapacityTightHeaders = new DekafProducer.ProducerMessage<string, string>
         {
             Topic = Topic,
-            Key = Keys[0],
+            Key = s_keys[0],
             Value = _value,
             Headers = new Headers(1).Add("caller", "value")
         };
@@ -144,7 +144,7 @@ public class AsyncProducerSerdePoolingBenchmarks
     {
         for (int i = 0; i < Operations; i++)
         {
-            await _yieldingProducer.FireAsync(YieldingTopic, Keys[i], _value)
+            await _yieldingProducer.FireAsync(YieldingTopic, s_keys[i], _value)
                 .ConfigureAwait(false);
         }
     }
@@ -301,7 +301,7 @@ public class AsyncProducerSerdePoolingBenchmarks
 
     private sealed class HeaderAddingStringSerializer : ISerializer<string>, IRecordHeaderSerializer
     {
-        private static readonly byte[] HeaderValue = [1];
+        private static readonly byte[] s_headerValue = [1];
 
         public bool ProducesRecordHeaders => true;
 
@@ -311,7 +311,7 @@ public class AsyncProducerSerdePoolingBenchmarks
             , allows ref struct
 #endif
         {
-            context.Headers!.Add("identity", HeaderValue);
+            context.Headers!.Add("identity", s_headerValue);
             Serializers.String.Serialize(value, ref destination, context);
         }
     }

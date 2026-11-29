@@ -393,17 +393,17 @@ public partial class AwsKmsProviderTests
     [Test]
     public async Task CustomType_ResolvesMatchingRegionalProvider()
     {
-        const string regionalType = "aws-kms-eu-west-2";
+        const string RegionalType = "aws-kms-eu-west-2";
         IAmazonKeyManagementService client = Substitute.For<IAmazonKeyManagementService>();
         client.EncryptAsync(Arg.Any<EncryptRequest>(), Arg.Any<CancellationToken>())
             .Returns(new EncryptResponse { CiphertextBlob = new MemoryStream([9]) });
-        using var provider = new AwsKmsProvider(client, type: regionalType);
+        using var provider = new AwsKmsProvider(client, type: RegionalType);
 
         byte[] encrypted = await provider.WrapKeyAsync(
             new byte[] { 1 },
-            CreateKeyReference(KeyArn, regionalType));
+            CreateKeyReference(KeyArn, RegionalType));
 
-        await Assert.That(provider.Type).IsEqualTo(regionalType);
+        await Assert.That(provider.Type).IsEqualTo(RegionalType);
         await Assert.That(encrypted).IsEquivalentTo(new byte[] { 9 });
         await client.Received(1).EncryptAsync(
             Arg.Is<EncryptRequest>(request => request.KeyId == KeyArn),

@@ -66,11 +66,11 @@ internal sealed record ClientTelemetryMetricSnapshot(
         get; init;
     }
 
-    private static readonly IReadOnlyList<ClientTelemetryMetric> EmptyMetrics = [];
+    private static readonly IReadOnlyList<ClientTelemetryMetric> s_emptyMetrics = [];
 
     public static ClientTelemetryMetricSnapshot Empty(bool deltaTemporality)
     {
-        return new(deltaTemporality, EmptyMetrics);
+        return new(deltaTemporality, s_emptyMetrics);
     }
 }
 
@@ -91,7 +91,7 @@ internal static class ClientTelemetryMetricNames
 
 internal sealed class ClientTelemetryMetricCollector
 {
-    private static readonly IReadOnlyList<ClientTelemetryMetricAttribute> EmptyAttributes = [];
+    private static readonly IReadOnlyList<ClientTelemetryMetricAttribute> s_emptyAttributes = [];
 
     private readonly ConcurrentDictionary<int, NodeRequestLatency> _nodeRequestLatencies = new();
     private readonly ConcurrentDictionary<string, ApplicationTelemetryMetric> _applicationMetrics =
@@ -309,7 +309,7 @@ internal sealed class ClientTelemetryMetricCollector
                     _connectionCreationTotalName!,
                     ClientTelemetryMetricKind.Counter,
                     value,
-                    EmptyAttributes)
+                    s_emptyAttributes)
                 {
                     UnitCode = ClientTelemetryMetricUnit.Dimensionless
                 });
@@ -374,7 +374,7 @@ internal sealed class ClientTelemetryMetricCollector
                         _brokerThrottleTimeAvgName!,
                         ClientTelemetryMetricKind.Gauge,
                         snapshot.Total / (double)snapshot.Count,
-                        EmptyAttributes)
+                        s_emptyAttributes)
                     {
                         UnitCode = ClientTelemetryMetricUnit.Milliseconds
                     });
@@ -386,7 +386,7 @@ internal sealed class ClientTelemetryMetricCollector
                         _brokerThrottleTimeMaxName!,
                         ClientTelemetryMetricKind.Gauge,
                         snapshot.Max,
-                        EmptyAttributes)
+                        s_emptyAttributes)
                     {
                         UnitCode = ClientTelemetryMetricUnit.Milliseconds
                     });
@@ -516,7 +516,7 @@ internal sealed class ClientTelemetryMetricCollector
     {
         if (attributes.Count == 0)
         {
-            return EmptyAttributes;
+            return s_emptyAttributes;
         }
 
         var result = new ClientTelemetryMetricAttribute[attributes.Count];

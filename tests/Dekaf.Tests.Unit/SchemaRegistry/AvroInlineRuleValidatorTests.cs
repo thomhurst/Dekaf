@@ -16,13 +16,13 @@ namespace Dekaf.Tests.Unit.SchemaRegistry;
 
 public partial class AvroInlineRuleValidatorTests
 {
-    private static readonly int[] TwoItems = [1, 2];
-    private static readonly int[] OnePositiveItem = [3];
-    private static readonly int[] ThreePositiveItems = [4, 5, 6];
-    private static readonly float[] OneFloat = [1f];
-    private static readonly float[] TwoFloat = [2f];
-    private static readonly string[] OneString = ["a"];
-    private static readonly byte[][] OneBytes = [[(byte)'a']];
+    private static readonly int[] s_twoItems = [1, 2];
+    private static readonly int[] s_onePositiveItem = [3];
+    private static readonly int[] s_threePositiveItems = [4, 5, 6];
+    private static readonly float[] s_oneFloat = [1f];
+    private static readonly float[] s_twoFloat = [2f];
+    private static readonly string[] s_oneString = ["a"];
+    private static readonly byte[][] s_oneBytes = [[(byte)'a']];
 
     private const string IntegrationSchema = """
         {
@@ -39,7 +39,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_AggregatesRecordFieldArrayAndMapRules()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "InlineRuleRecord",
@@ -73,7 +73,7 @@ public partial class AvroInlineRuleValidatorTests
               ]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var record = new GenericRecord(schema);
         record.Add("name", "forbidden");
         record.Add("items", new[] { 1, -1 });
@@ -97,7 +97,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_RootAggregateValueAndNestedRulesShareTraversal()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "RootValueNestedRuleRecord",
@@ -114,9 +114,9 @@ public partial class AvroInlineRuleValidatorTests
               }]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var record = new GenericRecord(schema);
-        record.Add("items", TwoItems);
+        record.Add("items", s_twoItems);
         byte[] payload = Serialize(record, schema);
         var validator = new AvroInlineRuleValidator(schema);
 
@@ -140,7 +140,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_MixedRootAndMemberRulesShareNestedTraversal()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "MixedRootMemberNestedRuleRecord",
@@ -161,9 +161,9 @@ public partial class AvroInlineRuleValidatorTests
               }]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var record = new GenericRecord(schema);
-        record.Add("items", TwoItems);
+        record.Add("items", s_twoItems);
         byte[] payload = Serialize(record, schema);
         var validator = new AvroInlineRuleValidator(schema);
 
@@ -187,7 +187,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_AggregateFieldMemberAndNestedRulesShareTraversal()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "FieldMemberNestedRuleRecord",
@@ -206,7 +206,7 @@ public partial class AvroInlineRuleValidatorTests
               }]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var childSchema = (RecordSchema)schema.Fields[0].Schema;
         var child = new GenericRecord(childSchema);
         child.Add("code", 1);
@@ -237,7 +237,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_DescendantFieldMemberAndNestedRulesShareTraversal()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "DescendantFieldMemberRuleRecord",
@@ -263,7 +263,7 @@ public partial class AvroInlineRuleValidatorTests
               }]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var containerSchema = (RecordSchema)schema.Fields[0].Schema;
         var childSchema = (RecordSchema)containerSchema.Fields[0].Schema;
         var child = new GenericRecord(childSchema);
@@ -297,7 +297,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_MixedParentAndNestedMemberRulesPreserveParentMembers()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "ParentMemberFrameRecord",
@@ -322,7 +322,7 @@ public partial class AvroInlineRuleValidatorTests
               ]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var childSchema = (RecordSchema)schema.Fields[1].Schema;
         var child = new GenericRecord(childSchema);
         child.Add("value", 1);
@@ -347,7 +347,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_RecordMemberFailFastRetainsOnlyFirstNestedViolation()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "RecordFailFastNestedRuleValue",
@@ -364,7 +364,7 @@ public partial class AvroInlineRuleValidatorTests
               }]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var singleValue = new GenericRecord(schema);
         singleValue.Add("items", new[] { -1 });
         var manyValue = new GenericRecord(schema);
@@ -388,7 +388,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_RootArrayAndMapValuesShareNestedTraversal()
     {
-        const string arraySchemaText = """
+        const string ArraySchemaText = """
             {
               "type": "array",
               "confluent:rules": [{ "name": "array-size", "expr": "size(this) == 2" }],
@@ -398,7 +398,7 @@ public partial class AvroInlineRuleValidatorTests
               }
             }
             """;
-        const string mapSchemaText = """
+        const string MapSchemaText = """
             {
               "type": "map",
               "confluent:rules": [{ "name": "map-size", "expr": "size(this) == 1" }],
@@ -413,8 +413,8 @@ public partial class AvroInlineRuleValidatorTests
         {
             2, 12, (byte)'r', (byte)'e', (byte)'g', (byte)'i', (byte)'o', (byte)'n', 2, 0
         };
-        var arrayValidator = new AvroInlineRuleValidator(AvroSchema.Parse(arraySchemaText));
-        var mapValidator = new AvroInlineRuleValidator(AvroSchema.Parse(mapSchemaText));
+        var arrayValidator = new AvroInlineRuleValidator(AvroSchema.Parse(ArraySchemaText));
+        var mapValidator = new AvroInlineRuleValidator(AvroSchema.Parse(MapSchemaText));
 
         arrayValidator.Validate(arrayPayload, 17, failFast: false);
         mapValidator.Validate(mapPayload, 17, failFast: false);
@@ -433,7 +433,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_RecordRulesResolveStringMapKeys()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "MapMemberRuleRecord",
@@ -444,7 +444,7 @@ public partial class AvroInlineRuleValidatorTests
               "fields": [{ "name": "labels", "type": { "type": "map", "values": "string" } }]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var record = new GenericRecord(schema);
         record.Add("labels", new Dictionary<string, string> { ["region"] = "us" });
         byte[] payload = Serialize(record, schema);
@@ -470,7 +470,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_RecordMemberAliasesAndNullableNestedRecord()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "AliasRuleRecord",
@@ -488,7 +488,7 @@ public partial class AvroInlineRuleValidatorTests
               ]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var childSchema = (RecordSchema)((UnionSchema)schema.Fields[1].Schema)[1];
         var child = new GenericRecord(childSchema);
         child.Add("code", 7);
@@ -505,7 +505,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_NullableRecordFieldRuleResolvesSelectedBranchMembers()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "NullableFieldRuleRecord",
@@ -524,7 +524,7 @@ public partial class AvroInlineRuleValidatorTests
               }]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var childSchema = (RecordSchema)((UnionSchema)schema.Fields[0].Schema)[1];
         var child = new GenericRecord(childSchema);
         var record = new GenericRecord(schema);
@@ -551,7 +551,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_RecordUnionFieldRuleResolvesEverySelectedBranch()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "MultiRecordUnionFieldRule",
@@ -565,7 +565,7 @@ public partial class AvroInlineRuleValidatorTests
               }]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var union = (UnionSchema)schema.Fields[0].Schema;
         var record = new GenericRecord(schema);
         var validator = new AvroInlineRuleValidator(schema);
@@ -589,7 +589,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_MapMemberAndNestedRulesPreserveParentFirstOrder()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "map",
               "confluent:rules": [{ "name": "selected", "expr": "this.selected.code > 0" }],
@@ -604,7 +604,7 @@ public partial class AvroInlineRuleValidatorTests
               }
             }
             """;
-        var schema = (MapSchema)AvroSchema.Parse(schemaText);
+        var schema = (MapSchema)AvroSchema.Parse(SchemaText);
         var valueSchema = (RecordSchema)schema.ValueSchema;
         var invalidValue = new GenericRecord(valueSchema);
         invalidValue.Add("code", -1);
@@ -628,7 +628,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_MapMemberFailFastRetainsOnlyFirstNestedViolation()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "map",
               "confluent:rules": [{ "name": "selected", "expr": "has(this.selected)" }],
@@ -643,7 +643,7 @@ public partial class AvroInlineRuleValidatorTests
               }
             }
             """;
-        var schema = (MapSchema)AvroSchema.Parse(schemaText);
+        var schema = (MapSchema)AvroSchema.Parse(SchemaText);
         var valueSchema = (RecordSchema)schema.ValueSchema;
         var invalidValue = new GenericRecord(valueSchema);
         invalidValue.Add("code", -1);
@@ -674,7 +674,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_MapMemberSizeDemandUsesMatchedEntrySize()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "map",
               "confluent:rules": [{
@@ -690,13 +690,13 @@ public partial class AvroInlineRuleValidatorTests
               }
             }
             """;
-        var schema = (MapSchema)AvroSchema.Parse(schemaText);
+        var schema = (MapSchema)AvroSchema.Parse(SchemaText);
         byte[] payload = Serialize(
             new Dictionary<string, object>
             {
-                ["selected"] = TwoItems,
-                ["other"] = OnePositiveItem,
-                ["unreferenced"] = ThreePositiveItems
+                ["selected"] = s_twoItems,
+                ["other"] = s_onePositiveItem,
+                ["unreferenced"] = s_threePositiveItems
             },
             schema);
         var validator = new AvroInlineRuleValidator(schema);
@@ -716,7 +716,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_UnionMemberAndNestedRulesPreserveParentFirstOrder()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": [
                 "null",
@@ -733,7 +733,7 @@ public partial class AvroInlineRuleValidatorTests
               "confluent:rules": [{ "name": "selected", "expr": "this.code > 0" }]
             }
             """;
-        var schema = (UnionSchema)AvroSchema.Parse(schemaText);
+        var schema = (UnionSchema)AvroSchema.Parse(SchemaText);
         var valueSchema = (RecordSchema)schema[1];
         var invalidValue = new GenericRecord(valueSchema);
         invalidValue.Add("code", -1);
@@ -755,7 +755,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_UnionMemberFailFastRetainsOnlyFirstNestedViolation()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": [
                 "null",
@@ -777,7 +777,7 @@ public partial class AvroInlineRuleValidatorTests
               "confluent:rules": [{ "name": "selected", "expr": "has(this.items)" }]
             }
             """;
-        var schema = (UnionSchema)AvroSchema.Parse(schemaText);
+        var schema = (UnionSchema)AvroSchema.Parse(SchemaText);
         var valueSchema = (RecordSchema)schema[1];
         var singleValue = new GenericRecord(valueSchema);
         singleValue.Add("items", new[] { -1 });
@@ -802,14 +802,14 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_LogicalSchemaRetainsInlineRules()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "long",
               "logicalType": "timestamp-millis",
               "confluent:rules": [{ "name": "positive", "expr": "this > 0" }]
             }
             """;
-        var validator = new AvroInlineRuleValidator(AvroSchema.Parse(schemaText));
+        var validator = new AvroInlineRuleValidator(AvroSchema.Parse(SchemaText));
 
         validator.Validate(new byte[] { 84 }, 18, failFast: false);
         Assert.Throws<ValidationRulesFailedException>(() =>
@@ -821,7 +821,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_RecordSizeUsesFieldCount()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "SizedRecord",
@@ -840,7 +840,7 @@ public partial class AvroInlineRuleValidatorTests
               ]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var childSchema = (RecordSchema)schema.Fields[1].Schema;
         var child = new GenericRecord(childSchema);
         child.Add("name", "value");
@@ -859,7 +859,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_NullableAggregateMemberSizesUseSelectedBranches()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "NullableAggregateSizeRecord",
@@ -881,12 +881,12 @@ public partial class AvroInlineRuleValidatorTests
               ]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var childSchema = (RecordSchema)((UnionSchema)schema.Fields[2].Schema)[1];
         var child = new GenericRecord(childSchema);
         child.Add("code", 7);
         var record = new GenericRecord(schema);
-        record.Add("items", TwoItems);
+        record.Add("items", s_twoItems);
         record.Add("labels", new Dictionary<string, object> { ["a"] = 1 });
         record.Add("child", child);
 
@@ -901,7 +901,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_NullableAggregateFieldRuleAndParentSizeAllocateZeroBytes()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "NullableAggregateFieldRuleRecord",
@@ -916,7 +916,7 @@ public partial class AvroInlineRuleValidatorTests
               }]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var record = new GenericRecord(schema);
         record.Add("items", Enumerable.Range(1, 128).ToArray());
         byte[] payload = Serialize(record, schema);
@@ -937,7 +937,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_UnionMapFieldMemberAndNestedRulesShareTraversal()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "UnionMapFieldMemberRecord",
@@ -959,7 +959,7 @@ public partial class AvroInlineRuleValidatorTests
               }]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var mapSchema = (MapSchema)((UnionSchema)schema.Fields[0].Schema)[1];
         var valueSchema = (RecordSchema)mapSchema.ValueSchema;
         var value = new GenericRecord(valueSchema);
@@ -992,7 +992,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_SchemaRuledAggregateAndParentSizeAllocateZeroBytes()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "SchemaRuledAggregateSizeRecord",
@@ -1010,7 +1010,7 @@ public partial class AvroInlineRuleValidatorTests
               }]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var record = new GenericRecord(schema);
         record.Add("items", Enumerable.Range(1, 128).ToArray());
         byte[] payload = Serialize(record, schema);
@@ -1031,7 +1031,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_ConditionalSizeCountsOnlySelectedAggregate()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "ConditionalAggregateSizeRecord",
@@ -1046,16 +1046,16 @@ public partial class AvroInlineRuleValidatorTests
               ]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         int[] manyItems = Enumerable.Range(0, 128).ToArray();
         var selectLeft = new GenericRecord(schema);
         selectLeft.Add("flag", true);
-        selectLeft.Add("left", TwoItems);
+        selectLeft.Add("left", s_twoItems);
         selectLeft.Add("right", manyItems);
         var selectRight = new GenericRecord(schema);
         selectRight.Add("flag", false);
         selectRight.Add("left", manyItems);
-        selectRight.Add("right", TwoItems);
+        selectRight.Add("right", s_twoItems);
         byte[] leftPayload = Serialize(selectLeft, schema);
         byte[] rightPayload = Serialize(selectRight, schema);
         var validator = new AvroInlineRuleValidator(schema);
@@ -1077,7 +1077,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_FloatingArithmeticPreservesFloatingOperands()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "FloatingRuleRecord",
@@ -1088,7 +1088,7 @@ public partial class AvroInlineRuleValidatorTests
               }]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var record = new GenericRecord(schema);
         record.Add("value", 0.5d);
 
@@ -1109,7 +1109,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_MixedFloatingComparisonPreservesExactIntegerPrecision()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "FloatingPrecisionRuleRecord",
@@ -1123,7 +1123,7 @@ public partial class AvroInlineRuleValidatorTests
               }]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var record = new GenericRecord(schema);
         record.Add("value", 9007199254740992d);
 
@@ -1138,7 +1138,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_MixedFloatingArithmeticPreservesExactIntegerPrecision()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "FloatingArithmeticPrecisionRuleRecord",
@@ -1152,7 +1152,7 @@ public partial class AvroInlineRuleValidatorTests
               ]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var record = new GenericRecord(schema);
         record.Add("exact", 9007199254740993L);
         record.Add("floating", 1d);
@@ -1168,7 +1168,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_EqualAggregateMembersUseAvroValues()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "AggregateEqualityRecord",
@@ -1179,7 +1179,7 @@ public partial class AvroInlineRuleValidatorTests
               ]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var record = new GenericRecord(schema);
         int[] left = new[] { 1, 2 };
         int[] equalRight = new[] { 1, 2 };
@@ -1199,7 +1199,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_EqualRecordsMatchFieldsByName()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "ReorderedRecordEquality",
@@ -1230,7 +1230,7 @@ public partial class AvroInlineRuleValidatorTests
               ]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var leftSchema = (RecordSchema)schema.Fields[0].Schema;
         var rightSchema = (RecordSchema)schema.Fields[1].Schema;
         var left = new GenericRecord(leftSchema);
@@ -1263,7 +1263,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_IdenticallyEncodedAggregatesRequireCompatibleSchemas()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "AggregateSchemaEqualityRecord",
@@ -1274,10 +1274,10 @@ public partial class AvroInlineRuleValidatorTests
               ]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var record = new GenericRecord(schema);
-        record.Add("strings", OneString);
-        record.Add("bytes", OneBytes);
+        record.Add("strings", s_oneString);
+        record.Add("bytes", s_oneBytes);
         byte[] payload = Serialize(record, schema);
         var validator = new AvroInlineRuleValidator(schema);
 
@@ -1296,7 +1296,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_EqualNumericArraysUseCelValueTypes()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "NumericAggregateSchemaEqualityRecord",
@@ -1307,9 +1307,9 @@ public partial class AvroInlineRuleValidatorTests
               ]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var record = new GenericRecord(schema);
-        record.Add("ints", TwoItems);
+        record.Add("ints", s_twoItems);
         record.Add("longs", new long[] { 1, 2 });
         byte[] payload = Serialize(record, schema);
         var validator = new AvroInlineRuleValidator(schema);
@@ -1333,7 +1333,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_EqualUnionArraysIgnoreBranchOrdering()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "UnionOrderAggregateEqualityRecord",
@@ -1344,7 +1344,7 @@ public partial class AvroInlineRuleValidatorTests
               ]
             }
             """;
-        var validator = new AvroInlineRuleValidator(AvroSchema.Parse(schemaText));
+        var validator = new AvroInlineRuleValidator(AvroSchema.Parse(SchemaText));
         ReadOnlyMemory<byte> payload = new byte[]
         {
             2, 0, 2, 0,
@@ -1366,7 +1366,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_EqualUnionAndConcreteArraysUseSelectedBranch()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "UnionConcreteAggregateEqualityRecord",
@@ -1377,7 +1377,7 @@ public partial class AvroInlineRuleValidatorTests
               ]
             }
             """;
-        var validator = new AvroInlineRuleValidator(AvroSchema.Parse(schemaText));
+        var validator = new AvroInlineRuleValidator(AvroSchema.Parse(SchemaText));
         ReadOnlyMemory<byte> payload = new byte[]
         {
             2, 2, 2, 0,
@@ -1399,7 +1399,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_OverlappingUnionComparerGroupsUsePairCompatibility()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "OverlappingUnionAggregateEqualityRecord",
@@ -1411,7 +1411,7 @@ public partial class AvroInlineRuleValidatorTests
               ]
             }
             """;
-        var validator = new AvroInlineRuleValidator(AvroSchema.Parse(schemaText));
+        var validator = new AvroInlineRuleValidator(AvroSchema.Parse(SchemaText));
         ReadOnlyMemory<byte> payload = new byte[]
         {
             0,
@@ -1432,7 +1432,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_BytesLiteralDecodesHexEscapes()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "BytesLiteralRecord",
@@ -1440,7 +1440,7 @@ public partial class AvroInlineRuleValidatorTests
               "fields": [{ "name": "payload", "type": "bytes" }]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var record = new GenericRecord(schema);
         record.Add("payload", new byte[] { 0, 255 });
         var validator = new AvroInlineRuleValidator(schema);
@@ -1464,7 +1464,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_EqualStringLikeArraysUseCelValueTypes()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "StringAggregateSchemaEqualityRecord",
@@ -1481,7 +1481,7 @@ public partial class AvroInlineRuleValidatorTests
               ]
             }
             """;
-        var validator = new AvroInlineRuleValidator(AvroSchema.Parse(schemaText));
+        var validator = new AvroInlineRuleValidator(AvroSchema.Parse(SchemaText));
         ReadOnlyMemory<byte> equalPayload = new byte[]
         {
             4, 0, 2, 0,
@@ -1510,7 +1510,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_EqualAggregateMembersIgnoreSchemaAnnotations()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "AnnotatedAggregateEqualityRecord",
@@ -1528,10 +1528,10 @@ public partial class AvroInlineRuleValidatorTests
               ]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var record = new GenericRecord(schema);
-        record.Add("left", OneFloat);
-        record.Add("right", OneFloat);
+        record.Add("left", s_oneFloat);
+        record.Add("right", s_oneFloat);
         byte[] payload = Serialize(record, schema);
         var validator = new AvroInlineRuleValidator(schema);
 
@@ -1544,7 +1544,7 @@ public partial class AvroInlineRuleValidatorTests
 
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
-        record.Add("right", TwoFloat);
+        record.Add("right", s_twoFloat);
         ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(Serialize(record, schema), 27, failFast: false));
 
@@ -1555,7 +1555,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_EqualArraysIgnoreAvroBlockSegmentation()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "ArrayBlockEqualityRecord",
@@ -1566,7 +1566,7 @@ public partial class AvroInlineRuleValidatorTests
               ]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         ReadOnlyMemory<byte> payload = new byte[]
         {
             4, 2, 4, 0,       // left: one two-item block [1, 2]
@@ -1581,7 +1581,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_EqualMapsIgnoreEntryOrder()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "MapOrderEqualityRecord",
@@ -1592,7 +1592,7 @@ public partial class AvroInlineRuleValidatorTests
               ]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         ReadOnlyMemory<byte> payload = new byte[]
         {
             4, 2, (byte)'a', 2, 2, (byte)'b', 4, 0,
@@ -1610,7 +1610,7 @@ public partial class AvroInlineRuleValidatorTests
     [NotInParallel]
     public async Task Validate_EqualMapsUsePooledIndexWithoutAllocating()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "PooledMapEqualityRecord",
@@ -1621,7 +1621,7 @@ public partial class AvroInlineRuleValidatorTests
               ]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var left = new Dictionary<string, object>();
         var right = new Dictionary<string, object>();
         for (int index = 0; index < 17; index++)
@@ -1717,7 +1717,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_RecursivePayloadRejectsExcessiveValidationDepth()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "RecursiveValidationNode",
@@ -1731,7 +1731,7 @@ public partial class AvroInlineRuleValidatorTests
               ]
             }
             """;
-        var schema = AvroSchema.Parse(schemaText);
+        var schema = AvroSchema.Parse(SchemaText);
         var validator = new AvroInlineRuleValidator(schema);
 
         validator.Validate(
@@ -1763,7 +1763,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_RecursiveRecordPrefixRejectsExcessiveValidationDepth()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "RecursivePrefixNode",
@@ -1774,7 +1774,7 @@ public partial class AvroInlineRuleValidatorTests
               ]
             }
             """;
-        var validator = new AvroInlineRuleValidator(AvroSchema.Parse(schemaText));
+        var validator = new AvroInlineRuleValidator(AvroSchema.Parse(SchemaText));
 
         validator.Validate(
             CreatePayload(AvroInlineRuleValidator.MaximumValidationDepth),
@@ -1800,7 +1800,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_RecursiveFieldRuleRejectsExcessiveValidationDepth()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "RecursiveFieldWrapper",
@@ -1817,7 +1817,7 @@ public partial class AvroInlineRuleValidatorTests
               }]
             }
             """;
-        var validator = new AvroInlineRuleValidator(AvroSchema.Parse(schemaText));
+        var validator = new AvroInlineRuleValidator(AvroSchema.Parse(SchemaText));
         int maximumNodeCount = AvroInlineRuleValidator.MaximumValidationDepth - 1;
 
         validator.Validate(
@@ -1844,7 +1844,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_RecursiveAndFiniteAggregateSchemasCompareSelectedValues()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "RecursiveFiniteEqualityRecord",
@@ -1875,7 +1875,7 @@ public partial class AvroInlineRuleValidatorTests
               ]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var leftSchema = (RecordSchema)schema.Fields[0].Schema;
         var rightSchema = (RecordSchema)schema.Fields[1].Schema;
         var left = new GenericRecord(leftSchema);
@@ -1900,7 +1900,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_ConditionalAggregateEqualityUsesSelectedComparer()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "ConditionalAggregateEqualityRecord",
@@ -1914,7 +1914,7 @@ public partial class AvroInlineRuleValidatorTests
               ]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         ReadOnlyMemory<byte> payload = new byte[]
         {
             4, 2, 4, 0,
@@ -1929,7 +1929,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_ConditionalAggregateEqualityPreservesNaNSemantics()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "ConditionalNaNAggregateEqualityRecord",
@@ -1943,7 +1943,7 @@ public partial class AvroInlineRuleValidatorTests
               ]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var record = new GenericRecord(schema);
         record.Add("left", new[] { double.NaN });
         record.Add("right", new[] { double.NaN });
@@ -1959,7 +1959,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_NaNIsUnequalAndUnordered()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "NaNComparisonRecord",
@@ -1973,7 +1973,7 @@ public partial class AvroInlineRuleValidatorTests
               }]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var record = new GenericRecord(schema);
         record.Add("value", double.NaN);
 
@@ -1988,7 +1988,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_IdenticallyEncodedNaNAggregatesUseSemanticEquality()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "NaNAggregateEqualityRecord",
@@ -1999,7 +1999,7 @@ public partial class AvroInlineRuleValidatorTests
               ]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var record = new GenericRecord(schema);
         record.Add("left", new[] { double.NaN });
         record.Add("right", new[] { double.NaN });
@@ -2015,14 +2015,14 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_IdenticallyEncodedRootNaNAggregateUsesSemanticEquality()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "array",
               "items": "double",
               "confluent:rules": [{ "name": "not-equal", "expr": "this != this" }]
             }
             """;
-        var schema = (ArraySchema)AvroSchema.Parse(schemaText);
+        var schema = (ArraySchema)AvroSchema.Parse(SchemaText);
         using var stream = new MemoryStream();
         var encoder = new BinaryEncoder(stream);
         new GenericDatumWriter<object>(schema).Write(new[] { double.NaN }, encoder);
@@ -2039,14 +2039,14 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_ArrayRuleWithoutSizeDoesNotRequireSizeStorage()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "array",
               "items": "int",
               "confluent:rules": [{ "name": "always", "expr": "true" }]
             }
             """;
-        var schema = (ArraySchema)AvroSchema.Parse(schemaText);
+        var schema = (ArraySchema)AvroSchema.Parse(SchemaText);
         using var stream = new MemoryStream();
         var encoder = new BinaryEncoder(stream);
         int[] values = new[] { 1, 2 };
@@ -2061,7 +2061,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_EnumRuleUsesSymbolName()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "EnumRuleRecord",
@@ -2072,7 +2072,7 @@ public partial class AvroInlineRuleValidatorTests
               }]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var enumSchema = (EnumSchema)schema.Fields[0].Schema;
         var record = new GenericRecord(schema);
         var validator = new AvroInlineRuleValidator(schema);
@@ -2098,7 +2098,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_InvalidEnumOrdinalIsRejected()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "InvalidEnumRuleRecord",
@@ -2109,7 +2109,7 @@ public partial class AvroInlineRuleValidatorTests
               }]
             }
             """;
-        var validator = new AvroInlineRuleValidator(AvroSchema.Parse(schemaText));
+        var validator = new AvroInlineRuleValidator(AvroSchema.Parse(SchemaText));
 
         SchemaRegistryRuleException exception = Assert.Throws<SchemaRegistryRuleException>(() =>
             validator.Validate(new byte[] { 4 }, 35, failFast: false));
@@ -2120,7 +2120,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_InvalidBooleanEncodingIsRejectedByReadAndSkipPaths()
     {
-        const string readSchemaText = """
+        const string ReadSchemaText = """
             {
               "type": "record",
               "name": "InvalidBooleanReadRecord",
@@ -2131,7 +2131,7 @@ public partial class AvroInlineRuleValidatorTests
               }]
             }
             """;
-        const string skipSchemaText = """
+        const string SkipSchemaText = """
             {
               "type": "record",
               "name": "InvalidBooleanSkipRecord",
@@ -2139,8 +2139,8 @@ public partial class AvroInlineRuleValidatorTests
               "fields": [{ "name": "enabled", "type": "boolean" }]
             }
             """;
-        var readValidator = new AvroInlineRuleValidator(AvroSchema.Parse(readSchemaText));
-        var skipValidator = new AvroInlineRuleValidator(AvroSchema.Parse(skipSchemaText));
+        var readValidator = new AvroInlineRuleValidator(AvroSchema.Parse(ReadSchemaText));
+        var skipValidator = new AvroInlineRuleValidator(AvroSchema.Parse(SkipSchemaText));
 
         SchemaRegistryRuleException readException = Assert.Throws<SchemaRegistryRuleException>(() =>
             readValidator.Validate(new byte[] { 2 }, 35, failFast: false));
@@ -2188,7 +2188,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Serializer_UsesRulesFromResolvedRegistrySchema()
     {
-        const string runtimeSchemaText = """
+        const string RuntimeSchemaText = """
             {
               "type": "record",
               "name": "IntegratedRuleRecord",
@@ -2203,7 +2203,7 @@ public partial class AvroInlineRuleValidatorTests
                 SchemaType = SchemaType.Avro,
                 SchemaString = IntegrationSchema
             });
-        var runtimeSchema = (RecordSchema)AvroSchema.Parse(runtimeSchemaText);
+        var runtimeSchema = (RecordSchema)AvroSchema.Parse(RuntimeSchemaText);
         var record = new GenericRecord(runtimeSchema);
         record.Add("age", -1);
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(
@@ -2225,7 +2225,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Serializer_AutoRegisterUsesRulesFromExistingRegistrySchema()
     {
-        const string runtimeSchemaText = """
+        const string RuntimeSchemaText = """
             {
               "type": "record",
               "name": "IntegratedRuleRecord",
@@ -2248,7 +2248,7 @@ public partial class AvroInlineRuleValidatorTests
                 "validation-topic-value",
                 Arg.Any<CancellationToken>())
             .Returns(registeredSchema);
-        var runtimeSchema = (RecordSchema)AvroSchema.Parse(runtimeSchemaText);
+        var runtimeSchema = (RecordSchema)AvroSchema.Parse(RuntimeSchemaText);
         var record = new GenericRecord(runtimeSchema);
         record.Add("age", -1);
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(
@@ -2272,7 +2272,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Serializer_ResolvesReferencedRegistryRulesBeforeValidation()
     {
-        const string runtimeSchemaText = """
+        const string RuntimeSchemaText = """
             {
               "type": "record",
               "name": "ReferenceRoot",
@@ -2287,7 +2287,7 @@ public partial class AvroInlineRuleValidatorTests
               }]
             }
             """;
-        const string registeredChildSchemaText = """
+        const string RegisteredChildSchemaText = """
             {
               "type": "record",
               "name": "ReferencedChild",
@@ -2299,7 +2299,7 @@ public partial class AvroInlineRuleValidatorTests
               }]
             }
             """;
-        const string registeredRootSchemaText = """
+        const string RegisteredRootSchemaText = """
             {
               "type": "record",
               "name": "ReferenceRoot",
@@ -2313,14 +2313,14 @@ public partial class AvroInlineRuleValidatorTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = SchemaType.Avro,
-                SchemaString = registeredChildSchemaText
+                SchemaString = RegisteredChildSchemaText
             });
         _ = await registry.RegisterSchemaAsync(
             "validation-topic-value",
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = SchemaType.Avro,
-                SchemaString = registeredRootSchemaText,
+                SchemaString = RegisteredRootSchemaText,
                 References =
                 [
                     new SchemaReference
@@ -2331,7 +2331,7 @@ public partial class AvroInlineRuleValidatorTests
                     }
                 ]
             });
-        var runtimeSchema = (RecordSchema)AvroSchema.Parse(runtimeSchemaText);
+        var runtimeSchema = (RecordSchema)AvroSchema.Parse(RuntimeSchemaText);
         var runtimeChildSchema = (RecordSchema)runtimeSchema.Fields[0].Schema;
         var child = new GenericRecord(runtimeChildSchema);
         child.Add("code", -1);
@@ -2616,13 +2616,13 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Deserializer_BeforeDomainMigrationResolvesTargetReferences()
     {
-        const string childSchemaText = """
+        const string ChildSchemaText = """
             {"type":"record","name":"ReferencedChild","namespace":"Dekaf.Tests","fields":[{"name":"code","type":"int","confluent:rules":[{"name":"code-positive","expr":"this > 0"}]}]}
             """;
-        const string writerSchemaText = """
+        const string WriterSchemaText = """
             {"type":"record","name":"MigrationReferenceRoot","namespace":"Dekaf.Tests","fields":[{"name":"age","type":"int"}]}
             """;
-        const string targetSchemaText = """
+        const string TargetSchemaText = """
             {"type":"record","name":"MigrationReferenceRoot","namespace":"Dekaf.Tests","fields":[{"name":"child","type":"Dekaf.Tests.ReferencedChild"}]}
             """;
         using var registry = new MockSchemaRegistryClient();
@@ -2631,21 +2631,21 @@ public partial class AvroInlineRuleValidatorTests
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = SchemaType.Avro,
-                SchemaString = childSchemaText
+                SchemaString = ChildSchemaText
             });
         int writerSchemaId = await registry.RegisterSchemaAsync(
             "validation-topic-value",
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = SchemaType.Avro,
-                SchemaString = writerSchemaText
+                SchemaString = WriterSchemaText
             });
         _ = await registry.RegisterSchemaAsync(
             "validation-topic-value",
             new Dekaf.SchemaRegistry.Schema
             {
                 SchemaType = SchemaType.Avro,
-                SchemaString = targetSchemaText,
+                SchemaString = TargetSchemaText,
                 References =
                 [
                     new SchemaReference
@@ -2661,14 +2661,14 @@ public partial class AvroInlineRuleValidatorTests
                 }
             });
         var names = new SchemaNames();
-        _ = AvroSchema.Parse(childSchemaText, names);
-        var targetSchema = (RecordSchema)AvroSchema.Parse(targetSchemaText, names);
+        _ = AvroSchema.Parse(ChildSchemaText, names);
+        var targetSchema = (RecordSchema)AvroSchema.Parse(TargetSchemaText, names);
         var childSchema = (RecordSchema)targetSchema.Fields[0].Schema;
         var child = new GenericRecord(childSchema);
         child.Add("code", 1);
         var target = new GenericRecord(targetSchema);
         target.Add("child", child);
-        var writerSchema = (RecordSchema)AvroSchema.Parse(writerSchemaText);
+        var writerSchema = (RecordSchema)AvroSchema.Parse(WriterSchemaText);
         var writer = new GenericRecord(writerSchema);
         writer.Add("age", 1);
         var calls = new List<string>();
@@ -2722,7 +2722,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_UnionBranchWithoutReferencedMemberTreatsItAsMissing()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "UnionMissingRecord",
@@ -2736,7 +2736,7 @@ public partial class AvroInlineRuleValidatorTests
               }]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var branch = (RecordSchema)((UnionSchema)schema.Fields[0].Schema)[1];
         var value = new GenericRecord(branch);
         value.Add("name", "dekaf");
@@ -2751,7 +2751,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_UnionBranchWithoutNestedReferencedMemberTreatsItAsMissing()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "NestedUnionMissingRecord",
@@ -2787,7 +2787,7 @@ public partial class AvroInlineRuleValidatorTests
               }]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var branch = (RecordSchema)((UnionSchema)schema.Fields[0].Schema)[1];
         var childSchema = (RecordSchema)branch.Fields[0].Schema;
         var child = new GenericRecord(childSchema);
@@ -2805,7 +2805,7 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_CanonicalAndAliasReferencesResolveSameField()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "AliasedMemberRecord",
@@ -2813,7 +2813,7 @@ public partial class AvroInlineRuleValidatorTests
               "fields": [{ "name": "newName", "aliases": ["oldName"], "type": "string" }]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var record = new GenericRecord(schema);
         record.Add("newName", "dekaf");
 
@@ -2851,19 +2851,19 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Provider_RegisteredSchemaPreservesResolvedReferenceRules()
     {
-        const string referenceSchemaText = """
+        const string ReferenceSchemaText = """
             {"type":"record","name":"ReferencedChild","namespace":"Dekaf.Tests","fields":[{"name":"code","type":"int","confluent:rules":[{"name":"code","expr":"this > 0"}]}]}
             """;
-        const string rootSchemaText = """
+        const string RootSchemaText = """
             {"type":"record","name":"ReferenceRoot","namespace":"Dekaf.Tests","fields":[{"name":"child","type":"Dekaf.Tests.ReferencedChild"}]}
             """;
         var names = new SchemaNames();
-        _ = AvroSchema.Parse(referenceSchemaText, names);
-        var resolvedSchema = (RecordSchema)AvroSchema.Parse(rootSchemaText, names);
+        _ = AvroSchema.Parse(ReferenceSchemaText, names);
+        var resolvedSchema = (RecordSchema)AvroSchema.Parse(RootSchemaText, names);
         var registrySchema = new Dekaf.SchemaRegistry.Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = rootSchemaText,
+            SchemaString = RootSchemaText,
             References =
             [
                 new SchemaReference
@@ -2890,14 +2890,14 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Provider_RegisteredSchemaIgnoresUnusedReference()
     {
-        const string rootSchemaText = """
+        const string RootSchemaText = """
             {"type":"record","name":"ReferenceRoot","namespace":"Dekaf.Tests","fields":[{"name":"code","type":"int","confluent:rules":[{"name":"code","expr":"this > 0"}]}]}
             """;
-        var resolvedSchema = (RecordSchema)AvroSchema.Parse(rootSchemaText);
+        var resolvedSchema = (RecordSchema)AvroSchema.Parse(RootSchemaText);
         var registrySchema = new Dekaf.SchemaRegistry.Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = rootSchemaText,
+            SchemaString = RootSchemaText,
             References =
             [
                 new SchemaReference
@@ -2920,19 +2920,19 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Provider_ExecutorUsesRegisteredResolvedReferenceSchema()
     {
-        const string referenceSchemaText = """
+        const string ReferenceSchemaText = """
             {"type":"record","name":"ReferencedChild","namespace":"Dekaf.Tests","fields":[{"name":"code","type":"int","confluent:rules":[{"name":"code","expr":"this > 0"}]}]}
             """;
-        const string rootSchemaText = """
+        const string RootSchemaText = """
             {"type":"record","name":"ReferenceRoot","namespace":"Dekaf.Tests","fields":[{"name":"child","type":"Dekaf.Tests.ReferencedChild"}]}
             """;
         var names = new SchemaNames();
-        _ = AvroSchema.Parse(referenceSchemaText, names);
-        var resolvedSchema = (RecordSchema)AvroSchema.Parse(rootSchemaText, names);
+        _ = AvroSchema.Parse(ReferenceSchemaText, names);
+        var resolvedSchema = (RecordSchema)AvroSchema.Parse(RootSchemaText, names);
         var registrySchema = new Dekaf.SchemaRegistry.Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = rootSchemaText,
+            SchemaString = RootSchemaText,
             References =
             [
                 new SchemaReference

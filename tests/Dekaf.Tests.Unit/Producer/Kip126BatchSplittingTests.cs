@@ -246,7 +246,7 @@ public sealed class Kip126BatchSplittingTests
     [Test]
     public async Task SplitAndReenqueue_ReplacesSourceBufferMemoryReservation()
     {
-        const string topic = "kip-126-accounting";
+        const string Topic = "kip-126-accounting";
         var options = new ProducerOptions
         {
             BootstrapServers = ["localhost:9092"],
@@ -256,13 +256,13 @@ public sealed class Kip126BatchSplittingTests
             LingerMs = 60_000
         };
         var accumulator = new RecordAccumulator(options, new CompressionCodecRegistry());
-        MetadataManager metadataManager = AccumulatorTestHelpers.CreateMetadataManager(topic, partitionCount: 1);
+        MetadataManager metadataManager = AccumulatorTestHelpers.CreateMetadataManager(Topic, partitionCount: 1);
         try
         {
             for (int i = 0; i < 4; i++)
             {
                 await Assert.That(await accumulator.AppendAsync(
-                    topic,
+                    Topic,
                     partition: 0,
                     timestamp: 1_000 + i,
                     PooledMemory.Null,
@@ -300,7 +300,7 @@ public sealed class Kip126BatchSplittingTests
     [Test]
     public async Task SplitAndReenqueue_ChildStaysCoveredByFlushCheckpointOfSource()
     {
-        const string topic = "kip-126-flush-checkpoint";
+        const string Topic = "kip-126-flush-checkpoint";
         var options = new ProducerOptions
         {
             BootstrapServers = ["localhost:9092"],
@@ -310,12 +310,12 @@ public sealed class Kip126BatchSplittingTests
             LingerMs = 60_000
         };
         var accumulator = new RecordAccumulator(options, new CompressionCodecRegistry());
-        MetadataManager metadataManager = AccumulatorTestHelpers.CreateMetadataManager(topic, partitionCount: 1);
+        MetadataManager metadataManager = AccumulatorTestHelpers.CreateMetadataManager(Topic, partitionCount: 1);
         try
         {
             for (int i = 0; i < 4; i++)
             {
-                await Assert.That(await AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, topic)).IsTrue();
+                await Assert.That(await AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, Topic)).IsTrue();
             }
 
             // The flush seals the source, so its checkpoint covers the source (#3386).
@@ -350,7 +350,7 @@ public sealed class Kip126BatchSplittingTests
     public async Task SplitAndReenqueue_PreservesOrderSequencesAndDeliveryOwnership(
         BufferMemoryAllocationStrategy allocationStrategy)
     {
-        const string topic = "kip-126";
+        const string Topic = "kip-126";
         var options = new ProducerOptions
         {
             BootstrapServers = ["localhost:9092"],
@@ -361,7 +361,7 @@ public sealed class Kip126BatchSplittingTests
             LingerMs = 0
         };
         var sourcePool = new ValueTaskSourcePool<RecordMetadata>();
-        var sourceBuilder = new PartitionBatch(new TopicPartition(topic, 0), options);
+        var sourceBuilder = new PartitionBatch(new TopicPartition(Topic, 0), options);
         sourceBuilder.SetSplitBatchSizeLimit(4096);
         var tasks = new ValueTask<RecordMetadata>[4];
         var callbacks = new RecordMetadata[4];
@@ -387,13 +387,13 @@ public sealed class Kip126BatchSplittingTests
         sourceBatch.CountedRetries = 1;
 
         var accumulator = new RecordAccumulator(options, new CompressionCodecRegistry());
-        MetadataManager metadataManager = AccumulatorTestHelpers.CreateMetadataManager(topic, partitionCount: 1);
+        MetadataManager metadataManager = AccumulatorTestHelpers.CreateMetadataManager(Topic, partitionCount: 1);
         var drained = new List<ReadyBatch>();
         try
         {
-            accumulator.MutePartition(new TopicPartition(topic, 0));
+            accumulator.MutePartition(new TopicPartition(Topic, 0));
             await Assert.That(accumulator.SplitAndReenqueue(sourceBatch, sourceBatch.Generation)).IsTrue();
-            accumulator.UnmutePartition(new TopicPartition(topic, 0));
+            accumulator.UnmutePartition(new TopicPartition(Topic, 0));
 
             ReadyBatch rejectedSplit = await DrainOneAsync(accumulator, metadataManager);
             await Assert.That(rejectedSplit.RecordCount).IsEqualTo(4);
@@ -438,7 +438,7 @@ public sealed class Kip126BatchSplittingTests
     [Test]
     public async Task SplitForSenderRetry_SignalsSenderWhenCompressedChildrenAreReady()
     {
-        const string topic = "sender-retry-split";
+        const string Topic = "sender-retry-split";
         var options = new ProducerOptions
         {
             BootstrapServers = ["localhost:9092"],
@@ -447,7 +447,7 @@ public sealed class Kip126BatchSplittingTests
             CompressionType = CompressionType.Gzip,
             LingerMs = 0
         };
-        var sourceBuilder = new PartitionBatch(new TopicPartition(topic, 0), options);
+        var sourceBuilder = new PartitionBatch(new TopicPartition(Topic, 0), options);
         sourceBuilder.SetSplitBatchSizeLimit(4096);
         for (int i = 0; i < 8; i++)
         {
@@ -461,7 +461,7 @@ public sealed class Kip126BatchSplittingTests
         source.TrySetMemoryReleased();
 
         await using var accumulator = new RecordAccumulator(options, new CompressionCodecRegistry());
-        await using MetadataManager metadataManager = AccumulatorTestHelpers.CreateMetadataManager(topic, partitionCount: 1);
+        await using MetadataManager metadataManager = AccumulatorTestHelpers.CreateMetadataManager(Topic, partitionCount: 1);
         int senderWakeups = 0;
         List<ReadyBatch> children = accumulator.SplitForSenderRetry(
             source,
@@ -504,7 +504,7 @@ public sealed class Kip126BatchSplittingTests
     [Test]
     public async Task SplitForSenderRetry_LaterChildBuildFails_DiscardsUnstartedPreSerializationTasks()
     {
-        const string topic = "sender-retry-split-failure";
+        const string Topic = "sender-retry-split-failure";
         var options = new ProducerOptions
         {
             BootstrapServers = ["localhost:9092"],
@@ -513,7 +513,7 @@ public sealed class Kip126BatchSplittingTests
             CompressionType = CompressionType.Gzip,
             LingerMs = 0
         };
-        var sourceBuilder = new PartitionBatch(new TopicPartition(topic, 0), options);
+        var sourceBuilder = new PartitionBatch(new TopicPartition(Topic, 0), options);
         sourceBuilder.SetSplitBatchSizeLimit(4096);
         for (int i = 0; i < 8; i++)
         {
@@ -553,22 +553,22 @@ public sealed class Kip126BatchSplittingTests
     [Test]
     public async Task Drain_AdaptiveBatchExpandsLocally_SplitsAndReenqueues()
     {
-        const string topic = "adaptive-local-split";
-        const int recordCount = 100;
-        const int maxRequestSize = 512;
+        const string Topic = "adaptive-local-split";
+        const int RecordCount = 100;
+        const int MaxRequestSize = 512;
         var options = new ProducerOptions
         {
             BootstrapServers = ["localhost:9092"],
             BatchSize = 256,
-            MaxRequestSize = maxRequestSize,
+            MaxRequestSize = MaxRequestSize,
             BufferMemory = 1024 * 1024,
             CompressionType = CompressionType.Gzip,
             LingerMs = 60_000
         };
         var codecs = new CompressionCodecRegistry();
-        codecs.Register(new SizeSensitiveCompressionCodec(maxRequestSize, options.BatchSize));
+        codecs.Register(new SizeSensitiveCompressionCodec(MaxRequestSize, options.BatchSize));
         await using var accumulator = new RecordAccumulator(options, codecs);
-        await using MetadataManager metadataManager = AccumulatorTestHelpers.CreateMetadataManager(topic, partitionCount: 1);
+        await using MetadataManager metadataManager = AccumulatorTestHelpers.CreateMetadataManager(Topic, partitionCount: 1);
 
         // Model a topic that has learned a strong ratio, allowing the adaptive parent
         // to grow well beyond BatchSize before its actual compression ratio is known.
@@ -577,12 +577,12 @@ public sealed class Kip126BatchSplittingTests
             "_compressionRatioEstimator");
         for (int i = 0; i < 200; i++)
         {
-            estimator.Update(topic, CompressionType.Gzip, observedRatio: 0.1);
+            estimator.Update(Topic, CompressionType.Gzip, observedRatio: 0.1);
         }
 
-        for (int i = 0; i < recordCount; i++)
+        for (int i = 0; i < RecordCount; i++)
         {
-            await Assert.That(await AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, topic)).IsTrue();
+            await Assert.That(await AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, Topic)).IsTrue();
         }
 
         await AccumulatorTestHelpers.SealAllAsync(accumulator);
@@ -592,7 +592,7 @@ public sealed class Kip126BatchSplittingTests
         accumulator.Drain(
             metadataManager,
             readyNodes,
-            maxRequestSize,
+            MaxRequestSize,
             firstDrain,
             new Stack<List<ReadyBatch>>());
 
@@ -601,7 +601,7 @@ public sealed class Kip126BatchSplittingTests
 
         int drainedRecords = 0;
         int childCount = 0;
-        while (drainedRecords < recordCount)
+        while (drainedRecords < RecordCount)
         {
             ReadyBatch child = await DrainOneAsync(accumulator, metadataManager);
             await Assert.That(child.IsRetry).IsFalse();
@@ -611,7 +611,7 @@ public sealed class Kip126BatchSplittingTests
         }
 
         await Assert.That(childCount).IsGreaterThan(1);
-        await Assert.That(drainedRecords).IsEqualTo(recordCount);
+        await Assert.That(drainedRecords).IsEqualTo(RecordCount);
         await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
         await Assert.That(accumulator.HasPendingWork()).IsFalse();
     }

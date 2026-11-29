@@ -7,8 +7,8 @@ public class RentedBufferWriterTests
     [Test]
     public async Task Write_And_DetachBuffer_ReturnsCorrectLengthAndPreservesPrefix()
     {
-        const int offset = 4;
-        using var writer = RentedBufferWriter.Rent(initialCapacity: 64, offset: offset);
+        const int Offset = 4;
+        using var writer = RentedBufferWriter.Rent(initialCapacity: 64, offset: Offset);
 
         // Write some data after the reserved prefix
         Span<byte> span = writer.GetSpan(3);
@@ -26,9 +26,9 @@ public class RentedBufferWriterTests
 
             // Prefix bytes at index 0..3 should be zero (freshly rented, not written to)
             // The written payload starts at index 4
-            await Assert.That(array[offset]).IsEqualTo((byte)0xAA);
-            await Assert.That(array[offset + 1]).IsEqualTo((byte)0xBB);
-            await Assert.That(array[offset + 2]).IsEqualTo((byte)0xCC);
+            await Assert.That(array[Offset]).IsEqualTo((byte)0xAA);
+            await Assert.That(array[Offset + 1]).IsEqualTo((byte)0xBB);
+            await Assert.That(array[Offset + 2]).IsEqualTo((byte)0xCC);
         }
         finally
         {
@@ -39,9 +39,9 @@ public class RentedBufferWriterTests
     [Test]
     public async Task Growth_PreservesPrefix_And_WrittenPayload()
     {
-        const int offset = 4;
+        const int Offset = 4;
         // Use a tiny initial capacity to force growth
-        using var writer = RentedBufferWriter.Rent(initialCapacity: 8, offset: offset);
+        using var writer = RentedBufferWriter.Rent(initialCapacity: 8, offset: Offset);
 
         // Write the prefix area manually via GetSpan at construction time isn't possible,
         // so write a known pattern into the data area, force a grow, then verify.
@@ -62,14 +62,14 @@ public class RentedBufferWriterTests
 
         try
         {
-            await Assert.That(length).IsEqualTo(offset + 5);
+            await Assert.That(length).IsEqualTo(Offset + 5);
 
             // Verify the original payload survived the copy
-            await Assert.That(array[offset]).IsEqualTo((byte)0x01);
-            await Assert.That(array[offset + 1]).IsEqualTo((byte)0x02);
-            await Assert.That(array[offset + 2]).IsEqualTo((byte)0x03);
-            await Assert.That(array[offset + 3]).IsEqualTo((byte)0x04);
-            await Assert.That(array[offset + 4]).IsEqualTo((byte)0x05);
+            await Assert.That(array[Offset]).IsEqualTo((byte)0x01);
+            await Assert.That(array[Offset + 1]).IsEqualTo((byte)0x02);
+            await Assert.That(array[Offset + 2]).IsEqualTo((byte)0x03);
+            await Assert.That(array[Offset + 3]).IsEqualTo((byte)0x04);
+            await Assert.That(array[Offset + 4]).IsEqualTo((byte)0x05);
         }
         finally
         {

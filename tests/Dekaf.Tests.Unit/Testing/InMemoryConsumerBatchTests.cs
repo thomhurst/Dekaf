@@ -9,25 +9,25 @@ namespace Dekaf.Tests.Unit.Testing;
 
 public sealed class InMemoryConsumerBatchTests
 {
-    private static readonly TopicPartition Partition0 = new("topic", 0);
-    private static readonly TopicPartition Partition1 = new("topic", 1);
+    private static readonly TopicPartition s_partition0 = new("topic", 0);
+    private static readonly TopicPartition s_partition1 = new("topic", 1);
 
     [Test]
     public async Task ConsumeBatchAsync_YieldsOnePartitionPerBatch()
     {
         InMemoryKafkaCluster cluster = await CreateClusterAsync(partition0: 3, partition1: 2);
         await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, OffsetCommitMode.Manual);
-        consumer.Assign(Partition0, Partition1);
+        consumer.Assign(s_partition0, s_partition1);
         await using IAsyncEnumerator<ConsumeBatch<string, string>> batches = consumer.ConsumeBatchAsync().GetAsyncEnumerator();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
-        await Assert.That(batches.Current.TopicPartition).IsEqualTo(Partition0);
+        await Assert.That(batches.Current.TopicPartition).IsEqualTo(s_partition0);
         await Assert.That(Values(batches.Current)).IsEquivalentTo(["p0-0", "p0-1", "p0-2"]);
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
-        await Assert.That(batches.Current.TopicPartition).IsEqualTo(Partition1);
+        await Assert.That(batches.Current.TopicPartition).IsEqualTo(s_partition1);
         await Assert.That(Values(batches.Current)).IsEquivalentTo(["p1-0", "p1-1"]);
-        await Assert.That(consumer.GetPosition(Partition0)).IsEqualTo(3);
+        await Assert.That(consumer.GetPosition(s_partition0)).IsEqualTo(3);
     }
 
     [Test]
@@ -37,7 +37,7 @@ public sealed class InMemoryConsumerBatchTests
     {
         InMemoryKafkaCluster cluster = await CreateClusterAsync(partition0: 2, partition1: 2);
         await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, OffsetCommitMode.Manual);
-        consumer.Assign(Partition0, Partition1);
+        consumer.Assign(s_partition0, s_partition1);
 
         var partitions = new List<TopicPartition>();
         if (raw)
@@ -58,7 +58,7 @@ public sealed class InMemoryConsumerBatchTests
         }
 
         // Skipped batches are redelivered, but only after the other partition's batch.
-        await Assert.That(partitions).IsEquivalentTo([Partition0, Partition1, Partition0]);
+        await Assert.That(partitions).IsEquivalentTo([s_partition0, s_partition1, s_partition0]);
     }
 
     [Test]
@@ -66,7 +66,7 @@ public sealed class InMemoryConsumerBatchTests
     {
         InMemoryKafkaCluster cluster = await CreateClusterAsync(partition0: 2, partition1: 0);
         await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, OffsetCommitMode.Manual);
-        consumer.Assign(Partition0);
+        consumer.Assign(s_partition0);
         await using IAsyncEnumerator<ConsumeBatch<string, string>> batches = consumer.ConsumeBatchAsync().GetAsyncEnumerator();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
@@ -80,7 +80,7 @@ public sealed class InMemoryConsumerBatchTests
     {
         InMemoryKafkaCluster cluster = await CreateClusterAsync(partition0: 3, partition1: 0);
         await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, OffsetCommitMode.Manual);
-        consumer.Assign(Partition0);
+        consumer.Assign(s_partition0);
         await using IAsyncEnumerator<ConsumeBatch<string, string>> batches = consumer.ConsumeBatchAsync().GetAsyncEnumerator();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
@@ -106,10 +106,10 @@ public sealed class InMemoryConsumerBatchTests
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         _ = Offsets(batches.Current);
-        await Assert.That(cluster.GetCommittedOffset("group", Partition0)).IsNull();
+        await Assert.That(cluster.GetCommittedOffset("group", s_partition0)).IsNull();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
-        await Assert.That(cluster.GetCommittedOffset("group", Partition0)).IsEqualTo(3);
+        await Assert.That(cluster.GetCommittedOffset("group", s_partition0)).IsEqualTo(3);
     }
 
     [Test]
@@ -117,7 +117,7 @@ public sealed class InMemoryConsumerBatchTests
     {
         InMemoryKafkaCluster cluster = await CreateClusterAsync(partition0: 3, partition1: 0);
         await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, OffsetCommitMode.Manual);
-        consumer.Assign(Partition0);
+        consumer.Assign(s_partition0);
         await using IAsyncEnumerator<ConsumeBatch<string, string>> batches = consumer.ConsumeBatchAsync().GetAsyncEnumerator();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
@@ -130,7 +130,7 @@ public sealed class InMemoryConsumerBatchTests
         }
 
         await consumer.CommitAsync();
-        await Assert.That(cluster.GetCommittedOffset("group", Partition0)).IsEqualTo(2);
+        await Assert.That(cluster.GetCommittedOffset("group", s_partition0)).IsEqualTo(2);
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         await Assert.That(Offsets(batches.Current)).IsEquivalentTo([2L]);
@@ -141,7 +141,7 @@ public sealed class InMemoryConsumerBatchTests
     {
         InMemoryKafkaCluster cluster = await CreateClusterAsync(partition0: 3, partition1: 0);
         await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, OffsetCommitMode.Manual);
-        consumer.Assign(Partition0);
+        consumer.Assign(s_partition0);
         await foreach (ConsumeBatch<string, string> batch in consumer.ConsumeBatchAsync())
         {
             _ = Offsets(batch);
@@ -149,8 +149,8 @@ public sealed class InMemoryConsumerBatchTests
         }
 
         await consumer.CommitAsync();
-        await Assert.That(cluster.GetCommittedOffset("group", Partition0)).IsEqualTo(3);
-        await Assert.That(consumer.GetPosition(Partition0)).IsEqualTo(3);
+        await Assert.That(cluster.GetCommittedOffset("group", s_partition0)).IsEqualTo(3);
+        await Assert.That(consumer.GetPosition(s_partition0)).IsEqualTo(3);
     }
 
     [Test]
@@ -158,7 +158,7 @@ public sealed class InMemoryConsumerBatchTests
     {
         InMemoryKafkaCluster cluster = await CreateClusterAsync(partition0: 3, partition1: 0);
         await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, OffsetCommitMode.Manual);
-        consumer.Assign(Partition0);
+        consumer.Assign(s_partition0);
         await foreach (ConsumeBatch<string, string> batch in consumer.ConsumeBatchAsync())
         {
             foreach (ConsumeResult<string, string> record in batch)
@@ -173,7 +173,7 @@ public sealed class InMemoryConsumerBatchTests
             break;
         }
 
-        await Assert.That(consumer.GetPosition(Partition0)).IsEqualTo(2);
+        await Assert.That(consumer.GetPosition(s_partition0)).IsEqualTo(2);
         await using IAsyncEnumerator<ConsumeBatch<string, string>> batches = consumer.ConsumeBatchAsync().GetAsyncEnumerator();
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         await Assert.That(Offsets(batches.Current)).IsEquivalentTo([2L]);
@@ -184,7 +184,7 @@ public sealed class InMemoryConsumerBatchTests
     {
         InMemoryKafkaCluster cluster = await CreateClusterAsync(partition0: 3, partition1: 0);
         await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, OffsetCommitMode.Manual);
-        consumer.Assign(Partition0);
+        consumer.Assign(s_partition0);
         await foreach (ConsumeBatch<string, string> batch in consumer.ConsumeBatchAsync())
         {
             using ConsumeBatch<string, string>.Enumerator records = batch.GetEnumerator();
@@ -194,11 +194,11 @@ public sealed class InMemoryConsumerBatchTests
             break;
         }
 
-        await Assert.That(cluster.GetCommittedOffset("group", Partition0)).IsEqualTo(1);
-        await Assert.That(consumer.GetPosition(Partition0)).IsEqualTo(1);
+        await Assert.That(cluster.GetCommittedOffset("group", s_partition0)).IsEqualTo(1);
+        await Assert.That(consumer.GetPosition(s_partition0)).IsEqualTo(1);
         await consumer.CommitAsync();
-        await Assert.That(cluster.GetCommittedOffset("group", Partition0)).IsEqualTo(2);
-        await Assert.That(consumer.GetPosition(Partition0)).IsEqualTo(2);
+        await Assert.That(cluster.GetCommittedOffset("group", s_partition0)).IsEqualTo(2);
+        await Assert.That(consumer.GetPosition(s_partition0)).IsEqualTo(2);
     }
 
     [Test]
@@ -213,7 +213,7 @@ public sealed class InMemoryConsumerBatchTests
             OffsetStoreTiming = OffsetStoreTiming.OnDelivery
         }))
         {
-            consumer.Assign(Partition0);
+            consumer.Assign(s_partition0);
             await foreach (ConsumeBatch<string, string> batch in consumer.ConsumeBatchAsync())
             {
                 using ConsumeBatch<string, string>.Enumerator records = batch.GetEnumerator();
@@ -223,11 +223,11 @@ public sealed class InMemoryConsumerBatchTests
                 break;
             }
 
-            await Assert.That(cluster.GetCommittedOffset("group", Partition0)).IsEqualTo(1);
+            await Assert.That(cluster.GetCommittedOffset("group", s_partition0)).IsEqualTo(1);
             await consumer.CloseAsync();
         }
 
-        await Assert.That(cluster.GetCommittedOffset("group", Partition0)).IsEqualTo(2);
+        await Assert.That(cluster.GetCommittedOffset("group", s_partition0)).IsEqualTo(2);
     }
 
     [Test]
@@ -235,7 +235,7 @@ public sealed class InMemoryConsumerBatchTests
     {
         InMemoryKafkaCluster cluster = await CreateClusterAsync(partition0: 2, partition1: 0);
         await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, OffsetCommitMode.Manual);
-        consumer.Assign(Partition0);
+        consumer.Assign(s_partition0);
         await foreach (ConsumeBatch<string, string> batch in consumer.ConsumeBatchAsync())
         {
             _ = Offsets(batch);
@@ -246,7 +246,7 @@ public sealed class InMemoryConsumerBatchTests
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         await Assert.That(Offsets(batches.Current)).IsEquivalentTo([0L, 1L]);
         await consumer.CommitAsync();
-        await Assert.That(cluster.GetCommittedOffset("group", Partition0)).IsEqualTo(2);
+        await Assert.That(cluster.GetCommittedOffset("group", s_partition0)).IsEqualTo(2);
     }
 
     [Test]
@@ -254,7 +254,7 @@ public sealed class InMemoryConsumerBatchTests
     {
         InMemoryKafkaCluster cluster = await CreateClusterAsync(partition0: 2, partition1: 0);
         await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, OffsetCommitMode.Manual);
-        consumer.Assign(Partition0);
+        consumer.Assign(s_partition0);
         await foreach (ConsumeRawBatch batch in consumer.ConsumeRawBatchAsync())
         {
             foreach (ConsumeRawRecord _ in batch)
@@ -265,7 +265,7 @@ public sealed class InMemoryConsumerBatchTests
         }
 
         await consumer.CommitAsync();
-        await Assert.That(cluster.GetCommittedOffset("group", Partition0)).IsEqualTo(2);
+        await Assert.That(cluster.GetCommittedOffset("group", s_partition0)).IsEqualTo(2);
     }
 
     [Test]
@@ -273,7 +273,7 @@ public sealed class InMemoryConsumerBatchTests
     {
         InMemoryKafkaCluster cluster = await CreateClusterAsync(partition0: 3, partition1: 1);
         await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, OffsetCommitMode.Manual);
-        consumer.Assign(Partition0, Partition1);
+        consumer.Assign(s_partition0, s_partition1);
         await using IAsyncEnumerator<ConsumeBatch<string, string>> batches = consumer.ConsumeBatchAsync().GetAsyncEnumerator();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
@@ -281,15 +281,15 @@ public sealed class InMemoryConsumerBatchTests
         foreach (ConsumeResult<string, string> record in batches.Current)
         {
             delivered.Add(record.Offset);
-            consumer.Pause(Partition0);
+            consumer.Pause(s_partition0);
         }
 
         await Assert.That(delivered).IsEquivalentTo([0L]);
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
-        await Assert.That(batches.Current.TopicPartition).IsEqualTo(Partition1);
+        await Assert.That(batches.Current.TopicPartition).IsEqualTo(s_partition1);
         _ = Offsets(batches.Current);
 
-        consumer.Resume(Partition0);
+        consumer.Resume(s_partition0);
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         await Assert.That(Offsets(batches.Current)).IsEquivalentTo([1L, 2L]);
     }
@@ -299,7 +299,7 @@ public sealed class InMemoryConsumerBatchTests
     {
         InMemoryKafkaCluster cluster = await CreateClusterAsync(partition0: 3, partition1: 0);
         await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, OffsetCommitMode.Manual);
-        consumer.Assign(Partition0);
+        consumer.Assign(s_partition0);
         await using IAsyncEnumerator<ConsumeBatch<string, string>> batches = consumer.ConsumeBatchAsync().GetAsyncEnumerator();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
@@ -320,7 +320,7 @@ public sealed class InMemoryConsumerBatchTests
     {
         InMemoryKafkaCluster cluster = await CreateClusterAsync(partition0: 3, partition1: 0);
         await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, OffsetCommitMode.Auto);
-        consumer.Assign(Partition0);
+        consumer.Assign(s_partition0);
         await using IAsyncEnumerator<ConsumeBatch<string, string>> batches = consumer.ConsumeBatchAsync().GetAsyncEnumerator();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
@@ -334,7 +334,7 @@ public sealed class InMemoryConsumerBatchTests
         await Assert.That(delivered).IsEquivalentTo([0L]);
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         await Assert.That(Offsets(batches.Current)).IsEquivalentTo([0L, 1L, 2L]);
-        await Assert.That(cluster.GetCommittedOffset("group", Partition0)).IsNull();
+        await Assert.That(cluster.GetCommittedOffset("group", s_partition0)).IsNull();
     }
 
     [Test]
@@ -342,7 +342,7 @@ public sealed class InMemoryConsumerBatchTests
     {
         InMemoryKafkaCluster cluster = await CreateClusterAsync(partition0: 3, partition1: 0);
         await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, OffsetCommitMode.Manual);
-        consumer.Assign(Partition0);
+        consumer.Assign(s_partition0);
         await using IAsyncEnumerator<ConsumeBatch<string, string>> batches = consumer.ConsumeBatchAsync().GetAsyncEnumerator();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
@@ -350,7 +350,7 @@ public sealed class InMemoryConsumerBatchTests
         foreach (ConsumeResult<string, string> record in batches.Current)
         {
             delivered.Add(record.Offset);
-            consumer.IncrementalUnassign([Partition0]);
+            consumer.IncrementalUnassign([s_partition0]);
             consumer.IncrementalAssign([new TopicPartitionOffset("topic", 0, 0)]);
         }
 
@@ -396,7 +396,7 @@ public sealed class InMemoryConsumerBatchTests
             OffsetCommitMode = OffsetCommitMode.Manual,
             IsolationLevel = IsolationLevel.ReadCommitted
         });
-        consumer.Assign(Partition0);
+        consumer.Assign(s_partition0);
         await using IAsyncEnumerator<ConsumeBatch<string, string>> batches = consumer.ConsumeBatchAsync().GetAsyncEnumerator();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
@@ -421,7 +421,7 @@ public sealed class InMemoryConsumerBatchTests
         }
 
         await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, OffsetCommitMode.Manual);
-        consumer.Assign(Partition0);
+        consumer.Assign(s_partition0);
         await using IAsyncEnumerator<ConsumeRawBatch> batches = consumer.ConsumeRawBatchAsync().GetAsyncEnumerator();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
@@ -438,7 +438,7 @@ public sealed class InMemoryConsumerBatchTests
         }
 
         await Assert.That(records).IsEquivalentTo([(0L, "key", "value", "trace=abc")]);
-        await Assert.That(consumer.GetPosition(Partition0)).IsEqualTo(0);
+        await Assert.That(consumer.GetPosition(s_partition0)).IsEqualTo(0);
     }
 
     private static async Task<InMemoryKafkaCluster> CreateClusterAsync(int partition0, int partition1)

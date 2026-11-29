@@ -1471,7 +1471,7 @@ public class DependencyInjectionTests
     [Test]
     public async Task AddConfluentConfigs_NestedAspireJson_BindsDefaultAndNamedClients()
     {
-        const string json = """
+        const string Json = """
             {
               "ConnectionStrings": {
                 "kafka": "aspire-default:9092",
@@ -1517,7 +1517,7 @@ public class DependencyInjectionTests
               }
             }
             """;
-        using var jsonStream = new MemoryStream(Encoding.UTF8.GetBytes(json));
+        using var jsonStream = new MemoryStream(Encoding.UTF8.GetBytes(Json));
         IConfigurationRoot configuration = new ConfigurationBuilder()
             .AddJsonStream(jsonStream)
             .Build();

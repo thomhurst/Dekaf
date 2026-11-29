@@ -6,13 +6,13 @@ namespace Dekaf.Tests.Unit.StressTests;
 
 public sealed class StallDetectorTests
 {
-    private static readonly TimeSpan CaptureAfter = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan ExitAfter = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan s_captureAfter = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_exitAfter = TimeSpan.FromMinutes(5);
 
     [Test]
     public async Task Observe_BeforeCaptureThreshold_DoesNothing()
     {
-        var detector = new StallDetector(CaptureAfter, ExitAfter);
+        var detector = new StallDetector(s_captureAfter, s_exitAfter);
         detector.Reset(messageCount: 42, TimeSpan.Zero);
 
         StallAction action = detector.Observe(messageCount: 42, TimeSpan.FromSeconds(29));
@@ -23,10 +23,10 @@ public sealed class StallDetectorTests
     [Test]
     public async Task Observe_Stalled_CapturesOnceUntilProgressResumes()
     {
-        var detector = new StallDetector(CaptureAfter, ExitAfter);
+        var detector = new StallDetector(s_captureAfter, s_exitAfter);
         detector.Reset(messageCount: 42, TimeSpan.Zero);
 
-        StallAction first = detector.Observe(messageCount: 42, CaptureAfter);
+        StallAction first = detector.Observe(messageCount: 42, s_captureAfter);
         StallAction repeated = detector.Observe(messageCount: 42, TimeSpan.FromMinutes(1));
         StallAction resumed = detector.Observe(messageCount: 43, TimeSpan.FromMinutes(2));
         StallAction secondStall = detector.Observe(messageCount: 43, TimeSpan.FromMinutes(2.5));
@@ -40,11 +40,11 @@ public sealed class StallDetectorTests
     [Test]
     public async Task Observe_AtExitThreshold_CapturesAndExits()
     {
-        var detector = new StallDetector(CaptureAfter, ExitAfter);
+        var detector = new StallDetector(s_captureAfter, s_exitAfter);
         detector.Reset(messageCount: 42, TimeSpan.Zero);
-        _ = detector.Observe(messageCount: 42, CaptureAfter);
+        _ = detector.Observe(messageCount: 42, s_captureAfter);
 
-        StallAction action = detector.Observe(messageCount: 42, ExitAfter);
+        StallAction action = detector.Observe(messageCount: 42, s_exitAfter);
 
         await Assert.That(action).IsEqualTo(StallAction.CaptureAndExit);
     }
@@ -52,11 +52,11 @@ public sealed class StallDetectorTests
     [Test]
     public async Task Observe_FirstObservationAfterExitThreshold_CapturesBeforeExit()
     {
-        var detector = new StallDetector(CaptureAfter, ExitAfter);
+        var detector = new StallDetector(s_captureAfter, s_exitAfter);
         detector.Reset(messageCount: 42, TimeSpan.Zero);
 
-        StallAction capture = detector.Observe(messageCount: 42, ExitAfter);
-        StallAction exit = detector.Observe(messageCount: 42, ExitAfter);
+        StallAction capture = detector.Observe(messageCount: 42, s_exitAfter);
+        StallAction exit = detector.Observe(messageCount: 42, s_exitAfter);
 
         await Assert.That(capture).IsEqualTo(StallAction.Capture);
         await Assert.That(exit).IsEqualTo(StallAction.CaptureAndExit);

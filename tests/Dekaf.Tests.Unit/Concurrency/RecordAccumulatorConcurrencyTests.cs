@@ -31,8 +31,8 @@ public class RecordAccumulatorConcurrencyTests
         // Verify that concurrent AppendAsync calls to different partitions
         // all succeed without losing any messages.
 
-        const int taskCount = 8;
-        const int messagesPerTask = 100;
+        const int TaskCount = 8;
+        const int MessagesPerTask = 100;
         ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
@@ -40,9 +40,9 @@ public class RecordAccumulatorConcurrencyTests
 
         try
         {
-            Task[] tasks = Enumerable.Range(0, taskCount).Select(async taskIndex =>
+            Task[] tasks = Enumerable.Range(0, TaskCount).Select(async taskIndex =>
             {
-                for (int i = 0; i < messagesPerTask; i++)
+                for (int i = 0; i < MessagesPerTask; i++)
                 {
                     int partition = taskIndex; // Each task gets its own partition
                     PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
@@ -68,7 +68,7 @@ public class RecordAccumulatorConcurrencyTests
 
             await Task.WhenAll(tasks);
 
-            await Assert.That(successCount).IsEqualTo(taskCount * messagesPerTask);
+            await Assert.That(successCount).IsEqualTo(TaskCount * MessagesPerTask);
         }
         finally
         {
@@ -83,8 +83,8 @@ public class RecordAccumulatorConcurrencyTests
         // Multiple threads appending to the SAME partition tests the CAS-based
         // batch rotation logic under contention.
 
-        const int taskCount = 8;
-        const int messagesPerTask = 50;
+        const int TaskCount = 8;
+        const int MessagesPerTask = 50;
         ProducerOptions options = CreateTestOptions(batchSize: 512); // Small batch to force rotation
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
@@ -96,9 +96,9 @@ public class RecordAccumulatorConcurrencyTests
             // Barrier(8) across 25 reps = 200 threads blocking on SignalAndWait,
             // causing thread pool starvation and deadlock. The concurrent Tasks
             // still race against each other without the barrier.
-            Task[] tasks = Enumerable.Range(0, taskCount).Select(async taskIndex =>
+            Task[] tasks = Enumerable.Range(0, TaskCount).Select(async taskIndex =>
             {
-                for (int i = 0; i < messagesPerTask; i++)
+                for (int i = 0; i < MessagesPerTask; i++)
                 {
                     PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                     var key = new PooledMemory(null, 0, isNull: true);
@@ -123,7 +123,7 @@ public class RecordAccumulatorConcurrencyTests
 
             await Task.WhenAll(tasks);
 
-            await Assert.That(successCount).IsEqualTo(taskCount * messagesPerTask);
+            await Assert.That(successCount).IsEqualTo(TaskCount * MessagesPerTask);
         }
         finally
         {
@@ -138,8 +138,8 @@ public class RecordAccumulatorConcurrencyTests
         // Test fire-and-forget sync append path under contention.
         // TryAppendSync uses lock-free CAS for memory reservation.
 
-        const int taskCount = 8;
-        const int messagesPerTask = 100;
+        const int TaskCount = 8;
+        const int MessagesPerTask = 100;
         ProducerOptions options = CreateTestOptions(batchSize: 512);
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
@@ -147,9 +147,9 @@ public class RecordAccumulatorConcurrencyTests
 
         try
         {
-            Task[] tasks = Enumerable.Range(0, taskCount).Select(taskIndex => Task.Run(() =>
+            Task[] tasks = Enumerable.Range(0, TaskCount).Select(taskIndex => Task.Run(() =>
             {
-                for (int i = 0; i < messagesPerTask; i++)
+                for (int i = 0; i < MessagesPerTask; i++)
                 {
                     PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                     var key = new PooledMemory(null, 0, isNull: true);
@@ -174,7 +174,7 @@ public class RecordAccumulatorConcurrencyTests
 
             await Task.WhenAll(tasks);
 
-            await Assert.That(successCount).IsEqualTo(taskCount * messagesPerTask);
+            await Assert.That(successCount).IsEqualTo(TaskCount * MessagesPerTask);
         }
         finally
         {
@@ -189,10 +189,10 @@ public class RecordAccumulatorConcurrencyTests
         // TryReserveMemory and ReleaseMemory use atomic updates. Under contention,
         // the final BufferedBytes must equal (reserved - released).
 
-        const int taskCount = 8;
-        const int opsPerTask = 200;
-        const int recordSize = 100;
-        ProducerOptions options = CreateTestOptions(bufferMemory: (ulong)(taskCount * opsPerTask * recordSize * 2));
+        const int TaskCount = 8;
+        const int OpsPerTask = 200;
+        const int RecordSize = 100;
+        ProducerOptions options = CreateTestOptions(bufferMemory: (ulong)(TaskCount * OpsPerTask * RecordSize * 2));
         var accumulator = new RecordAccumulator(options);
 
         try
@@ -200,19 +200,19 @@ public class RecordAccumulatorConcurrencyTests
             long totalReserved = 0L;
             long totalReleased = 0L;
 
-            Task[] tasks = Enumerable.Range(0, taskCount).Select(taskIndex => Task.Run(() =>
+            Task[] tasks = Enumerable.Range(0, TaskCount).Select(taskIndex => Task.Run(() =>
             {
-                for (int i = 0; i < opsPerTask; i++)
+                for (int i = 0; i < OpsPerTask; i++)
                 {
-                    if (accumulator.TryReserveMemory(recordSize))
+                    if (accumulator.TryReserveMemory(RecordSize))
                     {
-                        Interlocked.Add(ref totalReserved, recordSize);
+                        Interlocked.Add(ref totalReserved, RecordSize);
 
                         // Release half the time to create contention
                         if (i % 2 == 0)
                         {
-                            accumulator.ReleaseMemory(recordSize);
-                            Interlocked.Add(ref totalReleased, recordSize);
+                            accumulator.ReleaseMemory(RecordSize);
+                            Interlocked.Add(ref totalReleased, RecordSize);
                         }
                     }
                 }
@@ -236,8 +236,8 @@ public class RecordAccumulatorConcurrencyTests
         // experience backpressure but not deadlock. TryAppendWithCompletion is
         // allowed to return false so the production caller can fall back to slow path.
 
-        const int taskCount = 4;
-        const int messagesPerTask = 20;
+        const int TaskCount = 4;
+        const int MessagesPerTask = 20;
         // Very small buffer to trigger backpressure
         ProducerOptions options = CreateTestOptions(batchSize: 256, bufferMemory: 2048);
         var accumulator = new RecordAccumulator(options);
@@ -275,9 +275,9 @@ public class RecordAccumulatorConcurrencyTests
                 catch (ObjectDisposedException) { }
             });
 
-            Task[] tasks = Enumerable.Range(0, taskCount).Select(async taskIndex =>
+            Task[] tasks = Enumerable.Range(0, TaskCount).Select(async taskIndex =>
             {
-                for (int i = 0; i < messagesPerTask; i++)
+                for (int i = 0; i < MessagesPerTask; i++)
                 {
                     try
                     {
@@ -321,7 +321,7 @@ public class RecordAccumulatorConcurrencyTests
             await drainTask;
 
             // All attempts should have either succeeded, hit backpressure, or been cancelled.
-            await Assert.That(successCount + backpressureCount + cancelledCount).IsEqualTo(taskCount * messagesPerTask);
+            await Assert.That(successCount + backpressureCount + cancelledCount).IsEqualTo(TaskCount * MessagesPerTask);
             // At least some messages should have succeeded
             await Assert.That(successCount).IsGreaterThan(0);
         }
@@ -338,8 +338,8 @@ public class RecordAccumulatorConcurrencyTests
         // Tests the race between AppendAsync adding messages and ExpireLingerAsync
         // sealing batches for delivery. No batches should be lost or double-sealed.
 
-        const int appendTasks = 4;
-        const int messagesPerTask = 50;
+        const int AppendTasks = 4;
+        const int MessagesPerTask = 50;
         ProducerOptions options = CreateTestOptions(batchSize: 512, lingerMs: 1); // Very short linger
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
@@ -387,9 +387,9 @@ public class RecordAccumulatorConcurrencyTests
                 catch (ObjectDisposedException) { }
             });
 
-            Task[] appendTaskList = Enumerable.Range(0, appendTasks).Select(async taskIndex =>
+            Task[] appendTaskList = Enumerable.Range(0, AppendTasks).Select(async taskIndex =>
             {
-                for (int i = 0; i < messagesPerTask; i++)
+                for (int i = 0; i < MessagesPerTask; i++)
                 {
                     PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                     var key = new PooledMemory(null, 0, isNull: true);
@@ -419,7 +419,7 @@ public class RecordAccumulatorConcurrencyTests
             await lingerTask;
             await drainTask;
 
-            await Assert.That(successCount).IsEqualTo(appendTasks * messagesPerTask);
+            await Assert.That(successCount).IsEqualTo(AppendTasks * MessagesPerTask);
         }
         finally
         {
@@ -435,8 +435,8 @@ public class RecordAccumulatorConcurrencyTests
         // deadlock or lose messages. Appends should either succeed or throw
         // ObjectDisposedException / OperationCanceledException.
 
-        const int taskCount = 4;
-        const int messagesPerTask = 20;
+        const int TaskCount = 4;
+        const int MessagesPerTask = 20;
         ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
@@ -450,9 +450,9 @@ public class RecordAccumulatorConcurrencyTests
             // on all code paths.
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 
-            Task[] appendTasks = Enumerable.Range(0, taskCount).Select(taskIndex => Task.Run(async () =>
+            Task[] appendTasks = Enumerable.Range(0, TaskCount).Select(taskIndex => Task.Run(async () =>
             {
-                for (int i = 0; i < messagesPerTask; i++)
+                for (int i = 0; i < MessagesPerTask; i++)
                 {
                     try
                     {
@@ -497,7 +497,7 @@ public class RecordAccumulatorConcurrencyTests
             // Wait for all tasks to complete - should NOT hang
             await Task.WhenAll(appendTasks).WaitAsync(TimeSpan.FromSeconds(30));
             // Every message was either appended or failed cleanly
-            await Assert.That(successCount + failedCount).IsEqualTo(taskCount * messagesPerTask);
+            await Assert.That(successCount + failedCount).IsEqualTo(TaskCount * MessagesPerTask);
         }
         finally
         {

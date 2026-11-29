@@ -15,7 +15,7 @@ namespace Dekaf.Tests.Unit.Consumer;
 /// </summary>
 public sealed class MalformedRecordTailConsumeTests
 {
-    private static readonly TopicPartition Partition = new("malformed-tail", 0);
+    private static readonly TopicPartition s_partition = new("malformed-tail", 0);
 
     public enum ConsumeApi
     {
@@ -49,7 +49,7 @@ public sealed class MalformedRecordTailConsumeTests
 
     private static async Task AssertCorruptionSurfacesWithoutStagingOffsets(RecordBatch batch, ConsumeApi api)
     {
-        var pending = PendingFetchData.Create(Partition.Topic, Partition.Partition, [batch]);
+        var pending = PendingFetchData.Create(s_partition.Topic, s_partition.Partition, [batch]);
         await Assert.That(pending.FetchEndOffsetExclusive).IsEqualTo(3L);
         await using KafkaConsumer<string, string> consumer = CreateConsumer(pending);
 
@@ -67,8 +67,8 @@ public sealed class MalformedRecordTailConsumeTests
         await Assert.That(exception).IsNotNull();
         await Assert.That(exception!.IsRetriable).IsFalse();
         await Assert.That(delivered).IsEmpty();
-        await Assert.That(consumer.DirtyStoredOffsetsForTest.ContainsKey(Partition)).IsFalse();
-        await Assert.That(GetDictionary(consumer, "_positions")[Partition]).IsEqualTo(0L);
+        await Assert.That(consumer.DirtyStoredOffsetsForTest.ContainsKey(s_partition)).IsFalse();
+        await Assert.That(GetDictionary(consumer, "_positions")[s_partition]).IsEqualTo(0L);
     }
 
     private static async Task ConsumeAsync(KafkaConsumer<string, string> consumer, ConsumeApi api, List<long> delivered)
@@ -128,8 +128,8 @@ public sealed class MalformedRecordTailConsumeTests
 
         byte[] bytes = buffer.WrittenSpan.ToArray();
         // baseOffset(8) + batchLength(4) + partitionLeaderEpoch(4) + magic(1) + crc(4) + attributes(2).
-        const int lastOffsetDeltaPosition = 23;
-        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(bytes.AsSpan(lastOffsetDeltaPosition), 2);
+        const int LastOffsetDeltaPosition = 23;
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(bytes.AsSpan(LastOffsetDeltaPosition), 2);
         System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(
             bytes.AsSpan(RecordBatch.TotalBatchHeaderSize - sizeof(int)),
             3);
@@ -148,11 +148,11 @@ public sealed class MalformedRecordTailConsumeTests
             },
             Serializers.String,
             Serializers.String);
-        consumer.Assign([Partition]);
+        consumer.Assign([s_partition]);
 
         GetField("_initialized").SetValue(consumer, true);
-        GetDictionary(consumer, "_fetchPositions").TryAdd(Partition, 0);
-        GetDictionary(consumer, "_positions").TryAdd(Partition, 0);
+        GetDictionary(consumer, "_fetchPositions").TryAdd(s_partition, 0);
+        GetDictionary(consumer, "_positions").TryAdd(s_partition, 0);
         ((Queue<PendingFetchData>)GetField("_pendingFetches").GetValue(consumer)!).Enqueue(fetch);
         GetField("_pendingFetchDepth").SetValue(consumer, 1);
         return consumer;

@@ -14,8 +14,8 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
     private const int MessagesPerPartition = 100;
     private const int InitialMessagesPerPartition = 20;
     private const int FinalMessagesPerPartition = 10;
-    private static readonly int[] InitialReplicas = [1, 2];
-    private static readonly int[] TargetReplicas = [3, 2];
+    private static readonly int[] s_initialReplicas = [1, 2];
+    private static readonly int[] s_targetReplicas = [3, 2];
 
     [Test]
     [Arguments(true)]
@@ -64,7 +64,7 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
 
             await Task.WhenAll(production, brokerStartup).ConfigureAwait(false);
             brokerStopped = false;
-            await WaitForAssignmentAsync(admin, topic, TargetReplicas, expectedLeader: 3, cancellationToken)
+            await WaitForAssignmentAsync(admin, topic, s_targetReplicas, expectedLeader: 3, cancellationToken)
                 .ConfigureAwait(false);
             await ProduceRangeAsync(
                     producer,
@@ -146,7 +146,7 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
 
             await Task.WhenAll(production, brokerStartup).ConfigureAwait(false);
             brokerStopped = false;
-            await WaitForAssignmentAsync(admin, topic, TargetReplicas, expectedLeader: 3, cancellationToken)
+            await WaitForAssignmentAsync(admin, topic, s_targetReplicas, expectedLeader: 3, cancellationToken)
                 .ConfigureAwait(false);
             await ProduceRangeAsync(
                     producer,
@@ -208,7 +208,7 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
                 .ConfigureAwait(false);
 
             await CancelReassignmentAsync(admin, topic, cancellationToken).ConfigureAwait(false);
-            await WaitForAssignmentAsync(admin, topic, InitialReplicas, expectedLeader: null, cancellationToken)
+            await WaitForAssignmentAsync(admin, topic, s_initialReplicas, expectedLeader: null, cancellationToken)
                 .ConfigureAwait(false);
 
             await ProduceRangeAsync(
@@ -238,7 +238,7 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
         var assignments = new Dictionary<int, IReadOnlyList<int>>(PartitionCount);
         for (int partition = 0; partition < PartitionCount; partition++)
         {
-            assignments.Add(partition, InitialReplicas);
+            assignments.Add(partition, s_initialReplicas);
         }
 
         await admin.CreateTopicsAsync(
@@ -256,7 +256,7 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
             }
         ], cancellationToken: cancellationToken).ConfigureAwait(false);
 
-        await WaitForAssignmentAsync(admin, topic, InitialReplicas, expectedLeader: 1, cancellationToken)
+        await WaitForAssignmentAsync(admin, topic, s_initialReplicas, expectedLeader: 1, cancellationToken)
             .ConfigureAwait(false);
         return topic;
     }
@@ -413,7 +413,7 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
         {
             reassignments.Add(
                 new TopicPartition(topic, partition),
-                NewPartitionReassignment.ToReplicas(TargetReplicas));
+                NewPartitionReassignment.ToReplicas(s_targetReplicas));
         }
 
         await admin.AlterPartitionReassignmentsAsync(reassignments, cancellationToken: cancellationToken)

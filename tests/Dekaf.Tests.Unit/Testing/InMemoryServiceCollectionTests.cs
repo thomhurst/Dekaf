@@ -13,7 +13,7 @@ namespace Dekaf.Tests.Unit.Testing;
 
 public sealed class InMemoryServiceCollectionTests
 {
-    private static readonly string[] ClientKeys = ["orders", "invoices"];
+    private static readonly string[] s_clientKeys = ["orders", "invoices"];
 
     [Test]
     public async Task AddDekafInMemory_FallbackClientsAreSingletonsAcrossScopes()
@@ -32,7 +32,7 @@ public sealed class InMemoryServiceCollectionTests
         var services = new ServiceCollection();
         services.AddDekaf(builder =>
         {
-            foreach (string key in ClientKeys)
+            foreach (string key in s_clientKeys)
             {
                 builder.AddProducer<string, string>(key, p => p.WithBootstrapServers("unused:9092"));
                 builder.AddConsumer<string, string>(key, c => c.WithBootstrapServers("unused:9092").WithGroupId(key));

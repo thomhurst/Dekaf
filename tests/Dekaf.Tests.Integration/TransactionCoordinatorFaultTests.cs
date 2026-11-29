@@ -16,12 +16,12 @@ namespace Dekaf.Tests.Integration;
 [NotInParallel("TransactionFaultKafkaContainer")]
 public sealed class TransactionCoordinatorFaultTests(TransactionFaultKafkaContainer kafka)
 {
-    private static readonly TimeSpan TestTimeout = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan s_testTimeout = TimeSpan.FromMinutes(2);
 
     [Test]
     public async Task InitTransactions_CoordinatorResponseBeyondMaxBlock_TimesOutAndRecovers()
     {
-        using var testTimeout = new CancellationTokenSource(TestTimeout);
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
         CancellationToken cancellationToken = testTimeout.Token;
         string topic = await kafka.CreateTestTopicAsync();
         await WarmTransactionCoordinatorAsync(cancellationToken);
@@ -60,7 +60,7 @@ public sealed class TransactionCoordinatorFaultTests(TransactionFaultKafkaContai
     [Test]
     public async Task SendOffsets_CoordinatorResponseBeyondMaxBlock_TimesOutAndRecovers()
     {
-        using var testTimeout = new CancellationTokenSource(TestTimeout);
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
         CancellationToken cancellationToken = testTimeout.Token;
         string topic = await kafka.CreateTestTopicAsync();
         await WarmTransactionCoordinatorAsync(cancellationToken);
@@ -103,7 +103,7 @@ public sealed class TransactionCoordinatorFaultTests(TransactionFaultKafkaContai
     [Test]
     public async Task Abort_CoordinatorResponseDelayed_RecoversWithoutVisibility()
     {
-        using var testTimeout = new CancellationTokenSource(TestTimeout);
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
         CancellationToken cancellationToken = testTimeout.Token;
         string topic = await kafka.CreateTestTopicAsync();
 

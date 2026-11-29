@@ -15,7 +15,7 @@ namespace Dekaf.Tests.Unit.ShareConsumer;
 
 public sealed partial class ShareConsumerRenewalTests
 {
-    private static readonly Guid TopicId = Guid.Parse("01234567-89ab-cdef-0123-456789abcdef");
+    private static readonly Guid s_topicId = Guid.Parse("01234567-89ab-cdef-0123-456789abcdef");
 
     [Test]
     public async Task ShareFetch_Renewal_UsesV2AndZeroFetchLimits()
@@ -572,7 +572,7 @@ public sealed partial class ShareConsumerRenewalTests
                 [
                     new ShareFetchResponseTopic
                     {
-                        TopicId = TopicId,
+                        TopicId = s_topicId,
                         Partitions =
                         [
                             new ShareFetchResponsePartition
@@ -616,7 +616,7 @@ public sealed partial class ShareConsumerRenewalTests
                 [
                     new ShareFetchResponseTopic
                     {
-                        TopicId = TopicId,
+                        TopicId = s_topicId,
                         Partitions =
                         [
                             new ShareFetchResponsePartition
@@ -669,7 +669,7 @@ public sealed partial class ShareConsumerRenewalTests
                 [
                     new ShareAcknowledgeResponseTopic
                     {
-                        TopicId = TopicId,
+                        TopicId = s_topicId,
                         Partitions =
                         [
                             new ShareAcknowledgeResponsePartition
@@ -1529,7 +1529,7 @@ public sealed partial class ShareConsumerRenewalTests
                 {
                     ErrorCode = ErrorCode.None,
                     Name = "topic",
-                    TopicId = TopicId,
+                    TopicId = s_topicId,
                     Partitions =
                     [
                         new PartitionMetadata
@@ -1624,7 +1624,7 @@ public sealed partial class ShareConsumerRenewalTests
             [
                 new ShareFetchResponseTopic
                 {
-                    TopicId = topicId ?? TopicId,
+                    TopicId = topicId ?? s_topicId,
                     Partitions =
                     [
                         new ShareFetchResponsePartition
@@ -1687,7 +1687,7 @@ public sealed partial class ShareConsumerRenewalTests
             [
                 new ShareAcknowledgeResponseTopic
                 {
-                    TopicId = TopicId,
+                    TopicId = s_topicId,
                     Partitions = partitions.Select(static partition =>
                         new ShareAcknowledgeResponsePartition
                         {
@@ -2193,7 +2193,7 @@ public sealed partial class ShareConsumerRenewalTests
                         {
                             ErrorCode = ErrorCode.None,
                             Name = "topic",
-                            TopicId = TopicId,
+                            TopicId = s_topicId,
                             Partitions =
                             [
                                 new PartitionMetadata
@@ -2254,7 +2254,7 @@ public sealed partial class ShareConsumerRenewalTests
                 Assignment = request.MemberEpoch == 0
                     ? new ShareGroupHeartbeatAssignment
                     {
-                        TopicPartitions = [new ShareGroupHeartbeatTopicPartitions { TopicId = TopicId, Partitions = [0] }]
+                        TopicPartitions = [new ShareGroupHeartbeatTopicPartitions { TopicId = s_topicId, Partitions = [0] }]
                     }
                     : null
             };

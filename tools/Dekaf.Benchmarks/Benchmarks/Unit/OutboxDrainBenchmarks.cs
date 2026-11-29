@@ -153,7 +153,7 @@ public class OutboxDrainBenchmarks
 
     private sealed class Publisher(int poisonBucket) : IOutboxPublisher
     {
-        private static readonly InvalidOperationException Rejected = new("Simulated MESSAGE_TOO_LARGE.");
+        private static readonly InvalidOperationException s_rejected = new("Simulated MESSAGE_TOO_LARGE.");
 
         public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
         {
@@ -163,7 +163,7 @@ public class OutboxDrainBenchmarks
             string messageIdHeaderName, CancellationToken cancellationToken = default)
         {
             return new(messages[0].Bucket == poisonBucket
-                ? new OutboxPublishResult(0, Rejected)
+                ? new OutboxPublishResult(0, s_rejected)
                 : new OutboxPublishResult(messages.Count, null));
         }
         public ValueTask DisposeAsync()

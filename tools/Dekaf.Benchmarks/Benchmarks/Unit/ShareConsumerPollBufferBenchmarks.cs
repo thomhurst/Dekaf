@@ -26,7 +26,7 @@ public class ShareConsumerPollBufferBenchmarks
     private const int RecordsPerBatch = 64;
     private const int BatchCount = 2;
     private const string Topic = "share-poll-buffer";
-    private static readonly Guid TopicId = Guid.Parse("fd97e852-d464-45fa-9973-dd11d4265dcb");
+    private static readonly Guid s_topicId = Guid.Parse("fd97e852-d464-45fa-9973-dd11d4265dcb");
     private KafkaShareConsumer<int, ReadOnlyMemory<byte>> _consumer = null!;
     private MetadataManager _metadata = null!;
     private int _recordCount;
@@ -126,7 +126,7 @@ public class ShareConsumerPollBufferBenchmarks
             NodeEndpoints = [],
             Responses = [new ShareFetchResponseTopic
             {
-                TopicId = TopicId,
+                TopicId = s_topicId,
                 Partitions = partitionResponses
             }]
         };
@@ -151,7 +151,7 @@ public class ShareConsumerPollBufferBenchmarks
             Topics = [new TopicMetadata
             {
                 Name = Topic,
-                TopicId = TopicId,
+                TopicId = s_topicId,
                 ErrorCode = ErrorCode.None,
                 Partitions = metadataPartitions
             }]
@@ -168,7 +168,7 @@ public class ShareConsumerPollBufferBenchmarks
         {
             TopicPartitions = [new ShareGroupHeartbeatTopicPartitions
             {
-                TopicId = TopicId,
+                TopicId = s_topicId,
                 Partitions = Enumerable.Range(0, PartitionCount).ToArray()
             }]
         };

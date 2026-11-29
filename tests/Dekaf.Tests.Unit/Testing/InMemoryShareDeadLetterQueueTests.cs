@@ -10,7 +10,7 @@ namespace Dekaf.Tests.Unit.Testing;
 
 public sealed class InMemoryShareDeadLetterQueueTests
 {
-    private static readonly Dictionary<string, string> EnabledDeadLetterTopic =
+    private static readonly Dictionary<string, string> s_enabledDeadLetterTopic =
         new()
         {
             ["errors.deadletterqueue.group.enable"] = "true"
@@ -23,7 +23,7 @@ public sealed class InMemoryShareDeadLetterQueueTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("orders");
-        cluster.CreateTopic("dlq.orders", configs: EnabledDeadLetterTopic);
+        cluster.CreateTopic("dlq.orders", configs: s_enabledDeadLetterTopic);
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(new ProducerMessage<string, string>
         {
@@ -76,7 +76,7 @@ public sealed class InMemoryShareDeadLetterQueueTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("orders");
-        cluster.CreateTopic("dlq.orders", configs: EnabledDeadLetterTopic);
+        cluster.CreateTopic("dlq.orders", configs: s_enabledDeadLetterTopic);
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync("orders", "key", "first");
         await producer.ProduceAsync("orders", "key", "replacement");

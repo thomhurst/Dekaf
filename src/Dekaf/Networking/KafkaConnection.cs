@@ -1132,7 +1132,7 @@ public sealed partial class KafkaConnection :
     private async ValueTask<KafkaConnectionCapabilities> NegotiateCapabilitiesAsync(
         CancellationToken cancellationToken)
     {
-        const short broadlyCompatibleApiVersionsVersion = 3;
+        const short BroadlyCompatibleApiVersionsVersion = 3;
         ExpectedBrokerIdentity? expectedIdentity = _metadataClusterIdentity?.GetExpectedBrokerIdentity(BrokerId);
         var request = new ApiVersionsRequest
         {
@@ -1148,7 +1148,7 @@ public sealed partial class KafkaConnection :
         // maximum, start there: a pre-KIP-1242 broker skips the fallback, and a server that
         // drops the connection on an unknown version is never sent one. Without an identity,
         // the broadly-compatible v3 probe avoids a fallback round trip on older brokers.
-        short initialVersion = broadlyCompatibleApiVersionsVersion;
+        short initialVersion = BroadlyCompatibleApiVersionsVersion;
         if (expectedIdentity is not null)
         {
             initialVersion = ApiVersionsRequest.HighestSupportedVersion;
@@ -1686,7 +1686,7 @@ public sealed partial class KafkaConnection :
 
         private static readonly Reservoir.ObjectPool<
             PooledPipelinedResponse<TRequest, TResponse>,
-            PoolPolicy> Pool = new(MaxPoolSize);
+            PoolPolicy> s_pool = new(MaxPoolSize);
         private static int s_poolCount;
 
         // The pending request already enters this completion from an asynchronous callback.
@@ -1731,7 +1731,7 @@ public sealed partial class KafkaConnection :
             ClientTelemetryMetricCollector? telemetryMetricCollector,
             CancellationToken cancellationToken)
         {
-            PooledPipelinedResponse<TRequest, TResponse> operation = Pool.Rent();
+            PooledPipelinedResponse<TRequest, TResponse> operation = s_pool.Rent();
             Interlocked.Decrement(ref s_poolCount);
 
             operation.Initialize(
@@ -2024,7 +2024,7 @@ public sealed partial class KafkaConnection :
 
         private void ReturnToPool()
         {
-            Pool.Return(this);
+            s_pool.Return(this);
             // Reservoir invokes Destroy synchronously when capacity rejects this return.
             // Increment after Return balances both retained and rejected objects.
             Interlocked.Increment(ref s_poolCount);

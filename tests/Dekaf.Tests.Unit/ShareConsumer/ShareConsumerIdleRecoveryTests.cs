@@ -33,7 +33,7 @@ public sealed partial class ShareConsumerRenewalTests
             {
                 ErrorCode = ErrorCode.None,
                 Name = "topic",
-                TopicId = TopicId,
+                TopicId = s_topicId,
                 Partitions =
                 [
                     new PartitionMetadata
@@ -105,7 +105,7 @@ public sealed partial class ShareConsumerRenewalTests
                         .GetMethod("ProcessShareGroupAssignment", BindingFlags.Instance | BindingFlags.NonPublic)!
                         .Invoke(IdleCoordinator(fixture.Consumer), [new ShareGroupHeartbeatAssignment
                         {
-                            TopicPartitions = [new ShareGroupHeartbeatTopicPartitions { TopicId = TopicId, Partitions = [1] }]
+                            TopicPartitions = [new ShareGroupHeartbeatTopicPartitions { TopicId = s_topicId, Partitions = [1] }]
                         }]);
                     break;
                 default:

@@ -16,10 +16,10 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 public class SchemaRegistryCsfleRuleBenchmarks
 {
     private const int RotatingDekCount = 65;
-    private static readonly byte[] Payload = "benchmark-payload"u8.ToArray();
-    private static readonly byte[] JsonPayload = "{\"name\":\"Ada\",\"ssn\":\"123-45-6789\"}"u8.ToArray();
-    private static readonly byte[] AvroPayload = CreateAvroPayload();
-    private static readonly byte[] LargeAvroPayload = CreateAvroPayload(new string('x', 1024 * 1024 + 1));
+    private static readonly byte[] s_payload = "benchmark-payload"u8.ToArray();
+    private static readonly byte[] s_jsonPayload = "{\"name\":\"Ada\",\"ssn\":\"123-45-6789\"}"u8.ToArray();
+    private static readonly byte[] s_avroPayload = CreateAvroPayload();
+    private static readonly byte[] s_largeAvroPayload = CreateAvroPayload(new string('x', 1024 * 1024 + 1));
     private const string TaggedAvroSchema = """
         {
             "type": "record",
@@ -136,17 +136,17 @@ public class SchemaRegistryCsfleRuleBenchmarks
             mutableAvroSchema,
             SchemaRegistryPayloadFormat.Avro,
             AvroTaggedFieldTransformer.Get(AvroSchema.Parse(TaggedAvroSchema), mutableAvroSchema));
-        _encryptedPayload = _executor.TransformSerializedPayload(Payload, _wholePayloadContext).ToArray();
-        _mutableEncryptedPayload = _executor.TransformSerializedPayload(Payload, _mutableWholePayloadContext).ToArray();
-        _deterministicEncryptedPayload = _executor.TransformSerializedPayload(Payload, _deterministicContext).ToArray();
-        _encryptedJsonPayload = _executor.TransformSerializedPayload(JsonPayload, _taggedJsonContext).ToArray();
-        _mutableEncryptedJsonPayload = _executor.TransformSerializedPayload(JsonPayload, _mutableTaggedJsonContext).ToArray();
+        _encryptedPayload = _executor.TransformSerializedPayload(s_payload, _wholePayloadContext).ToArray();
+        _mutableEncryptedPayload = _executor.TransformSerializedPayload(s_payload, _mutableWholePayloadContext).ToArray();
+        _deterministicEncryptedPayload = _executor.TransformSerializedPayload(s_payload, _deterministicContext).ToArray();
+        _encryptedJsonPayload = _executor.TransformSerializedPayload(s_jsonPayload, _taggedJsonContext).ToArray();
+        _mutableEncryptedJsonPayload = _executor.TransformSerializedPayload(s_jsonPayload, _mutableTaggedJsonContext).ToArray();
         _mutableSortedEncryptedJsonPayload = _executor
-            .TransformSerializedPayload(JsonPayload, _mutableSortedTaggedJsonContext)
+            .TransformSerializedPayload(s_jsonPayload, _mutableSortedTaggedJsonContext)
             .ToArray();
-        _encryptedAvroPayload = _executor.TransformSerializedPayload(AvroPayload, _taggedAvroContext).ToArray();
+        _encryptedAvroPayload = _executor.TransformSerializedPayload(s_avroPayload, _taggedAvroContext).ToArray();
         _mutableEncryptedAvroPayload = _executor
-            .TransformSerializedPayload(AvroPayload, _mutableTaggedAvroContext)
+            .TransformSerializedPayload(s_avroPayload, _mutableTaggedAvroContext)
             .ToArray();
 
         Warm();
@@ -156,7 +156,7 @@ public class SchemaRegistryCsfleRuleBenchmarks
     [Benchmark]
     public ReadOnlyMemory<byte> EncryptWholePayload()
     {
-        return _executor.TransformSerializedPayload(Payload, _wholePayloadContext);
+        return _executor.TransformSerializedPayload(s_payload, _wholePayloadContext);
     }
 
     [Benchmark]
@@ -168,7 +168,7 @@ public class SchemaRegistryCsfleRuleBenchmarks
     [Benchmark]
     public ReadOnlyMemory<byte> EncryptMutableWholePayload()
     {
-        return _executor.TransformSerializedPayload(Payload, _mutableWholePayloadContext);
+        return _executor.TransformSerializedPayload(s_payload, _mutableWholePayloadContext);
     }
 
     [Benchmark]
@@ -180,7 +180,7 @@ public class SchemaRegistryCsfleRuleBenchmarks
     [Benchmark]
     public ReadOnlyMemory<byte> EncryptDeterministicWholePayload()
     {
-        return _executor.TransformSerializedPayload(Payload, _deterministicContext);
+        return _executor.TransformSerializedPayload(s_payload, _deterministicContext);
     }
 
     [Benchmark]
@@ -192,7 +192,7 @@ public class SchemaRegistryCsfleRuleBenchmarks
     [Benchmark]
     public ReadOnlyMemory<byte> EncryptTaggedJsonField()
     {
-        return _executor.TransformSerializedPayload(JsonPayload, _taggedJsonContext);
+        return _executor.TransformSerializedPayload(s_jsonPayload, _taggedJsonContext);
     }
 
     [Benchmark]
@@ -204,7 +204,7 @@ public class SchemaRegistryCsfleRuleBenchmarks
     [Benchmark]
     public ReadOnlyMemory<byte> EncryptMutableTaggedJsonField()
     {
-        return _executor.TransformSerializedPayload(JsonPayload, _mutableTaggedJsonContext);
+        return _executor.TransformSerializedPayload(s_jsonPayload, _mutableTaggedJsonContext);
     }
 
     [Benchmark]
@@ -216,7 +216,7 @@ public class SchemaRegistryCsfleRuleBenchmarks
     [Benchmark]
     public ReadOnlyMemory<byte> EncryptMutableSortedTaggedJsonField()
     {
-        return _executor.TransformSerializedPayload(JsonPayload, _mutableSortedTaggedJsonContext);
+        return _executor.TransformSerializedPayload(s_jsonPayload, _mutableSortedTaggedJsonContext);
     }
 
     [Benchmark]
@@ -228,7 +228,7 @@ public class SchemaRegistryCsfleRuleBenchmarks
     [Benchmark]
     public ReadOnlyMemory<byte> EncryptTaggedAvroField()
     {
-        return _executor.TransformSerializedPayload(AvroPayload, _taggedAvroContext);
+        return _executor.TransformSerializedPayload(s_avroPayload, _taggedAvroContext);
     }
 
     [Benchmark]
@@ -237,7 +237,7 @@ public class SchemaRegistryCsfleRuleBenchmarks
         AvroTaggedFieldTransformer.WorkspaceOperation operation = AvroTaggedFieldTransformerProvider.BeginOperation();
         try
         {
-            return _executor.TransformSerializedPayload(AvroPayload, _taggedAvroContext).Span[0];
+            return _executor.TransformSerializedPayload(s_avroPayload, _taggedAvroContext).Span[0];
         }
         finally
         {
@@ -254,7 +254,7 @@ public class SchemaRegistryCsfleRuleBenchmarks
     [Benchmark]
     public ReadOnlyMemory<byte> EncryptMutableTaggedAvroField()
     {
-        return _executor.TransformSerializedPayload(AvroPayload, _mutableTaggedAvroContext);
+        return _executor.TransformSerializedPayload(s_avroPayload, _mutableTaggedAvroContext);
     }
 
     [Benchmark]
@@ -268,7 +268,7 @@ public class SchemaRegistryCsfleRuleBenchmarks
     {
         try
         {
-            return _executor.TransformSerializedPayload(LargeAvroPayload, _taggedAvroContext).Span[0];
+            return _executor.TransformSerializedPayload(s_largeAvroPayload, _taggedAvroContext).Span[0];
         }
         finally
         {
@@ -331,7 +331,7 @@ public class SchemaRegistryCsfleRuleBenchmarks
         ReadOnlyMemory<byte> result = default;
         for (int i = 0; i < contexts.Length; i++)
         {
-            result = _executor.TransformSerializedPayload(Payload, contexts[i]);
+            result = _executor.TransformSerializedPayload(s_payload, contexts[i]);
         }
 
         return result;
@@ -404,14 +404,14 @@ public class SchemaRegistryCsfleRuleBenchmarks
 
     private sealed class BenchmarkSchemaRegistryClient : ISchemaRegistryClient
     {
-        private static readonly Kek BenchmarkKek = new()
+        private static readonly Kek s_benchmarkKek = new()
         {
             Name = "benchmark-kek",
             KmsType = "local-kms",
             KmsKeyId = "benchmark-key"
         };
 
-        private static readonly Dek BenchmarkGcmDek = new()
+        private static readonly Dek s_benchmarkGcmDek = new()
         {
             KekName = "benchmark-kek",
             Subject = "benchmark-topic-value",
@@ -421,7 +421,7 @@ public class SchemaRegistryCsfleRuleBenchmarks
             Timestamp = 0
         };
 
-        private static readonly Dek BenchmarkSivDek = new()
+        private static readonly Dek s_benchmarkSivDek = new()
         {
             KekName = "benchmark-kek",
             Subject = "benchmark-topic-value",
@@ -431,10 +431,10 @@ public class SchemaRegistryCsfleRuleBenchmarks
             Timestamp = 0
         };
 
-        private static readonly IReadOnlyDictionary<string, Dek> RotatingGcmDeks =
+        private static readonly IReadOnlyDictionary<string, Dek> s_rotatingGcmDeks =
             CreateRotatingDeks("benchmark-gcm", DekAlgorithm.Aes256Gcm, keySize: 32, version: 1);
 
-        private static readonly IReadOnlyDictionary<string, Dek> RotatingSivDeks =
+        private static readonly IReadOnlyDictionary<string, Dek> s_rotatingSivDeks =
             CreateRotatingDeks("benchmark-siv", DekAlgorithm.Aes256Siv, keySize: 64, version: 2);
 
         public Task<Kek> GetKekAsync(
@@ -442,7 +442,7 @@ public class SchemaRegistryCsfleRuleBenchmarks
             bool deleted = false,
             CancellationToken cancellationToken = default)
         {
-            return Task.FromResult(BenchmarkKek);
+            return Task.FromResult(s_benchmarkKek);
         }
 
         public Task<Dek> GetDekAsync(
@@ -453,15 +453,15 @@ public class SchemaRegistryCsfleRuleBenchmarks
             CancellationToken cancellationToken = default)
         {
             IReadOnlyDictionary<string, Dek> rotatingDeks = algorithm == DekAlgorithm.Aes256Siv
-                ? RotatingSivDeks
-                : RotatingGcmDeks;
+                ? s_rotatingSivDeks
+                : s_rotatingGcmDeks;
             if (rotatingDeks.TryGetValue(subject, out Dek? rotatingDek))
             {
                 return Task.FromResult(rotatingDek);
             }
 
             return Task.FromResult(
-                algorithm == DekAlgorithm.Aes256Siv ? BenchmarkSivDek : BenchmarkGcmDek);
+                algorithm == DekAlgorithm.Aes256Siv ? s_benchmarkSivDek : s_benchmarkGcmDek);
         }
 
         public Task<Dek> GetDekAsync(
@@ -471,7 +471,7 @@ public class SchemaRegistryCsfleRuleBenchmarks
             bool deleted = false,
             CancellationToken cancellationToken = default)
         {
-            return Task.FromResult(version == BenchmarkSivDek.Version ? BenchmarkSivDek : BenchmarkGcmDek);
+            return Task.FromResult(version == s_benchmarkSivDek.Version ? s_benchmarkSivDek : s_benchmarkGcmDek);
         }
 
         public Task<int> RegisterSchemaAsync(

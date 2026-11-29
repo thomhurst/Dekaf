@@ -87,8 +87,8 @@ public sealed class AssociatedNameStrategy : IAsyncSubjectNameStrategy
     /// <summary>Wildcard Schema Registry association resource namespace.</summary>
     public const string NamespaceWildcard = "-";
 
-    private static readonly string[] KeyAssociationType = ["key"];
-    private static readonly string[] ValueAssociationType = ["value"];
+    private static readonly string[] s_keyAssociationType = ["key"];
+    private static readonly string[] s_valueAssociationType = ["value"];
 
     private readonly ISchemaRegistryClient _schemaRegistry;
     private readonly string _resourceNamespace;
@@ -331,7 +331,7 @@ public sealed class AssociatedNameStrategy : IAsyncSubjectNameStrategy
                         key.Topic,
                         _resourceNamespace,
                         "topic",
-                        key.IsKey ? KeyAssociationType : ValueAssociationType,
+                        key.IsKey ? s_keyAssociationType : s_valueAssociationType,
                         cancellationToken: cancellationToken),
                     _lookupTimeout,
                     $"Schema Registry association lookup timed out for topic '{key.Topic}'.")
@@ -531,12 +531,12 @@ internal sealed class DelegatingAssociatedNameCacheInvalidationTarget(Action inv
 
 internal static class AssociatedNameCacheInvalidationTargetRegistration
 {
-    private static readonly ConditionalWeakTable<object, DelegatingAssociatedNameCacheInvalidationTarget> Targets = new();
+    private static readonly ConditionalWeakTable<object, DelegatingAssociatedNameCacheInvalidationTarget> s_targets = new();
 
     internal static void Register(object owner, AssociatedNameStrategy strategy, Action invalidate)
     {
         var target = new DelegatingAssociatedNameCacheInvalidationTarget(invalidate);
-        Targets.Add(owner, target);
+        s_targets.Add(owner, target);
         strategy.RegisterCacheInvalidationTarget(target);
     }
 }

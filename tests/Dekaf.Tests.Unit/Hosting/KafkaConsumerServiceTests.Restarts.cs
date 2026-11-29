@@ -8,7 +8,7 @@ namespace Dekaf.Tests.Unit.Hosting;
 
 public sealed partial class KafkaConsumerServiceTests
 {
-    private static readonly KafkaConsumerServiceOptions FastRestartOptions = new()
+    private static readonly KafkaConsumerServiceOptions s_fastRestartOptions = new()
     {
         DrainOnShutdown = false,
         PollRetryBackoff = TimeSpan.FromMilliseconds(1),
@@ -26,7 +26,7 @@ public sealed partial class KafkaConsumerServiceTests
         consumer.ConsumeAsync(Arg.Any<CancellationToken>())
             .Returns(CreateResults(("orders", 0, 0)));
 
-        var service = new TestConsumerService(consumer, ["orders"], FastRestartOptions);
+        var service = new TestConsumerService(consumer, ["orders"], s_fastRestartOptions);
 
         await service.StartAsync(CancellationToken.None);
         await service.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(30));
@@ -44,7 +44,7 @@ public sealed partial class KafkaConsumerServiceTests
             ThrowAfterResults(new AuthorizationException("Group authorization failed"), ("orders", 0, 0)),
             CreateResults(("orders", 0, 1)));
 
-        var service = new TestConsumerService(consumer, ["orders"], FastRestartOptions);
+        var service = new TestConsumerService(consumer, ["orders"], s_fastRestartOptions);
 
         await service.StartAsync(CancellationToken.None);
         await service.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(30));
@@ -61,7 +61,7 @@ public sealed partial class KafkaConsumerServiceTests
         consumer.ConsumeAsync(Arg.Any<CancellationToken>())
             .Returns(_ => CreateResults(("orders", 0, 0)));
 
-        var service = new FailingConsumerService(consumer, ["orders"], serviceOptions: FastRestartOptions,
+        var service = new FailingConsumerService(consumer, ["orders"], serviceOptions: s_fastRestartOptions,
             failureDisposition: MessageFailureDisposition.Retry);
 
         await service.StartAsync(CancellationToken.None);
@@ -87,7 +87,7 @@ public sealed partial class KafkaConsumerServiceTests
         var failure = new ArgumentException("Invalid topic name");
         consumer.When(c => c.Subscribe(Arg.Any<string[]>())).Do(_ => throw failure);
 
-        var service = new TestConsumerService(consumer, ["orders"], FastRestartOptions);
+        var service = new TestConsumerService(consumer, ["orders"], s_fastRestartOptions);
 
         await service.StartAsync(CancellationToken.None);
 
@@ -126,7 +126,7 @@ public sealed partial class KafkaConsumerServiceTests
         consumer.ConsumeAsync(Arg.Any<CancellationToken>())
             .Returns(_ => ThrowAfterResults(failure));
 
-        var service = new TestConsumerService(consumer, ["orders"], FastRestartOptions);
+        var service = new TestConsumerService(consumer, ["orders"], s_fastRestartOptions);
 
         await service.StartAsync(CancellationToken.None);
 

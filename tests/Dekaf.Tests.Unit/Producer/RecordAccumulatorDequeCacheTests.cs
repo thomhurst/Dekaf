@@ -5,12 +5,12 @@ namespace Dekaf.Tests.Unit.Producer;
 
 public class RecordAccumulatorDequeCacheTests
 {
-    private static readonly MethodInfo GetOrCreateDequeMethod = typeof(RecordAccumulator).GetMethod(
+    private static readonly MethodInfo s_getOrCreateDequeMethod = typeof(RecordAccumulator).GetMethod(
         "GetOrCreateDeque",
         BindingFlags.NonPublic | BindingFlags.Instance,
         [typeof(string), typeof(int)])!;
-    private static readonly FieldInfo ThreadCacheField = typeof(RecordAccumulator).GetField(
-        "t_partitionDequeCache",
+    private static readonly FieldInfo s_threadCacheField = typeof(RecordAccumulator).GetField(
+        "s_threadPartitionDequeCache",
         BindingFlags.NonPublic | BindingFlags.Static)!;
 
     [Test]
@@ -139,7 +139,7 @@ public class RecordAccumulatorDequeCacheTests
 
     private static object GetOrCreateDeque(RecordAccumulator accumulator, string topic, int partition)
     {
-        return GetOrCreateDequeMethod.Invoke(accumulator, [topic, partition])!;
+        return s_getOrCreateDequeMethod.Invoke(accumulator, [topic, partition])!;
     }
 
     private static void JoinThread(Thread thread, CancellationToken cancellationToken)
@@ -162,7 +162,7 @@ public class RecordAccumulatorDequeCacheTests
 
     private static bool IsCachedForCurrentThread(object deque)
     {
-        var cache = (Array?)ThreadCacheField.GetValue(null);
+        var cache = (Array?)s_threadCacheField.GetValue(null);
         if (cache is null)
         {
             return false;

@@ -17,8 +17,8 @@ namespace Dekaf.Tests.Integration;
 [NotInParallel("ShareConsumerKafka42")]
 public class ShareConsumerTransactionalTests(KafkaTestContainer kafka) : TransactionalKafkaIntegrationTest(kafka)
 {
-    private static readonly string[] FirstValues = ["a", "b", "c", "d"];
-    private static readonly string[] ExpectedValues = ["a", "b", "c", "d", "e"];
+    private static readonly string[] s_firstValues = ["a", "b", "c", "d"];
+    private static readonly string[] s_expectedValues = ["a", "b", "c", "d", "e"];
 
     [Test]
     [Arguments(false, ShareAcknowledgementMode.Implicit, false)]
@@ -60,7 +60,7 @@ public class ShareConsumerTransactionalTests(KafkaTestContainer kafka) : Transac
         var partition = new TopicPartition(topic, 0);
         try
         {
-            await TestWait.WaitForConditionAsync(() => received.Count >= FirstValues.Length, TimeSpan.FromSeconds(30),
+            await TestWait.WaitForConditionAsync(() => received.Count >= s_firstValues.Length, TimeSpan.FromSeconds(30),
                 description: "data records of both transactions are delivered");
             // The broker persists the start offset it had before applying each acknowledgement,
             // so the advance past the second marker becomes visible with the next acknowledgement.
@@ -79,7 +79,7 @@ public class ShareConsumerTransactionalTests(KafkaTestContainer kafka) : Transac
             await poll;
         }
 
-        await Assert.That(received.Order()).IsEquivalentTo(ExpectedValues);
+        await Assert.That(received.Order()).IsEquivalentTo(s_expectedValues);
     }
 
     private sealed class PreparingStringDeserializer : IDeserializer<string>, IAsyncDeserializerPreparer<string>

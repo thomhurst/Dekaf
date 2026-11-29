@@ -14,18 +14,18 @@ namespace Dekaf.Tests.Unit.Outbox;
 /// </summary>
 public sealed class DynamoDbOutboxStoreTests
 {
-    private static readonly DynamoDbOutboxOptions Options = new() { TableName = "outbox" };
-    private static readonly DateTimeOffset Now = new(2026, 9, 1, 8, 0, 0, TimeSpan.Zero);
+    private static readonly DynamoDbOutboxOptions s_options = new() { TableName = "outbox" };
+    private static readonly DateTimeOffset s_now = new(2026, 9, 1, 8, 0, 0, TimeSpan.Zero);
 
     private const string KeepCondition = "#owner = :me AND #expires = :seen AND #expires <= :expiry";
 
     private const string ReleaseCondition = "#owner = :me AND #expires = :seen";
 
-    private static readonly string LeaseExpiry = Now.AddSeconds(20).UtcTicks.ToString(CultureInfo.InvariantCulture);
+    private static readonly string s_leaseExpiry = s_now.AddSeconds(20).UtcTicks.ToString(CultureInfo.InvariantCulture);
 
-    private static readonly string NowTicks = Now.UtcTicks.ToString(CultureInfo.InvariantCulture);
+    private static readonly string s_nowTicks = s_now.UtcTicks.ToString(CultureInfo.InvariantCulture);
 
-    private static readonly OutboxLeaseRequest Request = new()
+    private static readonly OutboxLeaseRequest s_request = new()
     {
         RelayId = "relay-a",
         BucketCount = 8,
@@ -37,9 +37,9 @@ public sealed class DynamoDbOutboxStoreTests
     {
         IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         ReturnCoordination(client, [.. Leases("relay-a", 0, 3), .. Leases("relay-b", 4, 7), Relay("relay-a"), Relay("relay-b")]);
-        var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
+        var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
 
-        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request);
+        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(s_request);
 
         await Assert.That(string.Join(',', owned)).IsEqualTo("0,1,2,3");
         await client.Received(1).PutItemAsync(
@@ -51,7 +51,7 @@ public sealed class DynamoDbOutboxStoreTests
         await client.Received(4).UpdateItemAsync(
             Arg.Is<UpdateItemRequest>(request => request.ConditionExpression == KeepCondition
                 && request.UpdateExpression == "SET #expires = :expiry"
-                && request.ExpressionAttributeValues[":seen"].N == LeaseExpiry),
+                && request.ExpressionAttributeValues[":seen"].N == s_leaseExpiry),
             Arg.Any<CancellationToken>());
         await client.Received(4).UpdateItemAsync(Arg.Any<UpdateItemRequest>(), Arg.Any<CancellationToken>());
     }
@@ -62,9 +62,9 @@ public sealed class DynamoDbOutboxStoreTests
         IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         ReturnCoordination(client, []);
         RefuseLeaseWrites(client, bucket: 2);
-        var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
+        var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
 
-        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request);
+        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(s_request);
 
         // A peer claimed bucket 2 between this relay's read and its write.
         await Assert.That(string.Join(',', owned)).IsEqualTo("0,1,3,4,5,6,7");
@@ -80,9 +80,9 @@ public sealed class DynamoDbOutboxStoreTests
         IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         ReturnCoordination(client, [.. Leases("relay-a", 0, 7), Relay("relay-a")]);
         RefuseLeaseWrites(client, bucket: 5);
-        var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
+        var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
 
-        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request);
+        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(s_request);
 
         await Assert.That(string.Join(',', owned)).IsEqualTo("0,1,2,3,4,6,7");
     }
@@ -95,9 +95,9 @@ public sealed class DynamoDbOutboxStoreTests
         client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(
             new QueryResponse { Items = [.. Leases("relay-a", 0, 3)], LastEvaluatedKey = lastKey },
             new QueryResponse { Items = [.. Leases("relay-b", 4, 7), Relay("relay-a"), Relay("relay-b")] });
-        var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
+        var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
 
-        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request);
+        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(s_request);
 
         // Stopping at the first page would hide the peer and send claims at its buckets.
         await Assert.That(string.Join(',', owned)).IsEqualTo("0,1,2,3");
@@ -113,21 +113,21 @@ public sealed class DynamoDbOutboxStoreTests
     public async Task Renewal_RequiresOwnerAndAnUnexpiredLease_AndHeartbeatsOnlyWhenEveryLeaseWasRenewed()
     {
         IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
-        var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
+        var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
 
-        await Assert.That(await store.RenewBucketLeasesAsync(Request, [1, 6])).IsTrue();
+        await Assert.That(await store.RenewBucketLeasesAsync(s_request, [1, 6])).IsTrue();
         await client.Received(2).UpdateItemAsync(
             Arg.Is<UpdateItemRequest>(request => request.ConditionExpression
                     == "#owner = :me AND #expires > :now AND #expires <= :expiry"
-                && request.ExpressionAttributeValues[":now"].N == NowTicks
+                && request.ExpressionAttributeValues[":now"].N == s_nowTicks
                 && request.ExpressionAttributeValues[":expiry"].N
-                    == (Now + Request.LeaseDuration).UtcTicks.ToString(CultureInfo.InvariantCulture)),
+                    == (s_now + s_request.LeaseDuration).UtcTicks.ToString(CultureInfo.InvariantCulture)),
             Arg.Any<CancellationToken>());
         await client.Received(1).PutItemAsync(Arg.Any<PutItemRequest>(), Arg.Any<CancellationToken>());
 
         client.ClearReceivedCalls();
         RefuseLeaseWrites(client, bucket: 6);
-        await Assert.That(await store.RenewBucketLeasesAsync(Request, [1, 6])).IsFalse();
+        await Assert.That(await store.RenewBucketLeasesAsync(s_request, [1, 6])).IsFalse();
         // A relay that lost a bucket must not look alive on the strength of this renewal.
         await client.DidNotReceive().PutItemAsync(Arg.Any<PutItemRequest>(), Arg.Any<CancellationToken>());
     }
@@ -142,16 +142,16 @@ public sealed class DynamoDbOutboxStoreTests
             new QueryResponse { Items = [.. Leases("relay-a", 0, 1), .. Leases("relay-b", 2, 3)] },
             new QueryResponse { Items = [.. Leases("relay-b", 2, 3)] });
         RefuseLeaseWrites(client, bucket: 1);
-        var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
+        var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
 
-        await store.ReleaseBucketLeasesAsync(Request, previousBuckets: [0, 1, 2, 3]);
+        await store.ReleaseBucketLeasesAsync(s_request, previousBuckets: [0, 1, 2, 3]);
 
         // Only this relay's leases, whatever the hint lists, and each write names the owner.
         await client.Received(2).UpdateItemAsync(
             Arg.Is<UpdateItemRequest>(request => request.ConditionExpression == ReleaseCondition
                 && request.UpdateExpression == "SET #expires = :now REMOVE #owner"
                 && request.ExpressionAttributeValues[":me"].S == "relay-a"
-                && request.ExpressionAttributeValues[":seen"].N == LeaseExpiry),
+                && request.ExpressionAttributeValues[":seen"].N == s_leaseExpiry),
             Arg.Any<CancellationToken>());
         await client.Received(2).UpdateItemAsync(Arg.Any<UpdateItemRequest>(), Arg.Any<CancellationToken>());
         // The record stays behind, stamped: a deleted one could not refuse the heartbeat of
@@ -190,9 +190,9 @@ public sealed class DynamoDbOutboxStoreTests
 
                 throw new ProvisionedThroughputExceededException("Throttled");
             });
-        var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
+        var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
 
-        await Assert.That(async () => await store.ReleaseBucketLeasesAsync(Request, previousBuckets: [0, 1]))
+        await Assert.That(async () => await store.ReleaseBucketLeasesAsync(s_request, previousBuckets: [0, 1]))
             .Throws<ProvisionedThroughputExceededException>();
 
         // Freed or not, the leases end within one lease duration. A heartbeat left alive next
@@ -225,9 +225,9 @@ public sealed class DynamoDbOutboxStoreTests
                 call.Arg<CancellationToken>().ThrowIfCancellationRequested();
                 return new UpdateItemResponse();
             });
-        var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
+        var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
 
-        await Assert.That(async () => await store.ReleaseBucketLeasesAsync(Request, [0, 1], deadline.Token))
+        await Assert.That(async () => await store.ReleaseBucketLeasesAsync(s_request, [0, 1], deadline.Token))
             .Throws<OperationCanceledException>();
 
         await Assert.That(stopped).IsEqualTo(1);
@@ -240,11 +240,11 @@ public sealed class DynamoDbOutboxStoreTests
         // Bucket 5 was renewed while this host's clock ran 25 s ahead: its expiry lies beyond
         // anything a round at the corrected time would write.
         Dictionary<string, AttributeValue> ahead = Leases("relay-a", 5, 5).Single();
-        ahead["ExpiresAtUtc"] = DynamoDbOutboxSchema.Number(Now.AddSeconds(45).UtcTicks);
+        ahead["ExpiresAtUtc"] = DynamoDbOutboxSchema.Number(s_now.AddSeconds(45).UtcTicks);
         ReturnCoordination(client, [.. Leases("relay-a", 0, 4), ahead, .. Leases("relay-a", 6, 7), Relay("relay-a")]);
-        var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
+        var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
 
-        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request);
+        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(s_request);
 
         // The relay trusts a kept lease for a whole lease duration from now, which the later
         // expiry it would leave in place cannot promise on a peer's clock.
@@ -265,9 +265,9 @@ public sealed class DynamoDbOutboxStoreTests
         // Every read names the relay again, as a cancelled round's claim landing after each
         // pass would. The release must not spin for a stopping host.
         ReturnCoordination(client, [.. Leases("relay-a", 0, 1)]);
-        var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
+        var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
 
-        await store.ReleaseBucketLeasesAsync(Request, previousBuckets: [0, 1]);
+        await store.ReleaseBucketLeasesAsync(s_request, previousBuckets: [0, 1]);
 
         await client.Received(3).QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>());
         await client.Received(6).UpdateItemAsync(Arg.Any<UpdateItemRequest>(), Arg.Any<CancellationToken>());
@@ -282,17 +282,17 @@ public sealed class DynamoDbOutboxStoreTests
         ReturnCoordination(client, [.. Leases("relay-a", 0, 7), Relay("relay-a")]);
         client.PutItemAsync(Arg.Any<PutItemRequest>(), Arg.Any<CancellationToken>())
             .Returns<PutItemResponse>(_ => throw new ConditionalCheckFailedException("The conditional request failed"));
-        var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
+        var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
 
         // A stopped relay's tombstone refuses this heartbeat. The round carries on: the
         // leases this relay still holds are renewed, and its peers keep the later record.
-        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request);
+        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(s_request);
 
         await Assert.That(string.Join(',', owned)).IsEqualTo("0,1,2,3,4,5,6,7");
         await client.Received(1).PutItemAsync(
             Arg.Is<PutItemRequest>(request =>
                 request.ConditionExpression == "attribute_not_exists(#lastSeen) OR #lastSeen <= :now"
-                && request.ExpressionAttributeValues[":now"].N == NowTicks),
+                && request.ExpressionAttributeValues[":now"].N == s_nowTicks),
             Arg.Any<CancellationToken>());
     }
 
@@ -306,9 +306,9 @@ public sealed class DynamoDbOutboxStoreTests
         ReturnCoordination(client, [.. Leases("relay-a", 0, 3), Relay("relay-a")]);
         client.PutItemAsync(Arg.Any<PutItemRequest>(), Arg.Any<CancellationToken>())
             .Returns<PutItemResponse>(_ => throw new ConditionalCheckFailedException("The conditional request failed"));
-        var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
+        var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
 
-        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request);
+        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(s_request);
 
         await Assert.That(string.Join(',', owned)).IsEqualTo("0,1,2,3");
         await client.Received(4).UpdateItemAsync(Arg.Any<UpdateItemRequest>(), Arg.Any<CancellationToken>());
@@ -331,14 +331,14 @@ public sealed class DynamoDbOutboxStoreTests
             return new PutItemResponse();
         });
         var clock = new SteppedClock();
-        var store = new DynamoDbOutboxStore(client, Options, clock);
-        await store.AcquireBucketLeasesAsync(Request);
+        var store = new DynamoDbOutboxStore(client, s_options, clock);
+        await store.AcquireBucketLeasesAsync(s_request);
 
         // The stop lands in the tick of the round it cancels, or after the clock was set back.
         // Either way that round's heartbeat, still on its way, passes "#lastSeen <= :now"
         // against a record stamped with the clock, and replaces it without the stopped mark.
         clock.Step(TimeSpan.FromSeconds(clockStepSeconds));
-        await store.ReleaseBucketLeasesAsync(Request, previousBuckets: []);
+        await store.ReleaseBucketLeasesAsync(s_request, previousBuckets: []);
 
         long heartbeat = long.Parse(writes[0].Item["LastSeenUtc"].N, CultureInfo.InvariantCulture);
         long stopped = long.Parse(writes[1].Item["LastSeenUtc"].N, CultureInfo.InvariantCulture);
@@ -351,7 +351,7 @@ public sealed class DynamoDbOutboxStoreTests
     {
         IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(new QueryResponse());
-        var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
+        var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
 
         // The AWS SDK leaves the collections of an empty response null.
         await Assert.That(await store.GetNextBatchAsync(3, 500)).IsEmpty();
@@ -374,9 +374,9 @@ public sealed class DynamoDbOutboxStoreTests
         Dictionary<string, AttributeValue> foreign = Leases("relay-gone", 2, 2).Single();
         foreign.Remove("ExpiresAtUtc");
         ReturnCoordination(client, [foreign]);
-        var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
+        var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
 
-        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request);
+        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(s_request);
 
         // No comparison can match a missing expiry, so the claim names that case itself.
         await Assert.That(string.Join(',', owned)).IsEqualTo("0,1,2,3,4,5,6,7");
@@ -400,7 +400,7 @@ public sealed class DynamoDbOutboxStoreTests
                 _ => new QueryResponse { Items = [Message(1), Message(2), Message(3)] }
             };
         });
-        var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
+        var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
 
         IReadOnlyList<OutboxMessage> batch = await store.GetNextBatchAsync(4, 100);
 
@@ -435,7 +435,7 @@ public sealed class DynamoDbOutboxStoreTests
                 _ => throw new InvalidOperationException("A contiguous batch needs no probe.")
             };
         });
-        var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
+        var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
 
         client.BatchWriteItemAsync(Arg.Any<BatchWriteItemRequest>(), Arg.Any<CancellationToken>())
             .Returns(new BatchWriteItemResponse());
@@ -468,7 +468,7 @@ public sealed class DynamoDbOutboxStoreTests
                 _ => new QueryResponse { Count = 0 }
             };
         });
-        var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
+        var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
 
         client.BatchWriteItemAsync(Arg.Any<BatchWriteItemRequest>(), Arg.Any<CancellationToken>())
             .Returns(new BatchWriteItemResponse());
@@ -502,7 +502,7 @@ public sealed class DynamoDbOutboxStoreTests
                 _ => new QueryResponse { Items = [Message(1), Message(2), Message(3), Message(4)] }
             };
         });
-        var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
+        var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
 
         await store.GetNextBatchAsync(4, 100);
         IReadOnlyList<OutboxMessage> refetched = await store.GetNextBatchAsync(4, 100);
@@ -529,7 +529,7 @@ public sealed class DynamoDbOutboxStoreTests
             probes++;
             return new QueryResponse { Count = 0 };
         });
-        var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
+        var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
 
         IReadOnlyList<OutboxMessage> batch = await store.GetNextBatchAsync(4, 100);
 
@@ -556,7 +556,7 @@ public sealed class DynamoDbOutboxStoreTests
                 _ => throw new InvalidOperationException("The ninth gap is past the probe budget.")
             };
         });
-        var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
+        var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
 
         IReadOnlyList<OutboxMessage> batch = await store.GetNextBatchAsync(4, 100);
 
@@ -585,7 +585,7 @@ public sealed class DynamoDbOutboxStoreTests
                 _ => throw new InvalidOperationException("A second late arrival needs no third read.")
             };
         });
-        var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
+        var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
 
         IReadOnlyList<OutboxMessage> batch = await store.GetNextBatchAsync(4, 100);
 
@@ -612,7 +612,7 @@ public sealed class DynamoDbOutboxStoreTests
                 }
                 : new BatchWriteItemResponse();
         });
-        var store = new DynamoDbOutboxStore(client, Options, new ImmediateTimers());
+        var store = new DynamoDbOutboxStore(client, s_options, new ImmediateTimers());
 
         await store.MarkPublishedAsync(4, [.. Enumerable.Range(1, 30).Select(Published)]);
 
@@ -634,7 +634,7 @@ public sealed class DynamoDbOutboxStoreTests
                     ["outbox"] = call.Arg<BatchWriteItemRequest>().RequestItems["outbox"]
                 }
             });
-        var store = new DynamoDbOutboxStore(client, Options, new ImmediateTimers());
+        var store = new DynamoDbOutboxStore(client, s_options, new ImmediateTimers());
 
         // The relay treats this as a failed cycle: the rows stay and are published again.
         await Assert.That(async () => await store.MarkPublishedAsync(0, [Published(1)]))
@@ -646,7 +646,7 @@ public sealed class DynamoDbOutboxStoreTests
     public async Task MarkPublished_OfNothing_MakesNoRequest()
     {
         IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
-        var store = new DynamoDbOutboxStore(client, Options);
+        var store = new DynamoDbOutboxStore(client, s_options);
 
         await store.MarkPublishedAsync(0, []);
 
@@ -674,7 +674,7 @@ public sealed class DynamoDbOutboxStoreTests
             ["PK"] = new() { S = "OUTBOX#COORDINATION" },
             ["SK"] = new() { S = DynamoDbOutboxSchema.LeaseSortKey(bucket) },
             ["Owner"] = new() { S = owner },
-            ["ExpiresAtUtc"] = DynamoDbOutboxSchema.Number(Now.AddSeconds(20).UtcTicks)
+            ["ExpiresAtUtc"] = DynamoDbOutboxSchema.Number(s_now.AddSeconds(20).UtcTicks)
         });
     }
 
@@ -690,7 +690,7 @@ public sealed class DynamoDbOutboxStoreTests
             {
                 S = DynamoDbOutboxSchema.RelaySortKey(relayId)
             },
-            ["LastSeenUtc"] = DynamoDbOutboxSchema.Number(Now.AddSeconds(-10).UtcTicks)
+            ["LastSeenUtc"] = DynamoDbOutboxSchema.Number(s_now.AddSeconds(-10).UtcTicks)
         };
     }
 
@@ -714,7 +714,7 @@ public sealed class DynamoDbOutboxStoreTests
             {
                 S = "orders"
             },
-            ["CreatedAtUtc"] = DynamoDbOutboxSchema.Number(Now.UtcTicks),
+            ["CreatedAtUtc"] = DynamoDbOutboxSchema.Number(s_now.UtcTicks),
             ["BucketCount"] = DynamoDbOutboxSchema.Number(8)
         };
     }
@@ -727,7 +727,7 @@ public sealed class DynamoDbOutboxStoreTests
             MessageId = Guid.NewGuid(),
             Bucket = 4,
             Topic = "orders",
-            CreatedAtUtc = Now
+            CreatedAtUtc = s_now
         };
     }
 
@@ -735,13 +735,13 @@ public sealed class DynamoDbOutboxStoreTests
     {
         public override DateTimeOffset GetUtcNow()
         {
-            return Now;
+            return s_now;
         }
     }
 
     private sealed class SteppedClock : TimeProvider
     {
-        private DateTimeOffset _now = Now;
+        private DateTimeOffset _now = s_now;
 
         public void Step(TimeSpan step)
         {

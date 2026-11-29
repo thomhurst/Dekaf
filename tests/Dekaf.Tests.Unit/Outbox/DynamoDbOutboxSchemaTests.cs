@@ -6,7 +6,7 @@ namespace Dekaf.Tests.Unit.Outbox;
 
 public sealed class DynamoDbOutboxSchemaTests
 {
-    private static readonly DynamoDbOutboxOptions Options = new() { TableName = "outbox" };
+    private static readonly DynamoDbOutboxOptions s_options = new() { TableName = "outbox" };
 
     [Test]
     public async Task SortKeys_OrderAsTheirSequenceNumbers()
@@ -35,7 +35,7 @@ public sealed class DynamoDbOutboxSchemaTests
     [Test]
     public async Task Message_RoundTripsThroughItsItem()
     {
-        var schema = new DynamoDbOutboxSchema(Options);
+        var schema = new DynamoDbOutboxSchema(s_options);
         var message = new OutboxMessage
         {
             MessageId = Guid.NewGuid(),
@@ -67,7 +67,7 @@ public sealed class DynamoDbOutboxSchemaTests
     [Test]
     public async Task NullPayloads_AreAbsentAttributes()
     {
-        var schema = new DynamoDbOutboxSchema(Options);
+        var schema = new DynamoDbOutboxSchema(s_options);
         var message = new OutboxMessage
         {
             MessageId = Guid.NewGuid(),
@@ -90,7 +90,7 @@ public sealed class DynamoDbOutboxSchemaTests
     [Test]
     public async Task ForeignItemInAMessagePartition_IsReportedWithItsLocation()
     {
-        var schema = new DynamoDbOutboxSchema(Options);
+        var schema = new DynamoDbOutboxSchema(s_options);
         Dictionary<string, AttributeValue> notASequence = schema.ItemKey("OUTBOX#MESSAGES#2", "not-a-number");
         Dictionary<string, AttributeValue> noTopic = schema.MessageKey(2, 7);
         noTopic["MessageId"] = new AttributeValue { S = Guid.NewGuid().ToString() };

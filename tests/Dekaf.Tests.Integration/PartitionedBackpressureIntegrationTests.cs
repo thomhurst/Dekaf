@@ -134,17 +134,17 @@ public sealed class PartitionedBackpressureIntegrationTests(KafkaTestContainer k
         PartitionBackpressureMode mode,
         PartitionedProcessingOrder ordering)
     {
-        const int partitionCount = 6;
-        const int recordsPerPartition = 50;
-        const int handlerLimit = 2;
-        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
+        const int PartitionCount = 6;
+        const int RecordsPerPartition = 50;
+        const int HandlerLimit = 2;
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: PartitionCount);
         string groupId = $"consumer-wide-limits-{Guid.NewGuid():N}";
         await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync())
         {
-            for (int partition = 0; partition < partitionCount; partition++)
+            for (int partition = 0; partition < PartitionCount; partition++)
             {
-                for (int offset = 0; offset < recordsPerPartition; offset++)
+                for (int offset = 0; offset < RecordsPerPartition; offset++)
                 {
                     await producer.ProduceAsync(new ProducerMessage<string, string>
                     {
@@ -184,7 +184,7 @@ public sealed class PartitionedBackpressureIntegrationTests(KafkaTestContainer k
 
             await Task.Yield();
             Interlocked.Decrement(ref active);
-            if (Interlocked.Increment(ref processed) == partitionCount * recordsPerPartition)
+            if (Interlocked.Increment(ref processed) == PartitionCount * RecordsPerPartition)
             {
                 allProcessed.TrySetResult();
             }
@@ -193,7 +193,7 @@ public sealed class PartitionedBackpressureIntegrationTests(KafkaTestContainer k
             Ordering = ordering,
             BackpressureMode = mode,
             MaxConcurrentHandlersPerPartition = 4,
-            MaxConcurrentHandlers = handlerLimit,
+            MaxConcurrentHandlers = HandlerLimit,
             MaxBufferedRecords = 8,
             CommitPolicy = PartitionCommitPolicy.CommitCompletedOnRevoke
         }, stop.Token).AsTask();
@@ -201,7 +201,7 @@ public sealed class PartitionedBackpressureIntegrationTests(KafkaTestContainer k
         try
         {
             await allProcessed.Task.WaitAsync(timeout.Token);
-            await Assert.That(Volatile.Read(ref maxActive)).IsLessThanOrEqualTo(handlerLimit);
+            await Assert.That(Volatile.Read(ref maxActive)).IsLessThanOrEqualTo(HandlerLimit);
         }
         finally
         {
@@ -217,9 +217,9 @@ public sealed class PartitionedBackpressureIntegrationTests(KafkaTestContainer k
 
         // Shutdown commits every partition's completed offset, so no paused partition was left behind.
         IReadOnlyDictionary<TopicPartition, long> offsets = await admin.ListConsumerGroupOffsetsAsync(groupId, timeout.Token);
-        for (int partition = 0; partition < partitionCount; partition++)
+        for (int partition = 0; partition < PartitionCount; partition++)
         {
-            await Assert.That(offsets[new TopicPartition(topic, partition)]).IsEqualTo(recordsPerPartition);
+            await Assert.That(offsets[new TopicPartition(topic, partition)]).IsEqualTo(RecordsPerPartition);
         }
     }
 

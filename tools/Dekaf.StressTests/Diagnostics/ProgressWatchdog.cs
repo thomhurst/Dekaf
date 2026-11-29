@@ -89,10 +89,10 @@ internal sealed class ProgressWatchdog : IDisposable
     internal static readonly TimeSpan DefaultCaptureAfter = TimeSpan.FromSeconds(30);
     internal static readonly TimeSpan DefaultExitAfter = TimeSpan.FromMinutes(5);
 
-    private static readonly TimeSpan DefaultPollInterval = TimeSpan.FromSeconds(1);
-    private static readonly TimeSpan StackCaptureTimeout = TimeSpan.FromMinutes(1);
-    private static readonly TimeSpan DefaultProducerDiagnosticsTimeout = TimeSpan.FromSeconds(5);
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    private static readonly TimeSpan s_defaultPollInterval = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan s_stackCaptureTimeout = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan s_defaultProducerDiagnosticsTimeout = TimeSpan.FromSeconds(5);
+    private static readonly JsonSerializerOptions s_jsonOptions = new()
     {
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
@@ -128,10 +128,10 @@ internal sealed class ProgressWatchdog : IDisposable
         _diagnosticsDirectory = Path.Combine(Path.GetFullPath(outputDirectory), ArtifactsDirectoryName);
         _captureAfter = captureAfter ?? DefaultCaptureAfter;
         _exitAfter = exitAfter ?? DefaultExitAfter;
-        _pollInterval = pollInterval ?? DefaultPollInterval;
+        _pollInterval = pollInterval ?? s_defaultPollInterval;
         _exitProcess = exitProcess ?? Environment.Exit;
         _captureManagedStackReport = captureManagedStackReport ?? CaptureManagedStackReport;
-        _diagnosticsCaptureTimeout = producerDiagnosticsTimeout ?? DefaultProducerDiagnosticsTimeout;
+        _diagnosticsCaptureTimeout = producerDiagnosticsTimeout ?? s_defaultProducerDiagnosticsTimeout;
 
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(_captureAfter, TimeSpan.Zero);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(_exitAfter, _captureAfter);
@@ -213,7 +213,7 @@ internal sealed class ProgressWatchdog : IDisposable
             _wakeUp.Set();
         }
 
-        if (_thread.Join(StackCaptureTimeout + (_diagnosticsCaptureTimeout * 2) + TimeSpan.FromSeconds(5)))
+        if (_thread.Join(s_stackCaptureTimeout + (_diagnosticsCaptureTimeout * 2) + TimeSpan.FromSeconds(5)))
         {
             _wakeUp.Dispose();
         }
@@ -370,7 +370,7 @@ internal sealed class ProgressWatchdog : IDisposable
 
         Task<string> standardOutput = process.StandardOutput.ReadToEndAsync();
         Task<string> standardError = process.StandardError.ReadToEndAsync();
-        bool exited = process.WaitForExit((int)StackCaptureTimeout.TotalMilliseconds);
+        bool exited = process.WaitForExit((int)s_stackCaptureTimeout.TotalMilliseconds);
         if (!exited)
         {
             process.Kill(entireProcessTree: true);
@@ -386,7 +386,7 @@ internal sealed class ProgressWatchdog : IDisposable
 
         if (!exited)
         {
-            body.AppendLine().AppendLine($"dotnet-stack timed out after {StackCaptureTimeout}.");
+            body.AppendLine().AppendLine($"dotnet-stack timed out after {s_stackCaptureTimeout}.");
         }
 
         return body.ToString();
@@ -447,7 +447,7 @@ internal sealed class ProgressWatchdog : IDisposable
             StalledFor = stalledFor,
             ProducerDeliveryDiagnostics = snapshot
         };
-        WriteArtifact(path, JsonSerializer.Serialize(artifact, JsonOptions));
+        WriteArtifact(path, JsonSerializer.Serialize(artifact, s_jsonOptions));
     }
 
     private static void WriteProducerDiagnosticsError(
@@ -462,7 +462,7 @@ internal sealed class ProgressWatchdog : IDisposable
             activeRun.Client,
             activeRun.Scenario,
             Error = error
-        }, JsonOptions));
+        }, s_jsonOptions));
     }
 
     private void CaptureConsumerDiagnostics(
@@ -520,7 +520,7 @@ internal sealed class ProgressWatchdog : IDisposable
             StalledFor = stalledFor,
             ConsumerDiagnostics = snapshot
         };
-        WriteArtifact(path, JsonSerializer.Serialize(artifact, JsonOptions));
+        WriteArtifact(path, JsonSerializer.Serialize(artifact, s_jsonOptions));
     }
 
     private static void WriteConsumerDiagnosticsError(
@@ -535,7 +535,7 @@ internal sealed class ProgressWatchdog : IDisposable
             activeRun.Client,
             activeRun.Scenario,
             Error = error
-        }, JsonOptions));
+        }, s_jsonOptions));
     }
 
     private static void WriteArtifact(string path, string contents)

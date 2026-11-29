@@ -7,7 +7,7 @@ namespace Dekaf.SchemaRegistry;
 
 internal sealed class SchemaRegistryCertificateMaterial : IDisposable
 {
-    private static readonly string[] SupportedCaExtensions = [".cer", ".crt", ".p12", ".pem", ".pfx"];
+    private static readonly string[] s_supportedCaExtensions = [".cer", ".crt", ".p12", ".pem", ".pfx"];
 
     private readonly X509Certificate2Collection? _ownedCaCertificates;
     private readonly X509Certificate2Collection? _ownedClientCertificates;
@@ -629,7 +629,7 @@ internal sealed class SchemaRegistryCertificateMaterial : IDisposable
 
     private static bool IsSupportedCaExtension(string extension)
     {
-        foreach (string candidate in SupportedCaExtensions)
+        foreach (string candidate in s_supportedCaExtensions)
         {
             if (string.Equals(candidate, extension, StringComparison.OrdinalIgnoreCase))
             {
@@ -677,7 +677,7 @@ internal sealed class SchemaRegistryCertificateMaterial : IDisposable
 
 internal static class SchemaRegistryCertificateValidator
 {
-    private static readonly Oid ServerAuthenticationOid = new("1.3.6.1.5.5.7.3.1");
+    private static readonly Oid s_serverAuthenticationOid = new("1.3.6.1.5.5.7.3.1");
 
     internal static bool Validate(
         X509Certificate? certificate,
@@ -713,7 +713,7 @@ internal static class SchemaRegistryCertificateValidator
                 : X509RevocationMode.NoCheck;
             chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
             chain.ChainPolicy.VerificationFlags = X509VerificationFlags.AllowUnknownCertificateAuthority;
-            chain.ChainPolicy.ApplicationPolicy.Add(ServerAuthenticationOid);
+            chain.ChainPolicy.ApplicationPolicy.Add(s_serverAuthenticationOid);
 
             foreach (X509Certificate2 trustedCertificate in trustedCertificates)
             {

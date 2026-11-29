@@ -65,9 +65,9 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
     [Test]
     public async Task FireAndForget_MultiplePartitions_DeliversAfterLingerWithoutFlush()
     {
-        const int partitionCount = 2;
-        const int recordsPerPartition = 256;
-        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
+        const int PartitionCount = 2;
+        const int RecordsPerPartition = 256;
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: PartitionCount);
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-deferred-linger-multiple-partitions")
@@ -77,11 +77,11 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
             .BuildAsync();
 
         var delivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        int remaining = partitionCount * recordsPerPartition;
+        int remaining = PartitionCount * RecordsPerPartition;
         string value = new string('x', 128);
-        for (int i = 0; i < recordsPerPartition; i++)
+        for (int i = 0; i < RecordsPerPartition; i++)
         {
-            for (int partition = 0; partition < partitionCount; partition++)
+            for (int partition = 0; partition < PartitionCount; partition++)
             {
                 await producer.FireAsync(new ProducerMessage<string, string>
                 {
@@ -111,14 +111,14 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
-        consumer.Assign(Enumerable.Range(0, partitionCount).Select(p => new TopicPartition(topic, p)).ToArray());
-        List<ConsumeResult<string, string>> messages = await ConsumeMessagesAsync(consumer, partitionCount * recordsPerPartition);
-        for (int partition = 0; partition < partitionCount; partition++)
+        consumer.Assign(Enumerable.Range(0, PartitionCount).Select(p => new TopicPartition(topic, p)).ToArray());
+        List<ConsumeResult<string, string>> messages = await ConsumeMessagesAsync(consumer, PartitionCount * RecordsPerPartition);
+        for (int partition = 0; partition < PartitionCount; partition++)
         {
             string[] keys = messages.Where(message => message.Partition == partition)
                 .Select(message => message.Key!).ToArray();
-            await Assert.That(keys.Length).IsEqualTo(recordsPerPartition);
-            for (int i = 0; i < recordsPerPartition; i++)
+            await Assert.That(keys.Length).IsEqualTo(RecordsPerPartition);
+            for (int i = 0; i < RecordsPerPartition; i++)
             {
                 await Assert.That(keys[i]).IsEqualTo($"key-{i}");
             }
@@ -231,10 +231,10 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        const int messageCount = 25;
+        const int MessageCount = 25;
 
         // Send fire-and-forget messages
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -261,16 +261,16 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
-            if (messages.Count >= messageCount)
+            if (messages.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(messages).Count().IsEqualTo(messageCount);
+        await Assert.That(messages).Count().IsEqualTo(MessageCount);
 
         // Verify message ordering is preserved
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await Assert.That(messages[i].Key).IsEqualTo($"flush-key-{i}");
             await Assert.That(messages[i].Value).IsEqualTo($"flush-value-{i}");
@@ -282,9 +282,9 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
     {
         // #3386: FlushAsync waits for the records appended before it started, not for a quiet
         // moment. Another task keeps producing to several partitions for the whole flush.
-        const int partitionCount = 3;
-        const int messagesBeforeFlush = 60;
-        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
+        const int PartitionCount = 3;
+        const int MessagesBeforeFlush = 60;
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: PartitionCount);
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -303,7 +303,7 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
                 await producer.FireAsync(new ProducerMessage<string, string>
                 {
                     Topic = topic,
-                    Partition = i % partitionCount,
+                    Partition = i % PartitionCount,
                     Key = $"concurrent-{i}",
                     Value = "concurrent"
                 });
@@ -327,14 +327,14 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
             // continuation that can run after the flush's own continuation.
             int delivered = 0;
             int failed = 0;
-            for (int i = 0; i < messagesBeforeFlush; i++)
+            for (int i = 0; i < MessagesBeforeFlush; i++)
             {
                 // Awaiting FireAsync returns once the record is appended (or handed off under
                 // backpressure), so the record precedes the flush.
                 await producer.FireAsync(new ProducerMessage<string, string>
                 {
                     Topic = topic,
-                    Partition = i % partitionCount,
+                    Partition = i % PartitionCount,
                     Key = $"before-flush-{i}",
                     Value = "before-flush"
                 }, (metadata, error) =>
@@ -356,7 +356,7 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
             await Assert.That(concurrentProducer.IsCompleted).IsFalse()
                 .Because("production continued for the whole flush");
             await Assert.That(Volatile.Read(ref failed)).IsEqualTo(0);
-            await Assert.That(deliveredAtFlushReturn).IsEqualTo(messagesBeforeFlush)
+            await Assert.That(deliveredAtFlushReturn).IsEqualTo(MessagesBeforeFlush)
                 .Because("every record produced before the flush started is delivered when it returns");
         }
         finally

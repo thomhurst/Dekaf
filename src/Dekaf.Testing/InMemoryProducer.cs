@@ -50,7 +50,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
     IProducerMetadata,
     IInMemoryTransactionRecoveryContext
 {
-    private static readonly IReadOnlyList<int> SingleBrokerIds =
+    private static readonly IReadOnlyList<int> s_singleBrokerIds =
         new ReadOnlyCollection<int>([0]);
 
     internal Action? TransactionCompletionPublishedTestHook;
@@ -266,8 +266,8 @@ public sealed class InMemoryProducer<TKey, TValue> :
                 TopicPartition = new TopicPartition(topic, i),
                 LeaderId = 0,
                 LeaderEpoch = 0,
-                ReplicaIds = SingleBrokerIds,
-                InSyncReplicaIds = SingleBrokerIds,
+                ReplicaIds = s_singleBrokerIds,
+                InSyncReplicaIds = s_singleBrokerIds,
                 OfflineReplicaIds = Array.Empty<int>()
             };
         }

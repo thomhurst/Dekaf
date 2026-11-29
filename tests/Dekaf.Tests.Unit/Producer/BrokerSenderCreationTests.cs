@@ -8,11 +8,11 @@ public class BrokerSenderCreationTests
     [Test]
     public async Task ConcurrentCacheMiss_CreatesSingleBrokerSender()
     {
-        const int workerCount = 16;
+        const int WorkerCount = 16;
         var producer = (KafkaProducer<string, string>)Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
-        using var workersReady = new CountdownEvent(workerCount);
+        using var workersReady = new CountdownEvent(WorkerCount);
         using var startWorkers = new ManualResetEventSlim();
         using var creationEntered = new ManualResetEventSlim();
         using var releaseCreation = new ManualResetEventSlim();
@@ -27,11 +27,11 @@ public class BrokerSenderCreationTests
         MethodInfo method = typeof(KafkaProducer<string, string>).GetMethod(
             "GetExistingOrCreateBrokerSender",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var tasks = new Task<BrokerSender>[workerCount];
+        var tasks = new Task<BrokerSender>[WorkerCount];
 
         try
         {
-            for (int i = 0; i < workerCount; i++)
+            for (int i = 0; i < WorkerCount; i++)
             {
                 tasks[i] = Task.Factory.StartNew(
                     () =>

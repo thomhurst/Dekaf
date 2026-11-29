@@ -42,7 +42,7 @@ public class AvroSchemaRegistryMigrationBenchmarks
         }
         """;
 
-    private static readonly SerializationContext Context = new()
+    private static readonly SerializationContext s_context = new()
     {
         Topic = "benchmark-topic",
         Component = SerializationComponent.Value
@@ -71,7 +71,7 @@ public class AvroSchemaRegistryMigrationBenchmarks
         _headerSpecific = new AvroSchemaRegistryDeserializer<MigrationSpecificBenchmarkRecord>(registry, headerConfig);
         _headerContext = new SerializationContext
         {
-            Topic = Context.Topic,
+            Topic = s_context.Topic,
             Component = SerializationComponent.Value,
             Headers = new Headers().Add(new Header(
                 SchemaIdentityHeaderNames.Value,
@@ -91,19 +91,19 @@ public class AvroSchemaRegistryMigrationBenchmarks
     [Benchmark(Baseline = true)]
     public MigrationSpecificBenchmarkRecord Baseline()
     {
-        return _baseline.Deserialize(_wire, Context);
+        return _baseline.Deserialize(_wire, s_context);
     }
 
     [Benchmark]
     public MigrationSpecificBenchmarkRecord UseLatestVersion()
     {
-        return _latest.Deserialize(_wire, Context);
+        return _latest.Deserialize(_wire, s_context);
     }
 
     [Benchmark]
     public GenericRecord Generic()
     {
-        return _generic.Deserialize(_wire, Context);
+        return _generic.Deserialize(_wire, s_context);
     }
 
     [Benchmark]
@@ -133,29 +133,29 @@ public class AvroSchemaRegistryMigrationBenchmarks
 
     private sealed class MigrationBenchmarkRegistryClient : ISchemaRegistryClient, ISchemaRegistryCache
     {
-        private static readonly RegistrySchema WriterSchema = new()
+        private static readonly RegistrySchema s_writerSchema = new()
         {
             SchemaType = SchemaType.Avro,
             SchemaString = GeneratedSchema
         };
-        private static readonly RegistrySchema ReaderSchema = new()
+        private static readonly RegistrySchema s_readerSchema = new()
         {
             SchemaType = SchemaType.Avro,
             SchemaString = ReorderedLatestSchema
         };
-        private static readonly RegisteredSchema Writer = new()
+        private static readonly RegisteredSchema s_writer = new()
         {
             Id = 1,
             Subject = "benchmark-topic-value",
             Version = 1,
-            Schema = WriterSchema
+            Schema = s_writerSchema
         };
-        private static readonly RegisteredSchema Reader = new()
+        private static readonly RegisteredSchema s_reader = new()
         {
             Id = 2,
             Subject = "benchmark-topic-value",
             Version = 2,
-            Schema = ReaderSchema
+            Schema = s_readerSchema
         };
 
         public Task<RegistrySchema> GetSchemaByGuidAsync(
@@ -163,14 +163,14 @@ public class AvroSchemaRegistryMigrationBenchmarks
             string? format = null,
             CancellationToken cancellationToken = default)
         {
-            return Task.FromResult(WriterSchema);
+            return Task.FromResult(s_writerSchema);
         }
 
         public Task<RegistrySchema> GetSchemaAsync(
             int id,
             CancellationToken cancellationToken = default)
         {
-            return Task.FromResult(id == 1 ? WriterSchema : ReaderSchema);
+            return Task.FromResult(id == 1 ? s_writerSchema : s_readerSchema);
         }
 
         public Task<RegistrySchema> GetSchemaAsync(
@@ -183,7 +183,7 @@ public class AvroSchemaRegistryMigrationBenchmarks
 
         public bool TryGetCachedSchema(int id, out RegistrySchema schema)
         {
-            schema = id == 1 ? WriterSchema : ReaderSchema;
+            schema = id == 1 ? s_writerSchema : s_readerSchema;
             return true;
         }
 
@@ -197,7 +197,7 @@ public class AvroSchemaRegistryMigrationBenchmarks
             string version = "latest",
             CancellationToken cancellationToken = default)
         {
-            return Task.FromResult(Reader);
+            return Task.FromResult(s_reader);
         }
 
         public Task<RegisteredSchema> GetSchemaBySubjectAsync(
@@ -206,7 +206,7 @@ public class AvroSchemaRegistryMigrationBenchmarks
             bool ignoreDeletedSchemas,
             CancellationToken cancellationToken = default)
         {
-            return Task.FromResult(Reader);
+            return Task.FromResult(s_reader);
         }
 
         public Task<RegisteredSchema> LookupSchemaAsync(
@@ -216,7 +216,7 @@ public class AvroSchemaRegistryMigrationBenchmarks
             bool normalize = false,
             CancellationToken cancellationToken = default)
         {
-            return Task.FromResult(Writer);
+            return Task.FromResult(s_writer);
         }
 
         public Task<int> RegisterSchemaAsync(

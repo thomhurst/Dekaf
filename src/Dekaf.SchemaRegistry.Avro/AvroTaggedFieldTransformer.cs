@@ -13,12 +13,12 @@ namespace Dekaf.SchemaRegistry.Avro;
 internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTransformer
 {
     [ThreadStatic]
-    private static Workspace? t_workspace;
+    private static Workspace? s_threadWorkspace;
 
     [ThreadStatic]
-    private static int t_operationDepth;
+    private static int s_threadOperationDepth;
 
-    private static readonly ConditionalWeakTable<AvroSchema, SchemaTransformers> Transformers = new();
+    private static readonly ConditionalWeakTable<AvroSchema, SchemaTransformers> s_transformers = new();
 
     private readonly RegistrySchema _registrySchema;
     private readonly RulePlanCache _plans;
@@ -37,7 +37,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         RegistrySchema registrySchema,
         AvroSchema? tagSchema = null)
     {
-        return Transformers.GetValue(schema, static value => new SchemaTransformers(value))
+        return s_transformers.GetValue(schema, static value => new SchemaTransformers(value))
             .Get(registrySchema, tagSchema ?? schema);
     }
 
@@ -80,8 +80,8 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Workspace GetWorkspace()
     {
-        Workspace workspace = t_workspace ??= new Workspace();
-        for (int depth = 1; depth < t_operationDepth; depth++)
+        Workspace workspace = s_threadWorkspace ??= new Workspace();
+        for (int depth = 1; depth < s_threadOperationDepth; depth++)
         {
             workspace = workspace.GetOrCreateNested();
         }
@@ -92,8 +92,8 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static WorkspaceOperation BeginOperation()
     {
-        int depth = t_operationDepth + 1;
-        t_operationDepth = depth;
+        int depth = s_threadOperationDepth + 1;
+        s_threadOperationDepth = depth;
         return new WorkspaceOperation(depth);
     }
 
@@ -105,8 +105,8 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
 
     private static Workspace? GetCurrentWorkspace()
     {
-        Workspace? workspace = t_workspace;
-        for (int depth = 1; workspace is not null && depth < t_operationDepth; depth++)
+        Workspace? workspace = s_threadWorkspace;
+        for (int depth = 1; workspace is not null && depth < s_threadOperationDepth; depth++)
         {
             workspace = workspace.Nested;
         }
@@ -119,13 +119,13 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void Dispose()
         {
-            if (t_operationDepth != depth)
+            if (s_threadOperationDepth != depth)
             {
                 throw new InvalidOperationException("Avro tagged-field workspace operations must be disposed in stack order.");
             }
 
             GetCurrentWorkspace()?.ReleaseOversizedOutputs();
-            t_operationDepth = depth - 1;
+            s_threadOperationDepth = depth - 1;
         }
     }
 

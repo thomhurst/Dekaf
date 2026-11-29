@@ -9,7 +9,7 @@ namespace Dekaf.Security.Sasl;
 /// </summary>
 public sealed class AwsMskIamAuthenticator : ISaslAuthenticator
 {
-    private static readonly AwsMskIamConfig DefaultConfig = new();
+    private static readonly AwsMskIamConfig s_defaultConfig = new();
 
     private readonly AwsMskIamConfig _config;
     private readonly string _host;
@@ -23,7 +23,7 @@ public sealed class AwsMskIamAuthenticator : ISaslAuthenticator
     /// </summary>
     public AwsMskIamAuthenticator(AwsMskIamConfig? config, string host)
     {
-        _config = config ?? DefaultConfig;
+        _config = config ?? s_defaultConfig;
         ArgumentException.ThrowIfNullOrWhiteSpace(host);
         _host = host;
         _credentialsProvider = _config.CreateCredentialsProvider();

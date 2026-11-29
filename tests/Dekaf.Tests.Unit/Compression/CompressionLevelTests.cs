@@ -15,7 +15,7 @@ namespace Dekaf.Tests.Unit.Compression;
 /// </summary>
 public sealed class CompressionLevelTests
 {
-    private static readonly byte[] TestData =
+    private static readonly byte[] s_testData =
         Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("Kafka compression level test message. ", 500)));
 
     #region Gzip Compression Level Tests
@@ -25,7 +25,7 @@ public sealed class CompressionLevelTests
     {
         var codec = new GzipCompressionCodec(compressionLevel: 0);
         byte[] result = CompressAndDecompress(codec);
-        await Assert.That(result).IsEquivalentTo(TestData);
+        await Assert.That(result).IsEquivalentTo(s_testData);
     }
 
     [Test]
@@ -33,7 +33,7 @@ public sealed class CompressionLevelTests
     {
         var codec = new GzipCompressionCodec(compressionLevel: 5);
         byte[] result = CompressAndDecompress(codec);
-        await Assert.That(result).IsEquivalentTo(TestData);
+        await Assert.That(result).IsEquivalentTo(s_testData);
     }
 
     [Test]
@@ -41,7 +41,7 @@ public sealed class CompressionLevelTests
     {
         var codec = new GzipCompressionCodec(compressionLevel: 9);
         byte[] result = CompressAndDecompress(codec);
-        await Assert.That(result).IsEquivalentTo(TestData);
+        await Assert.That(result).IsEquivalentTo(s_testData);
     }
 
     [Test]
@@ -50,8 +50,8 @@ public sealed class CompressionLevelTests
         var codec0 = new GzipCompressionCodec(compressionLevel: 0);
         var codec9 = new GzipCompressionCodec(compressionLevel: 9);
 
-        byte[] compressed0 = Compress(codec0, TestData);
-        byte[] compressed9 = Compress(codec9, TestData);
+        byte[] compressed0 = Compress(codec0, s_testData);
+        byte[] compressed9 = Compress(codec9, s_testData);
 
         await Assert.That(compressed9.Length).IsLessThan(compressed0.Length);
     }
@@ -75,7 +75,7 @@ public sealed class CompressionLevelTests
     {
         var codec = new GzipCompressionCodec();
         byte[] result = CompressAndDecompress(codec);
-        await Assert.That(result).IsEquivalentTo(TestData);
+        await Assert.That(result).IsEquivalentTo(s_testData);
     }
 
     [Test]
@@ -83,7 +83,7 @@ public sealed class CompressionLevelTests
     {
         var codec = new GzipCompressionCodec(CompressionLevel.SmallestSize);
         byte[] result = CompressAndDecompress(codec);
-        await Assert.That(result).IsEquivalentTo(TestData);
+        await Assert.That(result).IsEquivalentTo(s_testData);
     }
 
     #endregion
@@ -95,7 +95,7 @@ public sealed class CompressionLevelTests
     {
         var codec = new ZstdCompressionCodec(compressionLevel: 1);
         byte[] result = CompressAndDecompress(codec);
-        await Assert.That(result).IsEquivalentTo(TestData);
+        await Assert.That(result).IsEquivalentTo(s_testData);
     }
 
     [Test]
@@ -103,7 +103,7 @@ public sealed class CompressionLevelTests
     {
         var codec = new ZstdCompressionCodec(compressionLevel: 10);
         byte[] result = CompressAndDecompress(codec);
-        await Assert.That(result).IsEquivalentTo(TestData);
+        await Assert.That(result).IsEquivalentTo(s_testData);
     }
 
     [Test]
@@ -111,7 +111,7 @@ public sealed class CompressionLevelTests
     {
         var codec = new ZstdCompressionCodec(compressionLevel: 22);
         byte[] result = CompressAndDecompress(codec);
-        await Assert.That(result).IsEquivalentTo(TestData);
+        await Assert.That(result).IsEquivalentTo(s_testData);
     }
 
     [Test]
@@ -120,8 +120,8 @@ public sealed class CompressionLevelTests
         var codecLow = new ZstdCompressionCodec(compressionLevel: 1);
         var codecHigh = new ZstdCompressionCodec(compressionLevel: 19);
 
-        byte[] compressedLow = Compress(codecLow, TestData);
-        byte[] compressedHigh = Compress(codecHigh, TestData);
+        byte[] compressedLow = Compress(codecLow, s_testData);
+        byte[] compressedHigh = Compress(codecHigh, s_testData);
 
         await Assert.That(compressedHigh.Length).IsLessThanOrEqualTo(compressedLow.Length);
     }
@@ -145,7 +145,7 @@ public sealed class CompressionLevelTests
     {
         var codec = new ZstdCompressionCodec();
         byte[] result = CompressAndDecompress(codec);
-        await Assert.That(result).IsEquivalentTo(TestData);
+        await Assert.That(result).IsEquivalentTo(s_testData);
     }
 
     #endregion
@@ -157,7 +157,7 @@ public sealed class CompressionLevelTests
     {
         var codec = new Lz4CompressionCodec(LZ4Level.L00_FAST);
         byte[] result = CompressAndDecompress(codec);
-        await Assert.That(result).IsEquivalentTo(TestData);
+        await Assert.That(result).IsEquivalentTo(s_testData);
     }
 
     [Test]
@@ -165,7 +165,7 @@ public sealed class CompressionLevelTests
     {
         var codec = new Lz4CompressionCodec(LZ4Level.L12_MAX);
         byte[] result = CompressAndDecompress(codec);
-        await Assert.That(result).IsEquivalentTo(TestData);
+        await Assert.That(result).IsEquivalentTo(s_testData);
     }
 
     [Test]
@@ -174,8 +174,8 @@ public sealed class CompressionLevelTests
         var codecFast = new Lz4CompressionCodec(LZ4Level.L00_FAST);
         var codecMax = new Lz4CompressionCodec(LZ4Level.L12_MAX);
 
-        byte[] compressedFast = Compress(codecFast, TestData);
-        byte[] compressedMax = Compress(codecMax, TestData);
+        byte[] compressedFast = Compress(codecFast, s_testData);
+        byte[] compressedMax = Compress(codecMax, s_testData);
 
         await Assert.That(compressedMax.Length).IsLessThanOrEqualTo(compressedFast.Length);
     }
@@ -185,7 +185,7 @@ public sealed class CompressionLevelTests
     {
         var codec = new Lz4CompressionCodec();
         byte[] result = CompressAndDecompress(codec);
-        await Assert.That(result).IsEquivalentTo(TestData);
+        await Assert.That(result).IsEquivalentTo(s_testData);
     }
 
     #endregion
@@ -197,7 +197,7 @@ public sealed class CompressionLevelTests
     {
         var codec = new BrotliCompressionCodec(CompressionLevel.NoCompression);
         byte[] result = CompressAndDecompress(codec);
-        await Assert.That(result).IsEquivalentTo(TestData);
+        await Assert.That(result).IsEquivalentTo(s_testData);
     }
 
     [Test]
@@ -205,7 +205,7 @@ public sealed class CompressionLevelTests
     {
         var codec = new BrotliCompressionCodec(CompressionLevel.Optimal);
         byte[] result = CompressAndDecompress(codec);
-        await Assert.That(result).IsEquivalentTo(TestData);
+        await Assert.That(result).IsEquivalentTo(s_testData);
     }
 
     [Test]
@@ -213,7 +213,7 @@ public sealed class CompressionLevelTests
     {
         var codec = new BrotliCompressionCodec(CompressionLevel.SmallestSize);
         byte[] result = CompressAndDecompress(codec);
-        await Assert.That(result).IsEquivalentTo(TestData);
+        await Assert.That(result).IsEquivalentTo(s_testData);
     }
 
     [Test]
@@ -222,8 +222,8 @@ public sealed class CompressionLevelTests
         var codecLow = new BrotliCompressionCodec(CompressionLevel.NoCompression);
         var codecHigh = new BrotliCompressionCodec(CompressionLevel.SmallestSize);
 
-        byte[] compressedLow = Compress(codecLow, TestData);
-        byte[] compressedHigh = Compress(codecHigh, TestData);
+        byte[] compressedLow = Compress(codecLow, s_testData);
+        byte[] compressedHigh = Compress(codecHigh, s_testData);
 
         await Assert.That(compressedHigh.Length).IsLessThanOrEqualTo(compressedLow.Length);
     }
@@ -233,7 +233,7 @@ public sealed class CompressionLevelTests
     {
         var codec = new BrotliCompressionCodec();
         byte[] result = CompressAndDecompress(codec);
-        await Assert.That(result).IsEquivalentTo(TestData);
+        await Assert.That(result).IsEquivalentTo(s_testData);
     }
 
     [Test]
@@ -241,7 +241,7 @@ public sealed class CompressionLevelTests
     {
         var codec = new BrotliCompressionCodec(CompressionLevel.Fastest);
         byte[] result = CompressAndDecompress(codec);
-        await Assert.That(result).IsEquivalentTo(TestData);
+        await Assert.That(result).IsEquivalentTo(s_testData);
     }
 
     #endregion
@@ -256,7 +256,7 @@ public sealed class CompressionLevelTests
 
         ICompressionCodec codec = registry.GetCodec(CompressionType.Lz4);
         byte[] result = CompressAndDecompress(codec);
-        await Assert.That(result).IsEquivalentTo(TestData);
+        await Assert.That(result).IsEquivalentTo(s_testData);
     }
 
     [Test]
@@ -267,7 +267,7 @@ public sealed class CompressionLevelTests
 
         ICompressionCodec codec = registry.GetCodec(CompressionType.Lz4);
         byte[] result = CompressAndDecompress(codec);
-        await Assert.That(result).IsEquivalentTo(TestData);
+        await Assert.That(result).IsEquivalentTo(s_testData);
     }
 
     [Test]
@@ -295,7 +295,7 @@ public sealed class CompressionLevelTests
 
         ICompressionCodec codec = registry.GetCodec(CompressionType.Lz4);
         byte[] result = CompressAndDecompress(codec);
-        await Assert.That(result).IsEquivalentTo(TestData);
+        await Assert.That(result).IsEquivalentTo(s_testData);
     }
 
     [Test]
@@ -306,7 +306,7 @@ public sealed class CompressionLevelTests
 
         ICompressionCodec codec = registry.GetCodec(CompressionType.Lz4);
         byte[] result = CompressAndDecompress(codec);
-        await Assert.That(result).IsEquivalentTo(TestData);
+        await Assert.That(result).IsEquivalentTo(s_testData);
     }
 
     [Test]
@@ -317,7 +317,7 @@ public sealed class CompressionLevelTests
 
         ICompressionCodec codec = registry.GetCodec(CompressionType.Zstd);
         byte[] result = CompressAndDecompress(codec);
-        await Assert.That(result).IsEquivalentTo(TestData);
+        await Assert.That(result).IsEquivalentTo(s_testData);
     }
 
     [Test]
@@ -345,7 +345,7 @@ public sealed class CompressionLevelTests
 
         ICompressionCodec codec = registry.GetCodec(CompressionType.Zstd);
         byte[] result = CompressAndDecompress(codec);
-        await Assert.That(result).IsEquivalentTo(TestData);
+        await Assert.That(result).IsEquivalentTo(s_testData);
     }
 
     [Test]
@@ -356,7 +356,7 @@ public sealed class CompressionLevelTests
 
         ICompressionCodec codec = registry.GetCodec(CompressionType.Zstd);
         byte[] result = CompressAndDecompress(codec);
-        await Assert.That(result).IsEquivalentTo(TestData);
+        await Assert.That(result).IsEquivalentTo(s_testData);
     }
 
     [Test]
@@ -367,7 +367,7 @@ public sealed class CompressionLevelTests
 
         ICompressionCodec codec = registry.GetCodec(CompressionType.Brotli);
         byte[] result = CompressAndDecompress(codec);
-        await Assert.That(result).IsEquivalentTo(TestData);
+        await Assert.That(result).IsEquivalentTo(s_testData);
     }
 
     [Test]
@@ -378,7 +378,7 @@ public sealed class CompressionLevelTests
 
         ICompressionCodec codec = registry.GetCodec(CompressionType.Brotli);
         byte[] result = CompressAndDecompress(codec);
-        await Assert.That(result).IsEquivalentTo(TestData);
+        await Assert.That(result).IsEquivalentTo(s_testData);
     }
 
     #endregion
@@ -445,12 +445,12 @@ public sealed class CompressionLevelTests
         var decompressor = new GzipCompressionCodec(); // default level
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
-        compressor.Compress(new ReadOnlySequence<byte>(TestData), compressedBuffer);
+        compressor.Compress(new ReadOnlySequence<byte>(s_testData), compressedBuffer);
 
         var decompressedBuffer = new ArrayBufferWriter<byte>();
         decompressor.Decompress(new ReadOnlySequence<byte>(compressedBuffer.WrittenMemory), decompressedBuffer);
 
-        await Assert.That(decompressedBuffer.WrittenSpan.ToArray()).IsEquivalentTo(TestData);
+        await Assert.That(decompressedBuffer.WrittenSpan.ToArray()).IsEquivalentTo(s_testData);
     }
 
     [Test]
@@ -460,12 +460,12 @@ public sealed class CompressionLevelTests
         var decompressor = new ZstdCompressionCodec(); // default level (3)
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
-        compressor.Compress(new ReadOnlySequence<byte>(TestData), compressedBuffer);
+        compressor.Compress(new ReadOnlySequence<byte>(s_testData), compressedBuffer);
 
         var decompressedBuffer = new ArrayBufferWriter<byte>();
         decompressor.Decompress(new ReadOnlySequence<byte>(compressedBuffer.WrittenMemory), decompressedBuffer);
 
-        await Assert.That(decompressedBuffer.WrittenSpan.ToArray()).IsEquivalentTo(TestData);
+        await Assert.That(decompressedBuffer.WrittenSpan.ToArray()).IsEquivalentTo(s_testData);
     }
 
     [Test]
@@ -475,12 +475,12 @@ public sealed class CompressionLevelTests
         var decompressor = new Lz4CompressionCodec(); // default level (L00_FAST)
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
-        compressor.Compress(new ReadOnlySequence<byte>(TestData), compressedBuffer);
+        compressor.Compress(new ReadOnlySequence<byte>(s_testData), compressedBuffer);
 
         var decompressedBuffer = new ArrayBufferWriter<byte>();
         decompressor.Decompress(new ReadOnlySequence<byte>(compressedBuffer.WrittenMemory), decompressedBuffer);
 
-        await Assert.That(decompressedBuffer.WrittenSpan.ToArray()).IsEquivalentTo(TestData);
+        await Assert.That(decompressedBuffer.WrittenSpan.ToArray()).IsEquivalentTo(s_testData);
     }
 
     [Test]
@@ -490,12 +490,12 @@ public sealed class CompressionLevelTests
         var decompressor = new BrotliCompressionCodec(); // default level (Fastest)
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
-        compressor.Compress(new ReadOnlySequence<byte>(TestData), compressedBuffer);
+        compressor.Compress(new ReadOnlySequence<byte>(s_testData), compressedBuffer);
 
         var decompressedBuffer = new ArrayBufferWriter<byte>();
         decompressor.Decompress(new ReadOnlySequence<byte>(compressedBuffer.WrittenMemory), decompressedBuffer);
 
-        await Assert.That(decompressedBuffer.WrittenSpan.ToArray()).IsEquivalentTo(TestData);
+        await Assert.That(decompressedBuffer.WrittenSpan.ToArray()).IsEquivalentTo(s_testData);
     }
 
     #endregion
@@ -505,7 +505,7 @@ public sealed class CompressionLevelTests
     private static byte[] CompressAndDecompress(ICompressionCodec codec)
     {
         var compressedBuffer = new ArrayBufferWriter<byte>();
-        codec.Compress(new ReadOnlySequence<byte>(TestData), compressedBuffer);
+        codec.Compress(new ReadOnlySequence<byte>(s_testData), compressedBuffer);
 
         var decompressedBuffer = new ArrayBufferWriter<byte>();
         codec.Decompress(new ReadOnlySequence<byte>(compressedBuffer.WrittenMemory), decompressedBuffer);

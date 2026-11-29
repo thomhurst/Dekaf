@@ -4,7 +4,7 @@ namespace Dekaf.StressTests.FaultInjection;
 
 internal sealed class FaultInjectionReport
 {
-    private static readonly JsonSerializerOptions SerializerOptions = new()
+    private static readonly JsonSerializerOptions s_serializerOptions = new()
     {
         WriteIndented = true
     };
@@ -55,7 +55,7 @@ internal sealed class FaultInjectionReport
         }
 
         await using FileStream stream = File.Create(path);
-        await JsonSerializer.SerializeAsync(stream, this, SerializerOptions, cancellationToken)
+        await JsonSerializer.SerializeAsync(stream, this, s_serializerOptions, cancellationToken)
             .ConfigureAwait(false);
     }
 }

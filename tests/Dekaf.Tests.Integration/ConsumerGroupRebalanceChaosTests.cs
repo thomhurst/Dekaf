@@ -31,13 +31,13 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
     private const int StaticRestartProgressMessages = 3;
     private const int MaxStaticRestartDuplicates = PartitionCount * CommitInterval * 3;
     private const int GroupConfigVerificationAttempts = 10;
-    private static readonly TimeSpan StaticMemberSessionTimeout = TimeSpan.FromSeconds(6);
-    private static readonly TimeSpan StaticMemberHeartbeatInterval = TimeSpan.FromSeconds(1);
-    private static readonly TimeSpan GroupConfigVerificationDelay = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan s_staticMemberSessionTimeout = TimeSpan.FromSeconds(6);
+    private static readonly TimeSpan s_staticMemberHeartbeatInterval = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan s_groupConfigVerificationDelay = TimeSpan.FromMilliseconds(500);
     private const int CrashPhaseMessages = 12;
-    private static readonly TimeSpan CrashClientReadyTimeout = TimeSpan.FromSeconds(90);
-    private static readonly TimeSpan MaxPollEvictionInterval = TimeSpan.FromSeconds(2);
-    private static readonly HashSet<string> ExpectedCommitFailureNames = new(StringComparer.Ordinal)
+    private static readonly TimeSpan s_crashClientReadyTimeout = TimeSpan.FromSeconds(90);
+    private static readonly TimeSpan s_maxPollEvictionInterval = TimeSpan.FromSeconds(2);
+    private static readonly HashSet<string> s_expectedCommitFailureNames = new(StringComparer.Ordinal)
     {
         nameof(ErrorCode.IllegalGeneration),
         nameof(ErrorCode.UnknownMemberId),
@@ -106,7 +106,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
     public async Task StaticMember_RestartsWithinAndBeyondSessionTimeout_PreservesSequencesAndCommittedProgress(
         CancellationToken cancellationToken)
     {
-        const string assignor = "uniform";
+        const string Assignor = "uniform";
         (string topic, string groupId, SequenceOracle oracle) = await CreateScenarioAsync("rebalance-chaos-static", cancellationToken);
         await ConfigureAndVerifyConsumerGroupTimeoutsAsync(groupId, cancellationToken);
         string anchorInstanceId = $"anchor-{Guid.NewGuid():N}";
@@ -116,7 +116,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             topic,
             groupId,
             "static-anchor",
-            assignor,
+            Assignor,
             oracle,
             cancellationToken,
             anchorInstanceId);
@@ -129,7 +129,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
                          topic,
                          groupId,
                          "static-restarting-original",
-                         assignor,
+                         Assignor,
                          oracle,
                          cancellationToken,
                          restartingInstanceId))
@@ -150,7 +150,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
                          topic,
                          groupId,
                          "static-restarting-within-timeout",
-                         assignor,
+                         Assignor,
                          oracle,
                          cancellationToken,
                          restartingInstanceId))
@@ -181,7 +181,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             topic,
             groupId,
             "static-restarting-after-timeout",
-            assignor,
+            Assignor,
             oracle,
             cancellationToken,
             restartingInstanceId);
@@ -218,9 +218,9 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             Type = ConfluentKafkaAdmin.ResourceType.Group,
             Name = groupId
         };
-        string sessionTimeout = ((int)StaticMemberSessionTimeout.TotalMilliseconds)
+        string sessionTimeout = ((int)s_staticMemberSessionTimeout.TotalMilliseconds)
             .ToString(CultureInfo.InvariantCulture);
-        string heartbeatInterval = ((int)StaticMemberHeartbeatInterval.TotalMilliseconds)
+        string heartbeatInterval = ((int)s_staticMemberHeartbeatInterval.TotalMilliseconds)
             .ToString(CultureInfo.InvariantCulture);
 
         await admin.IncrementalAlterConfigsAsync(new Dictionary<
@@ -264,7 +264,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
                 return;
             }
 
-            await Task.Delay(GroupConfigVerificationDelay, cancellationToken);
+            await Task.Delay(s_groupConfigVerificationDelay, cancellationToken);
         }
     }
 
@@ -352,7 +352,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             "uniform",
             oracle,
             cancellationToken,
-            maxPollInterval: MaxPollEvictionInterval);
+            maxPollInterval: s_maxPollEvictionInterval);
 
         stalled.Allow(1);
         await stalled.WaitForAssignmentCountAsync(PartitionCount, cancellationToken);
@@ -639,7 +639,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             assignor,
             offsetCommitMode);
         ConsumerGroupCrashObservation crashedObservation = await crashedMember.WaitUntilReadyAsync(
-            CrashClientReadyTimeout,
+            s_crashClientReadyTimeout,
             cancellationToken);
 
         await survivor.WaitForAssignmentCountBelowAsync(PartitionCount, cancellationToken);
@@ -1430,7 +1430,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
 
     private sealed class ClassicConsumerMember : ConsumerMemberBase
     {
-        private static readonly TimeSpan EventPollInterval = TimeSpan.FromMilliseconds(50);
+        private static readonly TimeSpan s_eventPollInterval = TimeSpan.FromMilliseconds(50);
 
         private readonly ConfluentKafka.IConsumer<string, string> _consumer;
 
@@ -1468,7 +1468,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
                     }
 
                     PauseCurrentAssignment();
-                    ConfluentKafka.ConsumeResult<string, string> eventResult = _consumer.Consume(EventPollInterval);
+                    ConfluentKafka.ConsumeResult<string, string> eventResult = _consumer.Consume(s_eventPollInterval);
                     if (eventResult is null)
                     {
                         continue;
@@ -2131,7 +2131,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
     private static bool IsExpectedCommitFailure<TError>(TError errorCode)
         where TError : struct, Enum
     {
-        return ExpectedCommitFailureNames.Contains(errorCode.ToString());
+        return s_expectedCommitFailureNames.Contains(errorCode.ToString());
     }
 
     private static bool ContainsOnlyExpectedConfluentCommitFailures(

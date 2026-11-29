@@ -35,10 +35,10 @@ public sealed class JsonSchemaRegistrySerializer<T> :
 {
     private const byte MagicByte = 0x00;
     private const int MaxAssociatedNameInvalidationRetries = 4;
-    private static readonly TimeSpan SchemaRegistryTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_schemaRegistryTimeout = TimeSpan.FromSeconds(30);
 
     [ThreadStatic]
-    private static JsonWriterCache? t_writerCache;
+    private static JsonWriterCache? s_threadWriterCache;
 
     private delegate void JsonPayloadSerializer(Utf8JsonWriter writer, T value);
 
@@ -765,8 +765,8 @@ public sealed class JsonSchemaRegistrySerializer<T> :
         using var payloadLease = new SchemaRegistryBuffers.Lease();
         ArrayBufferWriter<byte> payloadBuffer = payloadLease.Buffer;
 
-        JsonWriterCache writerCache = t_writerCache ?? new JsonWriterCache();
-        t_writerCache = null;
+        JsonWriterCache writerCache = s_threadWriterCache ?? new JsonWriterCache();
+        s_threadWriterCache = null;
         try
         {
             Utf8JsonWriter jsonWriter = writerCache.GetWriter(payloadBuffer, _jsonTypeInfo?.Options ?? _jsonOptions!);
@@ -882,7 +882,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
                 writerCache.DiscardCurrent();
             }
 
-            t_writerCache = writerCache;
+            s_threadWriterCache = writerCache;
         }
     }
 
@@ -914,8 +914,8 @@ public sealed class JsonSchemaRegistrySerializer<T> :
         using var payloadLease = new SchemaRegistryBuffers.Lease();
         ArrayBufferWriter<byte> payloadBuffer = payloadLease.Buffer;
 
-        JsonWriterCache writerCache = t_writerCache ?? new JsonWriterCache();
-        t_writerCache = null;
+        JsonWriterCache writerCache = s_threadWriterCache ?? new JsonWriterCache();
+        s_threadWriterCache = null;
         try
         {
             Utf8JsonWriter jsonWriter = writerCache.GetWriter(payloadBuffer, _jsonTypeInfo?.Options ?? _jsonOptions!);
@@ -1030,7 +1030,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
                 writerCache.DiscardCurrent();
             }
 
-            t_writerCache = writerCache;
+            s_threadWriterCache = writerCache;
         }
     }
 
@@ -1086,7 +1086,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
             this,
             static (serializer, resolvedSubject, schema) =>
                 serializer.FetchSchemaWithTimeoutAsync(resolvedSubject, schema),
-            SchemaRegistryTimeout);
+            s_schemaRegistryTimeout);
     }
 
     private ValueTask<ResolvedSchemaContext> PrepareCoreAsync(
@@ -1199,7 +1199,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
     {
         return SchemaRegistryOperationTimeout.ExecuteAsync(
             cancellationToken => FetchSchemaAsync(subject, schema, cancellationToken),
-            SchemaRegistryTimeout,
+            s_schemaRegistryTimeout,
             "Schema Registry resolution timed out.");
     }
 
@@ -1500,8 +1500,8 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
     IAsyncDisposable
 {
     private const int MaxCachedGuidSchemas = 1024;
-    private static readonly TimeSpan SchemaRegistryTimeout = TimeSpan.FromSeconds(30);
-    private static readonly string FallbackRecordName = typeof(T).FullName ?? typeof(T).Name;
+    private static readonly TimeSpan s_schemaRegistryTimeout = TimeSpan.FromSeconds(30);
+    private static readonly string s_fallbackRecordName = typeof(T).FullName ?? typeof(T).Name;
 
     private delegate T JsonPayloadDeserializer(ReadOnlySpan<byte> payload);
 
@@ -1568,7 +1568,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
             (_migrationRunner, _ruleExecutor) = SchemaRegistryMigrationRunner.Create(
                 schemaRegistry,
                 ruleExecutor,
-                SchemaRegistryTimeout);
+                s_schemaRegistryTimeout);
         }
     }
 
@@ -1656,7 +1656,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
             (_migrationRunner, _ruleExecutor) = SchemaRegistryMigrationRunner.Create(
                 schemaRegistry,
                 ruleExecutor,
-                SchemaRegistryTimeout);
+                s_schemaRegistryTimeout);
         }
     }
 
@@ -1741,7 +1741,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
                         prefixSchemaId,
                         context.Topic,
                         context.Component == SerializationComponent.Key,
-                        FallbackRecordName,
+                        s_fallbackRecordName,
                         cancellationToken)
                     : default;
         }
@@ -1765,7 +1765,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
                 identity.SchemaId!.Value,
                 context.Topic,
                 context.Component == SerializationComponent.Key,
-                FallbackRecordName,
+                s_fallbackRecordName,
                 cancellationToken)
             : default;
     }
@@ -1933,20 +1933,20 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
             else if (preparedSubject is not null)
             {
                 subject = preparedSubject;
-                schema = _schemaRegistry.GetSchemaSync(schemaId, subject, SchemaRegistryTimeout);
+                schema = _schemaRegistry.GetSchemaSync(schemaId, subject, s_schemaRegistryTimeout);
             }
             else if (_subjectNames is null)
             {
                 subject = SubjectNameResolver.GetTopicSubjectName(
                     context.Topic,
                     context.Component == SerializationComponent.Key);
-                schema = _schemaRegistry.GetSchemaSync(schemaId, subject, SchemaRegistryTimeout);
+                schema = _schemaRegistry.GetSchemaSync(schemaId, subject, s_schemaRegistryTimeout);
             }
             else
             {
-                schema = _schemaRegistry.GetSchemaSync(schemaId, SchemaRegistryTimeout);
+                schema = _schemaRegistry.GetSchemaSync(schemaId, s_schemaRegistryTimeout);
                 subject = GetSubjectName(schemaId, schema, context);
-                schema = _schemaRegistry.GetSchemaSync(schemaId, subject, SchemaRegistryTimeout);
+                schema = _schemaRegistry.GetSchemaSync(schemaId, subject, s_schemaRegistryTimeout);
             }
 
             if (_migrationRunner is null)
@@ -2023,7 +2023,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
         else
         {
             // Verify the schema exists. Cache hits avoid Task allocation and sync-over-async.
-            schema = guidSchema?.Schema ?? _schemaRegistry.GetSchemaSync(schemaId, SchemaRegistryTimeout);
+            schema = guidSchema?.Schema ?? _schemaRegistry.GetSchemaSync(schemaId, s_schemaRegistryTimeout);
             if (guidSchema is not null)
             {
                 schemaId = guidSchema.SchemaId;
@@ -2077,7 +2077,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
         Task<GuidResolvedSchema> task = lazy.Value;
         return task.IsCompletedSuccessfully
             ? task.Result
-            : task.WaitAsync(SchemaRegistryTimeout).ConfigureAwait(false).GetAwaiter().GetResult();
+            : task.WaitAsync(s_schemaRegistryTimeout).ConfigureAwait(false).GetAwaiter().GetResult();
     }
 
     private bool HasResolvedGuidSchema(GuidTopicKey key)
@@ -2109,7 +2109,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
         {
             GuidResolvedSchema resolved = await SchemaRegistryOperationTimeout.ExecuteAsync(
                     cancellationToken => FetchGuidSchemaCoreAsync(key, cancellationToken),
-                    SchemaRegistryTimeout,
+                    s_schemaRegistryTimeout,
                     $"Schema GUID {key.SchemaGuid:D} resolution timed out.")
                 .ConfigureAwait(false);
             BoundedSchemaIdentityCache.RecordSuccessfulResolution(
@@ -2152,7 +2152,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
                     unscopedSchema,
                     key.Topic,
                     key.IsKey,
-                    FallbackRecordName,
+                    s_fallbackRecordName,
                     cancellationToken)
                 .ConfigureAwait(false);
         RegisteredSchema registered = await _schemaRegistry.LookupSchemaAsync(
@@ -2260,7 +2260,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
                 schema,
                 context.Topic,
                 isKey,
-                FallbackRecordName)
+                s_fallbackRecordName)
             ?? SubjectNameResolver.GetTopicSubjectName(context.Topic, isKey);
     }
 

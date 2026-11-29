@@ -10,7 +10,7 @@ namespace Dekaf.Tests.Unit.Serialization;
 
 public sealed class SerializationReentrancyTests
 {
-    private static readonly SerializationContext Context = new() { Topic = "reentrant", Component = SerializationComponent.Value };
+    private static readonly SerializationContext s_context = new() { Topic = "reentrant", Component = SerializationComponent.Value };
 
     [Test]
     [Arguments(false)]
@@ -30,13 +30,13 @@ public sealed class SerializationReentrancyTests
         }));
         var inner = new Dekaf.Serialization.Json.JsonSerializer<Payload>(innerOptions);
         var nested = new ArrayBufferWriter<byte>();
-        var converter = new CallbackConverter(() => inner.Serialize(new Payload("inner"), ref nested, Context));
+        var converter = new CallbackConverter(() => inner.Serialize(new Payload("inner"), ref nested, s_context));
         var outer = new Dekaf.Serialization.Json.JsonSerializer<Payload>(Options(converter));
         var output = new ArrayBufferWriter<byte>();
         Exception? error = null;
         try
         {
-            outer.Serialize(new Payload("outer"), ref output, Context);
+            outer.Serialize(new Payload("outer"), ref output, s_context);
         }
         catch (InvalidOperationException exception)
         {
@@ -46,11 +46,11 @@ public sealed class SerializationReentrancyTests
         string firstOutput = Text(output);
         output.ResetWrittenCount();
         nested.ResetWrittenCount();
-        outer.Serialize(new Payload("recovered"), ref output, Context);
+        outer.Serialize(new Payload("recovered"), ref output, s_context);
         string recovered = Text(output);
         output.ResetWrittenCount();
         nested.ResetWrittenCount();
-        outer.Serialize(new Payload("outer"), ref output, Context);
+        outer.Serialize(new Payload("outer"), ref output, s_context);
 
         await Assert.That(error is not null).IsEqualTo(nestedThrows);
         if (!nestedThrows)
@@ -76,7 +76,7 @@ public sealed class SerializationReentrancyTests
             : new SchemaRegistrySerializer<string>(registry, static (value, writer) => Write(writer, value), static () => Schema());
         var innerSerializer = (ISerializer<string>)inner;
         var nested = new ArrayBufferWriter<byte>();
-        Action callback = () => innerSerializer.Serialize("inner", ref nested, Context);
+        Action callback = () => innerSerializer.Serialize("inner", ref nested, s_context);
         var converter = new CallbackConverter(callback);
         await using IAsyncDisposable outer = outerJson
             ? (IAsyncDisposable)new JsonSchemaRegistrySerializer<Payload>(registry, "{}", Options(converter))
@@ -88,14 +88,14 @@ public sealed class SerializationReentrancyTests
             }, static () => Schema());
         var serializer = (ISerializer<Payload>)outer;
         var prepared = (IAsyncSerializerPreparationAdmission<Payload>)outer;
-        _ = await ((IAsyncSerializerPreparationAdmission<string>)inner).PrepareForSerializationAsync("inner", Context);
-        SerializerPreparationAdmission admission = await prepared.PrepareForSerializationAsync(new Payload("outer"), Context);
+        _ = await ((IAsyncSerializerPreparationAdmission<string>)inner).PrepareForSerializationAsync("inner", s_context);
+        SerializerPreparationAdmission admission = await prepared.PrepareForSerializationAsync(new Payload("outer"), s_context);
         var publicOutput = new ArrayBufferWriter<byte>();
         var preparedOutput = new ArrayBufferWriter<byte>();
-        serializer.Serialize(new Payload("outer"), ref publicOutput, Context);
+        serializer.Serialize(new Payload("outer"), ref publicOutput, s_context);
         string publicNested = Text(nested, 5);
         nested.ResetWrittenCount();
-        prepared.SerializePrepared(new Payload("outer"), ref preparedOutput, Context, in admission);
+        prepared.SerializePrepared(new Payload("outer"), ref preparedOutput, s_context, in admission);
 
         await Assert.That(Text(publicOutput, 5)).IsEqualTo(outerJson ? "{\"value\":\"outer\"}" : "outer--tail");
         await Assert.That(Text(preparedOutput, 5)).IsEqualTo(Text(publicOutput, 5));
@@ -122,22 +122,22 @@ public sealed class SerializationReentrancyTests
         });
         await using var inner = new JsonSchemaRegistrySerializer<Payload>(registry, "{}", Options(innerConverter));
         var nested = new ArrayBufferWriter<byte>();
-        var converter = new CallbackConverter(() => inner.Serialize(new Payload("inner"), ref nested, Context));
+        var converter = new CallbackConverter(() => inner.Serialize(new Payload("inner"), ref nested, s_context));
         await using var outer = new JsonSchemaRegistrySerializer<Payload>(registry, "{}", Options(converter));
         var prepared = (IAsyncSerializerPreparationAdmission<Payload>)outer;
-        _ = await inner.PrepareAsync(Context.Topic, new Payload("inner"));
-        SerializerPreparationAdmission admission = await prepared.PrepareForSerializationAsync(new Payload("outer"), Context);
+        _ = await inner.PrepareAsync(s_context.Topic, new Payload("inner"));
+        SerializerPreparationAdmission admission = await prepared.PrepareForSerializationAsync(new Payload("outer"), s_context);
         var output = new ArrayBufferWriter<byte>();
 
         void Serialize()
         {
             if (preparedPath)
             {
-                prepared.SerializePrepared(new Payload("outer"), ref output, Context, in admission);
+                prepared.SerializePrepared(new Payload("outer"), ref output, s_context, in admission);
             }
             else
             {
-                outer.Serialize(new Payload("outer"), ref output, Context);
+                outer.Serialize(new Payload("outer"), ref output, s_context);
             }
         }
 
@@ -184,11 +184,11 @@ public sealed class SerializationReentrancyTests
         };
         var innerOutput = new ArrayBufferWriter<byte>();
         var prepared = serializer as IAsyncSerializerPreparationAdmission<Payload>;
-        SerializerPreparationAdmission admission = prepared is null ? default : await prepared.PrepareForSerializationAsync(new Payload("outer"), Context);
+        SerializerPreparationAdmission admission = prepared is null ? default : await prepared.PrepareForSerializationAsync(new Payload("outer"), s_context);
         bool fail = true;
         var destination = new CallbackWriter(() =>
         {
-            serializer.Serialize(new Payload(new string('i', 8192)), ref innerOutput, Context);
+            serializer.Serialize(new Payload(new string('i', 8192)), ref innerOutput, s_context);
             if (fail)
             {
                 throw new InvalidOperationException("destination");
@@ -199,11 +199,11 @@ public sealed class SerializationReentrancyTests
         {
             if (preparedPath)
             {
-                prepared!.SerializePrepared(new Payload("outer"), ref destination, Context, in admission);
+                prepared!.SerializePrepared(new Payload("outer"), ref destination, s_context, in admission);
             }
             else
             {
-                serializer.Serialize(new Payload("outer"), ref destination, Context);
+                serializer.Serialize(new Payload("outer"), ref destination, s_context);
             }
         }
 
@@ -236,24 +236,24 @@ public sealed class SerializationReentrancyTests
         using var registry = new MockSchemaRegistryClient();
         var nested = new ArrayBufferWriter<byte>();
         await using var inner = new SchemaRegistrySerializer<string>(registry, static (value, writer) => Write(writer, value), static () => Schema());
-        var rule = new CallbackRule(() => inner.Serialize("inner", ref nested, Context));
+        var rule = new CallbackRule(() => inner.Serialize("inner", ref nested, s_context));
         await using IAsyncDisposable outer = json
             ? (IAsyncDisposable)new JsonSchemaRegistrySerializer<Payload>(registry, "{}", jsonOptions: null, ruleExecutor: rule)
             : new SchemaRegistrySerializer<Payload>(registry, static (value, writer) => Write(writer, value.Value), static () => Schema(), ruleExecutor: rule);
-        _ = await inner.PrepareAsync(Context.Topic, "inner");
+        _ = await inner.PrepareAsync(s_context.Topic, "inner");
         var prepared = (IAsyncSerializerPreparationAdmission<Payload>)outer;
-        SerializerPreparationAdmission admission = await prepared.PrepareForSerializationAsync(new Payload("outer"), Context);
+        SerializerPreparationAdmission admission = await prepared.PrepareForSerializationAsync(new Payload("outer"), s_context);
         var output = new ArrayBufferWriter<byte>();
 
         void Serialize()
         {
             if (preparedPath)
             {
-                prepared.SerializePrepared(new Payload("outer"), ref output, Context, in admission);
+                prepared.SerializePrepared(new Payload("outer"), ref output, s_context, in admission);
             }
             else
             {
-                ((ISerializer<Payload>)outer).Serialize(new Payload("outer"), ref output, Context);
+                ((ISerializer<Payload>)outer).Serialize(new Payload("outer"), ref output, s_context);
             }
         }
 

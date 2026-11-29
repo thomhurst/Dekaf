@@ -58,7 +58,7 @@ public sealed class Lz4CompressionRoundTripTests(KafkaTestContainer kafka) : Kaf
     public async Task Lz4_BatchOfMessages_AllPreserved()
     {
         string topic = await KafkaContainer.CreateTestTopicAsync();
-        const int messageCount = 50;
+        const int MessageCount = 50;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -68,7 +68,7 @@ public sealed class Lz4CompressionRoundTripTests(KafkaTestContainer kafka) : Kaf
             .BuildAsync();
 
         var pendingTasks = new List<ValueTask<RecordMetadata>>();
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             pendingTasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -97,16 +97,16 @@ public sealed class Lz4CompressionRoundTripTests(KafkaTestContainer kafka) : Kaf
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
-            if (messages.Count >= messageCount)
+            if (messages.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(messages).Count().IsEqualTo(messageCount);
+        await Assert.That(messages).Count().IsEqualTo(MessageCount);
 
         var messagesByKey = messages.ToDictionary(m => m.Key!, m => m.Value);
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             string key = $"batch-key-{i}";
             await Assert.That(messagesByKey.ContainsKey(key)).IsTrue();
@@ -297,7 +297,7 @@ public sealed class Lz4CompressionRoundTripTests(KafkaTestContainer kafka) : Kaf
     public async Task Lz4_CrossClient_ProduceAndConsumeCompatibility()
     {
         string topic = await KafkaContainer.CreateTestTopicAsync();
-        const int messageCount = 10;
+        const int MessageCount = 10;
 
         // Produce messages with one producer instance
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
@@ -307,7 +307,7 @@ public sealed class Lz4CompressionRoundTripTests(KafkaTestContainer kafka) : Kaf
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -333,16 +333,16 @@ public sealed class Lz4CompressionRoundTripTests(KafkaTestContainer kafka) : Kaf
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
-            if (messages.Count >= messageCount)
+            if (messages.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(messages).Count().IsEqualTo(messageCount);
+        await Assert.That(messages).Count().IsEqualTo(MessageCount);
 
         var messagesByKey = messages.ToDictionary(m => m.Key!, m => m.Value);
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             string key = $"cross-key-{i}";
             await Assert.That(messagesByKey.ContainsKey(key)).IsTrue();

@@ -17,7 +17,7 @@ namespace Dekaf.Tests.Unit.Outbox;
 /// </summary>
 public sealed class DekafBuilderOutboxExtensionsTests
 {
-    private static readonly DynamoDbOutboxOptions DynamoDbOptions = new() { TableName = "outbox" };
+    private static readonly DynamoDbOutboxOptions s_dynamoDbOptions = new() { TableName = "outbox" };
 
     [Test]
     public async Task OutboxCalls_ChainWithTheRestOfTheBuilder()
@@ -31,7 +31,7 @@ public sealed class DekafBuilderOutboxExtensionsTests
             first = dekaf;
             last = dekaf
                 .AddProducer<string, string>(producer => producer.WithBootstrapServers("localhost:9092"))
-                .AddDynamoDbOutboxStore(DynamoDbOptions)
+                .AddDynamoDbOutboxStore(s_dynamoDbOptions)
                 .AddOutboxRelay(producer => producer.WithBootstrapServers("localhost:9092"))
                 .AddOutboxNotificationTransport<Transport>()
                 .AddConsumer<string, string>(consumer => consumer
@@ -91,7 +91,7 @@ public sealed class DekafBuilderOutboxExtensionsTests
         var services = new ServiceCollection();
         services.AddSingleton(Substitute.For<IAmazonDynamoDB>());
         services.AddDekaf(dekaf => dekaf
-            .AddDynamoDbOutboxStore(DynamoDbOptions)
+            .AddDynamoDbOutboxStore(s_dynamoDbOptions)
             .AddOutboxRelay(producer => producer.WithBootstrapServers("localhost:9092")));
         await using ServiceProvider provider = services.BuildServiceProvider();
 
@@ -105,7 +105,7 @@ public sealed class DekafBuilderOutboxExtensionsTests
     {
         IAmazonDynamoDB outboxClient = Substitute.For<IAmazonDynamoDB>();
         var services = new ServiceCollection();
-        services.AddDekaf(dekaf => dekaf.AddDynamoDbOutboxStore(DynamoDbOptions, _ => outboxClient));
+        services.AddDekaf(dekaf => dekaf.AddDynamoDbOutboxStore(s_dynamoDbOptions, _ => outboxClient));
         await using ServiceProvider provider = services.BuildServiceProvider();
 
         // No IAmazonDynamoDB is registered: only the factory can have supplied the client.
@@ -143,7 +143,7 @@ public sealed class DekafBuilderOutboxExtensionsTests
         {
         })).Throws<ArgumentNullException>();
         await Assert.That(() => builder.AddOutboxNotificationTransport<Transport>()).Throws<ArgumentNullException>();
-        await Assert.That(() => builder.AddDynamoDbOutboxStore(DynamoDbOptions)).Throws<ArgumentNullException>();
+        await Assert.That(() => builder.AddDynamoDbOutboxStore(s_dynamoDbOptions)).Throws<ArgumentNullException>();
         await Assert.That(() => builder.AddEntityFrameworkCoreOutboxStore<Context>()).Throws<ArgumentNullException>();
     }
 

@@ -16,7 +16,7 @@ public sealed class KafkaConnectionBrokerThrottleTests
         CancellationToken cancellationToken)
     {
         // Long enough that a starved thread pool cannot let the throttle expire before the test reads it.
-        const int throttleTimeMs = 2_000;
+        const int ThrottleTimeMs = 2_000;
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         int port = ((IPEndPoint)listener.LocalEndpoint).Port;
@@ -35,7 +35,7 @@ public sealed class KafkaConnectionBrokerThrottleTests
             await CompleteApiVersionsRequestAsync(secondStream, throttleTimeMs: 0, cancellationToken);
 
             await CompleteThrottledApiVersionsRequestAsync(
-                firstStream, throttleTimeMs, throttledResponseWritten, cancellationToken);
+                firstStream, ThrottleTimeMs, throttledResponseWritten, cancellationToken);
             byte[] secondRequest = await ReadFrameAsync(secondStream, cancellationToken);
             followUpReceived.TrySetResult(MonotonicClock.GetMilliseconds());
             await WriteApiVersionsResponseAsync(secondStream, secondRequest, 0, cancellationToken);
@@ -52,7 +52,7 @@ public sealed class KafkaConnectionBrokerThrottleTests
             3,
             cancellationToken);
 
-        await Assert.That(throttleState.MaxObservedThrottleTimeMs).IsEqualTo(throttleTimeMs);
+        await Assert.That(throttleState.MaxObservedThrottleTimeMs).IsEqualTo(ThrottleTimeMs);
 
         // The client starts the shared deadline only after it reads the throttled
         // response, so the deadline is at least the server's write time plus the
@@ -64,7 +64,7 @@ public sealed class KafkaConnectionBrokerThrottleTests
             cancellationToken);
         long writtenAtMs = await throttledResponseWritten.Task;
         long receivedAtMs = await followUpReceived.Task;
-        await Assert.That(receivedAtMs - writtenAtMs).IsGreaterThanOrEqualTo(throttleTimeMs);
+        await Assert.That(receivedAtMs - writtenAtMs).IsGreaterThanOrEqualTo(ThrottleTimeMs);
         await serverTask;
     }
 
@@ -112,7 +112,7 @@ public sealed class KafkaConnectionBrokerThrottleTests
         CancellationToken cancellationToken)
     {
         // Long enough that a starved thread pool cannot let the throttle expire before the test reads it.
-        const int throttleTimeMs = 2_000;
+        const int ThrottleTimeMs = 2_000;
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         int port = ((IPEndPoint)listener.LocalEndpoint).Port;
@@ -124,7 +124,7 @@ public sealed class KafkaConnectionBrokerThrottleTests
             using Socket firstSocket = await listener.AcceptSocketAsync(cancellationToken);
             await using var firstStream = new NetworkStream(firstSocket, ownsSocket: false);
             await CompleteApiVersionsRequestAsync(firstStream, 0, cancellationToken);
-            await CompleteApiVersionsRequestAsync(firstStream, throttleTimeMs, cancellationToken);
+            await CompleteApiVersionsRequestAsync(firstStream, ThrottleTimeMs, cancellationToken);
 
             using Socket secondSocket = await listener.AcceptSocketAsync(cancellationToken);
             await using var secondStream = new NetworkStream(secondSocket, ownsSocket: false);
@@ -157,7 +157,7 @@ public sealed class KafkaConnectionBrokerThrottleTests
         CancellationToken cancellationToken)
     {
         // Long enough that a starved thread pool cannot let the throttle expire before the test reads it.
-        const int throttleTimeMs = 2_000;
+        const int ThrottleTimeMs = 2_000;
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         int port = ((IPEndPoint)listener.LocalEndpoint).Port;
@@ -176,7 +176,7 @@ public sealed class KafkaConnectionBrokerThrottleTests
             await using var firstStream = new NetworkStream(firstSocket, ownsSocket: false);
             await CompleteApiVersionsRequestAsync(firstStream, 0, serverToken);
             await CompleteThrottledApiVersionsRequestAsync(
-                firstStream, throttleTimeMs, throttledResponseWritten, serverToken);
+                firstStream, ThrottleTimeMs, throttledResponseWritten, serverToken);
 
             using Socket secondSocket = await listener.AcceptSocketAsync(serverToken);
             secondConnectionAccepted.TrySetResult(MonotonicClock.GetMilliseconds());
@@ -200,7 +200,7 @@ public sealed class KafkaConnectionBrokerThrottleTests
             BrokerThrottleState brokerThrottleState = pool.GetBrokerThrottleStateForTest(1, "127.0.0.1", port);
             await Assert.That(brokerThrottleState).IsSameReferenceAs(bootstrapThrottleState);
 
-            await Assert.That(brokerThrottleState.MaxObservedThrottleTimeMs).IsEqualTo(throttleTimeMs);
+            await Assert.That(brokerThrottleState.MaxObservedThrottleTimeMs).IsEqualTo(ThrottleTimeMs);
 
             // Measured from the server's write of the throttled response, which precedes
             // the client's deadline, so the bound holds however late this continuation runs.
@@ -214,7 +214,7 @@ public sealed class KafkaConnectionBrokerThrottleTests
             using KafkaConnectionLease lease = await leaseTask;
             long writtenAtMs = await throttledResponseWritten.Task;
             long acceptedAtMs = await secondConnectionAccepted.Task;
-            await Assert.That(acceptedAtMs - writtenAtMs).IsGreaterThanOrEqualTo(throttleTimeMs);
+            await Assert.That(acceptedAtMs - writtenAtMs).IsGreaterThanOrEqualTo(ThrottleTimeMs);
             await Assert.That(lease.Connection).IsNotSameReferenceAs(bootstrapConnection);
             await Assert.That(lease.Connection.IsConnected).IsTrue();
         }

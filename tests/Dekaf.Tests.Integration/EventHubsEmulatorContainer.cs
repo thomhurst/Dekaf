@@ -39,7 +39,7 @@ public sealed class EventHubsEmulatorContainer : IAsyncInitializer, IAsyncDispos
     private const string ConfigPath = "/Eventhubs_Emulator/ConfigFiles/Config.json";
     private const string EndpointsConfigPath = "/Eventhubs_Emulator/ComponentFiles/Endpoints.config";
 
-    private static readonly byte[] EmulatorConfig = Encoding.UTF8.GetBytes(
+    private static readonly byte[] s_emulatorConfig = Encoding.UTF8.GetBytes(
         """
         {
           "UserConfig": {
@@ -111,7 +111,7 @@ public sealed class EventHubsEmulatorContainer : IAsyncInitializer, IAsyncDispos
             .WithNetwork(_network)
             .WithNetworkAliases(EmulatorAlias)
             .WithPortBinding(hostPort, KafkaPort)
-            .WithResourceMapping(EmulatorConfig, FilePath.Of(ConfigPath))
+            .WithResourceMapping(s_emulatorConfig, FilePath.Of(ConfigPath))
             .WithResourceMapping(CreateEndpointsConfig(KafkaPort), FilePath.Of(EndpointsConfigPath))
             .WithEnvironment("BLOB_SERVER", AzuriteAlias)
             .WithEnvironment("METADATA_SERVER", AzuriteAlias)

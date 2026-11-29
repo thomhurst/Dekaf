@@ -30,7 +30,7 @@ public sealed partial class ShareConsumerRenewalTests
                 NodeEndpoints = [],
                 Responses = [new ShareFetchResponseTopic
                 {
-                    TopicId = TopicId,
+                    TopicId = s_topicId,
                     Partitions = [new ShareFetchResponsePartition
                     {
                         PartitionIndex = 0,
@@ -282,7 +282,7 @@ public sealed partial class ShareConsumerRenewalTests
             ErrorCode = ErrorCode.None,
             Responses = [new ShareFetchResponseTopic
             {
-                TopicId = TopicId,
+                TopicId = s_topicId,
                 Partitions = [new ShareFetchResponsePartition
                 {
                     PartitionIndex = 0,
@@ -470,7 +470,7 @@ public sealed partial class ShareConsumerRenewalTests
             ErrorCode = ErrorCode.None,
             Responses = [new ShareFetchResponseTopic
             {
-                TopicId = TopicId,
+                TopicId = s_topicId,
                 Partitions = [new ShareFetchResponsePartition
                 {
                     PartitionIndex = 0,

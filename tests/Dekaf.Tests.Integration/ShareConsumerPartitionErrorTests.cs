@@ -18,7 +18,7 @@ public sealed class ShareConsumerLeadershipTests(RackAwareKafkaContainer kafka)
 {
     // Far below the share consumer's 15-minute background metadata refresh, which was the only
     // way to find a moved leader before the consumer applied partition-level fetch errors.
-    private static readonly TimeSpan ResumeTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_resumeTimeout = TimeSpan.FromSeconds(30);
 
     [Test]
     [Arguments(false)]
@@ -74,7 +74,7 @@ public sealed class ShareConsumerLeadershipTests(RackAwareKafkaContainer kafka)
 
         await ShareConsumerPartitionErrorHelper.ProduceAsync(producer, topic, "after", 10, cancellationToken)
             .ConfigureAwait(false);
-        await ShareConsumerPartitionErrorHelper.ConsumeAsync(consumer, received, 20, ResumeTimeout, cancellationToken)
+        await ShareConsumerPartitionErrorHelper.ConsumeAsync(consumer, received, 20, s_resumeTimeout, cancellationToken)
             .ConfigureAwait(false);
 
         await Assert.That(received.Count(static key => key.StartsWith("after-", StringComparison.Ordinal)))
@@ -154,7 +154,7 @@ public sealed class ShareConsumerLeadershipTests(RackAwareKafkaContainer kafka)
                 cancellationToken, partition: 0).ConfigureAwait(false);
             await ShareConsumerPartitionErrorHelper.ProduceAsync(producer, topic, $"after-{round}-1", 5,
                 cancellationToken, partition: 1).ConfigureAwait(false);
-            await ShareConsumerPartitionErrorHelper.ConsumeAsync(consumer, received, 20 + round * 10, ResumeTimeout,
+            await ShareConsumerPartitionErrorHelper.ConsumeAsync(consumer, received, 20 + round * 10, s_resumeTimeout,
                 cancellationToken).ConfigureAwait(false);
         }
 

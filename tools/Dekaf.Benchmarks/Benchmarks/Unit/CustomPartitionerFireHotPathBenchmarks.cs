@@ -20,10 +20,10 @@ public class CustomPartitionerFireHotPathBenchmarks
 {
     private const string Topic = "custom-partitioner-fire-hot-path";
     private const long FixtureCapacityBytes = 1L << 30;
-    private static readonly string[] Keys = BenchmarkData.CreateKeys(10_000);
-    private static readonly Header IdentityHeader = new("identity", new byte[] { 1 });
-    private static readonly Header CallerHeader = new("caller", new byte[] { 2 });
-    private static readonly object TraceparentToken = new();
+    private static readonly string[] s_keys = BenchmarkData.CreateKeys(10_000);
+    private static readonly Header s_identityHeader = new("identity", new byte[] { 1 });
+    private static readonly Header s_callerHeader = new("caller", new byte[] { 2 });
+    private static readonly object s_traceparentToken = new();
 
     private KafkaProducer<string, string> _producer = null!;
     private KafkaProducer<string, string> _recursiveProducer = null!;
@@ -34,9 +34,9 @@ public class CustomPartitionerFireHotPathBenchmarks
     private ProducerMessage<string, string>[] _messages = null!;
     private ProducerMessage<string, string>[] _recursiveMessages = null!;
     private readonly Headers _nestedStagingHeaders = new();
-    private readonly Headers _removalSourceHeaders = new Headers().Add(IdentityHeader).Add(CallerHeader);
+    private readonly Headers _removalSourceHeaders = new Headers().Add(s_identityHeader).Add(s_callerHeader);
     private readonly Headers _removalWorkspaceHeaders = new(2);
-    private readonly Headers _clearSourceHeaders = new Headers(2).Add(CallerHeader);
+    private readonly Headers _clearSourceHeaders = new Headers(2).Add(s_callerHeader);
     private readonly Headers _clearWorkspaceHeaders = new();
 
     [GlobalSetup]
@@ -55,7 +55,7 @@ public class CustomPartitionerFireHotPathBenchmarks
             _messages[index] = new ProducerMessage<string, string>
             {
                 Topic = Topic,
-                Key = Keys[index],
+                Key = s_keys[index],
                 Value = value,
             };
         }
@@ -73,7 +73,7 @@ public class CustomPartitionerFireHotPathBenchmarks
             _recursiveMessages[index] = new ProducerMessage<string, string>
             {
                 Topic = Topic,
-                Key = Keys[index + _messages.Length],
+                Key = s_keys[index + _messages.Length],
                 Value = value,
             };
         }
@@ -188,13 +188,13 @@ public class CustomPartitionerFireHotPathBenchmarks
         Headers headers = _nestedStagingHeaders;
         Headers.Checkpoint outerCheckpoint = headers.CaptureCheckpoint();
         headers.BeginRecordHeaderStaging();
-        headers.Add(IdentityHeader);
+        headers.Add(s_identityHeader);
         Headers.Checkpoint middleCheckpoint = headers.CaptureCheckpoint();
         headers.BeginRecordHeaderStaging();
-        headers.Add(IdentityHeader);
+        headers.Add(s_identityHeader);
         Headers.Checkpoint innerCheckpoint = headers.CaptureCheckpoint();
         headers.BeginRecordHeaderStaging();
-        headers.Add(IdentityHeader);
+        headers.Add(s_identityHeader);
         headers.Restore(in innerCheckpoint);
         headers.Restore(in middleCheckpoint);
         int serializationCount = headers.SerializationCount;
@@ -208,10 +208,10 @@ public class CustomPartitionerFireHotPathBenchmarks
         Headers headers = _nestedStagingHeaders;
         Headers.Checkpoint checkpoint = headers.CaptureCheckpoint();
         headers.BeginRecordHeaderStaging();
-        headers.Add(IdentityHeader);
-        headers.Add(IdentityHeader);
-        headers.Add(IdentityHeader);
-        headers.Add(IdentityHeader);
+        headers.Add(s_identityHeader);
+        headers.Add(s_identityHeader);
+        headers.Add(s_identityHeader);
+        headers.Add(s_identityHeader);
         int serializationCount = headers.SerializationCount;
         headers.Restore(in checkpoint);
         return serializationCount;
@@ -223,9 +223,9 @@ public class CustomPartitionerFireHotPathBenchmarks
         Headers headers = _removalWorkspaceHeaders;
         headers.Clear();
         headers.BeginRecordHeaderStaging(_removalSourceHeaders);
-        headers.Add(IdentityHeader);
+        headers.Add(s_identityHeader);
         headers.Remove("identity");
-        headers.Add(IdentityHeader);
+        headers.Add(s_identityHeader);
         int serializationCount = headers.SerializationCount;
         headers.Clear();
         return serializationCount;
@@ -234,7 +234,7 @@ public class CustomPartitionerFireHotPathBenchmarks
     [Benchmark]
     public int ClearSerializationWorkspace()
     {
-        _clearSourceHeaders.AddDeferredTraceContext(TraceparentToken, traceState: null);
+        _clearSourceHeaders.AddDeferredTraceContext(s_traceparentToken, traceState: null);
         _clearWorkspaceHeaders.BeginRecordHeaderStaging(_clearSourceHeaders);
         _clearWorkspaceHeaders.Clear();
         _clearWorkspaceHeaders.ResetSerializationWorkspace();

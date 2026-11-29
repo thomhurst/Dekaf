@@ -33,7 +33,7 @@ public sealed class AvroWriterSchemaTests
     private const string Recursive =
         """{"type":"record","name":"L","fields":[{"name":"n","type":["null","L"]}]}""";
 
-    private static readonly (string Label, string Left, string Right)[] EqualityCases =
+    private static readonly (string Label, string Left, string Right)[] s_equalityCases =
     [
         ("record doc", Record("", ",\"doc\":\"x\""), Record("")),
         ("record aliases", Record("", ",\"aliases\":[\"Q\"]"), Record("")),
@@ -99,7 +99,7 @@ public sealed class AvroWriterSchemaTests
             """{"type":"record","name":"L","fields":[{"name":"n","type":["null","L"],"doc":"x"}]}"""),
     ];
 
-    private static readonly string[] ParseCases =
+    private static readonly string[] s_parseCases =
     [
         """{"type":"string","logicalType":"foo"}""",
         """{"type":"string","logicalType":"date"}""",
@@ -167,7 +167,7 @@ public sealed class AvroWriterSchemaTests
     public async Task SchemaEquals_MatchesApacheAvro()
     {
         var mismatches = new List<string>();
-        foreach ((string label, string left, string right) in EqualityCases)
+        foreach ((string label, string left, string right) in s_equalityCases)
         {
             bool expected = ApacheSchema.Parse(left).Equals(ApacheSchema.Parse(right));
             var leftModel = AvroWriterSchema.Parse(left);
@@ -192,7 +192,7 @@ public sealed class AvroWriterSchemaTests
     public async Task Parse_AcceptsAndRejectsTheSameSchemasAsApacheAvro()
     {
         var mismatches = new List<string>();
-        foreach (string json in ParseCases)
+        foreach (string json in s_parseCases)
         {
             ApacheSchema? expected = null;
             try
@@ -244,19 +244,19 @@ public sealed class AvroWriterSchemaTests
     [Test]
     public async Task Parse_ResolvesReferencedNames()
     {
-        const string referenced = """{"type":"record","name":"Address","namespace":"shop","fields":[{"name":"city","type":"string"}]}""";
-        const string schema = """{"type":"record","name":"Order","namespace":"shop","fields":[{"name":"ship","type":"Address"},{"name":"bill","type":"shop.Address"}]}""";
+        const string Referenced = """{"type":"record","name":"Address","namespace":"shop","fields":[{"name":"city","type":"string"}]}""";
+        const string Schema = """{"type":"record","name":"Order","namespace":"shop","fields":[{"name":"ship","type":"Address"},{"name":"bill","type":"shop.Address"}]}""";
 
         var names = new AvroWriterSchemaNames();
-        _ = AvroWriterSchema.Parse(referenced, names);
-        var parsed = AvroWriterSchema.Parse(schema, names);
+        _ = AvroWriterSchema.Parse(Referenced, names);
+        var parsed = AvroWriterSchema.Parse(Schema, names);
 
         await Assert.That(parsed.Fields[0].Schema.Fullname).IsEqualTo("shop.Address");
         await Assert.That(ReferenceEquals(parsed.Fields[0].Schema, parsed.Fields[1].Schema)).IsTrue();
 
         var apacheNames = new ApacheSchemaNames();
-        _ = ApacheSchema.Parse(referenced, apacheNames);
-        var apache = ApacheSchema.Parse(schema, apacheNames);
+        _ = ApacheSchema.Parse(Referenced, apacheNames);
+        var apache = ApacheSchema.Parse(Schema, apacheNames);
         var fromApacheJson = AvroWriterSchema.Parse(apache.ToString());
         await Assert.That(AvroWriterSchemaComparer.SchemaEquals(parsed, fromApacheJson)).IsTrue();
     }
@@ -264,9 +264,9 @@ public sealed class AvroWriterSchemaTests
     [Test]
     public async Task Parse_RejectsUndefinedReferenceWithoutNames()
     {
-        const string schema = """{"type":"record","name":"Order","namespace":"shop","fields":[{"name":"ship","type":"Address"}]}""";
+        const string Schema = """{"type":"record","name":"Order","namespace":"shop","fields":[{"name":"ship","type":"Address"}]}""";
 
-        await Assert.That(() => AvroWriterSchema.Parse(schema))
+        await Assert.That(() => AvroWriterSchema.Parse(Schema))
             .Throws<Avro.SchemaParseException>()
             .WithMessageContaining("Undefined name: Address");
     }

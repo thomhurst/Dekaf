@@ -19,7 +19,7 @@ public sealed class CrossClientInteropTests(KafkaTestContainer kafka) : KafkaInt
     private const int LargeMessageSize = 950_000;
     private const int LargeFetchSize = 2 * 1024 * 1024;
 
-    private static readonly CodecCase[] CompressionCodecs =
+    private static readonly CodecCase[] s_compressionCodecs =
     [
         new("none", ConfluentKafka.CompressionType.None),
         new("gzip", ConfluentKafka.CompressionType.Gzip),
@@ -114,7 +114,7 @@ public sealed class CrossClientInteropTests(KafkaTestContainer kafka) : KafkaInt
     [Test]
     public async Task AllKafkaCompressionCodecs_InteroperateInBothDirections()
     {
-        foreach (CodecCase codec in CompressionCodecs)
+        foreach (CodecCase codec in s_compressionCodecs)
         {
             string topic = await KafkaContainer.CreateTestTopicAsync();
             byte[] dekafKey = Encoding.UTF8.GetBytes($"dekaf-{codec.Name}");

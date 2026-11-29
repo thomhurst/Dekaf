@@ -36,7 +36,7 @@ public sealed class SchemaRegistrySerializer<T> :
     /// <summary>
     /// Default timeout for Schema Registry operations (30 seconds).
     /// </summary>
-    private static readonly TimeSpan SchemaRegistryTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_schemaRegistryTimeout = TimeSpan.FromSeconds(30);
 
     private readonly ISchemaRegistryClient _schemaRegistry;
     private readonly Action<T, IBufferWriter<byte>> _serialize;
@@ -945,7 +945,7 @@ public sealed class SchemaRegistrySerializer<T> :
             this,
             static (serializer, resolvedSubject, resolvedSchema) =>
                 serializer.FetchSchemaWithTimeoutAsync(resolvedSubject, resolvedSchema),
-            SchemaRegistryTimeout);
+            s_schemaRegistryTimeout);
     }
 
     private ValueTask<SubjectSchemaIdCache.SubjectSchemaIdCacheValue> ResolveSchemaAsync(
@@ -968,7 +968,7 @@ public sealed class SchemaRegistrySerializer<T> :
     {
         return SchemaRegistryOperationTimeout.ExecuteAsync(
             cancellationToken => FetchSchemaAsync(subject, schema, cancellationToken),
-            SchemaRegistryTimeout,
+            s_schemaRegistryTimeout,
             "Schema Registry resolution timed out.");
     }
 
@@ -1066,7 +1066,7 @@ public sealed class SchemaRegistrySerializer<T> :
 internal static class SchemaRegistryBuffers
 {
     [ThreadStatic]
-    private static ArrayBufferWriter<byte>? t_payloadBuffer;
+    private static ArrayBufferWriter<byte>? s_threadPayloadBuffer;
 
     // Remove active storage from the cache until every user callback has completed.
     // Nested calls, including other T and JSON serializers, borrow independent storage.
@@ -1081,14 +1081,14 @@ internal static class SchemaRegistryBuffers
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public Lease()
         {
-            Buffer = t_payloadBuffer ?? new ArrayBufferWriter<byte>(initialCapacity: 4096);
-            t_payloadBuffer = null;
+            Buffer = s_threadPayloadBuffer ?? new ArrayBufferWriter<byte>(initialCapacity: 4096);
+            s_threadPayloadBuffer = null;
             Buffer.ResetWrittenCount();
         }
 
         public void Dispose()
         {
-            t_payloadBuffer = Buffer.Capacity <= 1024 * 1024 ? Buffer : null;
+            s_threadPayloadBuffer = Buffer.Capacity <= 1024 * 1024 ? Buffer : null;
         }
     }
 }
@@ -1115,12 +1115,12 @@ public sealed class SchemaRegistryDeserializer<T> :
     IAsyncDisposable
 {
     private const byte MagicByte = 0x00;
-    private static readonly string FallbackRecordName = typeof(T).FullName ?? typeof(T).Name;
+    private static readonly string s_fallbackRecordName = typeof(T).FullName ?? typeof(T).Name;
 
     /// <summary>
     /// Default timeout for Schema Registry operations (30 seconds).
     /// </summary>
-    private static readonly TimeSpan SchemaRegistryTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_schemaRegistryTimeout = TimeSpan.FromSeconds(30);
 
     private readonly ISchemaRegistryClient _schemaRegistry;
     private readonly Func<ReadOnlyMemory<byte>, Schema, T> _deserialize;
@@ -1183,7 +1183,7 @@ public sealed class SchemaRegistryDeserializer<T> :
             (_migrationRunner, _ruleExecutor) = SchemaRegistryMigrationRunner.Create(
                 schemaRegistry,
                 ruleExecutor,
-                SchemaRegistryTimeout);
+                s_schemaRegistryTimeout);
         }
     }
 
@@ -1208,7 +1208,7 @@ public sealed class SchemaRegistryDeserializer<T> :
             schemaId,
             context.Topic,
             context.Component == SerializationComponent.Key,
-            FallbackRecordName,
+            s_fallbackRecordName,
             cancellationToken);
     }
 
@@ -1281,11 +1281,11 @@ public sealed class SchemaRegistryDeserializer<T> :
             }
             else
             {
-                schema = _schemaRegistry.GetSchemaSync(schemaId, SchemaRegistryTimeout);
+                schema = _schemaRegistry.GetSchemaSync(schemaId, s_schemaRegistryTimeout);
                 subject = GetSubjectName(schemaId, schema, context);
             }
 
-            schema = _schemaRegistry.GetSchemaSync(schemaId, subject, SchemaRegistryTimeout);
+            schema = _schemaRegistry.GetSchemaSync(schemaId, subject, s_schemaRegistryTimeout);
             if (_migrationRunner is null)
             {
                 var ruleContext = SchemaRegistryRuleContext.Rent(
@@ -1319,7 +1319,7 @@ public sealed class SchemaRegistryDeserializer<T> :
         }
         else
         {
-            schema = _schemaRegistry.GetSchemaSync(schemaId, SchemaRegistryTimeout);
+            schema = _schemaRegistry.GetSchemaSync(schemaId, s_schemaRegistryTimeout);
         }
 
         return _deserialize(payload, schema);
@@ -1349,7 +1349,7 @@ public sealed class SchemaRegistryDeserializer<T> :
 
         int schemaId = BinaryPrimitives.ReadInt32BigEndian(span.Slice(1, 4));
         ReadOnlyMemory<byte> payload = data.Slice(5);
-        Schema schema = _schemaRegistry.GetSchemaSync(schemaId, subject, SchemaRegistryTimeout);
+        Schema schema = _schemaRegistry.GetSchemaSync(schemaId, subject, s_schemaRegistryTimeout);
         if (_migrationRunner is null)
         {
             var ruleContext = SchemaRegistryRuleContext.Rent(
@@ -1392,7 +1392,7 @@ public sealed class SchemaRegistryDeserializer<T> :
                 schema,
                 context.Topic,
                 isKey,
-                FallbackRecordName)
+                s_fallbackRecordName)
             ?? SubjectNameResolver.GetTopicSubjectName(context.Topic, isKey);
     }
 

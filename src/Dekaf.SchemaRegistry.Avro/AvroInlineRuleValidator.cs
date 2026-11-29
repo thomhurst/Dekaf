@@ -13,7 +13,7 @@ internal sealed class AvroInlineRuleValidator
     internal const int MaximumValidationDepth = 100;
 
     [ThreadStatic]
-    private static char[]? t_pathBuffer;
+    private static char[]? s_threadPathBuffer;
 
     private readonly AvroValueRulePlan _root;
 
@@ -30,7 +30,7 @@ internal sealed class AvroInlineRuleValidator
     internal void Validate(ReadOnlyMemory<byte> payload, int schemaId, bool failFast)
     {
         List<ValidationRuleError>? violations = null;
-        var path = new AvroValidationPath(t_pathBuffer ??= new char[256]);
+        var path = new AvroValidationPath(s_threadPathBuffer ??= new char[256]);
         var reader = new AvroValidationReader(payload);
         int valueResolutionDepth = CompiledValidationRule.ValueResolutionDepth;
         try
@@ -2345,10 +2345,10 @@ internal sealed class AvroCompiledRuleSet
     private readonly int _lastRecordMemberIndex;
 
     [ThreadStatic]
-    private static ValidationCelValueResolutionFrame[]? t_isolatedMemberResolutionFrames;
+    private static ValidationCelValueResolutionFrame[]? s_threadIsolatedMemberResolutionFrames;
 
     [ThreadStatic]
-    private static int t_isolatedMemberResolutionDepth;
+    private static int s_threadIsolatedMemberResolutionDepth;
 
     private AvroCompiledRuleSet(
         CompiledValidationRule[] rules,
@@ -2667,14 +2667,14 @@ internal sealed class AvroCompiledRuleSet
 
     internal AvroMemberResolution BeginIsolatedMemberResolution()
     {
-        int index = t_isolatedMemberResolutionDepth++;
-        ValidationCelValueResolutionFrame[]? frames = t_isolatedMemberResolutionFrames;
+        int index = s_threadIsolatedMemberResolutionDepth++;
+        ValidationCelValueResolutionFrame[]? frames = s_threadIsolatedMemberResolutionFrames;
         if (frames is null || frames.Length <= index)
         {
             Array.Resize(
-                ref t_isolatedMemberResolutionFrames,
+                ref s_threadIsolatedMemberResolutionFrames,
                 Math.Max(index + 1, 4));
-            frames = t_isolatedMemberResolutionFrames;
+            frames = s_threadIsolatedMemberResolutionFrames;
         }
 
         ref ValidationCelValueResolutionFrame frame = ref frames[index];
@@ -2732,13 +2732,13 @@ internal sealed class AvroCompiledRuleSet
 
     internal static void EndIsolatedMemberResolution(int index)
     {
-        if (t_isolatedMemberResolutionDepth != index + 1)
+        if (s_threadIsolatedMemberResolutionDepth != index + 1)
         {
             throw new InvalidOperationException(
                 "Isolated Avro member resolutions must be released in reverse order.");
         }
 
-        t_isolatedMemberResolutionDepth--;
+        s_threadIsolatedMemberResolutionDepth--;
     }
 
     internal AvroFieldPayload ResolveRecordPrefix(

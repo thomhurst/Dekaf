@@ -56,7 +56,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
     {
         // Arrange
         string topic = await tlsKafka.CreateTestTopicAsync();
-        const int messageCount = 10;
+        const int MessageCount = 10;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(tlsKafka.BootstrapServers)
@@ -67,7 +67,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
 
         // Act
         var tasks = new List<ValueTask<RecordMetadata>>();
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             tasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -84,8 +84,8 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
         }
 
         // Assert
-        await Assert.That(results).Count().IsEqualTo(messageCount);
-        await Assert.That(results.Select(r => r.Offset).Distinct().Count()).IsEqualTo(messageCount);
+        await Assert.That(results).Count().IsEqualTo(MessageCount);
+        await Assert.That(results.Select(r => r.Offset).Distinct().Count()).IsEqualTo(MessageCount);
         foreach (RecordMetadata result in results)
         {
             await Assert.That(result.Topic).IsEqualTo(topic);
@@ -614,8 +614,8 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
         // Arrange
         string topic = await tlsKafka.CreateTestTopicAsync();
         string groupId = $"test-tls-roundtrip-{Guid.NewGuid():N}";
-        const string expectedKey = "roundtrip-key";
-        const string expectedValue = "roundtrip-value-over-tls";
+        const string ExpectedKey = "roundtrip-key";
+        const string ExpectedValue = "roundtrip-value-over-tls";
 
         // Act - produce
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
@@ -629,8 +629,8 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
         RecordMetadata produceResult = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
-            Key = expectedKey,
-            Value = expectedValue
+            Key = ExpectedKey,
+            Value = ExpectedValue
         }, CancellationToken.None);
 
         // Act - consume
@@ -653,7 +653,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
 
         await Assert.That(consumeResult).IsNotNull();
         ConsumeResult<string, string> record = consumeResult!.Value;
-        await Assert.That(record.Key).IsEqualTo(expectedKey);
-        await Assert.That(record.Value).IsEqualTo(expectedValue);
+        await Assert.That(record.Key).IsEqualTo(ExpectedKey);
+        await Assert.That(record.Value).IsEqualTo(ExpectedValue);
     }
 }

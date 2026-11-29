@@ -10,7 +10,7 @@ namespace Dekaf.Tests.Unit.SchemaRegistry;
 
 public sealed class SchemaRegistryMigrationTests
 {
-    private static readonly SerializationContext SerializationContext = new()
+    private static readonly SerializationContext s_serializationContext = new()
     {
         Component = SerializationComponent.Value,
         Topic = "orders"
@@ -79,11 +79,11 @@ public sealed class SchemaRegistryMigrationTests
             byte[] input = "{}"u8.ToArray();
             SchemaRegistryMigrationRunner.MigrationResult transformed = validateBeforeDomain
                 ? runner.TransformWithBeforeDomainValidation(
-                    input, writerId, "orders-value", writer, SerializationContext,
+                    input, writerId, "orders-value", writer, s_serializationContext,
                     SchemaRegistryPayloadFormat.Json,
                     new StreamingJsonSchemaValidatorFactory(registry), validationRulesFailFast: false)
                 : runner.Transform(
-                    input, writerId, "orders-value", writer, SerializationContext,
+                    input, writerId, "orders-value", writer, s_serializationContext,
                     SchemaRegistryPayloadFormat.Json);
             return (Payload: Encoding.UTF8.GetString(transformed.Payload.Span),
                 transformed.PayloadSchemaId, transformed.PayloadSchema,
@@ -119,7 +119,7 @@ public sealed class SchemaRegistryMigrationTests
             v1Id,
             "orders-value",
             v1,
-            SerializationContext,
+            s_serializationContext,
             SchemaRegistryPayloadFormat.Json);
 
         await Assert.That(Encoding.UTF8.GetString(result.Payload.Span))
@@ -151,7 +151,7 @@ public sealed class SchemaRegistryMigrationTests
             writerId,
             "orders-value",
             writer,
-            SerializationContext,
+            s_serializationContext,
             SchemaRegistryPayloadFormat.Avro,
             provider);
 
@@ -189,7 +189,7 @@ public sealed class SchemaRegistryMigrationTests
             v3Id,
             "orders-value",
             v3,
-            SerializationContext,
+            s_serializationContext,
             SchemaRegistryPayloadFormat.Json);
 
         await Assert.That(Encoding.UTF8.GetString(result.Payload.Span))
@@ -221,7 +221,7 @@ public sealed class SchemaRegistryMigrationTests
             v1Id,
             "orders-value",
             v1,
-            SerializationContext,
+            s_serializationContext,
             SchemaRegistryPayloadFormat.Json);
 
         await Assert.That(result.ReaderSchema.Id).IsEqualTo(v3Id);
@@ -248,7 +248,7 @@ public sealed class SchemaRegistryMigrationTests
             v1Id,
             "orders-value",
             v1,
-            SerializationContext,
+            s_serializationContext,
             SchemaRegistryPayloadFormat.Json);
 
         await Assert.That(result.ReaderSchema.Id).IsEqualTo(v2Id);
@@ -280,7 +280,7 @@ public sealed class SchemaRegistryMigrationTests
             v1Id,
             "orders-value",
             v1,
-            SerializationContext,
+            s_serializationContext,
             SchemaRegistryPayloadFormat.Json);
 
         await Assert.That(result.ReaderSchema.Id).IsEqualTo(v2Id);
@@ -311,7 +311,7 @@ public sealed class SchemaRegistryMigrationTests
             v1Id,
             "orders-value",
             v1,
-            SerializationContext,
+            s_serializationContext,
             SchemaRegistryPayloadFormat.Json);
 
         await Assert.That(result.ReaderSchema.Id).IsEqualTo(v3Id);
@@ -351,7 +351,7 @@ public sealed class SchemaRegistryMigrationTests
             v1Id,
             "orders-value",
             v1,
-            SerializationContext,
+            s_serializationContext,
             SchemaRegistryPayloadFormat.Json);
 
         await Assert.That(result.ReaderSchema.Id).IsEqualTo(v3Id);
@@ -399,7 +399,7 @@ public sealed class SchemaRegistryMigrationTests
             v1Id,
             "orders-value",
             v1,
-            SerializationContext,
+            s_serializationContext,
             SchemaRegistryPayloadFormat.Json);
 
         await Assert.That(result.ReaderSchema.Id).IsEqualTo(v3Id);
@@ -445,7 +445,7 @@ public sealed class SchemaRegistryMigrationTests
             v3Id,
             "orders-value",
             v3,
-            SerializationContext,
+            s_serializationContext,
             SchemaRegistryPayloadFormat.Json);
 
         await Assert.That(result.ReaderSchema.Id).IsEqualTo(v1Id);
@@ -489,7 +489,7 @@ public sealed class SchemaRegistryMigrationTests
             v1Id,
             "orders-value",
             v1,
-            SerializationContext,
+            s_serializationContext,
             SchemaRegistryPayloadFormat.Json);
 
         await Assert.That(result.ReaderSchema.Id).IsEqualTo(v2Id);
@@ -524,7 +524,7 @@ public sealed class SchemaRegistryMigrationTests
                 v1Id,
                 "orders-value",
                 v1,
-                SerializationContext,
+                s_serializationContext,
                 SchemaRegistryPayloadFormat.Json))
             .Throws<SchemaRegistryRuleException>()
             .WithMessageContaining("partially transformed");
@@ -551,7 +551,7 @@ public sealed class SchemaRegistryMigrationTests
                 v1Id,
                 "orders-value",
                 v1,
-                SerializationContext,
+                s_serializationContext,
                 SchemaRegistryPayloadFormat.Json))
             .Throws<SchemaRegistryException>();
 
@@ -560,7 +560,7 @@ public sealed class SchemaRegistryMigrationTests
                 v1Id,
                 "orders-value",
                 v1,
-                SerializationContext,
+                s_serializationContext,
                 SchemaRegistryPayloadFormat.Json))
             .Throws<SchemaRegistryException>();
         await Assert.That(registry.LookupCount).IsEqualTo(2);
@@ -633,14 +633,14 @@ public sealed class SchemaRegistryMigrationTests
             schemaId,
             "orders-value",
             schema,
-            SerializationContext,
+            s_serializationContext,
             SchemaRegistryPayloadFormat.Json);
         SchemaRegistryMigrationRunner.MigrationResult second = runner.Transform(
             payload,
             schemaId,
             "orders-value",
             schema,
-            SerializationContext,
+            s_serializationContext,
             SchemaRegistryPayloadFormat.Json);
 
         await Assert.That(first.Payload.ToArray()).IsEquivalentTo(payload);
@@ -667,7 +667,7 @@ public sealed class SchemaRegistryMigrationTests
             v1Id,
             "orders-value",
             v1,
-            SerializationContext,
+            s_serializationContext,
             SchemaRegistryPayloadFormat.Json);
         Schema v3 = CreateSchema("v3");
         int v3Id = registry.Register("orders-value", v3);
@@ -676,7 +676,7 @@ public sealed class SchemaRegistryMigrationTests
             v1Id,
             "orders-value",
             v1,
-            SerializationContext,
+            s_serializationContext,
             SchemaRegistryPayloadFormat.Json);
 
         await Assert.That(first.ReaderSchema.Id).IsEqualTo(v2Id);
@@ -698,7 +698,7 @@ public sealed class SchemaRegistryMigrationTests
             "_lastPlan", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
         for (int index = 0; index < 100; index++)
         {
-            runner.Transform(payload, schemaId, "orders-value", schema, SerializationContext, SchemaRegistryPayloadFormat.Json);
+            runner.Transform(payload, schemaId, "orders-value", schema, s_serializationContext, SchemaRegistryPayloadFormat.Json);
             if (ttlSeconds != 0)
             {
                 // Move the existing plan's timestamp past expiry without timing-dependent waits.
@@ -770,7 +770,7 @@ public sealed class SchemaRegistryMigrationTests
         BinaryPrimitives.WriteInt32BigEndian(wire.AsSpan(1, 4), writerId);
         json.CopyTo(wire.AsSpan(5));
 
-        MigrationPayload result = deserializer.Deserialize(wire, SerializationContext);
+        MigrationPayload result = deserializer.Deserialize(wire, s_serializationContext);
 
         await Assert.That(result.Name).IsEqualTo("final");
         await Assert.That(string.Join('|', calls)).IsEqualTo(
@@ -799,7 +799,7 @@ public sealed class SchemaRegistryMigrationTests
         BinaryPrimitives.WriteInt32BigEndian(wire.AsSpan(1, 4), writerId);
         payload.CopyTo(wire.AsSpan(5));
 
-        string result = deserializer.Deserialize(wire, SerializationContext);
+        string result = deserializer.Deserialize(wire, s_serializationContext);
 
         await Assert.That(result).IsEqualTo("payload");
         await Assert.That(observedSchema).IsSameReferenceAs(v2);
@@ -820,7 +820,7 @@ public sealed class SchemaRegistryMigrationTests
         byte[] wire = new byte[6];
         BinaryPrimitives.WriteInt32BigEndian(wire.AsSpan(1, 4), writerId);
 
-        await Assert.That(() => deserializer.Deserialize(wire, SerializationContext))
+        await Assert.That(() => deserializer.Deserialize(wire, s_serializationContext))
             .Throws<SchemaRegistryRuleException>()
             .WithMessageContaining(nameof(SchemaRegistryRuleExecutor));
     }
@@ -854,7 +854,7 @@ public sealed class SchemaRegistryMigrationTests
         byte[] wire = new byte[6];
         BinaryPrimitives.WriteInt32BigEndian(wire.AsSpan(1, 4), writerId);
 
-        _ = deserializer.Deserialize(wire, SerializationContext);
+        _ = deserializer.Deserialize(wire, s_serializationContext);
 
         await Assert.That(observedSchema).IsSameReferenceAs(v2);
     }

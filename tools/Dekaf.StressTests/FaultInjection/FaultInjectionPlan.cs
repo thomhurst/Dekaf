@@ -15,7 +15,7 @@ internal sealed record FaultWindowDefinition(string Name, FaultWindowKind Kind);
 
 internal static class FaultInjectionPlan
 {
-    private static readonly FaultWindowDefinition[] NetworkFaults =
+    private static readonly FaultWindowDefinition[] s_networkFaults =
     [
         new("connection-reset", FaultWindowKind.ConnectionReset),
         new("half-open", FaultWindowKind.HalfOpen),
@@ -44,7 +44,7 @@ internal static class FaultInjectionPlan
         var plan = new List<FaultWindowDefinition>(7);
         if (includeNetwork)
         {
-            plan.AddRange(NetworkFaults);
+            plan.AddRange(s_networkFaults);
         }
 
         if (includeBroker)

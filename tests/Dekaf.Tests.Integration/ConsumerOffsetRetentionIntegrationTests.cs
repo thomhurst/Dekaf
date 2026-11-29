@@ -11,8 +11,8 @@ namespace Dekaf.Tests.Integration;
 [ClassDataSource<OffsetRetentionKafkaContainer>(Shared = SharedType.PerTestSession)]
 public sealed class ConsumerOffsetRetentionIntegrationTests(OffsetRetentionKafkaContainer kafka)
 {
-    private static readonly TimeSpan OffsetExpiryTimeout = TimeSpan.FromSeconds(100);
-    private static readonly TimeSpan ActiveRetentionObservation = TimeSpan.FromSeconds(70);
+    private static readonly TimeSpan s_offsetExpiryTimeout = TimeSpan.FromSeconds(100);
+    private static readonly TimeSpan s_activeRetentionObservation = TimeSpan.FromSeconds(70);
 
     [Test]
     [Timeout(180_000)]
@@ -99,7 +99,7 @@ public sealed class ConsumerOffsetRetentionIntegrationTests(OffsetRetentionKafka
 
         await using IAdminClient admin = kafka.CreateAdminClient();
         var stopwatch = Stopwatch.StartNew();
-        while (stopwatch.Elapsed < ActiveRetentionObservation)
+        while (stopwatch.Elapsed < s_activeRetentionObservation)
         {
             IReadOnlyDictionary<TopicPartition, long> offsets = await admin.ListConsumerGroupOffsetsAsync(groupId, cancellationToken).ConfigureAwait(false);
             await Assert.That(offsets.GetValueOrDefault(partition, -1)).IsEqualTo(3);
@@ -129,7 +129,7 @@ public sealed class ConsumerOffsetRetentionIntegrationTests(OffsetRetentionKafka
         await using IAdminClient admin = kafka.CreateAdminClient();
         await WaitForOffsetAsync(admin, groupId, partition, shouldExist: true, TimeSpan.FromSeconds(15), cancellationToken)
             .ConfigureAwait(false);
-        await WaitForOffsetAsync(admin, groupId, partition, shouldExist: false, OffsetExpiryTimeout, cancellationToken)
+        await WaitForOffsetAsync(admin, groupId, partition, shouldExist: false, s_offsetExpiryTimeout, cancellationToken)
             .ConfigureAwait(false);
 
         return new ExpiredOffsetScenario(topic, groupId);

@@ -21,7 +21,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         (IRebalanceListener listener, List<string> _) = CreateRecordingListener();
         await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
 
-        const int unstableResponses = RetryHelper.MaxRetries + 3;
+        const int UnstableResponses = RetryHelper.MaxRetries + 3;
         int requests = 0;
         bool requireStable = true;
         _connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
@@ -32,7 +32,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             {
                 requireStable &= call.Arg<OffsetFetchRequest>().RequireStable;
                 return ValueTask.FromResult(OffsetFetchResponseFor(
-                    Interlocked.Increment(ref requests) <= unstableResponses
+                    Interlocked.Increment(ref requests) <= UnstableResponses
                         ? ErrorCode.UnstableOffsetCommit
                         : ErrorCode.None));
             });
@@ -40,7 +40,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         IReadOnlyDictionary<TopicPartition, TopicPartitionOffset> offsets = await coordinator.FetchOffsetsAsync([new TopicPartition("test-topic", 0)], timeout.Token);
 
-        await Assert.That(Volatile.Read(ref requests)).IsEqualTo(unstableResponses + 1);
+        await Assert.That(Volatile.Read(ref requests)).IsEqualTo(UnstableResponses + 1);
         await Assert.That(requireStable).IsTrue();
         await Assert.That(offsets[new TopicPartition("test-topic", 0)].Offset).IsEqualTo(42);
         await Assert.That(GetPrivateField<SemaphoreSlim>(coordinator, "_fetchLock").CurrentCount).IsEqualTo(1);

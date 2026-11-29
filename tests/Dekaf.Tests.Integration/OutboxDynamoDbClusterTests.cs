@@ -18,7 +18,7 @@ namespace Dekaf.Tests.Integration;
 [ClassDataSource<DynamoDbLocalContainer>(Shared = SharedType.PerTestSession)]
 public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(90);
+    private static readonly TimeSpan s_patience = TimeSpan.FromSeconds(90);
 
     [Test]
     public async Task TwelvePods_StartingTogether_SplitTheBuckets_PublishEverything_AndThenStayQuiet()
@@ -33,8 +33,8 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
         await cluster.StartPodsAsync(pods);
         await writers;
 
-        await cluster.WaitForFairSplitAsync(Patience);
-        await cluster.WaitForDrainedAsync(Patience);
+        await cluster.WaitForFairSplitAsync(s_patience);
+        await cluster.WaitForDrainedAsync(s_patience);
         await cluster.AssertDeliveryAsync();
         await Assert.That(cluster.EnqueuedCount).IsEqualTo(4 * 8 * 20);
 
@@ -63,7 +63,7 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
             running.Add(await cluster.StartPodAsync(name));
         }
 
-        await cluster.WaitForFairSplitAsync(Patience);
+        await cluster.WaitForFairSplitAsync(s_patience);
 
         using var stopWriters = new CancellationTokenSource();
         Task writers = cluster.RunWritersAsync(writers: 3, keysPerWriter: 6, stopWriters.Token);
@@ -77,13 +77,13 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
 
             // The old pod released its leases, so its buckets move within a few renewal
             // rounds. Waiting for them to expire would take the whole lease duration.
-            TimeSpan handover = await cluster.WaitForFairSplitAsync(Patience);
+            TimeSpan handover = await cluster.WaitForFairSplitAsync(s_patience);
             await Assert.That(handover).IsLessThan(leaseDuration);
         }
 
         await stopWriters.CancelAsync();
         await writers;
-        await cluster.WaitForDrainedAsync(Patience);
+        await cluster.WaitForDrainedAsync(s_patience);
         await cluster.AssertDeliveryAsync();
         await Assert.That(cluster.LivePods.All(pod => pod.StartsWith("v2-", StringComparison.Ordinal))).IsTrue();
         // Eight membership changes. A refusal needs two pods to plan from different
@@ -99,7 +99,7 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
         OutboxDynamoDbCluster.Pod first = await cluster.StartPodAsync("pod-00");
         using var stopWriters = new CancellationTokenSource();
         Task writers = cluster.RunWritersAsync(writers: 3, keysPerWriter: 6, stopWriters.Token);
-        await cluster.WaitForFairSplitAsync(Patience);
+        await cluster.WaitForFairSplitAsync(s_patience);
 
         // The autoscaler adds seven pods at once.
         var added = new List<OutboxDynamoDbCluster.Pod>();
@@ -108,18 +108,18 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
             added.Add(await cluster.StartPodAsync(name));
         }
 
-        await cluster.WaitForFairSplitAsync(Patience);
+        await cluster.WaitForFairSplitAsync(s_patience);
         await Assert.That((await cluster.ReadOwnersAsync()).Values.Distinct().Count()).IsEqualTo(8);
 
         // Then load drops and it removes six, several at the same moment.
         await Task.WhenAll(added.Take(5).Select(pod => pod.StopGracefullyAsync()));
         await first.StopGracefullyAsync();
-        await cluster.WaitForFairSplitAsync(Patience);
+        await cluster.WaitForFairSplitAsync(s_patience);
         await Assert.That((await cluster.ReadOwnersAsync()).Values.Distinct().Count()).IsEqualTo(2);
 
         await stopWriters.CancelAsync();
         await writers;
-        await cluster.WaitForDrainedAsync(Patience);
+        await cluster.WaitForDrainedAsync(s_patience);
         await cluster.AssertDeliveryAsync();
     }
 
@@ -135,7 +135,7 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
             pods[name] = await cluster.StartPodAsync(name);
         }
 
-        await cluster.WaitForFairSplitAsync(Patience);
+        await cluster.WaitForFairSplitAsync(s_patience);
 
         using var stopWriters = new CancellationTokenSource();
         Task writers = cluster.RunWritersAsync(writers: 4, keysPerWriter: 5, stopWriters.Token);
@@ -161,8 +161,8 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
 
         // Dead pods' buckets are taken over once their leases lapse; the thawed pods are
         // handed a share again. Four pods remain: b, e, f and g.
-        await cluster.WaitForFairSplitAsync(Patience);
-        await cluster.WaitForDrainedAsync(Patience);
+        await cluster.WaitForFairSplitAsync(s_patience);
+        await cluster.WaitForDrainedAsync(s_patience);
         await cluster.AssertDeliveryAsync();
         await Assert.That(string.Join(',', cluster.LivePods)).IsEqualTo("pod-b,pod-e,pod-f,pod-g");
     }
@@ -178,7 +178,7 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
             pods[name] = await cluster.StartPodAsync(name);
         }
 
-        await cluster.WaitForFairSplitAsync(Patience);
+        await cluster.WaitForFairSplitAsync(s_patience);
         string[] owners = (await cluster.ReadOwnersAsync()).Values.Distinct().ToArray();
         await Assert.That(owners.Length).IsEqualTo(4);
 
@@ -187,11 +187,11 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
 
         // Two of the four owners die. Only the two idle pods can restore a fair split.
         await Task.WhenAll(owners.Take(2).Select(owner => pods[owner].KillAsync()));
-        await cluster.WaitForFairSplitAsync(Patience);
+        await cluster.WaitForFairSplitAsync(s_patience);
 
         await stopWriters.CancelAsync();
         await writers;
-        await cluster.WaitForDrainedAsync(Patience);
+        await cluster.WaitForDrainedAsync(s_patience);
         await cluster.AssertDeliveryAsync();
         await Assert.That((await cluster.ReadOwnersAsync()).Values.Distinct().Count()).IsEqualTo(4);
     }
@@ -205,7 +205,7 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
             publishLatency: TimeSpan.FromMilliseconds(200));
         OutboxDynamoDbCluster.Pod victim = await cluster.StartPodAsync("pod-a");
         await cluster.StartPodsAsync("pod-b", "pod-c");
-        await cluster.WaitForFairSplitAsync(Patience);
+        await cluster.WaitForFairSplitAsync(s_patience);
 
         using var stopWriters = new CancellationTokenSource();
         Task writers = cluster.RunWritersAsync(writers: 3, keysPerWriter: 8, stopWriters.Token);
@@ -216,8 +216,8 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
 
         await stopWriters.CancelAsync();
         await writers;
-        await cluster.WaitForFairSplitAsync(Patience);
-        await cluster.WaitForDrainedAsync(Patience);
+        await cluster.WaitForFairSplitAsync(s_patience);
+        await cluster.WaitForDrainedAsync(s_patience);
 
         // A peer republished the frozen batch; the thawed pod's renewal of the buckets it no
         // longer owns was refused, which is the one refusal that reports a real loss.
@@ -260,8 +260,8 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
 
         // Once the table recovers the fleet does too: a fair split, an empty table, nothing
         // lost, every key's first deliveries in order, and no bucket published by two pods.
-        await cluster.WaitForFairSplitAsync(Patience);
-        await cluster.WaitForDrainedAsync(Patience);
+        await cluster.WaitForFairSplitAsync(s_patience);
+        await cluster.WaitForDrainedAsync(s_patience);
         await cluster.AssertDeliveryAsync();
 
         Console.WriteLine(
@@ -282,7 +282,7 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
         long started = TimeProvider.System.GetTimestamp();
         while (!await condition())
         {
-            if (TimeProvider.System.GetElapsedTime(started) > Patience)
+            if (TimeProvider.System.GetElapsedTime(started) > s_patience)
             {
                 Assert.Fail("The condition was not met in time.");
             }

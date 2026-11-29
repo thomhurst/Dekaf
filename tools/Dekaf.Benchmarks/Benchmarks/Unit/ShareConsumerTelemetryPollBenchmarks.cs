@@ -7,7 +7,7 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 [MemoryDiagnoser]
 public class ShareConsumerTelemetryPollBenchmarks
 {
-    private static readonly string[] MetricPrefixes = ["org.apache.kafka.consumer.share."];
+    private static readonly string[] s_metricPrefixes = ["org.apache.kafka.consumer.share."];
     private ShareConsumerPollBenchmarks _poll = null!;
 
     [Params(1, 1024)]
@@ -53,7 +53,7 @@ public class ShareConsumerTelemetryPollBenchmarks
                 BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(collector);
             // The pre-feature baseline has no built-in share recorder.
             metrics?.GetType().GetMethod("Subscribe", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .Invoke(metrics, [MetricPrefixes]);
+                .Invoke(metrics, [s_metricPrefixes]);
         }
     }
 

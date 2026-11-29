@@ -30,7 +30,7 @@ public class ProducerModeBenchmarks
     private const int BatchCount = 1000;
 
     private string _messageValue = null!;
-    private static readonly string[] PreAllocatedKeys = BenchmarkData.CreateKeys(BatchCount);
+    private static readonly string[] s_preAllocatedKeys = BenchmarkData.CreateKeys(BatchCount);
 
     [Params(100, 1000)]
     public int MessageSize
@@ -88,7 +88,7 @@ public class ProducerModeBenchmarks
         // Extended warmup: fill pools, stabilize GC
         for (int i = 0; i < 10_000; i++)
         {
-            await producer.FireAsync(topic, PreAllocatedKeys[i % PreAllocatedKeys.Length], "warmup").ConfigureAwait(false);
+            await producer.FireAsync(topic, s_preAllocatedKeys[i % s_preAllocatedKeys.Length], "warmup").ConfigureAwait(false);
         }
 
         await producer.FlushAsync().ConfigureAwait(false);
@@ -134,7 +134,7 @@ public class ProducerModeBenchmarks
     {
         for (int i = 0; i < BatchCount; i++)
         {
-            await _nonIdempotentLeader.FireAsync(TopicNonIdempotentLeader, PreAllocatedKeys[i], _messageValue)
+            await _nonIdempotentLeader.FireAsync(TopicNonIdempotentLeader, s_preAllocatedKeys[i], _messageValue)
                 .ConfigureAwait(false);
         }
     }
@@ -145,7 +145,7 @@ public class ProducerModeBenchmarks
     {
         for (int i = 0; i < BatchCount; i++)
         {
-            await _nonIdempotentAll.FireAsync(TopicNonIdempotentAll, PreAllocatedKeys[i], _messageValue)
+            await _nonIdempotentAll.FireAsync(TopicNonIdempotentAll, s_preAllocatedKeys[i], _messageValue)
                 .ConfigureAwait(false);
         }
     }
@@ -156,7 +156,7 @@ public class ProducerModeBenchmarks
     {
         for (int i = 0; i < BatchCount; i++)
         {
-            await _idempotentAll.FireAsync(TopicIdempotentAll, PreAllocatedKeys[i], _messageValue)
+            await _idempotentAll.FireAsync(TopicIdempotentAll, s_preAllocatedKeys[i], _messageValue)
                 .ConfigureAwait(false);
         }
     }

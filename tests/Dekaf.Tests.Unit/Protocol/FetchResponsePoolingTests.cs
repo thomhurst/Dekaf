@@ -272,14 +272,14 @@ public class FetchResponsePoolingTests
     [Test]
     public async Task FetchResponse_ConcurrentRentAndReturn_DoesNotCorrupt()
     {
-        const int threadCount = 8;
-        const int operationsPerThread = 200;
-        var barrier = new Barrier(threadCount);
+        const int ThreadCount = 8;
+        const int OperationsPerThread = 200;
+        var barrier = new Barrier(ThreadCount);
 
-        Task[] tasks = Enumerable.Range(0, threadCount).Select(_ => Task.Run(() =>
+        Task[] tasks = Enumerable.Range(0, ThreadCount).Select(_ => Task.Run(() =>
         {
             barrier.SignalAndWait();
-            for (int i = 0; i < operationsPerThread; i++)
+            for (int i = 0; i < OperationsPerThread; i++)
             {
                 var response = FetchResponse.Rent();
                 response.ThrottleTimeMs = i;
@@ -298,14 +298,14 @@ public class FetchResponsePoolingTests
     [Test]
     public async Task FetchResponsePartition_ConcurrentRentAndReturn_DoesNotCorrupt()
     {
-        const int threadCount = 8;
-        const int operationsPerThread = 200;
-        var barrier = new Barrier(threadCount);
+        const int ThreadCount = 8;
+        const int OperationsPerThread = 200;
+        var barrier = new Barrier(ThreadCount);
 
-        Task[] tasks = Enumerable.Range(0, threadCount).Select(_ => Task.Run(() =>
+        Task[] tasks = Enumerable.Range(0, ThreadCount).Select(_ => Task.Run(() =>
         {
             barrier.SignalAndWait();
-            for (int i = 0; i < operationsPerThread; i++)
+            for (int i = 0; i < OperationsPerThread; i++)
             {
                 var partition = FetchResponsePartition.Rent();
                 partition.PartitionIndex = i;

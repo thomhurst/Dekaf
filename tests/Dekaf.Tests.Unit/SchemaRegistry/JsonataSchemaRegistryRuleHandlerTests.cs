@@ -10,7 +10,7 @@ namespace Dekaf.Tests.Unit.SchemaRegistry;
 
 public sealed class JsonataSchemaRegistryRuleHandlerTests
 {
-    private static readonly SerializationContext SerializationContext = new()
+    private static readonly SerializationContext s_serializationContext = new()
     {
         Topic = "orders",
         Component = SerializationComponent.Value
@@ -138,8 +138,8 @@ public sealed class JsonataSchemaRegistryRuleHandlerTests
     [Test]
     public async Task InvalidExpression_MalformedPayload_AndBinaryFormat_FailWithoutPayloadLeak()
     {
-        const string secret = "do-not-leak-this-payload";
-        byte[] malformed = Encoding.UTF8.GetBytes("{\"secret\":\"" + secret + "\"");
+        const string Secret = "do-not-leak-this-payload";
+        byte[] malformed = Encoding.UTF8.GetBytes("{\"secret\":\"" + Secret + "\"");
 
         SchemaRegistryRuleException? invalidExpression = await Assert.That(() => Apply(
                 "foo[",
@@ -154,7 +154,7 @@ public sealed class JsonataSchemaRegistryRuleHandlerTests
                 SchemaRegistryRuleDirection.Write))
             .Throws<SchemaRegistryRuleException>();
         await Assert.That(invalidPayload!.Message).Contains("payload is not valid JSON");
-        await Assert.That(invalidPayload.Message).DoesNotContain(secret);
+        await Assert.That(invalidPayload.Message).DoesNotContain(Secret);
 
         SchemaRegistryRuleException? unsupported = await Assert.That(() => Apply(
                 "$",
@@ -168,16 +168,16 @@ public sealed class JsonataSchemaRegistryRuleHandlerTests
     [Test]
     public async Task TransformRule_OversizedOutputBuffer_IsNotRetained()
     {
-        const int maxRetainedOutputBufferSize = 1024 * 1024;
-        string value = new string('x', maxRetainedOutputBufferSize + 1);
+        const int MaxRetainedOutputBufferSize = 1024 * 1024;
+        string value = new string('x', MaxRetainedOutputBufferSize + 1);
         byte[] payload = Encoding.UTF8.GetBytes($$"""{"value":"{{value}}"}""");
 
         ReadOnlyMemory<byte> output = Apply("$", payload, SchemaRegistryRuleDirection.Write);
         byte[]? retained = (byte[]?)typeof(JsonataSchemaRegistryRuleHandler)
-            .GetField("t_outputBuffer", BindingFlags.Static | BindingFlags.NonPublic)!
+            .GetField("s_threadOutputBuffer", BindingFlags.Static | BindingFlags.NonPublic)!
             .GetValue(null);
 
-        await Assert.That(retained is null || retained.Length <= maxRetainedOutputBufferSize).IsTrue();
+        await Assert.That(retained is null || retained.Length <= MaxRetainedOutputBufferSize).IsTrue();
         GC.KeepAlive(output);
     }
 
@@ -221,7 +221,7 @@ public sealed class JsonataSchemaRegistryRuleHandlerTests
             schemaId: 1,
             "orders-value",
             v1,
-            SerializationContext,
+            s_serializationContext,
             SchemaRegistryPayloadFormat.Json);
 
         using var document = JsonDocument.Parse(result.Payload);
@@ -244,7 +244,7 @@ public sealed class JsonataSchemaRegistryRuleHandlerTests
             schemaId: 1,
             "orders-value",
             v1,
-            SerializationContext,
+            s_serializationContext,
             SchemaRegistryPayloadFormat.Json);
 
         await Assert.That(result.PayloadSchemaId).IsEqualTo(1);

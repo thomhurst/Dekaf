@@ -21,11 +21,11 @@ public sealed class JsonataSchemaRegistryRuleHandler : ISchemaRegistryRuleTransf
     /// </summary>
     public const string RuleType = "JSONATA";
 
-    private static readonly UTF8Encoding StrictUtf8 =
+    private static readonly UTF8Encoding s_strictUtf8 =
         new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     [ThreadStatic]
-    private static byte[]? t_outputBuffer;
+    private static byte[]? s_threadOutputBuffer;
 
     private readonly ConditionalWeakTable<SchemaRule, CompiledRule> _rules = new();
 
@@ -76,7 +76,7 @@ public sealed class JsonataSchemaRegistryRuleHandler : ISchemaRegistryRuleTransf
         JToken result;
         try
         {
-            var input = JToken.Parse(StrictUtf8.GetString(payload.Span));
+            var input = JToken.Parse(s_strictUtf8.GetString(payload.Span));
             CompiledRule compiledRule = _rules.GetValue(rule, static configuredRule => Compile(configuredRule));
             if (compiledRule.PreservesPayloadRepresentation)
             {
@@ -161,8 +161,8 @@ public sealed class JsonataSchemaRegistryRuleHandler : ISchemaRegistryRuleTransf
 
     private static ReadOnlyMemory<byte> Encode(string json)
     {
-        int byteCount = StrictUtf8.GetByteCount(json);
-        byte[]? buffer = t_outputBuffer;
+        int byteCount = s_strictUtf8.GetByteCount(json);
+        byte[]? buffer = s_threadOutputBuffer;
         if (byteCount > MaxRetainedOutputBufferSize)
         {
             buffer = GC.AllocateUninitializedArray<byte>(byteCount);
@@ -170,10 +170,10 @@ public sealed class JsonataSchemaRegistryRuleHandler : ISchemaRegistryRuleTransf
         else if (buffer is null || buffer.Length < byteCount)
         {
             buffer = GC.AllocateUninitializedArray<byte>(Math.Max(byteCount, 256));
-            t_outputBuffer = buffer;
+            s_threadOutputBuffer = buffer;
         }
 
-        int length = StrictUtf8.GetBytes(json, buffer);
+        int length = s_strictUtf8.GetBytes(json, buffer);
         return buffer.AsMemory(0, length);
     }
 

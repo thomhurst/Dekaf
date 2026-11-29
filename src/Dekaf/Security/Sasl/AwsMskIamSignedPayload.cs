@@ -12,7 +12,7 @@ internal static class AwsMskIamSignedPayload
     private const string Service = "kafka-cluster";
     private const string Version = "2020_10_22";
     private const string SignedHeaders = "host";
-    private static readonly byte[] EmptyPayloadHash = SHA256.HashData([]);
+    private static readonly byte[] s_emptyPayloadHash = SHA256.HashData([]);
 
     public static string Create(
         AwsCredentials credentials,
@@ -109,7 +109,7 @@ internal static class AwsMskIamSignedPayload
             canonicalQuery,
             $"host:{host}\n",
             SignedHeaders,
-            Hex(EmptyPayloadHash));
+            Hex(s_emptyPayloadHash));
     }
 
     private static string CalculateSignature(

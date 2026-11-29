@@ -50,7 +50,7 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
     public async Task Snappy_BatchOfMessages_AllPreserved()
     {
         string topic = await KafkaContainer.CreateTestTopicAsync();
-        const int messageCount = 50;
+        const int MessageCount = 50;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -60,7 +60,7 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
             .BuildAsync();
 
         var pendingTasks = new List<ValueTask<RecordMetadata>>();
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             pendingTasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -89,16 +89,16 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
-            if (messages.Count >= messageCount)
+            if (messages.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(messages).Count().IsEqualTo(messageCount);
+        await Assert.That(messages).Count().IsEqualTo(MessageCount);
 
         var messagesByKey = messages.ToDictionary(m => m.Key!, m => m.Value);
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             string key = $"batch-key-{i}";
             await Assert.That(messagesByKey.ContainsKey(key)).IsTrue();
@@ -297,9 +297,9 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        const int messageCount = 10;
+        const int MessageCount = 10;
         var pendingTasks = new List<ValueTask<RecordMetadata>>();
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             pendingTasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -329,16 +329,16 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
-            if (messages.Count >= messageCount)
+            if (messages.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(messages).Count().IsEqualTo(messageCount);
+        await Assert.That(messages).Count().IsEqualTo(MessageCount);
 
         var messagesByKey = messages.ToDictionary(m => m.Key!, m => m.Value);
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             string key = $"cross-key-{i}";
             await Assert.That(messagesByKey.ContainsKey(key)).IsTrue();

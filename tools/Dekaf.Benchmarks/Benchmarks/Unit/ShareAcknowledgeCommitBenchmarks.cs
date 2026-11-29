@@ -14,7 +14,7 @@ public class ShareAcknowledgeCommitBenchmarks
     private const int NonMatchingSelectorCount = 1024;
 
     // Records stay on partition 0, so the non-matching plan's partition-1 selectors never fire.
-    private static readonly ProducerMessage<string, string> Message =
+    private static readonly ProducerMessage<string, string> s_message =
         new()
         {
             Topic = Topic,
@@ -145,7 +145,7 @@ public class ShareAcknowledgeCommitBenchmarks
     {
         for (int index = 0; index < BatchSize; index++)
         {
-            producer.ProduceAsync(Message).GetAwaiter().GetResult();
+            producer.ProduceAsync(s_message).GetAwaiter().GetResult();
         }
 
         IAsyncEnumerator<ShareConsumer.ShareConsumeResult<string, string>> enumerator = consumer.PollAsync().GetAsyncEnumerator();

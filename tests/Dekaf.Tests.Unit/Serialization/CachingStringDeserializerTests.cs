@@ -133,22 +133,22 @@ public class CachingStringDeserializerTests
     [Test]
     public async Task BoundedReuse_PromotesCache_ThenReturnsCachedReferences()
     {
-        const int keyCount = 1_000;
+        const int KeyCount = 1_000;
         CachingStringDeserializer sut = CreateKeyCache();
         SerializationContext context = KeyContext();
-        ReadOnlyMemory<byte>[] keys = CreateKeys("bounded", keyCount);
+        ReadOnlyMemory<byte>[] keys = CreateKeys("bounded", KeyCount);
 
         PromoteWithBoundedKeys(sut, context, keys);
 
         // One pass fills the freshly promoted cache; the next pass must hit it.
-        string[] references = new string[keyCount];
-        for (int i = 0; i < keyCount; i++)
+        string[] references = new string[KeyCount];
+        for (int i = 0; i < KeyCount; i++)
         {
             references[i] = sut.Deserialize(keys[i], context);
         }
 
         bool allReferencesCached = true;
-        for (int i = 0; i < keyCount; i++)
+        for (int i = 0; i < KeyCount; i++)
         {
             allReferencesCached &= ReferenceEquals(references[i], sut.Deserialize(keys[i], context));
         }
@@ -162,10 +162,10 @@ public class CachingStringDeserializerTests
         // 8,000 recurring keys: more than the observe window, well within the
         // 16,384-entry capacity. The reuse-detection table is sized to capacity, so
         // this working set must produce promotion evidence.
-        const int keyCount = 8_000;
+        const int KeyCount = 8_000;
         CachingStringDeserializer sut = CreateKeyCache();
         SerializationContext context = KeyContext();
-        ReadOnlyMemory<byte>[] keys = CreateKeys("mid", keyCount);
+        ReadOnlyMemory<byte>[] keys = CreateKeys("mid", KeyCount);
 
         PromoteWithBoundedKeys(sut, context, keys);
 
@@ -253,11 +253,11 @@ public class CachingStringDeserializerTests
     [Test]
     public async Task MaxCachedEntries_StopsNewEntries()
     {
-        const int maxEntries = 16;
+        const int MaxEntries = 16;
         var sut = new CachingStringDeserializer(
             Serializers.String,
             maxCachedBytes: 128,
-            maxCachedEntries: maxEntries);
+            maxCachedEntries: MaxEntries);
         SerializationContext context = KeyContext();
         ReadOnlyMemory<byte>[] keys = CreateKeys("cap", 8);
 

@@ -347,9 +347,9 @@ public sealed class AdaptiveScaleDownTests
     [Test]
     public async Task FloorWidth_ReapsNeverRoutedSlots_ButKeepsRoutedSlot()
     {
-        const int connectionCount = 3;
-        (ConnectionPool pool, ConnectionPoolTests.TestIdleConnection[] connections) = CreateIdleConnectionPool(connectionCount);
-        ProducerOptions options = CreateOptions(idempotent: false, connectionsPerBroker: connectionCount);
+        const int ConnectionCount = 3;
+        (ConnectionPool pool, ConnectionPoolTests.TestIdleConnection[] connections) = CreateIdleConnectionPool(ConnectionCount);
+        ProducerOptions options = CreateOptions(idempotent: false, connectionsPerBroker: ConnectionCount);
         var accumulator = new RecordAccumulator(options);
         BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
 
@@ -445,9 +445,9 @@ public sealed class AdaptiveScaleDownTests
     [Test]
     public async Task HighIndexRetention_DoesNotAliasIndexZero()
     {
-        const int connectionCount = 33;
-        (ConnectionPool pool, ConnectionPoolTests.TestIdleConnection[] connections) = CreateIdleConnectionPool(connectionCount);
-        ProducerOptions options = CreateOptions(idempotent: false, connectionsPerBroker: connectionCount);
+        const int ConnectionCount = 33;
+        (ConnectionPool pool, ConnectionPoolTests.TestIdleConnection[] connections) = CreateIdleConnectionPool(ConnectionCount);
+        ProducerOptions options = CreateOptions(idempotent: false, connectionsPerBroker: ConnectionCount);
         var accumulator = new RecordAccumulator(options);
         BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
 
@@ -483,9 +483,9 @@ public sealed class AdaptiveScaleDownTests
     [Test]
     public async Task ScaleDown_ReleasesRemovedIndex_AndWidthOneRetainsGroupSlot()
     {
-        const int initialConnectionCount = 2;
-        (ConnectionPool pool, ConnectionPoolTests.TestIdleConnection[] connections) = CreateIdleConnectionPool(initialConnectionCount);
-        ProducerOptions options = CreateOptions(idempotent: false, connectionsPerBroker: initialConnectionCount);
+        const int InitialConnectionCount = 2;
+        (ConnectionPool pool, ConnectionPoolTests.TestIdleConnection[] connections) = CreateIdleConnectionPool(InitialConnectionCount);
+        ProducerOptions options = CreateOptions(idempotent: false, connectionsPerBroker: InitialConnectionCount);
         var accumulator = new RecordAccumulator(options);
         BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
 
@@ -865,15 +865,15 @@ public sealed class AdaptiveScaleDownTests
         {
             ReadyBatch batch = CreateTestBatch(vtPool, partition: 0);
             TopicPartition topicPartition = batch.TopicPartition;
-            const long retryNotBefore = 123;
-            batch.RetryNotBefore = retryNotBefore;
+            const long RetryNotBefore = 123;
+            batch.RetryNotBefore = RetryNotBefore;
             sender.RedeliverOrFailOnLoopExit(batch, redeliver: true,
                 new ObjectDisposedException(nameof(BrokerSender)));
 
             await Assert.That(rerouted).IsSameReferenceAs(batch);
             await Assert.That(ackException).IsNull();
             await Assert.That(batch.IsRetry).IsTrue();
-            await Assert.That(batch.RetryNotBefore).IsEqualTo(retryNotBefore);
+            await Assert.That(batch.RetryNotBefore).IsEqualTo(RetryNotBefore);
             await Assert.That(batch.DiagTrace).Contains("Y");
             await Assert.That(accumulator.IsMuted(topicPartition)).IsTrue();
 

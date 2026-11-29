@@ -18,8 +18,8 @@ namespace Dekaf.Tests.Unit.ShareConsumer;
 /// </summary>
 public sealed partial class ShareConsumerCoordinatorTests
 {
-    private static readonly Guid KnownTopicId = Guid.Parse("00000000-0000-0000-0000-000000000001");
-    private static readonly Guid LateTopicId = Guid.Parse("00000000-0000-0000-0000-000000000002");
+    private static readonly Guid s_knownTopicId = Guid.Parse("00000000-0000-0000-0000-000000000001");
+    private static readonly Guid s_lateTopicId = Guid.Parse("00000000-0000-0000-0000-000000000002");
 
     [Test]
     public async Task Assignment_TopicUnknownToMetadata_IsResolvedOnLaterHeartbeat(CancellationToken cancellationToken)
@@ -216,7 +216,7 @@ public sealed partial class ShareConsumerCoordinatorTests
             3 => Beat(null),
             _ => Beat(new ShareGroupHeartbeatAssignment
             {
-                TopicPartitions = [new ShareGroupHeartbeatTopicPartitions { TopicId = KnownTopicId, Partitions = [1] }]
+                TopicPartitions = [new ShareGroupHeartbeatTopicPartitions { TopicId = s_knownTopicId, Partitions = [1] }]
             })
         };
         cluster.Metadata = _ => ValueTask.FromResult(CreateClusterMetadata(Volatile.Read(ref includeLateTopic)));
@@ -277,7 +277,7 @@ public sealed partial class ShareConsumerCoordinatorTests
         {
             1 => new ShareGroupHeartbeatAssignment
             {
-                TopicPartitions = [new ShareGroupHeartbeatTopicPartitions { TopicId = LateTopicId, Partitions = [0] }]
+                TopicPartitions = [new ShareGroupHeartbeatTopicPartitions { TopicId = s_lateTopicId, Partitions = [0] }]
             },
             3 => CreateLateAssignment(),
             _ => null
@@ -358,8 +358,8 @@ public sealed partial class ShareConsumerCoordinatorTests
         {
             TopicPartitions =
             [
-                new ShareGroupHeartbeatTopicPartitions { TopicId = KnownTopicId, Partitions = [0] },
-                new ShareGroupHeartbeatTopicPartitions { TopicId = LateTopicId, Partitions = [0] }
+                new ShareGroupHeartbeatTopicPartitions { TopicId = s_knownTopicId, Partitions = [0] },
+                new ShareGroupHeartbeatTopicPartitions { TopicId = s_lateTopicId, Partitions = [0] }
             ]
         };
     }
@@ -370,12 +370,12 @@ public sealed partial class ShareConsumerCoordinatorTests
         List<TopicMetadata> topics = [];
         if (includeFirstTopic)
         {
-            topics.Add(CreateTopic("first", firstTopicId ?? KnownTopicId));
+            topics.Add(CreateTopic("first", firstTopicId ?? s_knownTopicId));
         }
 
         if (includeLateTopic)
         {
-            topics.Add(CreateTopic("late", LateTopicId));
+            topics.Add(CreateTopic("late", s_lateTopicId));
         }
 
         return new MetadataResponse

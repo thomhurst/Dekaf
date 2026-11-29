@@ -245,19 +245,19 @@ public sealed class ShareConsumeBatchTests
     {
         // BaseTimestamp + delta overflows for the third record, but a LogAppendTime record never adds
         // its delta: every record takes the broker's append time in MaxTimestamp (#4209).
-        const long appendTime = 1_795_880_559_800;
+        const long AppendTime = 1_795_880_559_800;
         await using KafkaShareConsumer<int, int> consumer = CreateConsumer(ShareAcknowledgementMode.Explicit);
         using ShareConsumeBatch<int, int> batch = await consumer.ParseRecordBatchAsync(
             new TopicPartition("batch", 0),
             CreateSource(3, attributes: RecordBatchAttributes.TimestampTypeLogAppendTime,
-                baseTimestamp: long.MaxValue - 1, maxTimestamp: appendTime),
+                baseTimestamp: long.MaxValue - 1, maxTimestamp: AppendTime),
             Acquired(100, 102), 3, default);
         await Assert.That(batch.Count).IsEqualTo(3);
         ShareConsumeBatch<int, int>.Enumerator iterator = batch.GetEnumerator();
         for (int index = 0; index < 3; index++)
         {
             await Assert.That(iterator.MoveNext()).IsTrue();
-            await Assert.That(iterator.Current.TimestampMs).IsEqualTo(appendTime);
+            await Assert.That(iterator.Current.TimestampMs).IsEqualTo(AppendTime);
         }
     }
 

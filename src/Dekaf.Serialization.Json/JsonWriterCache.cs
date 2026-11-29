@@ -10,7 +10,7 @@ namespace Dekaf.Serialization;
 internal sealed class JsonWriterCache
 {
     // Only used as a Reset target; serialization never writes to this buffer.
-    private static readonly ArrayBufferWriter<byte> DetachedBuffer = new();
+    private static readonly ArrayBufferWriter<byte> s_detachedBuffer = new();
 
     private ConditionalWeakTable<JsonSerializerOptions, Utf8JsonWriter>? _writers;
     private JsonSerializerOptions? _lastOptions;
@@ -30,7 +30,7 @@ internal sealed class JsonWriterCache
 
         if (_previousWriter is { } previousWriter && ReferenceEquals(_previousOptions, options) && options.IsReadOnly)
         {
-            writer?.Reset(DetachedBuffer);
+            writer?.Reset(s_detachedBuffer);
             _previousOptions = _lastOptions;
             _previousWriter = writer;
             _lastOptions = options;
@@ -45,7 +45,7 @@ internal sealed class JsonWriterCache
     private Utf8JsonWriter GetConfiguredWriter(IBufferWriter<byte> buffer, JsonSerializerOptions options)
     {
         // Inactive cached writers must not retain an old scratch array or buffer.
-        _lastWriter?.Reset(DetachedBuffer);
+        _lastWriter?.Reset(s_detachedBuffer);
 
         // Options can still change before System.Text.Json first uses them. Only immutable
         // configurations enter the weak cache; the last writer becomes reusable once frozen.
@@ -75,7 +75,7 @@ internal sealed class JsonWriterCache
 
     public void DiscardCurrent()
     {
-        _lastWriter?.Reset(DetachedBuffer);
+        _lastWriter?.Reset(s_detachedBuffer);
         if (_lastOptions is not null)
         {
             _writers?.Remove(_lastOptions);
@@ -96,6 +96,6 @@ internal sealed class JsonWriterCache
             IndentSize = options.IndentSize,
             NewLine = options.NewLine,
         };
-        return new Utf8JsonWriter(DetachedBuffer, writerOptions);
+        return new Utf8JsonWriter(s_detachedBuffer, writerOptions);
     }
 }

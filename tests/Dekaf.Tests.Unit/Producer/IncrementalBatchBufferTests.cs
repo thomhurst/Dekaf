@@ -11,16 +11,16 @@ public class IncrementalBatchBufferTests
     [Test]
     public async Task ChunkPoolSize_ScalesByChunksPerLiveBatch()
     {
-        const int liveBatchCount = 256;
-        const int batchSize = 1024 * 1024;
+        const int LiveBatchCount = 256;
+        const int BatchSize = 1024 * 1024;
 
-        int poolSize = IncrementalBatchBuffer.ComputeChunkPoolSize(liveBatchCount, batchSize);
+        int poolSize = IncrementalBatchBuffer.ComputeChunkPoolSize(LiveBatchCount, BatchSize);
         int partialChunkPoolSize = IncrementalBatchBuffer.ComputeChunkPoolSize(
-            liveBatchCount,
+            LiveBatchCount,
             IncrementalBatchBuffer.MaximumChunkSize + 1);
 
-        await Assert.That(poolSize).IsEqualTo(liveBatchCount * 64);
-        await Assert.That(partialChunkPoolSize).IsEqualTo(liveBatchCount * 2);
+        await Assert.That(poolSize).IsEqualTo(LiveBatchCount * 64);
+        await Assert.That(partialChunkPoolSize).IsEqualTo(LiveBatchCount * 2);
     }
 
     [Test]

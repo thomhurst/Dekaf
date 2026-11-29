@@ -8,7 +8,7 @@ namespace Dekaf.Tests.Unit.SchemaRegistry;
 
 public sealed class AvroPocoGeneratorDiagnosticsTests
 {
-    private static readonly MetadataReference[] PlatformReferences =
+    private static readonly MetadataReference[] s_platformReferences =
         ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
         .Split(Path.PathSeparator)
         .Select(static path => MetadataReference.CreateFromFile(path))
@@ -90,7 +90,7 @@ public sealed class AvroPocoGeneratorDiagnosticsTests
             [CSharpSyntaxTree.ParseText(
                 "using Dekaf.SchemaRegistry.Avro.Poco; " +
                 $"[AvroRecord] public partial class Value {{ public {typeName} Items {{ get; set; }} = null!; }}")],
-            PlatformReferences,
+            s_platformReferences,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         GeneratorDriver driver = CSharpGeneratorDriver.Create(new AvroPocoGenerator());
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out ImmutableArray<Diagnostic> diagnostics);
@@ -118,7 +118,7 @@ public sealed class AvroPocoGeneratorDiagnosticsTests
                 "using Dekaf.SchemaRegistry.Avro.Poco; " +
                 $"[AvroRecord] public partial class Value {{ public {typeName} Items {{ get; set; }} = null!; }} " +
                 "[AvroRecord] public partial class Child { public int Id { get; set; } }")],
-            PlatformReferences,
+            s_platformReferences,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         GeneratorDriver driver = CSharpGeneratorDriver.Create(new AvroPocoGenerator());
         driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out ImmutableArray<Diagnostic> diagnostics);
@@ -189,11 +189,11 @@ public sealed class AvroPocoGeneratorDiagnosticsTests
     [Test]
     public async Task Generator_UsesUniqueHintNamesForCollidingSanitizedTypeNames()
     {
-        const string declaration =
+        const string Declaration =
             "namespace A.B { [AvroRecord] public partial class C_D { public int Id { get; set; } } } " +
             "namespace A.B_C { [AvroRecord] public partial class D { public int Id { get; set; } } }";
 
-        GeneratorDriverRunResult runResult = RunGeneratorResult(declaration);
+        GeneratorDriverRunResult runResult = RunGeneratorResult(Declaration);
         ImmutableArray<GeneratedSourceResult> generatedSources = runResult.Results.Single().GeneratedSources;
 
         await Assert.That(runResult.Diagnostics).IsEmpty();
@@ -204,12 +204,12 @@ public sealed class AvroPocoGeneratorDiagnosticsTests
     [Test]
     public async Task Generator_StopsCollectionWritesAfterOverflow()
     {
-        const string declaration =
+        const string Declaration =
             "[AvroRecord] public partial class Collections { " +
             "public int[] Values { get; set; } = []; " +
             "public System.Collections.Generic.Dictionary<string, int> Mappings { get; set; } = []; }";
 
-        GeneratorDriverRunResult runResult = RunGeneratorResult(declaration);
+        GeneratorDriverRunResult runResult = RunGeneratorResult(Declaration);
         string generated = runResult.Results.Single().GeneratedSources.Single().SourceText.ToString();
         int overflowChecks = generated.Split(
             "if (writer.WrittenCount == int.MaxValue)",
@@ -251,7 +251,7 @@ public sealed class AvroPocoGeneratorDiagnosticsTests
         var compilation = CSharpCompilation.Create(
             "GeneratorDiagnostics",
             syntaxTrees,
-            PlatformReferences,
+            s_platformReferences,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         GeneratorDriver driver = CSharpGeneratorDriver.Create(new AvroPocoGenerator());
 

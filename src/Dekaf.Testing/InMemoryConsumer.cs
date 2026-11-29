@@ -144,17 +144,17 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     private readonly Dictionary<TopicPartition, TopicPartitionOffset> _departingOffsets = [];
 
     [ThreadStatic]
-    private static Action? _afterLagWatermarkReadForTest;
+    private static Action? s_afterLagWatermarkReadForTest;
 
     internal static Action? AfterLagWatermarkReadForTest
     {
         get
         {
-            return _afterLagWatermarkReadForTest;
+            return s_afterLagWatermarkReadForTest;
         }
         set
         {
-            _afterLagWatermarkReadForTest = value;
+            s_afterLagWatermarkReadForTest = value;
         }
     }
 
@@ -1354,8 +1354,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
         // Match the production close's bounded, best-effort commit. The fake retries
         // immediately because it has no broker recovery or retry backoff to wait for.
-        const int maxAttempts = 3;
-        for (int attempt = 0; attempt < maxAttempts; attempt++)
+        const int MaxAttempts = 3;
+        for (int attempt = 0; attempt < MaxAttempts; attempt++)
         {
             try
             {

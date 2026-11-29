@@ -315,12 +315,12 @@ public class BatchCheckpointTests
             MaxPollRecords = 1
         }, Serializers.ByteArray, Serializers.ByteArray);
         consumer.Assign(pending.TopicPartition);
-        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+        const BindingFlags Flags = BindingFlags.NonPublic | BindingFlags.Instance;
         Type type = consumer.GetType();
-        type.GetField("_initialized", flags)!.SetValue(consumer, true);
-        ((ConcurrentDictionary<TopicPartition, long>)type.GetField("_fetchPositions", flags)!
+        type.GetField("_initialized", Flags)!.SetValue(consumer, true);
+        ((ConcurrentDictionary<TopicPartition, long>)type.GetField("_fetchPositions", Flags)!
             .GetValue(consumer)!)[pending.TopicPartition] = 10;
-        ((Queue<PendingFetchData>)type.GetField("_pendingFetches", flags)!.GetValue(consumer)!).Enqueue(pending);
+        ((Queue<PendingFetchData>)type.GetField("_pendingFetches", Flags)!.GetValue(consumer)!).Enqueue(pending);
         return consumer;
     }
 

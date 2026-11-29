@@ -362,7 +362,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
     public async Task JsonSchemaRegistry_MultipleMessages_AllRoundTrip(CancellationToken cancellationToken)
     {
         string topic = await testInfra.CreateTestTopicAsync();
-        const int messageCount = 10;
+        const int MessageCount = 10;
 
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
@@ -375,7 +375,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken);
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, TestOrder>
             {
@@ -407,15 +407,15 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
         await foreach (ConsumeResult<string, TestOrder> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumedOrders.Add(msg.Value!);
-            if (consumedOrders.Count >= messageCount)
+            if (consumedOrders.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(consumedOrders).Count().IsEqualTo(messageCount);
+        await Assert.That(consumedOrders).Count().IsEqualTo(MessageCount);
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             TestOrder order = consumedOrders.First(o => o.OrderId == i);
             await Assert.That(order.CustomerName).IsEqualTo($"Customer {i}");

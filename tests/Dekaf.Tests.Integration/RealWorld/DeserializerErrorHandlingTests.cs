@@ -136,7 +136,7 @@ public sealed class DeserializerErrorHandlingTests(KafkaTestContainer kafka) : K
     {
         // Arrange - produce string, consume as bytes and verify round-trip
         string topic = await KafkaContainer.CreateTestTopicAsync();
-        const string originalValue = "round-trip-test-value";
+        const string OriginalValue = "round-trip-test-value";
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -148,7 +148,7 @@ public sealed class DeserializerErrorHandlingTests(KafkaTestContainer kafka) : K
         {
             Topic = topic,
             Key = "key",
-            Value = originalValue
+            Value = OriginalValue
         }, CancellationToken.None);
 
         // Act - consume as bytes
@@ -166,7 +166,7 @@ public sealed class DeserializerErrorHandlingTests(KafkaTestContainer kafka) : K
         // Assert - bytes should decode back to original string
         await Assert.That(result).IsNotNull();
         string decodedValue = System.Text.Encoding.UTF8.GetString(result!.Value.Value);
-        await Assert.That(decodedValue).IsEqualTo(originalValue);
+        await Assert.That(decodedValue).IsEqualTo(OriginalValue);
     }
 
     [Test]
@@ -174,7 +174,7 @@ public sealed class DeserializerErrorHandlingTests(KafkaTestContainer kafka) : K
     {
         // Arrange - produce int, consume as bytes
         string topic = await KafkaContainer.CreateTestTopicAsync();
-        const int originalValue = 42;
+        const int OriginalValue = 42;
 
         await using IKafkaProducer<string, int> producer = await Kafka.CreateProducer<string, int>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -186,7 +186,7 @@ public sealed class DeserializerErrorHandlingTests(KafkaTestContainer kafka) : K
         {
             Topic = topic,
             Key = "key",
-            Value = originalValue
+            Value = OriginalValue
         }, CancellationToken.None);
 
         // Act - consume as raw bytes
@@ -206,7 +206,7 @@ public sealed class DeserializerErrorHandlingTests(KafkaTestContainer kafka) : K
         await Assert.That(result!.Value.Value.Length).IsEqualTo(4);
 
         int decodedValue = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(result.Value.Value);
-        await Assert.That(decodedValue).IsEqualTo(originalValue);
+        await Assert.That(decodedValue).IsEqualTo(OriginalValue);
     }
 
     [Test]

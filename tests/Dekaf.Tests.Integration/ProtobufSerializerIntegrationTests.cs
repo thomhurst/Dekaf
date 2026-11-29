@@ -138,7 +138,7 @@ public sealed class ProtobufSerializerIntegrationTests(KafkaWithAssociationSchem
     public async Task ProtobufSerializer_MultipleMessages_AllRoundTrip(CancellationToken cancellationToken)
     {
         string topic = await testInfra.CreateTestTopicAsync();
-        const int messageCount = 10;
+        const int MessageCount = 10;
 
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
@@ -151,7 +151,7 @@ public sealed class ProtobufSerializerIntegrationTests(KafkaWithAssociationSchem
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken);
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, TestPerson>
             {
@@ -183,15 +183,15 @@ public sealed class ProtobufSerializerIntegrationTests(KafkaWithAssociationSchem
         await foreach (ConsumeResult<string, TestPerson> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumedPersons.Add(msg.Value!);
-            if (consumedPersons.Count >= messageCount)
+            if (consumedPersons.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(consumedPersons).Count().IsEqualTo(messageCount);
+        await Assert.That(consumedPersons).Count().IsEqualTo(MessageCount);
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             TestPerson person = consumedPersons.First(p => p.Id == i);
             await Assert.That(person.Name).IsEqualTo($"Person {i}");

@@ -199,11 +199,11 @@ public class LargeMessageTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        const int headerCount = 150;
-        var headers = new Headers(headerCount);
+        const int HeaderCount = 150;
+        var headers = new Headers(HeaderCount);
         var expectedValues = new Dictionary<string, string>();
 
-        for (int i = 0; i < headerCount; i++)
+        for (int i = 0; i < HeaderCount; i++)
         {
             string key = $"header-{i:D3}";
             string value = $"value-{i:D3}-{Guid.NewGuid():N}";
@@ -232,11 +232,11 @@ public class LargeMessageTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
-        await Assert.That(result!.Value.Headers.Count).IsGreaterThanOrEqualTo(headerCount);
+        await Assert.That(result!.Value.Headers.Count).IsGreaterThanOrEqualTo(HeaderCount);
         await Assert.That(result.Value.Value).IsEqualTo("value-with-many-headers");
 
         // Verify each header value matches (look up by key to tolerate injected tracing headers)
-        for (int i = 0; i < headerCount; i++)
+        for (int i = 0; i < HeaderCount; i++)
         {
             string expectedKey = $"header-{i:D3}";
             Header header = result.Value.Headers.First(h => h.Key == expectedKey);
@@ -255,12 +255,12 @@ public class LargeMessageTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         string groupId = $"test-group-{Guid.NewGuid():N}";
 
         // Use a small batch size (16KB) and produce a message close to that size
-        const int batchSize = 16384; // 16KB
+        const int BatchSize = 16384; // 16KB
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-batch-boundary")
-            .WithBatchSize(batchSize)
+            .WithBatchSize(BatchSize)
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -268,7 +268,7 @@ public class LargeMessageTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         // Create a message that's close to the batch size.
         // The batch has overhead (record batch header ~61 bytes, record header, etc.)
         // so the value should be a bit smaller than batchSize.
-        string nearBatchValue = new string('B', batchSize - 200);
+        string nearBatchValue = new string('B', BatchSize - 200);
 
         RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
@@ -304,18 +304,18 @@ public class LargeMessageTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         string topic = await KafkaContainer.CreateTestTopicAsync();
         string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        const int smallBatchSize = 4096; // 4KB batch size
+        const int SmallBatchSize = 4096; // 4KB batch size
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-exceeds-batch")
-            .WithBatchSize(smallBatchSize)
+            .WithBatchSize(SmallBatchSize)
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Create a message that's 3x the batch size
-        string largeValue = new string('C', smallBatchSize * 3);
+        string largeValue = new string('C', SmallBatchSize * 3);
 
         RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
@@ -341,7 +341,7 @@ public class LargeMessageTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Value).IsEqualTo(largeValue);
-        await Assert.That(result.Value.Value.Length).IsEqualTo(smallBatchSize * 3);
+        await Assert.That(result.Value.Value.Length).IsEqualTo(SmallBatchSize * 3);
     }
 
     [Test]
@@ -458,21 +458,21 @@ public class LargeMessageTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         string topic = await KafkaContainer.CreateTestTopicAsync();
         string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        const int smallBatchSize = 8192; // 8KB
-        const int messageCount = 5;
+        const int SmallBatchSize = 8192; // 8KB
+        const int MessageCount = 5;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-multi-large-batch")
-            .WithBatchSize(smallBatchSize)
+            .WithBatchSize(SmallBatchSize)
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Each message is ~10KB, larger than the 8KB batch size
         // This forces each message into its own batch
-        string[] values = new string[messageCount];
-        for (int i = 0; i < messageCount; i++)
+        string[] values = new string[MessageCount];
+        for (int i = 0; i < MessageCount; i++)
         {
             values[i] = new string((char)('A' + i), 10_000);
             await producer.ProduceAsync(new ProducerMessage<string, string>
@@ -498,16 +498,16 @@ public class LargeMessageTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumed.Add(msg);
-            if (consumed.Count >= messageCount)
+            if (consumed.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(consumed).Count().IsEqualTo(messageCount);
+        await Assert.That(consumed).Count().IsEqualTo(MessageCount);
 
         // Verify all messages preserved correctly and in order
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await Assert.That(consumed[i].Key).IsEqualTo($"key-{i}");
             await Assert.That(consumed[i].Value).IsEqualTo(values[i]);

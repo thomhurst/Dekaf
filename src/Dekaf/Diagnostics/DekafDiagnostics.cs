@@ -85,8 +85,8 @@ public static class DekafDiagnostics
     // topics also format each id once; it holds only ids this process has tagged. Negative ids are
     // not real partitions and are formatted per call.
     private const int CachedPartitionIdCount = 1024;
-    private static readonly string?[] PartitionIds = new string?[CachedPartitionIdCount];
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, string> OverflowPartitionIds = new();
+    private static readonly string?[] s_partitionIds = new string?[CachedPartitionIdCount];
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, string> s_overflowPartitionIds = new();
 
     /// <summary>
     /// The <see cref="MessagingDestinationPartitionId"/> tag value for <paramref name="partition"/>.
@@ -94,14 +94,14 @@ public static class DekafDiagnostics
     /// </summary>
     internal static string PartitionIdTagValue(int partition)
     {
-        if ((uint)partition < (uint)PartitionIds.Length)
+        if ((uint)partition < (uint)s_partitionIds.Length)
         {
-            return PartitionIds[partition] ??= FormatPartitionId(partition);
+            return s_partitionIds[partition] ??= FormatPartitionId(partition);
         }
 
         return partition < 0
             ? FormatPartitionId(partition)
-            : OverflowPartitionIds.GetOrAdd(partition, static id => FormatPartitionId(id));
+            : s_overflowPartitionIds.GetOrAdd(partition, static id => FormatPartitionId(id));
     }
 
     private static string FormatPartitionId(int partition)

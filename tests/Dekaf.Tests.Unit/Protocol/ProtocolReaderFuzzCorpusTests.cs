@@ -6,7 +6,7 @@ namespace Dekaf.Tests.Unit.Protocol;
 
 public class ProtocolReaderFuzzCorpusTests
 {
-    private static readonly ProtocolReaderOperation[] RequiredProductionOperations =
+    private static readonly ProtocolReaderOperation[] s_requiredProductionOperations =
     [
         ProtocolReaderOperation.ReadArrayWithState,
         ProtocolReaderOperation.ReadCompactArrayWithState,
@@ -20,7 +20,7 @@ public class ProtocolReaderFuzzCorpusTests
         ProtocolReaderOperation.ReadNullableArrayWithState
     ];
 
-    private static readonly IReadOnlyDictionary<string, ProtocolReaderOperation> ExpectedCorpusOperations =
+    private static readonly IReadOnlyDictionary<string, ProtocolReaderOperation> s_expectedCorpusOperations =
         new Dictionary<string, ProtocolReaderOperation>(StringComparer.Ordinal)
         {
             ["corrupt-varint"] = ProtocolReaderOperation.ReadUnsignedVarInt,
@@ -38,7 +38,7 @@ public class ProtocolReaderFuzzCorpusTests
     {
         ProtocolReaderOperation[] operations = Enum.GetValues<ProtocolReaderOperation>();
 
-        foreach (ProtocolReaderOperation requiredOperation in RequiredProductionOperations)
+        foreach (ProtocolReaderOperation requiredOperation in s_requiredProductionOperations)
         {
             await Assert.That(operations).Contains(requiredOperation);
         }
@@ -72,7 +72,7 @@ public class ProtocolReaderFuzzCorpusTests
         foreach (ProtocolReaderCorpusSeed seed in ProtocolReaderCorpus.LoadEmbedded())
         {
             await Assert.That(ProtocolReaderFuzzTarget.GetOperation(seed.Data[0]))
-                .IsEqualTo(ExpectedCorpusOperations[seed.Name]);
+                .IsEqualTo(s_expectedCorpusOperations[seed.Name]);
         }
     }
 

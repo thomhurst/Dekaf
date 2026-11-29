@@ -5,7 +5,7 @@ namespace Dekaf.Tests.Unit.Producer;
 
 public class Murmur2Tests
 {
-    private static readonly JavaPartitionVector[] JavaPartitionVectors =
+    private static readonly JavaPartitionVector[] s_javaPartitionVectors =
     [
         new("user-123", 0xa87c3114u, 10, 8),
         new("order-123", 0xc7f202c1u, 12, 1),
@@ -117,7 +117,7 @@ public class Murmur2Tests
     [Test]
     public async Task Hash_JavaPartitionVectors_MatchExpectedHashes()
     {
-        foreach (JavaPartitionVector vector in JavaPartitionVectors)
+        foreach (JavaPartitionVector vector in s_javaPartitionVectors)
         {
             byte[] key = Encoding.UTF8.GetBytes(vector.Key);
 
@@ -128,7 +128,7 @@ public class Murmur2Tests
     [Test]
     public async Task Partition_JavaPartitionVectors_MatchPositiveHashReduction()
     {
-        foreach (JavaPartitionVector vector in JavaPartitionVectors)
+        foreach (JavaPartitionVector vector in s_javaPartitionVectors)
         {
             byte[] key = Encoding.UTF8.GetBytes(vector.Key);
 
@@ -139,11 +139,11 @@ public class Murmur2Tests
     [Test]
     public async Task Hash_PartitionConsistency_SameKeyAlwaysMapsToSamePartition()
     {
-        const int partitionCount = 10;
+        const int PartitionCount = 10;
         byte[] key = Encoding.UTF8.GetBytes("user-123");
 
-        int partition1 = Murmur2.Partition(key, partitionCount);
-        int partition2 = Murmur2.Partition(key, partitionCount);
+        int partition1 = Murmur2.Partition(key, PartitionCount);
+        int partition2 = Murmur2.Partition(key, PartitionCount);
 
         await Assert.That(partition1).IsEqualTo(partition2);
     }
@@ -219,7 +219,7 @@ public class Murmur2Tests
     {
         var partitioner = new DefaultPartitioner();
 
-        foreach (JavaPartitionVector vector in JavaPartitionVectors)
+        foreach (JavaPartitionVector vector in s_javaPartitionVectors)
         {
             byte[] key = Encoding.UTF8.GetBytes(vector.Key);
 
@@ -283,7 +283,7 @@ public class Murmur2Tests
     {
         var partitioner = new StickyPartitioner();
 
-        foreach (JavaPartitionVector vector in JavaPartitionVectors)
+        foreach (JavaPartitionVector vector in s_javaPartitionVectors)
         {
             byte[] key = Encoding.UTF8.GetBytes(vector.Key);
 

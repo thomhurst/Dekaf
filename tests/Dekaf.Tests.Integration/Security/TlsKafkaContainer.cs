@@ -75,13 +75,13 @@ public class TlsKafkaContainer : IAsyncInitializer, IAsyncDisposable
         int stableHostPort = GetFreeTcpPort();
 
         // Container paths for certificate files
-        const string containerCertDir = "/etc/kafka/secrets";
-        const string caCertContainerPath = $"{containerCertDir}/ca-cert.pem";
-        const string serverCertContainerPath = $"{containerCertDir}/server-cert.pem";
-        const string serverKeyContainerPath = $"{containerCertDir}/server-key.pem";
-        const string truststoreContainerPath = $"{containerCertDir}/truststore.p12";
-        const string clientCertContainerPath = $"{containerCertDir}/client-cert.pem";
-        const string clientKeyContainerPath = $"{containerCertDir}/client-key.pem";
+        const string ContainerCertDir = "/etc/kafka/secrets";
+        const string CaCertContainerPath = $"{ContainerCertDir}/ca-cert.pem";
+        const string ServerCertContainerPath = $"{ContainerCertDir}/server-cert.pem";
+        const string ServerKeyContainerPath = $"{ContainerCertDir}/server-key.pem";
+        const string TruststoreContainerPath = $"{ContainerCertDir}/truststore.p12";
+        const string ClientCertContainerPath = $"{ContainerCertDir}/client-cert.pem";
+        const string ClientKeyContainerPath = $"{ContainerCertDir}/client-key.pem";
 
         // Export server cert and key as PEM for mounting
         string serverCertPemPath = Path.Combine(_certGenerator.CertificateDirectory, "server-cert.pem");
@@ -105,7 +105,7 @@ public class TlsKafkaContainer : IAsyncInitializer, IAsyncDisposable
             // PKCS12 has no key entry, so Java loads it with zero trust anchors and then rejects
             // every client certificate during mTLS ("trustAnchors parameter must be non-empty").
             .WithEnvironment("KAFKA_SSL_TRUSTSTORE_TYPE", "PEM")
-            .WithEnvironment("KAFKA_SSL_TRUSTSTORE_LOCATION", caCertContainerPath)
+            .WithEnvironment("KAFKA_SSL_TRUSTSTORE_LOCATION", CaCertContainerPath)
             // Enable client authentication for mTLS tests (requested but not required)
             .WithEnvironment("KAFKA_SSL_CLIENT_AUTH", "requested")
             // Endpoint identification disabled for test certificates
@@ -113,13 +113,13 @@ public class TlsKafkaContainer : IAsyncInitializer, IAsyncDisposable
             // Mount certificate files into the container. The byte[] overload copies content to an
             // exact file path; the string-path overload bind-mounts and can create a directory at
             // the target on some Docker hosts (e.g. Windows).
-            .WithResourceMapping(File.ReadAllBytes(_certGenerator.CaCertPemPath), FilePath.Of(caCertContainerPath))
-            .WithResourceMapping(File.ReadAllBytes(serverCertPemPath), FilePath.Of(serverCertContainerPath))
-            .WithResourceMapping(File.ReadAllBytes(serverKeyPemPath), FilePath.Of(serverKeyContainerPath))
+            .WithResourceMapping(File.ReadAllBytes(_certGenerator.CaCertPemPath), FilePath.Of(CaCertContainerPath))
+            .WithResourceMapping(File.ReadAllBytes(serverCertPemPath), FilePath.Of(ServerCertContainerPath))
+            .WithResourceMapping(File.ReadAllBytes(serverKeyPemPath), FilePath.Of(ServerKeyContainerPath))
             .WithResourceMapping(File.ReadAllBytes(_certGenerator.ServerKeystorePath), FilePath.Of(ServerKeystoreContainerPath))
-            .WithResourceMapping(File.ReadAllBytes(_certGenerator.ServerTruststorePath), FilePath.Of(truststoreContainerPath))
-            .WithResourceMapping(File.ReadAllBytes(_certGenerator.ClientCertPemPath), FilePath.Of(clientCertContainerPath))
-            .WithResourceMapping(File.ReadAllBytes(_certGenerator.ClientKeyPemPath), FilePath.Of(clientKeyContainerPath))
+            .WithResourceMapping(File.ReadAllBytes(_certGenerator.ServerTruststorePath), FilePath.Of(TruststoreContainerPath))
+            .WithResourceMapping(File.ReadAllBytes(_certGenerator.ClientCertPemPath), FilePath.Of(ClientCertContainerPath))
+            .WithResourceMapping(File.ReadAllBytes(_certGenerator.ClientKeyPemPath), FilePath.Of(ClientKeyContainerPath))
             // Docker may assign a different ephemeral host port after stop/start. A fixed host
             // binding keeps existing clients' advertised endpoint valid across certificate rotation.
             .WithPortBinding(stableHostPort, KafkaContainerPort)

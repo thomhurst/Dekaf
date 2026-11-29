@@ -14,7 +14,7 @@ namespace Dekaf.Tests.Unit.Consumer;
 /// </summary>
 public sealed partial class ConsumerCoordinatorKip848Tests
 {
-    private static readonly Guid LateTopicId = Guid.Parse("00000000-0000-0000-0000-000000000002");
+    private static readonly Guid s_lateTopicId = Guid.Parse("00000000-0000-0000-0000-000000000002");
 
     [Test]
     public async Task ConsumerProtocol_AssignmentTopicUnknownToMetadata_IsResolvedOnLaterHeartbeat()
@@ -168,7 +168,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         Func<int> heartbeats = SetupUnresolvedTopicCluster(
             count => count switch
             {
-                1 => LateTopicBeat(CreateAssignment(TestTopicId, 0, 1)),
+                1 => LateTopicBeat(CreateAssignment(s_testTopicId, 0, 1)),
                 // Revokes test-topic-1 and adds a partition of the new topic.
                 2 => LateTopicBeat(CreateLateAssignment()),
                 _ => LateTopicBeat(null)
@@ -375,8 +375,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         {
             AssignedTopicPartitions =
             [
-                new ConsumerGroupHeartbeatTopicPartitions { TopicId = TestTopicId, Partitions = [0] },
-                new ConsumerGroupHeartbeatTopicPartitions { TopicId = LateTopicId, Partitions = [0] }
+                new ConsumerGroupHeartbeatTopicPartitions { TopicId = s_testTopicId, Partitions = [0] },
+                new ConsumerGroupHeartbeatTopicPartitions { TopicId = s_lateTopicId, Partitions = [0] }
             ],
             PendingTopicPartitions = []
         };
@@ -388,12 +388,12 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         List<TopicMetadata> topics = [];
         if (includeTestTopic)
         {
-            topics.Add(CreateTopic("test-topic", testTopicId ?? TestTopicId));
+            topics.Add(CreateTopic("test-topic", testTopicId ?? s_testTopicId));
         }
 
         if (includeLateTopic)
         {
-            topics.Add(CreateTopic("late-topic", LateTopicId));
+            topics.Add(CreateTopic("late-topic", s_lateTopicId));
         }
 
         return new MetadataResponse

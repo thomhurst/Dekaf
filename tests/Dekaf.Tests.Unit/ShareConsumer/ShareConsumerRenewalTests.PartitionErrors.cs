@@ -203,7 +203,7 @@ public sealed partial class ShareConsumerRenewalTests
                 [
                     new ShareFetchResponseTopic
                     {
-                        TopicId = TopicId,
+                        TopicId = s_topicId,
                         Partitions =
                         [
                             new ShareFetchResponsePartition
@@ -298,7 +298,7 @@ public sealed partial class ShareConsumerRenewalTests
                 [
                     new ShareAcknowledgeResponseTopic
                     {
-                        TopicId = TopicId,
+                        TopicId = s_topicId,
                         Partitions =
                         [
                             new ShareAcknowledgeResponsePartition
@@ -469,7 +469,7 @@ public sealed partial class ShareConsumerRenewalTests
                 [
                     new ShareFetchResponseTopic
                     {
-                        TopicId = TopicId,
+                        TopicId = s_topicId,
                         Partitions =
                         [
                             new ShareFetchResponsePartition
@@ -543,7 +543,7 @@ public sealed partial class ShareConsumerRenewalTests
             [
                 new ShareFetchResponseTopic
                 {
-                    TopicId = TopicId,
+                    TopicId = s_topicId,
                     Partitions = partitions.Select(static partition => new ShareFetchResponsePartition
                     {
                         PartitionIndex = partition.Partition,

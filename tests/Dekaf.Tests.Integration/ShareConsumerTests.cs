@@ -364,7 +364,7 @@ public class ShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest
     [Test]
     public async Task ShareConsumer_SparseCommitOffsetsRemainValidAfterAnotherCommit()
     {
-        const int messageCount = 64;
+        const int MessageCount = 64;
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
         ShareAcknowledgementCommitResult[]? outcomes = null;
         long[] callbackIndexed = [];
@@ -376,7 +376,7 @@ public class ShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"share-sparse-offsets-{Guid.NewGuid():N}")
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit)
-            .WithMaxPollRecords(messageCount)
+            .WithMaxPollRecords(MessageCount)
             .WithAcknowledgementCommitCallback(results =>
             {
                 outcomes = results.ToArray();
@@ -402,24 +402,24 @@ public class ShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest
             .BuildAsync();
         consumer.Subscribe(topic);
         await ShareConsumerTestHelper.PrimeShareConsumerAsync(consumer);
-        await ShareConsumerTestHelper.ProduceAsync(producer, topic, messageCount);
+        await ShareConsumerTestHelper.ProduceAsync(producer, topic, MessageCount);
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var received = new List<ShareConsumeResult<string, string>>(messageCount);
+        var received = new List<ShareConsumeResult<string, string>>(MessageCount);
         await foreach (ShareConsumeResult<string, string> record in consumer.PollAsync(timeout.Token))
         {
             received.Add(record);
-            if (received.Count == messageCount)
+            if (received.Count == MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(received.Count).IsEqualTo(messageCount);
+        await Assert.That(received.Count).IsEqualTo(MessageCount);
         received.Sort(static (left, right) => left.Offset.CompareTo(right.Offset));
 
         // Alternating dispositions create real gaps inside the broker acknowledgement vector.
-        for (int index = 0; index < messageCount; index += 2)
+        for (int index = 0; index < MessageCount; index += 2)
         {
             consumer.Acknowledge(received[index], AcknowledgeType.Accept);
         }
@@ -431,10 +431,10 @@ public class ShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest
         long[] firstCallbackIndexed = callbackIndexed;
         long[] firstCallbackEnumerated = callbackEnumerated;
         await Assert.That(firstOutcome.Succeeded).IsTrue();
-        await Assert.That(firstOffsets.Length).IsEqualTo(messageCount / 2);
+        await Assert.That(firstOffsets.Length).IsEqualTo(MessageCount / 2);
 
         outcomes = null;
-        for (int index = 1; index < messageCount; index += 2)
+        for (int index = 1; index < MessageCount; index += 2)
         {
             consumer.Acknowledge(received[index], AcknowledgeType.Accept);
         }
@@ -443,7 +443,7 @@ public class ShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest
         await Assert.That(outcomes).HasSingleItem();
         ShareAcknowledgementCommitResult secondOutcome = outcomes![0];
         await Assert.That(secondOutcome.Succeeded).IsTrue();
-        await Assert.That(secondOutcome.Offsets.Length).IsEqualTo(messageCount / 2);
+        await Assert.That(secondOutcome.Offsets.Length).IsEqualTo(MessageCount / 2);
 
         // Both retained struct copies and property access must survive return of the callback array.
         long[] copied = new long[firstOffsets.Length];

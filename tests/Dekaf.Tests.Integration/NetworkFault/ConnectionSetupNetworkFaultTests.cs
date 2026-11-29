@@ -15,20 +15,20 @@ namespace Dekaf.Tests.Integration.NetworkFault;
 [NotInParallel("TransactionFaultKafkaContainer")]
 public sealed class ConnectionSetupNetworkFaultTests(TransactionFaultKafkaContainer kafka)
 {
-    private static readonly TimeSpan TestTimeout = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan s_testTimeout = TimeSpan.FromMinutes(3);
 
     // Far longer than the bound asserted below, so only disposal can end the setup in time.
-    private static readonly TimeSpan SetupTimeout = TimeSpan.FromSeconds(60);
-    private static readonly TimeSpan DisposalBound = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan s_setupTimeout = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan s_disposalBound = TimeSpan.FromSeconds(10);
 
     [Test]
     public async Task ConnectionDisconnect_WithMultiplePipelinedRequests_FailsEveryRequestPromptly()
     {
-        using var testTimeout = new CancellationTokenSource(TestTimeout);
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
         CancellationToken cancellationToken = testTimeout.Token;
         var endpoint = new Uri($"tcp://{kafka.ProducerBootstrapServers}");
         await using var connection = new KafkaConnection(endpoint.Host, endpoint.Port,
-            options: new ConnectionOptions { RequestTimeout = SetupTimeout });
+            options: new ConnectionOptions { RequestTimeout = s_setupTimeout });
         await connection.ConnectAsync(cancellationToken);
         var requests = new List<Task<ApiVersionsResponse>>();
 
@@ -49,7 +49,7 @@ public sealed class ConnectionSetupNetworkFaultTests(TransactionFaultKafkaContai
             await Assert.That(requests.All(static request => !request.IsCompleted)).IsTrue();
             await kafka.DisableLaneAsync(ToxiproxyLane.Producer, cancellationToken);
             using var failureBound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            failureBound.CancelAfter(DisposalBound);
+            failureBound.CancelAfter(s_disposalBound);
             foreach (Task<ApiVersionsResponse> request in requests)
             {
                 KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
@@ -69,15 +69,15 @@ public sealed class ConnectionSetupNetworkFaultTests(TransactionFaultKafkaContai
     [Test]
     public async Task AdminDisposeAsync_DuringABlackHoledHandshake_EndsTheSetupAndThePendingCallPromptly()
     {
-        using var testTimeout = new CancellationTokenSource(TestTimeout);
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
         CancellationToken cancellationToken = testTimeout.Token;
         using var handshakes = new ConnectionHandshakeObserver();
         using Microsoft.Extensions.Logging.ILoggerFactory loggerFactory = handshakes.CreateLoggerFactory();
 
         Admin.IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(kafka.ProducerBootstrapServers)
-            .WithConnectionTimeout(SetupTimeout)
-            .WithConnectionTimeoutMax(SetupTimeout)
+            .WithConnectionTimeout(s_setupTimeout)
+            .WithConnectionTimeoutMax(s_setupTimeout)
             .WithLoggerFactory(loggerFactory)
             .Build();
         bool disposed = false;
@@ -114,13 +114,13 @@ public sealed class ConnectionSetupNetworkFaultTests(TransactionFaultKafkaContai
             await handshakes.WaitForHandshakeAfterAsync(baseline, cancellationToken);
 
             var stopwatch = Stopwatch.StartNew();
-            await admin.DisposeAsync().AsTask().WaitAsync(DisposalBound, cancellationToken);
+            await admin.DisposeAsync().AsTask().WaitAsync(s_disposalBound, cancellationToken);
             disposed = true;
 
             await Assert.ThrowsAsync<ObjectDisposedException>(async () =>
-                await pending.WaitAsync(DisposalBound, cancellationToken));
+                await pending.WaitAsync(s_disposalBound, cancellationToken));
 
-            await Assert.That(stopwatch.Elapsed).IsLessThan(DisposalBound);
+            await Assert.That(stopwatch.Elapsed).IsLessThan(s_disposalBound);
         }
         finally
         {

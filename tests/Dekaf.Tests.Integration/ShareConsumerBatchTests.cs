@@ -16,8 +16,8 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
     {
         // Each awaited 128 KB record is its own broker batch, so a 256 KB ShareFetch ends with a
         // batch cut at the byte limit. PollBatchesAsync must skip that tail and fetch it again.
-        const int messageCount = 12;
-        const int payloadSize = 128 * 1024;
+        const int MessageCount = 12;
+        const int PayloadSize = 128 * 1024;
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
         string group = $"share-batch-truncated-{Guid.NewGuid():N}";
         await ConfigureEarliestAsync(group);
@@ -25,9 +25,9 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
         await using (IKafkaProducer<int, byte[]> producer = await Kafka.CreateProducer<int, byte[]>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync(timeout.Token))
         {
-            for (int index = 0; index < messageCount; index++)
+            for (int index = 0; index < MessageCount; index++)
             {
-                byte[] value = new byte[payloadSize];
+                byte[] value = new byte[PayloadSize];
                 value.AsSpan().Fill((byte)index);
                 await producer.ProduceAsync(new ProducerMessage<int, byte[]>
                 {
@@ -51,27 +51,27 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
         {
             foreach (ShareBatchRecord<int, ReadOnlyMemory<byte>> record in batch)
             {
-                await Assert.That(record.Value.Length).IsEqualTo(payloadSize);
-                await Assert.That(record.Value.Span[payloadSize - 1]).IsEqualTo((byte)record.Key);
+                await Assert.That(record.Value.Length).IsEqualTo(PayloadSize);
+                await Assert.That(record.Value.Span[PayloadSize - 1]).IsEqualTo((byte)record.Key);
                 received.Add(record.Key);
                 batch.Acknowledge(record);
             }
 
             await consumer.CommitAsync(timeout.Token);
-            if (received.Count == messageCount)
+            if (received.Count == MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(received.Count).IsEqualTo(messageCount);
+        await Assert.That(received.Count).IsEqualTo(MessageCount);
         await consumer.CloseAsync(timeout.Token);
     }
 
     [Test]
     public async Task LongHeaderRouting_ResumesColdPreparationAndPreservesBorrowedHeaders()
     {
-        const int messageCount = 16;
+        const int MessageCount = 16;
         string name = new string('r', 512);
         byte[] nameBytes = System.Text.Encoding.UTF8.GetBytes(name);
         string unrelatedName = new string('u', 4096);
@@ -82,7 +82,7 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
         await using IKafkaProducer<int, int> producer = await Kafka.CreateProducer<int, int>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLinger(TimeSpan.FromMinutes(1)).WithBatchSize(1024 * 1024).BuildAsync();
-        for (int index = 0; index < messageCount; index++)
+        for (int index = 0; index < MessageCount; index++)
         {
             await producer.FireAsync(new ProducerMessage<int, int>
             {
@@ -137,13 +137,13 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
             }
 
             await consumer.CommitAsync(timeout.Token);
-            if (received == messageCount)
+            if (received == MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(received).IsEqualTo(messageCount);
+        await Assert.That(received).IsEqualTo(MessageCount);
         await Assert.That(preparer.Preparations).IsEqualTo(1);
         await consumer.CloseAsync(timeout.Token);
     }
@@ -153,14 +153,14 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
     [Arguments(true)]
     public async Task ColdPreparation_ResumesWithinProducerBatch(bool prepareKey)
     {
-        const int messageCount = 16;
+        const int MessageCount = 16;
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
         string group = $"share-batch-preparation-{Guid.NewGuid():N}";
         await ConfigureEarliestAsync(group);
         await using IKafkaProducer<int, int> producer = await Kafka.CreateProducer<int, int>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLinger(TimeSpan.FromMinutes(1)).WithBatchSize(1024 * 1024).BuildAsync();
-        for (int index = 0; index < messageCount; index++)
+        for (int index = 0; index < MessageCount; index++)
         {
             await producer.FireAsync(new ProducerMessage<int, int>
             {
@@ -181,7 +181,7 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
             .WithKeyDeserializer(prepareKey ? preparer : Serializers.Int32)
             .WithValueDeserializer(prepareKey ? Serializers.Int32 : preparer)
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit)
-            .WithMaxPollRecords(messageCount).BuildAsync(timeout.Token);
+            .WithMaxPollRecords(MessageCount).BuildAsync(timeout.Token);
         consumer.Subscribe(topic);
         int received = 0;
         int largestBatch = 0;
@@ -212,14 +212,14 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
             }
 
             await consumer.CommitAsync(timeout.Token);
-            if (received == messageCount)
+            if (received == MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(received).IsEqualTo(messageCount);
-        await Assert.That(largestBatch).IsEqualTo(messageCount);
+        await Assert.That(received).IsEqualTo(MessageCount);
+        await Assert.That(largestBatch).IsEqualTo(MessageCount);
         await Assert.That(preparer.Preparations).IsEqualTo(1);
         await consumer.CloseAsync(timeout.Token);
     }

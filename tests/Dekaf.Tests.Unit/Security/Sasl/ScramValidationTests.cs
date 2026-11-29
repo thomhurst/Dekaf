@@ -126,7 +126,7 @@ public class ScramValidationTests
     [Arguments(SaslMechanism.ScramSha512)]
     public async Task ServerFinal_RejectsNonCanonicalPaddingAndWrongSignature(SaslMechanism mechanism)
     {
-        const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        const string Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         var exchange = new Exchange(mechanism);
         char[] signature = exchange.Signature.ToCharArray();
         int lastPayload = signature.Length - 1;
@@ -135,7 +135,7 @@ public class ScramValidationTests
             lastPayload--;
         }
 
-        signature[lastPayload] = alphabet[alphabet.IndexOf(signature[lastPayload]) + 1];
+        signature[lastPayload] = Alphabet[Alphabet.IndexOf(signature[lastPayload]) + 1];
         string nonCanonical = new string(signature);
 #if NET11_0_OR_GREATER
         // .NET 11 rejects nonzero unused bits in Convert itself; SCRAM must still report an authentication failure.

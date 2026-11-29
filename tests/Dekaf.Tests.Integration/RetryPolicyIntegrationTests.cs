@@ -193,10 +193,10 @@ public sealed class RetryPolicyIntegrationTests(KafkaTestContainer kafka) : Kafk
             })
             .BuildAsync();
 
-        const int messageCount = 100;
-        var tasks = new Task<RecordMetadata>[messageCount];
+        const int MessageCount = 100;
+        var tasks = new Task<RecordMetadata>[MessageCount];
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             tasks[i] = producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -208,7 +208,7 @@ public sealed class RetryPolicyIntegrationTests(KafkaTestContainer kafka) : Kafk
 
         RecordMetadata[] results = await Task.WhenAll(tasks);
 
-        await Assert.That(results.Length).IsEqualTo(messageCount);
+        await Assert.That(results.Length).IsEqualTo(MessageCount);
         foreach (RecordMetadata result in results)
         {
             await Assert.That(result.Topic).IsEqualTo(topic);

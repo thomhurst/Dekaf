@@ -45,16 +45,16 @@ internal static class BenchmarkJobSelection
                 return i + 1 < arguments.Length ? Resolve(arguments[i + 1]) : null;
             }
 
-            const string longPrefix = "--job=";
-            const string shortPrefix = "-j=";
-            if (argument.StartsWith(longPrefix, StringComparison.OrdinalIgnoreCase))
+            const string LongPrefix = "--job=";
+            const string ShortPrefix = "-j=";
+            if (argument.StartsWith(LongPrefix, StringComparison.OrdinalIgnoreCase))
             {
-                return Resolve(argument[longPrefix.Length..]);
+                return Resolve(argument[LongPrefix.Length..]);
             }
 
-            if (argument.StartsWith(shortPrefix, StringComparison.OrdinalIgnoreCase))
+            if (argument.StartsWith(ShortPrefix, StringComparison.OrdinalIgnoreCase))
             {
-                return Resolve(argument[shortPrefix.Length..]);
+                return Resolve(argument[ShortPrefix.Length..]);
             }
         }
 

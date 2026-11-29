@@ -29,7 +29,7 @@ public class SaslKafkaContainer : KafkaTestContainer
 
     // JAAS config for PLAIN mechanism on the external listener.
     // Defines both the broker's own credentials (for inter-broker if needed) and the user credentials.
-    private static readonly string PlainJaasConfig =
+    private static readonly string s_plainJaasConfig =
         "org.apache.kafka.common.security.plain.PlainLoginModule required " +
         $"username=\"{SaslUsername}\" " +
         $"password=\"{SaslPassword}\" " +
@@ -52,7 +52,7 @@ public class SaslKafkaContainer : KafkaTestContainer
             .WithEnvironment("KAFKA_SASL_ENABLED_MECHANISMS", "PLAIN,SCRAM-SHA-256,SCRAM-SHA-512")
             .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_SASL_ENABLED_MECHANISMS", "PLAIN,SCRAM-SHA-256,SCRAM-SHA-512")
             // JAAS configuration for PLAIN on the external listener
-            .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_PLAIN_SASL_JAAS_CONFIG", PlainJaasConfig)
+            .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_PLAIN_SASL_JAAS_CONFIG", s_plainJaasConfig)
             // SCRAM JAAS configs for the listener (broker-side module with no predefined users;
             // SCRAM users are added dynamically via kafka-configs.sh after startup).
             // The apache/kafka image maps env names to properties via KafkaDockerWrapper:

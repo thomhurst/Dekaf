@@ -12,7 +12,7 @@ namespace Dekaf.Tests.Unit.Consumer;
 public sealed class QueryWatermarkOffsetsRetryTests
 {
     private const string Topic = "test-topic";
-    private static readonly TopicPartition TopicPartition = new(Topic, 0);
+    private static readonly TopicPartition s_topicPartition = new(Topic, 0);
 
     [Test]
     public async Task QueryWatermarkOffsetsAsync_NotLeaderOrFollower_RefreshesMetadataAndRetries()
@@ -76,7 +76,7 @@ public sealed class QueryWatermarkOffsetsRetryTests
             metadataManager);
         SetInitialized(consumer);
 
-        WatermarkOffsets watermarks = await consumer.QueryWatermarkOffsetsAsync(TopicPartition);
+        WatermarkOffsets watermarks = await consumer.QueryWatermarkOffsetsAsync(s_topicPartition);
 
         await Assert.That(watermarks.Low).IsEqualTo(10);
         await Assert.That(watermarks.High).IsEqualTo(42);

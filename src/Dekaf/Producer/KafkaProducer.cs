@@ -324,14 +324,14 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     // Reduces 9 separate [ThreadStatic] lookups (each hitting GetGCThreadStaticsByIndexSlow)
     // to a single lookup per method entry point.
     [ThreadStatic]
-    private static ProducerThreadCache? t_cache;
+    private static ProducerThreadCache? s_threadCache;
 
     private readonly SerializationHeadersPool? _asyncSerializationHeadersPool;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static ProducerThreadCache GetOrCreateCache()
     {
-        return t_cache ??= new ProducerThreadCache();
+        return s_threadCache ??= new ProducerThreadCache();
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -6308,17 +6308,17 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         IReadOnlyList<TopicPartition> partitions,
         CancellationToken cancellationToken)
     {
-        const int maxRetries = 5;
+        const int MaxRetries = 5;
         long retryDeadline = Stopwatch.GetTimestamp() + _options.DeliveryTimeoutTicks;
 
-        for (int attempt = 0; attempt < maxRetries; attempt++)
+        for (int attempt = 0; attempt < MaxRetries; attempt++)
         {
             try
             {
                 await _addPartitionsToTransaction(partitions, cancellationToken).ConfigureAwait(false);
                 return;
             }
-            catch (Exception exception) when (attempt < maxRetries - 1
+            catch (Exception exception) when (attempt < MaxRetries - 1
                 && IsRetriablePartitionEnrollmentException(exception)
                 && Stopwatch.GetTimestamp() < retryDeadline)
             {
@@ -9006,11 +9006,11 @@ internal sealed class Transaction<TKey, TValue> : ITransaction<TKey, TValue>
 
     private void ThrowIfCannotSendOffsets()
     {
-        const string operation = "Cannot send offsets to transaction";
-        ThrowIfTransactionUnusable(operation);
+        const string Operation = "Cannot send offsets to transaction";
+        ThrowIfTransactionUnusable(Operation);
         _producer.ThrowIfNotTransactionOwner(_ownerToken);
         // Offsets sent into an abortable transaction would be lost with it; Java refuses too.
-        _producer.ThrowIfAbortableTransactionError(operation);
+        _producer.ThrowIfAbortableTransactionError(Operation);
     }
 
     private void ThrowIfTransactionUnusable(string operation)

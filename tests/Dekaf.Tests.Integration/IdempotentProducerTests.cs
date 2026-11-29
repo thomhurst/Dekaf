@@ -42,8 +42,8 @@ public sealed class IdempotentProducerTests(KafkaTestContainer kafka) : KafkaInt
     {
         // Arrange
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3).ConfigureAwait(false);
-        const int threadCount = 5;
-        const int messagesPerThread = 20;
+        const int ThreadCount = 5;
+        const int MessagesPerThread = 20;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -56,9 +56,9 @@ public sealed class IdempotentProducerTests(KafkaTestContainer kafka) : KafkaInt
         var errors = new System.Collections.Concurrent.ConcurrentBag<Exception>();
 
         // Act - multiple threads producing concurrently
-        Task[] tasks = Enumerable.Range(0, threadCount).Select(async threadId =>
+        Task[] tasks = Enumerable.Range(0, ThreadCount).Select(async threadId =>
         {
-            for (int i = 0; i < messagesPerThread; i++)
+            for (int i = 0; i < MessagesPerThread; i++)
             {
                 try
                 {
@@ -81,7 +81,7 @@ public sealed class IdempotentProducerTests(KafkaTestContainer kafka) : KafkaInt
 
         // Assert
         await Assert.That(errors).Count().IsEqualTo(0);
-        await Assert.That(allResults).Count().IsEqualTo(threadCount * messagesPerThread);
+        await Assert.That(allResults).Count().IsEqualTo(ThreadCount * MessagesPerThread);
 
         foreach (RecordMetadata result in allResults)
         {
@@ -95,7 +95,7 @@ public sealed class IdempotentProducerTests(KafkaTestContainer kafka) : KafkaInt
     {
         // Arrange - single partition to verify ordering
         string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        const int messageCount = 50;
+        const int MessageCount = 50;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -106,7 +106,7 @@ public sealed class IdempotentProducerTests(KafkaTestContainer kafka) : KafkaInt
 
         // Act - produce messages concurrently and verify ordering
         var produceTasks = new List<ValueTask<RecordMetadata>>();
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             produceTasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -125,7 +125,7 @@ public sealed class IdempotentProducerTests(KafkaTestContainer kafka) : KafkaInt
         // Assert - all offsets should be unique and contiguous on the single partition
         // Sort by offset since task completion order doesn't match produce order
         var sortedOffsets = results.Select(r => r.Offset).OrderBy(o => o).ToList();
-        await Assert.That(sortedOffsets).Count().IsEqualTo(messageCount);
+        await Assert.That(sortedOffsets).Count().IsEqualTo(MessageCount);
         for (int i = 1; i < sortedOffsets.Count; i++)
         {
             await Assert.That(sortedOffsets[i]).IsEqualTo(sortedOffsets[i - 1] + 1);
@@ -180,8 +180,8 @@ public sealed class IdempotentProducerTests(KafkaTestContainer kafka) : KafkaInt
     {
         // Arrange - single partition; the broker must observe sequence state under the first producer ID.
         string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        const int messagesBeforeExhaustion = 5;
-        const int messagesAfterExhaustion = 5;
+        const int MessagesBeforeExhaustion = 5;
+        const int MessagesAfterExhaustion = 5;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -191,7 +191,7 @@ public sealed class IdempotentProducerTests(KafkaTestContainer kafka) : KafkaInt
             .BuildAsync();
         var kafkaProducer = (KafkaProducer<string, string>)producer;
 
-        for (int i = 0; i < messagesBeforeExhaustion; i++)
+        for (int i = 0; i < MessagesBeforeExhaustion; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -217,9 +217,9 @@ public sealed class IdempotentProducerTests(KafkaTestContainer kafka) : KafkaInt
         }
 
         // Act - deliveries across the exhaustion must all succeed.
-        for (int i = messagesBeforeExhaustion; i < messagesBeforeExhaustion + messagesAfterExhaustion; i++)
+        for (int i = MessagesBeforeExhaustion; i < MessagesBeforeExhaustion + MessagesAfterExhaustion; i++)
         {
-            if (i == messagesBeforeExhaustion + 1)
+            if (i == MessagesBeforeExhaustion + 1)
             {
                 await Assert.That(kafkaProducer.RecordAccumulator.ProducerId).IsEqualTo(initialProducerId);
                 await Assert.That(kafkaProducer.RecordAccumulator.ProducerEpoch).IsEqualTo(short.MaxValue);
@@ -249,9 +249,9 @@ public sealed class IdempotentProducerTests(KafkaTestContainer kafka) : KafkaInt
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
         consumer.Subscribe(topic);
 
-        List<ConsumeResult<string, string>> consumed = await ConsumeMessagesAsync(consumer, messagesBeforeExhaustion + messagesAfterExhaustion)
+        List<ConsumeResult<string, string>> consumed = await ConsumeMessagesAsync(consumer, MessagesBeforeExhaustion + MessagesAfterExhaustion)
             .ConfigureAwait(false);
-        string[] expectedKeys = Enumerable.Range(0, messagesBeforeExhaustion + messagesAfterExhaustion)
+        string[] expectedKeys = Enumerable.Range(0, MessagesBeforeExhaustion + MessagesAfterExhaustion)
             .Select(i => $"key-{i}")
             .ToArray();
         await Assert.That(consumed.Select(message => message.Key ?? "").ToArray()).IsEquivalentTo(expectedKeys);
@@ -266,8 +266,8 @@ public sealed class IdempotentProducerTests(KafkaTestContainer kafka) : KafkaInt
         // a bump per active partition. Both partitions must deliver exactly once and in order, and
         // the producer must bump exactly once.
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2).ConfigureAwait(false);
-        const int messagesPerPartition = 5;
-        const int faultAtIndex = 2;
+        const int MessagesPerPartition = 5;
+        const int FaultAtIndex = 2;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -277,11 +277,11 @@ public sealed class IdempotentProducerTests(KafkaTestContainer kafka) : KafkaInt
             .BuildAsync();
         var kafkaProducer = (KafkaProducer<string, string>)producer;
 
-        for (int i = 0; i < messagesPerPartition; i++)
+        for (int i = 0; i < MessagesPerPartition; i++)
         {
             for (int partition = 0; partition < 2; partition++)
             {
-                if (partition == 0 && i == faultAtIndex)
+                if (partition == 0 && i == FaultAtIndex)
                 {
                     // Skip sequences on partition 0 only: its next batch is out of order and the
                     // broker rejects it with OutOfOrderSequenceNumber, which bumps the epoch.
@@ -301,7 +301,7 @@ public sealed class IdempotentProducerTests(KafkaTestContainer kafka) : KafkaInt
 
                 // Exactly one bump: partition 1 restarts its sequences under the new epoch on its
                 // own next send instead of being rejected and bumping again.
-                short expectedEpoch = i >= faultAtIndex ? (short)1 : (short)0;
+                short expectedEpoch = i >= FaultAtIndex ? (short)1 : (short)0;
                 await Assert.That(kafkaProducer.RecordAccumulator.ProducerEpoch).IsEqualTo(expectedEpoch);
             }
         }
@@ -314,8 +314,8 @@ public sealed class IdempotentProducerTests(KafkaTestContainer kafka) : KafkaInt
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
         consumer.Subscribe(topic);
 
-        List<ConsumeResult<string, string>> consumed = await ConsumeMessagesAsync(consumer, 2 * messagesPerPartition).ConfigureAwait(false);
-        await Assert.That(consumed).Count().IsEqualTo(2 * messagesPerPartition);
+        List<ConsumeResult<string, string>> consumed = await ConsumeMessagesAsync(consumer, 2 * MessagesPerPartition).ConfigureAwait(false);
+        await Assert.That(consumed).Count().IsEqualTo(2 * MessagesPerPartition);
         for (int partition = 0; partition < 2; partition++)
         {
             string[] keys = consumed
@@ -323,7 +323,7 @@ public sealed class IdempotentProducerTests(KafkaTestContainer kafka) : KafkaInt
                 .OrderBy(message => message.Offset)
                 .Select(message => message.Key ?? "")
                 .ToArray();
-            string[] expectedKeys = Enumerable.Range(0, messagesPerPartition)
+            string[] expectedKeys = Enumerable.Range(0, MessagesPerPartition)
                 .Select(i => $"p{partition}-{i}")
                 .ToArray();
             await Assert.That(keys).IsEquivalentTo(expectedKeys);
@@ -335,7 +335,7 @@ public sealed class IdempotentProducerTests(KafkaTestContainer kafka) : KafkaInt
     {
         // Arrange
         string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        const int messageCount = 1000;
+        const int MessageCount = 1000;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -347,7 +347,7 @@ public sealed class IdempotentProducerTests(KafkaTestContainer kafka) : KafkaInt
 
         // Act - produce 1000 messages
         var produceTasks = new List<ValueTask<RecordMetadata>>();
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             produceTasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -378,13 +378,13 @@ public sealed class IdempotentProducerTests(KafkaTestContainer kafka) : KafkaInt
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token).ConfigureAwait(false))
         {
             consumed.Add(msg);
-            if (consumed.Count >= messageCount)
+            if (consumed.Count >= MessageCount)
             {
                 break;
             }
         }
 
         // Assert - no data loss
-        await Assert.That(consumed).Count().IsEqualTo(messageCount);
+        await Assert.That(consumed).Count().IsEqualTo(MessageCount);
     }
 }

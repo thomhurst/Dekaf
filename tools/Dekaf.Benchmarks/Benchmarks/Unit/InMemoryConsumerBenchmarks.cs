@@ -13,8 +13,8 @@ public class InMemoryConsumerBenchmarks
     private const string MultiPartitionTopic = "in-memory-consumer-multi-partition";
     private const string GroupId = "benchmark-group";
     private const int SnapshotRecordCount = 256;
-    private static readonly TopicPartitionOffset StoredOffset = new(Topic, 0, 1);
-    private static readonly IReadOnlyList<TopicPartitionOffset> ExplicitOffsets = [StoredOffset];
+    private static readonly TopicPartitionOffset s_storedOffset = new(Topic, 0, 1);
+    private static readonly IReadOnlyList<TopicPartitionOffset> s_explicitOffsets = [s_storedOffset];
     private InMemoryConsumer<Ignore, Ignore> _consumer = null!;
     private InMemoryConsumer<Ignore, Ignore> _manualCommitFaultConsumer = null!;
     private InMemoryConsumer<Ignore, Ignore> _unrelatedFaultConsumer = null!;
@@ -83,8 +83,8 @@ public class InMemoryConsumerBenchmarks
             });
         _unrelatedFaultConsumer.Subscribe(Topic);
 
-        _consumer.StoreOffset(StoredOffset);
-        _unrelatedFaultConsumer.StoreOffset(StoredOffset);
+        _consumer.StoreOffset(s_storedOffset);
+        _unrelatedFaultConsumer.StoreOffset(s_storedOffset);
 
         var asyncAutoCommitCluster = new InMemoryKafkaCluster();
         var asyncAutoCommitProducer = new InMemoryProducer<Ignore, Ignore>(asyncAutoCommitCluster);
@@ -194,7 +194,7 @@ public class InMemoryConsumerBenchmarks
                 new TopicPartitionOffset("other-topic", partition, 1));
         }
 
-        _customPlanStoredOffsetConsumer.StoreOffset(StoredOffset);
+        _customPlanStoredOffsetConsumer.StoreOffset(s_storedOffset);
 
         var snapshotCluster = new InMemoryKafkaCluster();
         var snapshotProducer = new InMemoryProducer<Ignore, Ignore>(snapshotCluster);
@@ -358,7 +358,7 @@ public class InMemoryConsumerBenchmarks
     [InvocationCount(131072)]
     public void ConsumeOneAutoCommitManualStoreNoFault()
     {
-        _manualStoreNoFaultConsumer.StoreOffset(StoredOffset);
+        _manualStoreNoFaultConsumer.StoreOffset(s_storedOffset);
         _manualStoreNoFaultConsumer.Seek(new TopicPartitionOffset(Topic, 0, 0));
         ValueTask<ConsumeResult<Ignore, Ignore>?> operation = _manualStoreNoFaultConsumer.ConsumeOneAsync(TimeSpan.Zero);
         if (!operation.IsCompletedSuccessfully)
@@ -406,21 +406,21 @@ public class InMemoryConsumerBenchmarks
     [InvocationCount(4194304)]
     public void StoreOffsetNoFault()
     {
-        _consumer.StoreOffset(StoredOffset);
+        _consumer.StoreOffset(s_storedOffset);
     }
 
     [Benchmark]
     [InvocationCount(4194304)]
     public void StoreOffsetUnrelatedFault()
     {
-        _unrelatedFaultConsumer.StoreOffset(StoredOffset);
+        _unrelatedFaultConsumer.StoreOffset(s_storedOffset);
     }
 
     [Benchmark]
     [InvocationCount(131072)]
     public void CommitExplicitNoFault()
     {
-        ValueTask operation = _consumer.CommitAsync(ExplicitOffsets);
+        ValueTask operation = _consumer.CommitAsync(s_explicitOffsets);
         if (!operation.IsCompletedSuccessfully)
         {
             throw new InvalidOperationException("No-fault commit did not complete synchronously.");

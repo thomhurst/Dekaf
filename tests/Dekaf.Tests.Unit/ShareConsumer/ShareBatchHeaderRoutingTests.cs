@@ -35,21 +35,21 @@ public sealed class ShareBatchHeaderRoutingTests
     [Test]
     public async Task ConfiguredNames_DistinguishCollidingDictionaryHashes()
     {
-        const string first = "collision-169050";
-        const string second = "collision-178685";
-        byte[] firstBytes = Encoding.UTF8.GetBytes(first);
-        byte[] secondBytes = Encoding.UTF8.GetBytes(second);
+        const string First = "collision-169050";
+        const string Second = "collision-178685";
+        byte[] firstBytes = Encoding.UTF8.GetBytes(First);
+        byte[] secondBytes = Encoding.UTF8.GetBytes(Second);
         await Assert.That(unchecked((int)XxHash64.HashToUInt64(firstBytes)))
             .IsEqualTo(unchecked((int)XxHash64.HashToUInt64(secondBytes)));
 
-        var firstRouter = new HeaderRoutingDeserializer<int>(first, Serializers.Int32,
+        var firstRouter = new HeaderRoutingDeserializer<int>(First, Serializers.Int32,
             new HeaderDeserializerRoute<int>("selected"u8.ToArray(), Serializers.Int32));
-        var secondRouter = new HeaderRoutingDeserializer<int>(second, Serializers.Int32,
+        var secondRouter = new HeaderRoutingDeserializer<int>(Second, Serializers.Int32,
             new HeaderDeserializerRoute<int>("selected"u8.ToArray(), firstRouter));
         var keys = new ShareBatchHeaderKeys(RecordHeaderRoutingPlan.Create(Serializers.Int32, secondRouter)!);
 
-        await Assert.That(keys.Get(firstBytes)).IsEqualTo(first);
-        await Assert.That(keys.Get(secondBytes)).IsEqualTo(second);
+        await Assert.That(keys.Get(firstBytes)).IsEqualTo(First);
+        await Assert.That(keys.Get(secondBytes)).IsEqualTo(Second);
     }
 
     [Test]

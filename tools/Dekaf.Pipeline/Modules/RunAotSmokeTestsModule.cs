@@ -9,7 +9,7 @@ namespace Dekaf.Pipeline.Modules;
 [DependsOn<BuildModule>]
 public class RunAotSmokeTestsModule : Module<IReadOnlyList<CommandResult>?>
 {
-    private static readonly AotSmokeProject[] Projects =
+    private static readonly AotSmokeProject[] s_projects =
     [
         new("Dekaf.Tests.Aot.csproj", "core"),
         new("Dekaf.Tests.Aot.DependencyInjection.csproj", "dependency-injection")
@@ -31,9 +31,9 @@ public class RunAotSmokeTestsModule : Module<IReadOnlyList<CommandResult>?>
         }
 
         ModularPipelines.FileSystem.FolderPath rootDirectory = (await context.Tools.Git.Information.GetRequiredInfoAsync(cancellationToken)).Root;
-        var results = new List<CommandResult>(Projects.Length * 2);
+        var results = new List<CommandResult>(s_projects.Length * 2);
 
-        foreach (AotSmokeProject smokeProject in Projects)
+        foreach (AotSmokeProject smokeProject in s_projects)
         {
             ModularPipelines.FileSystem.FilePath? project = rootDirectory.FindFile(x => x.Name == smokeProject.ProjectFileName);
             if (project is null)

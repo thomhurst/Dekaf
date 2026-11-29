@@ -122,7 +122,7 @@ public sealed class StreamsGroupMemberIntegrationTests(KafkaTestContainer kafka)
     [SupportsKafka(AssignorNameSupport)]
     public async Task Kafka44SelectsAndDescribesStreamsAssignor()
     {
-        const string assignorConfig = "streams.assignor.name";
+        const string AssignorConfig = "streams.assignor.name";
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1).ConfigureAwait(false);
         string groupId = $"streams-group-{Guid.NewGuid():N}";
         await using KafkaClient client = Kafka.Connect(KafkaContainer.BootstrapServers, builder =>
@@ -142,7 +142,7 @@ public sealed class StreamsGroupMemberIntegrationTests(KafkaTestContainer kafka)
 
         await admin.IncrementalAlterConfigsAsync(new Dictionary<Dekaf.Admin.ConfigResource, IReadOnlyList<Dekaf.Admin.ConfigAlter>>
         {
-            [group] = [Dekaf.Admin.ConfigAlter.Set(assignorConfig, "sticky")]
+            [group] = [Dekaf.Admin.ConfigAlter.Set(AssignorConfig, "sticky")]
         });
         IReadOnlyDictionary<string, Admin.StreamsGroupDescription> selected = await admin.DescribeStreamsGroupsAsync([groupId]);
         await Assert.That(selected[groupId].AssignorName).IsEqualTo("sticky");
@@ -150,7 +150,7 @@ public sealed class StreamsGroupMemberIntegrationTests(KafkaTestContainer kafka)
         KafkaException? rejected = await Assert.That(async () => await admin.IncrementalAlterConfigsAsync(
                 new Dictionary<Dekaf.Admin.ConfigResource, IReadOnlyList<Dekaf.Admin.ConfigAlter>>
                 {
-                    [group] = [Dekaf.Admin.ConfigAlter.Set(assignorConfig, "unregistered-assignor")]
+                    [group] = [Dekaf.Admin.ConfigAlter.Set(AssignorConfig, "unregistered-assignor")]
                 }))
             .Throws<KafkaException>();
         await Assert.That(rejected!.ErrorCode).IsEqualTo(ErrorCode.InvalidConfig);

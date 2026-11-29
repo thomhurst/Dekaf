@@ -84,19 +84,19 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task Validate_SharedValidatorKeepsWarmedStateOnEachThread()
     {
-        const int workerCount = 4;
+        const int WorkerCount = 4;
         RecordSchema schema = CreateWideValidationSchema();
         var validator = new AvroInlineRuleValidator(schema);
-        var payloads = new (byte[] Valid, byte[] Invalid)[workerCount];
-        for (int index = 0; index < workerCount; index++)
+        var payloads = new (byte[] Valid, byte[] Invalid)[WorkerCount];
+        for (int index = 0; index < WorkerCount; index++)
         {
             payloads[index] = CreateWideValidationPayloads(schema, index + 1);
         }
 
-        using var start = new Barrier(workerCount);
+        using var start = new Barrier(WorkerCount);
         using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var workers = new Task<ValidationWorkerResult>[workerCount];
-        for (int index = 0; index < workerCount; index++)
+        var workers = new Task<ValidationWorkerResult>[WorkerCount];
+        for (int index = 0; index < WorkerCount; index++)
         {
             (byte[] Valid, byte[] Invalid) payload = payloads[index];
             // Dedicated synchronous workers keep warmup and measurement on distinct threads.

@@ -94,8 +94,8 @@ internal static class PoolSizing
             throw new ArgumentOutOfRangeException(nameof(batchSize), "Batch size must be positive.");
         }
 
-        const ulong maxUsefulBatches = MaxValueTaskSources / EstimatedMessagesPerBatch; // 64
-        ulong maxBatches = Math.Min(bufferMemory / (ulong)batchSize, maxUsefulBatches);
+        const ulong MaxUsefulBatches = MaxValueTaskSources / EstimatedMessagesPerBatch; // 64
+        ulong maxBatches = Math.Min(bufferMemory / (ulong)batchSize, MaxUsefulBatches);
         int estimatedMessages = (int)(maxBatches * EstimatedMessagesPerBatch);
 
         // InflightEntries must cover the worst-case concurrent in-flight working set.
@@ -164,12 +164,12 @@ internal static class PoolSizing
 
     internal static int ForConsumerRecordWrappers(long prefetchMaxBytes)
     {
-        const int estimatedWireBatchBytes = 16 * 1024;
-        const int minWrappers = 2048;
-        const int maxWrappers = 65536;
+        const int EstimatedWireBatchBytes = 16 * 1024;
+        const int MinWrappers = 2048;
+        const int MaxWrappers = 65536;
 
-        long estimatedLiveBatches = Math.Max(1L, prefetchMaxBytes) / estimatedWireBatchBytes;
-        return (int)Math.Clamp(estimatedLiveBatches, minWrappers, maxWrappers);
+        long estimatedLiveBatches = Math.Max(1L, prefetchMaxBytes) / EstimatedWireBatchBytes;
+        return (int)Math.Clamp(estimatedLiveBatches, MinWrappers, MaxWrappers);
     }
 
     internal static int ForConsumerPrefetchBuffer(

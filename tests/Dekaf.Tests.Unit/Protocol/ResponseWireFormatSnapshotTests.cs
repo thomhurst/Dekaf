@@ -16,7 +16,7 @@ public class ResponseWireFormatSnapshotTests
 {
     private const string FixtureResourceSegment = ".Protocol.ResponseFixtures.";
 
-    private static readonly IReadOnlyDictionary<string, Type> RequestTypesByResponse = typeof(IKafkaMessage).Assembly
+    private static readonly IReadOnlyDictionary<string, Type> s_requestTypesByResponse = typeof(IKafkaMessage).Assembly
         .GetTypes()
         .Where(static type => !type.IsAbstract && GetRequestInterface(type) is not null)
         .OrderBy(static type => type.FullName, StringComparer.Ordinal)
@@ -24,15 +24,15 @@ public class ResponseWireFormatSnapshotTests
             static type => GetRequestInterface(type)!.GetGenericArguments()[0].Name,
             StringComparer.Ordinal);
 
-    private static readonly IReadOnlyDictionary<string, byte[]> ResponseFixtures = LoadResponseFixtures();
+    private static readonly IReadOnlyDictionary<string, byte[]> s_responseFixtures = LoadResponseFixtures();
 
     [Test]
     [MethodDataSource(nameof(ResponseVersions))]
     public async Task DecodedResponse_MatchesGoldenSnapshot(string responseType, short version)
     {
         string fixtureName = $"{responseType}.v{version}";
-        byte[] bytes = ResponseFixtures[fixtureName];
-        Type requestType = RequestTypesByResponse[responseType];
+        byte[] bytes = s_responseFixtures[fixtureName];
+        Type requestType = s_requestTypesByResponse[responseType];
         Type type = GetRequestInterface(requestType)!.GetGenericArguments()[0];
         DecodedResponse decoded = KafkaResponseDeserializer.Deserialize(requestType, bytes, version);
 
@@ -81,9 +81,9 @@ public class ResponseWireFormatSnapshotTests
             .Order(StringComparer.Ordinal)
             .ToArray();
 
-        await Assert.That(RequestTypesByResponse.Keys.Order(StringComparer.Ordinal))
+        await Assert.That(s_requestTypesByResponse.Keys.Order(StringComparer.Ordinal))
             .IsEquivalentTo(responseTypes.Select(static type => type.Name).Order(StringComparer.Ordinal));
-        await Assert.That(ResponseFixtures.Keys.Order(StringComparer.Ordinal)).IsEquivalentTo(expectedFixtures);
+        await Assert.That(s_responseFixtures.Keys.Order(StringComparer.Ordinal)).IsEquivalentTo(expectedFixtures);
     }
 
     [Test]
@@ -92,7 +92,7 @@ public class ResponseWireFormatSnapshotTests
         IReadOnlyDictionary<string, byte[]> populatedFixtures = DeterministicResponseFixtureFactory.CreateAll();
         foreach ((string fixtureName, byte[] expectedBytes) in populatedFixtures)
         {
-            byte[] actualBytes = ResponseFixtures[fixtureName];
+            byte[] actualBytes = s_responseFixtures[fixtureName];
             await Assert.That(actualBytes.AsSpan().SequenceEqual(expectedBytes))
                 .IsTrue()
                 .Because($"fixture {fixtureName} must match its deterministic encoder");
@@ -101,9 +101,9 @@ public class ResponseWireFormatSnapshotTests
 
     public static IEnumerable<(string ResponseType, short Version)> ResponseVersions()
     {
-        foreach (string responseType in RequestTypesByResponse.Keys.Order(StringComparer.Ordinal))
+        foreach (string responseType in s_requestTypesByResponse.Keys.Order(StringComparer.Ordinal))
         {
-            Type requestType = RequestTypesByResponse[responseType];
+            Type requestType = s_requestTypesByResponse[responseType];
             Type type = GetRequestInterface(requestType)!.GetGenericArguments()[0];
             foreach (short version in SupportedVersions(type))
             {
@@ -189,7 +189,7 @@ public class ResponseWireFormatSnapshotTests
 
     private static class KafkaResponseDeserializer
     {
-        private static readonly MethodInfo DeserializeCoreMethod = typeof(KafkaResponseDeserializer)
+        private static readonly MethodInfo s_deserializeCoreMethod = typeof(KafkaResponseDeserializer)
             .GetMethod(nameof(DeserializeCore), BindingFlags.NonPublic | BindingFlags.Static)!;
 
         public static DecodedResponse Deserialize(Type requestType, byte[] bytes, short version)
@@ -200,7 +200,7 @@ public class ResponseWireFormatSnapshotTests
 
             try
             {
-                return (DecodedResponse)DeserializeCoreMethod
+                return (DecodedResponse)s_deserializeCoreMethod
                     .MakeGenericMethod(requestType, responseType)
                     .Invoke(null, [bytes, version])!;
             }
@@ -226,7 +226,7 @@ public class ResponseWireFormatSnapshotTests
 
     private static class ResponseSnapshotNormalizer
     {
-        private static readonly JsonSerializerOptions SerializerOptions = new()
+        private static readonly JsonSerializerOptions s_serializerOptions = new()
         {
             WriteIndented = true,
             Converters = { new JsonStringEnumConverter() }
@@ -236,7 +236,7 @@ public class ResponseWireFormatSnapshotTests
         {
             return JsonSerializer.Serialize(
                 NormalizeValue(response, new HashSet<object>(ReferenceEqualityComparer.Instance)),
-                SerializerOptions);
+                s_serializerOptions);
         }
 
         private static object? NormalizeValue(object? value, HashSet<object> ancestors)

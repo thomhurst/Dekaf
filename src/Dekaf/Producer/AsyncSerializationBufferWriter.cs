@@ -20,7 +20,7 @@ internal sealed class AsyncSerializationBufferWriter : IBufferWriter<byte>
     private const int InitialCapacity = 2048;
 
     [ThreadStatic]
-    private static AsyncSerializationBufferWriter? t_cached;
+    private static AsyncSerializationBufferWriter? s_threadCached;
 
     private byte[]? _buffer;
     private int _written;
@@ -31,10 +31,10 @@ internal sealed class AsyncSerializationBufferWriter : IBufferWriter<byte>
 
     public static AsyncSerializationBufferWriter Rent()
     {
-        AsyncSerializationBufferWriter? writer = t_cached;
+        AsyncSerializationBufferWriter? writer = s_threadCached;
         if (writer is not null)
         {
-            t_cached = null;
+            s_threadCached = null;
             return writer;
         }
 
@@ -48,7 +48,7 @@ internal sealed class AsyncSerializationBufferWriter : IBufferWriter<byte>
     public static void Return(AsyncSerializationBufferWriter writer)
     {
         writer.Reset();
-        t_cached = writer;
+        s_threadCached = writer;
     }
 
     // Keep small buffers warm across messages (skips a pool round-trip per message); return

@@ -16,17 +16,17 @@ public class KafkaContainerDefault : KafkaTestContainer
 {
     public const string DefaultTag = "4.4.0";
 
-    private static readonly string Tag =
+    private static readonly string s_tag =
         Environment.GetEnvironmentVariable("KAFKA_TEST_IMAGE_TAG") is { Length: > 0 } tag ? tag : DefaultTag;
 
-    internal static string ImageTag => Tag;
+    internal static string ImageTag => s_tag;
 
-    public override string ContainerName => $"apache/kafka:{Tag}";
+    public override string ContainerName => $"apache/kafka:{s_tag}";
 
     public override int Version
     {
         get;
-    } = ParseVersion(Tag);
+    } = ParseVersion(s_tag);
 
     /// <summary>
     /// Parses a three-part image tag like "4.2.0" into the compact form used by
@@ -72,7 +72,7 @@ public class KafkaContainerDefault : KafkaTestContainer
     // values in LIST-type configs, so the trailing comma causes a
     // ConfigException. This wrapper strips the trailing comma before
     // running the normal Kafka startup sequence.
-    private static readonly byte[] RunWrapperScript = Encoding.UTF8.GetBytes(
+    private static readonly byte[] s_runWrapperScript = Encoding.UTF8.GetBytes(
         "#!/bin/bash\n" +
         "export KAFKA_ADVERTISED_LISTENERS=$(echo \"$KAFKA_ADVERTISED_LISTENERS\" | sed 's/,$//')\n" +
         "/etc/kafka/docker/configure\n" +
@@ -80,7 +80,7 @@ public class KafkaContainerDefault : KafkaTestContainer
 
     protected override KafkaBuilder ConfigureBuilder(KafkaBuilder builder)
     {
-        return ConfigureBuilderForVersion(builder, Tag);
+        return ConfigureBuilderForVersion(builder, s_tag);
     }
 
     internal static KafkaBuilder ConfigureBuilderForVersion(KafkaBuilder builder, string tag)
@@ -91,7 +91,7 @@ public class KafkaContainerDefault : KafkaTestContainer
         }
 
         return builder
-            .WithResourceMapping(RunWrapperScript, FilePath.Of("/etc/kafka/docker/run"), 0, 0,
+            .WithResourceMapping(s_runWrapperScript, FilePath.Of("/etc/kafka/docker/run"), 0, 0,
                 UnixFileModes.UserRead | UnixFileModes.UserWrite | UnixFileModes.UserExecute |
                 UnixFileModes.GroupRead | UnixFileModes.GroupExecute |
                 UnixFileModes.OtherRead | UnixFileModes.OtherExecute)

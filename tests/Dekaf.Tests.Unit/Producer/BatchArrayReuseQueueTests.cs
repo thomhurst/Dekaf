@@ -58,21 +58,21 @@ public class BatchArrayReuseQueueTests
     [Test]
     public async Task ConcurrentEnqueueDequeue_NoDataLoss()
     {
-        const int maxSize = 64;
-        const int operationsPerThread = 1000;
-        const int threadCount = 4;
-        var queue = new BatchArrayReuseQueue(maxSize: maxSize);
+        const int MaxSize = 64;
+        const int OperationsPerThread = 1000;
+        const int ThreadCount = 4;
+        var queue = new BatchArrayReuseQueue(maxSize: MaxSize);
         int enqueueCount = 0;
         int dequeueCount = 0;
 
-        var tasks = new Task[threadCount * 2];
+        var tasks = new Task[ThreadCount * 2];
 
         // Producer threads
-        for (int i = 0; i < threadCount; i++)
+        for (int i = 0; i < ThreadCount; i++)
         {
             tasks[i] = Task.Run(() =>
             {
-                for (int j = 0; j < operationsPerThread; j++)
+                for (int j = 0; j < OperationsPerThread; j++)
                 {
                     queue.EnqueueOrReturn(CreateTestArray());
                     Interlocked.Increment(ref enqueueCount);
@@ -81,11 +81,11 @@ public class BatchArrayReuseQueueTests
         }
 
         // Consumer threads
-        for (int i = 0; i < threadCount; i++)
+        for (int i = 0; i < ThreadCount; i++)
         {
-            tasks[threadCount + i] = Task.Run(() =>
+            tasks[ThreadCount + i] = Task.Run(() =>
             {
-                for (int j = 0; j < operationsPerThread; j++)
+                for (int j = 0; j < OperationsPerThread; j++)
                 {
                     if (queue.TryDequeue(out _))
                     {

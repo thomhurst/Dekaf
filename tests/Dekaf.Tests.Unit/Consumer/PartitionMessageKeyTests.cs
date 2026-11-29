@@ -28,23 +28,23 @@ public sealed class PartitionMessageKeyTests
     [Test]
     public async Task Dispatcher_CollidingLargeKeysPreserveOrderingAndCompletion()
     {
-        const int keyCount = 64;
-        const int recordCount = keyCount * 2;
-        var lane = new PartitionLane<byte[], string>(new TopicPartition("topic", 0), recordCount,
+        const int KeyCount = 64;
+        const int RecordCount = KeyCount * 2;
+        var lane = new PartitionLane<byte[], string>(new TopicPartition("topic", 0), RecordCount,
             static (_, _) => default, static _ =>
             {
             }, static (_, error) => throw error);
         var context = new PartitionProcessorContext<byte[], string>(lane);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        int[] active = new int[keyCount];
-        int[] last = Enumerable.Repeat(-1, keyCount).ToArray();
+        int[] active = new int[KeyCount];
+        int[] last = Enumerable.Repeat(-1, KeyCount).ToArray();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var dispatcher = new KeyOrderedPartitionDispatcher<byte[], string>(context, 1, 2, recordCount,
+        var dispatcher = new KeyOrderedPartitionDispatcher<byte[], string>(context, 1, 2, RecordCount,
             async (records, cancellationToken) =>
             {
                 ConsumeResult<byte[], string> record = records[0];
                 int key = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(record.Key!.AsSpan(65536 - 32));
-                if (Interlocked.Increment(ref active[key]) != 1 || record.Offset / keyCount != last[key] + 1)
+                if (Interlocked.Increment(ref active[key]) != 1 || record.Offset / KeyCount != last[key] + 1)
                 {
                     throw new InvalidOperationException("Equal keys overlapped or arrived out of order.");
                 }
@@ -64,10 +64,10 @@ public sealed class PartitionMessageKeyTests
                     Interlocked.Decrement(ref active[key]);
                 }
             });
-        for (int offset = 0; offset < recordCount; offset++)
+        for (int offset = 0; offset < RecordCount; offset++)
         {
             byte[] key = new byte[65536];
-            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(key.AsSpan(key.Length - 32), offset % keyCount);
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(key.AsSpan(key.Length - 32), offset % KeyCount);
             lane.TryEnqueueForTest(Message(offset, key));
         }
 
@@ -75,11 +75,11 @@ public sealed class PartitionMessageKeyTests
         Task running = dispatcher.RunAsync(timeout.Token).AsTask();
         try
         {
-            await Assert.That(dispatcher.LaneCount).IsEqualTo(keyCount);
+            await Assert.That(dispatcher.LaneCount).IsEqualTo(KeyCount);
             release.TrySetResult();
             await running.WaitAsync(timeout.Token);
             await Assert.That(last.All(value => value == 1)).IsTrue();
-            await Assert.That(lane.GetCommitOffset()!.Value.Offset).IsEqualTo(recordCount);
+            await Assert.That(lane.GetCommitOffset()!.Value.Offset).IsEqualTo(RecordCount);
             await Assert.That(dispatcher.LaneCount).IsEqualTo(0);
         }
         finally

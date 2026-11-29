@@ -16,8 +16,8 @@ public sealed class ConcurrentAccessPatternTests(KafkaTestContainer kafka) : Kaf
     {
         // Common pattern: single producer shared across multiple async tasks
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
-        const int taskCount = 10;
-        const int messagesPerTask = 20;
+        const int TaskCount = 10;
+        const int MessagesPerTask = 20;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -27,9 +27,9 @@ public sealed class ConcurrentAccessPatternTests(KafkaTestContainer kafka) : Kaf
         var allResults = new ConcurrentBag<RecordMetadata>();
         var errors = new ConcurrentBag<Exception>();
 
-        Task[] tasks = Enumerable.Range(0, taskCount).Select(taskId => Task.Run(async () =>
+        Task[] tasks = Enumerable.Range(0, TaskCount).Select(taskId => Task.Run(async () =>
         {
-            for (int i = 0; i < messagesPerTask; i++)
+            for (int i = 0; i < MessagesPerTask; i++)
             {
                 try
                 {
@@ -51,7 +51,7 @@ public sealed class ConcurrentAccessPatternTests(KafkaTestContainer kafka) : Kaf
         await Task.WhenAll(tasks);
 
         await Assert.That(errors).IsEmpty();
-        await Assert.That(allResults).Count().IsEqualTo(taskCount * messagesPerTask);
+        await Assert.That(allResults).Count().IsEqualTo(TaskCount * MessagesPerTask);
     }
 
     [Test]
@@ -65,13 +65,13 @@ public sealed class ConcurrentAccessPatternTests(KafkaTestContainer kafka) : Kaf
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        const int fireAndForgetCount = 20;
-        const int awaitedCount = 20;
+        const int FireAndForgetCount = 20;
+        const int AwaitedCount = 20;
 
         // Fire-and-forget from one task
         var ffTask = Task.Run(async () =>
         {
-            for (int i = 0; i < fireAndForgetCount; i++)
+            for (int i = 0; i < FireAndForgetCount; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -86,7 +86,7 @@ public sealed class ConcurrentAccessPatternTests(KafkaTestContainer kafka) : Kaf
         var awaitedResults = new ConcurrentBag<RecordMetadata>();
         var awaitTask = Task.Run(async () =>
         {
-            for (int i = 0; i < awaitedCount; i++)
+            for (int i = 0; i < AwaitedCount; i++)
             {
                 RecordMetadata result = await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -101,7 +101,7 @@ public sealed class ConcurrentAccessPatternTests(KafkaTestContainer kafka) : Kaf
         await Task.WhenAll(ffTask, awaitTask);
         await producer.FlushWithTimeoutAsync();
 
-        await Assert.That(awaitedResults).Count().IsEqualTo(awaitedCount);
+        await Assert.That(awaitedResults).Count().IsEqualTo(AwaitedCount);
 
         // Verify all messages arrived
         await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
@@ -112,7 +112,7 @@ public sealed class ConcurrentAccessPatternTests(KafkaTestContainer kafka) : Kaf
 
         consumer.Subscribe(topic);
 
-        int totalExpected = fireAndForgetCount + awaitedCount;
+        int totalExpected = FireAndForgetCount + AwaitedCount;
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
@@ -184,11 +184,11 @@ public sealed class ConcurrentAccessPatternTests(KafkaTestContainer kafka) : Kaf
     {
         // Multiple independent producers writing to the same topic
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
-        const int producerCount = 3;
-        const int messagesPerProducer = 30;
+        const int ProducerCount = 3;
+        const int MessagesPerProducer = 30;
 
         var producers = new List<IKafkaProducer<string, string>>();
-        for (int i = 0; i < producerCount; i++)
+        for (int i = 0; i < ProducerCount; i++)
         {
             producers.Add(await Kafka.CreateProducer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -200,10 +200,10 @@ public sealed class ConcurrentAccessPatternTests(KafkaTestContainer kafka) : Kaf
         {
             var results = new ConcurrentDictionary<int, List<RecordMetadata>>();
 
-            Task[] tasks = Enumerable.Range(0, producerCount).Select(producerId => Task.Run(async () =>
+            Task[] tasks = Enumerable.Range(0, ProducerCount).Select(producerId => Task.Run(async () =>
             {
                 var producerResults = new List<RecordMetadata>();
-                for (int i = 0; i < messagesPerProducer; i++)
+                for (int i = 0; i < MessagesPerProducer; i++)
                 {
                     RecordMetadata result = await producers[producerId].ProduceAsync(new ProducerMessage<string, string>
                     {
@@ -221,7 +221,7 @@ public sealed class ConcurrentAccessPatternTests(KafkaTestContainer kafka) : Kaf
 
             // All results should reference the same topic
             int totalMessages = results.Values.Sum(r => r.Count);
-            await Assert.That(totalMessages).IsEqualTo(producerCount * messagesPerProducer);
+            await Assert.That(totalMessages).IsEqualTo(ProducerCount * MessagesPerProducer);
 
             foreach ((_, List<RecordMetadata> producerResults) in results)
             {
@@ -245,7 +245,7 @@ public sealed class ConcurrentAccessPatternTests(KafkaTestContainer kafka) : Kaf
     {
         // Produce and consume happening simultaneously on the same topic
         string topic = await KafkaContainer.CreateTestTopicAsync();
-        const int messageCount = 50;
+        const int MessageCount = 50;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -269,7 +269,7 @@ public sealed class ConcurrentAccessPatternTests(KafkaTestContainer kafka) : Kaf
             await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
             {
                 consumed.Add(msg);
-                if (consumed.Count >= messageCount)
+                if (consumed.Count >= MessageCount)
                 {
                     break;
                 }
@@ -280,7 +280,7 @@ public sealed class ConcurrentAccessPatternTests(KafkaTestContainer kafka) : Kaf
         await Task.Delay(2000);
 
         // Produce concurrently
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -292,7 +292,7 @@ public sealed class ConcurrentAccessPatternTests(KafkaTestContainer kafka) : Kaf
 
         await consumeTask;
 
-        await Assert.That(consumed).Count().IsEqualTo(messageCount);
+        await Assert.That(consumed).Count().IsEqualTo(MessageCount);
     }
 
     [Test]
@@ -300,7 +300,7 @@ public sealed class ConcurrentAccessPatternTests(KafkaTestContainer kafka) : Kaf
     {
         // Verify callbacks work correctly under concurrent load
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
-        const int messageCount = 100;
+        const int MessageCount = 100;
         var delivered = new ConcurrentBag<RecordMetadata>();
         var deliveryErrors = new ConcurrentBag<Exception>();
 
@@ -310,7 +310,7 @@ public sealed class ConcurrentAccessPatternTests(KafkaTestContainer kafka) : Kaf
             .BuildAsync();
 
         // Send all messages with callbacks
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.FireAsync(
                 new ProducerMessage<string, string>
@@ -335,7 +335,7 @@ public sealed class ConcurrentAccessPatternTests(KafkaTestContainer kafka) : Kaf
         await producer.FlushWithTimeoutAsync();
 
         await Assert.That(deliveryErrors).IsEmpty();
-        await Assert.That(delivered).Count().IsEqualTo(messageCount);
+        await Assert.That(delivered).Count().IsEqualTo(MessageCount);
 
         // Verify all have correct topic
         foreach (RecordMetadata meta in delivered)
@@ -350,7 +350,7 @@ public sealed class ConcurrentAccessPatternTests(KafkaTestContainer kafka) : Kaf
         // Two consumers in the same group share partitions
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
         string groupId = $"shared-group-{Guid.NewGuid():N}";
-        const int messageCount = 40;
+        const int MessageCount = 40;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -358,7 +358,7 @@ public sealed class ConcurrentAccessPatternTests(KafkaTestContainer kafka) : Kaf
             .BuildAsync();
 
         // Produce to all partitions
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -385,7 +385,7 @@ public sealed class ConcurrentAccessPatternTests(KafkaTestContainer kafka) : Kaf
             await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
             {
                 allConsumed.Add(msg);
-                if (allConsumed.Count >= messageCount)
+                if (allConsumed.Count >= MessageCount)
                 {
                     break;
                 }
@@ -405,7 +405,7 @@ public sealed class ConcurrentAccessPatternTests(KafkaTestContainer kafka) : Kaf
             await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
             {
                 allConsumed.Add(msg);
-                if (allConsumed.Count >= messageCount)
+                if (allConsumed.Count >= MessageCount)
                 {
                     break;
                 }
@@ -426,7 +426,7 @@ public sealed class ConcurrentAccessPatternTests(KafkaTestContainer kafka) : Kaf
 
         // Both consumers together should have consumed all messages
         // (some may be duplicated during rebalance, but at least messageCount should exist)
-        await Assert.That(allConsumed.Count).IsGreaterThanOrEqualTo(messageCount);
+        await Assert.That(allConsumed.Count).IsGreaterThanOrEqualTo(MessageCount);
 
         // Verify no duplicates by offset+partition
         int uniqueMessages = allConsumed
@@ -434,7 +434,7 @@ public sealed class ConcurrentAccessPatternTests(KafkaTestContainer kafka) : Kaf
             .Distinct()
             .Count();
 
-        await Assert.That(uniqueMessages).IsEqualTo(messageCount);
+        await Assert.That(uniqueMessages).IsEqualTo(MessageCount);
     }
 
     private async Task VerifyTopicMessageCount(string topic, int expectedCount)

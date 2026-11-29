@@ -167,14 +167,14 @@ public sealed class SaslReauthenticationSchedulingTests
     public async Task RetryDelay_DoublesPerFailureWithinTheSessionWindow()
     {
         // A 60 minute OAUTHBEARER session fails its first renewal at 54 minutes: 6 minutes remain.
-        const long remainingMs = 360_000;
-        const long requestTimeoutMs = 30_000;
+        const long RemainingMs = 360_000;
+        const long RequestTimeoutMs = 30_000;
 
-        await Assert.That(KafkaConnection.ComputeReauthenticationRetryDelayMs(remainingMs, requestTimeoutMs, 1))
+        await Assert.That(KafkaConnection.ComputeReauthenticationRetryDelayMs(RemainingMs, RequestTimeoutMs, 1))
             .IsEqualTo(1_000L);
-        await Assert.That(KafkaConnection.ComputeReauthenticationRetryDelayMs(remainingMs, requestTimeoutMs, 2))
+        await Assert.That(KafkaConnection.ComputeReauthenticationRetryDelayMs(RemainingMs, RequestTimeoutMs, 2))
             .IsEqualTo(2_000L);
-        await Assert.That(KafkaConnection.ComputeReauthenticationRetryDelayMs(remainingMs, requestTimeoutMs, 4))
+        await Assert.That(KafkaConnection.ComputeReauthenticationRetryDelayMs(RemainingMs, RequestTimeoutMs, 4))
             .IsEqualTo(8_000L);
     }
 

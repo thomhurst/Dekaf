@@ -8,7 +8,7 @@ namespace Dekaf.Tests.Unit.Protocol;
 
 public class RecordBatchFuzzCorpusTests
 {
-    private static readonly string[] ExpectedCorpusNames =
+    private static readonly string[] s_expectedCorpusNames =
     [
         "brotli-corrupt",
         "brotli-valid",
@@ -35,7 +35,7 @@ public class RecordBatchFuzzCorpusTests
         "zstd-valid"
     ];
 
-    private static readonly RecordBatchFuzzOperation[] CodecOperations =
+    private static readonly RecordBatchFuzzOperation[] s_codecOperations =
     [
         RecordBatchFuzzOperation.None,
         RecordBatchFuzzOperation.Gzip,
@@ -70,7 +70,7 @@ public class RecordBatchFuzzCorpusTests
     [Test]
     public async Task CodecOperations_CoverEveryCompressionType()
     {
-        IEnumerable<CompressionType> compressionTypes = CodecOperations
+        IEnumerable<CompressionType> compressionTypes = s_codecOperations
             .Select(RecordBatchFuzzTarget.GetCompressionType)
             .OfType<CompressionType>();
 
@@ -81,7 +81,7 @@ public class RecordBatchFuzzCorpusTests
     public async Task CheckedInCorpus_ManifestIsExact()
     {
         await Assert.That(RecordBatchFuzzCorpus.LoadEmbedded().Select(seed => seed.Name))
-            .IsEquivalentTo(ExpectedCorpusNames);
+            .IsEquivalentTo(s_expectedCorpusNames);
     }
 
     [Test]
@@ -89,7 +89,7 @@ public class RecordBatchFuzzCorpusTests
     {
         IReadOnlyList<RecordBatchFuzzCorpusSeed> seeds = RecordBatchFuzzCorpus.LoadEmbedded();
 
-        foreach (RecordBatchFuzzOperation operation in CodecOperations)
+        foreach (RecordBatchFuzzOperation operation in s_codecOperations)
         {
             string prefix = $"{operation.ToString().ToLowerInvariant()}-";
             RecordBatchFuzzCorpusSeed[] codecSeeds = seeds.Where(seed => seed.Name.StartsWith(prefix, StringComparison.Ordinal)).ToArray();
@@ -191,7 +191,7 @@ public class RecordBatchFuzzCorpusTests
     {
         var random = new Random(1612);
 
-        foreach (RecordBatchFuzzOperation operation in CodecOperations)
+        foreach (RecordBatchFuzzOperation operation in s_codecOperations)
         {
             for (int payloadLength = 0; payloadLength <= 64; payloadLength++)
             {

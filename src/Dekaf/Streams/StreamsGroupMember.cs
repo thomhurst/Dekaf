@@ -18,7 +18,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
     private const int CommandCapacity = 64;
     private const int MaxOffsetCommitAttempts = 8;
 
-    private static readonly StreamsGroupAssignment EmptyAssignment = new()
+    private static readonly StreamsGroupAssignment s_emptyAssignment = new()
     {
         ActiveTasks = [],
         StandbyTasks = [],
@@ -51,7 +51,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
 
     private volatile StreamsGroupMemberSnapshot _snapshot = new()
     {
-        Assignment = EmptyAssignment,
+        Assignment = s_emptyAssignment,
         PartitionsByUserEndpoint = [],
         Status = []
     };
@@ -1304,7 +1304,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
             IsJoined = !markUnjoined && current.IsJoined,
             MemberId = current.MemberId,
             MemberEpoch = markUnjoined ? 0 : current.MemberEpoch,
-            Assignment = EmptyAssignment,
+            Assignment = s_emptyAssignment,
             EndpointInformationEpoch = current.EndpointInformationEpoch,
             PartitionsByUserEndpoint = markUnjoined ? [] : current.PartitionsByUserEndpoint,
             Status = current.Status,
@@ -1490,7 +1490,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         }
 
         StreamsGroupMemberSnapshot current = _snapshot;
-        StreamsGroupAssignment fallbackAssignment = clearOmittedAssignment ? EmptyAssignment : current.Assignment;
+        StreamsGroupAssignment fallbackAssignment = clearOmittedAssignment ? s_emptyAssignment : current.Assignment;
         IReadOnlyList<StreamsGroupTaskSet> active = response.ActiveTasks is null
             ? fallbackAssignment.ActiveTasks
             : MapTaskSets(response.ActiveTasks);
@@ -1524,7 +1524,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         StreamsGroupAssignment assignment = current.Assignment;
         if (clearOmittedAssignment && !assignmentReturned)
         {
-            assignment = EmptyAssignment;
+            assignment = s_emptyAssignment;
         }
         else if (assignmentReturned)
         {

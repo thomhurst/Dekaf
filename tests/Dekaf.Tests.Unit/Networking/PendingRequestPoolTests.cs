@@ -261,20 +261,20 @@ public class PendingRequestPoolTests
     [Test]
     public async Task ConcurrentReturns_WithResetFailures_CountOnlyRetainedRequests()
     {
-        const int capacity = 8;
-        const int requestCount = 32;
-        var pool = new PendingRequestPool(capacity);
-        var requests = new PooledPendingRequest[requestCount];
-        var reservations = new TestReservation[requestCount];
-        for (int i = 0; i < requestCount; i++)
+        const int Capacity = 8;
+        const int RequestCount = 32;
+        var pool = new PendingRequestPool(Capacity);
+        var requests = new PooledPendingRequest[RequestCount];
+        var reservations = new TestReservation[RequestCount];
+        for (int i = 0; i < RequestCount; i++)
         {
             requests[i] = pool.Rent();
             reservations[i] = new TestReservation(failReset: i % 2 == 0);
             await CompleteWithReservationAsync(requests[i], reservations[i]);
         }
 
-        var errors = new Exception?[requestCount];
-        Parallel.For(0, requestCount, i =>
+        var errors = new Exception?[RequestCount];
+        Parallel.For(0, RequestCount, i =>
         {
             try
             {
@@ -286,16 +286,16 @@ public class PendingRequestPoolTests
             }
         });
 
-        for (int i = 0; i < requestCount; i++)
+        for (int i = 0; i < RequestCount; i++)
         {
             await Assert.That(reservations[i].DisposeCalls).IsEqualTo(1);
             await Assert.That(errors[i]).IsSameReferenceAs(i % 2 == 0 ? reservations[i].Failure : null);
         }
 
-        await Assert.That(pool.ApproximateCount).IsEqualTo(capacity);
+        await Assert.That(pool.ApproximateCount).IsEqualTo(Capacity);
 
-        var retained = new PooledPendingRequest[capacity];
-        for (int i = 0; i < capacity; i++)
+        var retained = new PooledPendingRequest[Capacity];
+        for (int i = 0; i < Capacity; i++)
         {
             retained[i] = pool.Rent();
             int originalIndex = Array.IndexOf(requests, retained[i]);
@@ -303,14 +303,14 @@ public class PendingRequestPoolTests
             await Assert.That(originalIndex % 2).IsEqualTo(1);
         }
 
-        await Assert.That(new HashSet<PooledPendingRequest>(retained).Count).IsEqualTo(capacity);
+        await Assert.That(new HashSet<PooledPendingRequest>(retained).Count).IsEqualTo(Capacity);
         await Assert.That(pool.ApproximateCount).IsEqualTo(0);
         foreach (PooledPendingRequest request in retained)
         {
             pool.Return(request);
         }
 
-        await Assert.That(pool.ApproximateCount).IsEqualTo(capacity);
+        await Assert.That(pool.ApproximateCount).IsEqualTo(Capacity);
     }
 
     private static async Task CompleteWithReservationAsync(

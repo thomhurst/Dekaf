@@ -30,7 +30,7 @@ public sealed class StreamingJsonSchemaValidatorOptions
 /// </summary>
 public sealed class StreamingJsonSchemaValidatorFactory : IJsonSchemaValidatorFactory
 {
-    private static readonly Uri RootRetrievalUri = new("https://schemas.dekaf.invalid/root.json");
+    private static readonly Uri s_rootRetrievalUri = new("https://schemas.dekaf.invalid/root.json");
 
     private readonly ISchemaRegistryClient _schemaRegistry;
     private readonly StreamingJsonSchemaValidatorOptions _options;
@@ -78,7 +78,7 @@ public sealed class StreamingJsonSchemaValidatorFactory : IJsonSchemaValidatorFa
     private IJsonSchemaValidator CreateValidator(RegistrySchema schema)
     {
         using var compiler = new SchemaCompiler(_schemaRegistry, _options);
-        CompiledSchemaNode root = compiler.Compile(schema, RootRetrievalUri);
+        CompiledSchemaNode root = compiler.Compile(schema, s_rootRetrievalUri);
         return new StreamingJsonSchemaValidator(root, compiler.ValidationRulesDeclarationError);
     }
 }
@@ -1962,7 +1962,7 @@ internal sealed class SchemaCompiler : IDisposable
 {
     private const int MaxRequiredProperties = 4_096;
 
-    private static readonly HashSet<string> UnsupportedAssertions = new(StringComparer.Ordinal)
+    private static readonly HashSet<string> s_unsupportedAssertions = new(StringComparer.Ordinal)
     {
         "not", "if", "then", "else", "contains", "minContains",
         "maxContains", "uniqueItems", "pattern", "patternProperties", "propertyNames",
@@ -3181,7 +3181,7 @@ internal sealed class SchemaCompiler : IDisposable
     private static void RejectUnsupportedAssertions(JsonElement schema, string pointer)
     {
         foreach (JsonProperty property in schema.EnumerateObject()
-                     .Where(static property => UnsupportedAssertions.Contains(property.Name)))
+                     .Where(static property => s_unsupportedAssertions.Contains(property.Name)))
         {
             throw new NotSupportedException(
                 $"JSON Schema assertion '{property.Name}' at '{pointer}' is not supported by the streaming validator.");
@@ -3499,13 +3499,13 @@ internal sealed class CompiledSchemaNode
 internal struct ValidationPathBuilder
 {
     [ThreadStatic]
-    private static char[]? t_buffer;
+    private static char[]? s_threadBuffer;
 
     private char[] _buffer;
 
     public ValidationPathBuilder()
     {
-        _buffer = t_buffer ??= new char[256];
+        _buffer = s_threadBuffer ??= new char[256];
         Length = 1;
         _buffer[0] = '$';
     }
@@ -3651,7 +3651,7 @@ internal struct ValidationPathBuilder
         char[] expanded = new char[Math.Max(Length + additionalLength, _buffer.Length * 2)];
         _buffer.AsSpan(0, Length).CopyTo(expanded);
         _buffer = expanded;
-        t_buffer = expanded;
+        s_threadBuffer = expanded;
     }
 }
 
@@ -4199,12 +4199,12 @@ internal sealed class CompiledPropertyTable
 
     internal static uint Hash(ReadOnlySpan<byte> value)
     {
-        const uint offset = 2166136261;
-        const uint prime = 16777619;
-        uint hash = offset;
+        const uint Offset = 2166136261;
+        const uint Prime = 16777619;
+        uint hash = Offset;
         for (int i = 0; i < value.Length; i++)
         {
-            hash = (hash ^ value[i]) * prime;
+            hash = (hash ^ value[i]) * Prime;
         }
 
         return hash;
@@ -4214,13 +4214,13 @@ internal sealed class CompiledPropertyTable
 internal struct JsonPathBuilder
 {
     [ThreadStatic]
-    private static char[]? t_buffer;
+    private static char[]? s_threadBuffer;
 
     private char[] _buffer;
 
     public JsonPathBuilder()
     {
-        _buffer = t_buffer ??= new char[256];
+        _buffer = s_threadBuffer ??= new char[256];
         Length = 1;
         _buffer[0] = '$';
     }
@@ -4315,6 +4315,6 @@ internal struct JsonPathBuilder
         char[] expanded = new char[Math.Max(Length + additionalLength, _buffer.Length * 2)];
         _buffer.AsSpan(0, Length).CopyTo(expanded);
         _buffer = expanded;
-        t_buffer = expanded;
+        s_threadBuffer = expanded;
     }
 }

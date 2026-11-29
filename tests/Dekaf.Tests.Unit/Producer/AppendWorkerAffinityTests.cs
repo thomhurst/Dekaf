@@ -488,10 +488,10 @@ public class AppendWorkerAffinityTests
 
         accumulator.StartAppendWorkers(cts.Token);
 
-        const int messageCount = 50;
-        var completions = new PooledValueTaskSource<RecordMetadata>[messageCount];
+        const int MessageCount = 50;
+        var completions = new PooledValueTaskSource<RecordMetadata>[MessageCount];
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             completions[i] = pool.Rent();
             accumulator.EnqueueAppend(
@@ -535,12 +535,12 @@ public class AppendWorkerAffinityTests
 
         accumulator.StartAppendWorkers(cts.Token);
 
-        const int partitionCount = 8;
-        const int messagesPerPartition = 10;
+        const int PartitionCount = 8;
+        const int MessagesPerPartition = 10;
 
-        for (int p = 0; p < partitionCount; p++)
+        for (int p = 0; p < PartitionCount; p++)
         {
-            for (int i = 0; i < messagesPerPartition; i++)
+            for (int i = 0; i < MessagesPerPartition; i++)
             {
                 PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                 accumulator.EnqueueAppend(
@@ -563,7 +563,7 @@ public class AppendWorkerAffinityTests
         // that flakes when the append workers are thread-pool-starved on loaded runners.
         await TestWait.UntilAsync(() =>
             {
-                for (int p = 0; p < partitionCount; p++)
+                for (int p = 0; p < PartitionCount; p++)
                 {
                     if (!HasBatchForPartition(deques, new TopicPartition("test-topic", p)))
                     {

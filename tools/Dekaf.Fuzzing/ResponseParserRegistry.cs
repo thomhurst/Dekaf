@@ -36,7 +36,7 @@ internal static class ResponseParserRegistry
     private const string HighestSupportedVersionPropertyName = "HighestSupportedVersion";
 
     private static readonly IReadOnlyDictionary<(ApiKey ApiKey, short Version), ResponseParserRegistration>
-        RegistrationsBySelection;
+        s_registrationsBySelection;
 
     static ResponseParserRegistry()
     {
@@ -47,7 +47,7 @@ internal static class ResponseParserRegistry
             .Select(CreateRegistration)
             .ToArray();
 
-        RegistrationsBySelection = Registrations
+        s_registrationsBySelection = Registrations
             .SelectMany(static registration => registration.SupportedVersions
                 .Select(version => new KeyValuePair<(ApiKey, short), ResponseParserRegistration>(
                     (registration.ApiKey, version),
@@ -65,7 +65,7 @@ internal static class ResponseParserRegistry
         short version,
         out ResponseParserRegistration registration)
     {
-        return RegistrationsBySelection.TryGetValue((apiKey, version), out registration!);
+        return s_registrationsBySelection.TryGetValue((apiKey, version), out registration!);
     }
 
     private static ResponseParserRegistration CreateRegistration(Type responseType)
@@ -93,11 +93,11 @@ internal static class ResponseParserRegistry
     {
         private delegate IKafkaResponse ReadResponseDelegate(ref KafkaProtocolReader reader, short version);
 
-        private static readonly ReadResponseDelegate ReadResponse = CreateReadResponseDelegate();
+        private static readonly ReadResponseDelegate s_readResponse = CreateReadResponseDelegate();
 
         public void Parse(ref KafkaProtocolReader reader, short version)
         {
-            var response = (TResponse)ReadResponse(ref reader, version);
+            var response = (TResponse)s_readResponse(ref reader, version);
             ReturnPooledResources(response);
         }
 

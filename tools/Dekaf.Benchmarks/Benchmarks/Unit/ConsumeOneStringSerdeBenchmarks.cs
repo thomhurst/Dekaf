@@ -40,7 +40,7 @@ public class ConsumeOneStringSerdeBenchmarks
     private const int SeedArrayCount = 10;
     private const string Topic = "consume-one-string-serde";
     private const int Partition = 0;
-    private static readonly TimeSpan PollTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan s_pollTimeout = TimeSpan.FromSeconds(10);
 
     private sealed class StringSerdeJobConfig : ManualConfig
     {
@@ -160,21 +160,21 @@ public class ConsumeOneStringSerdeBenchmarks
     [Benchmark(Baseline = true)]
     public ValueTask<ConsumeResult<string, string>?> String_Grouped_AutoCommit()
     {
-        return _stringGroupedConsumer.ConsumeOneAsync(PollTimeout);
+        return _stringGroupedConsumer.ConsumeOneAsync(s_pollTimeout);
     }
 
     [BenchmarkCategory("PollOneStringSerde")]
     [Benchmark]
     public ValueTask<ConsumeResult<string, string>?> String_NoGroup_ManualCommit()
     {
-        return _stringNoGroupConsumer.ConsumeOneAsync(PollTimeout);
+        return _stringNoGroupConsumer.ConsumeOneAsync(s_pollTimeout);
     }
 
     [BenchmarkCategory("PollOneStringSerde")]
     [Benchmark]
     public ValueTask<ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>?> RawBytes_NoGroup_Control()
     {
-        return _rawBytesConsumer.ConsumeOneAsync(PollTimeout);
+        return _rawBytesConsumer.ConsumeOneAsync(s_pollTimeout);
     }
 
     [GlobalCleanup]

@@ -898,13 +898,13 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
         var entity = ClientQuotaEntity.For(
             ClientQuotaEntityComponent.User(user),
             ClientQuotaEntityComponent.ClientId(clientId));
-        const string quotaKey = "producer_byte_rate";
+        const string QuotaKey = "producer_byte_rate";
 
         try
         {
             await admin.AlterClientQuotasAsync(
             [
-                ClientQuotaAlteration.Set(entity, quotaKey, 4096)
+                ClientQuotaAlteration.Set(entity, QuotaKey, 4096)
             ]).ConfigureAwait(false);
 
             IReadOnlyDictionary<ClientQuotaEntity, IReadOnlyDictionary<string, double>> described = await WaitForConditionAsync(
@@ -918,12 +918,12 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
                     Strict = true
                 }).AsTask(),
                 result => result.TryGetValue(entity, out IReadOnlyDictionary<string, double>? values) &&
-                    values.TryGetValue(quotaKey, out double value) &&
+                    values.TryGetValue(QuotaKey, out double value) &&
                     value == 4096,
                 maxRetries: 8).ConfigureAwait(false);
 
             await Assert.That(described).ContainsKey(entity);
-            await Assert.That(described[entity][quotaKey]).IsEqualTo(4096);
+            await Assert.That(described[entity][QuotaKey]).IsEqualTo(4096);
         }
         finally
         {
@@ -931,7 +931,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
             {
                 await admin.AlterClientQuotasAsync(
                 [
-                    ClientQuotaAlteration.Remove(entity, quotaKey)
+                    ClientQuotaAlteration.Remove(entity, QuotaKey)
                 ]).ConfigureAwait(false);
             }
             catch (KafkaException)

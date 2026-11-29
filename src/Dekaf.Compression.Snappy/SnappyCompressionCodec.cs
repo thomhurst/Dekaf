@@ -35,10 +35,10 @@ public sealed class SnappyCompressionCodec : ICompressionCodec
 
     // Thread-local fallback for multi-segment block compression.
     [ThreadStatic]
-    private static ArrayBufferWriter<byte>? t_compressedBuffer;
+    private static ArrayBufferWriter<byte>? s_threadCompressedBuffer;
 
     [ThreadStatic]
-    private static ExceptionTrackingBufferWriter? t_decompressionDestination;
+    private static ExceptionTrackingBufferWriter? s_threadDecompressionDestination;
 
     /// <summary>
     /// Creates a new Snappy compression codec.
@@ -87,7 +87,7 @@ public sealed class SnappyCompressionCodec : ICompressionCodec
             }
             else
             {
-                ArrayBufferWriter<byte> compressedBuffer = t_compressedBuffer ??= new ArrayBufferWriter<byte>();
+                ArrayBufferWriter<byte> compressedBuffer = s_threadCompressedBuffer ??= new ArrayBufferWriter<byte>();
                 compressedBuffer.ResetWrittenCount();
                 Snappier.Snappy.Compress(blockSequence, compressedBuffer);
                 int compressedLength = compressedBuffer.WrittenCount;
@@ -187,11 +187,11 @@ public sealed class SnappyCompressionCodec : ICompressionCodec
 
     private static ExceptionTrackingBufferWriter GetTrackedDestination(IBufferWriter<byte> destination)
     {
-        ExceptionTrackingBufferWriter? trackedDestination = t_decompressionDestination;
+        ExceptionTrackingBufferWriter? trackedDestination = s_threadDecompressionDestination;
         if (trackedDestination is null)
         {
             trackedDestination = new ExceptionTrackingBufferWriter();
-            t_decompressionDestination = trackedDestination;
+            s_threadDecompressionDestination = trackedDestination;
         }
         else if (trackedDestination.IsInUse)
         {

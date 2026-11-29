@@ -140,9 +140,9 @@ public sealed class ConsumerLeaderFailoverIntegrationTests(RackAwareKafkaContain
         AutoOffsetReset autoOffsetReset,
         CancellationToken cancellationToken)
     {
-        const int beforeLeaderChange = 25;
-        const int afterLeaderChange = 75;
-        const int total = beforeLeaderChange + afterLeaderChange + 1;
+        const int BeforeLeaderChange = 25;
+        const int AfterLeaderChange = 75;
+        const int Total = BeforeLeaderChange + AfterLeaderChange + 1;
 
         string topic = await kafka.CreateReplicatedTopicAsync().ConfigureAwait(false);
         var partition = new TopicPartition(topic, 0);
@@ -155,7 +155,7 @@ public sealed class ConsumerLeaderFailoverIntegrationTests(RackAwareKafkaContain
             builder.AddProvider(logs);
         });
 
-        await ProduceRangeAsync(topic, start: 0, count: beforeLeaderChange, scenarioCancellation.Token).ConfigureAwait(false);
+        await ProduceRangeAsync(topic, start: 0, count: BeforeLeaderChange, scenarioCancellation.Token).ConfigureAwait(false);
 
         await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
@@ -167,17 +167,17 @@ public sealed class ConsumerLeaderFailoverIntegrationTests(RackAwareKafkaContain
         // An explicit start offset keeps the None policy from needing a reset to begin with.
         consumer.IncrementalAssign([new TopicPartitionOffset(topic, 0, 0)]);
 
-        var consumed = new List<ConsumeResult<string, string>>(total);
+        var consumed = new List<ConsumeResult<string, string>>(Total);
         try
         {
             // A slow application: everything written under the first leader epoch is processed,
             // then nothing is polled while the background prefetch keeps running. Reading the
             // position (as lag monitoring does) publishes the consumed offset and its epoch.
-            await ConsumeUntilAsync(consumer, consumed, beforeLeaderChange, scenarioCancellation.Token)
+            await ConsumeUntilAsync(consumer, consumed, BeforeLeaderChange, scenarioCancellation.Token)
                 .ConfigureAwait(false);
-            if (consumer.GetPosition(partition) != beforeLeaderChange)
+            if (consumer.GetPosition(partition) != BeforeLeaderChange)
             {
-                throw new InvalidOperationException($"Expected position {beforeLeaderChange} before the leader change.");
+                throw new InvalidOperationException($"Expected position {BeforeLeaderChange} before the leader change.");
             }
 
             stoppedBrokerId = await kafka.GetPartitionLeaderIdAsync(topic, scenarioCancellation.Token)
@@ -189,7 +189,7 @@ public sealed class ConsumerLeaderFailoverIntegrationTests(RackAwareKafkaContain
                     scenarioCancellation.Token)
                 .ConfigureAwait(false);
 
-            await ProduceRangeAsync(topic, beforeLeaderChange, afterLeaderChange, scenarioCancellation.Token)
+            await ProduceRangeAsync(topic, BeforeLeaderChange, AfterLeaderChange, scenarioCancellation.Token)
                 .ConfigureAwait(false);
 
             // The prefetch has fetched past the epoch boundary once it has seen these records,
@@ -198,10 +198,10 @@ public sealed class ConsumerLeaderFailoverIntegrationTests(RackAwareKafkaContain
             // bounded: a consumer that reports a divergence parks its prefetch until the
             // application polls, and the assertions below describe that better than a timeout.
             await WaitForCachedHighWatermarkAsync(
-                    consumer, partition, beforeLeaderChange + afterLeaderChange, scenarioCancellation.Token)
+                    consumer, partition, BeforeLeaderChange + AfterLeaderChange, scenarioCancellation.Token)
                 .ConfigureAwait(false);
-            await ProduceRangeAsync(topic, total - 1, count: 1, scenarioCancellation.Token).ConfigureAwait(false);
-            await WaitForCachedHighWatermarkAsync(consumer, partition, total, scenarioCancellation.Token)
+            await ProduceRangeAsync(topic, Total - 1, count: 1, scenarioCancellation.Token).ConfigureAwait(false);
+            await WaitForCachedHighWatermarkAsync(consumer, partition, Total, scenarioCancellation.Token)
                 .ConfigureAwait(false);
 
             await kafka.StartBrokerAsync(stoppedBrokerId.Value, scenarioCancellation.Token).ConfigureAwait(false);
@@ -209,7 +209,7 @@ public sealed class ConsumerLeaderFailoverIntegrationTests(RackAwareKafkaContain
             stoppedBrokerId = null;
 
             // With AutoOffsetReset.None a reported divergence surfaces here as LogTruncationException.
-            await ConsumeUntilAsync(consumer, consumed, total, scenarioCancellation.Token).ConfigureAwait(false);
+            await ConsumeUntilAsync(consumer, consumed, Total, scenarioCancellation.Token).ConfigureAwait(false);
         }
         finally
         {
@@ -220,7 +220,7 @@ public sealed class ConsumerLeaderFailoverIntegrationTests(RackAwareKafkaContain
             }
         }
 
-        for (int index = 0; index < total; index++)
+        for (int index = 0; index < Total; index++)
         {
             if (consumed[index].Offset != index || consumed[index].Value != index.ToString())
             {

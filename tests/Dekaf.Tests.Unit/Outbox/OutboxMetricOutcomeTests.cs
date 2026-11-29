@@ -410,7 +410,7 @@ public partial class OutboxMetricTests
 
     private class MetricStore : IOutboxStore
     {
-        private static readonly int[] Owned = [0];
+        private static readonly int[] s_owned = [0];
         internal IReadOnlyList<OutboxMessage> Rows
         {
             get; set;
@@ -418,7 +418,7 @@ public partial class OutboxMetricTests
         internal IReadOnlyList<int> Acquired
         {
             get; set;
-        } = Owned;
+        } = s_owned;
         internal Action? OnAcquire
         {
             get; init;
@@ -444,7 +444,7 @@ public partial class OutboxMetricTests
         public ValueTask<IReadOnlyList<int>> GetBucketsWithPendingAsync(IReadOnlyList<int> buckets,
             CancellationToken cancellationToken = default)
         {
-            return new(Rows.Count == 0 ? [] : Owned);
+            return new(Rows.Count == 0 ? [] : s_owned);
         }
         public ValueTask<IReadOnlyList<OutboxMessage>> GetNextBatchAsync(int bucket, int maxCount,
             CancellationToken cancellationToken = default)

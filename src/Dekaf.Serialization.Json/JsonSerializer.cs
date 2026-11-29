@@ -15,13 +15,13 @@ public sealed class JsonSerializer<T> : ISerde<T>
     private const int MaxRetainedBufferBytes = 1024 * 1024;
 
     [ThreadStatic]
-    private static JsonBufferWriter? t_sharedBuffer;
+    private static JsonBufferWriter? s_threadSharedBuffer;
 
     [ThreadStatic]
-    private static JsonWriterCache? t_writerCache;
+    private static JsonWriterCache? s_threadWriterCache;
 
     [ThreadStatic]
-    private static bool t_inUse;
+    private static bool s_threadInUse;
 
     private readonly JsonSerializerOptions? _options;
     private readonly JsonTypeInfo<T>? _typeInfo;
@@ -59,11 +59,11 @@ public sealed class JsonSerializer<T> : ISerde<T>
         // A ThreadStatic JsonBufferWriter is used as an intermediate buffer.
         // Ownership includes destination callbacks as well as converters.
         // Synchronous user code can reenter another serializer of the same T.
-        bool nested = t_inUse;
-        JsonBufferWriter sharedBuffer = nested ? new JsonBufferWriter() : t_sharedBuffer ??= new JsonBufferWriter();
-        JsonWriterCache writerCache = nested ? new JsonWriterCache() : t_writerCache ??= new JsonWriterCache();
+        bool nested = s_threadInUse;
+        JsonBufferWriter sharedBuffer = nested ? new JsonBufferWriter() : s_threadSharedBuffer ??= new JsonBufferWriter();
+        JsonWriterCache writerCache = nested ? new JsonWriterCache() : s_threadWriterCache ??= new JsonWriterCache();
         Utf8JsonWriter? jsonWriter = null;
-        t_inUse = true;
+        s_threadInUse = true;
 
         try
         {
@@ -87,7 +87,7 @@ public sealed class JsonSerializer<T> : ISerde<T>
         }
         finally
         {
-            t_inUse = nested;
+            s_threadInUse = nested;
             if (nested || sharedBuffer.Capacity > MaxRetainedBufferBytes)
             {
                 // Reset also releases the writer's Memory<byte> before the array is returned.
@@ -101,7 +101,7 @@ public sealed class JsonSerializer<T> : ISerde<T>
     /// <summary>
     /// Capacity of the scratch buffer retained on the current thread, or 0 when none is cached.
     /// </summary>
-    internal static int RetainedBufferCapacity => t_sharedBuffer?.Capacity ?? 0;
+    internal static int RetainedBufferCapacity => s_threadSharedBuffer?.Capacity ?? 0;
 
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = JsonSerializerAotMessages.ReflectionBranchJustification)]
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = JsonSerializerAotMessages.ReflectionBranchJustification)]

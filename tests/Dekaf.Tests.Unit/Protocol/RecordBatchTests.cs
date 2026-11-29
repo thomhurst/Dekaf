@@ -463,10 +463,10 @@ public class RecordBatchTests
         if (checkCrcs)
         {
             // CRC-32C covers everything after the CRC field (attributes onward).
-            const int crcOffset = 17;
+            const int CrcOffset = 17;
             BinaryPrimitives.WriteUInt32BigEndian(
-                bytes.AsSpan(crcOffset),
-                Crc32C.Compute(bytes.AsSpan(crcOffset + sizeof(uint))));
+                bytes.AsSpan(CrcOffset),
+                Crc32C.Compute(bytes.AsSpan(CrcOffset + sizeof(uint))));
         }
 
         return ReadBatch(bytes, checkCrcs);
@@ -736,11 +736,11 @@ public class RecordBatchTests
     [Test]
     public async Task RecordBatch_RoundTrip_PreservesNullEmptyAndHeaderBoundaries()
     {
-        const int highHeaderCount = 1024;
+        const int HighHeaderCount = 1024;
         // Reuse one key so this count boundary does not fill the process-global header-key cache.
-        const string repeatedHeaderKey = "high";
-        Header[] highHeaders = Enumerable.Range(0, highHeaderCount)
-            .Select(i => new Header(repeatedHeaderKey, [(byte)(i % 251)]))
+        const string RepeatedHeaderKey = "high";
+        Header[] highHeaders = Enumerable.Range(0, HighHeaderCount)
+            .Select(i => new Header(RepeatedHeaderKey, [(byte)(i % 251)]))
             .ToArray();
         var buffer = new ArrayBufferWriter<byte>();
         var originalBatch = new RecordBatch
@@ -786,7 +786,7 @@ public class RecordBatchTests
                     Key = "many"u8.ToArray(),
                     Value = "headers"u8.ToArray(),
                     Headers = highHeaders,
-                    HeaderCount = highHeaderCount
+                    HeaderCount = HighHeaderCount
                 }
             ]
         };
@@ -820,15 +820,15 @@ public class RecordBatchTests
         await Assert.That(duplicateHeaderRecord.Headers[1].Value.Length).IsEqualTo(0);
         await Assert.That(duplicateHeaderRecord.Headers[2].GetValueAsString()).IsEqualTo("present");
 
-        await Assert.That(highHeaderRecord.HeaderCount).IsEqualTo(highHeaderCount);
+        await Assert.That(highHeaderRecord.HeaderCount).IsEqualTo(HighHeaderCount);
         Header[] roundTrippedHighHeaders = highHeaderRecord.Headers!;
         await Assert.That(roundTrippedHighHeaders
             .Take(highHeaderRecord.HeaderCount)
-            .All(header => header.Key == repeatedHeaderKey)).IsTrue();
+            .All(header => header.Key == RepeatedHeaderKey)).IsTrue();
         IEnumerable<byte> actualValues = roundTrippedHighHeaders
             .Take(highHeaderRecord.HeaderCount)
             .Select(header => header.Value.Span[0]);
-        IEnumerable<byte> expectedValues = Enumerable.Range(0, highHeaderCount).Select(i => (byte)(i % 251));
+        IEnumerable<byte> expectedValues = Enumerable.Range(0, HighHeaderCount).Select(i => (byte)(i % 251));
         await Assert.That(actualValues.SequenceEqual(expectedValues)).IsTrue();
     }
 
@@ -1379,11 +1379,11 @@ public class RecordBatchTests
 
     private static (uint Stored, uint Computed) ReadRecordBatchCrcs(ReadOnlySpan<byte> batch)
     {
-        const int crcOffset = 8 + 4 + 4 + 1;
-        const int crcContentOffset = crcOffset + 4;
+        const int CrcOffset = 8 + 4 + 4 + 1;
+        const int CrcContentOffset = CrcOffset + 4;
 
-        uint stored = BinaryPrimitives.ReadUInt32BigEndian(batch.Slice(crcOffset, 4));
-        uint computed = Crc32C.Compute(batch[crcContentOffset..]);
+        uint stored = BinaryPrimitives.ReadUInt32BigEndian(batch.Slice(CrcOffset, 4));
+        uint computed = Crc32C.Compute(batch[CrcContentOffset..]);
         return (stored, computed);
     }
 

@@ -32,10 +32,10 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
       IAsyncDeserializerPreparationRequirement, IAsyncDisposable
     where T : IMessage<T>, IBufferMessage, new()
 {
-    private static readonly TimeSpan SchemaRegistryTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_schemaRegistryTimeout = TimeSpan.FromSeconds(30);
     private const int MaxCachedGuidSchemas = 1024;
-    private static readonly MessageDescriptor Descriptor = new T().Descriptor;
-    private static readonly string RecordName = Descriptor.FullName;
+    private static readonly MessageDescriptor s_descriptor = new T().Descriptor;
+    private static readonly string s_recordName = s_descriptor.FullName;
 
     private readonly ISchemaRegistryClient _schemaRegistry;
     private readonly ProtobufDeserializerConfig _config;
@@ -69,7 +69,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
             _config.ValidationRulesExecution,
             _config.RuleExecutor,
             _schemaRegistry,
-            Descriptor);
+            s_descriptor);
         _ownsClient = ownsClient;
         _parser = new MessageParser<T>(() => new T());
         _subjectNames = DeserializerSubjectNameCache.Create(
@@ -83,7 +83,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
             (_migrationRunner, _ruleExecutor) = SchemaRegistryMigrationRunner.Create(
                 schemaRegistry,
                 _config.RuleExecutor,
-                SchemaRegistryTimeout);
+                s_schemaRegistryTimeout);
         }
     }
 
@@ -129,7 +129,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
                     prefixSchemaId,
                     context.Topic,
                     context.Component == SerializationComponent.Key,
-                    RecordName,
+                    s_recordName,
                     cancellationToken)
                 : default;
         }
@@ -160,7 +160,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
                 identity.SchemaId!.Value,
                 context.Topic,
                 context.Component == SerializationComponent.Key,
-                RecordName,
+                s_recordName,
                 cancellationToken)
             : default;
     }
@@ -361,18 +361,18 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
                 if (preparedSubject is not null)
                 {
                     ruleSubject = preparedSubject;
-                    schema = _schemaRegistry.GetSchemaSync(schemaId, ruleSubject, SchemaRegistryTimeout);
+                    schema = _schemaRegistry.GetSchemaSync(schemaId, ruleSubject, s_schemaRegistryTimeout);
                 }
                 else if (_config.RuleExecutor is not null && _subjectNames is null)
                 {
                     ruleSubject = SubjectNameResolver.GetTopicSubjectName(
                         context.Topic,
                         context.Component == SerializationComponent.Key);
-                    schema = _schemaRegistry.GetSchemaSync(schemaId, ruleSubject, SchemaRegistryTimeout);
+                    schema = _schemaRegistry.GetSchemaSync(schemaId, ruleSubject, s_schemaRegistryTimeout);
                 }
                 else
                 {
-                    schema = _schemaRegistry.GetSchemaSync(schemaId, SchemaRegistryTimeout);
+                    schema = _schemaRegistry.GetSchemaSync(schemaId, s_schemaRegistryTimeout);
                 }
             }
             catch (Exception exception) when (_config.SkipSchemaValidation &&
@@ -444,7 +444,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
             string subject = validationSubject ?? GetSubjectName(schemaId, schema, context);
             if (guidSchema is null && schema is not null && ruleSubject is null)
             {
-                schema = _schemaRegistry.GetSchemaSync(schemaId, subject, SchemaRegistryTimeout);
+                schema = _schemaRegistry.GetSchemaSync(schemaId, subject, s_schemaRegistryTimeout);
             }
 
             if (_migrationRunner is null)
@@ -562,7 +562,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
         Task<GuidResolvedSchema> task = lazy.Value;
         return task.IsCompletedSuccessfully
             ? task.Result
-            : task.WaitAsync(SchemaRegistryTimeout).ConfigureAwait(false).GetAwaiter().GetResult();
+            : task.WaitAsync(s_schemaRegistryTimeout).ConfigureAwait(false).GetAwaiter().GetResult();
     }
 
     private bool HasResolvedGuidSchema(GuidTopicKey key)
@@ -598,7 +598,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
         {
             GuidResolvedSchema resolved = await SchemaRegistryOperationTimeout.ExecuteAsync(
                     cancellationToken => FetchGuidSchemaCoreAsync(key, cancellationToken),
-                    SchemaRegistryTimeout,
+                    s_schemaRegistryTimeout,
                     $"Schema GUID {key.SchemaGuid:D} resolution timed out.")
                 .ConfigureAwait(false);
             BoundedSchemaIdentityCache.RecordSuccessfulResolution(
@@ -641,7 +641,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
                     unscopedSchema,
                     key.Topic,
                     key.IsKey,
-                    RecordName,
+                    s_recordName,
                     cancellationToken)
                 .ConfigureAwait(false);
         RegisteredSchema registered = await _schemaRegistry.LookupSchemaAsync(
@@ -735,7 +735,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
                 schema,
                 context.Topic,
                 isKey,
-                RecordName)
+                s_recordName)
             ?? SubjectNameResolver.GetTopicSubjectName(context.Topic, isKey);
     }
 

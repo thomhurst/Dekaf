@@ -53,14 +53,14 @@ public sealed partial class ClientTelemetryManagerTests
     {
         // The broker throttles, and drops the deltas of, a push that arrives before its interval
         // has elapsed. Task.Delay alone can complete about a millisecond early on Linux.
-        const int pushIntervalMs = 20;
+        const int PushIntervalMs = 20;
         Task<TimeSpan>[] waits = Enumerable.Range(0, 8).Select(async _ =>
         {
             TimeSpan shortest = TimeSpan.MaxValue;
             for (int index = 0; index < 10; index++)
             {
                 long started = Stopwatch.GetTimestamp();
-                await ClientTelemetryManager.WaitForPushIntervalAsync(started, pushIntervalMs, CancellationToken.None);
+                await ClientTelemetryManager.WaitForPushIntervalAsync(started, PushIntervalMs, CancellationToken.None);
                 var elapsed = TimeSpan.FromSeconds((Stopwatch.GetTimestamp() - started) / (double)Stopwatch.Frequency);
                 if (elapsed < shortest)
                 {
@@ -73,7 +73,7 @@ public sealed partial class ClientTelemetryManagerTests
 
         TimeSpan[] shortestWaits = await Task.WhenAll(waits);
 
-        await Assert.That(shortestWaits.Min()).IsGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(pushIntervalMs + 1));
+        await Assert.That(shortestWaits.Min()).IsGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(PushIntervalMs + 1));
     }
 
     [Test]

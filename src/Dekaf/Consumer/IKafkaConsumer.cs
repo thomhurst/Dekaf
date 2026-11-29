@@ -658,10 +658,10 @@ public readonly struct ConsumeResult<TKey, TValue>
     // Reference type fields (string Topic, Headers? Headers) start as null and are explicitly set
     // before passing to deserializers, avoiding any uninitialized state issues.
     [ThreadStatic]
-    private static SerializationContext t_serializationContext;
+    private static SerializationContext s_threadSerializationContext;
 
     [ThreadStatic]
-    private static Headers? t_callerOwnedSerializationHeaders;
+    private static Headers? s_threadCallerOwnedSerializationHeaders;
 
     // Store raw Unix milliseconds instead of DateTimeOffset to avoid per-message
     // DateTimeOffset.FromUnixTimeMilliseconds() construction in the consume loop.
@@ -1006,7 +1006,7 @@ public readonly struct ConsumeResult<TKey, TValue>
 
         // Resolve the thread-static address once; each direct field access otherwise
         // emits another TLS lookup before setting or copying the context.
-        ref SerializationContext serializationContext = ref t_serializationContext;
+        ref SerializationContext serializationContext = ref s_threadSerializationContext;
         // With no caller-owned headers, both dispatch paths receive the same
         // null header context. Avoid repeated capability checks on borrowed records.
         bool keyUsesCallerOwnedHeaders = headers is not null && keyDeserializer is not null
@@ -1082,7 +1082,7 @@ public readonly struct ConsumeResult<TKey, TValue>
         IDeserializer<TKey>? keyDeserializer,
         IDeserializer<TValue>? valueDeserializer)
     {
-        ref SerializationContext serializationContext = ref t_serializationContext;
+        ref SerializationContext serializationContext = ref s_threadSerializationContext;
         if (headerWorkspace is not null)
         {
             headerRouting.CopyTo(headerWorkspace);
@@ -1178,13 +1178,13 @@ public readonly struct ConsumeResult<TKey, TValue>
     }
 
     internal static DeserializationExceptionOrigin LastDeserializationOrigin
-        => t_serializationContext.Component == SerializationComponent.Key
+        => s_threadSerializationContext.Component == SerializationComponent.Key
             ? DeserializationExceptionOrigin.Key
             : DeserializationExceptionOrigin.Value;
 
     internal static Headers GetCallerOwnedSerializationHeaders(IReadOnlyList<Header> headers)
     {
-        Headers serializationHeaders = t_callerOwnedSerializationHeaders ??= new Headers(headers.Count);
+        Headers serializationHeaders = s_threadCallerOwnedSerializationHeaders ??= new Headers(headers.Count);
         serializationHeaders.Clear();
         for (int index = 0; index < headers.Count; index++)
         {

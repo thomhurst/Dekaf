@@ -2290,16 +2290,16 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     // Deterministic test seam for watermark creation/assignment races. Thread-local static
     // storage avoids changing the production consumer's instance layout.
     [ThreadStatic]
-    private static Action? _beforeWatermarkCacheEntryCreationForTest;
+    private static Action? s_beforeWatermarkCacheEntryCreationForTest;
     internal static Action? BeforeWatermarkCacheEntryCreationForTest
     {
         get
         {
-            return _beforeWatermarkCacheEntryCreationForTest;
+            return s_beforeWatermarkCacheEntryCreationForTest;
         }
         set
         {
-            _beforeWatermarkCacheEntryCreationForTest = value;
+            s_beforeWatermarkCacheEntryCreationForTest = value;
         }
     }
     // Foreground-applied pause state. Keep at the cold field tail so the normal consume layout
@@ -17603,8 +17603,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// </summary>
     private async ValueTask CommitPendingOffsetsOnCloseAsync(CancellationToken cancellationToken)
     {
-        const int maxAttempts = 3;
-        for (int attempt = 1; attempt <= maxAttempts; attempt++)
+        const int MaxAttempts = 3;
+        for (int attempt = 1; attempt <= MaxAttempts; attempt++)
         {
             try
             {
@@ -17625,7 +17625,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             catch (Exception ex)
             {
                 LogCommitOffsetsDuringCloseFailed(ex, attempt);
-                if (attempt == maxAttempts)
+                if (attempt == MaxAttempts)
                 {
                     return;
                 }

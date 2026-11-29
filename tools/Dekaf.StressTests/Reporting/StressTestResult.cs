@@ -370,7 +370,7 @@ internal sealed class StressTestResult
         double DriftPercent,
         double SlopePercentPerMinute);
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    private static readonly JsonSerializerOptions s_jsonOptions = new()
     {
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -380,12 +380,12 @@ internal sealed class StressTestResult
 
     public string ToJson()
     {
-        return JsonSerializer.Serialize(this, JsonOptions);
+        return JsonSerializer.Serialize(this, s_jsonOptions);
     }
 
     public static StressTestResult? FromJson(string json)
     {
-        return JsonSerializer.Deserialize<StressTestResult>(json, JsonOptions);
+        return JsonSerializer.Deserialize<StressTestResult>(json, s_jsonOptions);
     }
 }
 
@@ -506,7 +506,7 @@ internal sealed class StressTestResults
         get; init;
     }
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    private static readonly JsonSerializerOptions s_jsonOptions = new()
     {
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -516,12 +516,12 @@ internal sealed class StressTestResults
 
     public string ToJson()
     {
-        return JsonSerializer.Serialize(this, JsonOptions);
+        return JsonSerializer.Serialize(this, s_jsonOptions);
     }
 
     public static StressTestResults? FromJson(string json)
     {
-        return JsonSerializer.Deserialize<StressTestResults>(json, JsonOptions);
+        return JsonSerializer.Deserialize<StressTestResults>(json, s_jsonOptions);
     }
 
     public async Task SaveAsync(string filePath)

@@ -18,7 +18,7 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
     private const int MaxCachedPreparedRuleStates = 1024;
     private const int MaxCachedGuidSchemas = 1024;
     internal const int MaxCachedPlans = 256;
-    private static readonly TimeSpan RegistryTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_registryTimeout = TimeSpan.FromSeconds(30);
 
     private readonly ISchemaRegistryClient _schemaRegistry;
     private readonly AvroDeserializerConfig _config;
@@ -97,7 +97,7 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
                 (_migrationRunner, _ruleExecutor) = SchemaRegistryMigrationRunner.Create(
                     schemaRegistry,
                     _config.RuleExecutor,
-                    RegistryTimeout);
+                    s_registryTimeout);
             }
         }
         else
@@ -610,7 +610,7 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
         string subject = GetSubjectName(
             context.Topic,
             context.Component == SerializationComponent.Key);
-        Schema scopedSchema = _schemaRegistry.GetSchemaSync(schemaId, subject, RegistryTimeout);
+        Schema scopedSchema = _schemaRegistry.GetSchemaSync(schemaId, subject, s_registryTimeout);
         if (_migrationRunner is not null)
         {
             return DeserializeWithMigration(
@@ -855,7 +855,7 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
     private AvroSchema GetValidationSchema(int schemaId, AvroPocoReaderPlan plan)
     {
         return plan.ResolvedWriterSchema ??
-        GetRuleSchema(_schemaRegistry.GetSchemaSync(schemaId, RegistryTimeout), plan);
+        GetRuleSchema(_schemaRegistry.GetSchemaSync(schemaId, s_registryTimeout), plan);
     }
 
     /// <summary>
@@ -1173,7 +1173,7 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
         {
             AvroPocoReaderPlan plan = await SchemaRegistryOperationTimeout.ExecuteAsync(
                     cancellationToken => FetchAndBuildPlanAsync(schemaId, cancellationToken),
-                    RegistryTimeout,
+                    s_registryTimeout,
                     $"Schema Registry plan resolution for schema {schemaId} timed out.")
                 .ConfigureAwait(false);
             CacheSuccessfulPlan(schemaId, plan);
@@ -1350,7 +1350,7 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
         {
             GuidResolvedSchema resolved = await SchemaRegistryOperationTimeout.ExecuteAsync(
                     cancellationToken => FetchGuidSchemaCoreAsync(key, cancellationToken),
-                    RegistryTimeout,
+                    s_registryTimeout,
                     $"Schema GUID {key.SchemaGuid:D} resolution timed out.")
                 .ConfigureAwait(false);
             BoundedSchemaIdentityCache.RecordSuccessfulResolution(

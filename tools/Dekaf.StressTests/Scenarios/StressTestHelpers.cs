@@ -171,9 +171,9 @@ internal static class StressTestHelpers
 
     internal static readonly TimeSpan OperationTimeout = TimeSpan.FromSeconds(30);
 
-    private static readonly string[] PreAllocatedKeys = CreatePreAllocatedKeys(10_000);
-    private static readonly TimeSpan ProducerEndOffsetCatchUpTimeout = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan ProducerEndOffsetCatchUpDelay = TimeSpan.FromMilliseconds(500);
+    private static readonly string[] s_preAllocatedKeys = CreatePreAllocatedKeys(10_000);
+    private static readonly TimeSpan s_producerEndOffsetCatchUpTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_producerEndOffsetCatchUpDelay = TimeSpan.FromMilliseconds(500);
 
     private static string[] CreatePreAllocatedKeys(int count)
     {
@@ -189,7 +189,7 @@ internal static class StressTestHelpers
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static string GetKey(long index)
     {
-        return PreAllocatedKeys[index % PreAllocatedKeys.Length];
+        return s_preAllocatedKeys[index % s_preAllocatedKeys.Length];
     }
 
     /// <summary>
@@ -386,7 +386,7 @@ internal static class StressTestHelpers
         }
 
         long expectedEndOffset = start + acceptedMessages;
-        DateTime deadline = DateTime.UtcNow + ProducerEndOffsetCatchUpTimeout;
+        DateTime deadline = DateTime.UtcNow + s_producerEndOffsetCatchUpTimeout;
         bool loggedWait = false;
 
         while (true)
@@ -407,7 +407,7 @@ internal static class StressTestHelpers
             {
                 string message =
                     $"end offsets still lag accepted messages after " +
-                    $"{ProducerEndOffsetCatchUpTimeout.TotalSeconds:N0}s: observed {endOffset:N0}, " +
+                    $"{s_producerEndOffsetCatchUpTimeout.TotalSeconds:N0}s: observed {endOffset:N0}, " +
                     $"target {expectedEndOffset:N0}, lag {lag:N0}";
                 Console.WriteLine($"  Error: {message}");
                 throughput.RecordError("EndOffsetCatchUpTimeout", message, operation);
@@ -422,7 +422,7 @@ internal static class StressTestHelpers
                 loggedWait = true;
             }
 
-            await Task.Delay(ProducerEndOffsetCatchUpDelay, CancellationToken.None).ConfigureAwait(false);
+            await Task.Delay(s_producerEndOffsetCatchUpDelay, CancellationToken.None).ConfigureAwait(false);
         }
     }
 

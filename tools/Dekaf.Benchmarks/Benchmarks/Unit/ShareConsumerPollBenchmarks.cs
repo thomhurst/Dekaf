@@ -24,7 +24,7 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 public class ShareConsumerPollBenchmarks
 {
     private const string Topic = "share-poll";
-    private static readonly Guid TopicId = Guid.Parse("b69e8b44-c498-4d45-b148-aaea33762965");
+    private static readonly Guid s_topicId = Guid.Parse("b69e8b44-c498-4d45-b148-aaea33762965");
     private KafkaShareConsumer<int, int> _compatibility = null!;
     private KafkaShareConsumer<int, int> _borrowed = null!;
     private MetadataManager _metadata = null!;
@@ -117,7 +117,7 @@ public class ShareConsumerPollBenchmarks
             ErrorCode = ErrorCode.None,
             Responses = [new ShareFetchResponseTopic
             {
-                TopicId = TopicId,
+                TopicId = s_topicId,
                 Partitions =
                 [
                     new ShareFetchResponsePartition
@@ -153,7 +153,7 @@ public class ShareConsumerPollBenchmarks
             {
                 ErrorCode = ErrorCode.None,
                 Name = Topic,
-                TopicId = TopicId,
+                TopicId = s_topicId,
                 Partitions = [new PartitionMetadata
                 {
                     ErrorCode = ErrorCode.None,
@@ -429,7 +429,7 @@ public class ShareConsumerPollBenchmarks
         await _metadata.DisposeAsync();
     }
 
-    private static readonly FieldInfo PendingReleaseTask = typeof(KafkaShareConsumer<int, int>)
+    private static readonly FieldInfo s_pendingReleaseTask = typeof(KafkaShareConsumer<int, int>)
         .GetField("_pendingReleaseTask", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
     internal async ValueTask PrepareUnsubscribeCycles()
@@ -455,7 +455,7 @@ public class ShareConsumerPollBenchmarks
         }
 
         _borrowed.Unsubscribe();
-        if (PendingReleaseTask.GetValue(_borrowed) is Task pending)
+        if (s_pendingReleaseTask.GetValue(_borrowed) is Task pending)
         {
             await pending;
         }
@@ -467,10 +467,10 @@ public class ShareConsumerPollBenchmarks
 
     private Action<ShareGroupHeartbeatAssignment>? _publishIdleAssignment;
     private Func<ValueTask<bool>>? _idleMoveNext;
-    private static readonly ShareGroupHeartbeatAssignment EmptyAssignment = new() { TopicPartitions = [] };
-    private static readonly ShareGroupHeartbeatAssignment AssignedPartition = new()
+    private static readonly ShareGroupHeartbeatAssignment s_emptyAssignment = new() { TopicPartitions = [] };
+    private static readonly ShareGroupHeartbeatAssignment s_assignedPartition = new()
     {
-        TopicPartitions = [new ShareGroupHeartbeatTopicPartitions { TopicId = TopicId, Partitions = [0] }]
+        TopicPartitions = [new ShareGroupHeartbeatTopicPartitions { TopicId = s_topicId, Partitions = [0] }]
     };
 
     private Func<int, CancellationToken, ValueTask>? _sendHeartbeat;
@@ -478,10 +478,10 @@ public class ShareConsumerPollBenchmarks
 
     internal void PrepareSubscriptionHeartbeats()
     {
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        object coordinator = typeof(KafkaShareConsumer<int, int>).GetField("_coordinator", flags)!.GetValue(_compatibility)!;
-        typeof(ShareConsumerCoordinator).GetField("_coordinatorId", flags)!.SetValue(coordinator, 1);
-        MethodInfo method = typeof(ShareConsumerCoordinator).GetMethod("SendShareGroupHeartbeatAsync", flags)!;
+        const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        object coordinator = typeof(KafkaShareConsumer<int, int>).GetField("_coordinator", Flags)!.GetValue(_compatibility)!;
+        typeof(ShareConsumerCoordinator).GetField("_coordinatorId", Flags)!.SetValue(coordinator, 1);
+        MethodInfo method = typeof(ShareConsumerCoordinator).GetMethod("SendShareGroupHeartbeatAsync", Flags)!;
         // Keep the same fixture compatible with the baseline, whose heartbeat reports whether it
         // carried an assignment.
         if (method.ReturnType == typeof(ValueTask))
@@ -521,10 +521,10 @@ public class ShareConsumerPollBenchmarks
     internal void PrepareIdlePolling(bool batch)
     {
         KafkaShareConsumer<int, int> consumer = batch ? _borrowed : _compatibility;
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        object coordinator = typeof(KafkaShareConsumer<int, int>).GetField("_coordinator", flags)!.GetValue(consumer)!;
+        const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        object coordinator = typeof(KafkaShareConsumer<int, int>).GetField("_coordinator", Flags)!.GetValue(consumer)!;
         _publishIdleAssignment = typeof(ShareConsumerCoordinator)
-            .GetMethod("ProcessShareGroupAssignment", flags)!
+            .GetMethod("ProcessShareGroupAssignment", Flags)!
             .CreateDelegate<Action<ShareGroupHeartbeatAssignment>>(coordinator);
         _idleMoveNext = batch ? _batches.MoveNextAsync : _records.MoveNextAsync;
         PublishEmptyAssignment();
@@ -538,11 +538,11 @@ public class ShareConsumerPollBenchmarks
 
     internal void PublishIdleAssignment()
     {
-        _publishIdleAssignment!(AssignedPartition);
+        _publishIdleAssignment!(s_assignedPartition);
     }
     internal void PublishEmptyAssignment()
     {
-        _publishIdleAssignment!(EmptyAssignment);
+        _publishIdleAssignment!(s_emptyAssignment);
     }
     private MetadataResponse? _missingLeader;
     private Timer? _metadataRestoreTimer;
@@ -562,7 +562,7 @@ public class ShareConsumerPollBenchmarks
             {
                 ErrorCode = ErrorCode.None,
                 Name = Topic,
-                TopicId = TopicId,
+                TopicId = s_topicId,
                 Partitions = [new PartitionMetadata
                 {
                     ErrorCode = ErrorCode.None,
@@ -593,10 +593,10 @@ public class ShareConsumerPollBenchmarks
         // Unlike arming after MoveNextAsync returns, this also lets the old synchronous
         // spin finish. Subsequent enumerations use the ordinary HashSet enumerator.
         _missingLeaderAssignment = new MissingLeaderAssignment(this) { new(Topic, 0) };
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
         KafkaShareConsumer<int, int> consumer = batch ? _borrowed : _compatibility;
-        object coordinator = typeof(KafkaShareConsumer<int, int>).GetField("_coordinator", flags)!.GetValue(consumer)!;
-        typeof(ShareConsumerCoordinator).GetField("_assignedPartitions", flags)!
+        object coordinator = typeof(KafkaShareConsumer<int, int>).GetField("_coordinator", Flags)!.GetValue(consumer)!;
+        typeof(ShareConsumerCoordinator).GetField("_assignedPartitions", Flags)!
             .SetValue(coordinator, _missingLeaderAssignment);
     }
 
@@ -700,14 +700,14 @@ public class ShareConsumerPollBenchmarks
     // this bypass instead of a real coordinator discovery and join.
     private static void PublishJoinedMembership(KafkaShareConsumer<int, int> consumer)
     {
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        object coordinator = typeof(KafkaShareConsumer<int, int>).GetField("_coordinator", flags)!.GetValue(consumer)!;
-        typeof(ShareConsumerCoordinator).GetField("_memberId", flags)!.SetValue(coordinator, "member-1");
-        typeof(ShareConsumerCoordinator).GetField("_coordinatorId", flags)!.SetValue(coordinator, 1);
+        const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        object coordinator = typeof(KafkaShareConsumer<int, int>).GetField("_coordinator", Flags)!.GetValue(consumer)!;
+        typeof(ShareConsumerCoordinator).GetField("_memberId", Flags)!.SetValue(coordinator, "member-1");
+        typeof(ShareConsumerCoordinator).GetField("_coordinatorId", Flags)!.SetValue(coordinator, 1);
         // Absent before Unsubscribe left the group; the gate also runs this source on that baseline.
-        typeof(ShareConsumerCoordinator).GetField("_leftGroup", flags)?.SetValue(coordinator, false);
-        typeof(ShareConsumerCoordinator).GetField("_state", flags)!.SetValue(coordinator, CoordinatorState.Stable);
-        typeof(ShareConsumerCoordinator).GetField("_assignedPartitions", flags)!
+        typeof(ShareConsumerCoordinator).GetField("_leftGroup", Flags)?.SetValue(coordinator, false);
+        typeof(ShareConsumerCoordinator).GetField("_state", Flags)!.SetValue(coordinator, CoordinatorState.Stable);
+        typeof(ShareConsumerCoordinator).GetField("_assignedPartitions", Flags)!
             .SetValue(coordinator, new HashSet<TopicPartition> { new(Topic, 0) });
     }
 

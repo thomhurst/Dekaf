@@ -268,7 +268,7 @@ public sealed partial class ShareConsumerRenewalTests
             NodeEndpoints = [],
             Responses = [new ShareFetchResponseTopic
             {
-                TopicId = TopicId,
+                TopicId = s_topicId,
                 Partitions = [new ShareFetchResponsePartition
                 {
                     PartitionIndex = 0,

@@ -16,7 +16,7 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
 {
     // Far below the 45 s default session timeout. A member that never leaves keeps
     // heartbeating, so its partitions would never move at all.
-    private static readonly TimeSpan HandOffBound = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan s_handOffBound = TimeSpan.FromSeconds(15);
 
     [Test]
     public async Task Unsubscribe_WhileConsuming_HandsAllPartitionsToRemainingMember()
@@ -38,14 +38,14 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
 
         await Assert.That(memberA.Subscription).Count().IsEqualTo(0);
         await Assert.That(() => memberB.Assignment.Count(tp => tp.Topic == topic))
-            .Eventually(count => count.IsEqualTo(4), HandOffBound);
+            .Eventually(count => count.IsEqualTo(4), s_handOffBound);
         await Assert.That(() => listenerA.RevokedSnapshot().IsSupersetOf(ownedByA))
-            .Eventually(revoked => revoked.IsTrue(), HandOffBound);
+            .Eventually(revoked => revoked.IsTrue(), s_handOffBound);
 
         // B consumes what is produced to A's former partitions.
         await ProduceToPartitionsAsync(topic, ownedByA, "after-unsubscribe");
         await Assert.That(() => loopB.ValuesFrom(topic, "after-unsubscribe").Count)
-            .Eventually(count => count.IsEqualTo(ownedByA.Count), HandOffBound);
+            .Eventually(count => count.IsEqualTo(ownedByA.Count), s_handOffBound);
 
         await Assert.That(listenerA.AssignedCallCount).IsEqualTo(assignedCallsBeforeUnsubscribe);
         await Assert.That(memberA.Assignment.Count).IsEqualTo(0);
@@ -72,16 +72,16 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
         memberA.Assign(new TopicPartition(manualTopic, 0));
 
         await Assert.That(() => memberB.Assignment.Count(tp => tp.Topic == topic))
-            .Eventually(count => count.IsEqualTo(4), HandOffBound);
+            .Eventually(count => count.IsEqualTo(4), s_handOffBound);
         await Assert.That(() => listenerA.RevokedSnapshot().IsSupersetOf(ownedByA))
-            .Eventually(revoked => revoked.IsTrue(), HandOffBound);
+            .Eventually(revoked => revoked.IsTrue(), s_handOffBound);
 
         await ProduceToPartitionsAsync(topic, ownedByA, "after-assign");
         await ProduceToPartitionsAsync(manualTopic, [0], "manual");
         await Assert.That(() => loopB.ValuesFrom(topic, "after-assign").Count)
-            .Eventually(count => count.IsEqualTo(ownedByA.Count), HandOffBound);
+            .Eventually(count => count.IsEqualTo(ownedByA.Count), s_handOffBound);
         await Assert.That(() => loopA.ValuesFrom(manualTopic, "manual").Count)
-            .Eventually(count => count.IsEqualTo(1), HandOffBound);
+            .Eventually(count => count.IsEqualTo(1), s_handOffBound);
 
         await Assert.That(listenerA.AssignedCallCount).IsEqualTo(assignedCallsBeforeAssign);
         await Assert.That(loopA.ValuesFrom(topic, "after-assign")).IsEmpty();
@@ -106,7 +106,7 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
 
         memberA.Unsubscribe();
         await Assert.That(() => memberB.Assignment.Count(tp => tp.Topic == topic))
-            .Eventually(count => count.IsEqualTo(4), HandOffBound);
+            .Eventually(count => count.IsEqualTo(4), s_handOffBound);
 
         int assignedCallsBeforeRejoin = listenerA.AssignedCallCount;
         memberA.Subscribe(topic);
@@ -116,7 +116,7 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
 
         await ProduceToPartitionsAsync(topic, ownedByA, "after-rejoin");
         await Assert.That(() => loopA.ValuesFrom(topic, "after-rejoin").Count)
-            .Eventually(count => count.IsEqualTo(ownedByA.Count), HandOffBound);
+            .Eventually(count => count.IsEqualTo(ownedByA.Count), s_handOffBound);
     }
 
     [Test]
@@ -149,7 +149,7 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
 
         await using IKafkaConsumer<string, string> memberB = await CreateGroupConsumerAsync(groupId, new RecordingListener());
         memberB.Subscribe(topic);
-        ConsumeResult<string, string>? first = await memberB.ConsumeOneAsync(HandOffBound, timeout.Token);
+        ConsumeResult<string, string>? first = await memberB.ConsumeOneAsync(s_handOffBound, timeout.Token);
 
         await Assert.That(first).IsNotNull();
         await Assert.That(first!.Value.Offset).IsEqualTo(3);
@@ -184,12 +184,12 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
         }
 
         memberA.Unsubscribe();
-        await listener.RevokedCommitted.Task.WaitAsync(HandOffBound, timeout.Token);
+        await listener.RevokedCommitted.Task.WaitAsync(s_handOffBound, timeout.Token);
 
         await ProduceToPartitionsAsync(topic, [0], "after-unsubscribe");
         await using IKafkaConsumer<string, string> memberB = await CreateGroupConsumerAsync(groupId, new RecordingListener());
         memberB.Subscribe(topic);
-        ConsumeResult<string, string>? first = await memberB.ConsumeOneAsync(HandOffBound, timeout.Token);
+        ConsumeResult<string, string>? first = await memberB.ConsumeOneAsync(s_handOffBound, timeout.Token);
 
         await Assert.That(first).IsNotNull();
         await Assert.That(first!.Value.Offset).IsEqualTo(3);
@@ -291,7 +291,7 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
         consumer.Unsubscribe();
 
         await Assert.That(async () => await CountMembersAsync(admin, groupId))
-            .Eventually(count => count.IsEqualTo(0), HandOffBound);
+            .Eventually(count => count.IsEqualTo(0), s_handOffBound);
     }
 
     internal static async Task<int> CountMembersAsync(IAdminClient admin, string groupId)

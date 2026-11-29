@@ -30,8 +30,8 @@ public sealed class ConsumerCloseLeaveBudgetTests
     {
         // The commit is stopped with the leave's reserve, half of the budget, still left. That
         // gives the leave and the rest of close 2.5 s, which a loaded runner still meets (#3630).
-        const int closeBudgetMs = 5_000;
-        var harness = new Harness(defaultApiTimeoutMs: closeBudgetMs);
+        const int CloseBudgetMs = 5_000;
+        var harness = new Harness(defaultApiTimeoutMs: CloseBudgetMs);
         // The coordinator swallows the commit: no response ever comes, only the token ends it.
         harness.OnOffsetCommit = static async (_, token) =>
         {

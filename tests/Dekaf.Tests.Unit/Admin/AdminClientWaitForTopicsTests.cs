@@ -65,7 +65,7 @@ public sealed class AdminClientWaitForTopicsTests
     [Test]
     public async Task WaitForTopicsAsync_LaterTopicNonRetriable_ThrowsEvenWhileEarlierTopicIsMissing()
     {
-        const string unauthorizedTopic = "unauthorized-topic";
+        const string UnauthorizedTopic = "unauthorized-topic";
         (AdminClient admin, ConcurrentQueue<MetadataRequest> _) = CreateAdmin(() => new MetadataResponse
         {
             Brokers = [new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 }],
@@ -74,16 +74,16 @@ public sealed class AdminClientWaitForTopicsTests
             Topics =
             [
                 CreateTopic(ErrorCode.UnknownTopicOrPartition, partitions: []),
-                CreateTopic(ErrorCode.TopicAuthorizationFailed, partitions: [], unauthorizedTopic)
+                CreateTopic(ErrorCode.TopicAuthorizationFailed, partitions: [], UnauthorizedTopic)
             ]
         });
 
         KafkaException? error = await Assert.ThrowsAsync<KafkaException>(() => admin.WaitForTopicsAsync(
-            [TopicName, unauthorizedTopic],
+            [TopicName, UnauthorizedTopic],
             new WaitForTopicsOptions { TimeoutMs = 60_000 }).AsTask());
 
         await Assert.That(error!.ErrorCode).IsEqualTo(ErrorCode.TopicAuthorizationFailed);
-        await Assert.That(error.Message).Contains(unauthorizedTopic);
+        await Assert.That(error.Message).Contains(UnauthorizedTopic);
     }
 
     [Test]

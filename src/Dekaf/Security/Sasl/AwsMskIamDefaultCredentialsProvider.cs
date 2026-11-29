@@ -8,7 +8,7 @@ namespace Dekaf.Security.Sasl;
 /// </summary>
 public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvider
 {
-    private static readonly HttpClient SharedHttpClient = new()
+    private static readonly HttpClient s_sharedHttpClient = new()
     {
         Timeout = TimeSpan.FromSeconds(2)
     };
@@ -31,7 +31,7 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
     /// Creates the default AWS credentials provider.
     /// </summary>
     public AwsMskIamDefaultCredentialsProvider(string? profileName = null, string? region = null)
-        : this(SharedHttpClient, profileName, region)
+        : this(s_sharedHttpClient, profileName, region)
     {
     }
 

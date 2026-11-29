@@ -12,16 +12,16 @@ namespace Dekaf.Tests.Integration;
 [ClassDataSource<BrokerScaleOutKafkaContainer>(Shared = SharedType.PerTestSession)]
 public sealed class BrokerScaleOutIntegrationTests(BrokerScaleOutKafkaContainer kafka)
 {
-    private static readonly int[] InitialReplicas = [1, 2];
-    private static readonly int[] ScaleOutReplicas = [3, 2];
+    private static readonly int[] s_initialReplicas = [1, 2];
+    private static readonly int[] s_scaleOutReplicas = [3, 2];
 
     [Test]
     [Timeout(240_000)]
     public async Task Clients_DiscoverAndRouteThroughBrokerAddedMidRun(
         CancellationToken cancellationToken)
     {
-        const int messagesBeforeScaleOut = 20;
-        const int messagesAfterScaleOut = 20;
+        const int MessagesBeforeScaleOut = 20;
+        const int MessagesAfterScaleOut = 20;
         string topic = $"broker-scale-out-{Guid.NewGuid():N}";
         var partition = new TopicPartition(topic, 0);
 
@@ -39,7 +39,7 @@ public sealed class BrokerScaleOutIntegrationTests(BrokerScaleOutKafkaContainer 
                 ReplicationFactor = -1,
                 ReplicaAssignments = new Dictionary<int, IReadOnlyList<int>>
                 {
-                    [0] = InitialReplicas
+                    [0] = s_initialReplicas
                 },
                 Configs = new Dictionary<string, string>
                 {
@@ -50,13 +50,13 @@ public sealed class BrokerScaleOutIntegrationTests(BrokerScaleOutKafkaContainer 
         await WaitForAssignmentAsync(
             admin,
             topic,
-            InitialReplicas,
+            s_initialReplicas,
             expectedLeader: 1,
             cancellationToken).ConfigureAwait(false);
 
         ClusterDescription initialCluster = await admin.DescribeClusterAsync(cancellationToken).ConfigureAwait(false);
         await Assert.That(initialCluster.Nodes.Select(static node => node.NodeId))
-            .IsEquivalentTo(InitialReplicas);
+            .IsEquivalentTo(s_initialReplicas);
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
@@ -79,13 +79,13 @@ public sealed class BrokerScaleOutIntegrationTests(BrokerScaleOutKafkaContainer 
             producer,
             topic,
             start: 0,
-            count: messagesBeforeScaleOut,
+            count: MessagesBeforeScaleOut,
             cancellationToken).ConfigureAwait(false);
         await ConsumeRangeAsync(
             consumer,
             topic,
             start: 0,
-            count: messagesBeforeScaleOut,
+            count: MessagesBeforeScaleOut,
             cancellationToken).ConfigureAwait(false);
 
         await kafka.StartBrokerAsync(nodeId: 3, cancellationToken).ConfigureAwait(false);
@@ -101,28 +101,28 @@ public sealed class BrokerScaleOutIntegrationTests(BrokerScaleOutKafkaContainer 
         await admin.AlterPartitionReassignmentsAsync(
             new Dictionary<TopicPartition, Optional<NewPartitionReassignment>>
             {
-                [partition] = NewPartitionReassignment.ToReplicas(ScaleOutReplicas)
+                [partition] = NewPartitionReassignment.ToReplicas(s_scaleOutReplicas)
             },
             cancellationToken: cancellationToken).ConfigureAwait(false);
         await WaitForAssignmentAsync(
             admin,
             topic,
-            ScaleOutReplicas,
+            s_scaleOutReplicas,
             expectedLeader: 3,
             cancellationToken).ConfigureAwait(false);
 
         await ProduceRangeAsync(
             producer,
             topic,
-            start: messagesBeforeScaleOut,
-            count: messagesAfterScaleOut,
+            start: MessagesBeforeScaleOut,
+            count: MessagesAfterScaleOut,
             cancellationToken).ConfigureAwait(false);
         await producer.FlushAsync(cancellationToken).ConfigureAwait(false);
         await ConsumeRangeAsync(
             consumer,
             topic,
-            start: messagesBeforeScaleOut,
-            count: messagesAfterScaleOut,
+            start: MessagesBeforeScaleOut,
+            count: MessagesAfterScaleOut,
             cancellationToken).ConfigureAwait(false);
 
         ConsumeResult<string, string>? duplicate = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), cancellationToken)

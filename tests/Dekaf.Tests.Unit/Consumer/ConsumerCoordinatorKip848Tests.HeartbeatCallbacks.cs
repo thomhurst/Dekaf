@@ -24,7 +24,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 ? ValueTask.FromException(new OperationCanceledException("callback failed"))
                 : ValueTask.CompletedTask);
         await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
-        script.Respond = (_, _) => Joined("member-1", 6, CreateAssignment(TestTopicId, 0));
+        script.Respond = (_, _) => Joined("member-1", 6, CreateAssignment(s_testTopicId, 0));
 
         await InvokeSteadyConsumerGroupHeartbeatAsync(coordinator);
         await Assert.That(GetPrivateField<object?>(coordinator, "_heartbeatCallbackFailure")).IsNotNull();
@@ -36,7 +36,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         await Assert.That(GetPrivateField<string?>(coordinator, "_lastHeartbeatFailure")).IsEqualTo("callback failed");
         await Assert.That(GetPrivateField<object?>(coordinator, "_heartbeatCallbackFailure")).IsNull();
 
-        script.Respond = (_, _) => Joined("member-2", 1, CreateAssignment(TestTopicId, 1));
+        script.Respond = (_, _) => Joined("member-2", 1, CreateAssignment(s_testTopicId, 1));
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, cancellationToken);
         await Assert.That(coordinator.State).IsEqualTo(CoordinatorState.Stable);
         await Assert.That(coordinator.MemberId).IsEqualTo("member-2");
@@ -56,14 +56,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 ? ValueTask.FromException(new OperationCanceledException("old callback failed"))
                 : ValueTask.CompletedTask);
         await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
-        script.Respond = (_, _) => Joined("member-1", 6, CreateAssignment(TestTopicId, 0));
+        script.Respond = (_, _) => Joined("member-1", 6, CreateAssignment(s_testTopicId, 0));
         await InvokeSteadyConsumerGroupHeartbeatAsync(coordinator);
         await Assert.That(GetPrivateField<object?>(coordinator, "_heartbeatCallbackFailure")).IsNotNull();
 
         // A foreground fence replaces the membership before the heartbeat observes its failure.
         await InvokePartitionsLostAsync(coordinator, coordinator.Assignment.ToArray());
         await Assert.That(GetPrivateField<object?>(coordinator, "_heartbeatCallbackFailure")).IsNotNull();
-        script.Respond = (_, _) => Joined("member-2", 1, CreateAssignment(TestTopicId, 1));
+        script.Respond = (_, _) => Joined("member-2", 1, CreateAssignment(s_testTopicId, 1));
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, cancellationToken);
         await coordinator.StopHeartbeatAsync();
 
@@ -72,7 +72,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         script.Respond = (_, _) =>
         {
             heartbeatSent.TrySetResult();
-            return Joined("member-2", 1, CreateAssignment(TestTopicId, 1));
+            return Joined("member-2", 1, CreateAssignment(s_testTopicId, 1));
         };
         using var loopStop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         SetPrivateField(coordinator, "_heartbeatIntervalMs", 1);
@@ -108,7 +108,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         listener.OnPartitionsRevokedAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
             .Returns(call => new ValueTask(BlockAsync(call.Arg<CancellationToken>())));
         await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
-        script.Respond = (_, _) => Joined("member-1", 6, CreateAssignment(TestTopicId, 0));
+        script.Respond = (_, _) => Joined("member-1", 6, CreateAssignment(s_testTopicId, 0));
         SetPrivateField(coordinator, "_heartbeatIntervalMs", 1);
         await (ValueTask)typeof(ConsumerCoordinator).GetMethod(
             "StartConsumerProtocolHeartbeatAsync",
@@ -140,7 +140,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
             // The interrupted drain resumes and another reconciliation can acquire the lock.
             await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, cancellationToken);
-            script.Respond = (_, _) => Joined("member-1", 7, CreateAssignment(TestTopicId, 1));
+            script.Respond = (_, _) => Joined("member-1", 7, CreateAssignment(s_testTopicId, 1));
             await InvokeSteadyConsumerGroupHeartbeatAsync(coordinator).AsTask().WaitAsync(cancellationToken);
             await Assert.That(coordinator.Assignment).IsEquivalentTo([new TopicPartition("test-topic", 1)]);
             await Assert.That(GetPrivateField<object?>(coordinator, "_heartbeatCallbackFailure")).IsNull();
@@ -227,19 +227,19 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 if (stage == 0)
                 {
                     stage = 1;
-                    assignment = CreateAssignment(TestTopicId, 0, 1);
+                    assignment = CreateAssignment(s_testTopicId, 0, 1);
                 }
                 else if (stage == 1 && request.TopicPartitions is [{ Partitions.Count: 2 }])
                 {
                     // The initial assignment is acknowledged: revoke partition 1.
                     stage = 2;
-                    assignment = CreateAssignment(TestTopicId, 0);
+                    assignment = CreateAssignment(s_testTopicId, 0);
                 }
                 else if (stage == 2 && newerTarget && revokedAt > 0 && !release.Task.IsCompleted)
                 {
                     // A newer target arrives while the revocation is still blocked.
                     stage = 3;
-                    assignment = CreateAssignment(TestTopicId, 1);
+                    assignment = CreateAssignment(s_testTopicId, 1);
                 }
 
                 return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
@@ -328,7 +328,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                     MemberId = "member-1",
                     MemberEpoch = 1,
                     HeartbeatIntervalMs = 10,
-                    Assignment = CreateAssignment(TestTopicId, 0)
+                    Assignment = CreateAssignment(s_testTopicId, 0)
                 });
             });
         await using var coordinator = new ConsumerCoordinator(

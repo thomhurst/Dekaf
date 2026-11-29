@@ -767,7 +767,7 @@ public class MetadataManagerTests
         // 50 producers hit an uncached topic while no broker is reachable. They used to queue on
         // the refresh lock and run 50 back-to-back endpoint sweeps, each with its own Warning;
         // a waiter whose budget ended while still queued had no cause to report.
-        const int waiters = 50;
+        const int Waiters = 50;
         int attempts = 0;
         int joined = 0;
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -792,7 +792,7 @@ public class MetadataManagerTests
         // against waiters that a starved thread pool has not started yet.
         async ValueTask<IKafkaConnection> EndBudgetOnceAllJoinedAsync()
         {
-            await TestWait.UntilAsync(() => Volatile.Read(ref joined) == waiters, CancellationToken.None)
+            await TestWait.UntilAsync(() => Volatile.Read(ref joined) == Waiters, CancellationToken.None)
                 .ConfigureAwait(false);
             await budget.CancelAsync().ConfigureAwait(false);
             throw new SocketException((int)SocketError.ConnectionRefused);
@@ -817,8 +817,8 @@ public class MetadataManagerTests
             },
             logger);
 
-        var waits = new Task<Exception?>[waiters];
-        for (int i = 0; i < waiters; i++)
+        var waits = new Task<Exception?>[Waiters];
+        for (int i = 0; i < Waiters; i++)
         {
             waits[i] = Task.Run(async () =>
             {
@@ -1564,30 +1564,30 @@ public class MetadataManagerTests
     [Test]
     public async Task RefreshMetadataAsync_KnownBroker_ConnectsByNodeId()
     {
-        const int brokerId = 7;
-        const string host = "known-broker";
-        const int port = 9093;
+        const int BrokerId = 7;
+        const string Host = "known-broker";
+        const int Port = 9093;
         IConnectionPool pool = Substitute.For<IConnectionPool>();
         IKafkaConnection connection = Substitute.For<IKafkaConnection>();
-        pool.GetConnectionAsync(brokerId, Arg.Any<CancellationToken>())
+        pool.GetConnectionAsync(BrokerId, Arg.Any<CancellationToken>())
             .Returns(connection);
         connection.SendAsync<MetadataRequest, MetadataResponse>(
                 Arg.Any<MetadataRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
-            .Returns(CreateMetadataResponse((brokerId, host, port)));
+            .Returns(CreateMetadataResponse((BrokerId, Host, Port)));
 
         await using var manager = new MetadataManager(
             pool,
             ["bootstrap:9092"],
             new MetadataOptions { EnableBackgroundRefresh = false });
-        manager.Metadata.Update(CreateMetadataResponse((brokerId, host, port)));
+        manager.Metadata.Update(CreateMetadataResponse((BrokerId, Host, Port)));
         SetMetadataApiVersion(manager);
 
         await manager.RefreshMetadataAsync();
 
-        await pool.Received(1).GetConnectionAsync(brokerId, Arg.Any<CancellationToken>());
-        await pool.DidNotReceive().GetConnectionAsync(host, port, Arg.Any<CancellationToken>());
+        await pool.Received(1).GetConnectionAsync(BrokerId, Arg.Any<CancellationToken>());
+        await pool.DidNotReceive().GetConnectionAsync(Host, Port, Arg.Any<CancellationToken>());
     }
 
     [Test]

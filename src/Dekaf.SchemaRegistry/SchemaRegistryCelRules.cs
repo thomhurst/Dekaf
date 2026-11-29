@@ -15,14 +15,14 @@ namespace Dekaf.SchemaRegistry;
 /// </remarks>
 public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformResultHandler
 {
-    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
-    private static readonly ConditionalWeakTable<SchemaRule, ParsedCelExpression> ParsedExpressions = new();
+    private static readonly UTF8Encoding s_strictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+    private static readonly ConditionalWeakTable<SchemaRule, ParsedCelExpression> s_parsedExpressions = new();
 
     [ThreadStatic]
-    private static Utf8TextCache? t_utf8Values;
+    private static Utf8TextCache? s_threadUtf8Values;
 
     [ThreadStatic]
-    private static Utf8TextCache? t_utf8TransformOutputs;
+    private static Utf8TextCache? s_threadUtf8TransformOutputs;
 
     /// <inheritdoc />
     public string Type => "CEL";
@@ -58,7 +58,7 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
         out bool payloadChanged)
     {
         payloadChanged = false;
-        CelValue value = ParsedExpressions
+        CelValue value = s_parsedExpressions
             .GetValue(context.Rule, static rule => ParsedCelExpression.Create(rule))
             .Evaluate(payload, context);
 
@@ -94,7 +94,7 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
     {
         try
         {
-            _ = StrictUtf8.GetCharCount(payload.Span);
+            _ = s_strictUtf8.GetCharCount(payload.Span);
             return CelValue.FromUtf8(payload);
         }
         catch (DecoderFallbackException ex)
@@ -719,7 +719,7 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
     {
         return value.Kind == CelValueKind.Utf8String
             ? value.Utf8
-            : (t_utf8TransformOutputs ??= new Utf8TextCache()).GetMemory(value.String);
+            : (s_threadUtf8TransformOutputs ??= new Utf8TextCache()).GetMemory(value.String);
     }
 
     private static ReadOnlySpan<byte> GetUtf8Span(CelValue value)
@@ -729,7 +729,7 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
             return value.Utf8.Span;
         }
 
-        return (t_utf8Values ??= new Utf8TextCache()).Get(value.String);
+        return (s_threadUtf8Values ??= new Utf8TextCache()).Get(value.String);
     }
 
     private sealed class Utf8TextCache
@@ -754,7 +754,7 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
             }
 
             int slot = _count < Capacity ? _count++ : _next++ & (Capacity - 1);
-            int byteCount = StrictUtf8.GetByteCount(text);
+            int byteCount = s_strictUtf8.GetByteCount(text);
             byte[]? buffer = _buffers[slot];
             if (buffer is null || buffer.Length < byteCount)
             {
@@ -762,7 +762,7 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
                 _buffers[slot] = buffer;
             }
 
-            _lengths[slot] = StrictUtf8.GetBytes(text, buffer);
+            _lengths[slot] = s_strictUtf8.GetBytes(text, buffer);
             _texts[slot] = text;
             return buffer.AsSpan(0, _lengths[slot]);
         }
@@ -780,7 +780,7 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
             }
 
             int slot = _count < Capacity ? _count++ : _next++ & (Capacity - 1);
-            int byteCount = StrictUtf8.GetByteCount(text);
+            int byteCount = s_strictUtf8.GetByteCount(text);
             byte[]? buffer = _buffers[slot];
             if (buffer is null || buffer.Length < byteCount)
             {
@@ -788,7 +788,7 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
                 _buffers[slot] = buffer;
             }
 
-            _lengths[slot] = StrictUtf8.GetBytes(text, buffer);
+            _lengths[slot] = s_strictUtf8.GetBytes(text, buffer);
             _texts[slot] = text;
             return buffer.AsMemory(0, _lengths[slot]);
         }

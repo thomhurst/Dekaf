@@ -14,8 +14,8 @@ namespace Dekaf.Tests.Unit.Consumer;
 /// </summary>
 public class BuildFetchResultTests
 {
-    private static readonly int[] ExpectedForgottenPartitions = [0, 2];
-    private static readonly int[] ExpectedSingleForgottenPartition = [0];
+    private static readonly int[] s_expectedForgottenPartitions = [0, 2];
+    private static readonly int[] s_expectedSingleForgottenPartition = [0];
 
     private static (Dictionary<string, List<(FetchRequestPartition, TopicPartition)>> Template, TopicPartition Tp)
         CreateSinglePartitionTemplate(string topic = "topic-a", int partition = 0)
@@ -403,7 +403,7 @@ public class BuildFetchResultTests
 
         await Assert.That(result[0].Topic).IsEqualTo("topic-a");
         await Assert.That(result[0].TopicId).IsEqualTo(topicId);
-        await Assert.That(result[0].Partitions).IsEquivalentTo(ExpectedForgottenPartitions);
+        await Assert.That(result[0].Partitions).IsEquivalentTo(s_expectedForgottenPartitions);
     }
 
     [Test]
@@ -431,6 +431,6 @@ public class BuildFetchResultTests
         List<ForgottenTopic> result = KafkaConsumer<string, string>.BuildForgottenTopicsData(forgottenPartitions);
         partitions.Add(1);
 
-        await Assert.That(result[0].Partitions).IsEquivalentTo(ExpectedSingleForgottenPartition);
+        await Assert.That(result[0].Partitions).IsEquivalentTo(s_expectedSingleForgottenPartition);
     }
 }

@@ -13,7 +13,7 @@ namespace Dekaf.Compression.Lz4;
 public sealed class Lz4CompressionCodec : ICompressionCodecWithLevel
 {
     [ThreadStatic]
-    private static ExceptionTrackingBufferWriter? t_decompressionDestination;
+    private static ExceptionTrackingBufferWriter? s_threadDecompressionDestination;
 
     private readonly LZ4EncoderSettings _encoderSettings;
 
@@ -105,11 +105,11 @@ public sealed class Lz4CompressionCodec : ICompressionCodecWithLevel
 
     private static ExceptionTrackingBufferWriter GetTrackedDestination(IBufferWriter<byte> destination)
     {
-        ExceptionTrackingBufferWriter? trackedDestination = t_decompressionDestination;
+        ExceptionTrackingBufferWriter? trackedDestination = s_threadDecompressionDestination;
         if (trackedDestination is null)
         {
             trackedDestination = new ExceptionTrackingBufferWriter();
-            t_decompressionDestination = trackedDestination;
+            s_threadDecompressionDestination = trackedDestination;
         }
         else if (trackedDestination.IsInUse)
         {

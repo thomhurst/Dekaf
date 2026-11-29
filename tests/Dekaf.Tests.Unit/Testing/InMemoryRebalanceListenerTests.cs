@@ -8,8 +8,8 @@ namespace Dekaf.Tests.Unit.Testing;
 
 public sealed class InMemoryRebalanceListenerTests
 {
-    private static readonly TopicPartition Partition0 = new("topic", 0);
-    private static readonly TopicPartition Partition1 = new("topic", 1);
+    private static readonly TopicPartition s_partition0 = new("topic", 0);
+    private static readonly TopicPartition s_partition1 = new("topic", 1);
 
     [Test]
     public async Task Subscribe_ReportsAssignedPartitionsOnNextConsume()
@@ -212,7 +212,7 @@ public sealed class InMemoryRebalanceListenerTests
         await first.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(listener.Events).IsEquivalentTo(["assigned topic-0,topic-1", "revoked topic-1"], CollectionOrdering.Matching);
-        await Assert.That(cluster.GetCommittedOffset("group", Partition1)).IsEqualTo(2);
+        await Assert.That(cluster.GetCommittedOffset("group", s_partition1)).IsEqualTo(2);
     }
 
     [Test]
@@ -232,7 +232,7 @@ public sealed class InMemoryRebalanceListenerTests
 
         second.Subscribe("topic");
         await second.ConsumeOneAsync(TimeSpan.Zero);
-        await Assert.That(second.Assignment).IsEquivalentTo([Partition1]);
+        await Assert.That(second.Assignment).IsEquivalentTo([s_partition1]);
 
         await Assert.That(records.MoveNext()).IsFalse();
     }
@@ -278,7 +278,7 @@ public sealed class InMemoryRebalanceListenerTests
         consumer.Unsubscribe();
 
         await Assert.That(listener.Events).IsEquivalentTo(["assigned topic-0", "revoked topic-0"], CollectionOrdering.Matching);
-        await Assert.That(cluster.GetCommittedOffset("group", Partition0)).IsEqualTo(1);
+        await Assert.That(cluster.GetCommittedOffset("group", s_partition0)).IsEqualTo(1);
     }
 
     [Test]
@@ -296,7 +296,7 @@ public sealed class InMemoryRebalanceListenerTests
         await consumer.DisposeAsync();
 
         await Assert.That(listener.Events).IsEquivalentTo(["assigned topic-0", "revoked topic-0"], CollectionOrdering.Matching);
-        await Assert.That(cluster.GetCommittedOffset("group", Partition0)).IsEqualTo(1);
+        await Assert.That(cluster.GetCommittedOffset("group", s_partition0)).IsEqualTo(1);
     }
 
     [Test]
@@ -376,8 +376,8 @@ public sealed class InMemoryRebalanceListenerTests
         await first.DisposeAsync();
 
         await Assert.That(overlapped).IsFalse();
-        await Assert.That(cluster.GetCommittedOffset("group", Partition0)).IsEqualTo(1);
-        await Assert.That(cluster.GetCommittedOffset("group", Partition1)).IsEqualTo(1);
+        await Assert.That(cluster.GetCommittedOffset("group", s_partition0)).IsEqualTo(1);
+        await Assert.That(cluster.GetCommittedOffset("group", s_partition1)).IsEqualTo(1);
     }
 
     [Test]
@@ -401,7 +401,7 @@ public sealed class InMemoryRebalanceListenerTests
         await consumer.CloseAsync();
 
         await Assert.That(listener.Events).IsEquivalentTo(["assigned topic-0", "revoked topic-0"], CollectionOrdering.Matching);
-        await Assert.That(cluster.GetCommittedOffset("group", Partition0)).IsEqualTo(1);
+        await Assert.That(cluster.GetCommittedOffset("group", s_partition0)).IsEqualTo(1);
     }
 
     [Test]
@@ -418,7 +418,7 @@ public sealed class InMemoryRebalanceListenerTests
         await consumer.CommitAsync();
 
         await Assert.That(listener.Events).IsEquivalentTo(["assigned topic-0"], CollectionOrdering.Matching);
-        await Assert.That(cluster.GetCommittedOffset("group", Partition0)).IsNull();
+        await Assert.That(cluster.GetCommittedOffset("group", s_partition0)).IsNull();
     }
 
     [Test]
@@ -454,11 +454,11 @@ public sealed class InMemoryRebalanceListenerTests
         consumer.Subscribe("topic");
         await Assert.That((await consumer.ConsumeOneAsync(TimeSpan.Zero))!.Value.Offset).IsEqualTo(0);
 
-        consumer.Assign(Partition1);
+        consumer.Assign(s_partition1);
         await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(listener.Events).IsEquivalentTo(["assigned topic-0,topic-1", "revoked topic-0,topic-1"], CollectionOrdering.Matching);
-        await Assert.That(cluster.GetCommittedOffset("group", Partition0)).IsEqualTo(1);
+        await Assert.That(cluster.GetCommittedOffset("group", s_partition0)).IsEqualTo(1);
     }
 
     [Test]
@@ -472,11 +472,11 @@ public sealed class InMemoryRebalanceListenerTests
         consumer.Subscribe("topic");
         await Assert.That((await consumer.ConsumeOneAsync(TimeSpan.Zero))!.Value.Offset).IsEqualTo(0);
 
-        consumer.Assign(Partition0);
+        consumer.Assign(s_partition0);
         await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(listener.Events).IsEquivalentTo(["assigned topic-0", "revoked topic-0"], CollectionOrdering.Matching);
-        await Assert.That(cluster.GetCommittedOffset("group", Partition0)).IsEqualTo(1);
+        await Assert.That(cluster.GetCommittedOffset("group", s_partition0)).IsEqualTo(1);
     }
 
     [Test]
@@ -623,7 +623,7 @@ public sealed class InMemoryRebalanceListenerTests
         await consumer.DisposeAsync();
 
         await Assert.That(listener.Events).IsEquivalentTo(["assigned topic-0", "lost topic-0"], CollectionOrdering.Matching);
-        await Assert.That(cluster.GetCommittedOffset("group", Partition0)).IsNull();
+        await Assert.That(cluster.GetCommittedOffset("group", s_partition0)).IsNull();
     }
 
     [Test]
@@ -638,12 +638,12 @@ public sealed class InMemoryRebalanceListenerTests
         await Assert.That((await consumer.ConsumeOneAsync(TimeSpan.Zero))!.Value.Offset).IsEqualTo(0);
 
         cluster.RemoveConsumerGroupMembers("group", [new ConsumerGroupMemberIdentity { MemberId = "a" }]);
-        consumer.Assign(Partition1);
+        consumer.Assign(s_partition1);
         await consumer.CommitAsync();
         await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(listener.Events).IsEquivalentTo(["assigned topic-0,topic-1", "lost topic-0,topic-1"], CollectionOrdering.Matching);
-        await Assert.That(cluster.GetCommittedOffset("group", Partition0)).IsNull();
+        await Assert.That(cluster.GetCommittedOffset("group", s_partition0)).IsNull();
     }
 
     [Test]
@@ -769,7 +769,7 @@ public sealed class InMemoryRebalanceListenerTests
         await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(listener.Events).IsEquivalentTo(["assigned topic-0", "revoked topic-0"], CollectionOrdering.Matching);
-        await Assert.That(cluster.GetCommittedOffset("group", Partition0)).IsEqualTo(1);
+        await Assert.That(cluster.GetCommittedOffset("group", s_partition0)).IsEqualTo(1);
     }
 
     [Test]
@@ -809,7 +809,7 @@ public sealed class InMemoryRebalanceListenerTests
         await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(listener.Events).IsEquivalentTo(["assigned topic-0", "revoked topic-0", "assigned other-0"], CollectionOrdering.Matching);
-        await Assert.That(cluster.GetCommittedOffset("group", Partition0)).IsEqualTo(1);
+        await Assert.That(cluster.GetCommittedOffset("group", s_partition0)).IsEqualTo(1);
     }
 
     [Test]
@@ -848,7 +848,7 @@ public sealed class InMemoryRebalanceListenerTests
         await close;
 
         await Assert.That(listener.Events).IsEquivalentTo(["assigned topic-0", "revoked topic-0"], CollectionOrdering.Matching);
-        await Assert.That(cluster.GetCommittedOffset("group", Partition0)).IsEqualTo(1);
+        await Assert.That(cluster.GetCommittedOffset("group", s_partition0)).IsEqualTo(1);
     }
 
     [Test]
@@ -876,7 +876,7 @@ public sealed class InMemoryRebalanceListenerTests
         var listener = new RecordingListener();
         await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener);
 
-        consumer.Assign(Partition0, Partition1);
+        consumer.Assign(s_partition0, s_partition1);
         await consumer.ConsumeOneAsync(TimeSpan.Zero);
         consumer.Unassign();
         await consumer.CloseAsync();
@@ -893,7 +893,7 @@ public sealed class InMemoryRebalanceListenerTests
         consumer.Subscribe("topic");
         await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
-        consumer.Assign(Partition0);
+        consumer.Assign(s_partition0);
         await consumer.ConsumeOneAsync(TimeSpan.Zero);
         await consumer.CloseAsync();
 

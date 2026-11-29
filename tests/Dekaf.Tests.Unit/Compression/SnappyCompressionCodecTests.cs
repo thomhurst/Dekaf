@@ -350,8 +350,8 @@ public class SnappyCompressionCodecTests
 
     private static int CountXerialBlocks(ReadOnlySpan<byte> compressed)
     {
-        const int headerSize = 16;
-        int offset = headerSize;
+        const int HeaderSize = 16;
+        int offset = HeaderSize;
         int blocks = 0;
 
         while (offset < compressed.Length)

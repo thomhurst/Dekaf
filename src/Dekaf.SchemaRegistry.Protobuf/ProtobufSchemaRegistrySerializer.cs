@@ -34,7 +34,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
     private const string RegistrySerializedRootName = "default";
     private const string SerializedSchemaFormat = "serialized";
     private const int MaxAssociatedNameInvalidationRetries = 4;
-    private static readonly TimeSpan SchemaRegistryTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_schemaRegistryTimeout = TimeSpan.FromSeconds(30);
 
     private readonly ISchemaRegistryClient _schemaRegistry;
     private readonly ProtobufSerializerConfig _config;
@@ -480,7 +480,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
             subject,
             topic,
             isKey,
-            SchemaRegistryTimeout);
+            s_schemaRegistryTimeout);
 
         return new SubjectSchemaIdCache.SubjectSchemaIdCacheEntry(
             new SubjectSchemaIdCache.SubjectSchemaIdCacheKey(topic, isKey),
@@ -637,7 +637,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
     {
         return SchemaRegistryOperationTimeout.ExecuteAsync(
             cancellationToken => ResolveSchemaAsync(subject, topic, isKey, cancellationToken),
-            SchemaRegistryTimeout,
+            s_schemaRegistryTimeout,
             "Schema Registry resolution timed out.");
     }
 
@@ -1215,7 +1215,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
     {
         return SchemaRegistryOperationTimeout.ExecuteAsync(
             cancellationToken => ResolveDependencyAsync(subject, schema, cancellationToken),
-            SchemaRegistryTimeout,
+            s_schemaRegistryTimeout,
             "Schema Registry reference resolution timed out.");
     }
 

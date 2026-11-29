@@ -25,9 +25,9 @@ public class CustomCaServerCertificateValidationTests
 
     // One validity window, in whole seconds, for every certificate: an issued certificate may not
     // outlive its issuer, and revocation checks need a window around the current time.
-    private static readonly DateTimeOffset NotBefore =
+    private static readonly DateTimeOffset s_notBefore =
         DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.AddDays(-1).ToUnixTimeSeconds());
-    private static readonly DateTimeOffset NotAfter = NotBefore.AddDays(31);
+    private static readonly DateTimeOffset s_notAfter = s_notBefore.AddDays(31);
 
     [Test]
     public async Task IntermediateInHandshakeExtraStore_ValidatesAgainstRootOnlyTrust()
@@ -274,11 +274,11 @@ public class CustomCaServerCertificateValidationTests
         if (issuer is null)
         {
             var generator = X509SignatureGenerator.CreateForRSA(rsa, RSASignaturePadding.Pkcs1);
-            using X509Certificate2 selfSigned = request.Create(request.SubjectName, generator, NotBefore, NotAfter, serialNumber);
+            using X509Certificate2 selfSigned = request.Create(request.SubjectName, generator, s_notBefore, s_notAfter, serialNumber);
             return selfSigned.CopyWithPrivateKey(rsa);
         }
 
-        using X509Certificate2 issued = request.Create(issuer, NotBefore, NotAfter, serialNumber);
+        using X509Certificate2 issued = request.Create(issuer, s_notBefore, s_notAfter, serialNumber);
         return issued.CopyWithPrivateKey(rsa);
     }
 

@@ -5,7 +5,7 @@ namespace Dekaf.Networking;
 /// </summary>
 internal static class RetiredConnectionDisposer
 {
-    private static readonly TimeSpan DrainPollInterval = TimeSpan.FromMilliseconds(10);
+    private static readonly TimeSpan s_drainPollInterval = TimeSpan.FromMilliseconds(10);
 
     public static async ValueTask DrainAndDisposeAsync(
         IKafkaConnection connection,
@@ -17,7 +17,7 @@ internal static class RetiredConnectionDisposer
         {
             while (retirableConnection.LeaseCount > 0)
             {
-                await Task.Delay(DrainPollInterval, cancellationToken).ConfigureAwait(false);
+                await Task.Delay(s_drainPollInterval, cancellationToken).ConfigureAwait(false);
             }
 
             retirableConnection.CompleteRetirement();
@@ -26,7 +26,7 @@ internal static class RetiredConnectionDisposer
         // A send may have entered immediately before retirement was sealed.
         while (HasActiveWork(connection))
         {
-            await Task.Delay(DrainPollInterval, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(s_drainPollInterval, cancellationToken).ConfigureAwait(false);
         }
 
         await connection.DisposeAsync().ConfigureAwait(false);

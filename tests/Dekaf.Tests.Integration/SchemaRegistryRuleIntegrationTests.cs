@@ -35,7 +35,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
     public async Task RegisteredAvroCsfleRule_ProduceConsume_RoundTripsTaggedField(
         string algorithm, string? deletedKey, bool versioned, bool shared, CancellationToken cancellationToken)
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "EncryptedPayment",
@@ -82,7 +82,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
         await registryClient.RegisterSchemaAsync($"{topic}-value", new Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = schemaText,
+            SchemaString = SchemaText,
             RuleSet = new SchemaRuleSet { DomainRules = [rule] }
         }, cancellationToken);
         var kms = new LocalKmsProvider(new Dictionary<string, byte[]>(StringComparer.Ordinal)
@@ -93,7 +93,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
         [
             new SchemaRegistryCsfleRuleHandler(registryClient, shared ? [] : [kms])
         ]);
-        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
+        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(SchemaText);
         var record = new GenericRecord(avroSchema);
         record.Add("id", "payment-1");
         record.Add("secret", "account-secret");
@@ -537,14 +537,14 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
             new XorRuleHandler("DOMAIN-XOR", 0x25, calls)
         ]);
 
-        const string jsonSchemaText = """{ "type": "string", "title": "JsonWriteRule" }""";
+        const string JsonSchemaText = """{ "type": "string", "title": "JsonWriteRule" }""";
         await registryClient.RegisterSchemaAsync(
             $"{jsonTopic}-value",
-            CreateSchema(SchemaType.Json, jsonSchemaText),
+            CreateSchema(SchemaType.Json, JsonSchemaText),
             cancellationToken);
         await using var jsonSerializer = new JsonSchemaRegistrySerializer<string>(
             registryClient,
-            jsonSchemaText,
+            JsonSchemaText,
             SchemaRegistryRuleJsonContext.Default.String,
             new JsonSchemaSerializerConfig
             {
@@ -555,7 +555,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
         var jsonOutput = new ArrayBufferWriter<byte>();
         jsonSerializer.Serialize("json-payload", ref jsonOutput, CreateContext(jsonTopic));
 
-        const string avroSchemaText = """
+        const string AvroSchemaText = """
             {
               "type": "record",
               "name": "AvroWriteRule",
@@ -563,7 +563,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
               "fields": [{ "name": "value", "type": "string" }]
             }
             """;
-        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(avroSchemaText);
+        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(AvroSchemaText);
         await registryClient.RegisterSchemaAsync(
             $"{avroTopic}-value",
             CreateSchema(SchemaType.Avro, avroSchema.ToString()),
@@ -628,7 +628,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
     [Test]
     public async Task RegisteredJsonInlineRules_ProduceConsumeAndRejectInvalidPayload(CancellationToken cancellationToken)
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "object",
               "properties": {
@@ -647,7 +647,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
         await registryClient.RegisterSchemaAsync($"{topic}-value", new Schema
         {
             SchemaType = SchemaType.Json,
-            SchemaString = schemaText
+            SchemaString = SchemaText
         }, cancellationToken);
         var validationOptions = new JsonSchemaValidationOptions
         {
@@ -657,7 +657,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
         };
         await using var serializer = new JsonSchemaRegistrySerializer<InlineValidationPayload>(
             registryClient,
-            schemaText,
+            SchemaText,
             SchemaRegistryRuleJsonContext.Default.InlineValidationPayload,
             validationOptions,
             autoRegisterSchemas: false);

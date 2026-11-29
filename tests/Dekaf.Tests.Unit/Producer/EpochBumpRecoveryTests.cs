@@ -14,9 +14,9 @@ namespace Dekaf.Tests.Unit.Producer;
 /// </summary>
 public sealed class EpochBumpRecoveryTests
 {
-    private static readonly TopicPartition Tp0 = new("test-topic", 0);
-    private static readonly TopicPartition Tp1 = new("test-topic", 1);
-    private static readonly TopicPartition Tp2 = new("other-topic", 0);
+    private static readonly TopicPartition s_tp0 = new("test-topic", 0);
+    private static readonly TopicPartition s_tp1 = new("test-topic", 1);
+    private static readonly TopicPartition s_tp2 = new("other-topic", 0);
 
     #region RecordBatch.WithProducerState Tests
 
@@ -358,7 +358,7 @@ public sealed class EpochBumpRecoveryTests
         ReadyBatch batch = pool.Rent();
 
         var entry = new InflightEntry();
-        entry.Initialize(Tp0, baseSequence: 0, recordCount: 1);
+        entry.Initialize(s_tp0, baseSequence: 0, recordCount: 1);
         batch.InflightEntry = entry;
 
         // Set an initial RecordBatch via reflection (ReadyBatch needs Initialize which is complex)
@@ -416,7 +416,7 @@ public sealed class EpochBumpRecoveryTests
 
         // Set other properties
         var entry = new InflightEntry();
-        entry.Initialize(Tp0, 0, 1);
+        entry.Initialize(s_tp0, 0, 1);
         batch.InflightEntry = entry;
 
         // Rewrite
@@ -437,18 +437,18 @@ public sealed class EpochBumpRecoveryTests
         var options = new ProducerOptions { BootstrapServers = ["localhost:9092"] };
         var accumulator = new RecordAccumulator(options);
 
-        int seq0 = accumulator.GetAndIncrementSequence(Tp0, 5);
-        int seq1 = accumulator.GetAndIncrementSequence(Tp0, 3);
+        int seq0 = accumulator.GetAndIncrementSequence(s_tp0, 5);
+        int seq1 = accumulator.GetAndIncrementSequence(s_tp0, 3);
 
         await Assert.That(seq0).IsEqualTo(0);
         await Assert.That(seq1).IsEqualTo(5);
 
         accumulator.ResetSequenceNumbers();
 
-        int seqAfterReset = accumulator.GetAndIncrementSequence(Tp0, 2);
+        int seqAfterReset = accumulator.GetAndIncrementSequence(s_tp0, 2);
         await Assert.That(seqAfterReset).IsEqualTo(0);
 
-        int seqNext = accumulator.GetAndIncrementSequence(Tp0, 4);
+        int seqNext = accumulator.GetAndIncrementSequence(s_tp0, 4);
         await Assert.That(seqNext).IsEqualTo(2);
 
         await accumulator.DisposeAsync();
@@ -460,15 +460,15 @@ public sealed class EpochBumpRecoveryTests
         var options = new ProducerOptions { BootstrapServers = ["localhost:9092"] };
         var accumulator = new RecordAccumulator(options);
 
-        accumulator.GetAndIncrementSequence(Tp0, 10);
-        accumulator.GetAndIncrementSequence(Tp1, 20);
-        accumulator.GetAndIncrementSequence(Tp2, 30);
+        accumulator.GetAndIncrementSequence(s_tp0, 10);
+        accumulator.GetAndIncrementSequence(s_tp1, 20);
+        accumulator.GetAndIncrementSequence(s_tp2, 30);
 
         accumulator.ResetSequenceNumbers();
 
-        int seq0 = accumulator.GetAndIncrementSequence(Tp0, 1);
-        int seq1 = accumulator.GetAndIncrementSequence(Tp1, 1);
-        int seq2 = accumulator.GetAndIncrementSequence(Tp2, 1);
+        int seq0 = accumulator.GetAndIncrementSequence(s_tp0, 1);
+        int seq1 = accumulator.GetAndIncrementSequence(s_tp1, 1);
+        int seq2 = accumulator.GetAndIncrementSequence(s_tp2, 1);
 
         await Assert.That(seq0).IsEqualTo(0);
         await Assert.That(seq1).IsEqualTo(0);
@@ -483,11 +483,11 @@ public sealed class EpochBumpRecoveryTests
         var options = new ProducerOptions { BootstrapServers = ["localhost:9092"] };
         var accumulator = new RecordAccumulator(options);
 
-        accumulator.GetAndIncrementSequence(Tp0, 5);
+        accumulator.GetAndIncrementSequence(s_tp0, 5);
         accumulator.ResetSequenceNumbers();
         accumulator.ResetSequenceNumbers(); // Double reset should not throw
 
-        int seq = accumulator.GetAndIncrementSequence(Tp0, 1);
+        int seq = accumulator.GetAndIncrementSequence(s_tp0, 1);
         await Assert.That(seq).IsEqualTo(0);
 
         await accumulator.DisposeAsync();
@@ -502,7 +502,7 @@ public sealed class EpochBumpRecoveryTests
         // Reset with no sequences ever created
         accumulator.ResetSequenceNumbers();
 
-        int seq = accumulator.GetAndIncrementSequence(Tp0, 1);
+        int seq = accumulator.GetAndIncrementSequence(s_tp0, 1);
         await Assert.That(seq).IsEqualTo(0);
 
         await accumulator.DisposeAsync();
@@ -551,7 +551,7 @@ public sealed class EpochBumpRecoveryTests
 
         // After reset, sequences should start from 0
         accumulator.ResetSequenceNumbers();
-        int seq = accumulator.GetAndIncrementSequence(Tp0, 1);
+        int seq = accumulator.GetAndIncrementSequence(s_tp0, 1);
         await Assert.That(seq).IsEqualTo(0);
 
         await accumulator.DisposeAsync();
@@ -567,7 +567,7 @@ public sealed class EpochBumpRecoveryTests
         accumulator.ProducerId = 100;
         accumulator.ProducerEpoch = 1;
 
-        accumulator.GetAndIncrementSequence(Tp0, 10);
+        accumulator.GetAndIncrementSequence(s_tp0, 10);
 
         // Simulate epoch bump: update state and reset sequences
         accumulator.ProducerId = 100;
@@ -578,7 +578,7 @@ public sealed class EpochBumpRecoveryTests
         await Assert.That(accumulator.ProducerEpoch).IsEqualTo((short)2);
 
         // Sequences start from 0 with new epoch
-        int seq = accumulator.GetAndIncrementSequence(Tp0, 5);
+        int seq = accumulator.GetAndIncrementSequence(s_tp0, 5);
         await Assert.That(seq).IsEqualTo(0);
 
         await accumulator.DisposeAsync();
@@ -594,13 +594,13 @@ public sealed class EpochBumpRecoveryTests
         var current = new ProducerIdAndEpoch(100, 2);
         var untouchedPartition = new TopicPartition("test-topic", 1);
         accumulator.PublishProducerState(previous);
-        accumulator.GetAndIncrementSequence(Tp0, 10, previous, out _);
+        accumulator.GetAndIncrementSequence(s_tp0, 10, previous, out _);
         accumulator.GetAndIncrementSequence(untouchedPartition, 10, previous, out _);
         accumulator.PublishProducerState(current);
 
         // Another send loop restarts Tp0 under the current state.
         var restartState = (ProducerIdAndEpoch?)current;
-        InflightEntry restartEntry = accumulator.RegisterWithNextSequence(tracker, Tp0, 3, -1, ref restartState, out bool restarted)!;
+        InflightEntry restartEntry = accumulator.RegisterWithNextSequence(tracker, s_tp0, 3, -1, ref restartState, out bool restarted)!;
         await Assert.That(restartEntry.BaseSequence).IsEqualTo(0);
         await Assert.That(restarted).IsTrue();
         await Assert.That(restartState).IsSameReferenceAs(current);
@@ -608,7 +608,7 @@ public sealed class EpochBumpRecoveryTests
         // A loop still holding the previous snapshot gets the current state's next sequence, and
         // the state it belongs to, instead of a current-state sequence under the previous epoch.
         var stampState = (ProducerIdAndEpoch?)previous;
-        InflightEntry followEntry = accumulator.RegisterWithNextSequence(tracker, Tp0, 2, -1, ref stampState, out restarted)!;
+        InflightEntry followEntry = accumulator.RegisterWithNextSequence(tracker, s_tp0, 2, -1, ref stampState, out restarted)!;
         await Assert.That(followEntry.BaseSequence).IsEqualTo(3);
         await Assert.That(restarted).IsFalse();
         await Assert.That(stampState).IsSameReferenceAs(current);
@@ -638,15 +638,15 @@ public sealed class EpochBumpRecoveryTests
         var stateB = new ProducerIdAndEpoch(100, 2);
         var stateC = new ProducerIdAndEpoch(100, 3);
         accumulator.PublishProducerState(stateA);
-        accumulator.GetAndIncrementSequence(Tp0, 10, stateA, out _);
+        accumulator.GetAndIncrementSequence(s_tp0, 10, stateA, out _);
         accumulator.PublishProducerState(stateB);
         var restartState = (ProducerIdAndEpoch?)stateB;
-        tracker.Complete(accumulator.RegisterWithNextSequence(tracker, Tp0, 4, -1, ref restartState, out bool restarted)!);
+        tracker.Complete(accumulator.RegisterWithNextSequence(tracker, s_tp0, 4, -1, ref restartState, out bool restarted)!);
         await Assert.That(restarted).IsTrue();
         accumulator.PublishProducerState(stateC);
 
         var stampState = (ProducerIdAndEpoch?)stateA;
-        InflightEntry entry = accumulator.RegisterWithNextSequence(tracker, Tp0, 2, -1, ref stampState, out restarted)!;
+        InflightEntry entry = accumulator.RegisterWithNextSequence(tracker, s_tp0, 2, -1, ref stampState, out restarted)!;
 
         await Assert.That(entry.BaseSequence).IsEqualTo(4);
         await Assert.That(restarted).IsFalse();
@@ -670,30 +670,30 @@ public sealed class EpochBumpRecoveryTests
         var previous = new ProducerIdAndEpoch(100, 1);
         var current = new ProducerIdAndEpoch(100, 2);
         accumulator.PublishProducerState(previous);
-        accumulator.GetAndIncrementSequence(Tp0, 10, previous, out _);
+        accumulator.GetAndIncrementSequence(s_tp0, 10, previous, out _);
         var otherLoopState = (ProducerIdAndEpoch?)previous;
-        InflightEntry otherLoopEntry = accumulator.RegisterWithNextSequence(tracker, Tp0, 5, -1, ref otherLoopState, out _)!;
+        InflightEntry otherLoopEntry = accumulator.RegisterWithNextSequence(tracker, s_tp0, 5, -1, ref otherLoopState, out _)!;
         accumulator.PublishProducerState(current);
 
         var stampState = (ProducerIdAndEpoch?)current;
-        InflightEntry? entry = accumulator.RegisterWithNextSequence(tracker, Tp0, 2, -1, ref stampState, out bool restarted);
+        InflightEntry? entry = accumulator.RegisterWithNextSequence(tracker, s_tp0, 2, -1, ref stampState, out bool restarted);
         await Assert.That(entry).IsNull();
         await Assert.That(restarted).IsFalse();
         await Assert.That(stampState).IsSameReferenceAs(current);
-        await Assert.That(tracker.GetInflightCount(Tp0)).IsEqualTo(1);
-        await Assert.That(accumulator.HasStaleSequenceState(Tp0, current)).IsTrue();
+        await Assert.That(tracker.GetInflightCount(s_tp0)).IsEqualTo(1);
+        await Assert.That(accumulator.HasStaleSequenceState(s_tp0, current)).IsTrue();
 
         // Nothing was claimed: a loop still under the previous state continues right after the
         // other loop's batch.
         var previousState = (ProducerIdAndEpoch?)previous;
-        InflightEntry previousEntry = accumulator.RegisterWithNextSequence(tracker, Tp0, 1, -1, ref previousState, out _)!;
+        InflightEntry previousEntry = accumulator.RegisterWithNextSequence(tracker, s_tp0, 1, -1, ref previousState, out _)!;
         await Assert.That(previousEntry.BaseSequence).IsEqualTo(15);
         await Assert.That(previousState).IsSameReferenceAs(previous);
 
         tracker.Complete(otherLoopEntry);
         tracker.Complete(previousEntry);
         stampState = current;
-        InflightEntry restartEntry = accumulator.RegisterWithNextSequence(tracker, Tp0, 3, -1, ref stampState, out restarted)!;
+        InflightEntry restartEntry = accumulator.RegisterWithNextSequence(tracker, s_tp0, 3, -1, ref stampState, out restarted)!;
         await Assert.That(restartEntry.BaseSequence).IsEqualTo(0);
         await Assert.That(restarted).IsTrue();
         await Assert.That(stampState).IsSameReferenceAs(current);
@@ -714,14 +714,14 @@ public sealed class EpochBumpRecoveryTests
         var current = new ProducerIdAndEpoch(100, 2);
         accumulator.PublishProducerState(previous);
         var state = (ProducerIdAndEpoch?)previous;
-        InflightEntry rejected = accumulator.RegisterWithNextSequence(tracker, Tp0, 5, -1, ref state, out _)!;
-        InflightEntry successor = accumulator.RegisterWithNextSequence(tracker, Tp0, 5, -1, ref state, out _)!;
+        InflightEntry rejected = accumulator.RegisterWithNextSequence(tracker, s_tp0, 5, -1, ref state, out _)!;
+        InflightEntry successor = accumulator.RegisterWithNextSequence(tracker, s_tp0, 5, -1, ref state, out _)!;
         accumulator.PublishProducerState(current);
         int rejectedSequence = rejected.BaseSequence;
         tracker.Complete(rejected);
 
         var stampState = (ProducerIdAndEpoch?)current;
-        InflightEntry entry = accumulator.RegisterWithNextSequence(tracker, Tp0, 5, rejectedSequence, ref stampState, out bool restarted)!;
+        InflightEntry entry = accumulator.RegisterWithNextSequence(tracker, s_tp0, 5, rejectedSequence, ref stampState, out bool restarted)!;
         await Assert.That(successor.BaseSequence).IsEqualTo(5);
         await Assert.That(entry.BaseSequence).IsEqualTo(0);
         await Assert.That(restarted).IsTrue();
@@ -743,42 +743,42 @@ public sealed class EpochBumpRecoveryTests
         var current = new ProducerIdAndEpoch(100, 2);
         accumulator.PublishProducerState(previous);
         var state = (ProducerIdAndEpoch?)previous;
-        InflightEntry rejected = accumulator.RegisterWithNextSequence(tracker, Tp0, 5, -1, ref state, out _)!;
-        InflightEntry successor1 = accumulator.RegisterWithNextSequence(tracker, Tp0, 5, -1, ref state, out _)!;
-        InflightEntry successor2 = accumulator.RegisterWithNextSequence(tracker, Tp0, 5, -1, ref state, out _)!;
+        InflightEntry rejected = accumulator.RegisterWithNextSequence(tracker, s_tp0, 5, -1, ref state, out _)!;
+        InflightEntry successor1 = accumulator.RegisterWithNextSequence(tracker, s_tp0, 5, -1, ref state, out _)!;
+        InflightEntry successor2 = accumulator.RegisterWithNextSequence(tracker, s_tp0, 5, -1, ref state, out _)!;
         accumulator.PublishProducerState(current);
         tracker.Complete(rejected);
 
         var stampState = (ProducerIdAndEpoch?)current;
-        InflightEntry head = accumulator.RegisterWithNextSequence(tracker, Tp0, 5, 0, ref stampState, out bool restarted)!;
+        InflightEntry head = accumulator.RegisterWithNextSequence(tracker, s_tp0, 5, 0, ref stampState, out bool restarted)!;
         await Assert.That(head.BaseSequence).IsEqualTo(0);
         await Assert.That(restarted).IsTrue();
 
         // A fresh batch, under the current state or a loop's outdated one, is refused.
         stampState = current;
-        await Assert.That(accumulator.RegisterWithNextSequence(tracker, Tp0, 1, -1, ref stampState, out _)).IsNull();
+        await Assert.That(accumulator.RegisterWithNextSequence(tracker, s_tp0, 1, -1, ref stampState, out _)).IsNull();
         stampState = previous;
-        await Assert.That(accumulator.RegisterWithNextSequence(tracker, Tp0, 1, -1, ref stampState, out _)).IsNull();
-        await Assert.That(tracker.IsRestartFencedBefore(Tp0, -1)).IsTrue();
+        await Assert.That(accumulator.RegisterWithNextSequence(tracker, s_tp0, 1, -1, ref stampState, out _)).IsNull();
+        await Assert.That(tracker.IsRestartFencedBefore(s_tp0, -1)).IsTrue();
         await Assert.That(tracker.AnyInflightPartition(static (_, _) => false, 0)).IsTrue();
 
         // S2 rejected first: it waits for S1, which comes before it.
         tracker.Complete(successor2);
         stampState = current;
-        await Assert.That(accumulator.RegisterWithNextSequence(tracker, Tp0, 5, 10, ref stampState, out _)).IsNull();
+        await Assert.That(accumulator.RegisterWithNextSequence(tracker, s_tp0, 5, 10, ref stampState, out _)).IsNull();
 
         // S1, then S2, are re-stamped right behind the head; then the fence is lifted.
         tracker.Complete(successor1);
         stampState = current;
-        InflightEntry restamped1 = accumulator.RegisterWithNextSequence(tracker, Tp0, 5, 5, ref stampState, out restarted)!;
+        InflightEntry restamped1 = accumulator.RegisterWithNextSequence(tracker, s_tp0, 5, 5, ref stampState, out restarted)!;
         await Assert.That(restamped1.BaseSequence).IsEqualTo(5);
         await Assert.That(restarted).IsFalse();
-        InflightEntry restamped2 = accumulator.RegisterWithNextSequence(tracker, Tp0, 5, 10, ref stampState, out _)!;
+        InflightEntry restamped2 = accumulator.RegisterWithNextSequence(tracker, s_tp0, 5, 10, ref stampState, out _)!;
         await Assert.That(restamped2.BaseSequence).IsEqualTo(10);
-        InflightEntry fresh = accumulator.RegisterWithNextSequence(tracker, Tp0, 1, -1, ref stampState, out _)!;
+        InflightEntry fresh = accumulator.RegisterWithNextSequence(tracker, s_tp0, 1, -1, ref stampState, out _)!;
         await Assert.That(fresh.BaseSequence).IsEqualTo(15);
         await Assert.That(stampState).IsSameReferenceAs(current);
-        await Assert.That(tracker.IsRestartFencedBefore(Tp0, -1)).IsFalse();
+        await Assert.That(tracker.IsRestartFencedBefore(s_tp0, -1)).IsFalse();
         await Assert.That(tracker.AnyInflightPartition(static (_, _) => false, 0)).IsFalse();
 
         await accumulator.DisposeAsync();
@@ -793,7 +793,7 @@ public sealed class EpochBumpRecoveryTests
     {
         var tracker = new PartitionInflightTracker();
 
-        InflightEntry entry = tracker.Register(Tp0, baseSequence: 0, recordCount: 5);
+        InflightEntry entry = tracker.Register(s_tp0, baseSequence: 0, recordCount: 5);
 
         await Assert.That(tracker.IsHeadOfLine(entry)).IsTrue();
 
@@ -805,8 +805,8 @@ public sealed class EpochBumpRecoveryTests
     {
         var tracker = new PartitionInflightTracker();
 
-        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 5);
-        InflightEntry entry2 = tracker.Register(Tp0, baseSequence: 5, recordCount: 3);
+        InflightEntry entry1 = tracker.Register(s_tp0, baseSequence: 0, recordCount: 5);
+        InflightEntry entry2 = tracker.Register(s_tp0, baseSequence: 5, recordCount: 3);
 
         await Assert.That(tracker.IsHeadOfLine(entry1)).IsTrue();
         await Assert.That(tracker.IsHeadOfLine(entry2)).IsFalse();
@@ -823,11 +823,11 @@ public sealed class EpochBumpRecoveryTests
     {
         var tracker = new PartitionInflightTracker();
 
-        tracker.Register(Tp0, baseSequence: 0, recordCount: 5);
+        tracker.Register(s_tp0, baseSequence: 0, recordCount: 5);
 
         // Create an entry for a partition not in tracker
         var otherEntry = new InflightEntry();
-        otherEntry.Initialize(Tp2, 0, 1);
+        otherEntry.Initialize(s_tp2, 0, 1);
 
         await Assert.That(tracker.IsHeadOfLine(otherEntry)).IsTrue();
     }
@@ -837,9 +837,9 @@ public sealed class EpochBumpRecoveryTests
     {
         var tracker = new PartitionInflightTracker();
 
-        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 5);
-        InflightEntry entry2 = tracker.Register(Tp0, baseSequence: 5, recordCount: 5);
-        InflightEntry entry3 = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
+        InflightEntry entry1 = tracker.Register(s_tp0, baseSequence: 0, recordCount: 5);
+        InflightEntry entry2 = tracker.Register(s_tp0, baseSequence: 5, recordCount: 5);
+        InflightEntry entry3 = tracker.Register(s_tp0, baseSequence: 10, recordCount: 5);
 
         await Assert.That(tracker.IsHeadOfLine(entry1)).IsTrue();
         await Assert.That(tracker.IsHeadOfLine(entry2)).IsFalse();
@@ -862,15 +862,15 @@ public sealed class EpochBumpRecoveryTests
     {
         var tracker = new PartitionInflightTracker();
 
-        InflightEntry entryP0 = tracker.Register(Tp0, baseSequence: 0, recordCount: 5);
-        InflightEntry entryP1 = tracker.Register(Tp1, baseSequence: 0, recordCount: 5);
+        InflightEntry entryP0 = tracker.Register(s_tp0, baseSequence: 0, recordCount: 5);
+        InflightEntry entryP1 = tracker.Register(s_tp1, baseSequence: 0, recordCount: 5);
 
         // Both are heads of their respective partitions
         await Assert.That(tracker.IsHeadOfLine(entryP0)).IsTrue();
         await Assert.That(tracker.IsHeadOfLine(entryP1)).IsTrue();
 
         // Add successor to partition 0 only
-        InflightEntry entryP0b = tracker.Register(Tp0, baseSequence: 5, recordCount: 3);
+        InflightEntry entryP0b = tracker.Register(s_tp0, baseSequence: 5, recordCount: 3);
         await Assert.That(tracker.IsHeadOfLine(entryP0b)).IsFalse();
         await Assert.That(tracker.IsHeadOfLine(entryP1)).IsTrue(); // Unaffected
 
@@ -889,14 +889,14 @@ public sealed class EpochBumpRecoveryTests
         // 4. New entry should be head
         var tracker = new PartitionInflightTracker();
 
-        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 5);
+        InflightEntry entry1 = tracker.Register(s_tp0, baseSequence: 0, recordCount: 5);
         await Assert.That(tracker.IsHeadOfLine(entry1)).IsTrue();
 
         // Simulate epoch bump: complete old entry, re-register with new sequence
         tracker.Complete(entry1);
-        await Assert.That(tracker.GetInflightCount(Tp0)).IsEqualTo(0);
+        await Assert.That(tracker.GetInflightCount(s_tp0)).IsEqualTo(0);
 
-        InflightEntry entry1Rewritten = tracker.Register(Tp0, baseSequence: 0, recordCount: 5);
+        InflightEntry entry1Rewritten = tracker.Register(s_tp0, baseSequence: 0, recordCount: 5);
         await Assert.That(tracker.IsHeadOfLine(entry1Rewritten)).IsTrue();
 
         tracker.Complete(entry1Rewritten);
@@ -910,8 +910,8 @@ public sealed class EpochBumpRecoveryTests
         // entry2 was non-head → after entry1 completes, entry2 becomes head
         var tracker = new PartitionInflightTracker();
 
-        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 5);
-        InflightEntry entry2 = tracker.Register(Tp0, baseSequence: 5, recordCount: 3);
+        InflightEntry entry1 = tracker.Register(s_tp0, baseSequence: 0, recordCount: 5);
+        InflightEntry entry2 = tracker.Register(s_tp0, baseSequence: 5, recordCount: 3);
 
         await Assert.That(tracker.IsHeadOfLine(entry1)).IsTrue();
         await Assert.That(tracker.IsHeadOfLine(entry2)).IsFalse();
@@ -923,7 +923,7 @@ public sealed class EpochBumpRecoveryTests
         await Assert.That(tracker.IsHeadOfLine(entry2)).IsTrue();
 
         // entry1 re-registers with new sequence (post-bump)
-        InflightEntry entry1New = tracker.Register(Tp0, baseSequence: 0, recordCount: 5);
+        InflightEntry entry1New = tracker.Register(s_tp0, baseSequence: 0, recordCount: 5);
 
         // entry2 is still head (registered before entry1New)
         await Assert.That(tracker.IsHeadOfLine(entry2)).IsTrue();
@@ -1232,17 +1232,17 @@ public sealed class EpochBumpRecoveryTests
         var tracker = new PartitionInflightTracker();
 
         // Step 1: Initial state — produce a batch
-        int seq0 = accumulator.GetAndIncrementSequence(Tp0, 10);
+        int seq0 = accumulator.GetAndIncrementSequence(s_tp0, 10);
         await Assert.That(seq0).IsEqualTo(0);
 
-        InflightEntry entry0 = tracker.Register(Tp0, seq0, 10);
+        InflightEntry entry0 = tracker.Register(s_tp0, seq0, 10);
         await Assert.That(tracker.IsHeadOfLine(entry0)).IsTrue();
 
         // Step 2: Another batch follows
-        int seq1 = accumulator.GetAndIncrementSequence(Tp0, 5);
+        int seq1 = accumulator.GetAndIncrementSequence(s_tp0, 5);
         await Assert.That(seq1).IsEqualTo(10);
 
-        InflightEntry entry1 = tracker.Register(Tp0, seq1, 5);
+        InflightEntry entry1 = tracker.Register(s_tp0, seq1, 5);
         await Assert.That(tracker.IsHeadOfLine(entry1)).IsFalse();
 
         // Step 3: entry0 gets OOSN (head of line) → epoch bump
@@ -1254,20 +1254,20 @@ public sealed class EpochBumpRecoveryTests
         accumulator.ResetSequenceNumbers();
 
         // 3c: Get new sequence and re-register
-        int newSeq0 = accumulator.GetAndIncrementSequence(Tp0, 10);
+        int newSeq0 = accumulator.GetAndIncrementSequence(s_tp0, 10);
         await Assert.That(newSeq0).IsEqualTo(0);
 
-        InflightEntry newEntry0 = tracker.Register(Tp0, newSeq0, 10);
+        InflightEntry newEntry0 = tracker.Register(s_tp0, newSeq0, 10);
 
         // entry1 is still in the tracker (pre-bump), newEntry0 is at the tail
         await Assert.That(tracker.IsHeadOfLine(entry1)).IsTrue();
         await Assert.That(tracker.IsHeadOfLine(newEntry0)).IsFalse();
-        await Assert.That(tracker.GetInflightCount(Tp0)).IsEqualTo(2);
+        await Assert.That(tracker.GetInflightCount(s_tp0)).IsEqualTo(2);
 
         // Cleanup
         tracker.Complete(entry1);
         tracker.Complete(newEntry0);
-        await Assert.That(tracker.GetInflightCount(Tp0)).IsEqualTo(0);
+        await Assert.That(tracker.GetInflightCount(s_tp0)).IsEqualTo(0);
 
         await accumulator.DisposeAsync();
     }
@@ -1282,22 +1282,22 @@ public sealed class EpochBumpRecoveryTests
         var tracker = new PartitionInflightTracker();
 
         // Produce to two partitions
-        int seqP0 = accumulator.GetAndIncrementSequence(Tp0, 10);
-        int seqP1 = accumulator.GetAndIncrementSequence(Tp1, 20);
-        InflightEntry entryP0 = tracker.Register(Tp0, seqP0, 10);
-        InflightEntry entryP1 = tracker.Register(Tp1, seqP1, 20);
+        int seqP0 = accumulator.GetAndIncrementSequence(s_tp0, 10);
+        int seqP1 = accumulator.GetAndIncrementSequence(s_tp1, 20);
+        InflightEntry entryP0 = tracker.Register(s_tp0, seqP0, 10);
+        InflightEntry entryP1 = tracker.Register(s_tp1, seqP1, 20);
 
         // Epoch bump (resets ALL sequences)
         accumulator.ResetSequenceNumbers();
 
         // Both partitions start from 0
-        int newSeqP0 = accumulator.GetAndIncrementSequence(Tp0, 5);
-        int newSeqP1 = accumulator.GetAndIncrementSequence(Tp1, 5);
+        int newSeqP0 = accumulator.GetAndIncrementSequence(s_tp0, 5);
+        int newSeqP1 = accumulator.GetAndIncrementSequence(s_tp1, 5);
         await Assert.That(newSeqP0).IsEqualTo(0);
         await Assert.That(newSeqP1).IsEqualTo(0);
 
         // But inflight entries for unaffected partition are still tracked
-        await Assert.That(tracker.GetInflightCount(Tp1)).IsEqualTo(1);
+        await Assert.That(tracker.GetInflightCount(s_tp1)).IsEqualTo(1);
         await Assert.That(tracker.IsHeadOfLine(entryP1)).IsTrue();
 
         tracker.Complete(entryP0);
@@ -1367,8 +1367,8 @@ public sealed class EpochBumpRecoveryTests
         var tracker = new PartitionInflightTracker();
 
         // Batch was sealed with old epoch
-        int oldSeq = accumulator.GetAndIncrementSequence(Tp0, 5);
-        InflightEntry entry = tracker.Register(Tp0, oldSeq, 5);
+        int oldSeq = accumulator.GetAndIncrementSequence(s_tp0, 5);
+        InflightEntry entry = tracker.Register(s_tp0, oldSeq, 5);
 
         var records = new List<Record>
         {
@@ -1400,14 +1400,14 @@ public sealed class EpochBumpRecoveryTests
         tracker.Complete(entry);
 
         // Get new sequence and rewrite
-        int newSeq = accumulator.GetAndIncrementSequence(Tp0, 5);
+        int newSeq = accumulator.GetAndIncrementSequence(s_tp0, 5);
         await Assert.That(newSeq).IsEqualTo(0);
 
         RecordBatch rewritten = staleBatch.WithProducerState(
             accumulator.ProducerId, currentEpoch, newSeq);
 
         // Re-register with tracker
-        InflightEntry newEntry = tracker.Register(Tp0, newSeq, 5);
+        InflightEntry newEntry = tracker.Register(s_tp0, newSeq, 5);
 
         // Verify rewritten batch
         await Assert.That(rewritten.ProducerEpoch).IsEqualTo((short)2);
@@ -1437,8 +1437,8 @@ public sealed class EpochBumpRecoveryTests
 
         // Initial state
         accumulator.ProducerEpoch = 1;
-        accumulator.GetAndIncrementSequence(Tp0, 10);
-        accumulator.GetAndIncrementSequence(Tp1, 20);
+        accumulator.GetAndIncrementSequence(s_tp0, 10);
+        accumulator.GetAndIncrementSequence(s_tp1, 20);
 
         // First caller bumps: expectedEpoch=1, currentEpoch=1 → proceed
         short expectedEpoch = 1;
@@ -1454,7 +1454,7 @@ public sealed class EpochBumpRecoveryTests
         await Assert.That(currentEpoch).IsNotEqualTo(expectedEpoch);
 
         // Sequences were reset by first caller
-        int seq = accumulator.GetAndIncrementSequence(Tp0, 1);
+        int seq = accumulator.GetAndIncrementSequence(s_tp0, 1);
         await Assert.That(seq).IsEqualTo(0);
 
         await accumulator.DisposeAsync();
@@ -1530,7 +1530,7 @@ public sealed class EpochBumpRecoveryTests
         ReadyBatch batch = pool.Rent();
 
         var entry = new InflightEntry();
-        entry.Initialize(Tp0, baseSequence: 0, recordCount: 10);
+        entry.Initialize(s_tp0, baseSequence: 0, recordCount: 10);
         batch.InflightEntry = entry;
 
         await Assert.That(batch.InflightEntry).IsNotNull();
@@ -1555,25 +1555,25 @@ public sealed class EpochBumpRecoveryTests
         var epoch1 = new ProducerIdAndEpoch(1234, 1);
         var epoch2 = new ProducerIdAndEpoch(1234, 2);
         accumulator.PublishProducerState(epoch1);
-        accumulator.GetAndIncrementSequence(Tp0, 10);
+        accumulator.GetAndIncrementSequence(s_tp0, 10);
 
         // First send under epoch 1 restarts at 0 and continues from there.
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 4, epoch1, out bool restarted)).IsEqualTo(0);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp0, 4, epoch1, out bool restarted)).IsEqualTo(0);
         await Assert.That(restarted).IsTrue();
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 1, epoch1, out restarted)).IsEqualTo(4);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp0, 1, epoch1, out restarted)).IsEqualTo(4);
         await Assert.That(restarted).IsFalse();
 
         // A bump publishes epoch 2: the partition is stale until its next send restarts it once.
         accumulator.PublishProducerState(epoch2);
-        await Assert.That(accumulator.HasStaleSequenceState(Tp0, epoch2)).IsTrue();
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 3, epoch2, out restarted)).IsEqualTo(0);
+        await Assert.That(accumulator.HasStaleSequenceState(s_tp0, epoch2)).IsTrue();
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp0, 3, epoch2, out restarted)).IsEqualTo(0);
         await Assert.That(restarted).IsTrue();
-        await Assert.That(accumulator.HasStaleSequenceState(Tp0, epoch2)).IsFalse();
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 1, epoch2, out restarted)).IsEqualTo(3);
+        await Assert.That(accumulator.HasStaleSequenceState(s_tp0, epoch2)).IsFalse();
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp0, 1, epoch2, out restarted)).IsEqualTo(3);
         await Assert.That(restarted).IsFalse();
 
         // A send loop that still holds epoch 1 must not zero sequences 0..3 in flight under epoch 2.
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 1, epoch1, out restarted)).IsEqualTo(4);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp0, 1, epoch1, out restarted)).IsEqualTo(4);
         await Assert.That(restarted).IsFalse();
 
         await accumulator.DisposeAsync();
@@ -1589,23 +1589,23 @@ public sealed class EpochBumpRecoveryTests
         var epoch1 = new ProducerIdAndEpoch(1234, 1);
         var epoch2 = new ProducerIdAndEpoch(1234, 2);
         accumulator.PublishProducerState(epoch1);
-        accumulator.GetAndIncrementSequence(Tp0, 10, epoch1, out _);
-        accumulator.GetAndIncrementSequence(Tp1, 20, epoch1, out _);
-        accumulator.GetAndIncrementSequence(Tp2, 30, epoch1, out _);
+        accumulator.GetAndIncrementSequence(s_tp0, 10, epoch1, out _);
+        accumulator.GetAndIncrementSequence(s_tp1, 20, epoch1, out _);
+        accumulator.GetAndIncrementSequence(s_tp2, 30, epoch1, out _);
 
         accumulator.PublishProducerState(epoch2);
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 1, epoch2, out bool restarted)).IsEqualTo(0);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp0, 1, epoch2, out bool restarted)).IsEqualTo(0);
         await Assert.That(restarted).IsTrue();
 
-        await Assert.That(accumulator.HasStaleSequenceState(Tp0, epoch2)).IsFalse();
-        await Assert.That(accumulator.HasStaleSequenceState(Tp1, epoch2)).IsTrue();
-        await Assert.That(accumulator.HasStaleSequenceState(Tp2, epoch2)).IsTrue();
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp1, 1)).IsEqualTo(20);
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp2, 1)).IsEqualTo(30);
+        await Assert.That(accumulator.HasStaleSequenceState(s_tp0, epoch2)).IsFalse();
+        await Assert.That(accumulator.HasStaleSequenceState(s_tp1, epoch2)).IsTrue();
+        await Assert.That(accumulator.HasStaleSequenceState(s_tp2, epoch2)).IsTrue();
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp1, 1)).IsEqualTo(20);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp2, 1)).IsEqualTo(30);
 
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp1, 1, epoch2, out restarted)).IsEqualTo(0);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp1, 1, epoch2, out restarted)).IsEqualTo(0);
         await Assert.That(restarted).IsTrue();
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp2, 1, epoch2, out restarted)).IsEqualTo(0);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp2, 1, epoch2, out restarted)).IsEqualTo(0);
         await Assert.That(restarted).IsTrue();
 
         await accumulator.DisposeAsync();
@@ -1619,15 +1619,15 @@ public sealed class EpochBumpRecoveryTests
         var options = new ProducerOptions { BootstrapServers = ["localhost:9092"] };
         var accumulator = new RecordAccumulator(options);
         var unpublished = new ProducerIdAndEpoch(1234, 1);
-        accumulator.GetAndIncrementSequence(Tp0, 10);
+        accumulator.GetAndIncrementSequence(s_tp0, 10);
 
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 1, unpublished, out bool restarted)).IsEqualTo(10);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp0, 1, unpublished, out bool restarted)).IsEqualTo(10);
         await Assert.That(restarted).IsFalse();
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 1, null, out restarted)).IsEqualTo(11);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp0, 1, null, out restarted)).IsEqualTo(11);
         await Assert.That(restarted).IsFalse();
 
         // A partition that never assigned a sequence has nothing on the wire to wait for.
-        await Assert.That(accumulator.HasStaleSequenceState(Tp1, unpublished)).IsFalse();
+        await Assert.That(accumulator.HasStaleSequenceState(s_tp1, unpublished)).IsFalse();
 
         await accumulator.DisposeAsync();
     }
@@ -1641,22 +1641,22 @@ public sealed class EpochBumpRecoveryTests
         // new ID behind a request still pending under the old one.
         var options = new ProducerOptions { BootstrapServers = ["localhost:9092"] };
         var accumulator = new RecordAccumulator(options);
-        accumulator.GetAndIncrementSequence(Tp0, 10);
-        accumulator.GetAndIncrementSequence(Tp1, 20);
+        accumulator.GetAndIncrementSequence(s_tp0, 10);
+        accumulator.GetAndIncrementSequence(s_tp1, 20);
 
         var replaced = new ProducerIdAndEpoch(5678, 0);
         accumulator.ResetSequenceNumbers(replaced);
 
-        await Assert.That(accumulator.HasStaleSequenceState(Tp0, replaced)).IsTrue();
-        await Assert.That(accumulator.HasStaleSequenceState(Tp1, replaced)).IsTrue();
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 5, replaced, out bool restarted)).IsEqualTo(0);
+        await Assert.That(accumulator.HasStaleSequenceState(s_tp0, replaced)).IsTrue();
+        await Assert.That(accumulator.HasStaleSequenceState(s_tp1, replaced)).IsTrue();
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp0, 5, replaced, out bool restarted)).IsEqualTo(0);
         await Assert.That(restarted).IsTrue();
-        await Assert.That(accumulator.HasStaleSequenceState(Tp0, replaced)).IsFalse();
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp1, 6, replaced, out restarted)).IsEqualTo(0);
+        await Assert.That(accumulator.HasStaleSequenceState(s_tp0, replaced)).IsFalse();
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp1, 6, replaced, out restarted)).IsEqualTo(0);
         await Assert.That(restarted).IsTrue();
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 1, replaced, out restarted)).IsEqualTo(5);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp0, 1, replaced, out restarted)).IsEqualTo(5);
         await Assert.That(restarted).IsFalse();
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp1, 1, replaced, out _)).IsEqualTo(6);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp1, 1, replaced, out _)).IsEqualTo(6);
 
         await accumulator.DisposeAsync();
     }
@@ -1686,18 +1686,18 @@ public sealed class EpochBumpRecoveryTests
         var options = new ProducerOptions { BootstrapServers = ["localhost:9092"] };
         var accumulator = new RecordAccumulator(options);
 
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, int.MaxValue - 5)).IsEqualTo(0);
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 4)).IsEqualTo(int.MaxValue - 5);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp0, int.MaxValue - 5)).IsEqualTo(0);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp0, 4)).IsEqualTo(int.MaxValue - 5);
         // Straddles the end: int.MaxValue - 1, int.MaxValue, 0, 1.
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 4)).IsEqualTo(int.MaxValue - 1);
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 3)).IsEqualTo(2);
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 1)).IsEqualTo(5);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp0, 4)).IsEqualTo(int.MaxValue - 1);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp0, 3)).IsEqualTo(2);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp0, 1)).IsEqualTo(5);
 
         // Ends exactly on int.MaxValue: the next batch starts at 0.
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp1, int.MaxValue)).IsEqualTo(0);
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp1, 1)).IsEqualTo(int.MaxValue);
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp1, 2)).IsEqualTo(0);
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp1, 1)).IsEqualTo(2);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp1, int.MaxValue)).IsEqualTo(0);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp1, 1)).IsEqualTo(int.MaxValue);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp1, 2)).IsEqualTo(0);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp1, 1)).IsEqualTo(2);
 
         await accumulator.DisposeAsync();
     }
@@ -1711,13 +1711,13 @@ public sealed class EpochBumpRecoveryTests
         var accumulator = new RecordAccumulator(options);
         var epoch1 = new ProducerIdAndEpoch(1234, 1);
         accumulator.PublishProducerState(epoch1);
-        accumulator.GetAndIncrementSequence(Tp0, 10, epoch1, out _);
+        accumulator.GetAndIncrementSequence(s_tp0, 10, epoch1, out _);
 
         accumulator.ResetSequenceNumbers();
 
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 1)).IsEqualTo(0);
-        await Assert.That(accumulator.HasStaleSequenceState(Tp0, epoch1)).IsTrue();
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 2, epoch1, out bool restarted)).IsEqualTo(0);
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp0, 1)).IsEqualTo(0);
+        await Assert.That(accumulator.HasStaleSequenceState(s_tp0, epoch1)).IsTrue();
+        await Assert.That(accumulator.GetAndIncrementSequence(s_tp0, 2, epoch1, out bool restarted)).IsEqualTo(0);
         await Assert.That(restarted).IsTrue();
 
         await accumulator.DisposeAsync();

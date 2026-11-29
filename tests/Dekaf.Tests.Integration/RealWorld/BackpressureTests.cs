@@ -28,10 +28,10 @@ public sealed class BackpressureTests(KafkaTestContainer kafka) : KafkaIntegrati
 
         // Act - send more than 1MB of data (2MB+)
         string messageValue = new string('x', 1000); // 1KB per message
-        const int messageCount = 2500; // ~2.5MB total
+        const int MessageCount = 2500; // ~2.5MB total
 
         var produceTasks = new List<ValueTask<RecordMetadata>>();
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             produceTasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -48,7 +48,7 @@ public sealed class BackpressureTests(KafkaTestContainer kafka) : KafkaIntegrati
         }
 
         // Assert - all messages should eventually be delivered
-        await Assert.That(results).Count().IsEqualTo(messageCount);
+        await Assert.That(results).Count().IsEqualTo(MessageCount);
         foreach (RecordMetadata result in results)
         {
             await Assert.That(result.Topic).IsEqualTo(topic);
@@ -168,8 +168,8 @@ public sealed class BackpressureTests(KafkaTestContainer kafka) : KafkaIntegrati
             .BuildAsync();
 
         // Produce messages
-        const int messageCount = 500;
-        for (int i = 0; i < messageCount; i++)
+        const int MessageCount = 500;
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.FireAsync(topic, $"key-{i}", $"value-{i}");
         }
@@ -193,13 +193,13 @@ public sealed class BackpressureTests(KafkaTestContainer kafka) : KafkaIntegrati
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token).ConfigureAwait(false))
         {
             consumedCount++;
-            if (consumedCount >= messageCount)
+            if (consumedCount >= MessageCount)
             {
                 break;
             }
         }
 
         // Assert - should consume all messages
-        await Assert.That(consumedCount).IsEqualTo(messageCount);
+        await Assert.That(consumedCount).IsEqualTo(MessageCount);
     }
 }

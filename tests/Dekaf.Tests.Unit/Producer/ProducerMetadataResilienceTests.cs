@@ -16,7 +16,7 @@ namespace Dekaf.Tests.Unit.Producer;
 [Timeout(15_000)]
 public sealed class ProducerMetadataResilienceTests
 {
-    private static readonly MetadataOptions FastRetryMetadataOptions = new()
+    private static readonly MetadataOptions s_fastRetryMetadataOptions = new()
     {
         EnableBackgroundRefresh = false,
         RetryBackoffMs = 1,
@@ -104,6 +104,6 @@ public sealed class ProducerMetadataResilienceTests
         return new(
             maxBlockMs: maxBlockMs,
             idempotent: false,
-            metadataOptions: FastRetryMetadataOptions);
+            metadataOptions: s_fastRetryMetadataOptions);
     }
 }

@@ -8,7 +8,7 @@ namespace Dekaf.Tests.Unit.Testing;
 
 public sealed class InMemoryConsumerTimestampTests
 {
-    private static readonly TopicPartition Partition = new("events", 0);
+    private static readonly TopicPartition s_partition = new("events", 0);
 
     [Test]
     [Arguments(IsolationLevel.ReadCommitted, false)]
@@ -67,19 +67,19 @@ public sealed class InMemoryConsumerTimestampTests
     public async Task GetOffsetsForTimesAsync_PreservesEmptyAndMissingPartitionResults(IsolationLevel isolationLevel)
     {
         var cluster = new InMemoryKafkaCluster();
-        cluster.CreateTopic(Partition.Topic);
+        cluster.CreateTopic(s_partition.Topic);
         await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, isolationLevel);
         var missing = new TopicPartition("missing", 0);
-        var outOfRange = new TopicPartition(Partition.Topic, 1);
+        var outOfRange = new TopicPartition(s_partition.Topic, 1);
         foreach (long timestamp in new[] { TopicPartitionTimestamp.Earliest, TopicPartitionTimestamp.Latest, 1000L })
         {
             IReadOnlyDictionary<TopicPartition, long> offsets = await consumer.GetOffsetsForTimesAsync([
-                new TopicPartitionTimestamp(Partition, timestamp),
+                new TopicPartitionTimestamp(s_partition, timestamp),
                 new TopicPartitionTimestamp(missing, timestamp),
                 new TopicPartitionTimestamp(outOfRange, timestamp)
             ]);
 
-            await Assert.That(offsets[Partition]).IsEqualTo(timestamp < 0 ? 0L : -1L);
+            await Assert.That(offsets[s_partition]).IsEqualTo(timestamp < 0 ? 0L : -1L);
             await Assert.That(offsets[missing]).IsEqualTo(-1L);
             await Assert.That(offsets[outOfRange]).IsEqualTo(-1L);
         }
@@ -97,7 +97,7 @@ public sealed class InMemoryConsumerTimestampTests
         await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.ProduceAsync(Message(2000));
         await transaction.ProduceAsync(Message(3000));
-        cluster.DeleteRecords(new Dictionary<TopicPartition, long> { [Partition] = 2L });
+        cluster.DeleteRecords(new Dictionary<TopicPartition, long> { [s_partition] = 2L });
         await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, isolationLevel);
 
         await Assert.That(await QueryOffsetAsync(consumer, TopicPartitionTimestamp.Earliest)).IsEqualTo(2L);
@@ -126,9 +126,9 @@ public sealed class InMemoryConsumerTimestampTests
             AutoOffsetResetDuration = TimeSpan.Zero
         });
 
-        consumer.Assign(Partition);
+        consumer.Assign(s_partition);
 
-        await Assert.That(consumer.GetPosition(Partition))
+        await Assert.That(consumer.GetPosition(s_partition))
             .IsEqualTo(isolationLevel == IsolationLevel.ReadCommitted ? 1L : 2L);
     }
 
@@ -146,9 +146,9 @@ public sealed class InMemoryConsumerTimestampTests
         foreach (OffsetSpec spec in new[] { OffsetSpec.Latest, OffsetSpec.Timestamp })
         {
             IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> offsets = await admin.ListOffsetsAsync([
-                new TopicPartitionOffsetSpec { TopicPartition = Partition, Spec = spec, Timestamp = 2000 }
+                new TopicPartitionOffsetSpec { TopicPartition = s_partition, Spec = spec, Timestamp = 2000 }
             ]);
-            await Assert.That(offsets[Partition].Offset).IsEqualTo(spec == OffsetSpec.Latest ? 2L : 1L);
+            await Assert.That(offsets[s_partition].Offset).IsEqualTo(spec == OffsetSpec.Latest ? 2L : 1L);
         }
     }
 
@@ -161,16 +161,16 @@ public sealed class InMemoryConsumerTimestampTests
 
     private static async Task<long> QueryOffsetAsync(InMemoryConsumer<string, string> consumer, long timestamp)
     {
-        IReadOnlyDictionary<TopicPartition, long> offsets = await consumer.GetOffsetsForTimesAsync([new TopicPartitionTimestamp(Partition, timestamp)]);
-        return offsets[Partition];
+        IReadOnlyDictionary<TopicPartition, long> offsets = await consumer.GetOffsetsForTimesAsync([new TopicPartitionTimestamp(s_partition, timestamp)]);
+        return offsets[s_partition];
     }
 
     private static ProducerMessage<string, string> Message(long timestamp)
     {
         return new()
         {
-            Topic = Partition.Topic,
-            Partition = Partition.Partition,
+            Topic = s_partition.Topic,
+            Partition = s_partition.Partition,
             Key = "key",
             Value = "value",
             Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(timestamp)

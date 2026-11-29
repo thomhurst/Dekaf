@@ -51,8 +51,8 @@ public class DekafMemoryBudgetTests
     public async Task SetBudget_WithInvalidPercent_ThrowsAndPreservesExplicitBudget(double percentOfAvailable)
     {
         DekafMemoryBudget.ResetForTesting();
-        const ulong budget = 1_073_741_824UL;
-        DekafMemoryBudget.SetBudget(budget);
+        const ulong Budget = 1_073_741_824UL;
+        DekafMemoryBudget.SetBudget(Budget);
         var instance = new FakeInstance();
         DekafMemoryBudget.RegisterProducer(instance);
         int rebalanceCount = instance.RebalanceCount;
@@ -61,8 +61,8 @@ public class DekafMemoryBudgetTests
         {
             await Assert.That(() => DekafMemoryBudget.SetBudget(percentOfAvailable))
                 .Throws<ArgumentOutOfRangeException>();
-            await Assert.That(DekafMemoryBudget.TotalBudget).IsEqualTo(budget);
-            await Assert.That(instance.CurrentLimit).IsEqualTo(budget / ProducerDivisor);
+            await Assert.That(DekafMemoryBudget.TotalBudget).IsEqualTo(Budget);
+            await Assert.That(instance.CurrentLimit).IsEqualTo(Budget / ProducerDivisor);
             await Assert.That(instance.RebalanceCount).IsEqualTo(rebalanceCount);
         }
         finally
@@ -244,16 +244,16 @@ public class DekafMemoryBudgetTests
         // keeps BufferMemory = share / ProducerOverheadDivisor so the producer's total
         // resident footprint (~divisor * BufferMemory) stays near the budget target.
         DekafMemoryBudget.ResetForTesting();
-        const ulong budget = 16UL * 1024 * 1024 * 1024; // 16 GiB
-        DekafMemoryBudget.SetBudget(budget);
+        const ulong Budget = 16UL * 1024 * 1024 * 1024; // 16 GiB
+        DekafMemoryBudget.SetBudget(Budget);
 
         var p = new FakeInstance();
         var c = new FakeInstance();
         DekafMemoryBudget.RegisterProducer(p);
         DekafMemoryBudget.RegisterConsumer(c);
 
-        ulong expectedProducer = (ulong)(budget * 0.75) / (ulong)DekafMemoryBudget.ProducerOverheadDivisor;
-        ulong expectedConsumer = (ulong)(budget * 0.25);
+        ulong expectedProducer = (ulong)(Budget * 0.75) / (ulong)DekafMemoryBudget.ProducerOverheadDivisor;
+        ulong expectedConsumer = (ulong)(Budget * 0.25);
         await Assert.That(p.CurrentLimit).IsEqualTo(expectedProducer);
         await Assert.That(c.CurrentLimit).IsEqualTo(expectedConsumer);
 

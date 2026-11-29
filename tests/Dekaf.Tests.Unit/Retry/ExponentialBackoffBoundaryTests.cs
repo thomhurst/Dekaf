@@ -5,7 +5,7 @@ namespace Dekaf.Tests.Unit.Retry;
 
 public class ExponentialBackoffBoundaryTests
 {
-    private static readonly Exception Failure = new InvalidOperationException("retry");
+    private static readonly Exception s_failure = new InvalidOperationException("retry");
 
     [Test]
     [Arguments(63)]
@@ -20,7 +20,7 @@ public class ExponentialBackoffBoundaryTests
     {
         ExponentialBackoffRetryPolicy policy = Create(TimeSpan.TicksPerSecond, 30 * TimeSpan.TicksPerSecond);
 
-        await Assert.That(policy.GetNextDelay(attempt, Failure)).IsEqualTo(TimeSpan.FromSeconds(30));
+        await Assert.That(policy.GetNextDelay(attempt, s_failure)).IsEqualTo(TimeSpan.FromSeconds(30));
     }
 
     [Test]
@@ -38,7 +38,7 @@ public class ExponentialBackoffBoundaryTests
         for (int attempt = 1; attempt <= 130; attempt++)
         {
             long expected = (long)BigInteger.Min(maximumTicks, new BigInteger(baseTicks) << (attempt - 1));
-            await Assert.That(policy.GetNextDelay(attempt, Failure)).IsEqualTo(TimeSpan.FromTicks(expected));
+            await Assert.That(policy.GetNextDelay(attempt, s_failure)).IsEqualTo(TimeSpan.FromTicks(expected));
         }
     }
 
@@ -60,14 +60,14 @@ public class ExponentialBackoffBoundaryTests
         for (int attempt = 1; attempt <= 130; attempt++)
         {
             long expected = (long)BigInteger.Min(maximumTicks, new BigInteger(baseTicks) << (attempt - 1));
-            await Assert.That(policy.GetNextDelay(attempt, Failure)).IsEqualTo(TimeSpan.FromTicks(expected));
+            await Assert.That(policy.GetNextDelay(attempt, s_failure)).IsEqualTo(TimeSpan.FromTicks(expected));
         }
     }
 
     [Test]
     public async Task ZeroBaseDelay_RemainsZeroAtMaximumAttempt()
     {
-        await Assert.That(Create(0, long.MaxValue).GetNextDelay(int.MaxValue, Failure))
+        await Assert.That(Create(0, long.MaxValue).GetNextDelay(int.MaxValue, s_failure))
             .IsEqualTo(TimeSpan.Zero);
     }
 
@@ -84,7 +84,7 @@ public class ExponentialBackoffBoundaryTests
             MaxAttempts = 0
         };
 
-        await Assert.That(() => policy.GetNextDelay(attempt, Failure)).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => policy.GetNextDelay(attempt, s_failure)).Throws<ArgumentOutOfRangeException>();
     }
 
     [Test]
@@ -113,8 +113,8 @@ public class ExponentialBackoffBoundaryTests
             MaxAttempts = 0
         };
 
-        await Assert.That(policy.GetNextDelay(1, Failure)).IsNull();
-        await Assert.That(policy.GetNextDelay(int.MaxValue, Failure)).IsNull();
+        await Assert.That(policy.GetNextDelay(1, s_failure)).IsNull();
+        await Assert.That(policy.GetNextDelay(int.MaxValue, s_failure)).IsNull();
     }
 
     [Test]
@@ -133,7 +133,7 @@ public class ExponentialBackoffBoundaryTests
 
         for (int sample = 0; sample < 200; sample++)
         {
-            long delay = policy.GetNextDelay(int.MaxValue, Failure)!.Value.Ticks;
+            long delay = policy.GetNextDelay(int.MaxValue, s_failure)!.Value.Ticks;
             await Assert.That(delay).IsGreaterThanOrEqualTo(maximumTicks / 2);
             await Assert.That(delay).IsLessThanOrEqualTo(maximumTicks);
         }

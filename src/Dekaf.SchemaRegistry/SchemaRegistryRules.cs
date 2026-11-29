@@ -59,10 +59,10 @@ public enum SchemaRegistryPayloadFormat
 public sealed class SchemaRegistryRuleContext
 {
     [ThreadStatic]
-    private static SchemaRegistryRuleContext? t_primary;
+    private static SchemaRegistryRuleContext? s_threadPrimary;
 
     [ThreadStatic]
-    private static SchemaRegistryRuleContext? t_overflow;
+    private static SchemaRegistryRuleContext? s_threadOverflow;
 
     private string _topic = null!;
     private SerializationComponent _component;
@@ -220,7 +220,7 @@ public sealed class SchemaRegistryRuleContext
         Schema? targetSchema = null,
         SchemaRuleMode? ruleMode = null)
     {
-        SchemaRegistryRuleContext? context = t_primary;
+        SchemaRegistryRuleContext? context = s_threadPrimary;
         if (context is null)
         {
             context = new SchemaRegistryRuleContext
@@ -234,7 +234,7 @@ public sealed class SchemaRegistryRuleContext
             };
             context.SetMigration(sourceSchema, targetSchema, ruleMode);
             context._inUse = true;
-            t_primary = context;
+            s_threadPrimary = context;
         }
         else if (!context._inUse)
         {
@@ -243,7 +243,7 @@ public sealed class SchemaRegistryRuleContext
         }
         else
         {
-            context = t_overflow;
+            context = s_threadOverflow;
             if (context is null)
             {
                 context = new SchemaRegistryRuleContext
@@ -259,7 +259,7 @@ public sealed class SchemaRegistryRuleContext
             }
             else
             {
-                t_overflow = context._next;
+                s_threadOverflow = context._next;
                 context._next = null;
                 context.Reset(topic, component, schemaId, subject, schema, payloadFormat, sourceSchema, targetSchema, ruleMode);
             }
@@ -306,7 +306,7 @@ public sealed class SchemaRegistryRuleContext
         _ruleMode = null;
         _taggedFieldTransformer = null;
 
-        if (ReferenceEquals(this, t_primary))
+        if (ReferenceEquals(this, s_threadPrimary))
         {
             _inUse = false;
             return;
@@ -318,8 +318,8 @@ public sealed class SchemaRegistryRuleContext
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void ReturnOverflow(SchemaRegistryRuleContext context)
     {
-        context._next = t_overflow;
-        t_overflow = context;
+        context._next = s_threadOverflow;
+        s_threadOverflow = context;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -610,7 +610,7 @@ public sealed class SchemaRegistryRuleException : Exception
 public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
 {
     [ThreadStatic]
-    private static SchemaRegistryRuleHandlerContext? t_handlerContextPool;
+    private static SchemaRegistryRuleHandlerContext? s_threadHandlerContextPool;
 
     private readonly FrozenDictionary<string, ISchemaRegistryRuleHandler> _handlers;
     private readonly Dictionary<RuleActionName, ISchemaRegistryRuleAction> _actions;
@@ -1441,7 +1441,7 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
         SchemaRule rule,
         SchemaRegistryRuleDirection direction)
     {
-        SchemaRegistryRuleHandlerContext? context = t_handlerContextPool;
+        SchemaRegistryRuleHandlerContext? context = s_threadHandlerContextPool;
         if (context is null)
         {
             return new SchemaRegistryRuleHandlerContext
@@ -1452,7 +1452,7 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
             };
         }
 
-        t_handlerContextPool = context.PoolNext;
+        s_threadHandlerContextPool = context.PoolNext;
         context.PoolNext = null;
         context.Initialize(payloadContext, rule, direction);
         return context;
@@ -1461,8 +1461,8 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
     private static void ReturnHandlerContext(SchemaRegistryRuleHandlerContext context)
     {
         context.Clear();
-        context.PoolNext = t_handlerContextPool;
-        t_handlerContextPool = context;
+        context.PoolNext = s_threadHandlerContextPool;
+        s_threadHandlerContextPool = context;
     }
 
     private void RunAction(

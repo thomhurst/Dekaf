@@ -191,10 +191,10 @@ public sealed class ProducerLeaderFailoverIntegrationTests(RackAwareKafkaContain
         // them is killed without a controlled shutdown: responses are lost for batches the
         // broker may or may not have appended, retries and new batches interleave across
         // partitions, and the logs must still hold every record exactly once and in order.
-        const int partitionCount = 6;
-        const int recordsPerPartition = 600;
-        const int killedBrokerId = 1; // Preferred leader of partitions 0 and 3.
-        string topic = await kafka.CreateDistributedReplicatedTopicAsync(partitionCount).ConfigureAwait(false);
+        const int PartitionCount = 6;
+        const int RecordsPerPartition = 600;
+        const int KilledBrokerId = 1; // Preferred leader of partitions 0 and 3.
+        string topic = await kafka.CreateDistributedReplicatedTopicAsync(PartitionCount).ConfigureAwait(false);
         bool brokerKilled = false;
         int delivered = 0;
         var failures = new System.Collections.Concurrent.ConcurrentQueue<Exception>();
@@ -213,15 +213,15 @@ public sealed class ProducerLeaderFailoverIntegrationTests(RackAwareKafkaContain
 
         try
         {
-            for (int value = 0; value < recordsPerPartition; value++)
+            for (int value = 0; value < RecordsPerPartition; value++)
             {
-                if (value == recordsPerPartition / 3)
+                if (value == RecordsPerPartition / 3)
                 {
-                    await kafka.KillBrokerAsync(killedBrokerId, cancellationToken).ConfigureAwait(false);
+                    await kafka.KillBrokerAsync(KilledBrokerId, cancellationToken).ConfigureAwait(false);
                     brokerKilled = true;
                 }
 
-                for (int partition = 0; partition < partitionCount; partition++)
+                for (int partition = 0; partition < PartitionCount; partition++)
                 {
                     await producer.FireAsync(
                         new ProducerMessage<string, string>
@@ -248,16 +248,16 @@ public sealed class ProducerLeaderFailoverIntegrationTests(RackAwareKafkaContain
             await producer.FlushAsync(cancellationToken).ConfigureAwait(false);
 
             await Assert.That(failures).IsEmpty();
-            await Assert.That(Volatile.Read(ref delivered)).IsEqualTo(partitionCount * recordsPerPartition);
+            await Assert.That(Volatile.Read(ref delivered)).IsEqualTo(PartitionCount * RecordsPerPartition);
             await AssertEachPartitionHoldsEveryRecordOnceInOrderAsync(
-                    topic, partitionCount, recordsPerPartition, cancellationToken)
+                    topic, PartitionCount, RecordsPerPartition, cancellationToken)
                 .ConfigureAwait(false);
         }
         finally
         {
             if (brokerKilled)
             {
-                await kafka.StartBrokerAsync(killedBrokerId, CancellationToken.None).ConfigureAwait(false);
+                await kafka.StartBrokerAsync(KilledBrokerId, CancellationToken.None).ConfigureAwait(false);
             }
         }
     }

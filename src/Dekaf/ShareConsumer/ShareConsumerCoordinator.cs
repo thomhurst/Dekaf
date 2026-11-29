@@ -294,10 +294,10 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
             KeyType = CoordinatorType.Group
         };
 
-        const int maxRetries = 5;
+        const int MaxRetries = 5;
         int cursor = Volatile.Read(ref _coordinatorLookupCursor);
 
-        for (int attempt = 0; attempt < maxRetries; attempt++)
+        for (int attempt = 0; attempt < MaxRetries; attempt++)
         {
             // The cursor outlives this call: a lookup that fails against a dead broker advances
             // it, so the join loop's next lookup asks a different broker instead of the same one.
@@ -337,13 +337,13 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
             if (errorCode == ErrorCode.CoordinatorNotAvailable ||
                 errorCode == ErrorCode.CoordinatorLoadInProgress)
             {
-                if (attempt == maxRetries - 1)
+                if (attempt == MaxRetries - 1)
                 {
                     break;
                 }
 
                 int retryDelayMs = CalculateRequestRetryBackoff(attempt + 1);
-                LogCoordinatorNotAvailableRetry(attempt + 1, maxRetries, retryDelayMs);
+                LogCoordinatorNotAvailableRetry(attempt + 1, MaxRetries, retryDelayMs);
 
                 await Task.Delay(retryDelayMs, cancellationToken).ConfigureAwait(false);
                 continue;
@@ -369,7 +369,7 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
         }
 
         throw new GroupException(ErrorCode.CoordinatorNotAvailable,
-            $"FindCoordinator failed after {maxRetries} retries: CoordinatorNotAvailable")
+            $"FindCoordinator failed after {MaxRetries} retries: CoordinatorNotAvailable")
         {
             GroupId = _options.GroupId
         };

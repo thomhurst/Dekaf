@@ -11,7 +11,7 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 [ShortRunJob]
 public class ClientInstanceIdentityBenchmarks
 {
-    private static readonly FieldInfo SubscriptionField = typeof(ClientTelemetryManager)
+    private static readonly FieldInfo s_subscriptionField = typeof(ClientTelemetryManager)
         .GetField("_subscription", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
     private ConnectionPool _connectionPool = null!;
@@ -32,7 +32,7 @@ public class ClientInstanceIdentityBenchmarks
             _connectionPool,
             _metadataManager,
             payloadProvider: EmptyClientTelemetryPayloadProvider.Instance);
-        SubscriptionField.SetValue(_available, new ClientTelemetrySubscription(
+        s_subscriptionField.SetValue(_available, new ClientTelemetrySubscription(
             Guid.Parse("11111111-1111-1111-1111-111111111111"),
             SubscriptionId: 1,
             CompressionType: 0,

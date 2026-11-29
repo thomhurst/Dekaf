@@ -7,8 +7,8 @@ namespace Dekaf.Tests.Unit.SchemaRegistry;
 
 public sealed class SchemaRegistrySubjectDeletionTests
 {
-    private static readonly Schema StringSchema = new() { SchemaString = "\"string\"", SchemaType = SchemaType.Avro };
-    private static readonly Schema IntSchema = new() { SchemaString = "\"int\"", SchemaType = SchemaType.Avro };
+    private static readonly Schema s_stringSchema = new() { SchemaString = "\"string\"", SchemaType = SchemaType.Avro };
+    private static readonly Schema s_intSchema = new() { SchemaString = "\"int\"", SchemaType = SchemaType.Avro };
 
     [Test]
     [Arguments(false, false)]
@@ -19,11 +19,11 @@ public sealed class SchemaRegistrySubjectDeletionTests
     {
         using var registry = new StatefulRegistry();
         using SchemaRegistryClient client = CreateClient(registry);
-        await client.RegisterSchemaAsync("events", StringSchema, normalize);
+        await client.RegisterSchemaAsync("events", s_stringSchema, normalize);
 
         await client.DeleteSubjectAsync("events", permanent);
         await Assert.That(registry.ContainsSubject("events")).IsFalse();
-        await client.RegisterSchemaAsync("events", StringSchema, normalize);
+        await client.RegisterSchemaAsync("events", s_stringSchema, normalize);
 
         await Assert.That(registry.Registrations("events")).IsEqualTo(2);
         await Assert.That(registry.ContainsSubject("events")).IsTrue();
@@ -34,13 +34,13 @@ public sealed class SchemaRegistrySubjectDeletionTests
     {
         using var registry = new StatefulRegistry();
         using SchemaRegistryClient client = CreateClient(registry);
-        foreach (Schema schema in new[] { StringSchema, IntSchema })
+        foreach (Schema schema in new[] { s_stringSchema, s_intSchema })
         {
             await client.RegisterSchemaAsync("events", schema, normalize: false);
             await client.RegisterSchemaAsync("events", schema, normalize: true);
         }
 
-        int sharedId = await client.RegisterSchemaAsync("events-other", StringSchema);
+        int sharedId = await client.RegisterSchemaAsync("events-other", s_stringSchema);
         await client.GetSchemaAsync(sharedId, "events");
         await client.GetSchemaAsync(sharedId, "events", "serialized");
         await client.GetSchemaAsync(sharedId, "events-other");
@@ -53,10 +53,10 @@ public sealed class SchemaRegistrySubjectDeletionTests
         await Assert.That(client.TryGetCachedSchema(sharedId, "events-other", out _)).IsTrue();
         await Assert.That(client.TryGetCachedSchema(sharedId, out _)).IsTrue();
         await Assert.That(client.TryGetCachedSchema(StatefulRegistry.SchemaGuid(sharedId), null, out _)).IsTrue();
-        await client.RegisterSchemaAsync("events-other", StringSchema);
+        await client.RegisterSchemaAsync("events-other", s_stringSchema);
         await Assert.That(registry.Registrations("events-other")).IsEqualTo(1);
 
-        foreach (Schema schema in new[] { StringSchema, IntSchema })
+        foreach (Schema schema in new[] { s_stringSchema, s_intSchema })
         {
             await client.RegisterSchemaAsync("events", schema, normalize: false);
             await client.RegisterSchemaAsync("events", schema, normalize: true);
@@ -72,12 +72,12 @@ public sealed class SchemaRegistrySubjectDeletionTests
     {
         using var registry = new StatefulRegistry { FailDeletion = true };
         using SchemaRegistryClient client = CreateClient(registry);
-        int id = await client.RegisterSchemaAsync("events", StringSchema);
+        int id = await client.RegisterSchemaAsync("events", s_stringSchema);
         Schema schema = await client.GetSchemaAsync(id, "events");
 
         await Assert.ThrowsAsync<SchemaRegistryException>(() => client.DeleteSubjectAsync("events", permanent));
 
-        await Assert.That(await client.RegisterSchemaAsync("events", StringSchema)).IsEqualTo(id);
+        await Assert.That(await client.RegisterSchemaAsync("events", s_stringSchema)).IsEqualTo(id);
         await Assert.That(client.TryGetCachedSchema(id, "events", out Schema cached)).IsTrue();
         await Assert.That(cached).IsSameReferenceAs(schema);
         await Assert.That(registry.Registrations("events")).IsEqualTo(1);
@@ -95,7 +95,7 @@ public sealed class SchemaRegistrySubjectDeletionTests
     {
         using var registry = new StatefulRegistry();
         using SchemaRegistryClient client = CreateClient(registry);
-        int id = registry.Seed("events", StringSchema.SchemaString);
+        int id = registry.Seed("events", s_stringSchema.SchemaString);
         PausedResponse paused = registry.PauseNext("events");
         Task pending = ReadOrRegister(client, operation, "events", id);
         try
@@ -112,7 +112,7 @@ public sealed class SchemaRegistrySubjectDeletionTests
 
         await Assert.That(client.CachedSchemaBySubjectAndIdCount).IsEqualTo(0);
         int registrations = registry.Registrations("events");
-        await client.RegisterSchemaAsync("events", StringSchema);
+        await client.RegisterSchemaAsync("events", s_stringSchema);
         await Assert.That(registry.Registrations("events")).IsEqualTo(registrations + 1);
         await Assert.That(registry.ContainsSubject("events")).IsTrue();
     }
@@ -124,10 +124,10 @@ public sealed class SchemaRegistrySubjectDeletionTests
     {
         using var registry = new StatefulRegistry { FailDeletion = failedDelete };
         using SchemaRegistryClient client = CreateClient(registry);
-        registry.Seed("events", StringSchema.SchemaString);
+        registry.Seed("events", s_stringSchema.SchemaString);
         string requestSubject = failedDelete ? "events" : "unrelated";
         PausedResponse paused = registry.PauseNext(requestSubject);
-        Task<int> pending = client.RegisterSchemaAsync(requestSubject, StringSchema);
+        Task<int> pending = client.RegisterSchemaAsync(requestSubject, s_stringSchema);
         try
         {
             await paused.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -147,7 +147,7 @@ public sealed class SchemaRegistrySubjectDeletionTests
 
         await pending;
 
-        await client.RegisterSchemaAsync(requestSubject, StringSchema);
+        await client.RegisterSchemaAsync(requestSubject, s_stringSchema);
         await Assert.That(registry.Registrations(requestSubject)).IsEqualTo(1);
     }
 
@@ -157,12 +157,12 @@ public sealed class SchemaRegistrySubjectDeletionTests
         using var registry = new StatefulRegistry();
         using SchemaRegistryClient client = CreateClient(registry);
         PausedResponse paused = registry.PauseNext("events");
-        Task<int> oldRequest = client.RegisterSchemaAsync("events", StringSchema);
+        Task<int> oldRequest = client.RegisterSchemaAsync("events", s_stringSchema);
         try
         {
             await paused.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
             await client.DeleteSubjectAsync("events");
-            await client.RegisterSchemaAsync("events", IntSchema);
+            await client.RegisterSchemaAsync("events", s_intSchema);
         }
         finally
         {
@@ -173,9 +173,9 @@ public sealed class SchemaRegistrySubjectDeletionTests
 
         await Assert.That(client.CachedSchemaIdCount).IsEqualTo(1);
         await Assert.That(client.ActiveSubjectCacheRequestCount).IsEqualTo(0);
-        await client.RegisterSchemaAsync("events", IntSchema);
+        await client.RegisterSchemaAsync("events", s_intSchema);
         await Assert.That(registry.Registrations("events")).IsEqualTo(2);
-        await client.RegisterSchemaAsync("events", StringSchema);
+        await client.RegisterSchemaAsync("events", s_stringSchema);
         await Assert.That(registry.Registrations("events")).IsEqualTo(3);
     }
 
@@ -184,10 +184,10 @@ public sealed class SchemaRegistrySubjectDeletionTests
     {
         using var registry = new StatefulRegistry { MalformedDeletionResponse = true };
         using SchemaRegistryClient client = CreateClient(registry);
-        await client.RegisterSchemaAsync("events", StringSchema);
+        await client.RegisterSchemaAsync("events", s_stringSchema);
 
         await Assert.ThrowsAsync<JsonException>(() => client.DeleteSubjectAsync("events"));
-        await client.RegisterSchemaAsync("events", StringSchema);
+        await client.RegisterSchemaAsync("events", s_stringSchema);
 
         await Assert.That(registry.Registrations("events")).IsEqualTo(2);
         await Assert.That(registry.ContainsSubject("events")).IsTrue();
@@ -200,19 +200,19 @@ public sealed class SchemaRegistrySubjectDeletionTests
         using SchemaRegistryClient client = CreateClient(registry);
         using var cancellation = new CancellationTokenSource();
         PausedResponse paused = registry.PauseNext("cancelled");
-        Task<int> pending = client.RegisterSchemaAsync("cancelled", StringSchema, cancellation.Token);
+        Task<int> pending = client.RegisterSchemaAsync("cancelled", s_stringSchema, cancellation.Token);
         await paused.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await Assert.That(client.ActiveSubjectCacheRequestCount).IsEqualTo(1);
         cancellation.Cancel();
         await Assert.ThrowsAsync<OperationCanceledException>(() => pending);
         await Assert.That(client.ActiveSubjectCacheRequestCount).IsEqualTo(0);
 
-        await Assert.ThrowsAsync<SchemaRegistryException>(() => client.LookupSchemaAsync("missing", StringSchema));
+        await Assert.ThrowsAsync<SchemaRegistryException>(() => client.LookupSchemaAsync("missing", s_stringSchema));
         await Assert.That(client.ActiveSubjectCacheRequestCount).IsEqualTo(0);
         for (int index = 0; index < 50; index++)
         {
             string subject = $"temporary-{index}";
-            await client.RegisterSchemaAsync(subject, StringSchema);
+            await client.RegisterSchemaAsync(subject, s_stringSchema);
             await client.DeleteSubjectAsync(subject);
         }
 
@@ -225,7 +225,7 @@ public sealed class SchemaRegistrySubjectDeletionTests
     {
         using var registry = new StatefulRegistry();
         using SchemaRegistryClient client = CreateClient(registry);
-        registry.Seed("events", StringSchema.SchemaString);
+        registry.Seed("events", s_stringSchema.SchemaString);
 
         await client.GetSchemaBySubjectAsync("events", "latest", ignoreDeletedSchemas: false, format: "serialized");
 
@@ -238,9 +238,9 @@ public sealed class SchemaRegistrySubjectDeletionTests
     {
         using var registry = new StatefulRegistry();
         using SchemaRegistryClient client = CreateClient(registry, normalize: true);
-        await client.RegisterSchemaAsync("events", StringSchema);
+        await client.RegisterSchemaAsync("events", s_stringSchema);
         await client.DeleteSubjectAsync("events");
-        await client.GetOrRegisterSchemaAsync("events", StringSchema);
+        await client.GetOrRegisterSchemaAsync("events", s_stringSchema);
 
         await Assert.That(registry.Registrations("events")).IsEqualTo(2);
         await Assert.That(registry.ContainsSubject("events")).IsTrue();
@@ -260,13 +260,13 @@ public sealed class SchemaRegistrySubjectDeletionTests
         switch (operation)
         {
             case "register":
-                await client.RegisterSchemaAsync(subject, StringSchema);
+                await client.RegisterSchemaAsync(subject, s_stringSchema);
                 break;
             case "get-or-register":
-                await client.GetOrRegisterSchemaAsync(subject, StringSchema);
+                await client.GetOrRegisterSchemaAsync(subject, s_stringSchema);
                 break;
             case "lookup":
-                await client.LookupSchemaAsync(subject, StringSchema);
+                await client.LookupSchemaAsync(subject, s_stringSchema);
                 break;
             case "subject-id":
                 await client.GetSchemaAsync(id, subject);
@@ -296,7 +296,7 @@ public sealed class SchemaRegistrySubjectDeletionTests
 
     private sealed class StatefulRegistry : HttpMessageHandler
     {
-        private static readonly int[] DeletedVersions = [1];
+        private static readonly int[] s_deletedVersions = [1];
         private readonly object _gate = new();
         private readonly Dictionary<string, Dictionary<string, int>> _subjects = new(StringComparer.Ordinal);
         private readonly Dictionary<string, int> _ids = new(StringComparer.Ordinal);
@@ -424,7 +424,7 @@ public sealed class SchemaRegistrySubjectDeletionTests
                     return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{") };
                 }
 
-                return Json(DeletedVersions);
+                return Json(s_deletedVersions);
             }
 
             if (method == HttpMethod.Post && parts.Length == 3)

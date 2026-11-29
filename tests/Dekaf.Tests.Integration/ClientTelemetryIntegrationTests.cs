@@ -8,7 +8,7 @@ namespace Dekaf.Tests.Integration;
 [SupportsKafka(420)]
 public sealed class ClientTelemetryIntegrationTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
-    private static readonly FieldInfo ProducerTelemetryManagerField = typeof(KafkaProducer<string, string>)
+    private static readonly FieldInfo s_producerTelemetryManagerField = typeof(KafkaProducer<string, string>)
         .GetField("_telemetryManager", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
     [Test]
@@ -24,7 +24,7 @@ public sealed class ClientTelemetryIntegrationTests(KafkaTestContainer kafka) : 
                 () => 1))
             .BuildAsync();
 
-        var telemetryManager = (ClientTelemetryManager)ProducerTelemetryManagerField.GetValue(producer)!;
+        var telemetryManager = (ClientTelemetryManager)s_producerTelemetryManagerField.GetValue(producer)!;
 
         if (telemetryManager.IsStarted)
         {

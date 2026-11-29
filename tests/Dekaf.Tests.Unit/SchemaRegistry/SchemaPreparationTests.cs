@@ -881,8 +881,8 @@ public sealed class SchemaPreparationTests
     [Test]
     public async Task ResolutionCache_ConcurrentTurnoverStaysBounded()
     {
-        const int capacity = 16;
-        var cache = new SchemaResolutionCache<int>(capacity);
+        const int Capacity = 16;
+        var cache = new SchemaResolutionCache<int>(Capacity);
         var schema = new Schema { SchemaType = SchemaType.Json, SchemaString = "{}" };
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var resolutions = new Task<int>[1_024];
@@ -903,7 +903,7 @@ public sealed class SchemaPreparationTests
         gate.SetResult();
         await Task.WhenAll(resolutions);
 
-        await Assert.That(cache.CachedEntryCount).IsEqualTo(capacity);
+        await Assert.That(cache.CachedEntryCount).IsEqualTo(Capacity);
     }
 
     [Test]
@@ -1090,8 +1090,8 @@ public sealed class SchemaPreparationTests
 
     private static void SetField<T>(object target, string name, T value)
     {
-        const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
-        target.GetType().GetField(name, flags)!.SetValue(target, value);
+        const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+        target.GetType().GetField(name, Flags)!.SetValue(target, value);
     }
 
     private static Schema CreateReferencedSchema(int version)

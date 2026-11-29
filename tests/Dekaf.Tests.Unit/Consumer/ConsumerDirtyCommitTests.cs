@@ -994,11 +994,11 @@ public sealed partial class ConsumerDirtyCommitTests
     [Test]
     public async Task StoreOffsets_ConcurrentCalls_DoNotCorruptStoredState()
     {
-        const int partitionCount = 64;
+        const int PartitionCount = 64;
         var requests = new List<OffsetCommitRequest>();
         await using KafkaConsumer<string, string> consumer = CreateConsumer(requests, ErrorCode.None);
 
-        Parallel.For(0, partitionCount, partition =>
+        Parallel.For(0, PartitionCount, partition =>
         {
             TopicPartitionOffset[] offsets = [new("topic-a", partition, partition + 1)];
             consumer.StoreOffsets(offsets);
@@ -1007,8 +1007,8 @@ public sealed partial class ConsumerDirtyCommitTests
         await CommitStoredOffsetsAsync(consumer);
 
         TopicPartitionOffset[] committed = GetCommittedOffsets(requests.Single());
-        await Assert.That(committed).Count().IsEqualTo(partitionCount);
-        for (int partition = 0; partition < partitionCount; partition++)
+        await Assert.That(committed).Count().IsEqualTo(PartitionCount);
+        for (int partition = 0; partition < PartitionCount; partition++)
         {
             await Assert.That(committed).Contains(
                 new TopicPartitionOffset("topic-a", partition, partition + 1));

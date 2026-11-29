@@ -22,7 +22,7 @@ namespace Dekaf.Networking;
 internal sealed class RentedBufferWriter : IBufferWriter<byte>, IDisposable
 {
     private const int MaxPoolSize = 256;
-    private static readonly Reservoir.ObjectPool<RentedBufferWriter, PoolPolicy> Pool = new(MaxPoolSize);
+    private static readonly Reservoir.ObjectPool<RentedBufferWriter, PoolPolicy> s_pool = new(MaxPoolSize);
 
     private byte[] _buffer = null!;
     private int _written;
@@ -36,7 +36,7 @@ internal sealed class RentedBufferWriter : IBufferWriter<byte>, IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static RentedBufferWriter Rent(int initialCapacity, int offset)
     {
-        RentedBufferWriter writer = Pool.Rent();
+        RentedBufferWriter writer = s_pool.Rent();
         writer._written = offset;
         writer._buffer = DekafPools.SerializationBuffers.Rent(initialCapacity + offset);
         writer._detached = false;
@@ -74,7 +74,7 @@ internal sealed class RentedBufferWriter : IBufferWriter<byte>, IDisposable
             DekafPools.SerializationBuffers.Return(buffer, clearArray: false);
         }
 
-        Pool.Return(this);
+        s_pool.Return(this);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

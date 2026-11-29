@@ -9,8 +9,8 @@ namespace Dekaf.Tests.Unit.Protocol;
 // generating protocol bytes from the Read methods under test.
 internal static class DeterministicResponseFixtureFactory
 {
-    private static readonly Guid TopicId = new("00112233-4455-6677-8899-aabbccddeeff");
-    private static readonly Guid TopicIdB = new("10213243-5465-7687-98a9-bacbdcedfe0f");
+    private static readonly Guid s_topicId = new("00112233-4455-6677-8899-aabbccddeeff");
+    private static readonly Guid s_topicIdB = new("10213243-5465-7687-98a9-bacbdcedfe0f");
 
     internal static IReadOnlyDictionary<string, byte[]> CreateAll()
     {
@@ -342,11 +342,11 @@ internal static class DeterministicResponseFixtureFactory
         writer.WriteInt32(1);
 
         WriteCompactArrayLength(ref writer, 2);
-        WriteMetadataTopic(ref writer, "wire-topic", TopicId, ErrorCode.None, firstPartition: 0);
+        WriteMetadataTopic(ref writer, "wire-topic", s_topicId, ErrorCode.None, firstPartition: 0);
         WriteMetadataTopic(
             ref writer,
             "wire-topic-b",
-            TopicIdB,
+            s_topicIdB,
             ErrorCode.UnknownTopicOrPartition,
             firstPartition: 2);
 
@@ -500,7 +500,7 @@ internal static class DeterministicResponseFixtureFactory
     private static void WriteProduceResponse(ref KafkaProtocolWriter writer, bool useTopicIds)
     {
         WriteCompactArrayLength(ref writer, 2);
-        WriteProduceTopic(ref writer, "wire-topic", TopicId, firstPartition: 0, useTopicIds);
+        WriteProduceTopic(ref writer, "wire-topic", s_topicId, firstPartition: 0, useTopicIds);
         WriteProduceTopic(
             ref writer,
             "wire-topic-b",
@@ -636,7 +636,7 @@ internal static class DeterministicResponseFixtureFactory
         writer.WriteInt32(0x10203040);
 
         WriteCompactArrayLength(ref writer, 1);
-        writer.WriteUuid(TopicId);
+        writer.WriteUuid(s_topicId);
         WriteCompactArrayLength(ref writer, 2);
         WriteFetchPartition(ref writer, 0, ErrorCode.None, recordBatch);
         WriteFetchPartition(ref writer, 1, ErrorCode.OffsetOutOfRange, recordBatch: null);
@@ -847,8 +847,8 @@ internal static class DeterministicResponseFixtureFactory
     {
         writer.WriteInt32(43);
         WriteCompactArrayLength(ref writer, 2);
-        WriteOffsetCommitTopicV10(ref writer, TopicId, firstPartition: 0);
-        WriteOffsetCommitTopicV10(ref writer, TopicIdB, firstPartition: 2);
+        WriteOffsetCommitTopicV10(ref writer, s_topicId, firstPartition: 0);
+        WriteOffsetCommitTopicV10(ref writer, s_topicIdB, firstPartition: 2);
         WriteEmptyTaggedFields(ref writer);
     }
 
@@ -896,8 +896,8 @@ internal static class DeterministicResponseFixtureFactory
     {
         writer.WriteCompactString(groupId);
         WriteCompactArrayLength(ref writer, 2);
-        WriteOffsetFetchTopicV10(ref writer, TopicId, committedOffset);
-        WriteOffsetFetchTopicV10(ref writer, TopicIdB, committedOffset + 10);
+        WriteOffsetFetchTopicV10(ref writer, s_topicId, committedOffset);
+        WriteOffsetFetchTopicV10(ref writer, s_topicIdB, committedOffset + 10);
         writer.WriteInt16((short)groupError);
         WriteEmptyTaggedFields(ref writer);
     }

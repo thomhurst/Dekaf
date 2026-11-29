@@ -11,7 +11,7 @@ await AvroPocoAotSmoke.RunAsync();
 
 internal static class AvroPocoAotSmoke
 {
-    private static readonly SerializationContext ValueContext = new()
+    private static readonly SerializationContext s_valueContext = new()
     {
         Topic = "aot-poco-topic",
         Component = SerializationComponent.Value
@@ -32,11 +32,11 @@ internal static class AvroPocoAotSmoke
         var poco = new AotAvroPoco { Id = 12, Name = "poco", Amount = 34.56m };
         var buffer = new ArrayBufferWriter<byte>();
 
-        int schemaId = await serializer.WarmupAsync(ValueContext.Topic);
+        int schemaId = await serializer.WarmupAsync(s_valueContext.Topic);
         await deserializer.WarmupAsync(schemaId);
-        serializer.Serialize(poco, ref buffer, ValueContext);
+        serializer.Serialize(poco, ref buffer, s_valueContext);
 
-        AotAvroPoco roundTrip = deserializer.Deserialize(buffer.WrittenMemory, ValueContext);
+        AotAvroPoco roundTrip = deserializer.Deserialize(buffer.WrittenMemory, s_valueContext);
         Require(roundTrip.Id == poco.Id, "POCO Avro ID mismatch.");
         Require(roundTrip.Name == poco.Name, "POCO Avro name mismatch.");
         Require(roundTrip.Amount == poco.Amount, "POCO Avro decimal mismatch.");

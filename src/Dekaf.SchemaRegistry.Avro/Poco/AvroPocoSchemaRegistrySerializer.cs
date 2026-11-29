@@ -24,16 +24,16 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
     private const byte StableOversizedPayloadPattern = 2;
     private const byte OversizedThenRetainedPayloadPattern = 3;
     private const byte RetainedThenOversizedPayloadPattern = 4;
-    private static readonly TimeSpan RegistryTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_registryTimeout = TimeSpan.FromSeconds(30);
 
     [ThreadStatic]
-    private static int t_retainedPayloadSizeHint;
+    private static int s_threadRetainedPayloadSizeHint;
 
     [ThreadStatic]
-    private static int t_oversizedPayloadSizeHint;
+    private static int s_threadOversizedPayloadSizeHint;
 
     [ThreadStatic]
-    private static byte t_payloadPattern;
+    private static byte s_threadPayloadPattern;
 
     private readonly ISchemaRegistryClient _schemaRegistry;
     private readonly AvroSerializerConfig _config;
@@ -540,22 +540,22 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
 
     private static int GetPredictedDirectPayloadSize()
     {
-        byte pattern = t_payloadPattern;
+        byte pattern = s_threadPayloadPattern;
         int sizeHint = pattern is StableOversizedPayloadPattern or OversizedThenRetainedPayloadPattern
-            ? t_oversizedPayloadSizeHint
-            : t_retainedPayloadSizeHint;
+            ? s_threadOversizedPayloadSizeHint
+            : s_threadRetainedPayloadSizeHint;
         return sizeHint is > 0 ? sizeHint : InitialPayloadSize;
     }
 
     private static void RecordDirectPayloadLength(int length)
     {
-        byte pattern = t_payloadPattern;
+        byte pattern = s_threadPayloadPattern;
         if (length > MaxRetainedPayloadSize)
         {
-            t_oversizedPayloadSizeHint = length;
+            s_threadOversizedPayloadSizeHint = length;
             if (pattern != StableOversizedPayloadPattern)
             {
-                t_payloadPattern =
+                s_threadPayloadPattern =
                     pattern is OversizedThenRetainedPayloadPattern or StableRetainedPayloadPattern
                         ? RetainedThenOversizedPayloadPattern
                         : StableOversizedPayloadPattern;
@@ -564,10 +564,10 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
             return;
         }
 
-        t_retainedPayloadSizeHint = Math.Max(InitialPayloadSize, length);
+        s_threadRetainedPayloadSizeHint = Math.Max(InitialPayloadSize, length);
         if (pattern != StableRetainedPayloadPattern)
         {
-            t_payloadPattern =
+            s_threadPayloadPattern =
                 pattern is StableOversizedPayloadPattern or RetainedThenOversizedPayloadPattern
                     ? OversizedThenRetainedPayloadPattern
                     : StableRetainedPayloadPattern;
@@ -875,7 +875,7 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
             this,
             static (serializer, resolvedSubject, schema) =>
                 serializer.FetchSchemaWithTimeoutAsync(resolvedSubject, schema),
-            RegistryTimeout);
+            s_registryTimeout);
         return new SubjectSchemaIdCache.SubjectSchemaIdCacheEntry(
             new SubjectSchemaIdCache.SubjectSchemaIdCacheKey(topic, isKey),
             subject,
@@ -903,7 +903,7 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
     {
         return SchemaRegistryOperationTimeout.ExecuteAsync(
             cancellationToken => FetchSchemaAsync(subject, schema, cancellationToken),
-            RegistryTimeout,
+            s_registryTimeout,
             "Schema Registry resolution timed out.");
     }
 

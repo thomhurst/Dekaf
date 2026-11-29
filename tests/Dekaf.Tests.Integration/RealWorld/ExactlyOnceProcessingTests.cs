@@ -17,7 +17,7 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Trans
         string outputTopic = await KafkaContainer.CreateTestTopicAsync();
         string consumerGroupId = $"eo-ctp-group-{Guid.NewGuid():N}";
         string txnId = $"eo-ctp-txn-{Guid.NewGuid():N}";
-        const int messageCount = 5;
+        const int MessageCount = 5;
 
         // Produce input messages
         await using IKafkaProducer<string, string> sourceProducer = await Kafka.CreateProducer<string, string>()
@@ -25,7 +25,7 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Trans
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await sourceProducer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -81,7 +81,7 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Trans
             await txn.CommitAsync();
 
             processedCount++;
-            if (processedCount >= messageCount)
+            if (processedCount >= MessageCount)
             {
                 break;
             }
@@ -103,15 +103,15 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Trans
         await foreach (ConsumeResult<string, string> msg in outputConsumer.ConsumeAsync(cts2.Token))
         {
             outputMessages.Add(msg);
-            if (outputMessages.Count >= messageCount)
+            if (outputMessages.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(outputMessages).Count().IsEqualTo(messageCount);
+        await Assert.That(outputMessages).Count().IsEqualTo(MessageCount);
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             ConsumeResult<string, string> msg = outputMessages.First(m => m.Key == $"order-{i}");
             await Assert.That(msg.Value).Contains("\"processed\":true");

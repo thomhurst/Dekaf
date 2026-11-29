@@ -343,7 +343,7 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : Transact
         // Arrange
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
         string txnId = $"txn-large-batch-{Guid.NewGuid():N}";
-        const int messageCount = 150;
+        const int MessageCount = 150;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -357,7 +357,7 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : Transact
         // Act - produce 150 messages in a single transaction
         await using (ITransaction<string, string> txn = producer.BeginTransaction())
         {
-            for (int i = 0; i < messageCount; i++)
+            for (int i = 0; i < MessageCount; i++)
             {
                 await txn.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -386,17 +386,17 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : Transact
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
-            if (messages.Count >= messageCount)
+            if (messages.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(messages.Count).IsEqualTo(messageCount);
+        await Assert.That(messages.Count).IsEqualTo(MessageCount);
 
         // Verify all messages are present (order may vary across partitions)
         var receivedValues = messages.Select(m => m.Value).OrderBy(v => v).ToList();
-        var expectedValues = Enumerable.Range(0, messageCount)
+        var expectedValues = Enumerable.Range(0, MessageCount)
             .Select(i => $"large-value-{i:D4}")
             .OrderBy(v => v)
             .ToList();

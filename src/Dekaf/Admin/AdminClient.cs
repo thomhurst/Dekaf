@@ -504,10 +504,10 @@ public sealed partial class AdminClient :
         // Leader election is an async cluster operation that can take multiple metadata
         // refresh cycles, especially with multi-partition topics. Use more retries than
         // WithRetryAsync (which handles transient RPC errors) to give the cluster time.
-        const int leaderWaitRetries = 5;
+        const int LeaderWaitRetries = 5;
 
         KafkaException? notReady = null;
-        for (int attempt = 0; attempt < leaderWaitRetries; attempt++)
+        for (int attempt = 0; attempt < LeaderWaitRetries; attempt++)
         {
             await _metadataManager.RefreshTopicMetadataAsync(topicNames, allowAutoTopicCreation: false, cancellationToken).ConfigureAwait(false);
 
@@ -517,7 +517,7 @@ public sealed partial class AdminClient :
                 return;
             }
 
-            if (attempt + 1 < leaderWaitRetries)
+            if (attempt + 1 < LeaderWaitRetries)
             {
                 int delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
                     _options.RetryBackoffMs,
@@ -528,7 +528,7 @@ public sealed partial class AdminClient :
         }
 
         throw new KafkaException(Protocol.ErrorCode.LeaderNotAvailable,
-            $"Topic(s) {string.Join(", ", topicNames)} did not have all partition leaders elected after {leaderWaitRetries} attempts: {notReady!.Message}",
+            $"Topic(s) {string.Join(", ", topicNames)} did not have all partition leaders elected after {LeaderWaitRetries} attempts: {notReady!.Message}",
             notReady);
     }
 
@@ -907,11 +907,11 @@ public sealed partial class AdminClient :
 
             using KafkaConnectionLease controllerLease = await LeaseControllerAsync(Protocol.ApiKey.DeleteTopics, attemptToken).ConfigureAwait(false);
             IKafkaConnection controller = controllerLease.Connection;
-            const short minimumTopicIdVersion = 6;
+            const short MinimumTopicIdVersion = 6;
             short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 controller,
                 Protocol.ApiKey.DeleteTopics,
-                minimumTopicIdVersion,
+                MinimumTopicIdVersion,
                 DeleteTopicsRequest.HighestSupportedVersion);
 
             DeleteTopicsResponse response;
@@ -1086,11 +1086,11 @@ public sealed partial class AdminClient :
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
             using KafkaConnectionLease connectionLease = await LeaseAnyBrokerConnectionAsync(attemptToken).ConfigureAwait(false);
             IKafkaConnection connection = connectionLease.Connection;
-            const short minimumTopicIdVersion = 10;
+            const short MinimumTopicIdVersion = 10;
             short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 connection,
                 Protocol.ApiKey.Metadata,
-                minimumTopicIdVersion,
+                MinimumTopicIdVersion,
                 MetadataRequest.HighestSupportedVersion);
 
             MetadataResponse response = await connection.SendAsync<MetadataRequest, MetadataResponse>(
@@ -1802,8 +1802,8 @@ public sealed partial class AdminClient :
 
         return ListGroupsCoreAsync(
             options?.States,
-            ConsumerGroupTypes,
-            ConsumerProtocolTypes,
+            s_consumerGroupTypes,
+            s_consumerProtocolTypes,
             typesOptional: true,
             cancellationToken,
             timeoutMs,
@@ -5818,7 +5818,7 @@ public sealed partial class AdminClient :
         ListStreamsGroupsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        return ListGroupsCoreAsync(options?.States, StreamsGroupTypes, null, typesOptional: false, cancellationToken);
+        return ListGroupsCoreAsync(options?.States, s_streamsGroupTypes, null, typesOptional: false, cancellationToken);
     }
 
     private static StreamsGroupDescription MapStreamsGroupDescription(StreamsGroupDescribeGroup group)
@@ -6075,7 +6075,7 @@ public sealed partial class AdminClient :
         ListShareGroupsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        return ListGroupsCoreAsync(options?.States, ShareGroupTypes, null, typesOptional: false, cancellationToken);
+        return ListGroupsCoreAsync(options?.States, s_shareGroupTypes, null, typesOptional: false, cancellationToken);
     }
 
     public async ValueTask<IReadOnlyDictionary<string, DeleteShareGroupResult>> DeleteShareGroupsAsync(

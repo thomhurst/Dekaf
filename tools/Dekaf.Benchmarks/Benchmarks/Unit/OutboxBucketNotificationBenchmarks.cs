@@ -14,7 +14,7 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 [MemoryDiagnoser]
 public class OutboxBucketNotificationBenchmarks
 {
-    private static readonly int[] OwnedBuckets = [0, 1];
+    private static readonly int[] s_ownedBuckets = [0, 1];
     private ServiceProvider _provider = null!;
     private Action<IReadOnlySet<int>> _notify = null!;
     private Action<int> _notifySingle = null!;
@@ -37,7 +37,7 @@ public class OutboxBucketNotificationBenchmarks
         }
         else
         {
-            capability.GetMethod("SetOwnedBuckets")!.Invoke(notifier, new object[] { OwnedBuckets });
+            capability.GetMethod("SetOwnedBuckets")!.Invoke(notifier, new object[] { s_ownedBuckets });
             _notify = capability.GetMethod("NotifyCommitted", [typeof(IReadOnlySet<int>)])!
                 .CreateDelegate<Action<IReadOnlySet<int>>>(notifier);
         }

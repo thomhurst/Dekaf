@@ -1341,9 +1341,9 @@ public sealed class AdminClientTransactionIntrospectionTests
 
     private static void SetInstanceField<T>(object target, string name, T value)
     {
-        const BindingFlags instanceFieldFlags =
+        const BindingFlags InstanceFieldFlags =
             BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
-        FieldInfo? field = target.GetType().GetField(name, instanceFieldFlags);
+        FieldInfo? field = target.GetType().GetField(name, InstanceFieldFlags);
         field!.SetValue(target, value);
     }
 }

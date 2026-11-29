@@ -42,10 +42,10 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
     private const long MillisInDay = 24L * 60 * 60 * 1000;
     private const byte VersionPrefixMagic = 0x00;
 
-    private static readonly TimeSpan DefaultOperationTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_defaultOperationTimeout = TimeSpan.FromSeconds(30);
 
     [ThreadStatic]
-    private static ConditionalWeakTable<SchemaRegistryCsfleRuleHandler, CsfleWorkspace>? t_workspaces;
+    private static ConditionalWeakTable<SchemaRegistryCsfleRuleHandler, CsfleWorkspace>? s_threadWorkspaces;
 
     private readonly ISchemaRegistryClient _schemaRegistryClient;
     private readonly SchemaRegistryKmsProviderRegistry _kmsProviders;
@@ -77,7 +77,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
         _schemaRegistryClient = schemaRegistryClient;
         _kmsProviders = kmsProviders;
-        _operationTimeout = operationTimeout ?? DefaultOperationTimeout;
+        _operationTimeout = operationTimeout ?? s_defaultOperationTimeout;
         Type = type;
     }
 
@@ -484,7 +484,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
     private CsfleWorkspace GetWorkspace()
     {
-        return (t_workspaces ??= new ConditionalWeakTable<SchemaRegistryCsfleRuleHandler, CsfleWorkspace>())
+        return (s_threadWorkspaces ??= new ConditionalWeakTable<SchemaRegistryCsfleRuleHandler, CsfleWorkspace>())
         .GetValue(this, static _ => new CsfleWorkspace());
     }
 
@@ -2224,16 +2224,16 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
     {
         public static PathSegmentHash Create(ReadOnlySpan<byte> value)
         {
-            const ulong firstOffset = 14695981039346656037UL;
-            const ulong secondOffset = 7809847782465536322UL;
-            const ulong firstPrime = 1099511628211UL;
-            const ulong secondPrime = 14029467366897019727UL;
-            ulong first = firstOffset;
-            ulong second = secondOffset;
+            const ulong FirstOffset = 14695981039346656037UL;
+            const ulong SecondOffset = 7809847782465536322UL;
+            const ulong FirstPrime = 1099511628211UL;
+            const ulong SecondPrime = 14029467366897019727UL;
+            ulong first = FirstOffset;
+            ulong second = SecondOffset;
             foreach (byte current in value)
             {
-                first = (first ^ current) * firstPrime;
-                second = (second ^ current) * secondPrime;
+                first = (first ^ current) * FirstPrime;
+                second = (second ^ current) * SecondPrime;
             }
 
             return new PathSegmentHash(first, second, value.Length);
