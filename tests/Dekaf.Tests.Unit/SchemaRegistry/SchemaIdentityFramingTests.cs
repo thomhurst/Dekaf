@@ -10,9 +10,9 @@ namespace Dekaf.Tests.Unit.SchemaRegistry;
 
 public sealed class SchemaIdentityFramingTests
 {
-    private static readonly Guid SchemaGuid = Guid.Parse("89791762-2336-4186-9674-299b90a802e2");
+    private static readonly Guid s_schemaGuid = Guid.Parse("89791762-2336-4186-9674-299b90a802e2");
 
-    private static readonly byte[] GuidVector =
+    private static readonly byte[] s_guidVector =
     [
         0x01, 0x89, 0x79, 0x17, 0x62, 0x23, 0x36, 0x41, 0x86,
         0x96, 0x74, 0x29, 0x9b, 0x90, 0xa8, 0x02, 0xe2
@@ -24,11 +24,11 @@ public sealed class SchemaIdentityFramingTests
         var schema = new Schema { SchemaString = "string" };
         var first = new ResolvedSchemaContext("subject", 42, schema)
         {
-            SchemaGuidFrame = SchemaIdentityFraming.CreateSchemaGuidFrame(SchemaGuid)
+            SchemaGuidFrame = SchemaIdentityFraming.CreateSchemaGuidFrame(s_schemaGuid)
         };
         var second = new ResolvedSchemaContext("subject", 42, schema)
         {
-            SchemaGuidFrame = SchemaIdentityFraming.CreateSchemaGuidFrame(SchemaGuid)
+            SchemaGuidFrame = SchemaIdentityFraming.CreateSchemaGuidFrame(s_schemaGuid)
         };
         (string subject, int schemaId, Schema resolvedSchema) = first;
         var reconstructed = new ResolvedSchemaContext(subject, schemaId, resolvedSchema);
@@ -99,14 +99,14 @@ public sealed class SchemaIdentityFramingTests
     [Test]
     public async Task JsonSerializer_UseSchemaId_TakesPrecedenceOverLatestAndRegistration()
     {
-        const string schemaText = "{\"type\":\"string\"}";
+        const string SchemaText = "{\"type\":\"string\"}";
         using var registry = new MockSchemaRegistryClient();
-        var schema = new Schema { SchemaType = SchemaType.Json, SchemaString = schemaText };
+        var schema = new Schema { SchemaType = SchemaType.Json, SchemaString = SchemaText };
         int explicitId = await registry.RegisterSchemaAsync("json-explicit-value", schema);
         _ = await registry.RegisterSchemaAsync("json-explicit-value", schema);
         await using var serializer = new JsonSchemaRegistrySerializer<string>(
             registry,
-            schemaText,
+            SchemaText,
             jsonOptions: null,
             new JsonSchemaSerializerConfig
             {
@@ -146,10 +146,10 @@ public sealed class SchemaIdentityFramingTests
     [Test]
     public async Task JsonSerializer_UseSchemaIdWithAvroSchema_Throws()
     {
-        const string topic = "json-wrong-format";
+        const string Topic = "json-wrong-format";
         using var registry = new MockSchemaRegistryClient();
         int schemaId = await registry.RegisterSchemaAsync(
-            $"{topic}-value",
+            $"{Topic}-value",
             new Schema { SchemaType = SchemaType.Avro, SchemaString = "\"string\"" });
         await using var serializer = new JsonSchemaRegistrySerializer<string>(
             registry,
@@ -157,17 +157,17 @@ public sealed class SchemaIdentityFramingTests
             jsonOptions: null,
             new JsonSchemaSerializerConfig { UseSchemaId = schemaId });
 
-        await Assert.That(async () => await serializer.PrepareAsync(topic, "value"))
+        await Assert.That(async () => await serializer.PrepareAsync(Topic, "value"))
             .Throws<InvalidOperationException>();
     }
 
     [Test]
     public async Task JsonSerializer_UseSchemaIdWithDifferentJsonSchema_Throws()
     {
-        const string topic = "json-wrong-schema";
+        const string Topic = "json-wrong-schema";
         using var registry = new MockSchemaRegistryClient();
         int schemaId = await registry.RegisterSchemaAsync(
-            $"{topic}-value",
+            $"{Topic}-value",
             new Schema { SchemaType = SchemaType.Json, SchemaString = "{\"type\":\"integer\"}" });
         await using var serializer = new JsonSchemaRegistrySerializer<string>(
             registry,
@@ -175,7 +175,7 @@ public sealed class SchemaIdentityFramingTests
             jsonOptions: null,
             new JsonSchemaSerializerConfig { UseSchemaId = schemaId });
 
-        await Assert.That(async () => await serializer.PrepareAsync(topic, "value"))
+        await Assert.That(async () => await serializer.PrepareAsync(Topic, "value"))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("does not match");
     }
@@ -183,18 +183,18 @@ public sealed class SchemaIdentityFramingTests
     [Test]
     public async Task JsonSerializer_UseSchemaIdWithReferences_AcceptsMatchingRootSchema()
     {
-        const string topic = "json-references";
-        const string schemaText = "{\"$ref\":\"shared.json\"}";
+        const string Topic = "json-references";
+        const string SchemaText = "{\"$ref\":\"shared.json\"}";
         using var registry = new MockSchemaRegistryClient();
         _ = await registry.RegisterSchemaAsync(
             "shared-contract",
             new Schema { SchemaType = SchemaType.Json, SchemaString = "{\"type\":\"string\"}" });
         int schemaId = await registry.RegisterSchemaAsync(
-            $"{topic}-value",
+            $"{Topic}-value",
             new Schema
             {
                 SchemaType = SchemaType.Json,
-                SchemaString = schemaText,
+                SchemaString = SchemaText,
                 References =
                 [
                     new SchemaReference
@@ -207,7 +207,7 @@ public sealed class SchemaIdentityFramingTests
             });
         await using var serializer = new JsonSchemaRegistrySerializer<string>(
             registry,
-            schemaText,
+            SchemaText,
             jsonOptions: null,
             new JsonSchemaValidationOptions
             {
@@ -215,12 +215,12 @@ public sealed class SchemaIdentityFramingTests
                 Mode = JsonSchemaValidationMode.Serialize
             },
             new JsonSchemaSerializerConfig { UseSchemaId = schemaId });
-        await serializer.PrepareAsync(topic, "value");
+        await serializer.PrepareAsync(Topic, "value");
         var destination = new ArrayBufferWriter<byte>();
 
         serializer.Serialize("value", ref destination, new SerializationContext
         {
-            Topic = topic,
+            Topic = Topic,
             Component = SerializationComponent.Value
         });
 
@@ -231,36 +231,36 @@ public sealed class SchemaIdentityFramingTests
     [Test]
     public async Task JsonSerializer_LookupRetainsRegisteredRuleMetadata()
     {
-        const string topic = "json-rules-lookup";
-        const string schemaText = "{\"type\":\"string\"}";
+        const string Topic = "json-rules-lookup";
+        const string SchemaText = "{\"type\":\"string\"}";
         using var registry = new MockSchemaRegistryClient
         {
             LookupRequiresRuleSetPresenceMatch = true
         };
         _ = await registry.RegisterSchemaAsync(
-            $"{topic}-value",
+            $"{Topic}-value",
             new Schema
             {
                 SchemaType = SchemaType.Json,
-                SchemaString = schemaText,
+                SchemaString = SchemaText,
                 RuleSet = new SchemaRuleSet { DomainRules = [] }
             });
         var ruleExecutor = new CapturingRuleExecutor();
         await using var serializer = new JsonSchemaRegistrySerializer<string>(
             registry,
-            schemaText,
+            SchemaText,
             jsonOptions: null,
             new JsonSchemaSerializerConfig
             {
                 AutoRegisterSchemas = false,
                 RuleExecutor = ruleExecutor
             });
-        await serializer.PrepareAsync(topic, "value");
+        await serializer.PrepareAsync(Topic, "value");
         var destination = new ArrayBufferWriter<byte>();
 
         serializer.Serialize("value", ref destination, new SerializationContext
         {
-            Topic = topic,
+            Topic = Topic,
             Component = SerializationComponent.Value
         });
 
@@ -270,10 +270,10 @@ public sealed class SchemaIdentityFramingTests
     [Test]
     public async Task JsonSerializer_LookupWithOnlyAvroSchema_ThrowsNotFound()
     {
-        const string topic = "json-lookup-wrong-format";
+        const string Topic = "json-lookup-wrong-format";
         using var registry = new MockSchemaRegistryClient();
         _ = await registry.RegisterSchemaAsync(
-            $"{topic}-value",
+            $"{Topic}-value",
             new Schema { SchemaType = SchemaType.Avro, SchemaString = "\"string\"" });
         await using var serializer = new JsonSchemaRegistrySerializer<string>(
             registry,
@@ -281,7 +281,7 @@ public sealed class SchemaIdentityFramingTests
             jsonOptions: null,
             new JsonSchemaSerializerConfig { AutoRegisterSchemas = false });
 
-        await Assert.That(async () => await serializer.PrepareAsync(topic, "value"))
+        await Assert.That(async () => await serializer.PrepareAsync(Topic, "value"))
             .Throws<SchemaRegistryException>()
             .WithMessageContaining("Schema not found");
     }
@@ -291,24 +291,24 @@ public sealed class SchemaIdentityFramingTests
     [Test]
     public async Task JsonSerializer_AsyncSubjectLookup_DoesNotRegister(bool useTypeInfo)
     {
-        const string subject = "json-async-lookup-value";
-        const string schemaText = "{\"type\":\"string\"}";
+        const string Subject = "json-async-lookup-value";
+        const string SchemaText = "{\"type\":\"string\"}";
         using var registry = new MockSchemaRegistryClient();
         int schemaId = await registry.RegisterSchemaAsync(
-            subject,
-            new Schema { SchemaType = SchemaType.Json, SchemaString = schemaText });
-        var strategy = new FixedAsyncSubjectNameStrategy(subject);
+            Subject,
+            new Schema { SchemaType = SchemaType.Json, SchemaString = SchemaText });
+        var strategy = new FixedAsyncSubjectNameStrategy(Subject);
         JsonSchemaRegistrySerializer<string> serializer = useTypeInfo
             ? new JsonSchemaRegistrySerializer<string>(
                 registry,
                 strategy,
-                schemaText,
+                SchemaText,
                 (System.Text.Json.Serialization.Metadata.JsonTypeInfo<string>)System.Text.Json.JsonSerializerOptions.Default.GetTypeInfo(typeof(string)),
                 autoRegisterSchemas: false)
             : new JsonSchemaRegistrySerializer<string>(
                 registry,
                 strategy,
-                schemaText,
+                SchemaText,
                 jsonOptions: null,
                 autoRegisterSchemas: false);
         await using (serializer)
@@ -323,16 +323,16 @@ public sealed class SchemaIdentityFramingTests
     [Test]
     public async Task JsonDeserializer_GuidSubjectsUseEachSchemaRecordName()
     {
-        const string topic = "json-guid-record-name";
-        const string firstSchemaText = "{\"type\":\"string\",\"title\":\"FirstRecord\"}";
-        const string secondSchemaText = "{\"type\":\"string\",\"title\":\"SecondRecord\"}";
+        const string Topic = "json-guid-record-name";
+        const string FirstSchemaText = "{\"type\":\"string\",\"title\":\"FirstRecord\"}";
+        const string SecondSchemaText = "{\"type\":\"string\",\"title\":\"SecondRecord\"}";
         using var registry = new MockSchemaRegistryClient();
         int firstId = await registry.RegisterSchemaAsync(
             "FirstRecord",
-            new Schema { SchemaType = SchemaType.Json, SchemaString = firstSchemaText });
+            new Schema { SchemaType = SchemaType.Json, SchemaString = FirstSchemaText });
         int secondId = await registry.RegisterSchemaAsync(
             "SecondRecord",
-            new Schema { SchemaType = SchemaType.Json, SchemaString = secondSchemaText });
+            new Schema { SchemaType = SchemaType.Json, SchemaString = SecondSchemaText });
         await using var deserializer = new JsonSchemaRegistryDeserializer<string>(
             registry,
             jsonOptions: null,
@@ -344,10 +344,10 @@ public sealed class SchemaIdentityFramingTests
 
         string first = deserializer.Deserialize(
             Encoding.UTF8.GetBytes("\"first\""),
-            CreateGuidHeaderContext(topic, firstId));
+            CreateGuidHeaderContext(Topic, firstId));
         string second = deserializer.Deserialize(
             Encoding.UTF8.GetBytes("\"second\""),
-            CreateGuidHeaderContext(topic, secondId));
+            CreateGuidHeaderContext(Topic, secondId));
 
         await Assert.That(first).IsEqualTo("first");
         await Assert.That(second).IsEqualTo("second");
@@ -357,11 +357,11 @@ public sealed class SchemaIdentityFramingTests
     [Test]
     public async Task JsonDeserializer_GuidWithoutRulesDoesNotRequireProducerSubject()
     {
-        const string schemaText = "{\"type\":\"string\",\"title\":\"ProducerRecord\"}";
+        const string SchemaText = "{\"type\":\"string\",\"title\":\"ProducerRecord\"}";
         using var registry = new MockSchemaRegistryClient();
         int schemaId = await registry.RegisterSchemaAsync(
             "ProducerRecord",
-            new Schema { SchemaType = SchemaType.Json, SchemaString = schemaText });
+            new Schema { SchemaType = SchemaType.Json, SchemaString = SchemaText });
         await using var deserializer = new JsonSchemaRegistryDeserializer<string>(
             registry,
             jsonOptions: null,
@@ -405,13 +405,13 @@ public sealed class SchemaIdentityFramingTests
     [Test]
     public async Task JsonSerializer_HeaderStrategy_WritesExactGuidHeaderAndUnprefixedPayload()
     {
-        const string schemaText = "{\"type\":\"string\"}";
+        const string SchemaText = "{\"type\":\"string\"}";
         using var registry = new MockSchemaRegistryClient();
-        var schema = new Schema { SchemaType = SchemaType.Json, SchemaString = schemaText };
+        var schema = new Schema { SchemaType = SchemaType.Json, SchemaString = SchemaText };
         int schemaId = await registry.RegisterSchemaAsync("json-header-value", schema);
         await using var serializer = new JsonSchemaRegistrySerializer<string>(
             registry,
-            schemaText,
+            SchemaText,
             jsonOptions: null,
             new JsonSchemaSerializerConfig
             {
@@ -451,13 +451,13 @@ public sealed class SchemaIdentityFramingTests
     [Test]
     public async Task JsonSerializer_PreparationAdmission_PreservesGuidHeaderFrame()
     {
-        const string schemaText = "{\"type\":\"string\"}";
+        const string SchemaText = "{\"type\":\"string\"}";
         using var registry = new MockSchemaRegistryClient();
-        var schema = new Schema { SchemaType = SchemaType.Json, SchemaString = schemaText };
+        var schema = new Schema { SchemaType = SchemaType.Json, SchemaString = SchemaText };
         int schemaId = await registry.RegisterSchemaAsync("json-admission-value", schema);
         await using var serializer = new JsonSchemaRegistrySerializer<string>(
             registry,
-            schemaText,
+            SchemaText,
             jsonOptions: null,
             new JsonSchemaSerializerConfig
             {
@@ -504,13 +504,13 @@ public sealed class SchemaIdentityFramingTests
     {
         byte[] destination = new byte[SchemaIdentityFraming.SchemaGuidFrameSize];
 
-        int written = SchemaIdentityFraming.WriteSchemaGuid(destination, SchemaGuid);
+        int written = SchemaIdentityFraming.WriteSchemaGuid(destination, s_schemaGuid);
         var identityHeader = new Header(SchemaIdentityHeaderNames.Value, destination);
         SchemaIdentity parsed = SchemaIdentityFraming.ReadHeader(in identityHeader, out ReadOnlyMemory<byte> trailingHeaderData);
 
         await Assert.That(written).IsEqualTo(17);
-        await Assert.That(destination).IsEquivalentTo(GuidVector);
-        await Assert.That(parsed).IsEqualTo(new SchemaIdentity(SchemaGuid));
+        await Assert.That(destination).IsEquivalentTo(s_guidVector);
+        await Assert.That(parsed).IsEqualTo(new SchemaIdentity(s_schemaGuid));
         await Assert.That(trailingHeaderData.IsEmpty).IsTrue();
     }
 
@@ -521,21 +521,21 @@ public sealed class SchemaIdentityFramingTests
         SerializationComponent component,
         string expectedName)
     {
-        byte[] encoded = SchemaIdentityFraming.CreateSchemaGuidFrame(SchemaGuid);
+        byte[] encoded = SchemaIdentityFraming.CreateSchemaGuidFrame(s_schemaGuid);
 
         Header identityHeader = SchemaIdentityFraming.CreateSchemaGuidHeader(component, encoded);
         SchemaIdentity parsed = SchemaIdentityFraming.ReadHeader(in identityHeader, out _);
 
         await Assert.That(identityHeader.Key).IsEqualTo(expectedName);
-        await Assert.That(identityHeader.Value.ToArray()).IsEquivalentTo(GuidVector);
-        await Assert.That(parsed).IsEqualTo(new SchemaIdentity(SchemaGuid));
+        await Assert.That(identityHeader.Value.ToArray()).IsEquivalentTo(s_guidVector);
+        await Assert.That(parsed).IsEqualTo(new SchemaIdentity(s_schemaGuid));
     }
 
     [Test]
     public async Task HeaderStrategy_PreservesTrailingProtobufIndexes()
     {
-        byte[] headerValue = new byte[GuidVector.Length + 3];
-        GuidVector.CopyTo(headerValue, 0);
+        byte[] headerValue = new byte[s_guidVector.Length + 3];
+        s_guidVector.CopyTo(headerValue, 0);
         headerValue[^3] = 0x04;
         headerValue[^2] = 0x02;
         headerValue[^1] = 0x00;
@@ -553,7 +553,7 @@ public sealed class SchemaIdentityFramingTests
     {
         var identityHeader = new Header(
             SchemaIdentityHeaderNames.Value,
-            SchemaIdentityFraming.CreateSchemaGuidFrame(SchemaGuid));
+            SchemaIdentityFraming.CreateSchemaGuidFrame(s_schemaGuid));
         byte[] payloadWithDifferentPrefix = [0, 0, 0, 0, 42, 7, 8];
 
         SchemaIdentity parsed = SchemaIdentityFraming.Read(
@@ -563,7 +563,7 @@ public sealed class SchemaIdentityFramingTests
             out int payloadOffset,
             out _);
 
-        await Assert.That(parsed).IsEqualTo(new SchemaIdentity(SchemaGuid));
+        await Assert.That(parsed).IsEqualTo(new SchemaIdentity(s_schemaGuid));
         await Assert.That(payloadOffset).IsEqualTo(0);
     }
 
@@ -624,7 +624,7 @@ public sealed class SchemaIdentityFramingTests
     {
         var identityHeader = new Header(
             SchemaIdentityHeaderNames.Value,
-            SchemaIdentityFraming.CreateSchemaGuidFrame(SchemaGuid));
+            SchemaIdentityFraming.CreateSchemaGuidFrame(s_schemaGuid));
         byte[] payload = [0, 0, 0, 0, 42, 7, 8];
 
         _ = SchemaIdentityFraming.Read(
@@ -646,7 +646,7 @@ public sealed class SchemaIdentityFramingTests
     [Test]
     public void ReadPrefix_GuidFrame_ThrowsInvalidOperationException()
     {
-        Assert.Throws<InvalidOperationException>(() => SchemaIdentityFraming.ReadPrefix(GuidVector, out _));
+        Assert.Throws<InvalidOperationException>(() => SchemaIdentityFraming.ReadPrefix(s_guidVector, out _));
     }
 
     [Test]

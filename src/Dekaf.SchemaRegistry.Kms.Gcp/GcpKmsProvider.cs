@@ -234,14 +234,14 @@ public sealed class GcpKmsProvider : ISchemaRegistryKmsProvider
     private static class GcpCrc32C
     {
         private const uint ReversedCastagnoliPolynomial = 0x82F63B78;
-        private static readonly uint[] Table = CreateTable();
+        private static readonly uint[] s_table = CreateTable();
 
         internal static long Compute(ReadOnlySpan<byte> data)
         {
             uint crc = uint.MaxValue;
             foreach (byte value in data)
             {
-                crc = Table[(crc ^ value) & 0xff] ^ (crc >> 8);
+                crc = s_table[(crc ^ value) & 0xff] ^ (crc >> 8);
             }
 
             return crc ^ uint.MaxValue;

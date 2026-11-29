@@ -45,9 +45,9 @@ public class ShareAcknowledgementReleaseBenchmarks
 
         // Older revisions can express the same release through provisional ranges and
         // Flush(releaseImplicit: true). Bind either direct method outside measurement.
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        MethodInfo track = typeof(AcknowledgementTracker).GetMethod("ReleaseUndeliveredRecords", flags)
-            ?? typeof(AcknowledgementTracker).GetMethod("TrackDeliveredRecords", flags)!;
+        const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        MethodInfo track = typeof(AcknowledgementTracker).GetMethod("ReleaseUndeliveredRecords", Flags)
+            ?? typeof(AcknowledgementTracker).GetMethod("TrackDeliveredRecords", Flags)!;
         _release = track.CreateDelegate<Action<TopicPartition, long, long>>(_tracker);
         var result = (Dictionary<TopicPartition, List<AcknowledgementBatchData>>)ReleaseAndFlush();
         if (result.Count != PartitionCount || _tracker.HasPending)

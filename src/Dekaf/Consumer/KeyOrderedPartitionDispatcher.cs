@@ -780,11 +780,11 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             signal.Signal();
         }
 #else
-        private static readonly WaitCallback SignalCallback = static state => ((AsyncAutoResetSignal)state!).Signal();
+        private static readonly WaitCallback s_signalCallback = static state => ((AsyncAutoResetSignal)state!).Signal();
 
         internal override void OnGranted()
         {
-            ThreadPool.UnsafeQueueUserWorkItem(SignalCallback, signal);
+            ThreadPool.UnsafeQueueUserWorkItem(s_signalCallback, signal);
         }
 #endif
     }

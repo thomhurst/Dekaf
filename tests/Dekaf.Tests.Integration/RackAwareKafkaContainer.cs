@@ -16,8 +16,8 @@ namespace Dekaf.Tests.Integration;
 
 public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
 {
-    private static readonly int[] AllBrokerNodeIds = [1, 2, 3];
-    private static readonly string Image = $"apache/kafka:{KafkaContainerDefault.ImageTag}";
+    private static readonly int[] s_allBrokerNodeIds = [1, 2, 3];
+    private static readonly string s_image = $"apache/kafka:{KafkaContainerDefault.ImageTag}";
     private const int InternalBrokerPort = 9092;
     private const int ControllerPort = 9093;
     private const int ExternalBrokerPort = 19092;
@@ -30,7 +30,7 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
     private IContainer[] _brokers = [];
     private INetwork? _network;
 
-    protected virtual IReadOnlyList<int> InitiallyStartedBrokerIds => AllBrokerNodeIds;
+    protected virtual IReadOnlyList<int> InitiallyStartedBrokerIds => s_allBrokerNodeIds;
 
     public string BootstrapServers => string.Join(",", _hostPorts.Select(port => $"127.0.0.1:{port}"));
 
@@ -261,7 +261,7 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
             AllowAutoTopicCreation = false
         };
 
-        foreach (int nodeId in AllBrokerNodeIds)
+        foreach (int nodeId in s_allBrokerNodeIds)
         {
             if (GetBroker(nodeId).State != TestcontainersStates.Running)
             {
@@ -549,7 +549,7 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
     {
         string brokerAlias = BrokerAlias(nodeId);
 
-        return new ContainerBuilder(Image)
+        return new ContainerBuilder(s_image)
             .WithName($"dekaf-rack-{_resourceSuffix}-{brokerAlias}")
             .WithHostname(brokerAlias)
             .WithNetwork(_network!)

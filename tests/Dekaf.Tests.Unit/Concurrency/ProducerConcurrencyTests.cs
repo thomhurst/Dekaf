@@ -17,20 +17,20 @@ public class ProducerConcurrencyTests
         // receive the same instance simultaneously. We rent a batch at once,
         // verify uniqueness, then return them all.
 
-        const int batchSize = 16;
-        const int iterations = 100;
+        const int BatchSize = 16;
+        const int Iterations = 100;
         var pool = new ValueTaskSourcePool<int>();
 
         try
         {
-            for (int iter = 0; iter < iterations; iter++)
+            for (int iter = 0; iter < Iterations; iter++)
             {
-                var sources = new PooledValueTaskSource<int>[batchSize];
+                var sources = new PooledValueTaskSource<int>[BatchSize];
 
                 // All threads rent concurrently — no Barrier needed since [Repeat(25)]
                 // runs 25 instances in parallel, providing sufficient contention without
                 // risking thread pool starvation from 25 × 16 = 400 blocking threads.
-                Task[] rentTasks = Enumerable.Range(0, batchSize).Select(i => Task.Run(() =>
+                Task[] rentTasks = Enumerable.Range(0, BatchSize).Select(i => Task.Run(() =>
                 {
                     sources[i] = pool.Rent();
                 })).ToArray();
@@ -39,7 +39,7 @@ public class ProducerConcurrencyTests
 
                 // Verify all are distinct instances
                 int distinct = sources.Distinct().Count();
-                await Assert.That(distinct).IsEqualTo(batchSize);
+                await Assert.That(distinct).IsEqualTo(BatchSize);
 
                 // Return all to pool (proper lifecycle: we haven't completed them,
                 // so just set and return properly)
@@ -61,14 +61,14 @@ public class ProducerConcurrencyTests
         // When multiple threads rent concurrently without returning,
         // each thread must get a distinct instance.
 
-        const int threadCount = 16;
+        const int ThreadCount = 16;
         var pool = new ValueTaskSourcePool<int>();
 
         try
         {
-            var sources = new PooledValueTaskSource<int>[threadCount];
+            var sources = new PooledValueTaskSource<int>[ThreadCount];
 
-            Task[] tasks = Enumerable.Range(0, threadCount).Select(i => Task.Run(() =>
+            Task[] tasks = Enumerable.Range(0, ThreadCount).Select(i => Task.Run(() =>
             {
                 sources[i] = pool.Rent();
             })).ToArray();
@@ -77,7 +77,7 @@ public class ProducerConcurrencyTests
 
             // All sources should be distinct objects
             int distinct = sources.Distinct().Count();
-            await Assert.That(distinct).IsEqualTo(threadCount);
+            await Assert.That(distinct).IsEqualTo(ThreadCount);
 
             // Clean up - complete each source (no pool return needed, they'll be GC'd)
             foreach (PooledValueTaskSource<int> source in sources)
@@ -97,11 +97,11 @@ public class ProducerConcurrencyTests
         // Register and Complete from different threads (simulating send loop
         // and response handlers) must maintain list integrity.
 
-        const int iterations = 200;
+        const int Iterations = 200;
         var tracker = new PartitionInflightTracker();
         var tp = new TopicPartition("test-topic", 0);
 
-        for (int i = 0; i < iterations; i++)
+        for (int i = 0; i < Iterations; i++)
         {
             // Simulate send loop: register batches
             InflightEntry entry1 = tracker.Register(tp, baseSequence: i * 2, recordCount: 1);
@@ -123,15 +123,15 @@ public class ProducerConcurrencyTests
     {
         // Registrations on different partitions should not interfere with each other.
 
-        const int partitionCount = 8;
-        const int batchesPerPartition = 50;
+        const int PartitionCount = 8;
+        const int BatchesPerPartition = 50;
         var tracker = new PartitionInflightTracker();
 
-        Task[] tasks = Enumerable.Range(0, partitionCount).Select(p => Task.Run(() =>
+        Task[] tasks = Enumerable.Range(0, PartitionCount).Select(p => Task.Run(() =>
         {
             var tp = new TopicPartition("test-topic", p);
 
-            for (int i = 0; i < batchesPerPartition; i++)
+            for (int i = 0; i < BatchesPerPartition; i++)
             {
                 InflightEntry entry = tracker.Register(tp, baseSequence: i, recordCount: 1);
                 tracker.Complete(entry);
@@ -141,7 +141,7 @@ public class ProducerConcurrencyTests
         await Task.WhenAll(tasks);
 
         // All partitions should have empty in-flight lists
-        for (int p = 0; p < partitionCount; p++)
+        for (int p = 0; p < PartitionCount; p++)
         {
             var tp = new TopicPartition("test-topic", p);
             await Assert.That(tracker.GetInflightCount(tp)).IsEqualTo(0);
@@ -155,7 +155,7 @@ public class ProducerConcurrencyTests
         // EnqueueAppend racing with DisposeAsync should either succeed
         // or throw ObjectDisposedException, never hang or silently lose messages.
 
-        const int messageCount = 400;
+        const int MessageCount = 400;
         var options = new ProducerOptions
         {
             BootstrapServers = ["localhost:9092"],
@@ -181,7 +181,7 @@ public class ProducerConcurrencyTests
             Task enqueueTask = Task.Factory.StartNew(
                 () =>
                 {
-                    for (int i = 0; i < messageCount; i++)
+                    for (int i = 0; i < MessageCount; i++)
                     {
                         try
                         {
@@ -228,7 +228,7 @@ public class ProducerConcurrencyTests
                 TaskScheduler.Default).Unwrap();
 
             await Task.WhenAll(enqueueTask, disposeTask).WaitAsync(cancellationToken);
-            await Assert.That(successCount + failedCount).IsEqualTo(messageCount);
+            await Assert.That(successCount + failedCount).IsEqualTo(MessageCount);
         }
         finally
         {
@@ -246,9 +246,9 @@ public class ProducerConcurrencyTests
         // of the SAME instance from different threads. TrySetResult uses a CAS guard
         // for this purpose. We test that the CAS guard works correctly.
 
-        const int iterations = 200;
+        const int Iterations = 200;
 
-        for (int i = 0; i < iterations; i++)
+        for (int i = 0; i < Iterations; i++)
         {
             // Use a raw PooledValueTaskSource (not pooled) to avoid pool recycling
             var source = new PooledValueTaskSource<int>();

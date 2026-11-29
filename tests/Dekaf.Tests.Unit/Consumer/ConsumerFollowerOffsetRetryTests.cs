@@ -29,7 +29,7 @@ public sealed partial class ConsumerRackAwarenessTests
             .Returns(new ValueTask<IKafkaConnection>(currentLeader));
         await using Dekaf.Metadata.MetadataManager metadata = CreateMetadataManager(pool);
         await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadata, "rack-a", AutoOffsetReset.None);
-        consumer.Assign(Partition);
+        consumer.Assign(s_partition);
         SetInitialFetchPosition(consumer, 42);
         await Assert.That(await InvokeGroupPartitionsByBrokerAsync(consumer)).ContainsKey(1);
 
@@ -106,7 +106,7 @@ public sealed partial class ConsumerRackAwarenessTests
         // An unverified broker cannot authorize either a reset or the None exception.
         await InvokeReplicaFetchAsync(consumer, 1, prefetch);
         await Assert.That(GetFetchPosition(consumer)).IsEqualTo(42);
-        await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(42);
+        await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(42);
         Dictionary<int, List<TopicPartition>> routing = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(routing).ContainsKey(2);
         await Assert.That(routing).DoesNotContainKey(1);
@@ -151,7 +151,7 @@ public sealed partial class ConsumerRackAwarenessTests
             .Returns(new ValueTask<IKafkaConnection>(currentLeader));
         await using Dekaf.Metadata.MetadataManager metadata = CreateMetadataManager(pool);
         await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadata, "rack-a", reset);
-        consumer.Assign(Partition);
+        consumer.Assign(s_partition);
         SetInitialFetchPosition(consumer, 42);
 
         // Cache routing without ever selecting a preferred replica. Metadata changes
@@ -163,7 +163,7 @@ public sealed partial class ConsumerRackAwarenessTests
 
         await Assert.That(previousLeaderOffset).IsEqualTo(42);
         await Assert.That(GetFetchPosition(consumer)).IsEqualTo(42);
-        await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(42);
+        await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(42);
         Dictionary<int, List<TopicPartition>> retryRouting = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(retryRouting).ContainsKey(2);
         await Assert.That(retryRouting).DoesNotContainKey(1);
@@ -178,7 +178,7 @@ public sealed partial class ConsumerRackAwarenessTests
             await InvokeReplicaFetchAsync(consumer, 2, prefetch);
             long expected = reset == AutoOffsetReset.Earliest ? -2L : -1L;
             await Assert.That(GetFetchPosition(consumer)).IsEqualTo(expected);
-            await Assert.That(consumer.GetRawPosition(Partition)).IsEqualTo(expected);
+            await Assert.That(consumer.GetRawPosition(s_partition)).IsEqualTo(expected);
         }
 
         await Assert.That(currentLeaderOffset).IsEqualTo(42);
@@ -219,7 +219,7 @@ public sealed partial class ConsumerRackAwarenessTests
         pool.GetConnectionByIndexAsync(2, 0, Arg.Any<CancellationToken>()).Returns(new ValueTask<IKafkaConnection>(follower));
         await using Dekaf.Metadata.MetadataManager metadata = CreateMetadataManager(pool);
         await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadata, "rack-a", reset);
-        consumer.Assign(Partition);
+        consumer.Assign(s_partition);
         SetInitialFetchPosition(consumer, 42);
 
         await InvokeReplicaFetchAsync(consumer, 1, prefetch);
@@ -228,7 +228,7 @@ public sealed partial class ConsumerRackAwarenessTests
 
         await Assert.That(followerRequestedOffset).IsEqualTo(42);
         await Assert.That(GetFetchPosition(consumer)).IsEqualTo(42);
-        await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(42);
+        await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(42);
         await Assert.That(await InvokeGroupPartitionsByBrokerAsync(consumer)).ContainsKey(1);
 
         leaderReturnsError = true;
@@ -243,7 +243,7 @@ public sealed partial class ConsumerRackAwarenessTests
             await InvokeReplicaFetchAsync(consumer, 1, prefetch);
             long expected = reset == AutoOffsetReset.Earliest ? -2L : -1L;
             await Assert.That(GetFetchPosition(consumer)).IsEqualTo(expected);
-            await Assert.That(consumer.GetRawPosition(Partition)).IsEqualTo(expected);
+            await Assert.That(consumer.GetRawPosition(s_partition)).IsEqualTo(expected);
         }
 
         await Assert.That(leaderRequestedOffset).IsEqualTo(42);
@@ -269,7 +269,7 @@ public sealed partial class ConsumerRackAwarenessTests
             .Returns(new ValueTask<IKafkaConnection>(connection));
         await using Dekaf.Metadata.MetadataManager metadata = CreateMetadataManager(pool);
         await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadata, "rack-a", AutoOffsetReset.Latest);
-        consumer.Assign(Partition);
+        consumer.Assign(s_partition);
         SetInitialFetchPosition(consumer, 42);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         Dekaf.Metadata.ClusterMetadataSnapshot snapshot = metadata.Metadata.CaptureSnapshot();
@@ -296,7 +296,7 @@ public sealed partial class ConsumerRackAwarenessTests
         }
 
         await Assert.That(GetFetchPosition(consumer)).IsEqualTo(-1);
-        await Assert.That(consumer.GetRawPosition(Partition)).IsEqualTo(-1);
+        await Assert.That(consumer.GetRawPosition(s_partition)).IsEqualTo(-1);
     }
     [Test]
     [Arguments(false, 1, 2, AutoOffsetReset.None)]
@@ -335,7 +335,7 @@ public sealed partial class ConsumerRackAwarenessTests
             .Returns(new ValueTask<IKafkaConnection>(connection));
         await using Dekaf.Metadata.MetadataManager metadata = CreateMetadataManager(pool);
         await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadata, "rack-a", reset);
-        consumer.Assign(Partition);
+        consumer.Assign(s_partition);
         SetInitialFetchPosition(consumer, 42);
         // Populate routing before the response is held across the metadata change.
         await Assert.That(await InvokeGroupPartitionsByBrokerAsync(consumer)).ContainsKey(1);
@@ -353,7 +353,7 @@ public sealed partial class ConsumerRackAwarenessTests
         }
 
         await Assert.That(GetFetchPosition(consumer)).IsEqualTo(42);
-        await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(42);
+        await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(42);
         await Assert.That(await InvokeGroupPartitionsByBrokerAsync(consumer)).ContainsKey(newLeader);
     }
 
@@ -412,7 +412,7 @@ public sealed partial class ConsumerRackAwarenessTests
             .Returns(new ValueTask<IKafkaConnection>(connection));
         await using Dekaf.Metadata.MetadataManager metadata = CreateMetadataManager(pool);
         await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadata, "rack-a", reset);
-        consumer.Assign(Partition);
+        consumer.Assign(s_partition);
         SetInitialFetchPosition(consumer, 42);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         Task fetch = InvokeReplicaFetchAsync(consumer, requestedBroker, prefetch).AsTask();
@@ -428,7 +428,7 @@ public sealed partial class ConsumerRackAwarenessTests
                 consumer.Unassign();
                 if (mutation == 2)
                 {
-                    consumer.Assign(Partition);
+                    consumer.Assign(s_partition);
                     SetInitialFetchPosition(consumer, 99);
                 }
             }
@@ -441,13 +441,13 @@ public sealed partial class ConsumerRackAwarenessTests
 
         if (mutation == 1)
         {
-            await Assert.That(consumer.GetPosition(Partition)).IsNull();
-            await Assert.That(FetchPositions(consumer)).DoesNotContainKey(Partition);
+            await Assert.That(consumer.GetPosition(s_partition)).IsNull();
+            await Assert.That(FetchPositions(consumer)).DoesNotContainKey(s_partition);
         }
         else
         {
             await Assert.That(GetFetchPosition(consumer)).IsEqualTo(99);
-            await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(99);
+            await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(99);
         }
     }
 
@@ -477,7 +477,7 @@ public sealed partial class ConsumerRackAwarenessTests
         await using Dekaf.Metadata.MetadataManager metadata = CreateMetadataManager(pool);
         metadata.SetApiVersion(ApiKey.ListOffsets, ListOffsetsRequest.LowestSupportedVersion, ListOffsetsRequest.HighestSupportedVersion);
         await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadata, "rack-a", AutoOffsetReset.ByDuration);
-        consumer.Assign(Partition);
+        consumer.Assign(s_partition);
         SetInitialFetchPosition(consumer, 42);
         await Assert.That(await InvokeGroupPartitionsByBrokerAsync(consumer)).ContainsKey(1);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -511,7 +511,7 @@ public sealed partial class ConsumerRackAwarenessTests
         }
 
         await Assert.That(GetFetchPosition(consumer)).IsEqualTo(seek ? 99 : 42);
-        await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(seek ? 99 : 42);
+        await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(seek ? 99 : 42);
         await Assert.That(await InvokeGroupPartitionsByBrokerAsync(consumer)).ContainsKey(seek ? 1 : 2);
     }
 
@@ -535,11 +535,11 @@ public sealed partial class ConsumerRackAwarenessTests
         await using Dekaf.Metadata.MetadataManager metadata = CreateMetadataManager(pool);
         metadata.SetApiVersion(ApiKey.ListOffsets, ListOffsetsRequest.LowestSupportedVersion, ListOffsetsRequest.HighestSupportedVersion);
         await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadata, "rack-a", AutoOffsetReset.ByDuration);
-        consumer.Assign(Partition);
+        consumer.Assign(s_partition);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         Task initialize = ((ValueTask)typeof(KafkaConsumer<string, string>)
             .GetMethod("InitializeManualAssignmentPositionsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(consumer, [new List<TopicPartition> { Partition }, CancellationToken.None])!).AsTask();
+            .Invoke(consumer, [new List<TopicPartition> { s_partition }, CancellationToken.None])!).AsTask();
         try
         {
             // Seek does not take the assignment lock that initialization holds.
@@ -566,7 +566,7 @@ public sealed partial class ConsumerRackAwarenessTests
         }
 
         await Assert.That(GetFetchPosition(consumer)).IsEqualTo(seek ? 99 : 10);
-        await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(seek ? 99 : 10);
+        await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(seek ? 99 : 10);
     }
 
     [Test]
@@ -577,15 +577,15 @@ public sealed partial class ConsumerRackAwarenessTests
         IConnectionPool pool = Substitute.For<IConnectionPool>();
         await using Dekaf.Metadata.MetadataManager metadata = CreateMetadataManager(pool);
         await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadata, "rack-a", AutoOffsetReset.None);
-        consumer.Assign(Partition);
+        consumer.Assign(s_partition);
         consumer.Seek(new TopicPartitionOffset(Topic, 0, 99));
 
         await ((ValueTask)typeof(KafkaConsumer<string, string>)
             .GetMethod("InitializeManualAssignmentPositionsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(consumer, [new List<TopicPartition> { Partition }, CancellationToken.None])!);
+            .Invoke(consumer, [new List<TopicPartition> { s_partition }, CancellationToken.None])!);
 
         await Assert.That(GetFetchPosition(consumer)).IsEqualTo(99);
-        await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(99);
+        await Assert.That(consumer.GetPosition(s_partition)).IsEqualTo(99);
         await pool.DidNotReceiveWithAnyArgs().GetConnectionByIndexAsync(default, default, default);
     }
 
@@ -625,7 +625,7 @@ public sealed partial class ConsumerRackAwarenessTests
         await using Dekaf.Metadata.MetadataManager metadata = CreateMetadataManager(pool);
         metadata.SetApiVersion(ApiKey.ListOffsets, ListOffsetsRequest.LowestSupportedVersion, ListOffsetsRequest.HighestSupportedVersion);
         await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadata, "rack-a", reset);
-        consumer.Assign(Partition);
+        consumer.Assign(s_partition);
         SetInitialFetchPosition(consumer, 42);
         int probes = 0;
         bool leaderChangedBeforeCommit = false;
@@ -688,7 +688,7 @@ public sealed partial class ConsumerRackAwarenessTests
             _ => 10L
         };
         await Assert.That(GetFetchPosition(consumer)).IsEqualTo(expected);
-        await Assert.That(consumer.GetRawPosition(Partition)).IsEqualTo(expected);
+        await Assert.That(consumer.GetRawPosition(s_partition)).IsEqualTo(expected);
         // Publication must be possible again once the reset has committed.
         await Assert.That(metadata.TryUpdatePartitionLeader(Topic, 0, 2, 6)).IsTrue();
     }
@@ -697,26 +697,26 @@ public sealed partial class ConsumerRackAwarenessTests
     {
         if (!prefetch)
         {
-            return InvokeFetchFromBrokerAsync(consumer, brokerId, [Partition]);
+            return InvokeFetchFromBrokerAsync(consumer, brokerId, [s_partition]);
         }
 
         MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "PrefetchFromBrokerAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
         return (ValueTask)method.Invoke(consumer,
-            [brokerId, new List<TopicPartition> { Partition }, 0, 1, 0, GetFetchBufferEpoch(consumer), CancellationToken.None])!;
+            [brokerId, new List<TopicPartition> { s_partition }, 0, 1, 0, GetFetchBufferEpoch(consumer), CancellationToken.None])!;
     }
 
     private static void SetInitialFetchPosition(KafkaConsumer<string, string> consumer, long offset)
     {
         // Install initial state without staging Seek's pending-buffer-clear marker.
-        FetchPositions(consumer)[Partition] = offset;
+        FetchPositions(consumer)[s_partition] = offset;
         typeof(KafkaConsumer<string, string>).GetMethod("SetPosition", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(consumer, [Partition, offset, false]);
+            .Invoke(consumer, [s_partition, offset, false]);
     }
 
     private static long GetFetchPosition(KafkaConsumer<string, string> consumer)
     {
-        return FetchPositions(consumer)[Partition];
+        return FetchPositions(consumer)[s_partition];
     }
 
     private static ConcurrentDictionary<TopicPartition, long> FetchPositions(KafkaConsumer<string, string> consumer)

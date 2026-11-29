@@ -16,7 +16,7 @@ public sealed class MultiConnectionConsumerTests(KafkaTestContainer kafka) : Kaf
     {
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
         string groupId = $"test-group-{Guid.NewGuid():N}";
-        const int messageCount = 50;
+        const int MessageCount = 50;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -24,7 +24,7 @@ public sealed class MultiConnectionConsumerTests(KafkaTestContainer kafka) : Kaf
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -47,8 +47,8 @@ public sealed class MultiConnectionConsumerTests(KafkaTestContainer kafka) : Kaf
 
         consumer.Subscribe(topic);
 
-        List<ConsumeResult<string, string>> messages = await ConsumeMessagesAsync(consumer, messageCount);
-        await Assert.That(messages).Count().IsEqualTo(messageCount);
+        List<ConsumeResult<string, string>> messages = await ConsumeMessagesAsync(consumer, MessageCount);
+        await Assert.That(messages).Count().IsEqualTo(MessageCount);
         await CommitAndVerifyOffsetsAsync(consumer, messages);
     }
 
@@ -57,7 +57,7 @@ public sealed class MultiConnectionConsumerTests(KafkaTestContainer kafka) : Kaf
     {
         string topic = await KafkaContainer.CreateTestTopicAsync();
         string groupId = $"test-group-{Guid.NewGuid():N}";
-        const int messageCount = 10;
+        const int MessageCount = 10;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -65,7 +65,7 @@ public sealed class MultiConnectionConsumerTests(KafkaTestContainer kafka) : Kaf
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -88,8 +88,8 @@ public sealed class MultiConnectionConsumerTests(KafkaTestContainer kafka) : Kaf
 
         consumer.Subscribe(topic);
 
-        List<ConsumeResult<string, string>> messages = await ConsumeMessagesAsync(consumer, messageCount);
-        await Assert.That(messages).Count().IsEqualTo(messageCount);
+        List<ConsumeResult<string, string>> messages = await ConsumeMessagesAsync(consumer, MessageCount);
+        await Assert.That(messages).Count().IsEqualTo(MessageCount);
         await CommitAndVerifyOffsetsAsync(consumer, messages);
     }
 }

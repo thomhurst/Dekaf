@@ -42,7 +42,7 @@ public sealed partial class ConsumerDirtyCommitTests
                 await completeCommit.Task.WaitAsync(token);
             });
         consumer.Subscribe("topic-a");
-        PublishInitializedAssignment(consumer, OwnedP0);
+        PublishInitializedAssignment(consumer, s_ownedP0);
         var captured = new TopicPartitionOffset("topic-a", 0, 5, capturedEpoch);
         var stored = new TopicPartitionOffset("topic-a", 0, 5, storedEpoch);
         consumer.StoreOffset(captured);
@@ -64,7 +64,7 @@ public sealed partial class ConsumerDirtyCommitTests
         }
 
         bool changed = capturedEpoch != storedEpoch;
-        await Assert.That(GetDirtyStoredOffsets(consumer).ContainsKey(OwnedP0)).IsEqualTo(changed);
+        await Assert.That(GetDirtyStoredOffsets(consumer).ContainsKey(s_ownedP0)).IsEqualTo(changed);
         await Assert.That(GetCommittedOffsets(requests[0])).IsEquivalentTo([captured]);
 
         await consumer.CommitAsync(timeout.Token);

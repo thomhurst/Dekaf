@@ -643,7 +643,7 @@ public class NewConsumerProtocolTests(KafkaTestContainer kafka) : KafkaIntegrati
     {
         string topic = await KafkaContainer.CreateTestTopicAsync();
         string groupId = $"test-group-{Guid.NewGuid():N}";
-        const int messageCount = 20;
+        const int MessageCount = 20;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -651,7 +651,7 @@ public class NewConsumerProtocolTests(KafkaTestContainer kafka) : KafkaIntegrati
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -676,16 +676,16 @@ public class NewConsumerProtocolTests(KafkaTestContainer kafka) : KafkaIntegrati
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
-            if (messages.Count >= messageCount)
+            if (messages.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(messages).Count().IsEqualTo(messageCount);
+        await Assert.That(messages).Count().IsEqualTo(MessageCount);
 
         // Single partition — messages should be in offset order
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await Assert.That(messages[i].Value).IsEqualTo($"value-{i}");
         }

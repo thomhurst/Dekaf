@@ -61,7 +61,7 @@ public sealed class StreamsGroupMemberTests
     [Test]
     public async Task JoinAsync_Kafka44Broker_NegotiatesV1AndExposesInt64LagAndMissingClientTags()
     {
-        const long lag = int.MaxValue + 10L;
+        const long Lag = int.MaxValue + 10L;
         var connection = new ScriptedConnection();
         connection.EnqueueHeartbeat(new StreamsGroupHeartbeatResponse
         {
@@ -69,7 +69,7 @@ public sealed class StreamsGroupMemberTests
             MemberId = "member-1",
             MemberEpoch = 1,
             HeartbeatIntervalMs = 60_000,
-            AcceptableRecoveryLag = lag,
+            AcceptableRecoveryLag = Lag,
             Status = [new StreamsGroupHeartbeatStatus { StatusCode = 6, StatusDetail = "zone missing" }]
         });
         await using Fixture fixture = CreateFixture(connection);
@@ -77,8 +77,8 @@ public sealed class StreamsGroupMemberTests
         StreamsGroupHeartbeatResult result = await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await Assert.That(connection.HeartbeatApiVersions).IsEquivalentTo([(short)1]);
-        await Assert.That(result.AcceptableRecoveryLagOffsets).IsEqualTo(lag);
-        await Assert.That(fixture.Member.Snapshot.AcceptableRecoveryLagOffsets).IsEqualTo(lag);
+        await Assert.That(result.AcceptableRecoveryLagOffsets).IsEqualTo(Lag);
+        await Assert.That(fixture.Member.Snapshot.AcceptableRecoveryLagOffsets).IsEqualTo(Lag);
 #pragma warning disable CS0618 // The obsolete int32 view saturates instead of overflowing.
         await Assert.That(result.AcceptableRecoveryLag).IsEqualTo(int.MaxValue);
 #pragma warning restore CS0618
@@ -1052,7 +1052,7 @@ public sealed class StreamsGroupMemberTests
             await fixture.Member.JoinAsync(CreateInitialUpdate());
             await Assert.That(CompleteCommandWriter(fixture.Member)).IsTrue();
             await GetWorkerTask(fixture.Member);
-            WorkerTaskField.SetValue(fixture.Member, Task.FromException(workerFailure));
+            s_workerTaskField.SetValue(fixture.Member, Task.FromException(workerFailure));
 
             InvalidOperationException? initialFailure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 fixture.Member.CloseAsync().AsTask());
@@ -1324,7 +1324,7 @@ public sealed class StreamsGroupMemberTests
         await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
         StopHeartbeatTimer(fixture.Member);
-        CoordinatorIdField.SetValue(fixture.Member, -1);
+        s_coordinatorIdField.SetValue(fixture.Member, -1);
         fixture.SetBrokers(available: false);
 
         await InvokeBackgroundHeartbeatAsync(fixture.Member);
@@ -2681,7 +2681,7 @@ public sealed class StreamsGroupMemberTests
 
     private static Task? GetPublicationTask(StreamsGroupMember member)
     {
-        object? publication = TopologyDescriptionPublicationField.GetValue(member);
+        object? publication = s_topologyDescriptionPublicationField.GetValue(member);
         return publication is null
             ? null
             : (Task)publication.GetType().GetProperty("Task")!.GetValue(publication)!;
@@ -2711,49 +2711,49 @@ public sealed class StreamsGroupMemberTests
         };
     }
 
-    private static readonly FieldInfo HeartbeatTimerField = GetMemberField("_heartbeatTimer");
-    private static readonly FieldInfo HeartbeatIntervalMsField = GetMemberField("_heartbeatIntervalMs");
-    private static readonly FieldInfo CoordinatorIdField = GetMemberField("_coordinatorId");
-    private static readonly FieldInfo CommandsField = GetMemberField("_commands");
-    private static readonly FieldInfo WorkerTaskField = GetMemberField("_workerTask");
-    private static readonly FieldInfo TopologyDescriptionPublicationField =
+    private static readonly FieldInfo s_heartbeatTimerField = GetMemberField("_heartbeatTimer");
+    private static readonly FieldInfo s_heartbeatIntervalMsField = GetMemberField("_heartbeatIntervalMs");
+    private static readonly FieldInfo s_coordinatorIdField = GetMemberField("_coordinatorId");
+    private static readonly FieldInfo s_commandsField = GetMemberField("_commands");
+    private static readonly FieldInfo s_workerTaskField = GetMemberField("_workerTask");
+    private static readonly FieldInfo s_topologyDescriptionPublicationField =
         GetMemberField("_topologyDescriptionPublication");
-    private static readonly MethodInfo ProcessBackgroundHeartbeatMethod = typeof(StreamsGroupMember).GetMethod(
+    private static readonly MethodInfo s_processBackgroundHeartbeatMethod = typeof(StreamsGroupMember).GetMethod(
         "ProcessBackgroundHeartbeatAsync",
         BindingFlags.Instance | BindingFlags.NonPublic)!;
-    private static readonly MethodInfo QueueHeartbeatMethod = typeof(StreamsGroupMember).GetMethod(
+    private static readonly MethodInfo s_queueHeartbeatMethod = typeof(StreamsGroupMember).GetMethod(
         "QueueHeartbeat",
         BindingFlags.Instance | BindingFlags.NonPublic)!;
 
     private static void StopHeartbeatTimer(StreamsGroupMember member)
     {
-        ((Timer)HeartbeatTimerField.GetValue(member)!).Change(Timeout.Infinite, Timeout.Infinite);
+        ((Timer)s_heartbeatTimerField.GetValue(member)!).Change(Timeout.Infinite, Timeout.Infinite);
     }
 
     private static void SetHeartbeatIntervalMs(StreamsGroupMember member, int value)
     {
-        HeartbeatIntervalMsField.SetValue(member, value);
+        s_heartbeatIntervalMsField.SetValue(member, value);
     }
 
     private static bool QueueHeartbeat(StreamsGroupMember member)
     {
-        return (bool)QueueHeartbeatMethod.Invoke(member, null)!;
+        return (bool)s_queueHeartbeatMethod.Invoke(member, null)!;
     }
 
     private static Task GetWorkerTask(StreamsGroupMember member)
     {
-        return (Task)WorkerTaskField.GetValue(member)!;
+        return (Task)s_workerTaskField.GetValue(member)!;
     }
 
     private static ValueTask InvokeBackgroundHeartbeatAsync(StreamsGroupMember member)
     {
-        return (ValueTask)ProcessBackgroundHeartbeatMethod.Invoke(member, null)!;
+        return (ValueTask)s_processBackgroundHeartbeatMethod.Invoke(member, null)!;
     }
 
     private static bool CompleteCommandWriter(StreamsGroupMember member)
     {
-        object channel = CommandsField.GetValue(member)!;
-        PropertyInfo writerProperty = CommandsField.FieldType.GetProperty("Writer")!;
+        object channel = s_commandsField.GetValue(member)!;
+        PropertyInfo writerProperty = s_commandsField.FieldType.GetProperty("Writer")!;
         object writer = writerProperty.GetValue(channel)!;
         MethodInfo tryComplete = writerProperty.PropertyType.GetMethod("TryComplete")!;
         return (bool)tryComplete.Invoke(writer, [null])!;

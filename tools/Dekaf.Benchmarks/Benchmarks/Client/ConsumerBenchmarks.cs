@@ -33,8 +33,8 @@ public class ConsumerBenchmarks
 
     private const string TopicPrefix = "benchmark-consumer-";
     private const int PrimeMessages = 1;
-    private static readonly TimeSpan ConsumeTimeout = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan SeedFlushTimeout = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan s_consumeTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_seedFlushTimeout = TimeSpan.FromMinutes(2);
 
     private string _topic = null!;
 
@@ -87,7 +87,7 @@ public class ConsumerBenchmarks
             }, deliveryTracker.Handler);
         }
 
-        int undeliveredMessages = _confluentProducer.Flush(SeedFlushTimeout);
+        int undeliveredMessages = _confluentProducer.Flush(s_seedFlushTimeout);
         deliveryTracker.EnsureComplete(totalMessages, undeliveredMessages);
     }
 
@@ -103,7 +103,7 @@ public class ConsumerBenchmarks
         _confluentConsumer.Subscribe(_topic);
 
         // Prime through group join and the first fetch so the timed region starts warm.
-        if (_confluentConsumer.Consume(ConsumeTimeout) is null)
+        if (_confluentConsumer.Consume(s_consumeTimeout) is null)
         {
             throw new InvalidOperationException("Confluent consumer did not receive a prime message.");
         }
@@ -122,14 +122,14 @@ public class ConsumerBenchmarks
             .GetResult();
         _dekafConsumer.Subscribe(_topic);
 
-        if (_dekafConsumer.ConsumeOneAsync(ConsumeTimeout).AsTask().GetAwaiter().GetResult() is null)
+        if (_dekafConsumer.ConsumeOneAsync(s_consumeTimeout).AsTask().GetAwaiter().GetResult() is null)
         {
             throw new InvalidOperationException("Dekaf consumer did not receive a prime message.");
         }
 
         // Created outside the timed op so its timer allocation doesn't skew the Allocated
         // column (the Confluent baseline's timeout budget is an allocation-free deadline).
-        _dekafConsumeCts = new CancellationTokenSource(ConsumeTimeout);
+        _dekafConsumeCts = new CancellationTokenSource(s_consumeTimeout);
     }
 
     [IterationCleanup(Targets = [nameof(Confluent_ConsumeAll)])]
@@ -164,7 +164,7 @@ public class ConsumerBenchmarks
     {
         int count = 0;
 
-        DateTime deadline = DateTime.UtcNow + ConsumeTimeout;
+        DateTime deadline = DateTime.UtcNow + s_consumeTimeout;
         while (count < MessageCount && DateTime.UtcNow < deadline)
         {
             Confluent.Kafka.ConsumeResult<string, string> result = _confluentConsumer!.Consume(TimeSpan.FromSeconds(5));

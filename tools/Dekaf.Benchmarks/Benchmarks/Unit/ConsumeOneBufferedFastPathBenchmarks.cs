@@ -43,8 +43,8 @@ public class ConsumeOneBufferedFastPathBenchmarks
     private const int SeedArrayCount = 10;
     private const string Topic = "consume-one-fast-path";
     private const int Partition = 0;
-    private static readonly TimeSpan PollTimeout = TimeSpan.FromSeconds(10);
-    private static readonly IConsumerRecordFilter PassAllFilter = new PassAllRecordFilter();
+    private static readonly TimeSpan s_pollTimeout = TimeSpan.FromSeconds(10);
+    private static readonly IConsumerRecordFilter s_passAllFilter = new PassAllRecordFilter();
 
     private sealed class FastPathJobConfig : ManualConfig
     {
@@ -136,7 +136,7 @@ public class ConsumeOneBufferedFastPathBenchmarks
                 OffsetCommitMode = OffsetCommitMode.Manual,
                 QueuedMinMessages = 1,
                 FetchMaxWaitMs = 200,
-                RecordFilter = PassAllFilter,
+                RecordFilter = s_passAllFilter,
             },
             Serializers.RawBytes,
             Serializers.RawBytes);
@@ -165,21 +165,21 @@ public class ConsumeOneBufferedFastPathBenchmarks
     [Benchmark(Baseline = true)]
     public ValueTask<ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>?> PollOne_Grouped_AutoCommit()
     {
-        return _groupedConsumer.ConsumeOneAsync(PollTimeout);
+        return _groupedConsumer.ConsumeOneAsync(s_pollTimeout);
     }
 
     [BenchmarkCategory("PollOneFastPath")]
     [Benchmark]
     public ValueTask<ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>?> PollOne_NoGroup_ManualCommit()
     {
-        return _noGroupConsumer.ConsumeOneAsync(PollTimeout);
+        return _noGroupConsumer.ConsumeOneAsync(s_pollTimeout);
     }
 
     [BenchmarkCategory("PollOneFilter")]
     [Benchmark]
     public ValueTask<ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>?> PollOne_FilterPassAll()
     {
-        return _filteredConsumer.ConsumeOneAsync(PollTimeout);
+        return _filteredConsumer.ConsumeOneAsync(s_pollTimeout);
     }
 
     [GlobalCleanup]

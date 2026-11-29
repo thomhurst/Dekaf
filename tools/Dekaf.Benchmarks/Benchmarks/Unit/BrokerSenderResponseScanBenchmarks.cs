@@ -21,8 +21,8 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 [SimpleJob(RunStrategy.Throughput, launchCount: 1, warmupCount: 3, iterationCount: 5)]
 public class BrokerSenderResponseScanBenchmarks
 {
-    private static readonly ReadyBatch[] EmptyBatches = [];
-    private static readonly int[] EmptyGenerations = [];
+    private static readonly ReadyBatch[] s_emptyBatches = [];
+    private static readonly int[] s_emptyGenerations = [];
 
     private readonly TaskCompletionSource<ProduceResponse> _unanswered =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -92,8 +92,8 @@ public class BrokerSenderResponseScanBenchmarks
         {
             _pending.Add(new BrokerSender.PendingResponse(
                 new PipelinedResponse<ProduceResponse>(_unanswered.Task),
-                EmptyBatches,
-                EmptyGenerations,
+                s_emptyBatches,
+                s_emptyGenerations,
                 topicIds: null,
                 apiVersion: 12,
                 count: 1,

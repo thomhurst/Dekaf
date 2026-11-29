@@ -13,8 +13,8 @@ namespace Dekaf.Tests.Unit.ShareConsumer;
 
 public sealed class ShareConsumerSubscriptionTests
 {
-    private static readonly string[] FirstTopics = ["first"];
-    private static readonly string[] SecondTopics = ["second"];
+    private static readonly string[] s_firstTopics = ["first"];
+    private static readonly string[] s_secondTopics = ["second"];
     [Test]
     public async Task StableConsumer_ReplacementSubscriptionIsSentOnce()
     {
@@ -23,7 +23,7 @@ public sealed class ShareConsumerSubscriptionTests
         await fixture.Heartbeat();
         fixture.Consumer.Subscribe("second");
         await fixture.Heartbeat();
-        await Assert.That(fixture.Requests[^1].SubscribedTopicNames).IsEquivalentTo(SecondTopics);
+        await Assert.That(fixture.Requests[^1].SubscribedTopicNames).IsEquivalentTo(s_secondTopics);
         await fixture.Heartbeat();
         await Assert.That(fixture.Requests[^1].SubscribedTopicNames).IsNull();
     }
@@ -60,7 +60,7 @@ public sealed class ShareConsumerSubscriptionTests
 
         fixture.Response = _ => new(Fixture.Success());
         await fixture.Heartbeat();
-        await Assert.That(fixture.Requests[^1].SubscribedTopicNames).IsEquivalentTo(SecondTopics);
+        await Assert.That(fixture.Requests[^1].SubscribedTopicNames).IsEquivalentTo(s_secondTopics);
     }
 
     [Test]
@@ -76,7 +76,7 @@ public sealed class ShareConsumerSubscriptionTests
         await heartbeat;
         fixture.Response = _ => new(Fixture.Success());
         await fixture.Heartbeat();
-        await Assert.That(fixture.Requests[^1].SubscribedTopicNames).IsEquivalentTo(SecondTopics);
+        await Assert.That(fixture.Requests[^1].SubscribedTopicNames).IsEquivalentTo(s_secondTopics);
     }
 
     [Test]
@@ -105,7 +105,7 @@ public sealed class ShareConsumerSubscriptionTests
         await fixture.Heartbeat();
         await Assert.That(fixture.Requests[^1].MemberEpoch).IsEqualTo(0);
         await Assert.That(fixture.Requests[^1].MemberId).IsEqualTo(memberId);
-        await Assert.That(fixture.Requests[^1].SubscribedTopicNames).IsEquivalentTo(FirstTopics);
+        await Assert.That(fixture.Requests[^1].SubscribedTopicNames).IsEquivalentTo(s_firstTopics);
     }
 
     [Test]
@@ -137,7 +137,7 @@ public sealed class ShareConsumerSubscriptionTests
         await Assert.ThrowsAsync<GroupException>(async () => await fixture.Heartbeat());
         fixture.Response = _ => new(Fixture.Success());
         await fixture.Heartbeat();
-        await Assert.That(fixture.Requests[^1].SubscribedTopicNames).IsEquivalentTo(SecondTopics);
+        await Assert.That(fixture.Requests[^1].SubscribedTopicNames).IsEquivalentTo(s_secondTopics);
     }
 
     [Test]
@@ -148,7 +148,7 @@ public sealed class ShareConsumerSubscriptionTests
         await fixture.Heartbeat();
         fixture.ResetMemberEpoch();
         await fixture.Heartbeat();
-        await Assert.That(fixture.Requests[^1].SubscribedTopicNames).IsEquivalentTo(FirstTopics);
+        await Assert.That(fixture.Requests[^1].SubscribedTopicNames).IsEquivalentTo(s_firstTopics);
     }
 
     [Test]
@@ -233,7 +233,7 @@ public sealed class ShareConsumerSubscriptionTests
 
     private sealed class Fixture : IAsyncDisposable
     {
-        private static readonly MethodInfo SendHeartbeat = typeof(ShareConsumerCoordinator).GetMethod(
+        private static readonly MethodInfo s_sendHeartbeat = typeof(ShareConsumerCoordinator).GetMethod(
             "SendShareGroupHeartbeatAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
         private readonly MetadataManager _metadata;
         public KafkaShareConsumer<string, string> Consumer
@@ -362,7 +362,7 @@ public sealed class ShareConsumerSubscriptionTests
         }
         public ValueTask Heartbeat()
         {
-            return (ValueTask)SendHeartbeat.Invoke(Coordinator, [1, CancellationToken.None])!;
+            return (ValueTask)s_sendHeartbeat.Invoke(Coordinator, [1, CancellationToken.None])!;
         }
         public static ShareGroupHeartbeatResponse Success()
         {

@@ -19,7 +19,7 @@ public sealed partial class InMemoryAdminClient :
     ITransactionRemediationAdminClient,
     IShareGroupDeletionAdminClient
 {
-    private static readonly TimeSpan DefaultDelegationTokenLifetime = TimeSpan.FromHours(24);
+    private static readonly TimeSpan s_defaultDelegationTokenLifetime = TimeSpan.FromHours(24);
 
     internal Action<CancellationTokenSource>? ConfigureTimeoutSourceTestHook;
 
@@ -412,7 +412,7 @@ public sealed partial class InMemoryAdminClient :
         ListConsumerGroupsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        return ListGroupsCoreAsync(options?.States, ConsumerGroupTypes, ConsumerProtocolTypes, cancellationToken);
+        return ListGroupsCoreAsync(options?.States, s_consumerGroupTypes, s_consumerProtocolTypes, cancellationToken);
     }
 
     public async ValueTask DeleteConsumerGroupsAsync(
@@ -735,7 +735,7 @@ public sealed partial class InMemoryAdminClient :
         TimeSpan lifetime = ValidateDelegationTokenDuration(
             maxLifetime,
             nameof(maxLifetime),
-            DefaultDelegationTokenLifetime);
+            s_defaultDelegationTokenLifetime);
         DelegationTokenPrincipal[] renewerList = renewers?.ToArray() ?? [];
         await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
 
@@ -773,7 +773,7 @@ public sealed partial class InMemoryAdminClient :
         TimeSpan period = ValidateDelegationTokenDuration(
             renewPeriod,
             nameof(renewPeriod),
-            DefaultDelegationTokenLifetime);
+            s_defaultDelegationTokenLifetime);
         await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
 
         string key = DelegationTokenKey(hmac);
@@ -1641,7 +1641,7 @@ public sealed partial class InMemoryAdminClient :
         ListStreamsGroupsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        return ListGroupsCoreAsync(options?.States, StreamsGroupTypes, null, cancellationToken);
+        return ListGroupsCoreAsync(options?.States, s_streamsGroupTypes, null, cancellationToken);
     }
 
     public async ValueTask<IReadOnlyDictionary<string, ShareGroupDescription>> DescribeShareGroupsAsync(
@@ -1687,7 +1687,7 @@ public sealed partial class InMemoryAdminClient :
         ListShareGroupsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        return ListGroupsCoreAsync(options?.States, ShareGroupTypes, null, cancellationToken);
+        return ListGroupsCoreAsync(options?.States, s_shareGroupTypes, null, cancellationToken);
     }
 
     public async ValueTask<IReadOnlyDictionary<string, DeleteShareGroupResult>> DeleteShareGroupsAsync(

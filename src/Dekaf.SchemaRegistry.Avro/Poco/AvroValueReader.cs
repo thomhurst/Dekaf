@@ -13,7 +13,7 @@ public ref struct AvroValueReader
     private const int MinimumReferenceObjectSize = 24;
     private const int PrechargedReferencePayloadSize = 16;
     private const int MaxSkipDepth = 256;
-    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+    private static readonly UTF8Encoding s_strictUtf8 = new(false, true);
     private readonly ReadOnlySpan<byte> _source;
     private int _position;
     private int _skipDepth;
@@ -160,7 +160,7 @@ public ref struct AvroValueReader
         Ensure(length);
         try
         {
-            string value = StrictUtf8.GetString(_source.Slice(_position, length));
+            string value = s_strictUtf8.GetString(_source.Slice(_position, length));
             _position += length;
             return value;
         }
@@ -254,7 +254,7 @@ public ref struct AvroValueReader
         ConsumeDecodedAllocation(GetUnchargedPayloadBytes(length, sizeof(char), prechargedPayloadBytes));
         try
         {
-            string value = StrictUtf8.GetString(_source.Slice(_position, length));
+            string value = s_strictUtf8.GetString(_source.Slice(_position, length));
             _position += length;
             return value;
         }
@@ -631,7 +631,7 @@ public ref struct AvroValueReader
     {
         try
         {
-            _ = StrictUtf8.GetCharCount(value);
+            _ = s_strictUtf8.GetCharCount(value);
         }
         catch (DecoderFallbackException exception)
         {

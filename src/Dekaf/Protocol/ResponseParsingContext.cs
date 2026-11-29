@@ -19,7 +19,7 @@ namespace Dekaf.Protocol;
 internal static class ResponseParsingContext
 {
     [ThreadStatic]
-    private static ParsingContextState? t_state;
+    private static ParsingContextState? s_threadState;
 
     private sealed class ParsingContextState
     {
@@ -36,7 +36,7 @@ internal static class ResponseParsingContext
     /// </summary>
     public static ParsingScope SetPooledMemory(IPooledMemory memory, bool checkCrcs = false)
     {
-        ParsingContextState state = t_state ??= new ParsingContextState();
+        ParsingContextState state = s_threadState ??= new ParsingContextState();
 
         // Unconditionally overwrite: handles both fresh state and stale state
         // left behind by a previous call that did not reset (e.g., an exception
@@ -50,9 +50,9 @@ internal static class ResponseParsingContext
     /// <summary>
     /// Returns true if pooled memory is available for zero-copy parsing.
     /// </summary>
-    public static bool HasPooledMemory => t_state?.PooledMemory is not null;
+    public static bool HasPooledMemory => s_threadState?.PooledMemory is not null;
 
-    public static bool CheckCrcs => t_state?.CheckCrcs ?? false;
+    public static bool CheckCrcs => s_threadState?.CheckCrcs ?? false;
 
     /// <summary>
     /// Marks the pooled memory as being used by at least one batch.
@@ -60,7 +60,7 @@ internal static class ResponseParsingContext
     /// </summary>
     public static void MarkMemoryUsed()
     {
-        ParsingContextState? state = t_state;
+        ParsingContextState? state = s_threadState;
         if (state?.PooledMemory is not null)
         {
             state.MemoryUsed = true;
@@ -74,7 +74,7 @@ internal static class ResponseParsingContext
     /// </summary>
     public static IPooledMemory? TakePooledMemory()
     {
-        ParsingContextState? state = t_state;
+        ParsingContextState? state = s_threadState;
         if (state is null || !state.MemoryUsed || state.PooledMemory is null)
         {
             return null;
@@ -89,7 +89,7 @@ internal static class ResponseParsingContext
     /// Returns true if the pooled memory was used during parsing.
     /// If true, the caller should transfer ownership to PendingFetchData.
     /// </summary>
-    public static bool WasMemoryUsed => t_state?.MemoryUsed ?? false;
+    public static bool WasMemoryUsed => s_threadState?.MemoryUsed ?? false;
 
     /// <summary>
     /// Resets the context after parsing completes.
@@ -98,7 +98,7 @@ internal static class ResponseParsingContext
     /// </summary>
     public static void Reset()
     {
-        ParsingContextState? state = t_state;
+        ParsingContextState? state = s_threadState;
         if (state is not null)
         {
             state.PooledMemory = null;

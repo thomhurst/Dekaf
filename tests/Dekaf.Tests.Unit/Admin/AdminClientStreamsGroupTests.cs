@@ -414,8 +414,8 @@ public sealed class AdminClientStreamsGroupTests
     {
         (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections();
         var group = new ConfigResource { Type = ConfigResourceType.Group, Name = "streams-a" };
-        const string brokerMessage = "streams.assignor.name 'missing' is not a registered task assignor. Registered assignors are: [sticky].";
-        AdminClientDetailedConfigTests.Setup(connections[1], incremental: true, _ => [(group, ErrorCode.InvalidConfig, brokerMessage)]);
+        const string BrokerMessage = "streams.assignor.name 'missing' is not a registered task assignor. Registered assignors are: [sticky].";
+        AdminClientDetailedConfigTests.Setup(connections[1], incremental: true, _ => [(group, ErrorCode.InvalidConfig, BrokerMessage)]);
         var configs = new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
         {
             [group] = [ConfigAlter.Set("streams.assignor.name", "missing")]
@@ -427,10 +427,10 @@ public sealed class AdminClientStreamsGroupTests
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.InvalidConfig);
         await Assert.That(exception.IsRetriable).IsFalse();
-        await Assert.That(exception.Message).Contains(brokerMessage);
+        await Assert.That(exception.Message).Contains(BrokerMessage);
         await Assert.That(detailed[group].Outcome).IsEqualTo(AdminMutationOutcome.Failed);
         await Assert.That(detailed[group].ErrorCode).IsEqualTo(ErrorCode.InvalidConfig);
-        await Assert.That(detailed[group].ErrorMessage).IsEqualTo(brokerMessage);
+        await Assert.That(detailed[group].ErrorMessage).IsEqualTo(BrokerMessage);
     }
 
     [Test]

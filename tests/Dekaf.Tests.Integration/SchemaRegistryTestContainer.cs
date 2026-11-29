@@ -18,7 +18,7 @@ namespace Dekaf.Tests.Integration;
 /// </summary>
 public class KafkaWithSchemaRegistryContainer : IAsyncInitializer, IAsyncDisposable
 {
-    private static readonly ConcurrentDictionary<string, ContainerImageBootstrapCoordinator> ImageBootstrapCoordinators = new();
+    private static readonly ConcurrentDictionary<string, ContainerImageBootstrapCoordinator> s_imageBootstrapCoordinators = new();
 
     private KafkaContainer? _kafkaContainer;
     private IContainer? _schemaRegistryContainer;
@@ -109,7 +109,7 @@ public class KafkaWithSchemaRegistryContainer : IAsyncInitializer, IAsyncDisposa
         try
         {
             // A complete first startup guarantees Testcontainers has pulled both images.
-            ContainerImageBootstrapCoordinator bootstrapCoordinator = ImageBootstrapCoordinators.GetOrAdd(
+            ContainerImageBootstrapCoordinator bootstrapCoordinator = s_imageBootstrapCoordinators.GetOrAdd(
                 SchemaRegistryImage,
                 static _ => new ContainerImageBootstrapCoordinator());
             startup.Enter("wait for the image bootstrap gate");
@@ -300,11 +300,11 @@ public class KafkaWithSchemaRegistryContainer : IAsyncInitializer, IAsyncDisposa
     private async Task WaitForKafkaAsync()
     {
         Console.WriteLine("[KafkaWithSchemaRegistry] Waiting for Kafka to be ready...");
-        const int maxAttempts = 30;
+        const int MaxAttempts = 30;
 
         BootstrapServerList.Endpoint endpoint = BootstrapServerList.Parse(_bootstrapServers);
 
-        for (int attempt = 0; attempt < maxAttempts; attempt++)
+        for (int attempt = 0; attempt < MaxAttempts; attempt++)
         {
             try
             {
@@ -325,7 +325,7 @@ public class KafkaWithSchemaRegistryContainer : IAsyncInitializer, IAsyncDisposa
             await Task.Delay(1000).ConfigureAwait(false);
         }
 
-        throw new InvalidOperationException($"Kafka not ready after {maxAttempts} attempts at {_bootstrapServers}");
+        throw new InvalidOperationException($"Kafka not ready after {MaxAttempts} attempts at {_bootstrapServers}");
     }
 
     private async Task WaitForServicesAsync(CancellationToken cancellationToken)
@@ -333,8 +333,8 @@ public class KafkaWithSchemaRegistryContainer : IAsyncInitializer, IAsyncDisposa
         Console.WriteLine("[KafkaWithSchemaRegistry] Waiting for Schema Registry to be ready...");
 
         // Wait for Schema Registry HTTP endpoint
-        const int maxAttempts = 30;
-        for (int attempt = 0; attempt < maxAttempts; attempt++)
+        const int MaxAttempts = 30;
+        for (int attempt = 0; attempt < MaxAttempts; attempt++)
         {
             try
             {
@@ -354,7 +354,7 @@ public class KafkaWithSchemaRegistryContainer : IAsyncInitializer, IAsyncDisposa
             await Task.Delay(1000, cancellationToken).ConfigureAwait(false);
         }
 
-        throw new InvalidOperationException($"Schema Registry not ready after {maxAttempts} attempts");
+        throw new InvalidOperationException($"Schema Registry not ready after {MaxAttempts} attempts");
     }
 
     /// <summary>

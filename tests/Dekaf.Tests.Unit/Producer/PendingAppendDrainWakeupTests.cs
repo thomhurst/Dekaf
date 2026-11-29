@@ -17,8 +17,8 @@ public sealed class PendingAppendDrainWakeupTests
     private const int HandoffsPerRound = 256;
     // Two worker-owned partitions: two workers and the flushing thread race for the drain guard.
     private const int Partitions = 2;
-    private static readonly TimeSpan RunFor = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan StallBound = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan s_runFor = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan s_stallBound = TimeSpan.FromSeconds(10);
 
     [Test]
     public async Task AppendWorkerHandoffs_AreNeverStrandedInThePendingQueue()
@@ -47,7 +47,7 @@ public sealed class PendingAppendDrainWakeupTests
             await Task.Factory.StartNew(() =>
             {
                 var run = Stopwatch.StartNew();
-                while (stall is null && run.Elapsed < RunFor)
+                while (stall is null && run.Elapsed < s_runFor)
                 {
                     long ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                     for (int i = 0; i < HandoffsPerRound; i++)
@@ -73,9 +73,9 @@ public sealed class PendingAppendDrainWakeupTests
                             accumulator.OnBatchExitsPipeline(batch);
                             accumulator.ReturnReadyBatch(batch);
                         }
-                        else if (wait.Elapsed > StallBound)
+                        else if (wait.Elapsed > s_stallBound)
                         {
-                            stall = $"flush did not complete within {StallBound}: " +
+                            stall = $"flush did not complete within {s_stallBound}: " +
                                 $"{accumulator.PendingAppendCountForTest} pending append(s) queued";
                             return;
                         }

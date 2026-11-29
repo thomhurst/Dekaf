@@ -217,7 +217,7 @@ public sealed class TransactionCoordinatorCrashIntegrationTests(RackAwareKafkaCo
     public async Task GroupCoordinatorCrash_SendOffsetsRetriesThroughStaleMetadataAndCommits(
         CancellationToken cancellationToken)
     {
-        const long committedOffset = 10;
+        const long CommittedOffset = 10;
         string transactionalId = $"group-coordinator-crash-{Guid.NewGuid():N}";
         int transactionCoordinatorId = await kafka
             .FindTransactionCoordinatorIdAsync(transactionalId, cancellationToken)
@@ -248,7 +248,7 @@ public sealed class TransactionCoordinatorCrashIntegrationTests(RackAwareKafkaCo
                 await kafka.KillBrokerAsync(groupCoordinatorId, cancellationToken).ConfigureAwait(false);
 
                 TopicPartitionOffset[] offsets = Enumerable.Range(0, PartitionCount)
-                    .Select(partition => new TopicPartitionOffset(topic, partition, committedOffset))
+                    .Select(partition => new TopicPartitionOffset(topic, partition, CommittedOffset))
                     .ToArray();
                 await transaction.SendOffsetsToTransactionAsync(offsets, groupId, cancellationToken)
                     .ConfigureAwait(false);
@@ -274,7 +274,7 @@ public sealed class TransactionCoordinatorCrashIntegrationTests(RackAwareKafkaCo
             foreach (TopicPartition topicPartition in topicPartitions)
             {
                 await Assert.That(committed[groupId].Offsets[topicPartition].Offset?.Offset ?? -1)
-                    .IsEqualTo(committedOffset);
+                    .IsEqualTo(CommittedOffset);
             }
 
             List<string> records = await ConsumeCommittedAsync(topic, RecordsPerTransaction, cancellationToken)

@@ -41,7 +41,7 @@ internal sealed class DynamoDbOutboxSchema
     public const string LeaseSortKeyPrefix = "LEASE#";
     public const string RelaySortKeyPrefix = "RELAY#";
 
-    private static readonly string[] ItemAttributeNames =
+    private static readonly string[] s_itemAttributeNames =
     [
         MessageId, Topic, Key, Value, Headers, Partition, CreatedAtUtc, BucketCount, Sequence, Owner,
         ExpiresAtUtc, LastSeenUtc, StoppedAtUtc
@@ -225,7 +225,7 @@ internal sealed class DynamoDbOutboxSchema
     // A key attribute that doubles as an item attribute would be overwritten by it.
     private static void ThrowIfItemAttribute(string keyAttributeName)
     {
-        if (Array.IndexOf(ItemAttributeNames, keyAttributeName) >= 0)
+        if (Array.IndexOf(s_itemAttributeNames, keyAttributeName) >= 0)
         {
             throw new ArgumentException(
                 $"The key attribute name '{keyAttributeName}' is also an outbox item attribute. Choose another name.");

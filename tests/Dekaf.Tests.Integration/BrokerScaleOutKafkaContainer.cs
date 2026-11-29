@@ -5,7 +5,7 @@ namespace Dekaf.Tests.Integration;
 /// </summary>
 public sealed class BrokerScaleOutKafkaContainer : RackAwareKafkaContainer
 {
-    private static readonly int[] InitialBrokerNodeIds = [1, 2];
+    private static readonly int[] s_initialBrokerNodeIds = [1, 2];
 
-    protected override IReadOnlyList<int> InitiallyStartedBrokerIds => InitialBrokerNodeIds;
+    protected override IReadOnlyList<int> InitiallyStartedBrokerIds => s_initialBrokerNodeIds;
 }

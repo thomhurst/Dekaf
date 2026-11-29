@@ -440,7 +440,7 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     {
         // Arrange
         string topic = await KafkaContainer.CreateTestTopicAsync();
-        const int messageCount = 10;
+        const int MessageCount = 10;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -450,7 +450,7 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
 
         // Act
         var tasks = new List<ValueTask<RecordMetadata>>();
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             tasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -467,7 +467,7 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         }
 
         // Assert
-        await Assert.That(results).Count().IsEqualTo(messageCount);
+        await Assert.That(results).Count().IsEqualTo(MessageCount);
         foreach (RecordMetadata result in results)
         {
             await Assert.That(result.Topic).IsEqualTo(topic);
@@ -761,8 +761,8 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     {
         // Test high-contention scenario: multiple threads producing to the same topic
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
-        const int threadCount = 10;
-        const int messagesPerThread = 50;
+        const int ThreadCount = 10;
+        const int MessagesPerThread = 50;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -775,9 +775,9 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         var errors = new System.Collections.Concurrent.ConcurrentBag<Exception>();
 
         // Launch multiple threads producing concurrently
-        Task[] tasks = Enumerable.Range(0, threadCount).Select(async threadId =>
+        Task[] tasks = Enumerable.Range(0, ThreadCount).Select(async threadId =>
         {
-            for (int i = 0; i < messagesPerThread; i++)
+            for (int i = 0; i < MessagesPerThread; i++)
             {
                 try
                 {
@@ -800,7 +800,7 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
 
         // Assert
         await Assert.That(errors).Count().IsEqualTo(0).Because($"No errors should occur, but got: {string.Join("; ", errors.Take(5).Select(e => e.Message))}");
-        await Assert.That(allResults).Count().IsEqualTo(threadCount * messagesPerThread);
+        await Assert.That(allResults).Count().IsEqualTo(ThreadCount * MessagesPerThread);
 
         // Verify all results reference the correct topic
         foreach (RecordMetadata result in allResults)
@@ -814,14 +814,14 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     public async Task Producer_ConcurrentProducersToDifferentTopics_ResponsesMatchRequests()
     {
         // Test isolation: multiple producers to different topics should never get mixed responses
-        const int producerCount = 5;
-        const int messagesPerProducer = 20;
+        const int ProducerCount = 5;
+        const int MessagesPerProducer = 20;
 
-        string[] topics = new string[producerCount];
-        var producers = new IKafkaProducer<string, string>[producerCount];
+        string[] topics = new string[ProducerCount];
+        var producers = new IKafkaProducer<string, string>[ProducerCount];
 
         // Create topics and producers
-        for (int i = 0; i < producerCount; i++)
+        for (int i = 0; i < ProducerCount; i++)
         {
             topics[i] = await KafkaContainer.CreateTestTopicAsync();
             producers[i] = await Kafka.CreateProducer<string, string>()
@@ -837,13 +837,13 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             var errors = new System.Collections.Concurrent.ConcurrentBag<(int ProducerId, string ExpectedTopic, string ActualTopic)>();
 
             // Launch all producers concurrently
-            Task[] tasks = Enumerable.Range(0, producerCount).Select(async producerId =>
+            Task[] tasks = Enumerable.Range(0, ProducerCount).Select(async producerId =>
             {
                 var results = new List<RecordMetadata>();
                 string expectedTopic = topics[producerId];
                 IKafkaProducer<string, string> producer = producers[producerId];
 
-                for (int i = 0; i < messagesPerProducer; i++)
+                for (int i = 0; i < MessagesPerProducer; i++)
                 {
                     RecordMetadata result = await producer.ProduceAsync(new ProducerMessage<string, string>
                     {
@@ -871,9 +871,9 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
                 $"Response topic mismatches: {string.Join("; ", errors.Take(5).Select(e => $"Producer {e.ProducerId}: expected '{e.ExpectedTopic}', got '{e.ActualTopic}'"))}");
 
             // Verify all producers got all their messages
-            for (int i = 0; i < producerCount; i++)
+            for (int i = 0; i < ProducerCount; i++)
             {
-                await Assert.That(allResults[i]).Count().IsEqualTo(messagesPerProducer);
+                await Assert.That(allResults[i]).Count().IsEqualTo(MessagesPerProducer);
             }
         }
         finally
@@ -890,7 +890,7 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     {
         // Stress test: high message volume from single producer
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 6);
-        const int totalMessages = 1000;
+        const int TotalMessages = 1000;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -902,11 +902,11 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var pendingTasks = new List<ValueTask<RecordMetadata>>(totalMessages);
+        var pendingTasks = new List<ValueTask<RecordMetadata>>(TotalMessages);
         var errors = new List<Exception>();
 
         // Fire all messages as fast as possible
-        for (int i = 0; i < totalMessages; i++)
+        for (int i = 0; i < TotalMessages; i++)
         {
             pendingTasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -917,7 +917,7 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         }
 
         // Await all results
-        var results = new List<RecordMetadata>(totalMessages);
+        var results = new List<RecordMetadata>(TotalMessages);
         foreach (ValueTask<RecordMetadata> task in pendingTasks)
         {
             try
@@ -932,7 +932,7 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
 
         // Assert
         await Assert.That(errors).Count().IsEqualTo(0).Because($"Errors: {string.Join("; ", errors.Take(5).Select(e => e.Message))}");
-        await Assert.That(results).Count().IsEqualTo(totalMessages);
+        await Assert.That(results).Count().IsEqualTo(TotalMessages);
 
         // All results should have valid offsets and correct topic
         foreach (RecordMetadata result in results)
@@ -947,8 +947,8 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     {
         // Test burst traffic pattern: bursts followed by idle periods
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
-        const int burstCount = 5;
-        const int messagesPerBurst = 100;
+        const int BurstCount = 5;
+        const int MessagesPerBurst = 100;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -959,12 +959,12 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
 
         var allResults = new List<RecordMetadata>();
 
-        for (int burst = 0; burst < burstCount; burst++)
+        for (int burst = 0; burst < BurstCount; burst++)
         {
             var burstTasks = new List<ValueTask<RecordMetadata>>();
 
             // Send burst of messages
-            for (int i = 0; i < messagesPerBurst; i++)
+            for (int i = 0; i < MessagesPerBurst; i++)
             {
                 burstTasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -986,17 +986,17 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             await Task.Delay(50);
         }
 
-        await Assert.That(allResults).Count().IsEqualTo(burstCount * messagesPerBurst);
+        await Assert.That(allResults).Count().IsEqualTo(BurstCount * MessagesPerBurst);
     }
 
     [Test]
     public async Task Producer_ParallelProducersSharedBootstrap_NoResponseCrossContamination()
     {
         // Critical test: verify responses never get mixed between producers sharing same broker
-        const int iterations = 10;
-        const int messagesPerIteration = 10;
+        const int Iterations = 10;
+        const int MessagesPerIteration = 10;
 
-        for (int iteration = 0; iteration < iterations; iteration++)
+        for (int iteration = 0; iteration < Iterations; iteration++)
         {
             string topicA = await KafkaContainer.CreateTestTopicAsync();
             string topicB = await KafkaContainer.CreateTestTopicAsync();
@@ -1017,7 +1017,7 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             var tasksB = new List<ValueTask<RecordMetadata>>();
 
             // Interleave messages from both producers
-            for (int i = 0; i < messagesPerIteration; i++)
+            for (int i = 0; i < MessagesPerIteration; i++)
             {
                 tasksA.Add(producerA.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -1280,7 +1280,7 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     {
         // Test multiple fire-and-forget produces followed by flush
         string topic = await KafkaContainer.CreateTestTopicAsync();
-        const int messageCount = 100;
+        const int MessageCount = 100;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -1292,7 +1292,7 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             .BuildAsync();
 
         // Act - fire-and-forget multiple messages
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -1320,13 +1320,13 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumedCount++;
-            if (consumedCount >= messageCount)
+            if (consumedCount >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(consumedCount).IsEqualTo(messageCount);
+        await Assert.That(consumedCount).IsEqualTo(MessageCount);
     }
 
     [Test]
@@ -1334,8 +1334,8 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     {
         // Test thread-safety of synchronous produce
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
-        const int threadCount = 10;
-        const int messagesPerThread = 50;
+        const int ThreadCount = 10;
+        const int MessagesPerThread = 50;
         int deliveredCount = 0;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
@@ -1347,9 +1347,9 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             .BuildAsync();
 
         // Act - concurrent fire-and-forget sends with callbacks
-        Task[] tasks = Enumerable.Range(0, threadCount).Select(threadId => Task.Run(async () =>
+        Task[] tasks = Enumerable.Range(0, ThreadCount).Select(threadId => Task.Run(async () =>
         {
-            for (int i = 0; i < messagesPerThread; i++)
+            for (int i = 0; i < MessagesPerThread; i++)
             {
                 await producer.FireAsync(
                     new ProducerMessage<string, string>
@@ -1375,6 +1375,6 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         await Task.Delay(500);
 
         // Assert
-        await Assert.That(deliveredCount).IsEqualTo(threadCount * messagesPerThread);
+        await Assert.That(deliveredCount).IsEqualTo(ThreadCount * MessagesPerThread);
     }
 }

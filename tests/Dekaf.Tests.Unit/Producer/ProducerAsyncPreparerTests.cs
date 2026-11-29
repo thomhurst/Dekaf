@@ -43,11 +43,11 @@ public class ProducerAsyncPreparerTests
     [Test]
     public async Task ActivityListener_CapturesConcurrentPublishOperations()
     {
-        const int operationCount = 10_000;
+        const int OperationCount = 10_000;
         (ConcurrentQueue<Activity> started, ConcurrentQueue<Activity> stopped, ActivityListener listener) = ListenForActivities();
         using (listener)
         {
-            Parallel.For(0, operationCount, _ =>
+            Parallel.For(0, OperationCount, _ =>
             {
                 using Activity? activity = DekafDiagnostics.Source.StartActivity(
                     PublishActivityName, ActivityKind.Producer);
@@ -57,8 +57,8 @@ public class ProducerAsyncPreparerTests
                 }
             });
 
-            await Assert.That(started.Count).IsEqualTo(operationCount);
-            await Assert.That(stopped.Count).IsEqualTo(operationCount);
+            await Assert.That(started.Count).IsEqualTo(OperationCount);
+            await Assert.That(stopped.Count).IsEqualTo(OperationCount);
         }
     }
 
@@ -557,14 +557,14 @@ public class ProducerAsyncPreparerTests
 
     private static T GetField<T>(object target, string name)
     {
-        const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
-        return (T)target.GetType().GetField(name, flags)!.GetValue(target)!;
+        const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+        return (T)target.GetType().GetField(name, Flags)!.GetValue(target)!;
     }
 
     private static void SetField<T>(object target, string name, T value)
     {
-        const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
-        target.GetType().GetField(name, flags)!.SetValue(target, value);
+        const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+        target.GetType().GetField(name, Flags)!.SetValue(target, value);
     }
 
     // A serializer with a configurable async prerequisite, so a test can make preparation complete,
@@ -696,7 +696,7 @@ public class ProducerAsyncPreparerTests
         ISerializer<string>,
         IAsyncSerializerPreparationAdmission<string>
     {
-        private static readonly object PreparedSchema = new();
+        private static readonly object s_preparedSchema = new();
 
         public int PrepareForSerializationCount
         {
@@ -730,7 +730,7 @@ public class ProducerAsyncPreparerTests
         {
             PrepareForSerializationCount++;
             return new ValueTask<SerializerPreparationAdmission>(
-                new SerializerPreparationAdmission("subject-v1", 17, PreparedSchema));
+                new SerializerPreparationAdmission("subject-v1", 17, s_preparedSchema));
         }
 
         public void Serialize<TWriter>(

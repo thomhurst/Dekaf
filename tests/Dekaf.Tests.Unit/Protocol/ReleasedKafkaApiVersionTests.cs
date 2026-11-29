@@ -14,7 +14,7 @@ public sealed class ReleasedKafkaApiVersionTests
     // 4.4.0. Update this table deliberately when a new Kafka release ships, after re-verifying the schemas
     // of every version it adds. InitProducerId v6 (KIP-939) is marked latestVersionUnstable in 4.4.0, so
     // brokers advertise it only with unstable.api.versions.enable; its released schema matches Dekaf's codec.
-    private static readonly IReadOnlyDictionary<ApiKey, short> ReleasedHighestVersions = new Dictionary<ApiKey, short>
+    private static readonly IReadOnlyDictionary<ApiKey, short> s_releasedHighestVersions = new Dictionary<ApiKey, short>
     {
         [ApiKey.Produce] = 13,
         [ApiKey.Fetch] = 18,
@@ -103,7 +103,7 @@ public sealed class ReleasedKafkaApiVersionTests
         [ApiKey.UnregisterController] = 0,
     };
 
-    private static readonly IReadOnlyList<Type> MessageTypes = typeof(IKafkaMessage).Assembly
+    private static readonly IReadOnlyList<Type> s_messageTypes = typeof(IKafkaMessage).Assembly
         .GetTypes()
         .Where(static type => !type.IsAbstract &&
             (GetRequestInterface(type) is not null || typeof(IKafkaResponse).IsAssignableFrom(type)))
@@ -113,26 +113,26 @@ public sealed class ReleasedKafkaApiVersionTests
     [Test]
     public async Task MessageTypes_AreDiscovered()
     {
-        await Assert.That(MessageTypes.Count).IsGreaterThan(100);
+        await Assert.That(s_messageTypes.Count).IsGreaterThan(100);
     }
 
     [Test]
     [MethodDataSource(nameof(MessageTypeNames))]
     public async Task HighestSupportedVersion_DoesNotExceedReleasedKafkaMaximum(string messageType)
     {
-        Type type = MessageTypes.Single(type => type.Name == messageType);
+        Type type = s_messageTypes.Single(type => type.Name == messageType);
         ApiKey apiKey = GetStaticProperty<ApiKey>(type, "ApiKey");
         short highestVersion = GetStaticProperty<short>(type, "HighestSupportedVersion");
 
-        await Assert.That(ReleasedHighestVersions.TryGetValue(apiKey, out short releasedHighestVersion))
+        await Assert.That(s_releasedHighestVersions.TryGetValue(apiKey, out short releasedHighestVersion))
             .IsTrue()
-            .Because($"{apiKey} needs a released Kafka maximum in {nameof(ReleasedHighestVersions)}");
+            .Because($"{apiKey} needs a released Kafka maximum in {nameof(s_releasedHighestVersions)}");
         await Assert.That(highestVersion).IsLessThanOrEqualTo(releasedHighestVersion)
             .Because($"{type.Name} would negotiate {apiKey} v{highestVersion}, which no released Kafka broker ships");
     }
 
     public static IEnumerable<string> MessageTypeNames()
     {
-        return MessageTypes.Select(static type => type.Name);
+        return s_messageTypes.Select(static type => type.Name);
     }
 }

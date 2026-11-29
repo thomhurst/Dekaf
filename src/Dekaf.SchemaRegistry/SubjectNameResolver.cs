@@ -7,16 +7,16 @@ namespace Dekaf.SchemaRegistry;
 internal static class SubjectNameResolver
 {
     private const int MaxCachedTopicCount = 1024;
-    private static readonly ConditionalWeakTable<string, TopicSubjects> TopicSubjectsByIdentity = new();
-    private static readonly ConcurrentDictionary<string, TopicSubjects> TopicSubjectNames =
+    private static readonly ConditionalWeakTable<string, TopicSubjects> s_topicSubjectsByIdentity = new();
+    private static readonly ConcurrentDictionary<string, TopicSubjects> s_topicSubjectNames =
         new(StringComparer.Ordinal);
-    private static readonly Queue<string> TopicSubjectOrder = new(MaxCachedTopicCount);
-    private static readonly object TopicSubjectNamesLock = new();
+    private static readonly Queue<string> s_topicSubjectOrder = new(MaxCachedTopicCount);
+    private static readonly object s_topicSubjectNamesLock = new();
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static string GetTopicSubjectName(string topic, bool isKey)
     {
-        if (TopicSubjectsByIdentity.TryGetValue(topic, out TopicSubjects? subjects))
+        if (s_topicSubjectsByIdentity.TryGetValue(topic, out TopicSubjects? subjects))
         {
             return isKey ? subjects.Key : subjects.Value;
         }
@@ -27,9 +27,9 @@ internal static class SubjectNameResolver
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static string GetTopicSubjectNameSlow(string topic, bool isKey)
     {
-        if (!TopicSubjectNames.TryGetValue(topic, out TopicSubjects? subjects) || subjects.ShouldPromoteIdentity(topic))
+        if (!s_topicSubjectNames.TryGetValue(topic, out TopicSubjects? subjects) || subjects.ShouldPromoteIdentity(topic))
         {
-            subjects = TopicSubjectsByIdentity.GetValue(
+            subjects = s_topicSubjectsByIdentity.GetValue(
                 topic,
                 static value => GetOrAddTopicSubjects(value));
         }
@@ -39,27 +39,27 @@ internal static class SubjectNameResolver
 
     private static TopicSubjects GetOrAddTopicSubjects(string topic)
     {
-        if (TopicSubjectNames.TryGetValue(topic, out TopicSubjects? subjects))
+        if (s_topicSubjectNames.TryGetValue(topic, out TopicSubjects? subjects))
         {
             return subjects;
         }
 
-        lock (TopicSubjectNamesLock)
+        lock (s_topicSubjectNamesLock)
         {
-            if (TopicSubjectNames.TryGetValue(topic, out subjects))
+            if (s_topicSubjectNames.TryGetValue(topic, out subjects))
             {
                 return subjects;
             }
 
-            if (TopicSubjectOrder.Count >= MaxCachedTopicCount)
+            if (s_topicSubjectOrder.Count >= MaxCachedTopicCount)
             {
-                string evictedTopic = TopicSubjectOrder.Dequeue();
-                TopicSubjectNames.TryRemove(evictedTopic, out _);
+                string evictedTopic = s_topicSubjectOrder.Dequeue();
+                s_topicSubjectNames.TryRemove(evictedTopic, out _);
             }
 
             subjects = new TopicSubjects(topic);
-            TopicSubjectNames[topic] = subjects;
-            TopicSubjectOrder.Enqueue(topic);
+            s_topicSubjectNames[topic] = subjects;
+            s_topicSubjectOrder.Enqueue(topic);
             return subjects;
         }
     }

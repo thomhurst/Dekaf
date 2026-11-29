@@ -17,7 +17,7 @@ public static class AspireDekafSchemaRegistryExtensions
     private const string RequiresUnreferencedCodeMessage =
         "Dekaf Aspire registrations bind configuration members that may be trimmed. Construct SchemaRegistryClient directly for NativeAOT.";
 
-    private static readonly string[] UrlPaths = ["Config:Url", "Config:Urls"];
+    private static readonly string[] s_urlPaths = ["Config:Url", "Config:Urls"];
 
     /// <summary>Registers <see cref="ISchemaRegistryClient"/> as a singleton with a registry health check.</summary>
     /// <param name="builder">The host application builder.</param>
@@ -131,7 +131,7 @@ public static class AspireDekafSchemaRegistryExtensions
         IConfigurationSection section = configuration.GetSection(SectionName);
         IConfigurationSection namedSection = section.GetSection(connectionName);
         string? connectionString = configuration.GetConnectionString(connectionName);
-        bool replaceShared = connectionString is not null || UrlPaths.Any(path => namedSection.GetSection(path).Exists());
+        bool replaceShared = connectionString is not null || s_urlPaths.Any(path => namedSection.GetSection(path).Exists());
 
         IConfigurationBuilder merged = new ConfigurationBuilder()
             .AddInMemoryCollection(section.AsEnumerable(makePathsRelative: true)
@@ -148,7 +148,7 @@ public static class AspireDekafSchemaRegistryExtensions
 
     private static bool IsUrlPath(string key)
     {
-        return UrlPaths.Any(path =>
+        return s_urlPaths.Any(path =>
         key.Equals(path, StringComparison.OrdinalIgnoreCase)
         || key.StartsWith(path + ":", StringComparison.OrdinalIgnoreCase));
     }

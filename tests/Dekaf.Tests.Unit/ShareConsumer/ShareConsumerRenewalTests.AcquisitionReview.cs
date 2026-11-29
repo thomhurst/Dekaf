@@ -410,7 +410,7 @@ public sealed partial class ShareConsumerRenewalTests
             NodeEndpoints = [],
             Responses = [new ShareFetchResponseTopic
             {
-                TopicId = TopicId,
+                TopicId = s_topicId,
                 Partitions =
                 [
                     CreateFetchResponse(0, 100, firstCount).Responses[0].Partitions[0],

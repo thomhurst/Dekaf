@@ -19,8 +19,8 @@ public class ConsumerConcurrencyTests
         // ConcurrentDictionary position updates from prefetch thread
         // and main thread must not lose writes.
 
-        const int threadCount = 4;
-        const int updatesPerThread = 500;
+        const int ThreadCount = 4;
+        const int UpdatesPerThread = 500;
         var positions = new ConcurrentDictionary<TopicPartition, long>();
         // Use only 2 partitions so threads 0,2 share partition 0 and threads 1,3
         // share partition 1, creating real contention on the same keys.
@@ -28,10 +28,10 @@ public class ConsumerConcurrencyTests
             .Select(p => new TopicPartition("test-topic", p))
             .ToArray();
 
-        Task[] tasks = Enumerable.Range(0, threadCount).Select(threadIndex => Task.Run(() =>
+        Task[] tasks = Enumerable.Range(0, ThreadCount).Select(threadIndex => Task.Run(() =>
         {
             TopicPartition tp = partitions[threadIndex % partitions.Length];
-            for (int i = 0; i < updatesPerThread; i++)
+            for (int i = 0; i < UpdatesPerThread; i++)
             {
                 // Simulate monotonically increasing offset updates
                 positions.AddOrUpdate(tp, i, (_, existing) => Math.Max(existing, i));
@@ -44,7 +44,7 @@ public class ConsumerConcurrencyTests
         foreach (TopicPartition tp in partitions)
         {
             await Assert.That(positions.TryGetValue(tp, out long pos)).IsTrue();
-            await Assert.That(pos).IsEqualTo(updatesPerThread - 1);
+            await Assert.That(pos).IsEqualTo(UpdatesPerThread - 1);
         }
     }
 
@@ -56,14 +56,14 @@ public class ConsumerConcurrencyTests
         // operations on a shared HashSet<TopicPartition> (protected by lock) do not
         // corrupt state.
 
-        const int iterations = 200;
+        const int Iterations = 200;
         var assignment = new HashSet<TopicPartition>();
         object lockObj = new object();
         TopicPartition[] partitions = Enumerable.Range(0, 8)
             .Select(p => new TopicPartition("test-topic", p))
             .ToArray();
 
-        for (int i = 0; i < iterations; i++)
+        for (int i = 0; i < Iterations; i++)
         {
             // One thread adds partitions
             var addTask = Task.Run(() =>
@@ -109,8 +109,8 @@ public class ConsumerConcurrencyTests
         // Multiple broker prefetch threads write to a bounded channel;
         // a single consumer poll loop reads from it. No data should be lost.
 
-        const int writerCount = 4;
-        const int itemsPerWriter = 100;
+        const int WriterCount = 4;
+        const int ItemsPerWriter = 100;
         var channel = Channel.CreateBounded<int>(new BoundedChannelOptions(10)
         {
             SingleReader = true,
@@ -122,11 +122,11 @@ public class ConsumerConcurrencyTests
         int readCount = 0;
 
         // Multiple concurrent writers
-        Task[] writerTasks = Enumerable.Range(0, writerCount).Select(async w =>
+        Task[] writerTasks = Enumerable.Range(0, WriterCount).Select(async w =>
         {
-            for (int i = 0; i < itemsPerWriter; i++)
+            for (int i = 0; i < ItemsPerWriter; i++)
             {
-                await channel.Writer.WriteAsync(w * itemsPerWriter + i);
+                await channel.Writer.WriteAsync(w * ItemsPerWriter + i);
                 Interlocked.Increment(ref writtenCount);
             }
         }).ToArray();
@@ -160,8 +160,8 @@ public class ConsumerConcurrencyTests
         // the coordinator's state machine transitions under concurrent access.
         // The SemaphoreSlim(1,1) must prevent concurrent state transitions.
 
-        const int threadCount = 4;
-        const int transitionsPerThread = 100;
+        const int ThreadCount = 4;
+        const int TransitionsPerThread = 100;
         CoordinatorState state = CoordinatorState.Unjoined;
         var stateGuard = new SemaphoreSlim(1, 1);
         int invalidTransitionCount = 0;
@@ -173,9 +173,9 @@ public class ConsumerConcurrencyTests
             [CoordinatorState.Stable] = [CoordinatorState.Unjoined]
         };
 
-        Task[] tasks = Enumerable.Range(0, threadCount).Select(t => Task.Run(async () =>
+        Task[] tasks = Enumerable.Range(0, ThreadCount).Select(t => Task.Run(async () =>
         {
-            for (int i = 0; i < transitionsPerThread; i++)
+            for (int i = 0; i < TransitionsPerThread; i++)
             {
                 await stateGuard.WaitAsync();
                 try
@@ -215,18 +215,18 @@ public class ConsumerConcurrencyTests
         // auto-commit background task and manual CommitAsync calls. The _committed
         // dictionary must remain consistent.
 
-        const int threadCount = 4;
-        const int commitsPerThread = 200;
+        const int ThreadCount = 4;
+        const int CommitsPerThread = 200;
         var committed = new Dictionary<TopicPartition, long>();
         var commitLock = new SemaphoreSlim(1, 1);
         TopicPartition[] partitions = Enumerable.Range(0, 4)
             .Select(p => new TopicPartition("test-topic", p))
             .ToArray();
 
-        Task[] tasks = Enumerable.Range(0, threadCount).Select(threadIndex => Task.Run(async () =>
+        Task[] tasks = Enumerable.Range(0, ThreadCount).Select(threadIndex => Task.Run(async () =>
         {
             TopicPartition tp = partitions[threadIndex];
-            for (int i = 0; i < commitsPerThread; i++)
+            for (int i = 0; i < CommitsPerThread; i++)
             {
                 await commitLock.WaitAsync();
                 try
@@ -250,7 +250,7 @@ public class ConsumerConcurrencyTests
         for (int p = 0; p < partitions.Length; p++)
         {
             await Assert.That(committed.ContainsKey(partitions[p])).IsTrue();
-            await Assert.That(committed[partitions[p]]).IsEqualTo(commitsPerThread - 1);
+            await Assert.That(committed[partitions[p]]).IsEqualTo(CommitsPerThread - 1);
         }
     }
 
@@ -260,20 +260,20 @@ public class ConsumerConcurrencyTests
         // Seek updates _positions and _fetchPositions via ConcurrentDictionary.
         // Concurrent seeks from different threads must not corrupt the dictionaries.
 
-        const int threadCount = 8;
-        const int seeksPerThread = 200;
+        const int ThreadCount = 8;
+        const int SeeksPerThread = 200;
         var positions = new ConcurrentDictionary<TopicPartition, long>();
         var fetchPositions = new ConcurrentDictionary<TopicPartition, long>();
         TopicPartition[] partitions = Enumerable.Range(0, 4)
             .Select(p => new TopicPartition("test-topic", p))
             .ToArray();
 
-        Task[] tasks = Enumerable.Range(0, threadCount).Select(threadIndex => Task.Run(() =>
+        Task[] tasks = Enumerable.Range(0, ThreadCount).Select(threadIndex => Task.Run(() =>
         {
-            for (int i = 0; i < seeksPerThread; i++)
+            for (int i = 0; i < SeeksPerThread; i++)
             {
                 TopicPartition tp = partitions[threadIndex % partitions.Length];
-                long offset = (long)(threadIndex * seeksPerThread + i);
+                long offset = (long)(threadIndex * SeeksPerThread + i);
 
                 // Simulate Seek() operation
                 positions[tp] = offset;

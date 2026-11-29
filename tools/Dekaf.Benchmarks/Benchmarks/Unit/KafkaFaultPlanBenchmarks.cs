@@ -9,8 +9,8 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 public class KafkaFaultPlanBenchmarks
 {
     private const int ShareFaultCount = 1024;
-    private static readonly byte[] Key = [1];
-    private static readonly byte[] Value = [2];
+    private static readonly byte[] s_key = [1];
+    private static readonly byte[] s_value = [2];
     private readonly KafkaFaultPlan _emptyPlan = new();
     private readonly KafkaFaultPlan _matchingSharePlan = CreateSharePlan("shared");
     private readonly KafkaFaultPlan _nonMatchingSharePlan = CreateSharePlan("other");
@@ -153,28 +153,28 @@ public class KafkaFaultPlanBenchmarks
     [InvocationCount(131072)]
     public ValueTask<RecordMetadata> ProduceEmptyPlan()
     {
-        return _producer.ProduceAsync("orders", Key, Value);
+        return _producer.ProduceAsync("orders", s_key, s_value);
     }
 
     [Benchmark]
     [InvocationCount(131072)]
     public ValueTask<RecordMetadata> ProduceUnrelatedFaultPlan()
     {
-        return _unrelatedFaultProducer.ProduceAsync("orders", Key, Value);
+        return _unrelatedFaultProducer.ProduceAsync("orders", s_key, s_value);
     }
 
     [Benchmark]
     [InvocationCount(1048576)]
     public ValueTask<RecordMetadata> ProduceTransactionEmptyPlan()
     {
-        return _transaction.ProduceAsync("orders", Key, Value);
+        return _transaction.ProduceAsync("orders", s_key, s_value);
     }
 
     [Benchmark]
     [InvocationCount(1048576)]
     public ValueTask<RecordMetadata> ProduceTransactionUnrelatedFaultPlan()
     {
-        return _unrelatedTransaction.ProduceAsync("orders", Key, Value);
+        return _unrelatedTransaction.ProduceAsync("orders", s_key, s_value);
     }
 
     [Benchmark(OperationsPerInvoke = ShareFaultCount)]

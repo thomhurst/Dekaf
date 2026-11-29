@@ -118,8 +118,8 @@ public sealed class ProducerDeliveryGuaranteeTests(KafkaTestContainer kafka) : K
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        const int messageCount = 500;
-        for (int i = 0; i < messageCount; i++)
+        const int MessageCount = 500;
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -146,13 +146,13 @@ public sealed class ProducerDeliveryGuaranteeTests(KafkaTestContainer kafka) : K
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
-            if (messages.Count >= messageCount)
+            if (messages.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(messages).Count().IsEqualTo(messageCount);
+        await Assert.That(messages).Count().IsEqualTo(MessageCount);
     }
 
     [Test]
@@ -165,11 +165,11 @@ public sealed class ProducerDeliveryGuaranteeTests(KafkaTestContainer kafka) : K
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        const int messageCount = 20;
+        const int MessageCount = 20;
         var callbackResults = new ConcurrentBag<(RecordMetadata Metadata, Exception? Error)>();
         int callbackCount = 0;
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.FireAsync(new ProducerMessage<string, string>
             {
@@ -188,12 +188,12 @@ public sealed class ProducerDeliveryGuaranteeTests(KafkaTestContainer kafka) : K
         // Wait a bit for callbacks to complete
         var timeout = TimeSpan.FromSeconds(10);
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        while (callbackCount < messageCount && sw.Elapsed < timeout)
+        while (callbackCount < MessageCount && sw.Elapsed < timeout)
         {
             await Task.Delay(100);
         }
 
-        await Assert.That(callbackResults.Count).IsEqualTo(messageCount);
+        await Assert.That(callbackResults.Count).IsEqualTo(MessageCount);
 
         // All callbacks should have succeeded (no errors)
         foreach ((RecordMetadata metadata, Exception? error) in callbackResults)

@@ -220,7 +220,7 @@ public sealed partial class ShareConsumerRenewalTests
             {
                 ErrorCode = ErrorCode.None,
                 Name = "topic",
-                TopicId = TopicId,
+                TopicId = s_topicId,
                 Partitions = [new PartitionMetadata
                 {
                     ErrorCode = ErrorCode.None,
@@ -268,7 +268,7 @@ public sealed partial class ShareConsumerRenewalTests
             {
                 ErrorCode = ErrorCode.None,
                 Name = "topic",
-                TopicId = TopicId,
+                TopicId = s_topicId,
                 Partitions = [new PartitionMetadata
                 {
                     ErrorCode = ErrorCode.None,
@@ -327,7 +327,7 @@ public sealed partial class ShareConsumerRenewalTests
             .Invoke(coordinator, [new ShareGroupHeartbeatAssignment
             {
                 TopicPartitions = assigned
-                    ? [new ShareGroupHeartbeatTopicPartitions { TopicId = TopicId, Partitions = [0] }]
+                    ? [new ShareGroupHeartbeatTopicPartitions { TopicId = s_topicId, Partitions = [0] }]
                     : []
             }]);
     }

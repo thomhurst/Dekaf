@@ -36,7 +36,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
 
     // Testcontainers.Kafka emits a trailing comma in KAFKA_ADVERTISED_LISTENERS
     // when no extra listener is configured. Kafka 4.2+ rejects that empty value.
-    private static readonly byte[] RunWrapperScript = Encoding.UTF8.GetBytes(
+    private static readonly byte[] s_runWrapperScript = Encoding.UTF8.GetBytes(
         "#!/bin/bash\n" +
         ". /etc/kafka/docker/bash-config\n" +
         "export KAFKA_ADVERTISED_LISTENERS=$(echo \"$KAFKA_ADVERTISED_LISTENERS\" | sed 's/,$//')\n" +
@@ -84,7 +84,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
     //
     // Not only log.* retention keys: any broker knob whose job is keeping the log-dir
     // tmpfs bounded belongs here, so both container paths pick it up uniformly.
-    private static readonly Dictionary<string, string> RetentionConfig = new()
+    private static readonly Dictionary<string, string> s_retentionConfig = new()
     {
         ["KAFKA_LOG_RETENTION_MS"] = "300000",
         ["KAFKA_LOG_RETENTION_BYTES"] = "67108864",
@@ -101,7 +101,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
     // Overridable via STRESS_BROKER_HEAP — the same channel as STRESS_BROKER_CPUSET /
     // STRESS_BROKER_TMPFS — so CI keeps this and its workflow-managed single broker in
     // sync from one place.
-    private static readonly string BrokerHeapOpts =
+    private static readonly string s_brokerHeapOpts =
         Environment.GetEnvironmentVariable("STRESS_BROKER_HEAP") ?? "-Xmx2g -Xms2g";
 
     // Optional broker resource constraints, primarily for CI. STRESS_BROKER_CPUSET pins
@@ -109,8 +109,8 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
     // (making the client, not the broker, the measured bottleneck); STRESS_BROKER_TMPFS
     // mounts the Kafka log dir on a tmpfs of the given size (e.g. "4g") so disk I/O
     // never caps broker ingestion.
-    private static readonly string? BrokerCpuset = Environment.GetEnvironmentVariable("STRESS_BROKER_CPUSET");
-    private static readonly string? BrokerTmpfsSize = Environment.GetEnvironmentVariable("STRESS_BROKER_TMPFS");
+    private static readonly string? s_brokerCpuset = Environment.GetEnvironmentVariable("STRESS_BROKER_CPUSET");
+    private static readonly string? s_brokerTmpfsSize = Environment.GetEnvironmentVariable("STRESS_BROKER_TMPFS");
     private const string KafkaLogDir = "/var/lib/kafka/data";
     private const string KafkaTopicsScript = "/opt/kafka/bin/kafka-topics.sh";
     private const string ClusterInternalBootstrap = "kafka-1:9092";
@@ -124,7 +124,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
     internal static long? BrokerTmpfsSizeBytes
     {
         get;
-    } = ParseByteSize(BrokerTmpfsSize);
+    } = ParseByteSize(s_brokerTmpfsSize);
 
     // Accepts the docker tmpfs size grammar the workflow uses: bare bytes or a k/m/g
     // (or b) suffix, case-insensitive, e.g. "6g" or "512m".
@@ -166,24 +166,24 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
     private readonly List<IContainer>? _clusterContainers;
     private readonly INetwork? _network;
 
-    private static readonly Action<CreateContainerParameters>? BrokerResourceModifier =
-        string.IsNullOrEmpty(BrokerCpuset) && string.IsNullOrEmpty(BrokerTmpfsSize)
+    private static readonly Action<CreateContainerParameters>? s_brokerResourceModifier =
+        string.IsNullOrEmpty(s_brokerCpuset) && string.IsNullOrEmpty(s_brokerTmpfsSize)
             ? null
             : parameters =>
             {
                 parameters.HostConfig ??= new HostConfig();
-                if (!string.IsNullOrEmpty(BrokerCpuset))
+                if (!string.IsNullOrEmpty(s_brokerCpuset))
                 {
-                    parameters.HostConfig.CpusetCpus = BrokerCpuset;
+                    parameters.HostConfig.CpusetCpus = s_brokerCpuset;
                 }
 
-                if (!string.IsNullOrEmpty(BrokerTmpfsSize))
+                if (!string.IsNullOrEmpty(s_brokerTmpfsSize))
                 {
                     // mode=1777: Kafka images run as a non-root user, which cannot
                     // write to a default root-owned tmpfs mount.
                     parameters.HostConfig.Tmpfs = new Dictionary<string, string>
                     {
-                        [KafkaLogDir] = $"rw,size={BrokerTmpfsSize},mode=1777"
+                        [KafkaLogDir] = $"rw,size={s_brokerTmpfsSize},mode=1777"
                     };
                 }
             };
@@ -278,13 +278,13 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
 
             builder = builder
                 .WithPortBinding(9092, true)
-                .WithResourceMapping(RunWrapperScript, FilePath.Of("/etc/kafka/docker/run"), 0, 0,
+                .WithResourceMapping(s_runWrapperScript, FilePath.Of("/etc/kafka/docker/run"), 0, 0,
                     UnixFileModes.UserRead | UnixFileModes.UserWrite | UnixFileModes.UserExecute |
                     UnixFileModes.GroupRead | UnixFileModes.GroupExecute |
                     UnixFileModes.OtherRead | UnixFileModes.OtherExecute)
                 // Explicit log dir so the optional tmpfs mount target always matches
                 .WithEnvironment("KAFKA_LOG_DIRS", KafkaLogDir)
-                .WithEnvironment("KAFKA_HEAP_OPTS", BrokerHeapOpts);
+                .WithEnvironment("KAFKA_HEAP_OPTS", s_brokerHeapOpts);
 
             if (enableShareGroups)
             {
@@ -296,12 +296,12 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
                     .WithEnvironment("KAFKA_SHARE_COORDINATOR_STATE_TOPIC_NUM_PARTITIONS", "3");
             }
 
-            foreach ((string key, string value) in RetentionConfig)
+            foreach ((string key, string value) in s_retentionConfig)
             {
                 builder = builder.WithEnvironment(key, value);
             }
 
-            if (BrokerResourceModifier is { } modifier)
+            if (s_brokerResourceModifier is { } modifier)
             {
                 builder = builder.WithCreateParameterModifier(modifier);
             }
@@ -385,7 +385,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
                 .WithEnvironment("KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR", Math.Min(brokerCount, 3).ToString())
                 // Explicit log dir so the optional tmpfs mount target always matches
                 .WithEnvironment("KAFKA_LOG_DIRS", KafkaLogDir)
-                .WithEnvironment("KAFKA_HEAP_OPTS", BrokerHeapOpts)
+                .WithEnvironment("KAFKA_HEAP_OPTS", s_brokerHeapOpts)
                 .WithWaitStrategy(BrokerServingWaitStrategy());
 
             if (enableFollowerRecovery)
@@ -395,12 +395,12 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
                     .WithEnvironment("KAFKA_REPLICA_SELECTOR_CLASS", "org.apache.kafka.common.replica.RackAwareReplicaSelector");
             }
 
-            foreach ((string key, string value) in RetentionConfig)
+            foreach ((string key, string value) in s_retentionConfig)
             {
                 containerBuilder = containerBuilder.WithEnvironment(key, value);
             }
 
-            if (BrokerResourceModifier is { } modifier)
+            if (s_brokerResourceModifier is { } modifier)
             {
                 containerBuilder = containerBuilder.WithCreateParameterModifier(modifier);
             }
@@ -681,8 +681,8 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
 
             // Bounded scan instead of concat+Split: broker logs can be tens of MB after
             // a 15-minute run and several containers dispose concurrently.
-            const int maxLines = 30;
-            var interesting = new Queue<string>(maxLines);
+            const int MaxLines = 30;
+            var interesting = new Queue<string>(MaxLines);
             foreach (string line in EnumerateLines(stdout).Concat(EnumerateLines(stderr)))
             {
                 if (!IsInterestingLogLine(line))
@@ -690,7 +690,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
                     continue;
                 }
 
-                if (interesting.Count == maxLines)
+                if (interesting.Count == MaxLines)
                 {
                     interesting.Dequeue();
                 }

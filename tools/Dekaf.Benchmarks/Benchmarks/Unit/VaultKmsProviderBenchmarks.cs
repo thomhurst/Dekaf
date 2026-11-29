@@ -8,7 +8,7 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 [MemoryDiagnoser]
 public class VaultKmsProviderBenchmarks
 {
-    private static readonly Uri VaultAddress = new("https://vault.example:8200/");
+    private static readonly Uri s_vaultAddress = new("https://vault.example:8200/");
     private readonly byte[] _ciphertext = "vault:v1:benchmark"u8.ToArray();
     private readonly byte[] _plaintext = new byte[32];
     private readonly SchemaRegistryKmsKeyReference _keyReference = new()
@@ -23,14 +23,14 @@ public class VaultKmsProviderBenchmarks
     public void Setup()
     {
         _client = new SynchronousTransitClient(_ciphertext, _plaintext);
-        _provider = new VaultKmsProvider(_client, VaultAddress, "benchmarks");
+        _provider = new VaultKmsProvider(_client, s_vaultAddress, "benchmarks");
     }
 
     [Benchmark(Baseline = true)]
     public ValueTask<byte[]> DirectWrapAsync()
     {
         return _client.EncryptAsync(
-            VaultAddress,
+            s_vaultAddress,
             "transit",
             "benchmark-kek",
             "benchmarks",
@@ -47,7 +47,7 @@ public class VaultKmsProviderBenchmarks
     public ValueTask<byte[]> DirectUnwrapAsync()
     {
         return _client.DecryptAsync(
-            VaultAddress,
+            s_vaultAddress,
             "transit",
             "benchmark-kek",
             "benchmarks",
@@ -90,8 +90,8 @@ public class VaultKmsProviderBenchmarks
 [MemoryDiagnoser]
 public class VaultTransitHttpClientBenchmarks
 {
-    private static readonly Uri VaultAddress = new("https://vault.example:8200/");
-    private static readonly byte[] Plaintext = new byte[32];
+    private static readonly Uri s_vaultAddress = new("https://vault.example:8200/");
+    private static readonly byte[] s_plaintext = new byte[32];
     private HttpClient _httpClient = null!;
     private VaultTransitHttpClient _client = null!;
 
@@ -111,12 +111,12 @@ public class VaultTransitHttpClientBenchmarks
     [Benchmark]
     public ValueTask<byte[]> EncryptAsync()
     {
-        return _client.EncryptAsync(VaultAddress, "transit", "benchmark-kek", null, Plaintext);
+        return _client.EncryptAsync(s_vaultAddress, "transit", "benchmark-kek", null, s_plaintext);
     }
 
     private sealed class VaultResponseHandler : HttpMessageHandler
     {
-        private static readonly byte[] Response =
+        private static readonly byte[] s_response =
             "{\"data\":{\"ciphertext\":\"vault:v1:benchmark\"}}"u8.ToArray();
 
         protected override Task<HttpResponseMessage> SendAsync(
@@ -125,7 +125,7 @@ public class VaultTransitHttpClientBenchmarks
         {
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new ByteArrayContent(Response)
+                Content = new ByteArrayContent(s_response)
             });
         }
     }

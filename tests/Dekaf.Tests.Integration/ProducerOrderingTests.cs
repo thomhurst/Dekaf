@@ -19,7 +19,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         // Produce 100 sequenced messages with idempotence enabled
         // and verify consumption order matches production order exactly
         string topic = await KafkaContainer.CreateTestTopicAsync();
-        const int messageCount = 100;
+        const int MessageCount = 100;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -29,7 +29,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
             .BuildAsync();
 
         // Produce sequentially to guarantee append order
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -54,16 +54,16 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
-            if (messages.Count >= messageCount)
+            if (messages.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(messages).Count().IsEqualTo(messageCount);
+        await Assert.That(messages).Count().IsEqualTo(MessageCount);
 
         // Verify strict value ordering
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await Assert.That(messages[i].Value).IsEqualTo($"seq-{i:D4}");
         }
@@ -82,7 +82,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         // even when multiple in-flight requests are pipelined.
 
         string topic = await KafkaContainer.CreateTestTopicAsync();
-        const int messageCount = 500;
+        const int MessageCount = 500;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -93,7 +93,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
             .BuildAsync();
 
         // Fire all produces rapidly to stress pipelining
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -120,17 +120,17 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
-            if (messages.Count >= messageCount)
+            if (messages.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(messages).Count().IsEqualTo(messageCount);
+        await Assert.That(messages).Count().IsEqualTo(MessageCount);
 
         // With idempotent producer and single partition, all messages should
         // be in the exact order they were submitted, even with concurrent produces
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await Assert.That(messages[i].Value).IsEqualTo($"msg-{i:D4}");
         }
@@ -143,7 +143,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         // even with small batch sizes that force many in-flight batches.
 
         string topic = await KafkaContainer.CreateTestTopicAsync();
-        const int messageCount = 200;
+        const int MessageCount = 200;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -155,7 +155,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
             .BuildAsync();
 
         // Fire-and-forget all messages then flush
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -182,15 +182,15 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
-            if (messages.Count >= messageCount)
+            if (messages.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(messages).Count().IsEqualTo(messageCount);
+        await Assert.That(messages).Count().IsEqualTo(MessageCount);
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await Assert.That(messages[i].Value).IsEqualTo($"ordered-{i:D4}");
         }
@@ -203,7 +203,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         // when messages are produced concurrently across partitions.
 
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
-        const int messagesPerPartition = 50;
+        const int MessagesPerPartition = 50;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -218,7 +218,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         // Produce to all partitions rapidly using explicit partition assignment
         for (int p = 0; p < 4; p++)
         {
-            for (int i = 0; i < messagesPerPartition; i++)
+            for (int i = 0; i < MessagesPerPartition; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -246,7 +246,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
             messagesByPartition[p] = [];
         }
 
-        int totalExpected = 4 * messagesPerPartition + 4; // +4 for warmup (one per partition)
+        int totalExpected = 4 * MessagesPerPartition + 4; // +4 for warmup (one per partition)
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
@@ -264,10 +264,10 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         {
             var partitionMessages = messagesByPartition[p]
                 .Where(m => m.Key != "warmup").ToList();
-            await Assert.That(partitionMessages).Count().IsEqualTo(messagesPerPartition);
+            await Assert.That(partitionMessages).Count().IsEqualTo(MessagesPerPartition);
 
             // Values within each partition must be in sequence order
-            for (int i = 0; i < messagesPerPartition; i++)
+            for (int i = 0; i < MessagesPerPartition; i++)
             {
                 await Assert.That(partitionMessages[i].Value).IsEqualTo($"p{p}-seq-{i:D4}");
             }
@@ -287,12 +287,12 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         // Multiple concurrent producers writing to the same topic,
         // verify per-key ordering is preserved within each partition
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
-        const int producerCount = 3;
-        const int messagesPerProducer = 50;
+        const int ProducerCount = 3;
+        const int MessagesPerProducer = 50;
 
         var allMetadata = new ConcurrentBag<(int ProducerId, int Sequence, RecordMetadata Metadata)>();
 
-        Task[] tasks = Enumerable.Range(0, producerCount).Select(async producerId =>
+        Task[] tasks = Enumerable.Range(0, ProducerCount).Select(async producerId =>
         {
             await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -302,7 +302,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
 
             await producer.WarmUpAllPartitionsAsync(topic, 3);
 
-            for (int i = 0; i < messagesPerProducer; i++)
+            for (int i = 0; i < MessagesPerProducer; i++)
             {
                 // Each producer uses a unique key to guarantee partition assignment
                 RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
@@ -319,7 +319,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
 
         await Task.WhenAll(tasks);
 
-        await Assert.That(allMetadata.Count).IsEqualTo(producerCount * messagesPerProducer);
+        await Assert.That(allMetadata.Count).IsEqualTo(ProducerCount * MessagesPerProducer);
 
         // Consume all messages using Assign (no consumer group = no rebalance duplicates)
         await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
@@ -330,12 +330,12 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         consumer.Assign(Enumerable.Range(0, 3).Select(p => new TopicPartition(topic, p)).ToArray());
 
         var messagesByKey = new Dictionary<string, List<string>>();
-        for (int p = 0; p < producerCount; p++)
+        for (int p = 0; p < ProducerCount; p++)
         {
             messagesByKey[$"producer-{p}-key"] = [];
         }
 
-        int totalExpected = producerCount * messagesPerProducer;
+        int totalExpected = ProducerCount * MessagesPerProducer;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
@@ -353,13 +353,13 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         }
 
         // Verify per-producer ordering: each producer's messages must appear in sequence
-        for (int p = 0; p < producerCount; p++)
+        for (int p = 0; p < ProducerCount; p++)
         {
             string key = $"producer-{p}-key";
             List<string> values = messagesByKey[key];
-            await Assert.That(values).Count().IsEqualTo(messagesPerProducer);
+            await Assert.That(values).Count().IsEqualTo(MessagesPerProducer);
 
-            for (int i = 0; i < messagesPerProducer; i++)
+            for (int i = 0; i < MessagesPerProducer; i++)
             {
                 await Assert.That(values[i]).IsEqualTo($"producer-{p}-seq-{i:D4}");
             }
@@ -374,10 +374,10 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         // fewer ProduceRequests per broker. Verify per-partition ordering is preserved.
         // Moderate parameters to avoid overwhelming the Testcontainer on CI (#578).
 
-        const int partitionCount = 4;
-        const int messagesPerPartition = 200;
+        const int PartitionCount = 4;
+        const int MessagesPerPartition = 200;
 
-        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: PartitionCount);
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -388,12 +388,12 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        await producer.WarmUpAllPartitionsAsync(topic, partitionCount);
+        await producer.WarmUpAllPartitionsAsync(topic, PartitionCount);
 
         // Fire-and-forget to all partitions rapidly to stress the coalescing path
-        for (int p = 0; p < partitionCount; p++)
+        for (int p = 0; p < PartitionCount; p++)
         {
-            for (int i = 0; i < messagesPerPartition; i++)
+            for (int i = 0; i < MessagesPerPartition; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -413,15 +413,15 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
 
-        consumer.Assign(Enumerable.Range(0, partitionCount).Select(p => new TopicPartition(topic, p)).ToArray());
+        consumer.Assign(Enumerable.Range(0, PartitionCount).Select(p => new TopicPartition(topic, p)).ToArray());
 
         var messagesByPartition = new Dictionary<int, List<ConsumeResult<string, string>>>();
-        for (int p = 0; p < partitionCount; p++)
+        for (int p = 0; p < PartitionCount; p++)
         {
             messagesByPartition[p] = [];
         }
 
-        int totalExpected = partitionCount * (messagesPerPartition + 1); // +1 per partition for warmup
+        int totalExpected = PartitionCount * (MessagesPerPartition + 1); // +1 per partition for warmup
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
 
         int totalConsumed = 0;
@@ -435,14 +435,14 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         }
 
         // Verify per-partition ordering
-        for (int p = 0; p < partitionCount; p++)
+        for (int p = 0; p < PartitionCount; p++)
         {
             var partitionMessages = messagesByPartition[p]
                 .Where(m => m.Key != "warmup").ToList();
-            await Assert.That(partitionMessages).Count().IsEqualTo(messagesPerPartition);
+            await Assert.That(partitionMessages).Count().IsEqualTo(MessagesPerPartition);
 
             // Values within each partition must be in sequence order
-            for (int i = 0; i < messagesPerPartition; i++)
+            for (int i = 0; i < MessagesPerPartition; i++)
             {
                 await Assert.That(partitionMessages[i].Value).IsEqualTo($"p{p}-seq-{i:D4}");
             }
@@ -465,7 +465,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         // to prevent the sender loop's next drain from stealing it via non-blocking Wait(0).
 
         string topic = await KafkaContainer.CreateTestTopicAsync();
-        const int messageCount = 1000;
+        const int MessageCount = 1000;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -477,7 +477,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
             .BuildAsync();
 
         // Fire-and-forget all messages — forces many batches into the same drain
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -503,15 +503,15 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
-            if (messages.Count >= messageCount)
+            if (messages.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(messages).Count().IsEqualTo(messageCount);
+        await Assert.That(messages).Count().IsEqualTo(MessageCount);
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await Assert.That(messages[i].Value).IsEqualTo($"chain-{i:D4}");
         }
@@ -523,7 +523,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         CancellationToken cancellationToken)
     {
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
-        const int messageCount = 128;
+        const int MessageCount = 128;
         string value = new string('x', 1_000);
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
@@ -540,7 +540,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         var diagnostics = (IProducerDiagnostics)producer;
         diagnostics.ResetProduceRequestDiagnostics();
 
-        var deliveries = new Task<RecordMetadata>[messageCount];
+        var deliveries = new Task<RecordMetadata>[MessageCount];
         for (int i = 0; i < deliveries.Length; i++)
         {
             deliveries[i] = producer.ProduceAsync(new ProducerMessage<string, string>
@@ -570,8 +570,8 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         // coalesced sends from the next drain on the same partition.
 
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
-        const int wavesCount = 5;
-        const int messagesPerWave = 200;
+        const int WavesCount = 5;
+        const int MessagesPerWave = 200;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -585,11 +585,11 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         await producer.WarmUpAllPartitionsAsync(topic, 4);
 
         // Produce in waves with flushes between to create distinct drain cycles
-        for (int wave = 0; wave < wavesCount; wave++)
+        for (int wave = 0; wave < WavesCount; wave++)
         {
-            for (int i = 0; i < messagesPerWave; i++)
+            for (int i = 0; i < MessagesPerWave; i++)
             {
-                int seq = wave * messagesPerWave + i;
+                int seq = wave * MessagesPerWave + i;
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
                     Topic = topic,
@@ -616,7 +616,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
             messagesByPartition[p] = [];
         }
 
-        int totalExpected = wavesCount * messagesPerWave + 4; // +4 for warmup (one per partition)
+        int totalExpected = WavesCount * MessagesPerWave + 4; // +4 for warmup (one per partition)
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
 
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
@@ -634,7 +634,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         {
             var partitionMessages = messagesByPartition[p]
                 .Where(m => m.Key != "warmup").ToList();
-            int expectedCount = wavesCount * messagesPerWave / 4;
+            int expectedCount = WavesCount * MessagesPerWave / 4;
             await Assert.That(partitionMessages).Count().IsEqualTo(expectedCount);
 
             for (int i = 1; i < partitionMessages.Count; i++)
@@ -659,7 +659,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         // With tiny batch size, this creates many deferred batches across multiple drain cycles.
         // Verifies that the flush waits for all deferred chains to complete.
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        const int messageCount = 600;
+        const int MessageCount = 600;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -673,7 +673,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         await producer.WarmUpAllPartitionsAsync(topic, 2);
 
         // Fire-and-forget to both partitions rapidly
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -705,7 +705,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         {
             messagesByPartition[msg.Partition].Add(msg);
             int total = messagesByPartition.Values.Sum(l => l.Count);
-            if (total >= messageCount + 2)
+            if (total >= MessageCount + 2)
             {
                 break; // +2 for warmup (one per partition)
             }
@@ -716,7 +716,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         {
             var partitionMessages = messagesByPartition[p]
                 .Where(m => m.Key != "warmup").ToList();
-            await Assert.That(partitionMessages).Count().IsEqualTo(messageCount / 2);
+            await Assert.That(partitionMessages).Count().IsEqualTo(MessageCount / 2);
 
             for (int i = 0; i < partitionMessages.Count; i++)
             {
@@ -734,7 +734,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         // and that each partition's chain holds its own gate correctly.
 
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        const int messagesPerPartition = 400;
+        const int MessagesPerPartition = 400;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -749,7 +749,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
 
         // Interleave: p0, p1, p0, p1, ... — this creates alternating batches that
         // will be grouped into deferred chains for each partition
-        for (int i = 0; i < messagesPerPartition; i++)
+        for (int i = 0; i < MessagesPerPartition; i++)
         {
             // Partition 0
             await producer.ProduceAsync(new ProducerMessage<string, string>
@@ -783,7 +783,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         messagesByPartition[0] = [];
         messagesByPartition[1] = [];
 
-        int totalExpected = 2 * messagesPerPartition + 2; // +2 for warmup (one per partition)
+        int totalExpected = 2 * MessagesPerPartition + 2; // +2 for warmup (one per partition)
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
@@ -800,9 +800,9 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         {
             var partitionMessages = messagesByPartition[p]
                 .Where(m => m.Key != "warmup").ToList();
-            await Assert.That(partitionMessages).Count().IsEqualTo(messagesPerPartition);
+            await Assert.That(partitionMessages).Count().IsEqualTo(MessagesPerPartition);
 
-            for (int i = 0; i < messagesPerPartition; i++)
+            for (int i = 0; i < MessagesPerPartition; i++)
             {
                 await Assert.That(partitionMessages[i].Value).IsEqualTo($"p{p}-seq-{i:D4}");
             }
@@ -817,7 +817,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         // to the same broker, creating large coalesced requests.
 
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 16);
-        const int messagesPerPartition = 100;
+        const int MessagesPerPartition = 100;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -832,7 +832,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
 
         for (int p = 0; p < 16; p++)
         {
-            for (int i = 0; i < messagesPerPartition; i++)
+            for (int i = 0; i < MessagesPerPartition; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -859,7 +859,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
             messagesByPartition[p] = [];
         }
 
-        int totalExpected = 16 * messagesPerPartition + 16; // +16 for warmup (one per partition)
+        int totalExpected = 16 * MessagesPerPartition + 16; // +16 for warmup (one per partition)
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
 
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
@@ -876,9 +876,9 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         {
             var partitionMessages = messagesByPartition[p]
                 .Where(m => m.Key != "warmup").ToList();
-            await Assert.That(partitionMessages).Count().IsEqualTo(messagesPerPartition);
+            await Assert.That(partitionMessages).Count().IsEqualTo(MessagesPerPartition);
 
-            for (int i = 0; i < messagesPerPartition; i++)
+            for (int i = 0; i < MessagesPerPartition; i++)
             {
                 await Assert.That(partitionMessages[i].Value).IsEqualTo($"p{p}-seq-{i:D4}");
             }
@@ -898,7 +898,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         // on a single partition, exercising deferred chains with the coalescing path.
 
         string topic = await KafkaContainer.CreateTestTopicAsync();
-        const int messageCount = 300;
+        const int MessageCount = 300;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -909,7 +909,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -935,15 +935,15 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
-            if (messages.Count >= messageCount)
+            if (messages.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(messages).Count().IsEqualTo(messageCount);
+        await Assert.That(messages).Count().IsEqualTo(MessageCount);
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await Assert.That(messages[i].Value).IsEqualTo($"mixed-{i:D4}");
         }
@@ -959,14 +959,14 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
     [Arguments(true)]
     public async Task BackpressuredProduceAsync_ThenSpanProduce_SamePartition_ConsumedInCallOrder(bool useCallback)
     {
-        const int bufferMemory = 65_536;
+        const int BufferMemory = 65_536;
         string topic = await KafkaContainer.CreateTestTopicAsync();
 
         await using var producer = (KafkaProducer<string, string>)await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-backpressured-mixed-api-order")
             .WithAcks(Acks.All)
-            .WithBufferMemory(bufferMemory)
+            .WithBufferMemory(BufferMemory)
             .WithMaxBlock(TimeSpan.FromSeconds(30))
             .WithLinger(TimeSpan.Zero)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -990,7 +990,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
             releaseWorker.Wait(TimeSpan.FromSeconds(30));
         };
 
-        await Assert.That(accumulator.TryReserveMemoryForTest(bufferMemory)).IsTrue();
+        await Assert.That(accumulator.TryReserveMemoryForTest(BufferMemory)).IsTrue();
         bool reservationHeld = true;
         var callbackDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         try
@@ -1028,7 +1028,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
 
             // Before the fix the freed memory admitted the second record here, ahead of the
             // first one that the worker still holds.
-            accumulator.ReleaseMemory(bufferMemory);
+            accumulator.ReleaseMemory(BufferMemory);
             reservationHeld = false;
             releaseWorker.Set();
 
@@ -1046,7 +1046,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
             accumulator.BeforeAppendWorkerAppendForTest = null;
             if (reservationHeld)
             {
-                accumulator.ReleaseMemory(bufferMemory);
+                accumulator.ReleaseMemory(BufferMemory);
             }
         }
 
@@ -1083,8 +1083,8 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         // active deferred chains and new drain cycles.
 
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
-        const int waves = 10;
-        const int messagesPerWave = 100;
+        const int Waves = 10;
+        const int MessagesPerWave = 100;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -1100,9 +1100,9 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         // Track per-partition sequence counters
         int[] partitionSeq = new int[4];
 
-        for (int wave = 0; wave < waves; wave++)
+        for (int wave = 0; wave < Waves; wave++)
         {
-            for (int i = 0; i < messagesPerWave; i++)
+            for (int i = 0; i < MessagesPerWave; i++)
             {
                 int p = i % 4;
                 int seq = partitionSeq[p]++;
@@ -1135,7 +1135,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
             messagesByPartition[p] = [];
         }
 
-        int totalExpected = waves * messagesPerWave + 4; // +4 for warmup (one per partition)
+        int totalExpected = Waves * MessagesPerWave + 4; // +4 for warmup (one per partition)
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
@@ -1183,8 +1183,8 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         // - No flushes between waves to let linger timer and produce thread race
 
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 8);
-        const int waves = 20;
-        const int messagesPerWave = 80; // 10 per partition per wave
+        const int Waves = 20;
+        const int MessagesPerWave = 80; // 10 per partition per wave
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -1199,9 +1199,9 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
 
         int[] partitionSeq = new int[8];
 
-        for (int wave = 0; wave < waves; wave++)
+        for (int wave = 0; wave < Waves; wave++)
         {
-            for (int i = 0; i < messagesPerWave; i++)
+            for (int i = 0; i < MessagesPerWave; i++)
             {
                 int p = i % 8;
                 int seq = partitionSeq[p]++;
@@ -1237,7 +1237,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
             messagesByPartition[p] = [];
         }
 
-        int totalExpected = waves * messagesPerWave + 8; // +8 for warmup (one per partition)
+        int totalExpected = Waves * MessagesPerWave + 8; // +8 for warmup (one per partition)
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
 
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
@@ -1277,7 +1277,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         // stale thread-local cache entries still reference them.
 
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
-        const int messagesPerPartition = 300;
+        const int MessagesPerPartition = 300;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -1293,11 +1293,11 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         // Produce in bursts with small gaps to let the linger timer fire between bursts
         for (int burst = 0; burst < 10; burst++)
         {
-            for (int i = 0; i < messagesPerPartition / 10; i++)
+            for (int i = 0; i < MessagesPerPartition / 10; i++)
             {
                 for (int p = 0; p < 4; p++)
                 {
-                    int seq = burst * (messagesPerPartition / 10) + i;
+                    int seq = burst * (MessagesPerPartition / 10) + i;
                     await producer.ProduceAsync(new ProducerMessage<string, string>
                     {
                         Topic = topic,
@@ -1327,7 +1327,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
             messagesByPartition[p] = [];
         }
 
-        int totalExpected = 4 * messagesPerPartition + 4; // +4 for warmup (one per partition)
+        int totalExpected = 4 * MessagesPerPartition + 4; // +4 for warmup (one per partition)
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
@@ -1344,7 +1344,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         {
             var partitionMessages = messagesByPartition[p]
                 .Where(m => m.Key != "warmup").ToList();
-            await Assert.That(partitionMessages).Count().IsEqualTo(messagesPerPartition);
+            await Assert.That(partitionMessages).Count().IsEqualTo(MessagesPerPartition);
 
             for (int i = 0; i < partitionMessages.Count; i++)
             {
@@ -1363,7 +1363,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         // This creates a scenario where the pool constantly recycles batches across partitions.
 
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 16);
-        const int messagesPerPartition = 100;
+        const int MessagesPerPartition = 100;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -1376,7 +1376,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
 
         await producer.WarmUpAllPartitionsAsync(topic, 16);
 
-        for (int i = 0; i < messagesPerPartition; i++)
+        for (int i = 0; i < MessagesPerPartition; i++)
         {
             for (int p = 0; p < 16; p++)
             {
@@ -1411,7 +1411,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
             messagesByPartition[p] = [];
         }
 
-        int totalExpected = 16 * messagesPerPartition + 16; // +16 for warmup (one per partition)
+        int totalExpected = 16 * MessagesPerPartition + 16; // +16 for warmup (one per partition)
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
 
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
@@ -1428,7 +1428,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
         {
             var partitionMessages = messagesByPartition[p]
                 .Where(m => m.Key != "warmup").ToList();
-            await Assert.That(partitionMessages).Count().IsEqualTo(messagesPerPartition);
+            await Assert.That(partitionMessages).Count().IsEqualTo(MessagesPerPartition);
 
             for (int i = 0; i < partitionMessages.Count; i++)
             {

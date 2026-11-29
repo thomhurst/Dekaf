@@ -20,8 +20,8 @@ namespace Dekaf.Tests.Unit.Consumer;
 public sealed class ConsumerFetchPartitionErrorTests
 {
     private const string Topic = "test-topic";
-    private static readonly TopicPartition Partition0 = new(Topic, 0);
-    private static readonly TopicPartition Partition1 = new(Topic, 1);
+    private static readonly TopicPartition s_partition0 = new(Topic, 0);
+    private static readonly TopicPartition s_partition1 = new(Topic, 1);
 
     [Test]
     [Arguments(ErrorCode.TopicAuthorizationFailed, true)]
@@ -101,7 +101,7 @@ public sealed class ConsumerFetchPartitionErrorTests
 
         // The errored partition leaves the fetch requests; the healthy one keeps fetching.
         Dictionary<int, List<TopicPartition>> grouped = await InvokeGroupPartitionsByBrokerAsync(consumer);
-        await Assert.That(grouped[1]).IsEquivalentTo([Partition1]);
+        await Assert.That(grouped[1]).IsEquivalentTo([s_partition1]);
 
         // The topic's metadata refresh starts in the background.
         await harness.MetadataRefreshRequested.Task;
@@ -121,7 +121,7 @@ public sealed class ConsumerFetchPartitionErrorTests
         await InvokePrefetchFromBrokerAsync(consumer);
 
         Dictionary<int, List<TopicPartition>> grouped = await InvokeGroupPartitionsByBrokerAsync(consumer);
-        await Assert.That(grouped[1]).IsEquivalentTo([Partition1]);
+        await Assert.That(grouped[1]).IsEquivalentTo([s_partition1]);
 
         // Once the backoff expires, the cached grouping is rebuilt and the partition returns.
         ExpireFetchBackoffs(consumer);
@@ -140,17 +140,17 @@ public sealed class ConsumerFetchPartitionErrorTests
         await using KafkaConsumer<string, string> consumer = harness.CreateConsumer(metadataManager);
 
         await AssertBothPartitionsGrouped(consumer);
-        consumer.Pause([Partition0]);
+        consumer.Pause([s_partition0]);
         await InvokeGroupPartitionsByBrokerAsync(consumer);
 
         // Backing off a paused partition and then resuming it must not patch it into the cache.
         List<PendingFetchData>? pendingItems = await InvokeFetchFromBrokerAsync(consumer);
         DisposeAndReturn(pendingItems);
         await InvokeGroupPartitionsByBrokerAsync(consumer);
-        consumer.Resume([Partition0]);
+        consumer.Resume([s_partition0]);
 
         Dictionary<int, List<TopicPartition>> grouped = await InvokeGroupPartitionsByBrokerAsync(consumer);
-        await Assert.That(grouped[1]).IsEquivalentTo([Partition1]);
+        await Assert.That(grouped[1]).IsEquivalentTo([s_partition1]);
 
         await harness.MetadataRefreshRequested.Task;
         harness.FailMetadataRefresh();
@@ -160,7 +160,7 @@ public sealed class ConsumerFetchPartitionErrorTests
     private static async Task AssertBothPartitionsGrouped(KafkaConsumer<string, string> consumer)
     {
         Dictionary<int, List<TopicPartition>> grouped = await InvokeGroupPartitionsByBrokerAsync(consumer);
-        await Assert.That(grouped[1]).IsEquivalentTo([Partition0, Partition1]);
+        await Assert.That(grouped[1]).IsEquivalentTo([s_partition0, s_partition1]);
     }
 
     private sealed class Harness : IDisposable
@@ -332,7 +332,7 @@ public sealed class ConsumerFetchPartitionErrorTests
 
         object? result = method.Invoke(
             consumer,
-            [1, new List<TopicPartition> { Partition0, Partition1 }, GetFetchBufferEpoch(consumer), CancellationToken.None]);
+            [1, new List<TopicPartition> { s_partition0, s_partition1 }, GetFetchBufferEpoch(consumer), CancellationToken.None]);
         if (result is not ValueTask<List<PendingFetchData>?> valueTask)
         {
             throw new InvalidOperationException("FetchFromBrokerAsync returned unexpected type");
@@ -351,7 +351,7 @@ public sealed class ConsumerFetchPartitionErrorTests
         // prefetch channel, which this harness does not start.
         object? result = method.Invoke(
             consumer,
-            [1, new List<TopicPartition> { Partition0 }, 0, 1, 0, GetFetchBufferEpoch(consumer), CancellationToken.None]);
+            [1, new List<TopicPartition> { s_partition0 }, 0, 1, 0, GetFetchBufferEpoch(consumer), CancellationToken.None]);
         if (result is not ValueTask valueTask)
         {
             throw new InvalidOperationException("PrefetchFromBrokerAsync returned unexpected type");

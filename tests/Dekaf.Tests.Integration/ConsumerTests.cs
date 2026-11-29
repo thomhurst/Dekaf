@@ -1071,7 +1071,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     public async Task Consumer_SeekToEnd_SkipsExistingMessages()
     {
         // Arrange - produce messages first
-        const int existingMessageCount = 5;
+        const int ExistingMessageCount = 5;
         string topic = await KafkaContainer.CreateTestTopicAsync();
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
@@ -1080,7 +1080,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (int i = 0; i < existingMessageCount; i++)
+        for (int i = 0; i < ExistingMessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -1107,7 +1107,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         // EOF confirms the broker resolved SeekToEnd and fetched at that boundary.
         await Assert.That(await results.MoveNextAsync()).IsTrue();
         await Assert.That(results.Current.IsPartitionEof).IsTrue();
-        await Assert.That(results.Current.Offset).IsEqualTo(existingMessageCount);
+        await Assert.That(results.Current.Offset).IsEqualTo(ExistingMessageCount);
 
         // Produce only after the boundary is observed.
         await producer.ProduceAsync(new ProducerMessage<string, string>
@@ -1120,7 +1120,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         // Assert - should get the new message, not the old ones
         await Assert.That(await results.MoveNextAsync()).IsTrue();
         await Assert.That(results.Current.IsPartitionEof).IsFalse();
-        await Assert.That(results.Current.Offset).IsEqualTo(existingMessageCount);
+        await Assert.That(results.Current.Offset).IsEqualTo(ExistingMessageCount);
         await Assert.That(results.Current.Key).IsEqualTo("new-key");
         await Assert.That(results.Current.Value).IsEqualTo("new-value");
     }
@@ -1218,8 +1218,8 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        const int messageCount = 10;
-        for (int i = 0; i < messageCount; i++)
+        const int MessageCount = 10;
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -1249,22 +1249,22 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         {
             offsets.Add(record.Offset);
 
-            if (offsets.Count == messageCount)
+            if (offsets.Count == MessageCount)
             {
                 consumer.SeekToBeginning(tp);
             }
-            else if (offsets.Count == messageCount * 2)
+            else if (offsets.Count == MessageCount * 2)
             {
                 break;
             }
         }
 
         // Assert - both passes read offsets 0..9 in order
-        await Assert.That(offsets.Count).IsEqualTo(messageCount * 2);
-        for (int i = 0; i < messageCount; i++)
+        await Assert.That(offsets.Count).IsEqualTo(MessageCount * 2);
+        for (int i = 0; i < MessageCount; i++)
         {
             await Assert.That(offsets[i]).IsEqualTo(i);
-            await Assert.That(offsets[messageCount + i]).IsEqualTo(i);
+            await Assert.That(offsets[MessageCount + i]).IsEqualTo(i);
         }
     }
 
@@ -1601,10 +1601,10 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             .BuildAsync();
 
         // Produce messages to all 6 partitions
-        const int messagesPerPartition = 100;
+        const int MessagesPerPartition = 100;
         for (int partition = 0; partition < 6; partition++)
         {
-            for (int i = 0; i < messagesPerPartition; i++)
+            for (int i = 0; i < MessagesPerPartition; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -1636,18 +1636,18 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         {
             receivedMessages.Add(msg);
             partitionCounts[msg.Partition] = partitionCounts.GetValueOrDefault(msg.Partition) + 1;
-            if (receivedMessages.Count >= 6 * messagesPerPartition)
+            if (receivedMessages.Count >= 6 * MessagesPerPartition)
             {
                 break;
             }
         }
 
         // Assert - should receive all messages from all partitions
-        await Assert.That(receivedMessages.Count).IsEqualTo(6 * messagesPerPartition);
+        await Assert.That(receivedMessages.Count).IsEqualTo(6 * MessagesPerPartition);
         await Assert.That(partitionCounts.Count).IsEqualTo(6);
         foreach ((int partition, int count) in partitionCounts)
         {
-            await Assert.That(count).IsEqualTo(messagesPerPartition);
+            await Assert.That(count).IsEqualTo(MessagesPerPartition);
         }
     }
 
@@ -1668,8 +1668,8 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             .BuildAsync();
 
         // Produce a batch of messages
-        const int totalMessages = 1000;
-        for (int i = 0; i < totalMessages; i++)
+        const int TotalMessages = 1000;
+        for (int i = 0; i < TotalMessages; i++)
         {
             await producer.FireAsync(topic, $"key-{i}", $"value-{i}");
         }
@@ -1693,7 +1693,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             receivedCount++;
-            if (receivedCount >= totalMessages)
+            if (receivedCount >= TotalMessages)
             {
                 break;
             }
@@ -1702,7 +1702,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         sw.Stop();
 
         // Assert - should receive all messages
-        await Assert.That(receivedCount).IsEqualTo(totalMessages);
+        await Assert.That(receivedCount).IsEqualTo(TotalMessages);
 
         // With prefetching enabled, we should consume messages efficiently
         // This is more of a smoke test - if parallelization is broken, this would timeout
@@ -2101,10 +2101,10 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             .BuildAsync();
 
         // Produce messages to each partition
-        const int messagesPerPartition = 50;
+        const int MessagesPerPartition = 50;
         for (int partition = 0; partition < 4; partition++)
         {
-            for (int i = 0; i < messagesPerPartition; i++)
+            for (int i = 0; i < MessagesPerPartition; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -2144,7 +2144,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         {
             receivedByPartition[msg.Partition].Add(msg.Value);
             int totalReceived = receivedByPartition.Values.Sum(l => l.Count);
-            if (totalReceived >= 4 * messagesPerPartition)
+            if (totalReceived >= 4 * MessagesPerPartition)
             {
                 break;
             }
@@ -2153,7 +2153,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         // Assert - should have received all messages from all partitions
         for (int partition = 0; partition < 4; partition++)
         {
-            await Assert.That(receivedByPartition[partition].Count).IsEqualTo(messagesPerPartition);
+            await Assert.That(receivedByPartition[partition].Count).IsEqualTo(MessagesPerPartition);
         }
     }
 }

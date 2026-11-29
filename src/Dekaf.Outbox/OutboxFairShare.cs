@@ -20,7 +20,7 @@ namespace Dekaf.Outbox;
 /// </remarks>
 public static class OutboxFairShare
 {
-    private static readonly Dictionary<string, int> NoHeldBuckets = new(0);
+    private static readonly Dictionary<string, int> s_noHeldBuckets = new(0);
 
     /// <summary>
     /// Computes this relay's share of <paramref name="bucketCount"/> buckets from membership
@@ -32,7 +32,7 @@ public static class OutboxFairShare
     /// <param name="relayId">The requesting relay's id.</param>
     public static int Compute(int bucketCount, List<string> activeRelayIds, string relayId)
     {
-        return Compute(bucketCount, activeRelayIds, relayId, NoHeldBuckets);
+        return Compute(bucketCount, activeRelayIds, relayId, s_noHeldBuckets);
     }
 
     /// <summary>
@@ -99,7 +99,7 @@ public static class OutboxFairShare
     /// returns for the same arguments.</returns>
     public static IReadOnlyList<int> Assign(int bucketCount, List<string> activeRelayIds, string relayId)
     {
-        return Assign(bucketCount, activeRelayIds, relayId, NoHeldBuckets);
+        return Assign(bucketCount, activeRelayIds, relayId, s_noHeldBuckets);
     }
 
     /// <summary>

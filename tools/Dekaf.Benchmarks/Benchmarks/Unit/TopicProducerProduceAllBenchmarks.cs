@@ -260,7 +260,7 @@ public class TopicProducerProduceAllBenchmarks
 [SimpleJob(RunStrategy.Throughput, launchCount: 1, warmupCount: 3, iterationCount: 5)]
 public class TopicProducerMessageMaterializationBenchmarks
 {
-    private static readonly IComparer<TopicProducerMessage<string, string>> MessageComparer =
+    private static readonly IComparer<TopicProducerMessage<string, string>> s_messageComparer =
         Comparer<TopicProducerMessage<string, string>>.Create(
             static (left, right) => string.CompareOrdinal(left.Key, right.Key));
     private TopicProducerMessage<string, string>[] _messages = null!;
@@ -296,7 +296,7 @@ public class TopicProducerMessageMaterializationBenchmarks
             .ToArray();
         _queue = new Queue<TopicProducerMessage<string, string>>(_messages);
         _stack = new Stack<TopicProducerMessage<string, string>>(_messages.Reverse());
-        _sortedSet = new SortedSet<TopicProducerMessage<string, string>>(_messages, MessageComparer);
+        _sortedSet = new SortedSet<TopicProducerMessage<string, string>>(_messages, s_messageComparer);
     }
 
     [Benchmark]

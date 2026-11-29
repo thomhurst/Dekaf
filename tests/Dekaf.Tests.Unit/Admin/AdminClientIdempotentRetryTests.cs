@@ -922,7 +922,7 @@ public sealed class AdminClientIdempotentRetryTests
         Func<int> calls = SetupAddRaftVoterLostResponse(connection);
         SetupQuorumVoters(connection, (VoterId, directoryId));
 
-        await admin.AddRaftVoterAsync(VoterId, directoryId, [VoterEndpoint]);
+        await admin.AddRaftVoterAsync(VoterId, directoryId, [s_voterEndpoint]);
 
         await Assert.That(calls()).IsEqualTo(2);
     }
@@ -966,7 +966,7 @@ public sealed class AdminClientIdempotentRetryTests
                 return ValueTask.FromException<DescribeQuorumResponse>(new IOException("controller unreachable"));
             });
 
-        await admin.AddRaftVoterAsync(VoterId, directoryId, [VoterEndpoint], new AddRaftVoterOptions { TimeoutMs = 10_000 });
+        await admin.AddRaftVoterAsync(VoterId, directoryId, [s_voterEndpoint], new AddRaftVoterOptions { TimeoutMs = 10_000 });
 
         await Assert.That(calls()).IsEqualTo(2);
         await Assert.That(failedQuorumReads).IsGreaterThanOrEqualTo(1);
@@ -992,7 +992,7 @@ public sealed class AdminClientIdempotentRetryTests
                 ErrorCode = Interlocked.Increment(ref calls) == 1 ? ErrorCode.RequestTimedOut : ErrorCode.DuplicateVoter
             }));
 
-        await admin.AddRaftVoterAsync(VoterId, directoryId, [VoterEndpoint]);
+        await admin.AddRaftVoterAsync(VoterId, directoryId, [s_voterEndpoint]);
 
         await Assert.That(calls).IsEqualTo(2);
     }
@@ -1065,7 +1065,7 @@ public sealed class AdminClientIdempotentRetryTests
             (VoterId, directoryId));
 
         KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
-            await admin.AddRaftVoterAsync(VoterId, directoryId, [VoterEndpoint]));
+            await admin.AddRaftVoterAsync(VoterId, directoryId, [s_voterEndpoint]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.DuplicateVoter);
         await Assert.That(calls()).IsEqualTo(2);
@@ -1079,7 +1079,7 @@ public sealed class AdminClientIdempotentRetryTests
         SetupQuorumVoters(connection, (VoterId, Guid.NewGuid()));
 
         KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
-            await admin.AddRaftVoterAsync(VoterId, Guid.NewGuid(), [VoterEndpoint]));
+            await admin.AddRaftVoterAsync(VoterId, Guid.NewGuid(), [s_voterEndpoint]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.DuplicateVoter);
         await Assert.That(calls()).IsEqualTo(2);
@@ -1098,7 +1098,7 @@ public sealed class AdminClientIdempotentRetryTests
             .Returns(ValueTask.FromResult(new AddRaftVoterResponse { ErrorCode = ErrorCode.DuplicateVoter }));
 
         KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
-            await admin.AddRaftVoterAsync(VoterId, directoryId, [VoterEndpoint]));
+            await admin.AddRaftVoterAsync(VoterId, directoryId, [s_voterEndpoint]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.DuplicateVoter);
     }
@@ -1644,7 +1644,7 @@ public sealed class AdminClientIdempotentRetryTests
 
     private const int VoterId = 3;
 
-    private static readonly RaftVoterEndpoint VoterEndpoint = new()
+    private static readonly RaftVoterEndpoint s_voterEndpoint = new()
     {
         Name = "CONTROLLER",
         Host = "controller-3",
@@ -1672,7 +1672,7 @@ public sealed class AdminClientIdempotentRetryTests
 
     private static void SetupQuorumVoters(IKafkaConnection connection, params (int Id, Guid DirectoryId)[] voters)
     {
-        SetupQuorumVoters(connection, VoterEndpoint, voters);
+        SetupQuorumVoters(connection, s_voterEndpoint, voters);
     }
 
     // Each voter advertises the given endpoint, as DescribeQuorum v2 reports it.

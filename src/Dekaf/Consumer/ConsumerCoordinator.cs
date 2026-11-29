@@ -28,7 +28,7 @@ namespace Dekaf.Consumer;
 /// </summary>
 public sealed partial class ConsumerCoordinator : IAsyncDisposable
 {
-    private static readonly TimeSpan HeartbeatStopTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan s_heartbeatStopTimeout = TimeSpan.FromSeconds(5);
 
     private readonly ConsumerOptions _options;
     private readonly IConnectionPool _connectionPool;
@@ -241,8 +241,8 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     // The coordinator whose join publication this thread is running (the odd-version section
     // is synchronous). A hook it calls that starts a commit must not wait for it.
     [ThreadStatic]
-    private static ConsumerCoordinator? t_publishingCoordinator;
-    private static readonly long MembershipPublicationWaitTicks = Stopwatch.Frequency / 10;
+    private static ConsumerCoordinator? s_threadPublishingCoordinator;
+    private static readonly long s_membershipPublicationWaitTicks = Stopwatch.Frequency / 10;
     // Foreground assignment initialization and fetch waits are application poll activity. Track
     // concurrent callers without allocating a scope object on each poll cycle.
     private int _foregroundPollActivityCount;
@@ -531,8 +531,8 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     {
         Interlocked.Increment(ref _joinStateVersion);
         Interlocked.Increment(ref _membershipVersion);
-        ConsumerCoordinator? previous = t_publishingCoordinator;
-        t_publishingCoordinator = this;
+        ConsumerCoordinator? previous = s_threadPublishingCoordinator;
+        s_threadPublishingCoordinator = this;
         return new MembershipChangeScope(this, previous);
     }
 
@@ -543,7 +543,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         public void Dispose()
         {
             Interlocked.Increment(ref coordinator._membershipVersion);
-            t_publishingCoordinator = previousPublisher;
+            s_threadPublishingCoordinator = previousPublisher;
         }
     }
 
@@ -1738,7 +1738,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             {
                 try
                 {
-                    await oldTask.WaitAsync(HeartbeatStopTimeout).ConfigureAwait(false);
+                    await oldTask.WaitAsync(s_heartbeatStopTimeout).ConfigureAwait(false);
                 }
                 catch
                 {
@@ -2184,7 +2184,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             // that hook waits for, cannot wait for the publication to end. It gets the version
             // from before the publication instead, so it is rejected as a commit from the
             // previous membership: never a deadlock, never offsets sent under the wrong one.
-            if (ReferenceEquals(t_publishingCoordinator, this))
+            if (ReferenceEquals(s_threadPublishingCoordinator, this))
             {
                 return version - 1;
             }
@@ -2193,7 +2193,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             var spinner = new SpinWait();
             while (((version = Volatile.Read(ref _membershipVersion)) & 1) != 0)
             {
-                if (Stopwatch.GetTimestamp() - waitStarted > MembershipPublicationWaitTicks)
+                if (Stopwatch.GetTimestamp() - waitStarted > s_membershipPublicationWaitTicks)
                 {
                     return version - 1;
                 }
@@ -5383,7 +5383,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         {
             try
             {
-                await task.WaitAsync(HeartbeatStopTimeout, cancellationToken).ConfigureAwait(false);
+                await task.WaitAsync(s_heartbeatStopTimeout, cancellationToken).ConfigureAwait(false);
             }
             catch
             {
@@ -5396,7 +5396,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             try
             {
                 await Volatile.Read(ref _heartbeatRebalanceCallbacks)
-                    .WaitAsync(HeartbeatStopTimeout, cancellationToken).ConfigureAwait(false);
+                    .WaitAsync(s_heartbeatStopTimeout, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
             catch (TimeoutException) { }

@@ -66,8 +66,8 @@ public class AdminConcurrencyTests
         // see a partially-updated state. This tests the volatile reference swap.
 
         var metadata = new ClusterMetadata();
-        const int readerCount = 8;
-        const int updateCount = 100;
+        const int ReaderCount = 8;
+        const int UpdateCount = 100;
         var errors = new ConcurrentBag<string>();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -75,7 +75,7 @@ public class AdminConcurrencyTests
         // Writer: rapidly updates metadata
         var writerTask = Task.Run(() =>
         {
-            for (int i = 0; i < updateCount; i++)
+            for (int i = 0; i < UpdateCount; i++)
             {
                 MetadataResponse response = CreateMetadataResponse($"cluster-{i}", topicCount: 3, partitionCount: 4);
                 metadata.Update(response);
@@ -83,7 +83,7 @@ public class AdminConcurrencyTests
         });
 
         // Readers: continuously read metadata during updates
-        Task[] readerTasks = Enumerable.Range(0, readerCount).Select(r => Task.Run(() =>
+        Task[] readerTasks = Enumerable.Range(0, ReaderCount).Select(r => Task.Run(() =>
         {
             while (!writerTask.IsCompleted)
             {
@@ -125,13 +125,13 @@ public class AdminConcurrencyTests
         // write lock. The final state should be one of the updates (the last one).
 
         var metadata = new ClusterMetadata();
-        const int writerCount = 4;
-        const int updatesPerWriter = 50;
+        const int WriterCount = 4;
+        const int UpdatesPerWriter = 50;
         var allClusterIds = new ConcurrentBag<string>();
 
-        Task[] tasks = Enumerable.Range(0, writerCount).Select(w => Task.Run(() =>
+        Task[] tasks = Enumerable.Range(0, WriterCount).Select(w => Task.Run(() =>
         {
-            for (int i = 0; i < updatesPerWriter; i++)
+            for (int i = 0; i < UpdatesPerWriter; i++)
             {
                 string clusterId = $"cluster-{w}-{i}";
                 allClusterIds.Add(clusterId);
@@ -155,10 +155,10 @@ public class AdminConcurrencyTests
         // or a valid TopicInfo - never a partially constructed one.
 
         var metadata = new ClusterMetadata();
-        const int iterations = 200;
+        const int Iterations = 200;
         var errors = new ConcurrentBag<string>();
 
-        for (int i = 0; i < iterations; i++)
+        for (int i = 0; i < Iterations; i++)
         {
             var updateTask = Task.Run(() =>
             {
@@ -205,13 +205,13 @@ public class AdminConcurrencyTests
         // Initialize with some data
         metadata.Update(CreateMetadataResponse("initial", topicCount: 2, partitionCount: 2));
 
-        const int readerCount = 8;
-        const int readsPerThread = 500;
+        const int ReaderCount = 8;
+        const int ReadsPerThread = 500;
         var errors = new ConcurrentBag<string>();
 
-        Task[] tasks = Enumerable.Range(0, readerCount).Select(r => Task.Run(() =>
+        Task[] tasks = Enumerable.Range(0, ReaderCount).Select(r => Task.Run(() =>
         {
-            for (int i = 0; i < readsPerThread; i++)
+            for (int i = 0; i < ReadsPerThread; i++)
             {
                 int brokerId = i % 3;
                 BrokerNode? broker = metadata.GetBroker(brokerId);
@@ -245,14 +245,14 @@ public class AdminConcurrencyTests
 
         try
         {
-            const int threadCount = 8;
-            const int brokersPerThread = 50;
+            const int ThreadCount = 8;
+            const int BrokersPerThread = 50;
 
-            Task[] tasks = Enumerable.Range(0, threadCount).Select(t => Task.Run(() =>
+            Task[] tasks = Enumerable.Range(0, ThreadCount).Select(t => Task.Run(() =>
             {
-                for (int i = 0; i < brokersPerThread; i++)
+                for (int i = 0; i < BrokersPerThread; i++)
                 {
-                    int brokerId = t * brokersPerThread + i;
+                    int brokerId = t * BrokersPerThread + i;
                     pool.RegisterBroker(brokerId, $"host-{brokerId}", 9092);
                 }
             })).ToArray();

@@ -5,8 +5,8 @@ namespace Dekaf.Streams.Internal.Runtime;
 /// <summary>Lays out persistent state as <c>root/application/subtopology_partition/store</c>.</summary>
 internal sealed class StateDirectory(string root, string applicationId)
 {
-    private static readonly TimeSpan LockTimeout = TimeSpan.FromSeconds(60);
-    private static readonly TimeSpan LockRetryDelay = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan s_lockTimeout = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan s_lockRetryDelay = TimeSpan.FromMilliseconds(100);
 
     /// <summary>
     /// Locks a task's directory and takes its checkpoint. Without a checkpoint the directory holds state
@@ -20,7 +20,7 @@ internal sealed class StateDirectory(string root, string applicationId)
         // The previous owner releases the lock before it gives the task up, so waiting is short unless
         // another process on this machine still runs the task.
         string lockPath = Path.Combine(path, TaskDirectory.LockFile);
-        DateTime deadline = DateTime.UtcNow + LockTimeout;
+        DateTime deadline = DateTime.UtcNow + s_lockTimeout;
         FileStream lockFile;
         while (true)
         {
@@ -31,7 +31,7 @@ internal sealed class StateDirectory(string root, string applicationId)
             }
             catch (IOException) when (DateTime.UtcNow < deadline)
             {
-                await Task.Delay(LockRetryDelay, cancellationToken).ConfigureAwait(false);
+                await Task.Delay(s_lockRetryDelay, cancellationToken).ConfigureAwait(false);
             }
             catch (IOException exception)
             {

@@ -201,7 +201,7 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
     {
         // Arrange
         string topic = await testInfra.CreateTestTopicAsync();
-        const int messageCount = 10;
+        const int MessageCount = 10;
 
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
@@ -221,7 +221,7 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken);
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             var record = new GenericRecord(schema!);
             record.Add("userId", (long)i);
@@ -256,16 +256,16 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
         await foreach (ConsumeResult<string, GenericRecord> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumedRecords.Add(msg.Value!);
-            if (consumedRecords.Count >= messageCount)
+            if (consumedRecords.Count >= MessageCount)
             {
                 break;
             }
         }
 
         // Assert
-        await Assert.That(consumedRecords).Count().IsEqualTo(messageCount);
+        await Assert.That(consumedRecords).Count().IsEqualTo(MessageCount);
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             GenericRecord record = consumedRecords.First(r => (long)r["userId"]! == i);
             await Assert.That((string)record["username"]!).IsEqualTo($"user-{i}");
@@ -277,7 +277,7 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
     public async Task AvroSerializer_AlternatingSchemas_WireIdsDecodeEveryRecord(CancellationToken cancellationToken)
     {
         string topic = await testInfra.CreateTestTopicAsync();
-        const int messageCount = 20;
+        const int MessageCount = 20;
 
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
@@ -294,7 +294,7 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken))
         {
-            for (int i = 0; i < messageCount; i++)
+            for (int i = 0; i < MessageCount; i++)
             {
                 bool useSimpleSchema = (i & 1) == 0;
                 var record = new GenericRecord(useSimpleSchema ? simpleSchema : evolvedSchema);
@@ -356,13 +356,13 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
             }
 
             consumedCount++;
-            if (consumedCount == messageCount)
+            if (consumedCount == MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(consumedCount).IsEqualTo(messageCount);
+        await Assert.That(consumedCount).IsEqualTo(MessageCount);
         await Assert.That(schemaIds).Count().IsEqualTo(2);
         await Assert.That(await registryClient.GetVersionsAsync($"{topic}-value", cts.Token)).Count().IsEqualTo(2);
     }

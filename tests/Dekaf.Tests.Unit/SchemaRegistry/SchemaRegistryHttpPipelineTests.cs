@@ -451,13 +451,13 @@ public sealed class SchemaRegistryCertificateMaterialTests
     [Test]
     public async Task Load_ClientPem_LoadsUnencryptedAndEncryptedKeys()
     {
-        const string password = "correct horse battery staple";
+        const string Password = "correct horse battery staple";
         using X509Certificate2 certificate = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Client");
         using RSA rsa = certificate.GetRSAPrivateKey()!;
         string certificatePem = certificate.ExportCertificatePem();
         string privateKeyPem = rsa.ExportPkcs8PrivateKeyPem();
         string encryptedPrivateKeyPem = rsa.ExportEncryptedPkcs8PrivateKeyPem(
-            password,
+            Password,
             new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 10_000));
 
         using var unencrypted = SchemaRegistryCertificateMaterial.Load(new SchemaRegistryTlsConfig
@@ -469,7 +469,7 @@ public sealed class SchemaRegistryCertificateMaterialTests
         {
             ClientCertificatePem = certificatePem,
             ClientPrivateKeyPem = encryptedPrivateKeyPem,
-            ClientCertificatePassword = password
+            ClientCertificatePassword = Password
         });
 
         await Assert.That(unencrypted.ClientCertificate!.HasPrivateKey).IsTrue();
@@ -479,12 +479,12 @@ public sealed class SchemaRegistryCertificateMaterialTests
     [Test]
     public async Task Load_ClientPem_EmptyPassword_LoadsEncryptedKeyFromStringAndFiles()
     {
-        const string password = "";
+        const string Password = "";
         using X509Certificate2 certificate = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Empty Password Client");
         using RSA rsa = certificate.GetRSAPrivateKey()!;
         string certificatePem = certificate.ExportCertificatePem();
         string encryptedPrivateKeyPem = rsa.ExportEncryptedPkcs8PrivateKeyPem(
-            password,
+            Password,
             new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 10_000));
         string directory = CreateTemporaryDirectory();
         string certificatePath = Path.Combine(directory, "client.pem");
@@ -499,13 +499,13 @@ public sealed class SchemaRegistryCertificateMaterialTests
             {
                 ClientCertificatePem = certificatePem,
                 ClientPrivateKeyPem = encryptedPrivateKeyPem,
-                ClientCertificatePassword = password
+                ClientCertificatePassword = Password
             });
             using var files = SchemaRegistryCertificateMaterial.Load(new SchemaRegistryTlsConfig
             {
                 ClientCertificatePath = certificatePath,
                 ClientPrivateKeyPath = keyPath,
-                ClientCertificatePassword = password
+                ClientCertificatePassword = Password
             });
 
             await Assert.That(inline.ClientCertificate!.HasPrivateKey).IsTrue();
@@ -520,17 +520,17 @@ public sealed class SchemaRegistryCertificateMaterialTests
     [Test]
     public async Task Load_ClientPfx_ValidatesPassword()
     {
-        const string password = "pfx-password";
+        const string Password = "pfx-password";
         string path = Path.Combine(CreateTemporaryDirectory(), "client.pfx");
         try
         {
             using X509Certificate2 certificate = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=PFX Client");
-            await File.WriteAllBytesAsync(path, certificate.Export(X509ContentType.Pfx, password));
+            await File.WriteAllBytesAsync(path, certificate.Export(X509ContentType.Pfx, Password));
 
             using var material = SchemaRegistryCertificateMaterial.Load(new SchemaRegistryTlsConfig
             {
                 ClientCertificatePath = path,
-                ClientCertificatePassword = password
+                ClientCertificatePassword = Password
             });
             await Assert.That(material.ClientCertificate!.HasPrivateKey).IsTrue();
             await Assert.That(() => SchemaRegistryCertificateMaterial.Load(new SchemaRegistryTlsConfig
@@ -548,7 +548,7 @@ public sealed class SchemaRegistryCertificateMaterialTests
     [Test]
     public async Task Load_ClientPfx_PreservesIntermediateCertificates()
     {
-        const string password = "pfx-password";
+        const string Password = "pfx-password";
         string directory = CreateTemporaryDirectory();
         string path = Path.Combine(directory, "client.pfx");
         try
@@ -562,12 +562,12 @@ public sealed class SchemaRegistryCertificateMaterialTests
                 client,
                 publicIntermediate
             };
-            await File.WriteAllBytesAsync(path, collection.Export(X509ContentType.Pkcs12, password)!);
+            await File.WriteAllBytesAsync(path, collection.Export(X509ContentType.Pkcs12, Password)!);
 
             using var material = SchemaRegistryCertificateMaterial.Load(new SchemaRegistryTlsConfig
             {
                 ClientCertificatePath = path,
-                ClientCertificatePassword = password
+                ClientCertificatePassword = Password
             });
 
             await Assert.That(material.ClientCertificate!.Thumbprint).IsEqualTo(client.Thumbprint);
@@ -671,17 +671,17 @@ public sealed class SchemaRegistryCertificateMaterialTests
     [Test]
     public async Task Load_ConflictsFailWithoutLeakingPassword()
     {
-        const string secret = "never-print-this-password";
+        const string Secret = "never-print-this-password";
         using X509Certificate2 certificate = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Client");
         var config = new SchemaRegistryTlsConfig
         {
             ClientCertificate = certificate,
-            ClientCertificatePassword = secret
+            ClientCertificatePassword = Secret
         };
 
         ArgumentException? exception = await Assert.That(() => SchemaRegistryCertificateMaterial.Load(config))
             .Throws<ArgumentException>();
-        await Assert.That(exception!.Message).DoesNotContain(secret);
+        await Assert.That(exception!.Message).DoesNotContain(Secret);
     }
 
     [Test]

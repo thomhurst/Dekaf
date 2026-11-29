@@ -302,10 +302,10 @@ public sealed class DynamoDbLeasePlannerTests
     [Arguments(5)]
     public async Task DisagreeingMembership_NeverSharesABucket_AndSettlesQuietlyOnceTheRelaysAgree(int seed)
     {
-        const int bucketCount = 16;
+        const int BucketCount = 16;
         var random = new Random(seed);
         var relays = Enumerable.Range(0, 5).Select(index => $"relay-{index}").ToList();
-        var table = new ConditionalLeaseTable(bucketCount);
+        var table = new ConditionalLeaseTable(BucketCount);
         var believed = relays.ToDictionary(relay => relay, _ => new HashSet<int>());
         var earlierReads = new Dictionary<string, ConditionalLeaseTable.Snapshot>();
 
@@ -316,7 +316,7 @@ public sealed class DynamoDbLeasePlannerTests
             string relay = relays[random.Next(relays.Count)];
             var seen = relays.Where(peer => peer == relay || random.Next(2) == 0).ToList();
             ConditionalLeaseTable.Snapshot read = earlierReads.Remove(relay, out ConditionalLeaseTable.Snapshot? earlier) && random.Next(2) == 0 ? earlier : table.Read();
-            believed[relay] = table.Apply(relay, Plan(bucketCount, seen, relay, read.Leases), read);
+            believed[relay] = table.Apply(relay, Plan(BucketCount, seen, relay, read.Leases), read);
 
             // A peer reads now and writes some steps later.
             earlierReads[relays[random.Next(relays.Count)]] = table.Read();
@@ -337,7 +337,7 @@ public sealed class DynamoDbLeasePlannerTests
             foreach (string relay in relays.OrderBy(_ => random.Next()).ToArray())
             {
                 ConditionalLeaseTable.Snapshot read = table.Read();
-                DynamoDbLeasePlan plan = Plan(bucketCount, relays, relay, read.Leases);
+                DynamoDbLeasePlan plan = Plan(BucketCount, relays, relay, read.Leases);
                 writes += plan.Release.Count + plan.Claim.Count;
                 believed[relay] = table.Apply(relay, plan, read);
             }
@@ -351,7 +351,7 @@ public sealed class DynamoDbLeasePlannerTests
         await Assert.That(settledAfter).IsGreaterThan(0);
         await Assert.That(table.Refused).IsEqualTo(0);
         int[] counts = relays.Select(relay => believed[relay].Count).ToArray();
-        await Assert.That(counts.Sum()).IsEqualTo(bucketCount);
+        await Assert.That(counts.Sum()).IsEqualTo(BucketCount);
         await Assert.That(counts.Max() - counts.Min()).IsLessThanOrEqualTo(1);
     }
 

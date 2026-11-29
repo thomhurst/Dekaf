@@ -24,7 +24,7 @@ public class SaslSslKafkaContainer : KafkaTestContainer
     private readonly TestCertificateGenerator _certGenerator = new();
     private TlsConfig? _defaultTlsConfig;
 
-    private static readonly string PlainJaasConfig =
+    private static readonly string s_plainJaasConfig =
         "org.apache.kafka.common.security.plain.PlainLoginModule required " +
         $"username=\"{SaslUsername}\" " +
         $"password=\"{SaslPassword}\" " +
@@ -81,7 +81,7 @@ public class SaslSslKafkaContainer : KafkaTestContainer
             // Enable every SASL mechanism on the external listener.
             .WithEnvironment("KAFKA_SASL_ENABLED_MECHANISMS", "PLAIN,SCRAM-SHA-256,SCRAM-SHA-512,OAUTHBEARER")
             .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_SASL_ENABLED_MECHANISMS", "PLAIN,SCRAM-SHA-256,SCRAM-SHA-512,OAUTHBEARER")
-            .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_PLAIN_SASL_JAAS_CONFIG", PlainJaasConfig)
+            .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_PLAIN_SASL_JAAS_CONFIG", s_plainJaasConfig)
             // SCRAM hyphens require TRIPLE underscores (KafkaDockerWrapper maps '___' -> '-').
             .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_SCRAM___SHA___256_SASL_JAAS_CONFIG",
                 "org.apache.kafka.common.security.scram.ScramLoginModule required;")

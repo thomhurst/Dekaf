@@ -115,7 +115,7 @@ public sealed partial class ShareConsumerCoordinatorTests
             {
                 ErrorCode = ErrorCode.None,
                 Name = "first",
-                TopicId = KnownTopicId,
+                TopicId = s_knownTopicId,
                 Partitions = [new PartitionMetadata
                 {
                     ErrorCode = ErrorCode.None,
@@ -205,7 +205,7 @@ public sealed partial class ShareConsumerCoordinatorTests
                     HeartbeatIntervalMs = 60_000,
                     Assignment = new ShareGroupHeartbeatAssignment
                     {
-                        TopicPartitions = [new ShareGroupHeartbeatTopicPartitions { TopicId = KnownTopicId, Partitions = [0] }]
+                        TopicPartitions = [new ShareGroupHeartbeatTopicPartitions { TopicId = s_knownTopicId, Partitions = [0] }]
                     }
                 }));
 

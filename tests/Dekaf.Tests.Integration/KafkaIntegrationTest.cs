@@ -10,11 +10,11 @@ internal static class KafkaFixtureConcurrencyGate
     // broker capacity that transaction, group, and share coordinators need for progress.
     internal const int MaximumConcurrencyPerFixture = 4;
 
-    private static readonly ConditionalWeakTable<KafkaTestContainer, SemaphoreSlim> Gates = new();
+    private static readonly ConditionalWeakTable<KafkaTestContainer, SemaphoreSlim> s_gates = new();
 
     internal static SemaphoreSlim Get(KafkaTestContainer kafka)
     {
-        return Gates.GetValue(kafka, static _ =>
+        return s_gates.GetValue(kafka, static _ =>
             new SemaphoreSlim(MaximumConcurrencyPerFixture, MaximumConcurrencyPerFixture));
     }
 }

@@ -6,7 +6,7 @@ namespace Dekaf.Tests.Unit.Outbox;
 
 public class OutboxRelayServiceTests
 {
-    private static readonly TimeSpan SignalTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_signalTimeout = TimeSpan.FromSeconds(30);
 
     [Test]
     public async Task Restart_DrainsPersistedRowsWithoutNotification()
@@ -20,7 +20,7 @@ public class OutboxRelayServiceTests
         {
             await first.StartAsync(CancellationToken.None);
             await time.WaitForTimerAsync(TimeSpan.FromSeconds(1));
-            await first.StopAsync(CancellationToken.None).WaitAsync(SignalTimeout);
+            await first.StopAsync(CancellationToken.None).WaitAsync(s_signalTimeout);
         }
 
         store.Enqueue(Row(1));
@@ -31,12 +31,12 @@ public class OutboxRelayServiceTests
         await restarted.StartAsync(CancellationToken.None);
         try
         {
-            await store.WaitForEmptyAsync(SignalTimeout);
+            await store.WaitForEmptyAsync(s_signalTimeout);
             await Assert.That(publisher.PublishedIds.ToArray()).IsEquivalentTo(new long[] { 1 });
         }
         finally
         {
-            await restarted.StopAsync(CancellationToken.None).WaitAsync(SignalTimeout);
+            await restarted.StopAsync(CancellationToken.None).WaitAsync(s_signalTimeout);
         }
     }
 
@@ -67,7 +67,7 @@ public class OutboxRelayServiceTests
         }
         finally
         {
-            await relay.StopAsync(CancellationToken.None).WaitAsync(SignalTimeout);
+            await relay.StopAsync(CancellationToken.None).WaitAsync(s_signalTimeout);
         }
     }
 
@@ -101,13 +101,13 @@ public class OutboxRelayServiceTests
                 time.Advance(TimeSpan.FromMilliseconds(1));
             }
 
-            await store.WaitForEmptyAsync(SignalTimeout);
+            await store.WaitForEmptyAsync(s_signalTimeout);
             await Assert.That(publisher.PublishedIds.ToArray()).IsEquivalentTo(new long[] { 1, 2, 3 });
             await Assert.That(publisher.PublishCalls).IsEqualTo(2);
         }
         finally
         {
-            await relay.StopAsync(CancellationToken.None).WaitAsync(SignalTimeout);
+            await relay.StopAsync(CancellationToken.None).WaitAsync(s_signalTimeout);
         }
     }
 
@@ -147,12 +147,12 @@ public class OutboxRelayServiceTests
             await Assert.That(publisher.PublishCalls).IsEqualTo(1);
             await Assert.That(store.Rows(0).Count).IsEqualTo(1);
             time.Advance(TimeSpan.FromSeconds(1));
-            await store.WaitForEmptyAsync(SignalTimeout);
+            await store.WaitForEmptyAsync(s_signalTimeout);
             await Assert.That(publisher.PublishCalls).IsEqualTo(2);
         }
         finally
         {
-            await relay.StopAsync(CancellationToken.None).WaitAsync(SignalTimeout);
+            await relay.StopAsync(CancellationToken.None).WaitAsync(s_signalTimeout);
         }
     }
 
@@ -180,7 +180,7 @@ public class OutboxRelayServiceTests
         }
         finally
         {
-            await relay.StopAsync(CancellationToken.None).WaitAsync(SignalTimeout);
+            await relay.StopAsync(CancellationToken.None).WaitAsync(s_signalTimeout);
         }
     }
 
@@ -214,13 +214,13 @@ public class OutboxRelayServiceTests
             await Assert.That(store.LeaseCalls).IsEqualTo(1);
             await Assert.That(publisher.PublishCalls).IsEqualTo(0);
             time.Advance(TimeSpan.FromSeconds(1));
-            await store.WaitForEmptyAsync(SignalTimeout);
+            await store.WaitForEmptyAsync(s_signalTimeout);
             await Assert.That(store.LeaseCalls).IsEqualTo(2);
             await Assert.That(publisher.PublishCalls).IsEqualTo(1);
         }
         finally
         {
-            await relay.StopAsync(CancellationToken.None).WaitAsync(SignalTimeout);
+            await relay.StopAsync(CancellationToken.None).WaitAsync(s_signalTimeout);
         }
     }
 
@@ -293,7 +293,7 @@ public class OutboxRelayServiceTests
 
         await using (await StartRelayAsync(store, publisher, FastOptions()))
         {
-            await store.WaitForEmptyAsync(SignalTimeout);
+            await store.WaitForEmptyAsync(s_signalTimeout);
         }
 
         await Assert.That(store.MarkedIds.ToArray()).IsEquivalentTo(new long[] { 1, 2, 3 });
@@ -311,7 +311,7 @@ public class OutboxRelayServiceTests
 
         await using (await StartRelayAsync(store, publisher, FastOptions()))
         {
-            await store.Marked.Task.WaitAsync(SignalTimeout);
+            await store.Marked.Task.WaitAsync(s_signalTimeout);
         }
 
         await Assert.That(store.MarkedIds.ToArray()).IsEquivalentTo(new long[] { 1, 2 });
@@ -329,7 +329,7 @@ public class OutboxRelayServiceTests
 
         await using (await StartRelayAsync(store, publisher, FastOptions()))
         {
-            await store.WaitForEmptyAsync(SignalTimeout);
+            await store.WaitForEmptyAsync(s_signalTimeout);
         }
 
         await Assert.That(store.MarkedIds.ToArray()).IsEquivalentTo(new long[] { 1, 2 });
@@ -346,7 +346,7 @@ public class OutboxRelayServiceTests
 
         await using (await StartRelayAsync(store, publisher, FastOptions()))
         {
-            await store.WaitForEmptyAsync(SignalTimeout);
+            await store.WaitForEmptyAsync(s_signalTimeout);
         }
 
         await Assert.That(store.MarkedIds.ToArray()).IsEquivalentTo(new long[] { 1 });
@@ -362,7 +362,7 @@ public class OutboxRelayServiceTests
 
         await using (await StartRelayAsync(store, publisher, FastOptions()))
         {
-            await store.WaitForEmptyAsync(SignalTimeout);
+            await store.WaitForEmptyAsync(s_signalTimeout);
         }
 
         await Assert.That(store.MarkedIds.ToArray()).IsEquivalentTo(new long[] { 1 });
@@ -378,7 +378,7 @@ public class OutboxRelayServiceTests
 
         await using (await StartRelayAsync(store, publisher, FastOptions(bucketCount: 2)))
         {
-            await store.WaitForEmptyAsync(SignalTimeout);
+            await store.WaitForEmptyAsync(s_signalTimeout);
         }
 
         long[] marked = store.MarkedIds.ToArray();
@@ -405,7 +405,7 @@ public class OutboxRelayServiceTests
 
         await using (await StartRelayAsync(store, publisher, FastOptions(batchSize: 1), time))
         {
-            await store.WaitForEmptyAsync(SignalTimeout);
+            await store.WaitForEmptyAsync(s_signalTimeout);
         }
 
         await Assert.That(store.MarkedIds.ToArray()).IsEquivalentTo(new long[] { 1, 2 });
@@ -427,7 +427,7 @@ public class OutboxRelayServiceTests
 
         await using (await StartRelayAsync(store, publisher, FastOptions(batchSize: 1), time))
         {
-            await store.WaitForEmptyAsync(SignalTimeout);
+            await store.WaitForEmptyAsync(s_signalTimeout);
         }
 
         await Assert.That(store.MarkedIds.ToArray()).IsEquivalentTo(new long[] { 1, 2 });
@@ -454,7 +454,7 @@ public class OutboxRelayServiceTests
 
         await using (await StartRelayAsync(store, publisher, FastOptions(), time))
         {
-            await store.WaitForEmptyAsync(SignalTimeout);
+            await store.WaitForEmptyAsync(s_signalTimeout);
         }
 
         await Assert.That(store.MarkedIds.ToArray()).IsEquivalentTo(new long[] { 1 });
@@ -483,7 +483,7 @@ public class OutboxRelayServiceTests
 
         await using (await StartRelayAsync(store, publisher, FastOptions(), time))
         {
-            await store.WaitForEmptyAsync(SignalTimeout);
+            await store.WaitForEmptyAsync(s_signalTimeout);
         }
 
         await Assert.That(store.MarkedIds.ToArray()).IsEquivalentTo(new long[] { 1 });
@@ -504,7 +504,7 @@ public class OutboxRelayServiceTests
 
         await using (await StartRelayAsync(store, publisher, FastOptions()))
         {
-            await store.WaitForEmptyAsync(SignalTimeout);
+            await store.WaitForEmptyAsync(s_signalTimeout);
         }
 
         OutboxMessage[] marked = store.MarkedMessages.ToArray();
@@ -535,7 +535,7 @@ public class OutboxRelayServiceTests
     {
         public async ValueTask DisposeAsync()
         {
-            using var cts = new CancellationTokenSource(SignalTimeout);
+            using var cts = new CancellationTokenSource(s_signalTimeout);
             await relay.StopAsync(cts.Token);
             relay.Dispose();
         }

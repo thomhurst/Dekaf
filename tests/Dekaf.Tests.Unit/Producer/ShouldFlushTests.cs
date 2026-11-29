@@ -12,19 +12,19 @@ namespace Dekaf.Tests.Unit.Producer;
 /// </summary>
 public class ShouldFlushTests
 {
-    private static readonly Type PartitionBatchType = typeof(RecordAccumulator).Assembly
+    private static readonly Type s_partitionBatchType = typeof(RecordAccumulator).Assembly
         .GetType("Dekaf.Producer.PartitionBatch")!;
 
-    private static readonly FieldInfo RecordCountField = PartitionBatchType
+    private static readonly FieldInfo s_recordCountField = s_partitionBatchType
         .GetField("_recordCount", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
-    private static readonly FieldInfo CompletionSourceCountField = PartitionBatchType
+    private static readonly FieldInfo s_completionSourceCountField = s_partitionBatchType
         .GetField("_completionSourceCount", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
-    private static readonly FieldInfo CreatedStopwatchTimestampField = PartitionBatchType
+    private static readonly FieldInfo s_createdStopwatchTimestampField = s_partitionBatchType
         .GetField("_createdStopwatchTimestamp", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
-    private static readonly MethodInfo ShouldFlushMethod = PartitionBatchType
+    private static readonly MethodInfo s_shouldFlushMethod = s_partitionBatchType
         .GetMethod("ShouldFlush", BindingFlags.Public | BindingFlags.Instance)!;
 
     private static ProducerOptions CreateTestOptions()
@@ -43,7 +43,7 @@ public class ShouldFlushTests
     {
         ProducerOptions options = CreateTestOptions();
         var tp = new TopicPartition("test-topic", 0);
-        ConstructorInfo ctor = PartitionBatchType.GetConstructor(
+        ConstructorInfo ctor = s_partitionBatchType.GetConstructor(
             BindingFlags.Instance | BindingFlags.Public,
             new[] { typeof(TopicPartition), typeof(ProducerOptions) })!;
         return ctor.Invoke(new object[] { tp, options });
@@ -51,24 +51,24 @@ public class ShouldFlushTests
 
     private static bool InvokeShouldFlush(object batch, long nowStopwatchTimestamp, int lingerMs)
     {
-        return (bool)ShouldFlushMethod.Invoke(batch, new object[] { nowStopwatchTimestamp, lingerMs })!;
+        return (bool)s_shouldFlushMethod.Invoke(batch, new object[] { nowStopwatchTimestamp, lingerMs })!;
     }
 
     private static void SetRecordCount(object batch, int count)
     {
-        RecordCountField.SetValue(batch, count);
+        s_recordCountField.SetValue(batch, count);
     }
 
     private static void SetCompletionSourceCount(object batch, int count)
     {
-        CompletionSourceCountField.SetValue(batch, count);
+        s_completionSourceCountField.SetValue(batch, count);
     }
 
     private static long SetCreatedAtMillisecondsAgo(object batch, double millisecondsAgo)
     {
         long now = Stopwatch.GetTimestamp();
         long ticksAgo = (long)(millisecondsAgo * Stopwatch.Frequency / 1000.0);
-        CreatedStopwatchTimestampField.SetValue(batch, now - ticksAgo);
+        s_createdStopwatchTimestampField.SetValue(batch, now - ticksAgo);
         return now;
     }
 

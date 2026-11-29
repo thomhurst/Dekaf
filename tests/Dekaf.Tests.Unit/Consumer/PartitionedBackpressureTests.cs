@@ -633,11 +633,11 @@ public sealed class PartitionedBackpressureTests
     [Arguments(PartitionCommitPolicy.CommitCompletedOnRevoke)]
     public async Task ShutdownDeadline_CancelsEveryStalledLaneWithoutRenewingGrace(PartitionCommitPolicy commitPolicy)
     {
-        const int laneCount = 3;
+        const int LaneCount = 3;
         var consumer = new PartitionedConsumerRuntimeTests.TestConsumer { ReleaseCommit = NewSignal() };
-        consumer.SetAssignment(Enumerable.Range(0, laneCount)
+        consumer.SetAssignment(Enumerable.Range(0, LaneCount)
             .Select(partition => new TopicPartition("deadline", partition)).ToArray());
-        consumer.Enqueue(Enumerable.Range(0, laneCount)
+        consumer.Enqueue(Enumerable.Range(0, LaneCount)
             .Select(partition => new ConsumeResult<string, string>(
                 topic: "deadline", partition: partition, offset: 0,
                 keyData: default, isKeyNull: true, valueData: default, isValueNull: true,
@@ -656,7 +656,7 @@ public sealed class PartitionedBackpressureTests
         {
             using CancellationTokenRegistration registration = token.Register(() =>
             {
-                if (Interlocked.Increment(ref cancelledCount) == laneCount)
+                if (Interlocked.Increment(ref cancelledCount) == LaneCount)
                 {
                     cancelled.TrySetResult();
                 }
@@ -666,7 +666,7 @@ public sealed class PartitionedBackpressureTests
                 await foreach (ConsumeResult<string, string> record in context.Messages.WithCancellation(token))
                 {
                     context.MarkProcessed(record);
-                    if (Interlocked.Increment(ref startedCount) == laneCount)
+                    if (Interlocked.Increment(ref startedCount) == LaneCount)
                     {
                         started.TrySetResult();
                     }
@@ -677,7 +677,7 @@ public sealed class PartitionedBackpressureTests
             }
             finally
             {
-                if (Interlocked.Increment(ref finishedCount) == laneCount)
+                if (Interlocked.Increment(ref finishedCount) == LaneCount)
                 {
                     finished.TrySetResult();
                 }

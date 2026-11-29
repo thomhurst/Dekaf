@@ -134,7 +134,7 @@ public sealed class OutboxTraceContextTests
     [Test]
     public async Task Publish_WithListener_DuplicateStoredHeaders_UsesLastLikeConsumers()
     {
-        const string lastTraceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+        const string LastTraceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
         using var listener = new ActivityListener
         {
             ShouldListenTo = source => source.Name == DekafDiagnostics.ActivitySourceName,
@@ -160,7 +160,7 @@ public sealed class OutboxTraceContextTests
             [Row(new Headers()
                 .Add("traceparent", "garbage")
                 .Add("tracestate", "first=1")
-                .Add("traceparent", lastTraceparent)
+                .Add("traceparent", LastTraceparent)
                 .Add("tracestate", "last=2"))],
             HeaderName);
 
@@ -170,7 +170,7 @@ public sealed class OutboxTraceContextTests
         await Assert.That(relay.ParentSpanId.ToHexString()).IsEqualTo("00f067aa0ba902b7");
         await Assert.That(relay.TraceStateString).IsEqualTo("last=2");
         await Assert.That(sendParentDuringProduce == relay.Context).IsTrue();
-        await Assert.That(producedHeaders!.GetAll("traceparent").Last().GetValueAsString()).IsEqualTo(lastTraceparent);
+        await Assert.That(producedHeaders!.GetAll("traceparent").Last().GetValueAsString()).IsEqualTo(LastTraceparent);
         await Assert.That(producedHeaders.GetAll("tracestate").Last().GetValueAsString()).IsEqualTo("last=2");
     }
 

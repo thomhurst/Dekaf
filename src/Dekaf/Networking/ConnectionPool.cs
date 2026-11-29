@@ -25,8 +25,8 @@ public sealed partial class ConnectionPool :
     IMetadataClusterIdentityPool
 {
     private const int MaxConnectionReapDiagnosticEvents = 256;
-    private static readonly TimeSpan DefaultIdleReapDrainTimeout = TimeSpan.FromSeconds(5);
-    private static readonly Func<double> SharedRandomDouble = static () => Random.Shared.NextDouble();
+    private static readonly TimeSpan s_defaultIdleReapDrainTimeout = TimeSpan.FromSeconds(5);
+    private static readonly Func<double> s_sharedRandomDouble = static () => Random.Shared.NextDouble();
     private readonly string? _clientId;
     private readonly ConnectionOptions _connectionOptions;
     private readonly ILoggerFactory? _loggerFactory;
@@ -103,7 +103,7 @@ public sealed partial class ConnectionPool :
     // Each thread maintains its own counter, avoiding Interlocked contention
     // Inspired by librdkafka's per-thread state to minimize cross-thread synchronization
     [ThreadStatic]
-    private static int t_nextConnectionIndex;
+    private static int s_threadNextConnectionIndex;
 
     private readonly SemaphoreSlim _disposeLock = new(1, 1);
     private readonly SemaphoreSlim _scaleLock = new(1, 1);
@@ -144,8 +144,8 @@ public sealed partial class ConnectionPool :
         _responseBufferPool = responseBufferPool;
         _responseMemoryAdmissionsEnabled = responseMemoryAdmissionsEnabled;
         _telemetryMetricCollector = telemetryMetricCollector;
-        _idleReapDrainTimeout = idleReapDrainTimeout ?? DefaultIdleReapDrainTimeout;
-        _randomDouble = randomDouble ?? SharedRandomDouble;
+        _idleReapDrainTimeout = idleReapDrainTimeout ?? s_defaultIdleReapDrainTimeout;
+        _randomDouble = randomDouble ?? s_sharedRandomDouble;
         _statusTimestampProvider = static () => Dekaf.MonotonicClock.GetMilliseconds();
         int bucketCapacity = pipeMemoryBucketCapacity ?? ScaledBucketCapacity(_connectionsPerBroker);
         _sharedPipeMemoryPool = PipeMemoryPool.Create(maxArraysPerBucket: bucketCapacity);
@@ -185,8 +185,8 @@ public sealed partial class ConnectionPool :
         _connectionsPerBroker = Math.Max(1, connectionsPerBroker);
         _responseBufferPool = ResponseBufferPool.Default;
         _connectionFactory = connectionFactory;
-        _idleReapDrainTimeout = idleReapDrainTimeout ?? DefaultIdleReapDrainTimeout;
-        _randomDouble = randomDouble ?? SharedRandomDouble;
+        _idleReapDrainTimeout = idleReapDrainTimeout ?? s_defaultIdleReapDrainTimeout;
+        _randomDouble = randomDouble ?? s_sharedRandomDouble;
         _brokerEndpointUpdated = brokerEndpointUpdated;
         _connectionSetupTimeoutObserver = connectionSetupTimeoutObserver;
         _reconnectBackoffDelay = reconnectBackoffDelay;
@@ -515,7 +515,7 @@ public sealed partial class ConnectionPool :
         if (_connectionGroupsById.TryGetValue(brokerId, out IKafkaConnection[]? connections))
         {
             // Round-robin selection using thread-local counter (no atomic contention)
-            uint index = (uint)(++t_nextConnectionIndex) % (uint)connections.Length;
+            uint index = (uint)(++s_threadNextConnectionIndex) % (uint)connections.Length;
             IKafkaConnection connection = connections[index];
 
             if (connection is not null && connection.IsConnected)

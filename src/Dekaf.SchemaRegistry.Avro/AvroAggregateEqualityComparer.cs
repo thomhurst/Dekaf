@@ -1293,7 +1293,7 @@ internal sealed class AvroAggregateEqualityComparer(
 internal static class AvroValueSchemaComparer
 {
     [ThreadStatic]
-    private static HashSet<AvroSchemaPair>? t_pairs;
+    private static HashSet<AvroSchemaPair>? s_threadPairs;
 
     internal static bool AreCelCompatible(AvroSchema left, AvroSchema right)
     {
@@ -1302,7 +1302,7 @@ internal static class AvroValueSchemaComparer
             return true;
         }
 
-        HashSet<AvroSchemaPair> pairs = t_pairs ??= new HashSet<AvroSchemaPair>(AvroSchemaPairReferenceComparer.Instance);
+        HashSet<AvroSchemaPair> pairs = s_threadPairs ??= new HashSet<AvroSchemaPair>(AvroSchemaPairReferenceComparer.Instance);
         pairs.Clear();
         try
         {
@@ -1321,7 +1321,7 @@ internal static class AvroValueSchemaComparer
             return true;
         }
 
-        HashSet<AvroSchemaPair> pairs = t_pairs ??= new HashSet<AvroSchemaPair>(AvroSchemaPairReferenceComparer.Instance);
+        HashSet<AvroSchemaPair> pairs = s_threadPairs ??= new HashSet<AvroSchemaPair>(AvroSchemaPairReferenceComparer.Instance);
         pairs.Clear();
         try
         {

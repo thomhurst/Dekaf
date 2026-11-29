@@ -8,16 +8,16 @@ namespace Dekaf.Tests.Unit.Admin;
 
 public sealed class AdminClientTelemetryTests
 {
-    private static readonly MethodInfo EnsureInitializedMethod = typeof(AdminClient)
+    private static readonly MethodInfo s_ensureInitializedMethod = typeof(AdminClient)
         .GetMethod("EnsureInitializedAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-    private static readonly FieldInfo MetadataManagerField = typeof(AdminClient)
+    private static readonly FieldInfo s_metadataManagerField = typeof(AdminClient)
         .GetField("_metadataManager", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-    private static readonly FieldInfo TelemetryManagerField = typeof(AdminClient)
+    private static readonly FieldInfo s_telemetryManagerField = typeof(AdminClient)
         .GetField("_telemetryManager", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-    private static readonly FieldInfo TelemetryStartedField = typeof(ClientTelemetryManager)
+    private static readonly FieldInfo s_telemetryStartedField = typeof(ClientTelemetryManager)
         .GetField("_started", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
     [Test]
@@ -29,7 +29,7 @@ public sealed class AdminClientTelemetryTests
             RequestTimeoutMs = 100
         });
 
-        var metadataManager = (MetadataManager)MetadataManagerField.GetValue(client)!;
+        var metadataManager = (MetadataManager)s_metadataManagerField.GetValue(client)!;
         metadataManager.Metadata.Update(new MetadataResponse
         {
             Brokers = [],
@@ -38,14 +38,14 @@ public sealed class AdminClientTelemetryTests
             Topics = []
         });
 
-        var telemetryManager = (ClientTelemetryManager)TelemetryManagerField.GetValue(client)!;
+        var telemetryManager = (ClientTelemetryManager)s_telemetryManagerField.GetValue(client)!;
 
         // No broker is known yet, which is transient: telemetry stays enabled and its loop retries.
         await InvokeEnsureInitializedAsync(client);
         await Assert.That(telemetryManager.IsDisabled).IsFalse();
         await Assert.That(telemetryManager.IsStarted).IsTrue();
 
-        TelemetryStartedField.SetValue(telemetryManager, 0);
+        s_telemetryStartedField.SetValue(telemetryManager, 0);
 
         await InvokeEnsureInitializedAsync(client);
         await Assert.That(telemetryManager.IsStarted).IsFalse();
@@ -53,7 +53,7 @@ public sealed class AdminClientTelemetryTests
 
     private static async ValueTask InvokeEnsureInitializedAsync(AdminClient client)
     {
-        var result = (ValueTask)EnsureInitializedMethod.Invoke(
+        var result = (ValueTask)s_ensureInitializedMethod.Invoke(
             client,
             [CancellationToken.None, nameof(EnsureInitializedAsync_AttemptsTelemetryStartOnlyOnceAfterFailure)])!;
         await result.ConfigureAwait(false);

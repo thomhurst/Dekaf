@@ -140,9 +140,9 @@ public sealed class PartitionedDispatchCoordinatorTests
     [Test]
     public async Task GrowingPendingAndBatchStorage_PreservesActiveRecordsAndOrder()
     {
-        const int count = 257;
-        PartitionLane<int, int> lane = CreateLane(count);
-        for (int offset = 0; offset < count; offset++)
+        const int Count = 257;
+        PartitionLane<int, int> lane = CreateLane(Count);
+        for (int offset = 0; offset < Count; offset++)
         {
             await Assert.That(lane.TryEnqueueForTest(CreateRecord(offset, keyOverride: 0))).IsTrue();
         }
@@ -152,7 +152,7 @@ public sealed class PartitionedDispatchCoordinatorTests
         int handled = 0;
         int largestBatch = 0;
         var dispatcher = new KeyOrderedPartitionDispatcher<int, int>(
-            new PartitionProcessorContext<int, int>(lane), 32, 2, count,
+            new PartitionProcessorContext<int, int>(lane), 32, 2, Count,
             (records, _) =>
             {
                 bool first = handled == 0;
@@ -178,9 +178,9 @@ public sealed class PartitionedDispatchCoordinatorTests
             await processing.WaitAsync(TimeSpan.FromSeconds(10));
         }
 
-        await Assert.That(handled).IsEqualTo(count);
+        await Assert.That(handled).IsEqualTo(Count);
         await Assert.That(largestBatch).IsEqualTo(32);
-        await Assert.That(lane.GetCommitOffset()).IsEqualTo(new TopicPartitionOffset("dispatch", 0, count, count - 1));
+        await Assert.That(lane.GetCommitOffset()).IsEqualTo(new TopicPartitionOffset("dispatch", 0, Count, Count - 1));
     }
 
     [Test]
@@ -278,11 +278,11 @@ public sealed class PartitionedDispatchCoordinatorTests
     [Test]
     public async Task ConcurrentCompletions_AreObservedExactlyOnceAcrossReusedWorkers()
     {
-        const int rounds = 64;
-        const int concurrency = 3;
-        PartitionLane<int, int> lane = CreateLane(rounds * concurrency);
-        var releases = new TaskCompletionSource[rounds * concurrency];
-        var started = new TaskCompletionSource[rounds];
+        const int Rounds = 64;
+        const int Concurrency = 3;
+        PartitionLane<int, int> lane = CreateLane(Rounds * Concurrency);
+        var releases = new TaskCompletionSource[Rounds * Concurrency];
+        var started = new TaskCompletionSource[Rounds];
         for (int index = 0; index < releases.Length; index++)
         {
             releases[index] = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -298,13 +298,13 @@ public sealed class PartitionedDispatchCoordinatorTests
 
         int handled = 0;
         var dispatcher = new KeyOrderedPartitionDispatcher<int, int>(
-            new PartitionProcessorContext<int, int>(lane), 1, concurrency, concurrency,
+            new PartitionProcessorContext<int, int>(lane), 1, Concurrency, Concurrency,
             (records, _) =>
             {
                 int offset = checked((int)records[0].Offset);
-                if (++handled % concurrency == 0)
+                if (++handled % Concurrency == 0)
                 {
-                    started[handled / concurrency - 1].TrySetResult();
+                    started[handled / Concurrency - 1].TrySetResult();
                 }
 
                 return new ValueTask(releases[offset].Task);
@@ -312,13 +312,13 @@ public sealed class PartitionedDispatchCoordinatorTests
         Task processing = dispatcher.RunAsync(CancellationToken.None).AsTask();
         try
         {
-            for (int round = 0; round < rounds; round++)
+            for (int round = 0; round < Rounds; round++)
             {
                 await started[round].Task.WaitAsync(TimeSpan.FromSeconds(10));
-                int first = round * concurrency;
+                int first = round * Concurrency;
                 // Complete in reverse order. Task continuations run independently and
                 // publish to the shared stack while the coordinator can drain it.
-                for (int index = concurrency - 1; index >= 0; index--)
+                for (int index = Concurrency - 1; index >= 0; index--)
                 {
                     releases[first + index].TrySetResult();
                 }
@@ -446,9 +446,9 @@ public sealed class PartitionedDispatchCoordinatorTests
     [Test]
     public async Task DistinctKeyChurn_RemovesMembershipAndPreservesEveryCheckpoint()
     {
-        const int count = 513;
-        PartitionLane<int, int> lane = CreateLane(count);
-        for (int offset = 0; offset < count; offset++)
+        const int Count = 513;
+        PartitionLane<int, int> lane = CreateLane(Count);
+        for (int offset = 0; offset < Count; offset++)
         {
             await Assert.That(lane.TryEnqueueForTest(CreateRecord(offset))).IsTrue();
         }
@@ -470,8 +470,8 @@ public sealed class PartitionedDispatchCoordinatorTests
         ValueTask processing = dispatcher.RunAsync(CancellationToken.None);
         await Assert.That(processing.IsCompletedSuccessfully).IsTrue();
         await processing;
-        await Assert.That(handled).IsEqualTo(count);
-        await Assert.That(lane.GetCommitOffset()).IsEqualTo(new TopicPartitionOffset("dispatch", 0, count, count - 1));
+        await Assert.That(handled).IsEqualTo(Count);
+        await Assert.That(lane.GetCommitOffset()).IsEqualTo(new TopicPartitionOffset("dispatch", 0, Count, Count - 1));
         await Assert.That(dispatcher.LaneCount).IsEqualTo(0);
     }
 
@@ -563,9 +563,9 @@ public sealed class PartitionedDispatchCoordinatorTests
     [Arguments(4)]
     public async Task CancellationDuringReadyDispatch_DoesNotStartQueuedHandlers(int batchSize)
     {
-        const int count = 16;
-        PartitionLane<int, int> lane = CreateLane(count);
-        for (int offset = 0; offset < count; offset++)
+        const int Count = 16;
+        PartitionLane<int, int> lane = CreateLane(Count);
+        for (int offset = 0; offset < Count; offset++)
         {
             await Assert.That(lane.TryEnqueueForTest(CreateRecord(offset, keyOverride: offset % 4))).IsTrue();
         }
@@ -576,7 +576,7 @@ public sealed class PartitionedDispatchCoordinatorTests
         int calls = 0;
         var completed = new List<long>();
         var dispatcher = new KeyOrderedPartitionDispatcher<int, int>(
-            new PartitionProcessorContext<int, int>(lane), batchSize, 1, count,
+            new PartitionProcessorContext<int, int>(lane), batchSize, 1, Count,
             (records, _) =>
             {
                 calls++;
@@ -853,16 +853,16 @@ public sealed class PartitionedDispatchCoordinatorTests
     [Test]
     public async Task BinaryHashRebuildFailure_ObservesWorkersAndReleasesEveryOwner()
     {
-        const int count = 9;
+        const int Count = 9;
         var lane = new PartitionLane<ReadOnlyMemory<byte>, int>(
-            new TopicPartition("dispatch", 0), count,
+            new TopicPartition("dispatch", 0), Count,
             static (_, _) => default, static _ =>
             {
             }, static (_, _) =>
             {
             });
-        var storage = new TrackedMemory[count];
-        for (int offset = 0; offset < count; offset++)
+        var storage = new TrackedMemory[Count];
+        for (int offset = 0; offset < Count; offset++)
         {
             TrackedMemory memory = storage[offset] = new TrackedMemory(1024);
             memory.Bytes[^32] = (byte)offset;
@@ -883,7 +883,7 @@ public sealed class PartitionedDispatchCoordinatorTests
         ObservedCompletion[] workers = new[] { new ObservedCompletion(), new ObservedCompletion(), new ObservedCompletion() };
         int started = 0;
         var dispatcher = new KeyOrderedPartitionDispatcher<ReadOnlyMemory<byte>, int>(
-            new PartitionProcessorContext<ReadOnlyMemory<byte>, int>(lane), 1, 3, count,
+            new PartitionProcessorContext<ReadOnlyMemory<byte>, int>(lane), 1, 3, Count,
             (records, _) =>
             {
                 int offset = checked((int)records[0].Offset);

@@ -50,10 +50,10 @@ public sealed class AvroSchemaRegistryDeserializer<
       IAsyncDeserializerPreparationRequirement,
       IAsyncDisposable
 {
-    private static readonly TimeSpan SchemaRegistryTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_schemaRegistryTimeout = TimeSpan.FromSeconds(30);
     private const int MaxCachedGuidSchemas = 1024;
     private const int MaxCachedDatumReaders = 1024;
-    private static readonly string FallbackRecordName = typeof(T).FullName ?? typeof(T).Name;
+    private static readonly string s_fallbackRecordName = typeof(T).FullName ?? typeof(T).Name;
 
     private readonly ISchemaRegistryClient _schemaRegistry;
     private readonly AvroDeserializerConfig _config;
@@ -127,7 +127,7 @@ public sealed class AvroSchemaRegistryDeserializer<
             (_migrationRunner, _ruleExecutor) = SchemaRegistryMigrationRunner.Create(
                 schemaRegistry,
                 _config.RuleExecutor,
-                SchemaRegistryTimeout);
+                s_schemaRegistryTimeout);
         }
 
         // Parse custom reader schema if provided, otherwise derive from type
@@ -189,7 +189,7 @@ public sealed class AvroSchemaRegistryDeserializer<
                     prefixSchemaId,
                     context.Topic,
                     context.Component == SerializationComponent.Key,
-                    FallbackRecordName,
+                    s_fallbackRecordName,
                     cancellationToken)
                 : default;
         }
@@ -221,7 +221,7 @@ public sealed class AvroSchemaRegistryDeserializer<
                 identity.SchemaId!.Value,
                 context.Topic,
                 context.Component == SerializationComponent.Key,
-                FallbackRecordName,
+                s_fallbackRecordName,
                 cancellationToken)
             : default;
     }
@@ -255,7 +255,7 @@ public sealed class AvroSchemaRegistryDeserializer<
                     schemaId,
                     context.Topic,
                     context.Component == SerializationComponent.Key,
-                    FallbackRecordName,
+                    s_fallbackRecordName,
                     cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -521,20 +521,20 @@ public sealed class AvroSchemaRegistryDeserializer<
             else if (preparedSubject is not null)
             {
                 subject = preparedSubject;
-                schema = _schemaRegistry.GetSchemaSync(schemaId, subject, SchemaRegistryTimeout);
+                schema = _schemaRegistry.GetSchemaSync(schemaId, subject, s_schemaRegistryTimeout);
             }
             else if (_subjectNames is null)
             {
                 subject = SubjectNameResolver.GetTopicSubjectName(
                     context.Topic,
                     context.Component == SerializationComponent.Key);
-                schema = _schemaRegistry.GetSchemaSync(schemaId, subject, SchemaRegistryTimeout);
+                schema = _schemaRegistry.GetSchemaSync(schemaId, subject, s_schemaRegistryTimeout);
             }
             else
             {
-                Schema unscopedSchema = _schemaRegistry.GetSchemaSync(schemaId, SchemaRegistryTimeout);
+                Schema unscopedSchema = _schemaRegistry.GetSchemaSync(schemaId, s_schemaRegistryTimeout);
                 subject = GetSubjectName(schemaId, unscopedSchema, context);
-                schema = _schemaRegistry.GetSchemaSync(schemaId, subject, SchemaRegistryTimeout);
+                schema = _schemaRegistry.GetSchemaSync(schemaId, subject, s_schemaRegistryTimeout);
             }
 
             if (_migrationRunner is null)
@@ -652,7 +652,7 @@ public sealed class AvroSchemaRegistryDeserializer<
         Task<GuidResolvedSchema> task = lazy.Value;
         return task.IsCompletedSuccessfully
             ? task.Result
-            : task.WaitAsync(SchemaRegistryTimeout).ConfigureAwait(false).GetAwaiter().GetResult();
+            : task.WaitAsync(s_schemaRegistryTimeout).ConfigureAwait(false).GetAwaiter().GetResult();
     }
 
     private bool HasResolvedGuidSchema(GuidTopicKey key)
@@ -684,7 +684,7 @@ public sealed class AvroSchemaRegistryDeserializer<
         {
             GuidResolvedSchema resolved = await SchemaRegistryOperationTimeout.ExecuteAsync(
                     cancellationToken => FetchGuidSchemaCoreAsync(key, cancellationToken),
-                    SchemaRegistryTimeout,
+                    s_schemaRegistryTimeout,
                     $"Schema GUID {key.SchemaGuid:D} resolution timed out.")
                 .ConfigureAwait(false);
             BoundedSchemaIdentityCache.RecordSuccessfulResolution(
@@ -741,7 +741,7 @@ public sealed class AvroSchemaRegistryDeserializer<
                     unscopedSchema,
                     key.Topic,
                     key.IsKey,
-                    FallbackRecordName,
+                    s_fallbackRecordName,
                     cancellationToken)
                 .ConfigureAwait(false);
         RegisteredSchema registered = await _schemaRegistry.LookupSchemaAsync(
@@ -876,7 +876,7 @@ public sealed class AvroSchemaRegistryDeserializer<
                 schema,
                 context.Topic,
                 isKey,
-                FallbackRecordName)
+                s_fallbackRecordName)
             ?? SubjectNameResolver.GetTopicSubjectName(context.Topic, isKey);
     }
 
@@ -1030,7 +1030,7 @@ public sealed class AvroSchemaRegistryDeserializer<
         // Slow path: first fetch or concurrent access during first fetch.
         // This blocks the calling thread, but only happens once per schema ID.
         // Add timeout to prevent indefinite hanging.
-        return task.WaitAsync(SchemaRegistryTimeout).ConfigureAwait(false).GetAwaiter().GetResult();
+        return task.WaitAsync(s_schemaRegistryTimeout).ConfigureAwait(false).GetAwaiter().GetResult();
     }
 
     private async Task<AvroSchema> GetOrFetchWriterSchemaAsync(int schemaId, CancellationToken cancellationToken = default)

@@ -16,10 +16,10 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 [MemoryDiagnoser]
 public class RetryHelperDeadlineBenchmarks
 {
-    private static readonly RetryDeadline Deadline = new("Benchmark", TimeSpan.FromSeconds(30));
-    private static readonly Func<ValueTask> VoidSuccess = static () => ValueTask.CompletedTask;
-    private static readonly Func<ValueTask<int>> ResultSuccess = static () => ValueTask.FromResult(42);
-    private static readonly Func<KafkaException, bool> NoMetadataRefresh = static _ => false;
+    private static readonly RetryDeadline s_deadline = new("Benchmark", TimeSpan.FromSeconds(30));
+    private static readonly Func<ValueTask> s_voidSuccess = static () => ValueTask.CompletedTask;
+    private static readonly Func<ValueTask<int>> s_resultSuccess = static () => ValueTask.FromResult(42);
+    private static readonly Func<KafkaException, bool> s_noMetadataRefresh = static _ => false;
 
     private MetadataManager _metadata = null!;
     private Func<ValueTask<int>> _failOnceThenSucceed = null!;
@@ -61,10 +61,10 @@ public class RetryHelperDeadlineBenchmarks
     public ValueTask VoidSuccessCall()
     {
         return RetryHelper.WithRetryAsync(
-            VoidSuccess,
+            s_voidSuccess,
             _metadata,
             CancellationToken.None,
-            deadline: Deadline);
+            deadline: s_deadline);
     }
 
     /// <summary>The shape of a committed-offset fetch or an admin read.</summary>
@@ -72,10 +72,10 @@ public class RetryHelperDeadlineBenchmarks
     public ValueTask<int> ResultSuccessCall()
     {
         return RetryHelper.WithRetryAsync(
-            ResultSuccess,
+            s_resultSuccess,
             _metadata,
             CancellationToken.None,
-            deadline: Deadline);
+            deadline: s_deadline);
     }
 
     [Benchmark]
@@ -88,8 +88,8 @@ public class RetryHelperDeadlineBenchmarks
             CancellationToken.None,
             retryBackoffMs: 0,
             retryBackoffMaxMs: 0,
-            shouldRefreshMetadata: NoMetadataRefresh,
-            deadline: Deadline);
+            shouldRefreshMetadata: s_noMetadataRefresh,
+            deadline: s_deadline);
     }
 
     private sealed class NoConnectionPool : IConnectionPool

@@ -17,7 +17,7 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 public class ConsumeResultConstructionBenchmarks
 {
     private const int InvocationsPerIteration = 20_000_000;
-    private static readonly byte[] Data = "benchmark-value"u8.ToArray();
+    private static readonly byte[] s_data = "benchmark-value"u8.ToArray();
     private PendingFetchData _headerOwner = null!;
 
     private sealed class ConstructionJobConfig : ManualConfig
@@ -93,9 +93,9 @@ public class ConsumeResultConstructionBenchmarks
             topic: "benchmark-topic",
             partition: 0,
             offset: 1,
-            keyData: Data,
+            keyData: s_data,
             isKeyNull: false,
-            valueData: Data,
+            valueData: s_data,
             isValueNull: false,
             headers: null,
             timestampMs: 0,

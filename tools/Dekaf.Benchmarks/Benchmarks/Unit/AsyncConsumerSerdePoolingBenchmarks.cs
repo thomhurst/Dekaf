@@ -23,7 +23,7 @@ public class AsyncConsumerSerdePoolingBenchmarks
     private const int PollsPerIteration = BatchCount * RecordsPerBatch;
     private const string Topic = "consume-one-async-serde";
     private const int Partition = 0;
-    private static readonly TimeSpan PollTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan s_pollTimeout = TimeSpan.FromSeconds(10);
 
     private sealed class AsyncConsumerSerdeJobConfig : ManualConfig
     {
@@ -161,7 +161,7 @@ public class AsyncConsumerSerdePoolingBenchmarks
     {
         for (int i = 0; i < PollsPerIteration; i++)
         {
-            if (await consumer.ConsumeOneAsync(PollTimeout).ConfigureAwait(false) is null)
+            if (await consumer.ConsumeOneAsync(s_pollTimeout).ConfigureAwait(false) is null)
             {
                 throw new InvalidOperationException("Buffered benchmark record was unavailable.");
             }

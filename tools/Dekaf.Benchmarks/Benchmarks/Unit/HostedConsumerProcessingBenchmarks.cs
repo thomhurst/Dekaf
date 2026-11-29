@@ -192,7 +192,7 @@ public class HostedConsumerDiscardBenchmarks
     private sealed class DiscardingConsumerService(IKafkaConsumer<string, string> consumer)
         : KafkaConsumerService<string, string>(consumer, NullLogger.Instance)
     {
-        private static readonly InvalidOperationException Failure = new("Invalid record");
+        private static readonly InvalidOperationException s_failure = new("Invalid record");
 
         protected override IEnumerable<string> Topics => ["orders"];
 
@@ -200,7 +200,7 @@ public class HostedConsumerDiscardBenchmarks
             ConsumeResult<string, string> result,
             CancellationToken cancellationToken)
         {
-            throw Failure;
+            throw s_failure;
         }
 
         protected override ValueTask OnErrorAsync(

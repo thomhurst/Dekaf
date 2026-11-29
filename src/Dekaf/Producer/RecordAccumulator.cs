@@ -123,172 +123,172 @@ internal ref struct SpinLockGuard
 internal static class ProducerDebugCounters
 {
     // Stage 1: Messages appended to batches
-    private static int _messagesAppended;
-    private static int _messagesAppendedWithCompletion;
-    private static int _messagesAppendedFireAndForget;
-    private static int _completionSourcesStoredInBatch;
+    private static int s_messagesAppended;
+    private static int s_messagesAppendedWithCompletion;
+    private static int s_messagesAppendedFireAndForget;
+    private static int s_completionSourcesStoredInBatch;
 
     // Stage 2: Batches completed and queued
-    private static int _batchesCompleted;
-    private static int _completionSourcesInCompletedBatches;
-    private static int _batchesQueuedToReadyChannel;
-    private static int _batchesFailedToQueue;
+    private static int s_batchesCompleted;
+    private static int s_completionSourcesInCompletedBatches;
+    private static int s_batchesQueuedToReadyChannel;
+    private static int s_batchesFailedToQueue;
 
     // Stage 3: Batches processed by completion loop
-    private static int _batchesProcessedByCompletionLoop;
-    private static int _batchesForwardedToSendable;
+    private static int s_batchesProcessedByCompletionLoop;
+    private static int s_batchesForwardedToSendable;
 
     // Stage 4: Batches sent by sender loop
-    private static int _batchesSentSuccessfully;
-    private static int _batchesFailed;
-    private static int _completionSourcesCompleted;
-    private static int _completionSourcesFailed;
-    private static int _inlineContinuationExceptions;
+    private static int s_batchesSentSuccessfully;
+    private static int s_batchesFailed;
+    private static int s_completionSourcesCompleted;
+    private static int s_completionSourcesFailed;
+    private static int s_inlineContinuationExceptions;
 
     // ReadyBatch pool lifecycle. A return count above the rent count proves the same
     // object entered the pool more than once and can be handed to concurrent renters.
-    private static int _readyBatchesRented;
-    private static int _readyBatchesReturned;
-    private static int _readyBatchDuplicateReturns;
+    private static int s_readyBatchesRented;
+    private static int s_readyBatchesReturned;
+    private static int s_readyBatchDuplicateReturns;
 
     // Stage 5: Flush and disposal
-    private static int _flushCalls;
-    private static int _batchesFlushedFromDictionary;
+    private static int s_flushCalls;
+    private static int s_batchesFlushedFromDictionary;
 
     [Conditional("DEBUG")]
     public static void RecordMessageAppended(bool hasCompletionSource)
     {
-        Interlocked.Increment(ref _messagesAppended);
+        Interlocked.Increment(ref s_messagesAppended);
         if (hasCompletionSource)
         {
-            Interlocked.Increment(ref _messagesAppendedWithCompletion);
+            Interlocked.Increment(ref s_messagesAppendedWithCompletion);
         }
         else
         {
-            Interlocked.Increment(ref _messagesAppendedFireAndForget);
+            Interlocked.Increment(ref s_messagesAppendedFireAndForget);
         }
     }
 
     [Conditional("DEBUG")]
     public static void RecordCompletionSourceStoredInBatch()
     {
-        Interlocked.Increment(ref _completionSourcesStoredInBatch);
+        Interlocked.Increment(ref s_completionSourcesStoredInBatch);
     }
 
     [Conditional("DEBUG")]
     public static void RecordBatchCompleted(int completionSourceCount)
     {
-        Interlocked.Increment(ref _batchesCompleted);
-        Interlocked.Add(ref _completionSourcesInCompletedBatches, completionSourceCount);
+        Interlocked.Increment(ref s_batchesCompleted);
+        Interlocked.Add(ref s_completionSourcesInCompletedBatches, completionSourceCount);
     }
 
     [Conditional("DEBUG")]
     public static void RecordBatchQueuedToReady()
     {
-        Interlocked.Increment(ref _batchesQueuedToReadyChannel);
+        Interlocked.Increment(ref s_batchesQueuedToReadyChannel);
     }
 
     [Conditional("DEBUG")]
     public static void RecordBatchFailedToQueue()
     {
-        Interlocked.Increment(ref _batchesFailedToQueue);
+        Interlocked.Increment(ref s_batchesFailedToQueue);
     }
 
     [Conditional("DEBUG")]
     public static void RecordBatchProcessedByCompletionLoop()
     {
-        Interlocked.Increment(ref _batchesProcessedByCompletionLoop);
+        Interlocked.Increment(ref s_batchesProcessedByCompletionLoop);
     }
 
     [Conditional("DEBUG")]
     public static void RecordBatchForwardedToSendable()
     {
-        Interlocked.Increment(ref _batchesForwardedToSendable);
+        Interlocked.Increment(ref s_batchesForwardedToSendable);
     }
 
     [Conditional("DEBUG")]
     public static void RecordBatchSentSuccessfully()
     {
-        Interlocked.Increment(ref _batchesSentSuccessfully);
+        Interlocked.Increment(ref s_batchesSentSuccessfully);
     }
 
     [Conditional("DEBUG")]
     public static void RecordBatchFailed()
     {
-        Interlocked.Increment(ref _batchesFailed);
+        Interlocked.Increment(ref s_batchesFailed);
     }
 
     [Conditional("DEBUG")]
     public static void RecordCompletionSourceCompleted(int count = 1)
     {
-        Interlocked.Add(ref _completionSourcesCompleted, count);
+        Interlocked.Add(ref s_completionSourcesCompleted, count);
     }
 
     [Conditional("DEBUG")]
     public static void RecordCompletionSourceFailed(int count = 1)
     {
-        Interlocked.Add(ref _completionSourcesFailed, count);
+        Interlocked.Add(ref s_completionSourcesFailed, count);
     }
 
     [Conditional("DEBUG")]
     public static void RecordInlineContinuationException()
     {
-        Interlocked.Increment(ref _inlineContinuationExceptions);
+        Interlocked.Increment(ref s_inlineContinuationExceptions);
     }
 
     [Conditional("DEBUG")]
     public static void RecordReadyBatchRented()
     {
-        Interlocked.Increment(ref _readyBatchesRented);
+        Interlocked.Increment(ref s_readyBatchesRented);
     }
 
     [Conditional("DEBUG")]
     public static void RecordReadyBatchReturned()
     {
-        Interlocked.Increment(ref _readyBatchesReturned);
+        Interlocked.Increment(ref s_readyBatchesReturned);
     }
 
     [Conditional("DEBUG")]
     public static void RecordReadyBatchDuplicateReturn()
     {
-        Interlocked.Increment(ref _readyBatchDuplicateReturns);
+        Interlocked.Increment(ref s_readyBatchDuplicateReturns);
     }
 
     [Conditional("DEBUG")]
     public static void RecordFlushCall()
     {
-        Interlocked.Increment(ref _flushCalls);
+        Interlocked.Increment(ref s_flushCalls);
     }
 
     [Conditional("DEBUG")]
     public static void RecordBatchFlushedFromDictionary()
     {
-        Interlocked.Increment(ref _batchesFlushedFromDictionary);
+        Interlocked.Increment(ref s_batchesFlushedFromDictionary);
     }
 
     [Conditional("DEBUG")]
     public static void Reset()
     {
-        _messagesAppended = 0;
-        _messagesAppendedWithCompletion = 0;
-        _messagesAppendedFireAndForget = 0;
-        _completionSourcesStoredInBatch = 0;
-        _batchesCompleted = 0;
-        _completionSourcesInCompletedBatches = 0;
-        _batchesQueuedToReadyChannel = 0;
-        _batchesFailedToQueue = 0;
-        _batchesProcessedByCompletionLoop = 0;
-        _batchesForwardedToSendable = 0;
-        _batchesSentSuccessfully = 0;
-        _batchesFailed = 0;
-        _completionSourcesCompleted = 0;
-        _completionSourcesFailed = 0;
-        _inlineContinuationExceptions = 0;
-        _readyBatchesRented = 0;
-        _readyBatchesReturned = 0;
-        _readyBatchDuplicateReturns = 0;
-        _flushCalls = 0;
-        _batchesFlushedFromDictionary = 0;
+        s_messagesAppended = 0;
+        s_messagesAppendedWithCompletion = 0;
+        s_messagesAppendedFireAndForget = 0;
+        s_completionSourcesStoredInBatch = 0;
+        s_batchesCompleted = 0;
+        s_completionSourcesInCompletedBatches = 0;
+        s_batchesQueuedToReadyChannel = 0;
+        s_batchesFailedToQueue = 0;
+        s_batchesProcessedByCompletionLoop = 0;
+        s_batchesForwardedToSendable = 0;
+        s_batchesSentSuccessfully = 0;
+        s_batchesFailed = 0;
+        s_completionSourcesCompleted = 0;
+        s_completionSourcesFailed = 0;
+        s_inlineContinuationExceptions = 0;
+        s_readyBatchesRented = 0;
+        s_readyBatchesReturned = 0;
+        s_readyBatchDuplicateReturns = 0;
+        s_flushCalls = 0;
+        s_batchesFlushedFromDictionary = 0;
     }
 
     public static ProducerDebugCounterSnapshot GetSnapshot()
@@ -1522,7 +1522,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     private const int ReadyBatchPoolSizeRatio = 2;
     internal const int ReadyBatchPoolSizeRatioForTest = ReadyBatchPoolSizeRatio;
     private const int DisposeAppendInProgressWaitMs = 5000;
-    private static readonly long DisposeAppendInProgressWaitTicks =
+    private static readonly long s_disposeAppendInProgressWaitTicks =
         (long)(DisposeAppendInProgressWaitMs * (Stopwatch.Frequency / 1000.0));
 
     private readonly ProducerOptions _options;
@@ -1760,7 +1760,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     // whose ready notification was lost. Time-based rather than pass-counted: wakeups
     // are signal-driven, so consecutive passes can be microseconds apart and would fire
     // the rescan during the ordinary seal→publish window.
-    private static readonly long StrandedBatchRescanIdleTicks = Stopwatch.Frequency * 150 / 1000;
+    private static readonly long s_strandedBatchRescanIdleTicks = Stopwatch.Frequency * 150 / 1000;
 
     // Per-node partition tracking: populated by Ready() with the specific partitions it
     // consumed from _readyPartitions for each node. Used by DrainBatchesForOneNode to
@@ -2327,7 +2327,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     // scan. Makes re-entrant self-requests no-ops — see the guard at the top of
     // DrainPendingAppends (#2207).
     [ThreadStatic]
-    private static bool t_inPendingAppendDrainScan;
+    private static bool s_threadInPendingAppendDrainScan;
 
     private readonly record struct AdmissionReservation(
         PartitionDeque? Deque,
@@ -2762,7 +2762,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             {
                 _dispatchIdleSinceTimestamp = nowTimestamp;
             }
-            else if (nowTimestamp - _dispatchIdleSinceTimestamp >= StrandedBatchRescanIdleTicks)
+            else if (nowTimestamp - _dispatchIdleSinceTimestamp >= s_strandedBatchRescanIdleTicks)
             {
                 _dispatchIdleSinceTimestamp = nowTimestamp;
                 RecoverStrandedSealedBatches(metadataManager, nowTimestamp);
@@ -3471,7 +3471,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         // 2.8M passes at ~7.7k/ms; when the send loop owned the spin, the producer wedged
         // until max.block.ms because only the send loop could free memory). This is the
         // admission-side analog of ReleaseMemoryWithoutDrain.
-        if (t_inPendingAppendDrainScan)
+        if (s_threadInPendingAppendDrainScan)
         {
             return true;
         }
@@ -3498,7 +3498,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         bool ownsDrainGuard = true;
         int drainPassCount = 0;
         int drainSpinTripwire = 100_000;
-        t_inPendingAppendDrainScan = true;
+        s_threadInPendingAppendDrainScan = true;
         try
         {
             while (true)
@@ -3774,7 +3774,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         }
         finally
         {
-            t_inPendingAppendDrainScan = false;
+            s_threadInPendingAppendDrainScan = false;
             if (ownsDrainGuard)
             {
                 _blockedPendingPartitions.Clear();
@@ -5018,7 +5018,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
         // Inside the drain owner's scan the call below returns without requesting a pass
         // (#2207); the owner checks this flag and rescans the appends it re-queued.
-        if (t_inPendingAppendDrainScan)
+        if (s_threadInPendingAppendDrainScan)
         {
             _arenaDebtReleasedDuringDrainScan = true;
         }
@@ -5056,7 +5056,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     private const int DequeThreadCacheSize = DequeCacheSize * DequeThreadCacheWays;
 
     [ThreadStatic]
-    private static WeakReference<PartitionDeque>?[]? t_partitionDequeCache;
+    private static WeakReference<PartitionDeque>?[]? s_threadPartitionDequeCache;
 
     // IMPORTANT: These caches are only valid because _partitionDeques never removes entries.
     // If partition eviction is ever added, both cache layers must be invalidated.
@@ -5087,7 +5087,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     {
         if (Volatile.Read(ref _disposed) == 0)
         {
-            WeakReference<PartitionDeque>?[]? threadCache = t_partitionDequeCache;
+            WeakReference<PartitionDeque>?[]? threadCache = s_threadPartitionDequeCache;
             if (TryGetThreadCacheMatch(threadCache, cacheIndex, topic, partition, out PartitionDeque cached))
             {
                 return cached;
@@ -5096,7 +5096,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return GetOrCreateDequeSlow(topic, partition, cacheIndex, threadCache);
         }
 
-        return GetOrCreateDequeSlow(topic, partition, cacheIndex, t_partitionDequeCache);
+        return GetOrCreateDequeSlow(topic, partition, cacheIndex, s_threadPartitionDequeCache);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -5159,7 +5159,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         if (threadCache is null)
         {
             threadCache = new WeakReference<PartitionDeque>?[DequeThreadCacheSize];
-            t_partitionDequeCache = threadCache;
+            s_threadPartitionDequeCache = threadCache;
         }
 
         int firstIndex = cacheIndex << 1;
@@ -11038,7 +11038,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
     private static bool DisposeAppendInProgressWaitTimedOut(long startTicks)
     {
-        return Stopwatch.GetTimestamp() - startTicks >= DisposeAppendInProgressWaitTicks;
+        return Stopwatch.GetTimestamp() - startTicks >= s_disposeAppendInProgressWaitTicks;
     }
 
     private void DrainReadyBatchesForDisposeUnderLock(PartitionDeque pd, Exception disposedException)
@@ -11503,8 +11503,8 @@ internal sealed class PartitionBatch
     private static int ComputeInitialRecordCapacity(int batchSize)
     {
         // Minimum record wire overhead ~64 bytes (conservative for small messages)
-        const int minRecordOverhead = 64;
-        uint estimated = (uint)Math.Max(batchSize / minRecordOverhead, 64);
+        const int MinRecordOverhead = 64;
+        uint estimated = (uint)Math.Max(batchSize / MinRecordOverhead, 64);
         return (int)Math.Min(BitOperations.RoundUpToPowerOf2(estimated), 16384);
     }
 

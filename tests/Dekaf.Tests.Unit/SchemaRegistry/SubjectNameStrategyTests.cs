@@ -598,9 +598,9 @@ public sealed class SubjectNameStrategyTests
     [Test]
     public async Task AvroSerializer_RuntimeSchemaCaches_StayWithinConfiguredBound_WithoutShrinkingResolutionCache()
     {
-        const int maxCachedSchemas = 4;
+        const int MaxCachedSchemas = 4;
         using var schemaRegistry = new MockSchemaRegistryClient();
-        var config = new AvroSerializerConfig { MaxCachedSchemas = maxCachedSchemas };
+        var config = new AvroSerializerConfig { MaxCachedSchemas = MaxCachedSchemas };
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(schemaRegistry, config);
         SerializationContext context = CreateContext("bounded-topic");
         var buffer = new ArrayBufferWriter<byte>();
@@ -639,9 +639,9 @@ public sealed class SubjectNameStrategyTests
             }
         }
 
-        await Assert.That(serializer.CachedDynamicSubjectSchemaCount).IsLessThanOrEqualTo(maxCachedSchemas);
-        await Assert.That(serializer.CachedOverflowLogicalSchemaCount).IsLessThanOrEqualTo(maxCachedSchemas);
-        await Assert.That(serializer.CachedGenericWriterCount).IsLessThanOrEqualTo(maxCachedSchemas);
+        await Assert.That(serializer.CachedDynamicSubjectSchemaCount).IsLessThanOrEqualTo(MaxCachedSchemas);
+        await Assert.That(serializer.CachedOverflowLogicalSchemaCount).IsLessThanOrEqualTo(MaxCachedSchemas);
+        await Assert.That(serializer.CachedGenericWriterCount).IsLessThanOrEqualTo(MaxCachedSchemas);
         await Assert.That(serializer.CachedSchemaIdCount).IsEqualTo(10);
         await Assert.That(schemaRegistry.GetOrRegisterSchemaCallCount).IsEqualTo(10);
 

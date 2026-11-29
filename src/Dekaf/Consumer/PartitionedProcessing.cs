@@ -1084,7 +1084,7 @@ internal enum PartitionStopReason
 internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedProcessingSeekTarget
 {
     private const int MaximumCompletionReservation = 1024;
-    private static readonly TimeSpan ConsumePollTimeout = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan s_consumePollTimeout = TimeSpan.FromMilliseconds(100);
 
     private readonly IKafkaConsumer<TKey, TValue> _consumer;
     private readonly PartitionProcessor<TKey, TValue> _processor;
@@ -1289,7 +1289,7 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
                         continue;
                     }
 
-                    var delay = Task.Delay(ConsumePollTimeout, linkedCancellation.Token);
+                    var delay = Task.Delay(s_consumePollTimeout, linkedCancellation.Token);
                     Task completed = await Task.WhenAny(
                         pendingBatchMove,
                         pendingCommandWait,

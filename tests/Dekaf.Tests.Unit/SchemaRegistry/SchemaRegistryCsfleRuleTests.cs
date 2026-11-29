@@ -17,7 +17,7 @@ namespace Dekaf.Tests.Unit.SchemaRegistry;
 
 public sealed partial class SchemaRegistryCsfleRuleTests
 {
-    private static readonly byte[] KekMaterial =
+    private static readonly byte[] s_kekMaterial =
     [
         0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27,
         0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F,
@@ -25,8 +25,8 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F
     ];
 
-    private static readonly byte[] TokenValue = [1, 2, 3, 4];
-    private static readonly string[] AliasValues = ["alpha", "beta"];
+    private static readonly byte[] s_tokenValue = [1, 2, 3, 4];
+    private static readonly string[] s_aliasValues = ["alpha", "beta"];
 
     [Test]
     public async Task TransformSerializedPayload_AesGcm_EncryptsWithRegisteredDekAndDecrypts()
@@ -136,7 +136,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task AvroSerializer_TaggedFields_EncryptsSelectedValuesAndRoundTrips()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
                 "type": "record",
                 "name": "Payment",
@@ -175,7 +175,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         var registeredSchema = new Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = schemaText,
+            SchemaString = SchemaText,
             Metadata = new SchemaMetadata
             {
                 Tags = new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
@@ -194,17 +194,17 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(
             client,
             new AvroDeserializerConfig { RuleExecutor = executor });
-        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
+        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(SchemaText);
         var record = new GenericRecord(avroSchema);
         record.Add("id", 42);
         record.Add("name", "Ada");
         record.Add("status", new GenericEnum((Avro.EnumSchema)avroSchema["status"].Schema, "OPEN"));
-        record.Add("token", new GenericFixed((Avro.FixedSchema)avroSchema["token"].Schema, TokenValue));
+        record.Add("token", new GenericFixed((Avro.FixedSchema)avroSchema["token"].Schema, s_tokenValue));
         var created = new DateTime(2026, 8, 17, 12, 0, 0, DateTimeKind.Utc);
         record.Add("created", created);
         record.Add("ssn", "123-45-6789");
         record.Add("account", "account-123"u8.ToArray());
-        record.Add("aliases", AliasValues);
+        record.Add("aliases", s_aliasValues);
         record.Add("secrets", new Dictionary<string, object>
         {
             ["primary"] = "map-secret"u8.ToArray()
@@ -240,7 +240,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         await Assert.That((string)encryptedRecord["name"]!).IsEqualTo("Ada");
         await Assert.That((string)encryptedRecord["ssn"]!).IsNotEqualTo("123-45-6789");
         await Assert.That((byte[])encryptedRecord["account"]!).IsNotEquivalentTo("account-123"u8.ToArray());
-        await Assert.That((object[])encryptedRecord["aliases"]!).IsNotEquivalentTo(AliasValues);
+        await Assert.That((object[])encryptedRecord["aliases"]!).IsNotEquivalentTo(s_aliasValues);
         var encryptedSecrets = (Dictionary<string, object>)encryptedRecord["secrets"]!;
         await Assert.That((byte[])encryptedSecrets["primary"]).IsNotEquivalentTo("map-secret"u8.ToArray());
         var encryptedProfile = (GenericRecord)encryptedRecord["profile"]!;
@@ -251,11 +251,11 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         await Assert.That((int)roundTripped["id"]!).IsEqualTo(42);
         await Assert.That((string)roundTripped["name"]!).IsEqualTo("Ada");
         await Assert.That(((GenericEnum)roundTripped["status"]!).Value).IsEqualTo("OPEN");
-        await Assert.That(((GenericFixed)roundTripped["token"]!).Value).IsEquivalentTo(TokenValue);
+        await Assert.That(((GenericFixed)roundTripped["token"]!).Value).IsEquivalentTo(s_tokenValue);
         await Assert.That((DateTime)roundTripped["created"]!).IsEqualTo(created);
         await Assert.That((string)roundTripped["ssn"]!).IsEqualTo("123-45-6789");
         await Assert.That((byte[])roundTripped["account"]!).IsEquivalentTo("account-123"u8.ToArray());
-        await Assert.That((object[])roundTripped["aliases"]!).IsEquivalentTo(AliasValues);
+        await Assert.That((object[])roundTripped["aliases"]!).IsEquivalentTo(s_aliasValues);
         var roundTrippedSecrets = (Dictionary<string, object>)roundTripped["secrets"]!;
         await Assert.That((byte[])roundTrippedSecrets["primary"]).IsEquivalentTo("map-secret"u8.ToArray());
         var roundTrippedProfile = (GenericRecord)roundTripped["profile"]!;
@@ -267,7 +267,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task AvroSerializer_CallerOwnedTags_RequiresMetadataEntryReplacement()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
                 "type": "record",
                 "name": "MutablePayment",
@@ -287,7 +287,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         var schema = new Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = schemaText,
+            SchemaString = SchemaText,
             Metadata = new SchemaMetadata
             {
                 Tags = metadataTags
@@ -300,7 +300,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(
             client,
             new AvroSerializerConfig { AutoRegisterSchemas = false, RuleExecutor = executor });
-        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
+        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(SchemaText);
         var record = new GenericRecord(avroSchema);
         record.Add("secret", "secret-value");
         record.Add("account", "account-value");
@@ -366,7 +366,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task AvroSerializer_CallerOwnedTags_RefreshesTargetsInsideEmptyCollections()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
                 "type": "record",
                 "name": "OptionalSecrets",
@@ -395,7 +395,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         var schema = new Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = schemaText,
+            SchemaString = SchemaText,
             Metadata = new SchemaMetadata
             {
                 Tags = metadataTags
@@ -408,7 +408,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(
             client,
             new AvroSerializerConfig { AutoRegisterSchemas = false, RuleExecutor = executor });
-        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
+        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(SchemaText);
         var record = new GenericRecord(avroSchema);
         record.Add("items", Array.Empty<object>());
         var context = new SerializationContext
@@ -463,12 +463,12 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task AvroSerializer_UseLatestVersion_UsesRegisteredInlineTags()
     {
-        const string payloadSchemaText = """
+        const string PayloadSchemaText = """
             {"type":"record","name":"LatestTaggedPayment","namespace":"test","fields":[
                 {"name":"secret","type":"string"}
             ]}
             """;
-        const string registeredSchemaText = """
+        const string RegisteredSchemaText = """
             {"type":"record","name":"LatestTaggedPayment","namespace":"test","fields":[
                 {"name":"secret","type":"string","confluent:tags":["PII"]}
             ]}
@@ -478,14 +478,14 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         _ = await client.RegisterSchemaAsync("latest-tagged-payments-value", new Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = registeredSchemaText,
+            SchemaString = RegisteredSchemaText,
             RuleSet = new SchemaRuleSet { DomainRules = [rule] }
         });
         var executor = new SchemaRegistryRuleExecutor([CreateHandler(client)]);
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(
             client,
             new AvroSerializerConfig { UseLatestVersion = true, RuleExecutor = executor });
-        var payloadSchema = (Avro.RecordSchema)AvroSchema.Parse(payloadSchemaText);
+        var payloadSchema = (Avro.RecordSchema)AvroSchema.Parse(PayloadSchemaText);
         var record = new GenericRecord(payloadSchema);
         record.Add("secret", "latest-secret");
         await serializer.WarmupAsync("latest-tagged-payments", record);
@@ -503,8 +503,8 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task AvroSerializerAndDeserializer_ReleaseFinalOversizedTaggedOutputs()
     {
-        const int maxRetainedBufferSize = 1024 * 1024;
-        const string schemaText = """
+        const int MaxRetainedBufferSize = 1024 * 1024;
+        const string SchemaText = """
             {"type":"record","name":"OversizedPayment","namespace":"test","fields":[
                 {"name":"secret","type":"bytes","confluent:tags":["PII"]}
             ]}
@@ -514,7 +514,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         _ = await client.RegisterSchemaAsync("oversized-payments-value", new Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = schemaText,
+            SchemaString = SchemaText,
             RuleSet = new SchemaRuleSet { DomainRules = [rule] }
         });
         var executor = new SchemaRegistryRuleExecutor([CreateHandler(client)]);
@@ -524,9 +524,9 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(
             client,
             new AvroDeserializerConfig { RuleExecutor = executor });
-        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
+        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(SchemaText);
         var record = new GenericRecord(avroSchema);
-        record.Add("secret", new byte[maxRetainedBufferSize + 1]);
+        record.Add("secret", new byte[MaxRetainedBufferSize + 1]);
         var context = new SerializationContext
         {
             Topic = "oversized-payments",
@@ -536,18 +536,18 @@ public sealed partial class SchemaRegistryCsfleRuleTests
 
         serializer.Serialize(record, ref output, context);
         await Assert.That(GetAvroWorkspaceOutputs().Where(static buffer => buffer is not null).All(
-            buffer => buffer!.Length <= maxRetainedBufferSize)).IsTrue();
+            buffer => buffer!.Length <= MaxRetainedBufferSize)).IsTrue();
 
         GenericRecord roundTripped = deserializer.Deserialize(output.WrittenMemory, context);
-        await Assert.That(((byte[])roundTripped["secret"]!).Length).IsEqualTo(maxRetainedBufferSize + 1);
+        await Assert.That(((byte[])roundTripped["secret"]!).Length).IsEqualTo(MaxRetainedBufferSize + 1);
         await Assert.That(GetAvroWorkspaceOutputs().Where(static buffer => buffer is not null).All(
-            buffer => buffer!.Length <= maxRetainedBufferSize)).IsTrue();
+            buffer => buffer!.Length <= MaxRetainedBufferSize)).IsTrue();
     }
 
     [Test]
     public async Task AvroSerializer_ReentrantSuccessAction_PreservesOuterTaggedOutput()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {"type":"record","name":"ReentrantPayment","namespace":"test","fields":[
                 {"name":"secret","type":"bytes","confluent:tags":["PII"]}
             ]}
@@ -569,7 +569,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         var schema = new Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = schemaText,
+            SchemaString = SchemaText,
             RuleSet = new SchemaRuleSet { DomainRules = [rule] }
         };
         _ = await client.RegisterSchemaAsync("outer-reentrant-value", schema);
@@ -582,7 +582,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(
             client,
             new AvroDeserializerConfig { RuleExecutor = executor });
-        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
+        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(SchemaText);
         byte[] outerSecret = Enumerable.Range(0, 64).Select(static value => (byte)value).ToArray();
         var outerRecord = new GenericRecord(avroSchema);
         outerRecord.Add("secret", outerSecret);
@@ -615,7 +615,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [NotInParallel]
     public async Task AvroTaggedEncryption_ReturnsOversizedFieldBufferAfterWalkerCopiesIt()
     {
-        const int maxRetainedBufferSize = 1024 * 1024;
+        const int MaxRetainedBufferSize = 1024 * 1024;
         FakeDekRegistryClient client = CreateDekClient();
         SchemaRegistryCsfleRuleHandler handler = CreateHandler(client);
         SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
@@ -637,7 +637,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             Rule = rule,
             Direction = SchemaRegistryRuleDirection.Write
         };
-        byte[] payload = new byte[maxRetainedBufferSize + 1];
+        byte[] payload = new byte[MaxRetainedBufferSize + 1];
         payload.AsSpan().Fill(0xA5);
 
         ReadOnlyMemory<byte> transformed = handler.TransformSerializedPayload(payload, context);
@@ -650,7 +650,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task AvroTaggedTransformer_ConcurrentTagGain_NeverWritesPlaintext()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {"type":"record","name":"ConcurrentTagGain","fields":[
                 {"name":"secret","type":"bytes","confluent:tags":["PII"]}
             ]}
@@ -660,10 +660,10 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         var schema = new Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = schemaText,
+            SchemaString = SchemaText,
             RuleSet = new SchemaRuleSet { DomainRules = [rule] }
         };
-        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
+        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(SchemaText);
         var transformer = AvroTaggedFieldTransformer.Get(avroSchema, schema);
         SchemaRegistryRuleHandlerContext context = CreateHandlerContext(rule, schema);
         byte[] payload = WriteAvroRecord(avroSchema, [1]);
@@ -708,18 +708,18 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        const string schemaText = """
+        const string SchemaText = """
             {"type":"record","name":"ArrayPayload","fields":[
                 {"name":"secret","type":"bytes","confluent:tags":["PII"]},
                 {"name":"items","type":{"type":"array","items":"null"}}
             ]}
             """;
-        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
+        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(SchemaText);
         SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         var schema = new Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = schemaText,
+            SchemaString = SchemaText,
             RuleSet = new SchemaRuleSet { DomainRules = [rule], HasFixedRuleCollections = true }
         };
         var transformer = AvroTaggedFieldTransformer.Get(avroSchema, schema);
@@ -741,25 +741,25 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        const string schemaText = """
+        const string SchemaText = """
             {"type":"record","name":"TrailingArrayPayload","fields":[
                 {"name":"items","type":{"type":"array","items":"null"}},
                 {"name":"secret","type":"bytes","confluent:tags":["PII"]}
             ]}
             """;
-        const int itemCount = 1_000_000;
-        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
+        const int ItemCount = 1_000_000;
+        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(SchemaText);
         SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         var schema = new Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = schemaText,
+            SchemaString = SchemaText,
             RuleSet = new SchemaRuleSet { DomainRules = [rule], HasFixedRuleCollections = true }
         };
         var transformer = AvroTaggedFieldTransformer.Get(avroSchema, schema);
-        byte[] trailingSecret = new byte[itemCount + 1];
-        byte[] payload = WriteZeroWidthArrayThenSecret(itemCount, trailingSecret);
-        byte[] expected = WriteZeroWidthArrayThenSecret(itemCount, [2]);
+        byte[] trailingSecret = new byte[ItemCount + 1];
+        byte[] payload = WriteZeroWidthArrayThenSecret(ItemCount, trailingSecret);
+        byte[] expected = WriteZeroWidthArrayThenSecret(ItemCount, [2]);
 
         ReadOnlyMemory<byte> transformed = transformer.Transform(
             payload,
@@ -776,18 +776,18 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        const string schemaText = """
+        const string SchemaText = """
             {"type":"record","name":"MapPayload","fields":[
                 {"name":"secret","type":"bytes","confluent:tags":["PII"]},
                 {"name":"items","type":{"type":"map","values":"null"}}
             ]}
             """;
-        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
+        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(SchemaText);
         SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         var schema = new Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = schemaText,
+            SchemaString = SchemaText,
             RuleSet = new SchemaRuleSet { DomainRules = [rule], HasFixedRuleCollections = true }
         };
         var transformer = AvroTaggedFieldTransformer.Get(avroSchema, schema);
@@ -806,17 +806,17 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Arguments(true)]
     public async Task AvroTaggedTransformer_NegativeCollectionBlock_TransformsValues(bool map)
     {
-        const string arraySchemaText = """
+        const string ArraySchemaText = """
             {"type":"record","name":"NegativeArrayPayload","fields":[
                 {"name":"items","type":{"type":"array","items":"bytes"},"confluent:tags":["PII"]}
             ]}
             """;
-        const string mapSchemaText = """
+        const string MapSchemaText = """
             {"type":"record","name":"NegativeMapPayload","fields":[
                 {"name":"items","type":{"type":"map","values":"bytes"},"confluent:tags":["PII"]}
             ]}
             """;
-        string schemaText = map ? mapSchemaText : arraySchemaText;
+        string schemaText = map ? MapSchemaText : ArraySchemaText;
         var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
         SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         var schema = new Schema
@@ -847,17 +847,17 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         bool map,
         bool truncatedSize)
     {
-        const string arraySchemaText = """
+        const string ArraySchemaText = """
             {"type":"record","name":"InvalidNegativeArrayPayload","fields":[
                 {"name":"items","type":{"type":"array","items":"bytes"},"confluent:tags":["PII"]}
             ]}
             """;
-        const string mapSchemaText = """
+        const string MapSchemaText = """
             {"type":"record","name":"InvalidNegativeMapPayload","fields":[
                 {"name":"items","type":{"type":"map","values":"bytes"},"confluent:tags":["PII"]}
             ]}
             """;
-        string schemaText = map ? mapSchemaText : arraySchemaText;
+        string schemaText = map ? MapSchemaText : ArraySchemaText;
         var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
         SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         var schema = new Schema
@@ -923,17 +923,17 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task AvroTaggedTransformer_UntrackableCallerOwnedTags_FailsClosed()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {"type":"record","name":"UntrackablePayload","fields":[
                 {"name":"secret","type":"bytes","confluent:tags":["PII"]}
             ]}
             """;
-        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
+        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(SchemaText);
         SchemaRule rule = CreateRule(tags: new UntrackableTagSet("PII"));
         var schema = new Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = schemaText,
+            SchemaString = SchemaText,
             RuleSet = new SchemaRuleSet { DomainRules = [rule] }
         };
         var transformer = AvroTaggedFieldTransformer.Get(avroSchema, schema);
@@ -950,17 +950,17 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task AvroTaggedTransformer_PreviousOutputAsInput_DoesNotCorruptPayload()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {"type":"record","name":"AliasPayload","fields":[
                 {"name":"secret","type":"bytes","confluent:tags":["PII"]}
             ]}
             """;
-        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
+        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(SchemaText);
         SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         var schema = new Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = schemaText,
+            SchemaString = SchemaText,
             RuleSet = new SchemaRuleSet
             {
                 DomainRules = [rule],
@@ -989,18 +989,18 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task AvroTaggedTransformer_OversizedOutputBuffer_IsReturnedAfterConsumerRelease()
     {
-        const int maxRetainedBufferSize = 1024 * 1024;
-        const string schemaText = """
+        const int MaxRetainedBufferSize = 1024 * 1024;
+        const string SchemaText = """
             {"type":"record","name":"LargePayload","fields":[
                 {"name":"secret","type":"bytes","confluent:tags":["PII"]}
             ]}
             """;
-        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
+        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(SchemaText);
         SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         var schema = new Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = schemaText,
+            SchemaString = SchemaText,
             RuleSet = new SchemaRuleSet
             {
                 DomainRules = [rule],
@@ -1013,7 +1013,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         ReadOnlyMemory<byte> transformed = transformer.Transform(
             WriteAvroRecord(avroSchema, [1]),
             context,
-            new byte[maxRetainedBufferSize + 1],
+            new byte[MaxRetainedBufferSize + 1],
             static (_, _, replacement) => replacement);
         ReadOnlyMemory<byte> consumed = transformer.Transform(
             transformed,
@@ -1025,19 +1025,19 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         byte[]?[] outputs = GetAvroWorkspaceOutputs();
 
         await Assert.That(outputs.Where(static output => output is not null).All(
-            output => output!.Length <= maxRetainedBufferSize)).IsTrue();
+            output => output!.Length <= MaxRetainedBufferSize)).IsTrue();
     }
 
     [Test]
     public async Task AvroTaggedTransformer_IgnoredFailurePreservesOversizedPriorPayload()
     {
-        const int maxRetainedBufferSize = 1024 * 1024;
-        const string schemaText = """
+        const int MaxRetainedBufferSize = 1024 * 1024;
+        const string SchemaText = """
             {"type":"record","name":"RollbackPayload","fields":[
                 {"name":"secret","type":"bytes","confluent:tags":["PII"]}
             ]}
             """;
-        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
+        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(SchemaText);
         var tags = new HashSet<string>(StringComparer.Ordinal) { "PII" };
         var expandRule = new SchemaRule
         {
@@ -1059,7 +1059,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         var schema = new Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = schemaText,
+            SchemaString = SchemaText,
             RuleSet = new SchemaRuleSet
             {
                 DomainRules = [expandRule, failingRule],
@@ -1067,7 +1067,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             }
         };
         var transformer = AvroTaggedFieldTransformer.Get(avroSchema, schema);
-        byte[] replacement = new byte[maxRetainedBufferSize + 1];
+        byte[] replacement = new byte[MaxRetainedBufferSize + 1];
         replacement.AsSpan().Fill(0xA5);
         var executor = new SchemaRegistryRuleExecutor(
         [
@@ -1092,18 +1092,18 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task AvroTaggedTransformer_OversizedTemporaryBuffer_IsNotRetained()
     {
-        const int maxRetainedBufferSize = 1024 * 1024;
-        const string schemaText = """
+        const int MaxRetainedBufferSize = 1024 * 1024;
+        const string SchemaText = """
             {"type":"record","name":"LargeStringPayload","fields":[
                 {"name":"secret","type":"string","confluent:tags":["PII"]}
             ]}
             """;
-        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
+        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(SchemaText);
         SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         var schema = new Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = schemaText,
+            SchemaString = SchemaText,
             RuleSet = new SchemaRuleSet
             {
                 DomainRules = [rule],
@@ -1114,10 +1114,10 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         ReadOnlyMemory<byte> transformed = transformer.Transform(
             WriteAvroStringRecord(avroSchema, "initial"),
             CreateHandlerContext(rule, schema),
-            new byte[maxRetainedBufferSize + 1],
+            new byte[MaxRetainedBufferSize + 1],
             static (_, _, replacement) => replacement);
         object workspace = typeof(AvroTaggedFieldTransformer)
-            .GetField("t_workspace", BindingFlags.NonPublic | BindingFlags.Static)!
+            .GetField("s_threadWorkspace", BindingFlags.NonPublic | BindingFlags.Static)!
             .GetValue(null)!;
         byte[]? temporary = (byte[]?)workspace.GetType()
             .GetField("_temporary", BindingFlags.NonPublic | BindingFlags.Instance)!
@@ -1130,18 +1130,18 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task AvroTaggedTransformerProvider_ConcurrentSchemas_KeepCachePairAtomic()
     {
-        const string firstSchemaText = """
+        const string FirstSchemaText = """
             {"type":"record","name":"First","fields":[
                 {"name":"secret","type":"string","confluent:tags":["PII"]}
             ]}
             """;
-        const string secondSchemaText = """
+        const string SecondSchemaText = """
             {"type":"record","name":"Second","fields":[
                 {"name":"value","type":"bytes","confluent:tags":["PII"]}
             ]}
             """;
-        var first = new Schema { SchemaType = SchemaType.Avro, SchemaString = firstSchemaText };
-        var second = new Schema { SchemaType = SchemaType.Avro, SchemaString = secondSchemaText };
+        var first = new Schema { SchemaType = SchemaType.Avro, SchemaString = FirstSchemaText };
+        var second = new Schema { SchemaType = SchemaType.Avro, SchemaString = SecondSchemaText };
         var provider = new AvroTaggedFieldTransformerProvider();
         FieldInfo registrySchemaField = typeof(AvroTaggedFieldTransformer)
             .GetField("_registrySchema", BindingFlags.NonPublic | BindingFlags.Instance)!;
@@ -1211,12 +1211,12 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task AvroTaggedTransformerProvider_UsesOwnerAliasesWithPayloadLayout()
     {
-        const string payloadSchemaText = """
+        const string PayloadSchemaText = """
             {"type":"record","name":"MigratedPayment","namespace":"test","fields":[
                 {"name":"secret","type":"bytes"}
             ]}
             """;
-        const string ownerSchemaText = """
+        const string OwnerSchemaText = """
             {"type":"record","name":"MigratedPayment","namespace":"test","fields":[
                 {"name":"prefix","type":"string","default":""},
                 {"name":"renamed_secret","aliases":["secret"],"type":"bytes"}
@@ -1226,12 +1226,12 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         var payloadSchema = new Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = payloadSchemaText
+            SchemaString = PayloadSchemaText
         };
         var ownerSchema = new Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = ownerSchemaText,
+            SchemaString = OwnerSchemaText,
             Metadata = new SchemaMetadata
             {
                 Tags = new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
@@ -1246,7 +1246,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 HasFixedRuleCollections = true
             }
         };
-        var avroPayloadSchema = (Avro.RecordSchema)AvroSchema.Parse(payloadSchemaText);
+        var avroPayloadSchema = (Avro.RecordSchema)AvroSchema.Parse(PayloadSchemaText);
         ISchemaRegistryTaggedFieldTransformer transformer = new AvroTaggedFieldTransformerProvider().Get(payloadSchema, ownerSchema);
 
         ReadOnlyMemory<byte> transformed = transformer.Transform(
@@ -1261,7 +1261,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task AvroTaggedTransformerProvider_UsesNamedAliasesInsideUnions()
     {
-        const string payloadSchemaText = """
+        const string PayloadSchemaText = """
             {"type":"record","name":"Envelope","namespace":"test","fields":[
                 {"name":"value","type":["null",{
                     "type":"record","name":"OldValue","fields":[
@@ -1270,7 +1270,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 }]}
             ]}
             """;
-        const string ownerSchemaText = """
+        const string OwnerSchemaText = """
             {"type":"record","name":"Envelope","namespace":"test","fields":[
                 {"name":"value","type":["null",{
                     "type":"record","name":"NewValue","aliases":["OldValue"],"fields":[
@@ -1280,11 +1280,11 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             ]}
             """;
         SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
-        var payloadSchema = new Schema { SchemaType = SchemaType.Avro, SchemaString = payloadSchemaText };
+        var payloadSchema = new Schema { SchemaType = SchemaType.Avro, SchemaString = PayloadSchemaText };
         var ownerSchema = new Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = ownerSchemaText,
+            SchemaString = OwnerSchemaText,
             RuleSet = new SchemaRuleSet
             {
                 MigrationRules = [rule],
@@ -1305,7 +1305,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task AvroTaggedTransformerProvider_UsesOwnerNullableUnionForDirectPayloadRecord()
     {
-        const string payloadSchemaText = """
+        const string PayloadSchemaText = """
             {"type":"record","name":"NullableOwnerEnvelope","namespace":"test","fields":[
                 {"name":"profile","type":{
                     "type":"record","name":"NullableOwnerProfile","fields":[
@@ -1314,7 +1314,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 }}
             ]}
             """;
-        const string ownerSchemaText = """
+        const string OwnerSchemaText = """
             {"type":"record","name":"NullableOwnerEnvelope","namespace":"test","fields":[
                 {"name":"profile","type":["null",{
                     "type":"record","name":"NullableOwnerProfile","fields":[
@@ -1324,11 +1324,11 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             ]}
             """;
         SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
-        var payloadSchema = new Schema { SchemaType = SchemaType.Avro, SchemaString = payloadSchemaText };
+        var payloadSchema = new Schema { SchemaType = SchemaType.Avro, SchemaString = PayloadSchemaText };
         var ownerSchema = new Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = ownerSchemaText,
+            SchemaString = OwnerSchemaText,
             RuleSet = new SchemaRuleSet
             {
                 MigrationRules = [rule],
@@ -1349,7 +1349,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task AvroTaggedTransformerProvider_UsesDirectOwnerForPayloadNullableUnion()
     {
-        const string payloadSchemaText = """
+        const string PayloadSchemaText = """
             {"type":"record","name":"DirectOwnerEnvelope","namespace":"test","fields":[
                 {"name":"profile","type":["null",{
                     "type":"record","name":"DirectOwnerProfile","fields":[
@@ -1358,7 +1358,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 }]}
             ]}
             """;
-        const string ownerSchemaText = """
+        const string OwnerSchemaText = """
             {"type":"record","name":"DirectOwnerEnvelope","namespace":"test","fields":[
                 {"name":"profile","type":{
                     "type":"record","name":"DirectOwnerProfile","fields":[
@@ -1368,11 +1368,11 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             ]}
             """;
         SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
-        var payloadSchema = new Schema { SchemaType = SchemaType.Avro, SchemaString = payloadSchemaText };
+        var payloadSchema = new Schema { SchemaType = SchemaType.Avro, SchemaString = PayloadSchemaText };
         var ownerSchema = new Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = ownerSchemaText,
+            SchemaString = OwnerSchemaText,
             RuleSet = new SchemaRuleSet
             {
                 MigrationRules = [rule],
@@ -1393,7 +1393,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task AvroTaggedTransformerProvider_SkipsReusedRecordAbsentFromOwnerSchema()
     {
-        const string payloadSchemaText = """
+        const string PayloadSchemaText = """
             {"type":"record","name":"SharedEnvelope","namespace":"test","fields":[
                 {"name":"removed","type":{"type":"record","name":"SharedSecret","fields":[
                     {"name":"secret","type":"bytes"}
@@ -1401,7 +1401,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 {"name":"kept","type":"SharedSecret"}
             ]}
             """;
-        const string ownerSchemaText = """
+        const string OwnerSchemaText = """
             {"type":"record","name":"SharedEnvelope","namespace":"test","fields":[
                 {"name":"kept","type":{"type":"record","name":"SharedSecret","fields":[
                     {"name":"secret","type":"bytes","confluent:tags":["PII"]}
@@ -1409,11 +1409,11 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             ]}
             """;
         SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
-        var payloadSchema = new Schema { SchemaType = SchemaType.Avro, SchemaString = payloadSchemaText };
+        var payloadSchema = new Schema { SchemaType = SchemaType.Avro, SchemaString = PayloadSchemaText };
         var ownerSchema = new Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = ownerSchemaText,
+            SchemaString = OwnerSchemaText,
             RuleSet = new SchemaRuleSet
             {
                 MigrationRules = [rule],
@@ -1421,7 +1421,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             }
         };
         ISchemaRegistryTaggedFieldTransformer transformer = new AvroTaggedFieldTransformerProvider().Get(payloadSchema, ownerSchema);
-        var avroPayloadSchema = (Avro.RecordSchema)AvroSchema.Parse(payloadSchemaText);
+        var avroPayloadSchema = (Avro.RecordSchema)AvroSchema.Parse(PayloadSchemaText);
         var sharedSchema = (Avro.RecordSchema)avroPayloadSchema["removed"].Schema;
         var removed = new GenericRecord(sharedSchema);
         removed.Add("secret", new byte[] { 1 });
@@ -1453,7 +1453,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task AvroTaggedTransformerProvider_PreservesDistinctOwnersForReusedRecord()
     {
-        const string payloadSchemaText = """
+        const string PayloadSchemaText = """
             {"type":"record","name":"PairEnvelope","namespace":"test","fields":[
                 {"name":"first","type":{"type":"record","name":"SharedSecret","fields":[
                     {"name":"secret","type":"bytes"}
@@ -1461,7 +1461,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 {"name":"second","type":"SharedSecret"}
             ]}
             """;
-        const string ownerSchemaText = """
+        const string OwnerSchemaText = """
             {"type":"record","name":"PairEnvelope","namespace":"test","fields":[
                 {"name":"first","type":{"type":"record","name":"FirstSecret","aliases":["SharedSecret"],"fields":[
                     {"name":"secret","type":"bytes"}
@@ -1472,11 +1472,11 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             ]}
             """;
         SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
-        var payloadSchema = new Schema { SchemaType = SchemaType.Avro, SchemaString = payloadSchemaText };
+        var payloadSchema = new Schema { SchemaType = SchemaType.Avro, SchemaString = PayloadSchemaText };
         var ownerSchema = new Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = ownerSchemaText,
+            SchemaString = OwnerSchemaText,
             RuleSet = new SchemaRuleSet
             {
                 MigrationRules = [rule],
@@ -1484,7 +1484,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             }
         };
         ISchemaRegistryTaggedFieldTransformer transformer = new AvroTaggedFieldTransformerProvider().Get(payloadSchema, ownerSchema);
-        var avroPayloadSchema = (Avro.RecordSchema)AvroSchema.Parse(payloadSchemaText);
+        var avroPayloadSchema = (Avro.RecordSchema)AvroSchema.Parse(PayloadSchemaText);
         var sharedSchema = (Avro.RecordSchema)avroPayloadSchema["first"].Schema;
         var first = new GenericRecord(sharedSchema);
         first.Add("secret", new byte[] { 1 });
@@ -1560,12 +1560,12 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task AvroDeserializer_UseLatestVersion_DecryptsWriterPayloadBeforeSchemaResolution()
     {
-        const string writerSchemaText = """
+        const string WriterSchemaText = """
             {"type":"record","name":"VersionedPayment","namespace":"test","fields":[
                 {"name":"secret","type":"string","confluent:tags":["PII"]}
             ]}
             """;
-        const string readerSchemaText = """
+        const string ReaderSchemaText = """
             {"type":"record","name":"VersionedPayment","namespace":"test","fields":[
                 {"name":"prefix","type":"string","default":""},
                 {"name":"secret","type":"string","confluent:tags":["PII"]}
@@ -1581,14 +1581,14 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         _ = await client.RegisterSchemaAsync("versioned-payments-value", new Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = writerSchemaText,
+            SchemaString = WriterSchemaText,
             RuleSet = new SchemaRuleSet { EncodingRules = [writerRule] }
         });
         var executor = new SchemaRegistryRuleExecutor([CreateHandler(client)]);
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(
             client,
             new AvroSerializerConfig { AutoRegisterSchemas = false, RuleExecutor = executor });
-        var writerSchema = (Avro.RecordSchema)AvroSchema.Parse(writerSchemaText);
+        var writerSchema = (Avro.RecordSchema)AvroSchema.Parse(WriterSchemaText);
         var record = new GenericRecord(writerSchema);
         record.Add("secret", "versioned-secret");
         var output = new ArrayBufferWriter<byte>();
@@ -1602,7 +1602,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         _ = await client.RegisterSchemaAsync("versioned-payments-value", new Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = readerSchemaText,
+            SchemaString = ReaderSchemaText,
             RuleSet = new SchemaRuleSet { DomainRules = [readerRule] }
         });
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(
@@ -1617,7 +1617,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task AvroSerializer_TaggedFixedField_IsRejected()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
                 "type": "record",
                 "name": "FixedPayment",
@@ -1642,14 +1642,14 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         _ = await client.RegisterSchemaAsync("fixed-payments-value", new Schema
         {
             SchemaType = SchemaType.Avro,
-            SchemaString = schemaText,
+            SchemaString = SchemaText,
             RuleSet = new SchemaRuleSet { DomainRules = [rule] }
         });
         var executor = new SchemaRegistryRuleExecutor([CreateHandler(client)]);
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(
             client,
             new AvroSerializerConfig { AutoRegisterSchemas = false, RuleExecutor = executor });
-        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
+        var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(SchemaText);
         var record = new GenericRecord(avroSchema);
         record.Add("seed", new GenericFixed((Avro.FixedSchema)avroSchema["seed"].Schema, new byte[16]));
         record.Add("account", new Avro.AvroDecimal(new System.Numerics.BigInteger(123_45), 2));
@@ -1815,20 +1815,20 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task TransformSerializedPayload_OversizedWorkspaceBuffers_AreNotRetained()
     {
-        const int maxRetainedBufferSize = 1024 * 1024;
+        const int MaxRetainedBufferSize = 1024 * 1024;
         SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         SchemaRegistryCsfleRuleHandler handler = CreateHandler(CreateDekClient());
         SchemaRegistryRuleHandlerContext context = CreateHandlerContext(rule, CreateTaggedSchema(rule));
-        string value = new string('x', maxRetainedBufferSize + 1);
+        string value = new string('x', MaxRetainedBufferSize + 1);
         byte[] payload = Encoding.UTF8.GetBytes($"{{\"ssn\":\"{value}\"}}");
 
         ReadOnlyMemory<byte> encrypted = handler.TransformSerializedPayload(payload, context);
         (byte[]?[] outputs, byte[]?[] temporaries) = GetWorkspaceBuffers(handler);
 
         await Assert.That(outputs.Where(static buffer => buffer is not null).All(
-            buffer => buffer!.Length <= maxRetainedBufferSize)).IsTrue();
+            buffer => buffer!.Length <= MaxRetainedBufferSize)).IsTrue();
         await Assert.That(temporaries.Where(static buffer => buffer is not null).All(
-            buffer => buffer!.Length <= maxRetainedBufferSize)).IsTrue();
+            buffer => buffer!.Length <= MaxRetainedBufferSize)).IsTrue();
         GC.KeepAlive(encrypted);
     }
 
@@ -2018,14 +2018,14 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task TransformPayload_RotatingSubjects_BoundsDekCachesAndClearsEvictedKeys()
     {
-        const int subjectCount = 257;
+        const int SubjectCount = 257;
         FakeDekRegistryClient client = CreateDekClient();
         SchemaRegistryCsfleRuleHandler handler = CreateHandler(client);
         byte[] payload = "payload"u8.ToArray();
         byte[]? firstWriteKey = null;
         byte[]? firstReadKey = null;
 
-        for (int i = 0; i < subjectCount; i++)
+        for (int i = 0; i < SubjectCount; i++)
         {
             string subject = $"orders-{i}-value";
             byte[] key = new byte[32];
@@ -2334,7 +2334,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     {
         return new(client, [new LocalKmsProvider(new Dictionary<string, byte[]>(StringComparer.Ordinal)
         {
-            ["local://payments"] = KekMaterial
+            ["local://payments"] = s_kekMaterial
         })]);
     }
 
@@ -2674,7 +2674,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     private static byte[]?[] GetAvroWorkspaceOutputs()
     {
         object workspace = typeof(AvroTaggedFieldTransformer)
-            .GetField("t_workspace", BindingFlags.NonPublic | BindingFlags.Static)!
+            .GetField("s_threadWorkspace", BindingFlags.NonPublic | BindingFlags.Static)!
             .GetValue(null)!;
         return (byte[]?[])workspace.GetType()
             .GetField("_outputs", BindingFlags.NonPublic | BindingFlags.Instance)!
@@ -2684,7 +2684,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     private static object GetWorkspace(SchemaRegistryCsfleRuleHandler handler)
     {
         object workspaces = typeof(SchemaRegistryCsfleRuleHandler)
-            .GetField("t_workspaces", BindingFlags.NonPublic | BindingFlags.Static)!
+            .GetField("s_threadWorkspaces", BindingFlags.NonPublic | BindingFlags.Static)!
             .GetValue(null)!;
         object?[] arguments = new object?[] { handler, null };
         bool found = (bool)workspaces.GetType().GetMethod("TryGetValue")!.Invoke(workspaces, arguments)!;

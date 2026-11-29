@@ -231,12 +231,12 @@ public class ProduceAllCompletionTests
     [Test]
     public async Task ManyConcurrentCompletions_AllHarvested()
     {
-        const int count = 1000;
+        const int Count = 1000;
         var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var completion = ProduceAllCompletion.Rent(count);
+        var completion = ProduceAllCompletion.Rent(Count);
 
-        var sources = new PooledValueTaskSource<RecordMetadata>[count];
-        for (int i = 0; i < count; i++)
+        var sources = new PooledValueTaskSource<RecordMetadata>[Count];
+        for (int i = 0; i < Count; i++)
         {
             sources[i] = pool.Rent();
             completion.Register(i, sources[i].Task);
@@ -244,12 +244,12 @@ public class ProduceAllCompletionTests
 
         ValueTask<RecordMetadata[]> aggregate = completion.WaitAsync();
 
-        Parallel.For(0, count, i => sources[i].SetResult(Metadata(i)));
+        Parallel.For(0, Count, i => sources[i].SetResult(Metadata(i)));
 
         RecordMetadata[] results = await aggregate;
 
-        await Assert.That(results.Length).IsEqualTo(count);
-        for (int i = 0; i < count; i++)
+        await Assert.That(results.Length).IsEqualTo(Count);
+        for (int i = 0; i < Count; i++)
         {
             await Assert.That(results[i].Offset).IsEqualTo(i);
         }

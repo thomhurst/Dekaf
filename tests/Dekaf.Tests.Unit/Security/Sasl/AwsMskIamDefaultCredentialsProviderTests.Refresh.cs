@@ -468,19 +468,19 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
 
     private sealed class CredentialEnvironment : IDisposable
     {
-        private static readonly string[] Names =
+        private static readonly string[] s_names =
         [
             "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_ROLE_ARN", "AWS_ROLE_SESSION_NAME",
             "AWS_WEB_IDENTITY_TOKEN_FILE", "AWS_REGION", "AWS_DEFAULT_REGION", "AWS_SHARED_CREDENTIALS_FILE", "AWS_CONFIG_FILE",
             "AWS_PROFILE", "AWS_CONTAINER_CREDENTIALS_FULL_URI", "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
             "AWS_CONTAINER_AUTHORIZATION_TOKEN", "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE", "AWS_EC2_METADATA_DISABLED"
         ];
-        private readonly EnvironmentSnapshot _snapshot = EnvironmentSnapshot.Capture(Names);
+        private readonly EnvironmentSnapshot _snapshot = EnvironmentSnapshot.Capture(s_names);
         private readonly List<string> _files = [];
 
         public CredentialEnvironment()
         {
-            foreach (string name in Names)
+            foreach (string name in s_names)
             {
                 Environment.SetEnvironmentVariable(name, null);
             }

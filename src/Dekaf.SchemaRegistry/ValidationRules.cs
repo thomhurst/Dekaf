@@ -182,49 +182,49 @@ internal readonly record struct ValidationResult(
 internal sealed class CompiledValidationRule
 {
     [ThreadStatic]
-    private static ValidationCelMemberSlot[]? t_memberValues;
+    private static ValidationCelMemberSlot[]? s_threadMemberValues;
 
     [ThreadStatic]
-    private static uint t_memberGeneration;
+    private static uint s_threadMemberGeneration;
 
     [ThreadStatic]
-    private static uint t_memberResolutionEpoch;
+    private static uint s_threadMemberResolutionEpoch;
 
     [ThreadStatic]
-    private static uint t_resolvedMemberEpoch;
+    private static uint s_threadResolvedMemberEpoch;
 
     [ThreadStatic]
-    private static uint t_resolvedMemberGeneration;
+    private static uint s_threadResolvedMemberGeneration;
 
     [ThreadStatic]
-    private static int t_resolvedMemberGroupId;
+    private static int s_threadResolvedMemberGroupId;
 
     [ThreadStatic]
-    private static int t_resolvedMemberStart;
+    private static int s_threadResolvedMemberStart;
 
     [ThreadStatic]
-    private static int t_resolvedMemberLength;
+    private static int s_threadResolvedMemberLength;
 
     [ThreadStatic]
-    private static ValidationCelSizeSlot[]? t_sizes;
+    private static ValidationCelSizeSlot[]? s_threadSizes;
 
     [ThreadStatic]
-    private static uint t_sizeGeneration;
+    private static uint s_threadSizeGeneration;
 
     [ThreadStatic]
-    private static ValidationCelEqualitySlot[]? t_equalities;
+    private static ValidationCelEqualitySlot[]? s_threadEqualities;
 
     [ThreadStatic]
-    private static ValidationCelValueResolutionFrame[]? t_valueResolutionFrames;
+    private static ValidationCelValueResolutionFrame[]? s_threadValueResolutionFrames;
 
     [ThreadStatic]
-    private static int t_valueResolutionDepth;
+    private static int s_threadValueResolutionDepth;
 
     [ThreadStatic]
-    private static ValidationCelEqualitySlots t_pairEqualities;
+    private static ValidationCelEqualitySlots s_threadPairEqualities;
 
     [ThreadStatic]
-    private static uint t_equalityGeneration;
+    private static uint s_threadEqualityGeneration;
 
     private readonly ValidationCelNode? _expression;
     private readonly string? _compilationError;
@@ -413,17 +413,17 @@ internal sealed class CompiledValidationRule
 
     internal static ValidationCelMemberValues GetMemberValues(int count)
     {
-        ValidationCelMemberSlot[]? values = t_memberValues;
+        ValidationCelMemberSlot[]? values = s_threadMemberValues;
         if (values is null || values.Length < count)
         {
-            t_memberValues = values = new ValidationCelMemberSlot[Math.Max(count, 8)];
+            s_threadMemberValues = values = new ValidationCelMemberSlot[Math.Max(count, 8)];
         }
 
-        uint generation = unchecked(++t_memberGeneration);
+        uint generation = unchecked(++s_threadMemberGeneration);
         if (generation == 0)
         {
             Array.Clear(values);
-            generation = ++t_memberGeneration;
+            generation = ++s_threadMemberGeneration;
         }
 
         return new ValidationCelMemberValues(values, generation);
@@ -431,17 +431,17 @@ internal sealed class CompiledValidationRule
 
     internal static ValidationCelSizeValues GetSizeValues(int count)
     {
-        ValidationCelSizeSlot[]? sizes = t_sizes;
+        ValidationCelSizeSlot[]? sizes = s_threadSizes;
         if (sizes is null || sizes.Length < count)
         {
-            t_sizes = sizes = new ValidationCelSizeSlot[Math.Max(count, 8)];
+            s_threadSizes = sizes = new ValidationCelSizeSlot[Math.Max(count, 8)];
         }
 
-        uint generation = unchecked(++t_sizeGeneration);
+        uint generation = unchecked(++s_threadSizeGeneration);
         if (generation == 0)
         {
             Array.Clear(sizes);
-            generation = ++t_sizeGeneration;
+            generation = ++s_threadSizeGeneration;
         }
 
         return new ValidationCelSizeValues(sizes, generation);
@@ -449,9 +449,9 @@ internal sealed class CompiledValidationRule
 
     internal static ValidationCelValueResolution BeginValueResolution()
     {
-        int index = t_valueResolutionDepth++;
+        int index = s_threadValueResolutionDepth++;
         int frameIndex = index - 1;
-        ValidationCelValueResolutionFrame[]? frames = t_valueResolutionFrames;
+        ValidationCelValueResolutionFrame[]? frames = s_threadValueResolutionFrames;
         if (frameIndex >= 0 && (frames is null || frames.Length <= frameIndex))
         {
             GrowValueResolutionFrames(frameIndex + 1);
@@ -460,13 +460,13 @@ internal sealed class CompiledValidationRule
         return new ValidationCelValueResolution(index);
     }
 
-    internal static bool HasActiveValueResolution => t_valueResolutionDepth != 0;
+    internal static bool HasActiveValueResolution => s_threadValueResolutionDepth != 0;
 
-    internal static int ValueResolutionDepth => t_valueResolutionDepth;
+    internal static int ValueResolutionDepth => s_threadValueResolutionDepth;
 
     internal static void RestoreValueResolutionDepth(int depth)
     {
-        t_valueResolutionDepth = depth;
+        s_threadValueResolutionDepth = depth;
     }
 
     internal static ValidationCelMemberValues GetMemberValues(
@@ -479,7 +479,7 @@ internal sealed class CompiledValidationRule
         }
 
         int index = resolution.Index - 1;
-        ref ValidationCelValueResolutionFrame frame = ref t_valueResolutionFrames![index];
+        ref ValidationCelValueResolutionFrame frame = ref s_threadValueResolutionFrames![index];
         ValidationCelMemberSlot[]? values = frame.MemberValues;
         if (values is null || values.Length < count)
         {
@@ -507,7 +507,7 @@ internal sealed class CompiledValidationRule
         }
 
         int index = resolution.Index - 1;
-        ref ValidationCelValueResolutionFrame frame = ref t_valueResolutionFrames![index];
+        ref ValidationCelValueResolutionFrame frame = ref s_threadValueResolutionFrames![index];
         ValidationCelSizeSlot[]? sizes = frame.SizeValues;
         if (sizes is null || sizes.Length < count)
         {
@@ -527,37 +527,37 @@ internal sealed class CompiledValidationRule
 
     internal static void EndValueResolution(ValidationCelValueResolution resolution)
     {
-        if (t_valueResolutionDepth != resolution.Index + 1)
+        if (s_threadValueResolutionDepth != resolution.Index + 1)
         {
             throw new InvalidOperationException("CEL value resolutions must be released in reverse order.");
         }
 
-        t_valueResolutionDepth--;
+        s_threadValueResolutionDepth--;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void GrowValueResolutionFrames(int count)
     {
         int length = Math.Max(count, 4);
-        Array.Resize(ref t_valueResolutionFrames, length);
+        Array.Resize(ref s_threadValueResolutionFrames, length);
     }
 
     internal static uint BeginEqualityResolution()
     {
-        ValidationCelEqualitySlot[]? equalities = t_equalities;
+        ValidationCelEqualitySlot[]? equalities = s_threadEqualities;
         if (equalities is null)
         {
-            t_equalities = equalities = new ValidationCelEqualitySlot[8];
+            s_threadEqualities = equalities = new ValidationCelEqualitySlot[8];
         }
 
-        if (unchecked(++t_equalityGeneration) == 0)
+        if (unchecked(++s_threadEqualityGeneration) == 0)
         {
             Array.Clear(equalities);
-            t_pairEqualities = default;
-            t_equalityGeneration = 1;
+            s_threadPairEqualities = default;
+            s_threadEqualityGeneration = 1;
         }
 
-        return t_equalityGeneration;
+        return s_threadEqualityGeneration;
     }
 
     internal static bool TryGetEquality(
@@ -572,7 +572,7 @@ internal sealed class CompiledValidationRule
         }
 
         EnsureEqualityCapacity(equalityIndex);
-        ref readonly ValidationCelEqualitySlot slot = ref t_equalities![equalityIndex];
+        ref readonly ValidationCelEqualitySlot slot = ref s_threadEqualities![equalityIndex];
         value = slot.Value;
         return slot.Generation == equalityGeneration;
     }
@@ -588,7 +588,7 @@ internal sealed class CompiledValidationRule
         }
 
         EnsureEqualityCapacity(equalityIndex);
-        ref ValidationCelEqualitySlot slot = ref t_equalities![equalityIndex];
+        ref ValidationCelEqualitySlot slot = ref s_threadEqualities![equalityIndex];
         slot.Value = value;
         slot.Generation = equalityGeneration;
     }
@@ -606,7 +606,7 @@ internal sealed class CompiledValidationRule
         }
 
         NormalizeEqualityIndexes(ref leftIndex, ref rightIndex);
-        ref readonly ValidationCelEqualitySlot slot = ref t_pairEqualities[GetEqualitySlot(leftIndex, rightIndex)];
+        ref readonly ValidationCelEqualitySlot slot = ref s_threadPairEqualities[GetEqualitySlot(leftIndex, rightIndex)];
         value = slot.Value;
         return slot.Generation == equalityGeneration &&
             slot.LeftIndex == leftIndex &&
@@ -625,7 +625,7 @@ internal sealed class CompiledValidationRule
         }
 
         NormalizeEqualityIndexes(ref leftIndex, ref rightIndex);
-        ref ValidationCelEqualitySlot slot = ref t_pairEqualities[GetEqualitySlot(leftIndex, rightIndex)];
+        ref ValidationCelEqualitySlot slot = ref s_threadPairEqualities[GetEqualitySlot(leftIndex, rightIndex)];
         slot.LeftIndex = leftIndex;
         slot.RightIndex = rightIndex;
         slot.Value = value;
@@ -648,14 +648,14 @@ internal sealed class CompiledValidationRule
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void EnsureEqualityCapacity(int equalityIndex)
     {
-        if ((uint)equalityIndex < (uint)t_equalities!.Length)
+        if ((uint)equalityIndex < (uint)s_threadEqualities!.Length)
         {
             return;
         }
 
-        ValidationCelEqualitySlot[]? equalities = t_equalities;
+        ValidationCelEqualitySlot[]? equalities = s_threadEqualities;
         Array.Resize(ref equalities, Math.Max(equalityIndex + 1, equalities.Length * 2));
-        t_equalities = equalities;
+        s_threadEqualities = equalities;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -663,18 +663,18 @@ internal sealed class CompiledValidationRule
         ValidationCelSizeValues current,
         int count)
     {
-        ValidationCelSizeSlot[]? sizes = t_sizes!;
+        ValidationCelSizeSlot[]? sizes = s_threadSizes!;
         Array.Resize(ref sizes, Math.Max(count, sizes.Length * 2));
-        t_sizes = sizes;
+        s_threadSizes = sizes;
         return new ValidationCelSizeValues(sizes, current.Generation);
     }
 
     internal static void BeginMemberResolution()
     {
-        if (unchecked(++t_memberResolutionEpoch) == 0)
+        if (unchecked(++s_threadMemberResolutionEpoch) == 0)
         {
-            t_memberResolutionEpoch = 1;
-            t_resolvedMemberEpoch = 0;
+            s_threadMemberResolutionEpoch = 1;
+            s_threadResolvedMemberEpoch = 0;
         }
     }
 
@@ -684,22 +684,22 @@ internal sealed class CompiledValidationRule
         int valueStart,
         ReadOnlyMemory<byte> value)
     {
-        if (t_resolvedMemberEpoch == t_memberResolutionEpoch &&
-            t_resolvedMemberGeneration == t_memberGeneration &&
-            t_resolvedMemberGroupId == memberGroupId &&
-            t_resolvedMemberStart == valueStart &&
-            t_resolvedMemberLength == value.Length)
+        if (s_threadResolvedMemberEpoch == s_threadMemberResolutionEpoch &&
+            s_threadResolvedMemberGeneration == s_threadMemberGeneration &&
+            s_threadResolvedMemberGroupId == memberGroupId &&
+            s_threadResolvedMemberStart == valueStart &&
+            s_threadResolvedMemberLength == value.Length)
         {
-            return new ValidationCelMemberValues(t_memberValues!, t_memberGeneration);
+            return new ValidationCelMemberValues(s_threadMemberValues!, s_threadMemberGeneration);
         }
 
         ValidationCelMemberValues memberValues = GetMemberValues(memberTable.Count);
         memberTable.Resolve(value, memberValues);
-        t_resolvedMemberEpoch = t_memberResolutionEpoch;
-        t_resolvedMemberGeneration = t_memberGeneration;
-        t_resolvedMemberGroupId = memberGroupId;
-        t_resolvedMemberStart = valueStart;
-        t_resolvedMemberLength = value.Length;
+        s_threadResolvedMemberEpoch = s_threadMemberResolutionEpoch;
+        s_threadResolvedMemberGeneration = s_threadMemberGeneration;
+        s_threadResolvedMemberGroupId = memberGroupId;
+        s_threadResolvedMemberStart = valueStart;
+        s_threadResolvedMemberLength = value.Length;
         return memberValues;
     }
 }
@@ -2612,7 +2612,7 @@ internal sealed class ValidationCelBinaryNode(
 
     private static int FormatExactFloating(double value, Span<byte> destination)
     {
-        const uint limbBase = 1_000_000_000;
+        const uint LimbBase = 1_000_000_000;
         ulong bits = BitConverter.DoubleToUInt64Bits(value);
         bool negative = (bits >> 63) != 0;
         int exponentBits = (int)(bits >> 52) & 0x7ff;
@@ -2638,8 +2638,8 @@ internal sealed class ValidationCelBinaryNode(
         int limbCount = 0;
         while (significand != 0)
         {
-            limbs[limbCount++] = (uint)(significand % limbBase);
-            significand /= limbBase;
+            limbs[limbCount++] = (uint)(significand % LimbBase);
+            significand /= LimbBase;
         }
 
         uint multiplier = binaryExponent < 0 ? 5u : 2u;
@@ -2650,8 +2650,8 @@ internal sealed class ValidationCelBinaryNode(
             for (int index = 0; index < limbCount; index++)
             {
                 ulong product = limbs[index] * (ulong)multiplier + carry;
-                limbs[index] = (uint)(product % limbBase);
-                carry = product / limbBase;
+                limbs[index] = (uint)(product % LimbBase);
+                carry = product / LimbBase;
             }
 
             if (carry != 0)
@@ -3444,50 +3444,50 @@ internal static class ValidationCelStrings
     private const int StackBufferLength = 256;
 
     [ThreadStatic]
-    private static ValidationCelStringSlot[]? t_values;
+    private static ValidationCelStringSlot[]? s_threadValues;
 
     [ThreadStatic]
-    private static byte[]? t_buffer;
+    private static byte[]? s_threadBuffer;
 
     [ThreadStatic]
-    private static int t_valueCount;
+    private static int s_threadValueCount;
 
     [ThreadStatic]
-    private static int t_maximumLength;
+    private static int s_threadMaximumLength;
 
     [ThreadStatic]
-    private static int t_written;
+    private static int s_threadWritten;
 
     [ThreadStatic]
-    private static uint t_generation;
+    private static uint s_threadGeneration;
 
     // Short strings keep the stack fast path. Long strings share one payload-sized pooled
     // buffer across sibling rules, so each referenced member is decoded at most once.
     internal static void Begin(int valueCount, int maximumLength)
     {
-        t_valueCount = valueCount;
-        t_maximumLength = maximumLength;
-        t_written = 0;
-        if (unchecked(++t_generation) != 0)
+        s_threadValueCount = valueCount;
+        s_threadMaximumLength = maximumLength;
+        s_threadWritten = 0;
+        if (unchecked(++s_threadGeneration) != 0)
         {
             return;
         }
 
-        if (t_values is not null)
+        if (s_threadValues is not null)
         {
-            Array.Clear(t_values);
+            Array.Clear(s_threadValues);
         }
 
-        t_generation = 1;
+        s_threadGeneration = 1;
     }
 
     internal static void End()
     {
-        byte[]? buffer = t_buffer;
-        t_buffer = null;
-        t_valueCount = 0;
-        t_maximumLength = 0;
-        t_written = 0;
+        byte[]? buffer = s_threadBuffer;
+        s_threadBuffer = null;
+        s_threadValueCount = 0;
+        s_threadMaximumLength = 0;
+        s_threadWritten = 0;
         if (buffer is not null)
         {
             ArrayPool<byte>.Shared.Return(buffer);
@@ -3600,37 +3600,37 @@ internal static class ValidationCelStrings
         }
 
         int valueIndex = value.SizeIndex;
-        if ((uint)valueIndex >= (uint)t_valueCount)
+        if ((uint)valueIndex >= (uint)s_threadValueCount)
         {
             throw Unsupported("CEL string cache index is invalid.");
         }
 
-        ValidationCelStringSlot[]? values = t_values;
-        if (values is null || values.Length < t_valueCount)
+        ValidationCelStringSlot[]? values = s_threadValues;
+        if (values is null || values.Length < s_threadValueCount)
         {
-            t_values = values = new ValidationCelStringSlot[Math.Max(t_valueCount, 8)];
+            s_threadValues = values = new ValidationCelStringSlot[Math.Max(s_threadValueCount, 8)];
         }
 
         ref ValidationCelStringSlot slot = ref values[valueIndex];
-        byte[]? buffer = t_buffer;
-        if (slot.Generation == t_generation)
+        byte[]? buffer = s_threadBuffer;
+        if (slot.Generation == s_threadGeneration)
         {
             return buffer!.AsSpan(slot.Start, slot.Length);
         }
 
         if (buffer is null)
         {
-            t_buffer = buffer = ArrayPool<byte>.Shared.Rent(Math.Max(t_maximumLength, 1));
+            s_threadBuffer = buffer = ArrayPool<byte>.Shared.Rent(Math.Max(s_threadMaximumLength, 1));
         }
 
         var reader = new Utf8JsonReader(value.Json.Span, ValidationCelJsonReader.Options);
         _ = reader.Read();
-        int start = t_written;
+        int start = s_threadWritten;
         int written = reader.CopyString(buffer.AsSpan(start));
         slot.Start = start;
         slot.Length = written;
-        slot.Generation = t_generation;
-        t_written += written;
+        slot.Generation = s_threadGeneration;
+        s_threadWritten += written;
         return buffer.AsSpan(start, written);
     }
 }

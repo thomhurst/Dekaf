@@ -668,14 +668,14 @@ public sealed class TransactionTests
         Func<bool> isValid,
         CancellationToken cancellationToken)
     {
-        const int rounds = 20_000;
+        const int Rounds = 20_000;
         int lost = 0;
         int round = 0;
         int secondDone = 0;
 
         var secondThread = new Thread(() =>
         {
-            for (int i = 1; i <= rounds; i++)
+            for (int i = 1; i <= Rounds; i++)
             {
                 GcSafeSpin.UntilAtLeast(ref round, i);
                 Thread.SpinWait((i / 16) % 16);
@@ -688,7 +688,7 @@ public sealed class TransactionTests
         };
         secondThread.Start();
 
-        for (int i = 1; i <= rounds && !cancellationToken.IsCancellationRequested; i++)
+        for (int i = 1; i <= Rounds && !cancellationToken.IsCancellationRequested; i++)
         {
             reset();
             Volatile.Write(ref round, i);
@@ -3504,9 +3504,9 @@ public sealed class TransactionTests
     /// </summary>
     private static Queue<Exception> RepeatedFailures(Func<Exception> failure)
     {
-        const int count = 64;
-        var failures = new Queue<Exception>(count);
-        for (int i = 0; i < count; i++)
+        const int Count = 64;
+        var failures = new Queue<Exception>(Count);
+        for (int i = 0; i < Count; i++)
         {
             failures.Enqueue(failure());
         }
@@ -3566,17 +3566,17 @@ public sealed class TransactionTests
 
     private static void SetInstanceField<T>(object target, string name, T value)
     {
-        const BindingFlags instanceFieldFlags =
+        const BindingFlags InstanceFieldFlags =
             BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
-        FieldInfo? field = target.GetType().GetField(name, instanceFieldFlags);
+        FieldInfo? field = target.GetType().GetField(name, InstanceFieldFlags);
         field!.SetValue(target, value);
     }
 
     private static T GetInstanceField<T>(object target, string name)
     {
-        const BindingFlags instanceFieldFlags =
+        const BindingFlags InstanceFieldFlags =
             BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
-        FieldInfo? field = target.GetType().GetField(name, instanceFieldFlags);
+        FieldInfo? field = target.GetType().GetField(name, InstanceFieldFlags);
         return (T)field!.GetValue(target)!;
     }
 

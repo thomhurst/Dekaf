@@ -103,16 +103,16 @@ public class PartitionedOffsetGapTests
     [Test]
     public async Task RandomCompletionOrder_MatchesDeliveredPrefixAndIgnoresDuplicates()
     {
-        const int count = 512;
+        const int Count = 512;
         var random = new Random(3047);
         for (int round = 0; round < 20; round++)
         {
             PartitionLane<string, string> lane = CreateLane();
-            var messages = new ConsumeResult<string, string>[count];
-            int[] order = new int[count];
-            bool[] done = new bool[count];
+            var messages = new ConsumeResult<string, string>[Count];
+            int[] order = new int[Count];
+            bool[] done = new bool[Count];
             long offset = 1000;
-            for (int index = 0; index < count; index++)
+            for (int index = 0; index < Count; index++)
             {
                 offset += random.Next(1, 100);
                 messages[index] = Deliver(lane, offset, index);
@@ -125,7 +125,7 @@ public class PartitionedOffsetGapTests
             {
                 lane.MarkProcessed(messages[index]);
                 done[index] = true;
-                while (prefix + 1 < count && done[prefix + 1])
+                while (prefix + 1 < Count && done[prefix + 1])
                 {
                     prefix++;
                 }
@@ -149,12 +149,12 @@ public class PartitionedOffsetGapTests
     [Test]
     public async Task ConcurrentPublicationAndCompletion_PreservesDeliveredPredecessors()
     {
-        const int count = 10_000;
+        const int Count = 10_000;
         PartitionLane<string, string> lane = CreateLane();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var writer = Task.Run(async () =>
         {
-            for (int index = 0; index < count; index++)
+            for (int index = 0; index < Count; index++)
             {
                 var message = new ConsumeResult<string, string>("gaps", 0, 10 + index * 2L,
                     "key", "value", null, 0, TimestampType.CreateTime, index);
@@ -164,7 +164,7 @@ public class PartitionedOffsetGapTests
                 }
             }
         }, timeout.Token);
-        for (int index = 0; index < count; index++)
+        for (int index = 0; index < Count; index++)
         {
             ConsumeResult<string, string> message;
             while (!lane.TryReadMessage(out message))

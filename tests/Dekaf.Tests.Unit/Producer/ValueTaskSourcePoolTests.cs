@@ -172,12 +172,12 @@ public class ValueTaskSourcePoolTests
     [Test]
     public async Task Pool_RespectsMaxSize()
     {
-        const int maxSize = 5;
-        var pool = new ValueTaskSourcePool<int>(maxPoolSize: maxSize);
+        const int MaxSize = 5;
+        var pool = new ValueTaskSourcePool<int>(maxPoolSize: MaxSize);
 
         // Create more sources than the max pool size
         var sources = new List<PooledValueTaskSource<int>>();
-        for (int i = 0; i < maxSize + 3; i++)
+        for (int i = 0; i < MaxSize + 3; i++)
         {
             sources.Add(pool.Rent());
         }
@@ -204,7 +204,7 @@ public class ValueTaskSourcePoolTests
             }
         }
 
-        await Assert.That(reusedCount).IsEqualTo(maxSize);
+        await Assert.That(reusedCount).IsEqualTo(MaxSize);
         foreach (PooledValueTaskSource<int> source in secondRent)
         {
             source.SetResult(2);
@@ -341,15 +341,15 @@ public class ValueTaskSourcePoolTests
         // Stress test with many concurrent operations
         var pool = new ValueTaskSourcePool<int>(maxPoolSize: 50);
         int completedCount = 0;
-        const int operationCount = 1000;
-        const int threadCount = 20;
+        const int OperationCount = 1000;
+        const int ThreadCount = 20;
 
         var tasks = new List<Task>();
-        for (int t = 0; t < threadCount; t++)
+        for (int t = 0; t < ThreadCount; t++)
         {
             tasks.Add(Task.Run(async () =>
             {
-                for (int i = 0; i < operationCount / threadCount; i++)
+                for (int i = 0; i < OperationCount / ThreadCount; i++)
                 {
                     PooledValueTaskSource<int> source = pool.Rent();
                     source.SetResult(i);
@@ -361,7 +361,7 @@ public class ValueTaskSourcePoolTests
 
         await Task.WhenAll(tasks).ConfigureAwait(false);
 
-        await Assert.That(completedCount).IsEqualTo(operationCount);
+        await Assert.That(completedCount).IsEqualTo(OperationCount);
     }
 
     [Test]
@@ -451,14 +451,14 @@ public class ValueTaskSourcePoolTests
     [Test]
     public async Task ConcurrentRentAndReturn_MaintainsConsistency()
     {
-        const int maxPoolSize = 100;
-        const int workerCount = 10;
-        var pool = new ValueTaskSourcePool<int>(maxPoolSize);
-        var barrier = new Barrier(workerCount);
+        const int MaxPoolSize = 100;
+        const int WorkerCount = 10;
+        var pool = new ValueTaskSourcePool<int>(MaxPoolSize);
+        var barrier = new Barrier(WorkerCount);
         var tasks = new List<Task>();
 
         // Concurrent workers exercise the shared storage.
-        for (int t = 0; t < workerCount; t++)
+        for (int t = 0; t < WorkerCount; t++)
         {
             tasks.Add(Task.Run(async () =>
             {

@@ -108,12 +108,12 @@ public class OAuthBearerKafkaContainer : KafkaTestContainer
 
     private static string BuildUnsecuredJws(string subject, DateTimeOffset issuedAt, DateTimeOffset expiresAt)
     {
-        const string header = """{"alg":"none"}""";
+        const string Header = """{"alg":"none"}""";
         string payload =
             $$"""{"sub":"{{subject}}","iat":{{issuedAt.ToUnixTimeSeconds()}},"exp":{{expiresAt.ToUnixTimeSeconds()}}}""";
 
         // Unsecured JWS compact serialization: BASE64URL(header).BASE64URL(payload).<empty signature>
-        return $"{Base64UrlEncode(header)}.{Base64UrlEncode(payload)}.";
+        return $"{Base64UrlEncode(Header)}.{Base64UrlEncode(payload)}.";
     }
 
     private static string Base64UrlEncode(string value)

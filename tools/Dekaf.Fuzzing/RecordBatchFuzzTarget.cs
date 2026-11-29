@@ -17,9 +17,9 @@ public static class RecordBatchFuzzTarget
     internal const int MaxOutputLength = 4 * 1024 * 1024;
     internal static readonly int OperationCount = Enum.GetValues<RecordBatchFuzzOperation>().Length;
 
-    private static readonly IReadOnlyDictionary<RecordBatchFuzzOperation, ICompressionCodec> Codecs =
+    private static readonly IReadOnlyDictionary<RecordBatchFuzzOperation, ICompressionCodec> s_codecs =
         CreateCodecs();
-    private static readonly CompressionCodecRegistry BatchCodecs = CreateBatchCodecs();
+    private static readonly CompressionCodecRegistry s_batchCodecs = CreateBatchCodecs();
 
     public static void Run(ReadOnlySpan<byte> input)
     {
@@ -92,7 +92,7 @@ public static class RecordBatchFuzzTarget
 
     internal static CompressionType? GetCompressionType(RecordBatchFuzzOperation operation)
     {
-        return Codecs.TryGetValue(operation, out ICompressionCodec? codec) ? codec.Type : null;
+        return s_codecs.TryGetValue(operation, out ICompressionCodec? codec) ? codec.Type : null;
     }
 
     private static void Execute(RecordBatchFuzzOperation operation, bool segmented, ReadOnlySpan<byte> payload)
@@ -110,13 +110,13 @@ public static class RecordBatchFuzzTarget
         }
 
         var output = new OutputLimitedBufferWriter(MaxOutputLength);
-        Codecs[operation].Decompress(CreateSequence(payload, segmented), output);
+        s_codecs[operation].Decompress(CreateSequence(payload, segmented), output);
     }
 
     private static void ExecuteRecordBatch(ReadOnlySequence<byte> input)
     {
         var reader = new KafkaProtocolReader(input);
-        using var batch = RecordBatch.Read(ref reader, BatchCodecs, checked((int)input.Length));
+        using var batch = RecordBatch.Read(ref reader, s_batchCodecs, checked((int)input.Length));
 
         foreach (Record record in batch.Records)
         {
@@ -179,7 +179,7 @@ public static class RecordBatchFuzzTarget
     private static CompressionCodecRegistry CreateBatchCodecs()
     {
         var registry = new CompressionCodecRegistry();
-        foreach (ICompressionCodec codec in Codecs.Values)
+        foreach (ICompressionCodec codec in s_codecs.Values)
         {
             registry.Register(new OutputLimitedCompressionCodec(codec));
         }

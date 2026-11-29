@@ -14,7 +14,7 @@ public sealed class AdminClientStreamsGroupManagementTests
     private const string SecondGroup = "streams-b";
     private const string ThirdGroup = "streams-c";
     private const string Topic = "input";
-    private static readonly Guid TopicId = Guid.Parse("00112233-4455-6677-8899-aabbccddeeff");
+    private static readonly Guid s_topicId = Guid.Parse("00112233-4455-6677-8899-aabbccddeeff");
 
     [Test]
     public async Task Operations_RejectInvalidInputs()
@@ -115,7 +115,7 @@ public sealed class AdminClientStreamsGroupManagementTests
                             [
                                 new OffsetFetchResponseTopic
                                 {
-                                    TopicId = TopicId,
+                                    TopicId = s_topicId,
                                     Partitions =
                                     [
                                         Offset(0, 42, ErrorCode.None),
@@ -145,7 +145,7 @@ public sealed class AdminClientStreamsGroupManagementTests
         await connection.Received(1).SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
             Arg.Is<OffsetFetchRequest>(request =>
                 request != null && request.RequireStable && request.Groups!.Count == 2 &&
-                request.Groups.All(group => group.Topics![0].TopicId == TopicId)),
+                request.Groups.All(group => group.Topics![0].TopicId == s_topicId)),
             10,
             Arg.Any<CancellationToken>());
     }
@@ -346,7 +346,7 @@ public sealed class AdminClientStreamsGroupManagementTests
                         [
                             new OffsetFetchResponseTopic
                             {
-                                TopicId = TopicId,
+                                TopicId = s_topicId,
                                 Partitions = [Offset(0, 42, ErrorCode.None)]
                             }
                         ]
@@ -518,7 +518,7 @@ public sealed class AdminClientStreamsGroupManagementTests
                                 [
                                     new OffsetFetchResponseTopic
                                     {
-                                        TopicId = TopicId,
+                                        TopicId = s_topicId,
                                         Partitions = [Offset(0, 20, ErrorCode.None)]
                                     }
                                 ]
@@ -537,7 +537,7 @@ public sealed class AdminClientStreamsGroupManagementTests
                             [
                                 new OffsetFetchResponseTopic
                                 {
-                                    TopicId = TopicId,
+                                    TopicId = s_topicId,
                                     Partitions = [Offset(0, 30, ErrorCode.None)]
                                 }
                             ]
@@ -581,7 +581,7 @@ public sealed class AdminClientStreamsGroupManagementTests
                         [
                             new OffsetFetchResponseTopic
                             {
-                                TopicId = TopicId,
+                                TopicId = s_topicId,
                                 Partitions = [Offset(0, 42, ErrorCode.None)]
                             }
                         ]
@@ -623,7 +623,7 @@ public sealed class AdminClientStreamsGroupManagementTests
                         [
                             new OffsetFetchResponseTopic
                             {
-                                TopicId = TopicId,
+                                TopicId = s_topicId,
                                 Partitions = [Offset(0, 42, ErrorCode.None)]
                             }
                         ]
@@ -670,7 +670,7 @@ public sealed class AdminClientStreamsGroupManagementTests
                             [
                                 new OffsetFetchResponseTopic
                                 {
-                                    TopicId = TopicId,
+                                    TopicId = s_topicId,
                                     Partitions = [Offset(0, 42, ErrorCode.None)]
                                 }
                             ]
@@ -740,7 +740,7 @@ public sealed class AdminClientStreamsGroupManagementTests
     [Test]
     public async Task ListStreamsGroupOffsetsAsync_RetriesMissingTopicIdAfterMetadataRefresh()
     {
-        const string refreshedTopic = "created-after-cache";
+        const string RefreshedTopic = "created-after-cache";
         var refreshedTopicId = Guid.Parse("ffeeddcc-bbaa-9988-7766-554433221100");
         (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         SetupFindCoordinator(connection);
@@ -749,8 +749,8 @@ public sealed class AdminClientStreamsGroupManagementTests
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(MetadataResponseFor(
-                (Topic, TopicId),
-                (refreshedTopic, refreshedTopicId))));
+                (Topic, s_topicId),
+                (RefreshedTopic, refreshedTopicId))));
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(),
                 10,
@@ -768,7 +768,7 @@ public sealed class AdminClientStreamsGroupManagementTests
                             [
                                 new OffsetFetchResponseTopic
                                 {
-                                    TopicId = TopicId,
+                                    TopicId = s_topicId,
                                     Partitions = [Offset(0, 42, ErrorCode.None)]
                                 }
                             ]
@@ -794,7 +794,7 @@ public sealed class AdminClientStreamsGroupManagementTests
                         }
                     ]
                 }));
-        var refreshed = new TopicPartition(refreshedTopic, 0);
+        var refreshed = new TopicPartition(RefreshedTopic, 0);
         var cached = new TopicPartition(Topic, 0);
 
         IReadOnlyDictionary<string, StreamsGroupOffsetsResult> results = await admin.ListStreamsGroupOffsetsAsync(
@@ -851,7 +851,7 @@ public sealed class AdminClientStreamsGroupManagementTests
                 [
                     new OffsetCommitResponseTopic
                     {
-                        TopicId = TopicId,
+                        TopicId = s_topicId,
                         Partitions =
                         [
                             Commit(0, ErrorCode.None),
@@ -868,7 +868,7 @@ public sealed class AdminClientStreamsGroupManagementTests
         await Assert.That(results[new TopicPartition(Topic, 1)].ErrorCode)
             .IsEqualTo(ErrorCode.TopicAuthorizationFailed);
         await connection.Received(1).SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
-            Arg.Is<OffsetCommitRequest>(request => request != null && request.Topics[0].TopicId == TopicId),
+            Arg.Is<OffsetCommitRequest>(request => request != null && request.Topics[0].TopicId == s_topicId),
             10,
             Arg.Any<CancellationToken>());
     }
@@ -971,7 +971,7 @@ public sealed class AdminClientStreamsGroupManagementTests
     [Test]
     public async Task AlterStreamsGroupOffsetsAsync_RetriesMissingTopicIdAfterMetadataRefresh()
     {
-        const string refreshedTopic = "created-after-cache";
+        const string RefreshedTopic = "created-after-cache";
         var refreshedTopicId = Guid.Parse("ffeeddcc-bbaa-9988-7766-554433221100");
         (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         SetupFindCoordinator(connection);
@@ -980,8 +980,8 @@ public sealed class AdminClientStreamsGroupManagementTests
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(MetadataResponseFor(
-                (Topic, TopicId),
-                (refreshedTopic, refreshedTopicId))));
+                (Topic, s_topicId),
+                (RefreshedTopic, refreshedTopicId))));
         connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                 Arg.Any<OffsetCommitRequest>(),
                 10,
@@ -1000,7 +1000,7 @@ public sealed class AdminClientStreamsGroupManagementTests
                 });
             });
         var cached = new TopicPartition(Topic, 0);
-        var refreshed = new TopicPartition(refreshedTopic, 0);
+        var refreshed = new TopicPartition(RefreshedTopic, 0);
 
         IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult> results = await admin.AlterStreamsGroupOffsetsAsync(
             FirstGroup,
@@ -1016,7 +1016,7 @@ public sealed class AdminClientStreamsGroupManagementTests
             Arg.Any<CancellationToken>());
         await connection.Received(1).SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
             Arg.Is<OffsetCommitRequest>(request =>
-                request.Topics.Count == 1 && request.Topics[0].TopicId == TopicId),
+                request.Topics.Count == 1 && request.Topics[0].TopicId == s_topicId),
             10,
             Arg.Any<CancellationToken>());
         await connection.Received(1).SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
@@ -1042,7 +1042,7 @@ public sealed class AdminClientStreamsGroupManagementTests
                 [
                     new OffsetCommitResponseTopic
                     {
-                        TopicId = TopicId,
+                        TopicId = s_topicId,
                         Partitions = [Commit(0, ErrorCode.None)]
                     },
                     new OffsetCommitResponseTopic
@@ -1686,7 +1686,7 @@ public sealed class AdminClientStreamsGroupManagementTests
                 {
                     GroupId = FirstGroup,
                     ErrorCode = ErrorCode.None,
-                    Topics = [new OffsetFetchResponseTopic { TopicId = TopicId, Partitions = partitions }]
+                    Topics = [new OffsetFetchResponseTopic { TopicId = s_topicId, Partitions = partitions }]
                 }
             ]
         };
@@ -1705,7 +1705,7 @@ public sealed class AdminClientStreamsGroupManagementTests
     {
         return new()
         {
-            Topics = [new OffsetCommitResponseTopic { TopicId = TopicId, Partitions = partitions }]
+            Topics = [new OffsetCommitResponseTopic { TopicId = s_topicId, Partitions = partitions }]
         };
     }
 
@@ -1861,7 +1861,7 @@ public sealed class AdminClientStreamsGroupManagementTests
             }));
 
         var metadataManager = new MetadataManager(pool, ["localhost:9092"]);
-        metadataManager.Metadata.Update(MetadataResponseFor((Topic, TopicId)));
+        metadataManager.Metadata.Update(MetadataResponseFor((Topic, s_topicId)));
         metadataManager.SetApiVersion(ApiKey.FindCoordinator, 4, 6);
         metadataManager.SetApiVersion(ApiKey.Metadata, 9, 13);
         metadataManager.SetApiVersion(ApiKey.OffsetFetch, 6, offsetFetchMaxVersion);

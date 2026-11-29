@@ -236,7 +236,7 @@ public class RoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kaf
         // Arrange
         string topic = await KafkaContainer.CreateTestTopicAsync();
         string groupId = $"test-group-{Guid.NewGuid():N}";
-        const int messageCount = 20;
+        const int MessageCount = 20;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -255,7 +255,7 @@ public class RoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kaf
         consumer.Subscribe(topic);
 
         // Act - produce messages in order
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -272,15 +272,15 @@ public class RoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kaf
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumed.Add(msg);
-            if (consumed.Count >= messageCount)
+            if (consumed.Count >= MessageCount)
             {
                 break;
             }
         }
 
         // Assert - order should be preserved within partition
-        await Assert.That(consumed).Count().IsEqualTo(messageCount);
-        for (int i = 0; i < messageCount; i++)
+        await Assert.That(consumed).Count().IsEqualTo(MessageCount);
+        for (int i = 0; i < MessageCount; i++)
         {
             await Assert.That(consumed[i].Offset).IsEqualTo(i);
             await Assert.That(consumed[i].Value).IsEqualTo($"value-{i:D3}");
@@ -475,11 +475,11 @@ public class RoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kaf
         // Arrange
         string topic = await KafkaContainer.CreateTestTopicAsync();
         string groupId = $"test-group-{Guid.NewGuid():N}";
-        const int producerCount = 3;
-        const int messagesPerProducer = 5;
+        const int ProducerCount = 3;
+        const int MessagesPerProducer = 5;
 
         var producers = new List<IKafkaProducer<string, string>>();
-        for (int i = 0; i < producerCount; i++)
+        for (int i = 0; i < ProducerCount; i++)
         {
             producers.Add(await Kafka.CreateProducer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -498,12 +498,12 @@ public class RoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kaf
 
         // Act - produce from all producers concurrently
         var produceTasks = new List<Task>();
-        for (int p = 0; p < producerCount; p++)
+        for (int p = 0; p < ProducerCount; p++)
         {
             int producerId = p;
             produceTasks.Add(Task.Run(async () =>
             {
-                for (int m = 0; m < messagesPerProducer; m++)
+                for (int m = 0; m < MessagesPerProducer; m++)
                 {
                     await producers[producerId].ProduceAsync(new ProducerMessage<string, string>
                     {
@@ -524,7 +524,7 @@ public class RoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kaf
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumed.Add(msg);
-            if (consumed.Count >= producerCount * messagesPerProducer)
+            if (consumed.Count >= ProducerCount * MessagesPerProducer)
             {
                 break;
             }
@@ -537,7 +537,7 @@ public class RoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kaf
         }
 
         // Assert
-        await Assert.That(consumed).Count().IsEqualTo(producerCount * messagesPerProducer);
+        await Assert.That(consumed).Count().IsEqualTo(ProducerCount * MessagesPerProducer);
     }
 
     [Test]

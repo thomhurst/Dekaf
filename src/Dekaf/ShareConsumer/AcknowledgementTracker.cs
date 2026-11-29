@@ -901,11 +901,11 @@ internal readonly record struct AcknowledgementBatchData(long FirstOffset, long 
 {
     internal static readonly byte[] ReleaseTypes = [(byte)AcknowledgeType.Release];
     internal static readonly byte[] GapTypes = [(byte)AcknowledgeType.Gap];
-    private static readonly IReadOnlyList<byte> ReadOnlyReleaseTypes = System.Array.AsReadOnly(ReleaseTypes);
-    private static readonly IReadOnlyList<byte> ReadOnlyGapTypes = System.Array.AsReadOnly(GapTypes);
+    private static readonly IReadOnlyList<byte> s_readOnlyReleaseTypes = System.Array.AsReadOnly(ReleaseTypes);
+    private static readonly IReadOnlyList<byte> s_readOnlyGapTypes = System.Array.AsReadOnly(GapTypes);
     internal IReadOnlyList<byte> PublicAcknowledgeTypes => ReferenceEquals(AcknowledgeTypes, ReleaseTypes)
-        ? ReadOnlyReleaseTypes
-        : ReferenceEquals(AcknowledgeTypes, GapTypes) ? ReadOnlyGapTypes : AcknowledgeTypes;
+        ? s_readOnlyReleaseTypes
+        : ReferenceEquals(AcknowledgeTypes, GapTypes) ? s_readOnlyGapTypes : AcknowledgeTypes;
     internal bool IsGapOnly => AcknowledgeTypes.Length == 1 && AcknowledgeTypes[0] == (byte)AcknowledgeType.Gap;
     // One shared gap byte covering more than one offset; a compacted hole can be large.
     internal bool IsGapRange => IsGapOnly && LastOffset > FirstOffset;

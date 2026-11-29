@@ -243,9 +243,9 @@ public sealed class StreamsStateTests
     public async Task InMemoryWindowStore_ClosesALargeWindowInOnePassAndKeepsWhatAFailedVisitDidNotReach()
     {
         using var store = new InMemoryWindowBytesStore();
-        const int keys = 50_000;
+        const int Keys = 50_000;
         byte[] key = new byte[sizeof(int)];
-        for (int i = 0; i < keys; i++)
+        for (int i = 0; i < Keys; i++)
         {
             BinaryPrimitives.WriteInt32BigEndian(key, i);
             store.Put(key, 1_000, [1]);
@@ -254,12 +254,12 @@ public sealed class StreamsStateTests
         // The fifth visit fails: five entries are gone, the rest stay for the next call.
         var failing = new CountingVisitor(failAt: 5);
         await Assert.That(() => store.RemoveThrough(1_000, failing)).Throws<InvalidOperationException>();
-        await Assert.That(store.Count).IsEqualTo(keys - 5);
+        await Assert.That(store.Count).IsEqualTo(Keys - 5);
 
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
         var visitor = new CountingVisitor(failAt: -1);
         store.RemoveThrough(1_000, visitor);
-        await Assert.That(visitor.Visits).IsEqualTo(keys - 5);
+        await Assert.That(visitor.Visits).IsEqualTo(Keys - 5);
         await Assert.That(store.Count).IsEqualTo(0);
 
         // A quadratic scan of this window takes seconds; one pass takes milliseconds.

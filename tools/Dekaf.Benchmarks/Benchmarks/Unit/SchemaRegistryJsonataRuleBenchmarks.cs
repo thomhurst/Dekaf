@@ -12,7 +12,7 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 [SimpleJob(launchCount: 1, warmupCount: 3, iterationCount: 10)]
 public class SchemaRegistryJsonataRuleBenchmarks
 {
-    private static readonly byte[] Payload = """{"left":20,"right":22}"""u8.ToArray();
+    private static readonly byte[] s_payload = """{"left":20,"right":22}"""u8.ToArray();
 
     private readonly SchemaRegistryRuleExecutor _executor =
         new([new JsonataSchemaRegistryRuleHandler()]);
@@ -38,25 +38,25 @@ public class SchemaRegistryJsonataRuleBenchmarks
     [Benchmark(Baseline = true)]
     public ReadOnlyMemory<byte> NoJsonataRule()
     {
-        return _executor.TransformSerializedPayload(Payload, _withoutRules);
+        return _executor.TransformSerializedPayload(s_payload, _withoutRules);
     }
 
     [Benchmark]
     public ReadOnlyMemory<byte> DisabledJsonataRule()
     {
-        return _executor.TransformSerializedPayload(Payload, _disabledRule);
+        return _executor.TransformSerializedPayload(s_payload, _disabledRule);
     }
 
     [Benchmark]
     public ReadOnlyMemory<byte> ActiveJsonataRule()
     {
-        return _executor.TransformSerializedPayload(Payload, _activeRule);
+        return _executor.TransformSerializedPayload(s_payload, _activeRule);
     }
 
     [Benchmark]
     public ReadOnlyMemory<byte> IdentityJsonataReadRule()
     {
-        return _executor.TransformDeserializedPayload(Payload, _identityReadRule);
+        return _executor.TransformDeserializedPayload(s_payload, _identityReadRule);
     }
 
     private static SchemaRegistryRuleContext CreateContext(SchemaRule? rule)

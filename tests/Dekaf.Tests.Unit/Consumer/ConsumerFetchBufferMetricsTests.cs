@@ -14,10 +14,10 @@ public sealed class ConsumerFetchBufferMetricsTests
     [Test]
     public async Task UsedAndFreeGauges_ReportCurrentReservations()
     {
-        const string clientId = "fetch-buffer-metrics-test";
+        const string ClientId = "fetch-buffer-metrics-test";
         var samples = new List<Sample>();
         using MeterListener listener = CreateListener(samples);
-        await using KafkaConsumer<string, string> consumer = CreateConsumer(clientId);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(ClientId);
         FetchBufferMemoryPool pool = GetPool(consumer);
         using Dekaf.Protocol.IResponseMemoryReservation reservation = await pool.ReserveAsync(40, CancellationToken.None);
 
@@ -26,30 +26,30 @@ public sealed class ConsumerFetchBufferMetricsTests
         await Assert.That(samples).Contains(new Sample(
             "dekaf.consumer.fetch_buffer.used_bytes",
             40,
-            clientId));
+            ClientId));
         await Assert.That(samples).Contains(new Sample(
             "dekaf.consumer.fetch_buffer.free_bytes",
             60,
-            clientId));
+            ClientId));
 
     }
 
     [Test]
     public async Task DisposedConsumer_StopsReportingFetchBufferMeasurements()
     {
-        const string clientId = "disposed-fetch-buffer-metrics-test";
+        const string ClientId = "disposed-fetch-buffer-metrics-test";
         var samples = new List<Sample>();
         using MeterListener listener = CreateListener(samples);
-        KafkaConsumer<string, string> consumer = CreateConsumer(clientId);
+        KafkaConsumer<string, string> consumer = CreateConsumer(ClientId);
 
         listener.RecordObservableInstruments();
-        await Assert.That(samples.Any(sample => sample.ClientId == clientId)).IsTrue();
+        await Assert.That(samples.Any(sample => sample.ClientId == ClientId)).IsTrue();
 
         await consumer.DisposeAsync();
         samples.Clear();
         listener.RecordObservableInstruments();
 
-        await Assert.That(samples.Any(sample => sample.ClientId == clientId)).IsFalse();
+        await Assert.That(samples.Any(sample => sample.ClientId == ClientId)).IsFalse();
     }
 
     private static MeterListener CreateListener(List<Sample> samples)

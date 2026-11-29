@@ -20,7 +20,7 @@ namespace Dekaf.Tests.Unit.Consumer;
 public sealed class ConsumerLastFetchedEpochTests
 {
     private const string Topic = "fetched-epoch-topic";
-    private static readonly TopicPartition Partition = new(Topic, 0);
+    private static readonly TopicPartition s_partition = new(Topic, 0);
 
     [Test]
     public async Task Prefetch_AheadAcrossEpochBoundary_SendsEpochOfLastFetchedBatch()
@@ -264,7 +264,7 @@ public sealed class ConsumerLastFetchedEpochTests
                 ?? throw new InvalidOperationException("PrefetchFromBrokerAsync method not found");
             return (ValueTask)method.Invoke(
                 Consumer,
-                [1, new List<TopicPartition> { Partition }, 0, 1, 0, GetFetchBufferEpoch(), CancellationToken.None])!;
+                [1, new List<TopicPartition> { s_partition }, 0, 1, 0, GetFetchBufferEpoch(), CancellationToken.None])!;
         }
 
         public bool ApplyStagedFetchClears()
@@ -282,7 +282,7 @@ public sealed class ConsumerLastFetchedEpochTests
             FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
                 "_fetchPositions", BindingFlags.Instance | BindingFlags.NonPublic)
                 ?? throw new InvalidOperationException("_fetchPositions field not found");
-            return ((System.Collections.Concurrent.ConcurrentDictionary<TopicPartition, long>)field.GetValue(Consumer)!)[Partition];
+            return ((System.Collections.Concurrent.ConcurrentDictionary<TopicPartition, long>)field.GetValue(Consumer)!)[s_partition];
         }
 
         private int GetFetchBufferEpoch()

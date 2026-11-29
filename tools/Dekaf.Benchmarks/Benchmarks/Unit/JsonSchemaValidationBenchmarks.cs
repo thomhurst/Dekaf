@@ -947,12 +947,12 @@ public class JsonSchemaValidationBenchmarks
 
     private static byte[] CreateDuplicateNestedMemberPayload(int duplicateCount)
     {
-        const string invalid = "\"details\":{\"a\":0,\"b\":0,\"c\":0,\"d\":0,\"e\":0,\"f\":0,\"g\":0,\"h\":0},";
-        var json = new StringBuilder(duplicateCount * invalid.Length + 80);
+        const string Invalid = "\"details\":{\"a\":0,\"b\":0,\"c\":0,\"d\":0,\"e\":0,\"f\":0,\"g\":0,\"h\":0},";
+        var json = new StringBuilder(duplicateCount * Invalid.Length + 80);
         json.Append('{');
         for (int index = 0; index < duplicateCount; index++)
         {
-            json.Append(invalid);
+            json.Append(Invalid);
         }
 
         json.Append("\"details\":{\"a\":1,\"b\":2,\"c\":3,\"d\":4,\"e\":5,\"f\":6,\"g\":7,\"h\":8}}");

@@ -8,23 +8,23 @@ namespace Dekaf.Tests.Unit.Consumer;
 
 public sealed class SnapshotConsumptionTests
 {
-    private static readonly TopicPartition Partition0 = new("orders", 0);
-    private static readonly TopicPartition Partition1 = new("orders", 1);
+    private static readonly TopicPartition s_partition0 = new("orders", 0);
+    private static readonly TopicPartition s_partition1 = new("orders", 1);
 
     [Test]
     public async Task SnapshotState_CompletesOnlyAfterEveryCapturedPartition()
     {
         var state = new SnapshotConsumeState(new Dictionary<TopicPartition, long>
         {
-            [Partition0] = 10,
-            [Partition1] = 20
+            [s_partition0] = 10,
+            [s_partition1] = 20
         });
 
         await Assert.That(state.IsComplete).IsFalse();
-        await Assert.That(state.Complete(Partition0)).IsTrue();
-        await Assert.That(state.Complete(Partition0)).IsFalse();
+        await Assert.That(state.Complete(s_partition0)).IsTrue();
+        await Assert.That(state.Complete(s_partition0)).IsFalse();
         await Assert.That(state.IsComplete).IsFalse();
-        await Assert.That(state.Complete(Partition1)).IsTrue();
+        await Assert.That(state.Complete(s_partition1)).IsTrue();
         await Assert.That(state.IsComplete).IsTrue();
     }
 
@@ -33,12 +33,12 @@ public sealed class SnapshotConsumptionTests
     {
         var state = new SnapshotConsumeState(new Dictionary<TopicPartition, long>
         {
-            [Partition0] = 42
+            [s_partition0] = 42
         });
 
-        bool beforeBound = state.TryQueueEndMarker(Partition0, 41, out long beforeEnd);
-        bool atBound = state.TryQueueEndMarker(Partition0, 42, out long end);
-        bool duplicate = state.TryQueueEndMarker(Partition0, 100, out _);
+        bool beforeBound = state.TryQueueEndMarker(s_partition0, 41, out long beforeEnd);
+        bool atBound = state.TryQueueEndMarker(s_partition0, 42, out long end);
+        bool duplicate = state.TryQueueEndMarker(s_partition0, 100, out _);
 
         await Assert.That(beforeBound).IsFalse();
         await Assert.That(beforeEnd).IsEqualTo(42L);
@@ -50,15 +50,15 @@ public sealed class SnapshotConsumptionTests
     [Test]
     public async Task SnapshotState_AssignmentChangeThrows()
     {
-        var assignment = new HashSet<TopicPartition> { Partition0 };
+        var assignment = new HashSet<TopicPartition> { s_partition0 };
         var paused = new HashSet<TopicPartition>();
         var state = new SnapshotConsumeState(new Dictionary<TopicPartition, long>
         {
-            [Partition0] = 10
+            [s_partition0] = 10
         }, assignment, paused);
 
         await Assert.That(() => state.ThrowIfConsumerStateChanged(
-                new HashSet<TopicPartition> { Partition1 },
+                new HashSet<TopicPartition> { s_partition1 },
                 paused))
             .Throws<InvalidOperationException>();
     }
@@ -66,11 +66,11 @@ public sealed class SnapshotConsumptionTests
     [Test]
     public async Task SnapshotState_ExplicitInvalidationThrows()
     {
-        var assignment = new HashSet<TopicPartition> { Partition0 };
+        var assignment = new HashSet<TopicPartition> { s_partition0 };
         var paused = new HashSet<TopicPartition>();
         var state = new SnapshotConsumeState(new Dictionary<TopicPartition, long>
         {
-            [Partition0] = 10
+            [s_partition0] = 10
         }, assignment, paused);
 
         state.InvalidateConsumerState();
@@ -86,13 +86,13 @@ public sealed class SnapshotConsumptionTests
         RecordBatchAttributes attributes,
         bool includeAbortedTransaction)
     {
-        const long baseOffset = 25;
-        const long producerId = 7;
+        const long BaseOffset = 25;
+        const long ProducerId = 7;
         var batch = new RecordBatch
         {
-            BaseOffset = baseOffset,
+            BaseOffset = BaseOffset,
             LastOffsetDelta = 2,
-            ProducerId = producerId,
+            ProducerId = ProducerId,
             Attributes = attributes,
             Records =
             [
@@ -102,11 +102,11 @@ public sealed class SnapshotConsumptionTests
             ]
         };
         AbortedTransaction[]? abortedTransactions = includeAbortedTransaction
-            ? new[] { new AbortedTransaction { ProducerId = producerId, FirstOffset = baseOffset } }
+            ? new[] { new AbortedTransaction { ProducerId = ProducerId, FirstOffset = BaseOffset } }
             : null;
         using var pending = PendingFetchData.Create(
-            Partition0.Topic,
-            Partition0.Partition,
+            s_partition0.Topic,
+            s_partition0.Partition,
             [batch],
             abortedTransactions);
         pending.EagerParseAll();
@@ -126,7 +126,7 @@ public sealed class SnapshotConsumptionTests
         bool flushed = InvokeFlushConsumedPositions(consumer, pending);
 
         await Assert.That(flushed).IsTrue();
-        await Assert.That(consumer.GetPosition(Partition0)).IsEqualTo(baseOffset + 3);
+        await Assert.That(consumer.GetPosition(s_partition0)).IsEqualTo(BaseOffset + 3);
     }
 
     [Test]
@@ -151,8 +151,8 @@ public sealed class SnapshotConsumptionTests
             Records = records
         };
         using var pending = PendingFetchData.Create(
-            Partition0.Topic,
-            Partition0.Partition,
+            s_partition0.Topic,
+            s_partition0.Partition,
             [batch],
             stopAtOffsetExclusive: 50);
         pending.EagerParseAll();
@@ -172,8 +172,8 @@ public sealed class SnapshotConsumptionTests
             Records = records
         };
         using var pending = PendingFetchData.Create(
-            Partition0.Topic,
-            Partition0.Partition,
+            s_partition0.Topic,
+            s_partition0.Partition,
             [batch],
             stopAtOffsetExclusive: 50);
 
@@ -208,8 +208,8 @@ public sealed class SnapshotConsumptionTests
             Records = []
         };
         using var pending = PendingFetchData.Create(
-            Partition0.Topic,
-            Partition0.Partition,
+            s_partition0.Topic,
+            s_partition0.Partition,
             [beforeBoundary, boundaryBatch, trailingBatch],
             stopAtOffsetExclusive: 15);
 
@@ -222,19 +222,19 @@ public sealed class SnapshotConsumptionTests
     {
         var state = new SnapshotConsumeState(new Dictionary<TopicPartition, long>
         {
-            [Partition0] = 42
+            [s_partition0] = 42
         });
-        await Assert.That(state.TryQueueEndMarker(Partition0, 42, out long endOffset)).IsTrue();
+        await Assert.That(state.TryQueueEndMarker(s_partition0, 42, out long endOffset)).IsTrue();
 
         using (PendingFetchData.CreateSnapshotEnd(
-                   Partition0.Topic,
-                   Partition0.Partition,
+                   s_partition0.Topic,
+                   s_partition0.Partition,
                    endOffset,
                    state))
         {
         }
 
-        await Assert.That(state.TryQueueEndMarker(Partition0, 42, out _)).IsTrue();
+        await Assert.That(state.TryQueueEndMarker(s_partition0, 42, out _)).IsTrue();
     }
 
     private static bool InvokeFlushConsumedPositions(

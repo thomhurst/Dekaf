@@ -455,12 +455,12 @@ public class PoolSizingTests
     [NotInParallel("DekafPools")]
     public async Task SerializationBuffers_AboveLegacyFourMbCap_ReusesReturnedArray()
     {
-        const int sizeAboveLegacyCap = 5 * 1024 * 1024;
+        const int SizeAboveLegacyCap = 5 * 1024 * 1024;
 
-        byte[] first = DekafPools.SerializationBuffers.Rent(sizeAboveLegacyCap);
+        byte[] first = DekafPools.SerializationBuffers.Rent(SizeAboveLegacyCap);
         DekafPools.SerializationBuffers.Return(first, clearArray: false);
 
-        byte[] second = DekafPools.SerializationBuffers.Rent(sizeAboveLegacyCap);
+        byte[] second = DekafPools.SerializationBuffers.Rent(SizeAboveLegacyCap);
         try
         {
             await Assert.That(second).IsSameReferenceAs(first);

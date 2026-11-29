@@ -873,14 +873,14 @@ public class MpscFetchBufferTests
     [Test]
     public async Task ConcurrentProducerConsumer_AllItemsTransferred()
     {
-        const int itemCount = 10_000;
+        const int ItemCount = 10_000;
         var buffer = new MpscFetchBuffer(64);
         var consumed = new List<int>();
 
         // Producer: writes itemCount items
         var producerTask = Task.Run(() =>
         {
-            for (int i = 0; i < itemCount; i++)
+            for (int i = 0; i < ItemCount; i++)
             {
                 PendingFetchData item = CreateDummy("topic", i);
                 while (!buffer.TryWrite(item))
@@ -922,10 +922,10 @@ public class MpscFetchBufferTests
 
         await Task.WhenAll(producerTask, consumerTask);
 
-        await Assert.That(consumed).Count().IsEqualTo(itemCount);
+        await Assert.That(consumed).Count().IsEqualTo(ItemCount);
 
         // Single producer: ordering is preserved (FIFO within one producer)
-        for (int i = 0; i < itemCount; i++)
+        for (int i = 0; i < ItemCount; i++)
         {
             await Assert.That(consumed[i]).IsEqualTo(i);
         }
@@ -934,22 +934,22 @@ public class MpscFetchBufferTests
     [Test]
     public async Task MultipleProducers_SingleConsumer_AllItemsTransferred()
     {
-        const int producerCount = 4;
-        const int itemsPerProducer = 2_500;
-        const int totalItems = producerCount * itemsPerProducer;
+        const int ProducerCount = 4;
+        const int ItemsPerProducer = 2_500;
+        const int TotalItems = ProducerCount * ItemsPerProducer;
         var buffer = new MpscFetchBuffer(64);
         var consumed = new ConcurrentBag<int>();
 
         // Multiple producers write concurrently (simulates multi-broker prefetch)
-        var producerTasks = new Task[producerCount];
-        for (int p = 0; p < producerCount; p++)
+        var producerTasks = new Task[ProducerCount];
+        for (int p = 0; p < ProducerCount; p++)
         {
             int producerId = p;
             producerTasks[p] = Task.Run(() =>
             {
-                for (int i = 0; i < itemsPerProducer; i++)
+                for (int i = 0; i < ItemsPerProducer; i++)
                 {
-                    PendingFetchData item = CreateDummy("topic", producerId * itemsPerProducer + i);
+                    PendingFetchData item = CreateDummy("topic", producerId * ItemsPerProducer + i);
                     while (!buffer.TryWrite(item))
                     {
                         GcSafeSpin.Pause(100);
@@ -962,7 +962,7 @@ public class MpscFetchBufferTests
         var consumerTask = Task.Run(() =>
         {
             int count = 0;
-            while (count < totalItems)
+            while (count < TotalItems)
             {
                 if (buffer.TryRead(out PendingFetchData? item))
                 {
@@ -980,11 +980,11 @@ public class MpscFetchBufferTests
         await Task.WhenAll(producerTasks);
         await consumerTask;
 
-        await Assert.That(consumed).Count().IsEqualTo(totalItems);
+        await Assert.That(consumed).Count().IsEqualTo(TotalItems);
 
         // All items should be unique (no duplicates or lost items)
         var sorted = consumed.OrderBy(x => x).ToList();
-        await Assert.That(sorted.Distinct().Count()).IsEqualTo(totalItems);
+        await Assert.That(sorted.Distinct().Count()).IsEqualTo(TotalItems);
     }
 
     [Test]

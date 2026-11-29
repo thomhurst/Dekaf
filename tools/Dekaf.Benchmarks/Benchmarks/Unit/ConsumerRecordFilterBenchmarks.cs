@@ -20,7 +20,7 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 public class ConsumerRecordFilterBenchmarks
 {
     private const int MessageCount = 1_000;
-    private static readonly Func<bool> PollRefresh = static () => true;
+    private static readonly Func<bool> s_pollRefresh = static () => true;
     private readonly SingleRecordBatchList _batchList = new();
     private readonly IConsumerRecordFilter _passAll = new PassAllFilter();
     private readonly IConsumerRecordFilter _rejectAll = new RejectAllFilter();
@@ -92,7 +92,7 @@ public class ConsumerRecordFilterBenchmarks
                 Serializers.Ignore,
                 Serializers.RawBytes,
                 recordFilter: filter,
-                tryRecordPollFast: PollRefresh);
+                tryRecordPollFast: s_pollRefresh);
             foreach (ConsumeResult<Ignore, ReadOnlyMemory<byte>> _ in batch)
             {
                 delivered++;

@@ -18,12 +18,12 @@ public sealed class AdaptiveFetchSizingIntegrationTests(KafkaTestContainer kafka
     [Arguments(true)]
     public async Task FetchLoop_AdjustsRequestsWithinLimitsAndDeliversEveryOffset(bool memoryPressure, CancellationToken cancellationToken)
     {
-        const int count = 96;
+        const int Count = 96;
         string topic = await KafkaContainer.CreateTestTopicAsync();
         await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithBatchSize(16 * 1024).BuildAsync(cancellationToken))
         {
-            for (int index = 0; index < count; index++)
+            for (int index = 0; index < Count; index++)
             {
                 await producer.FireAsync(topic, index.ToString(System.Globalization.CultureInfo.InvariantCulture), new string('x', 8192));
             }
@@ -71,7 +71,7 @@ public sealed class AdaptiveFetchSizingIntegrationTests(KafkaTestContainer kafka
                 TimeSpan.FromSeconds(10), description: "actual prefetch fills the configured byte budget");
         }
 
-        for (int expected = 1; expected < count; expected++)
+        for (int expected = 1; expected < Count; expected++)
         {
             ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellationToken);
             await Assert.That(record).IsNotNull();
@@ -93,7 +93,7 @@ public sealed class AdaptiveFetchSizingIntegrationTests(KafkaTestContainer kafka
             ? observed.Any(request => request.PartitionBytes < options.InitialPartitionFetchBytes)
             : observed.Any(request => request.PartitionBytes > options.InitialPartitionFetchBytes)).IsTrue()
             .Because($"Fetch requests must {(memoryPressure ? "shrink after real memory pressure" : "grow after processing")}: {string.Join(", ", observed)}");
-        await Assert.That(consumer.GetPosition(new TopicPartition(topic, 0))).IsEqualTo(count);
+        await Assert.That(consumer.GetPosition(new TopicPartition(topic, 0))).IsEqualTo(Count);
     }
 
     private sealed class FetchObservingPool(ConnectionPool inner) : IConnectionPool

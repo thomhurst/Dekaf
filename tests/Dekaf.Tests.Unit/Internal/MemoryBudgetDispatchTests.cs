@@ -6,7 +6,7 @@ namespace Dekaf.Tests.Unit.Internal;
 public class MemoryBudgetDispatchTests
 {
     private const ulong TestBudget = 1200UL * 1024 * 1024;
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan s_timeout = TimeSpan.FromSeconds(20);
 
     [Before(Test)]
     public void SetUp()
@@ -203,19 +203,19 @@ public class MemoryBudgetDispatchTests
         Task? latestTask = null;
         try
         {
-            await entered.Task.WaitAsync(Timeout);
+            await entered.Task.WaitAsync(s_timeout);
             latestTask = Task.Run(latest);
             // The newer mutation must finish while the old callback is paused. This
             // also verifies callbacks hold neither the budget lock nor a dispatch lock.
-            await latestTask.WaitAsync(Timeout);
+            await latestTask.WaitAsync(s_timeout);
         }
         finally
         {
             release.Set();
-            await firstTask.WaitAsync(Timeout);
+            await firstTask.WaitAsync(s_timeout);
             if (latestTask is not null)
             {
-                await latestTask.WaitAsync(Timeout);
+                await latestTask.WaitAsync(s_timeout);
             }
         }
     }

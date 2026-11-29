@@ -10,7 +10,7 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 [ShortRunJob]
 public class RecordHeaderMaterializationBenchmarks
 {
-    private static readonly ReadOnlyMemory<byte> Data = "value"u8.ToArray();
+    private static readonly ReadOnlyMemory<byte> s_data = "value"u8.ToArray();
     private PendingFetchData _headerOwner = null!;
     private IDeserializer<string> _keyDeserializer = null!;
     private IDeserializer<string> _valueDeserializer = null!;
@@ -32,7 +32,7 @@ public class RecordHeaderMaterializationBenchmarks
         var headers = new Header[32];
         for (int index = 0; index < headers.Length; index++)
         {
-            headers[index] = new Header($"header-{index}", Data);
+            headers[index] = new Header($"header-{index}", s_data);
         }
 
         _pooledHeaders = headers;
@@ -62,9 +62,9 @@ public class RecordHeaderMaterializationBenchmarks
             topic: "benchmark-topic",
             partition: 0,
             offset: 1,
-            keyData: Data,
+            keyData: s_data,
             isKeyNull: false,
-            valueData: Data,
+            valueData: s_data,
             isValueNull: false,
             pooledHeaders: null,
             pooledHeaderCount: 0,

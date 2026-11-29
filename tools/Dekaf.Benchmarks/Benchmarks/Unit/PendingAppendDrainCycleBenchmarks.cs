@@ -17,7 +17,7 @@ public class PendingAppendDrainCycleBenchmarks
     private const int OperationsPerInvoke = 256;
     private const long BufferMemory = 1024 * 1024;
 
-    private static readonly TopicPartition Partition = new(Topic, 0);
+    private static readonly TopicPartition s_partition = new(Topic, 0);
 
     private RecordAccumulator _accumulator = null!;
     private int _recordSize;
@@ -99,7 +99,7 @@ public class PendingAppendDrainCycleBenchmarks
         // pipeline exit) so the pooled ReadyBatch leaves the in-flight list before reuse, but
         // keep their memory reserved: it becomes the fill that keeps the next invocation on
         // the backpressure path.
-        while (_accumulator.TryDrainBatch(Partition, out ReadyBatch? batch))
+        while (_accumulator.TryDrainBatch(s_partition, out ReadyBatch? batch))
         {
             _accumulator.MarkBatchDeliveryComplete(batch);
             batch.CompleteSend(0, DateTimeOffset.UnixEpoch);

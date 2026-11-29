@@ -12,7 +12,7 @@ namespace Dekaf.Tests.Unit.Consumer;
 /// </summary>
 public sealed partial class ConsumerCoordinatorKip848Tests
 {
-    private static readonly HashSet<string> LeaveTestTopics = ["test-topic"];
+    private static readonly HashSet<string> s_leaveTestTopics = ["test-topic"];
 
     [Test]
     [Timeout(10_000)]
@@ -22,11 +22,11 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         var script = new HeartbeatScript(this);
         SetupFindCoordinator();
         (IRebalanceListener listener, List<string> calls) = CreateRecordingListener();
-        script.Respond = (_, request) => RespondRecordingLeave(calls, request, CreateAssignment(TestTopicId, 0, 1));
+        script.Respond = (_, request) => RespondRecordingLeave(calls, request, CreateAssignment(s_testTopicId, 0, 1));
         await using var coordinator = new ConsumerCoordinator(
             CreateConsumerProtocolOptions(rebalanceListener: listener), _connectionPool, _metadataManager);
 
-        await coordinator.EnsureActiveGroupAsync(LeaveTestTopics, cancellationToken);
+        await coordinator.EnsureActiveGroupAsync(s_leaveTestTopics, cancellationToken);
         await Assert.That(GetPrivateField<Task?>(coordinator, "_heartbeatTask") is not null).IsTrue();
 
         coordinator.RequestLeaveGroup();
@@ -49,11 +49,11 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     {
         var script = new HeartbeatScript(this);
         SetupFindCoordinator();
-        script.Respond = (_, request) => RespondRecordingLeave([], request, CreateAssignment(TestTopicId, 0));
+        script.Respond = (_, request) => RespondRecordingLeave([], request, CreateAssignment(s_testTopicId, 0));
         await using var coordinator = new ConsumerCoordinator(
             CreateConsumerProtocolOptions(groupInstanceId: "static-1"), _connectionPool, _metadataManager);
 
-        await coordinator.EnsureActiveGroupAsync(LeaveTestTopics, cancellationToken);
+        await coordinator.EnsureActiveGroupAsync(s_leaveTestTopics, cancellationToken);
         coordinator.RequestLeaveGroup();
         await GetPrivateField<Task>(coordinator, "_pendingLeave").WaitAsync(cancellationToken);
 
@@ -70,22 +70,22 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         var script = new HeartbeatScript(this);
         SetupFindCoordinator();
         (IRebalanceListener listener, List<string> calls) = CreateRecordingListener();
-        script.Respond = (_, request) => RespondRecordingLeave(calls, request, CreateAssignment(TestTopicId, 0));
+        script.Respond = (_, request) => RespondRecordingLeave(calls, request, CreateAssignment(s_testTopicId, 0));
         await using var coordinator = new ConsumerCoordinator(
             CreateConsumerProtocolOptions(rebalanceListener: listener), _connectionPool, _metadataManager);
 
-        await coordinator.EnsureActiveGroupAsync(LeaveTestTopics, cancellationToken);
+        await coordinator.EnsureActiveGroupAsync(s_leaveTestTopics, cancellationToken);
         coordinator.RequestLeaveGroup();
         await GetPrivateField<Task>(coordinator, "_pendingLeave").WaitAsync(cancellationToken);
         int requestsAfterLeave = script.Requests.Count;
 
         // A poll or prefetch that read the subscription before it was cleared must not rejoin.
-        await coordinator.EnsureActiveGroupAsync(LeaveTestTopics, cancellationToken);
+        await coordinator.EnsureActiveGroupAsync(s_leaveTestTopics, cancellationToken);
         await Assert.That(script.Requests.Count).IsEqualTo(requestsAfterLeave);
         await Assert.That(coordinator.State).IsEqualTo(CoordinatorState.Unjoined);
 
         coordinator.ResumeGroupMembership();
-        await coordinator.EnsureActiveGroupAsync(LeaveTestTopics, cancellationToken);
+        await coordinator.EnsureActiveGroupAsync(s_leaveTestTopics, cancellationToken);
 
         ConsumerGroupHeartbeatRequest rejoin = script.Requests[^1];
         await Assert.That(rejoin.MemberEpoch).IsEqualTo(0);
@@ -113,14 +113,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             {
                 // The steady heartbeat: its response grows the assignment, after the leave.
                 heartbeatSent.TrySetResult();
-                return RespondAfterAsync(releaseHeartbeat.Task, CreateAssignment(TestTopicId, 0, 1));
+                return RespondAfterAsync(releaseHeartbeat.Task, CreateAssignment(s_testTopicId, 0, 1));
             }
 
-            return RespondRecordingLeave(calls, request, CreateAssignment(TestTopicId, 0));
+            return RespondRecordingLeave(calls, request, CreateAssignment(s_testTopicId, 0));
         };
         await using var coordinator = new ConsumerCoordinator(
             CreateConsumerProtocolOptions(rebalanceListener: listener), _connectionPool, _metadataManager);
-        await coordinator.EnsureActiveGroupAsync(LeaveTestTopics, cancellationToken);
+        await coordinator.EnsureActiveGroupAsync(s_leaveTestTopics, cancellationToken);
         await coordinator.StopHeartbeatAsync();
 
         Task heartbeat = InvokeSteadyConsumerGroupHeartbeatAsync(coordinator).AsTask();
@@ -152,16 +152,16 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             if (request.MemberEpoch == 0)
             {
                 joinSent.TrySetResult();
-                return RespondAfterAsync(releaseJoin.Task, CreateAssignment(TestTopicId, 0, 1));
+                return RespondAfterAsync(releaseJoin.Task, CreateAssignment(s_testTopicId, 0, 1));
             }
 
-            return RespondRecordingLeave(calls, request, CreateAssignment(TestTopicId, 0, 1));
+            return RespondRecordingLeave(calls, request, CreateAssignment(s_testTopicId, 0, 1));
         };
         await using var coordinator = new ConsumerCoordinator(
             CreateConsumerProtocolOptions(rebalanceListener: listener), _connectionPool, _metadataManager);
 
         // The poll's join is in flight when the application unsubscribes.
-        Task join = coordinator.EnsureActiveGroupAsync(LeaveTestTopics, cancellationToken).AsTask();
+        Task join = coordinator.EnsureActiveGroupAsync(s_leaveTestTopics, cancellationToken).AsTask();
         await joinSent.Task.WaitAsync(cancellationToken);
         coordinator.RequestLeaveGroup();
         Task pendingLeave = GetPrivateField<Task>(coordinator, "_pendingLeave");
@@ -209,12 +209,12 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
                 return ValueTask.CompletedTask;
             });
-        script.Respond = (_, request) => RespondRecordingLeave(calls, request, CreateAssignment(TestTopicId, 0));
+        script.Respond = (_, request) => RespondRecordingLeave(calls, request, CreateAssignment(s_testTopicId, 0));
         coordinator = new ConsumerCoordinator(
             CreateConsumerProtocolOptions(rebalanceListener: listener), _connectionPool, _metadataManager);
         await using ConsumerCoordinator disposeCoordinator = coordinator;
 
-        await coordinator.EnsureActiveGroupAsync(LeaveTestTopics, cancellationToken);
+        await coordinator.EnsureActiveGroupAsync(s_leaveTestTopics, cancellationToken);
         await GetPrivateField<Task>(coordinator, "_pendingLeave").WaitAsync(cancellationToken);
 
         await Assert.That(string.Join(" | ", calls)).IsEqualTo("assigned | revoked | leave");
@@ -229,10 +229,10 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         var script = new HeartbeatScript(this);
         SetupFindCoordinator();
         var calls = new List<string>();
-        script.Respond = (_, request) => RespondRecordingLeave(calls, request, CreateAssignment(TestTopicId, 0));
+        script.Respond = (_, request) => RespondRecordingLeave(calls, request, CreateAssignment(s_testTopicId, 0));
         await using var coordinator = new ConsumerCoordinator(
             CreateConsumerProtocolOptions(), _connectionPool, _metadataManager);
-        await coordinator.EnsureActiveGroupAsync(LeaveTestTopics, cancellationToken);
+        await coordinator.EnsureActiveGroupAsync(s_leaveTestTopics, cancellationToken);
 
         // Close right after unsubscribing waits for that leave instead of sending a second one.
         coordinator.RequestLeaveGroup();

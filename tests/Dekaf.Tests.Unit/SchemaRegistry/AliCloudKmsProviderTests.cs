@@ -570,16 +570,16 @@ public sealed class AliCloudKmsProviderTests
     public async Task ConfluentWireEncoding_FixturesRoundTrip()
     {
         byte[] plaintext = new byte[] { 0, 1, 255 };
-        const string ciphertextBlob = "CiQAn-alicloud-ciphertext==";
+        const string CiphertextBlob = "CiQAn-alicloud-ciphertext==";
 
         string encodedPlaintext = AliCloudKmsWireEncoding.EncodePlaintext(plaintext);
         byte[] decodedPlaintext = AliCloudKmsWireEncoding.DecodePlaintext("AAH/");
-        byte[] encodedCiphertext = AliCloudKmsWireEncoding.EncodeCiphertext(ciphertextBlob);
+        byte[] encodedCiphertext = AliCloudKmsWireEncoding.EncodeCiphertext(CiphertextBlob);
         string decodedCiphertext = AliCloudKmsWireEncoding.DecodeCiphertext(encodedCiphertext);
 
         await Assert.That(encodedPlaintext).IsEqualTo("AAH/");
         await Assert.That(decodedPlaintext).IsEquivalentTo(plaintext);
-        await Assert.That(decodedCiphertext).IsEqualTo(ciphertextBlob);
+        await Assert.That(decodedCiphertext).IsEqualTo(CiphertextBlob);
     }
 
     [Test]

@@ -156,7 +156,7 @@ public sealed class DynamicConfigurationIntegrationTests(RackAwareKafkaContainer
     public async Task Topic_MinInsyncRaisedMidRun_AcksAllReactsCorrectly(
         CancellationToken cancellationToken)
     {
-        const int stoppedFollowerId = 2;
+        const int StoppedFollowerId = 2;
         string topic = await kafka.CreateReplicatedTopicAsync(minInSyncReplicas: 1).ConfigureAwait(false);
         using var logs = new CapturingLoggerProvider();
         using ILoggerFactory loggerFactory = LoggerFactory.Create(builder => builder
@@ -179,7 +179,7 @@ public sealed class DynamicConfigurationIntegrationTests(RackAwareKafkaContainer
         try
         {
             RecordMetadata initial = await producer.ProduceAsync(topic, "0", "0", cancellationToken).ConfigureAwait(false);
-            await kafka.StopBrokerAsync(stoppedFollowerId, cancellationToken).ConfigureAwait(false);
+            await kafka.StopBrokerAsync(StoppedFollowerId, cancellationToken).ConfigureAwait(false);
             followerStopped = true;
             await kafka.WaitForInSyncReplicasAsync(topic, 2, cancellationToken).ConfigureAwait(false);
             RecordMetadata beforeRaise = await producer.ProduceAsync(topic, "1", "1", cancellationToken)
@@ -225,7 +225,7 @@ public sealed class DynamicConfigurationIntegrationTests(RackAwareKafkaContainer
         {
             if (followerStopped)
             {
-                await kafka.StartBrokersAsync([stoppedFollowerId], CancellationToken.None).ConfigureAwait(false);
+                await kafka.StartBrokersAsync([StoppedFollowerId], CancellationToken.None).ConfigureAwait(false);
                 await kafka.WaitForInSyncReplicasAsync(topic, 3, CancellationToken.None).ConfigureAwait(false);
             }
         }

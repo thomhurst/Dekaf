@@ -11,19 +11,19 @@ public sealed class PartitionedDispatchIntegrationTests(KafkaTestContainer kafka
     [Arguments(true)]
     public async Task KeyChurn_PreservesConcurrencyOrderAndFinalCommit(bool batches)
     {
-        const int count = 128;
-        const int keys = 7;
+        const int Count = 128;
+        const int Keys = 7;
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
         await using IKafkaProducer<int, int> producer = await Kafka.CreateProducer<int, int>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .BuildAsync();
-        for (int index = 0; index < count; index++)
+        for (int index = 0; index < Count; index++)
         {
             await producer.ProduceAsync(new ProducerMessage<int, int>
             {
                 Topic = topic,
                 Partition = 0,
-                Key = index % keys,
+                Key = index % Keys,
                 Value = index
             });
         }
@@ -44,8 +44,8 @@ public sealed class PartitionedDispatchIntegrationTests(KafkaTestContainer kafka
         TaskCompletionSource otherKeyProcessed = NewSignal();
         TaskCompletionSource releaseFirst = NewSignal();
         TaskCompletionSource allProcessed = NewSignal();
-        int[] seen = new int[count];
-        long[] lastByKey = new long[keys];
+        int[] seen = new int[Count];
+        long[] lastByKey = new long[Keys];
         Array.Fill(lastByKey, -1);
         int handled = 0;
 
@@ -66,7 +66,7 @@ public sealed class PartitionedDispatchIntegrationTests(KafkaTestContainer kafka
                 otherKeyProcessed.TrySetResult();
             }
 
-            if (Interlocked.Increment(ref handled) == count)
+            if (Interlocked.Increment(ref handled) == Count)
             {
                 allProcessed.TrySetResult();
             }
@@ -120,10 +120,10 @@ public sealed class PartitionedDispatchIntegrationTests(KafkaTestContainer kafka
             }
         }
 
-        await Assert.That(handled).IsEqualTo(count);
-        await Assert.That(seen).IsEquivalentTo(Enumerable.Repeat(1, count));
+        await Assert.That(handled).IsEqualTo(Count);
+        await Assert.That(seen).IsEquivalentTo(Enumerable.Repeat(1, Count));
         await Assert.That(await consumer.GetCommittedOffsetAsync(new TopicPartition(topic, 0), deadline.Token))
-            .IsEqualTo(count);
+            .IsEqualTo(Count);
     }
 
     private static TaskCompletionSource NewSignal()

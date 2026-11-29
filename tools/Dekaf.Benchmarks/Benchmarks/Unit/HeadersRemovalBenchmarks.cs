@@ -8,7 +8,7 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 [ShortRunJob]
 public class HeadersRemovalBenchmarks
 {
-    private static readonly byte[] Data = "value"u8.ToArray();
+    private static readonly byte[] s_data = "value"u8.ToArray();
     private readonly Headers _headers = new(16);
     private readonly Headers _replacement = new();
     private Header[] _native = null!;
@@ -19,12 +19,12 @@ public class HeadersRemovalBenchmarks
         _native = new Header[8];
         for (int index = 0; index < _native.Length; index++)
         {
-            _native[index] = new Header($"native-{index}", Data);
+            _native[index] = new Header($"native-{index}", s_data);
         }
 
-        _native[2] = new Header("tenant", Data);
-        _native[5] = new Header("duplicate", Data);
-        _replacement.Add("tenant", Data).Add("duplicate", Data).Add("duplicate", Data);
+        _native[2] = new Header("tenant", s_data);
+        _native[5] = new Header("duplicate", s_data);
+        _replacement.Add("tenant", s_data).Add("duplicate", s_data).Add("duplicate", s_data);
     }
 
     [Benchmark(Baseline = true)]

@@ -276,7 +276,7 @@ public sealed class SchemaRegistryTlsIntegrationTests
     [Arguments(ClientCredentialSource.Pfx)]
     public async Task MutualTls_PresentsConfiguredClientCertificate(ClientCredentialSource source)
     {
-        const string password = "schema-registry-test-password";
+        const string Password = "schema-registry-test-password";
         using X509Certificate2 root = CreateCertificateAuthority($"CN={source} Mutual TLS Test Root");
         using X509Certificate2 serverCertificate = CreateLeafCertificate("CN=localhost", root, server: true);
         using X509Certificate2 clientCertificate = CreateLeafCertificate(
@@ -293,7 +293,7 @@ public sealed class SchemaRegistryTlsIntegrationTests
                 clientCertificate,
                 clientPrivateKeyPem,
                 directory,
-                password);
+                Password);
             await using var server = new LocalTlsServer(
                 serverCertificate,
                 "localhost",
@@ -337,7 +337,7 @@ public sealed class SchemaRegistryTlsIntegrationTests
     [Test]
     public async Task MutualTls_PfxPresentsIntermediateCertificateChain()
     {
-        const string password = "schema-registry-test-password";
+        const string Password = "schema-registry-test-password";
         using X509Certificate2 root = CreateCertificateAuthority("CN=Mutual TLS Chain Root");
         using X509Certificate2 intermediate = CreateCertificateAuthority("CN=Mutual TLS Chain Intermediate", root);
         using X509Certificate2 publicIntermediate = LoadCertificate(intermediate.RawData);
@@ -352,7 +352,7 @@ public sealed class SchemaRegistryTlsIntegrationTests
                 clientCertificate,
                 publicIntermediate
             };
-            await File.WriteAllBytesAsync(pfxPath, collection.Export(X509ContentType.Pkcs12, password)!);
+            await File.WriteAllBytesAsync(pfxPath, collection.Export(X509ContentType.Pkcs12, Password)!);
             await using var server = new LocalTlsServer(
                 serverCertificate,
                 "localhost",
@@ -365,7 +365,7 @@ public sealed class SchemaRegistryTlsIntegrationTests
                 {
                     CaCertificate = root,
                     ClientCertificatePath = pfxPath,
-                    ClientCertificatePassword = password
+                    ClientCertificatePassword = Password
                 }
             });
 
@@ -649,10 +649,10 @@ public sealed class SchemaRegistryTlsIntegrationTests
         byte[] pfx = certificateWithKey.Export(X509ContentType.Pfx);
         try
         {
-            const X509KeyStorageFlags flags = X509KeyStorageFlags.Exportable |
+            const X509KeyStorageFlags Flags = X509KeyStorageFlags.Exportable |
                                               X509KeyStorageFlags.PersistKeySet |
                                               X509KeyStorageFlags.UserKeySet;
-            return X509CertificateLoader.LoadPkcs12(pfx, password: null, flags);
+            return X509CertificateLoader.LoadPkcs12(pfx, password: null, Flags);
         }
         finally
         {
@@ -682,7 +682,7 @@ public sealed class SchemaRegistryTlsIntegrationTests
 
     private sealed class LocalTlsServer : IAsyncDisposable
     {
-        private static readonly byte[] Response = Encoding.ASCII.GetBytes(
+        private static readonly byte[] s_response = Encoding.ASCII.GetBytes(
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]");
 
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
@@ -759,7 +759,7 @@ public sealed class SchemaRegistryTlsIntegrationTests
             }
 
             RequestText = Encoding.ASCII.GetString(buffer, 0, received);
-            await stream.WriteAsync(Response, _stopping.Token);
+            await stream.WriteAsync(s_response, _stopping.Token);
             await stream.FlushAsync(_stopping.Token);
         }
 

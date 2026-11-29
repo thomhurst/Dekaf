@@ -19,9 +19,9 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 [Config(typeof(RoutingConfig))]
 public class RoutingSerdeBenchmarks
 {
-    private static readonly Event Payload = new();
-    private static readonly ReadOnlyMemory<byte> Data = new byte[] { 1, 2, 3 };
-    private static readonly ReadOnlyMemory<byte> FramedData = new byte[] { 0, 0, 0, 0, 42, 1, 2, 3 };
+    private static readonly Event s_payload = new();
+    private static readonly ReadOnlyMemory<byte> s_data = new byte[] { 1, 2, 3 };
+    private static readonly ReadOnlyMemory<byte> s_framedData = new byte[] { 0, 0, 0, 0, 42, 1, 2, 3 };
     private readonly EventDeserializer _deserializer = new();
     private readonly EventSerializer _serializer = new();
     private ArrayBufferWriter<byte> _buffer = new(16);
@@ -116,19 +116,19 @@ public class RoutingSerdeBenchmarks
     [Benchmark(Baseline = true)]
     public Event DeserializeDirect()
     {
-        return _deserializer.Deserialize(Data, _context);
+        return _deserializer.Deserialize(s_data, _context);
     }
 
     [Benchmark]
     public Event DeserializeByTopic()
     {
-        return _topicDeserializer.Deserialize(Data, _context);
+        return _topicDeserializer.Deserialize(s_data, _context);
     }
 
     [Benchmark]
     public Event DeserializePreparedByTopic()
     {
-        if (!_preparedTopicDeserializer.TryDeserialize(Data, _context, out Event value))
+        if (!_preparedTopicDeserializer.TryDeserialize(s_data, _context, out Event value))
         {
             throw new InvalidOperationException("Prepared route did not deserialize synchronously.");
         }
@@ -139,13 +139,13 @@ public class RoutingSerdeBenchmarks
     [Benchmark]
     public Event DeserializeBySchemaId()
     {
-        return _schemaIdDeserializer.Deserialize(FramedData, _context);
+        return _schemaIdDeserializer.Deserialize(s_framedData, _context);
     }
 
     [Benchmark]
     public Event DeserializePreparedBySchemaId()
     {
-        if (!_preparedSchemaIdDeserializer.TryDeserialize(FramedData, _context, out Event value))
+        if (!_preparedSchemaIdDeserializer.TryDeserialize(s_framedData, _context, out Event value))
         {
             throw new InvalidOperationException("Prepared route did not deserialize synchronously.");
         }
@@ -156,7 +156,7 @@ public class RoutingSerdeBenchmarks
     [Benchmark]
     public Event DeserializeByHeader()
     {
-        return _headerDeserializer.DeserializeWithHeaders(Data, _context, _headers);
+        return _headerDeserializer.DeserializeWithHeaders(s_data, _context, _headers);
     }
 
     [Benchmark]
@@ -164,7 +164,7 @@ public class RoutingSerdeBenchmarks
     {
         return RecordHeaderDeserializer.Deserialize(
             _topicHeaderDeserializer,
-            Data,
+            s_data,
             _context,
             in _headerLookup);
     }
@@ -174,7 +174,7 @@ public class RoutingSerdeBenchmarks
     {
         return RecordHeaderDeserializer.Deserialize(
             _schemaIdHeaderDeserializer,
-            FramedData,
+            s_framedData,
             _context,
             in _headerLookup);
     }
@@ -184,7 +184,7 @@ public class RoutingSerdeBenchmarks
     {
         return RecordHeaderDeserializer.Deserialize(
             _decoratedHeaderDeserializer,
-            Data,
+            s_data,
             _context,
             in _headerLookup);
     }
@@ -194,7 +194,7 @@ public class RoutingSerdeBenchmarks
     {
         return RecordHeaderDeserializer.DeserializeCallerOwned(
             _topicHeaderDeserializer,
-            Data,
+            s_data,
             _callerOwnedContext);
     }
 
@@ -203,7 +203,7 @@ public class RoutingSerdeBenchmarks
     {
         return RecordHeaderDeserializer.DeserializeCallerOwned(
             _schemaIdHeaderDeserializer,
-            FramedData,
+            s_framedData,
             _callerOwnedContext);
     }
 
@@ -211,7 +211,7 @@ public class RoutingSerdeBenchmarks
     public int SerializeDirect()
     {
         _buffer.Clear();
-        _serializer.Serialize(Payload, ref _buffer, _context);
+        _serializer.Serialize(s_payload, ref _buffer, _context);
         return _buffer.WrittenCount;
     }
 
@@ -219,7 +219,7 @@ public class RoutingSerdeBenchmarks
     public int SerializeByTopic()
     {
         _buffer.Clear();
-        _topicSerializer.Serialize(Payload, ref _buffer, _context);
+        _topicSerializer.Serialize(s_payload, ref _buffer, _context);
         return _buffer.WrittenCount;
     }
 
@@ -227,7 +227,7 @@ public class RoutingSerdeBenchmarks
     public int SerializeByRuntimeType()
     {
         _buffer.Clear();
-        _typeSerializer.Serialize(Payload, ref _buffer, _context);
+        _typeSerializer.Serialize(s_payload, ref _buffer, _context);
         return _buffer.WrittenCount;
     }
 
@@ -246,7 +246,7 @@ public class RoutingSerdeBenchmarks
 
     private int PrepareAndSerialize(IAsyncSerializerPreparationAdmission<Event> serializer)
     {
-        ValueTask<SerializerPreparationAdmission> preparation = serializer.PrepareForSerializationAsync(Payload, _context);
+        ValueTask<SerializerPreparationAdmission> preparation = serializer.PrepareForSerializationAsync(s_payload, _context);
         if (!preparation.IsCompletedSuccessfully)
         {
             throw new InvalidOperationException("Warm preparation did not complete synchronously.");
@@ -256,11 +256,11 @@ public class RoutingSerdeBenchmarks
         _buffer.Clear();
         if (admission.IsPrepared)
         {
-            serializer.SerializePrepared(Payload, ref _buffer, _context, in admission);
+            serializer.SerializePrepared(s_payload, ref _buffer, _context, in admission);
         }
         else
         {
-            ((ISerializer<Event>)serializer).Serialize(Payload, ref _buffer, _context);
+            ((ISerializer<Event>)serializer).Serialize(s_payload, ref _buffer, _context);
         }
 
         return _buffer.WrittenCount;
@@ -272,7 +272,7 @@ public class RoutingSerdeBenchmarks
     {
         public Event Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
         {
-            return Payload;
+            return s_payload;
         }
     }
 
@@ -297,7 +297,7 @@ public class RoutingSerdeBenchmarks
 
         public Event Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
         {
-            return Payload;
+            return s_payload;
         }
 
         public bool TryDeserialize(
@@ -305,7 +305,7 @@ public class RoutingSerdeBenchmarks
             SerializationContext context,
             out Event value)
         {
-            value = Payload;
+            value = s_payload;
             return true;
         }
 
@@ -324,7 +324,7 @@ public class RoutingSerdeBenchmarks
         ISerializer<Event>,
         IAsyncSerializerPreparationAdmission<Event>
     {
-        private static readonly SerializerPreparationAdmission Admission =
+        private static readonly SerializerPreparationAdmission s_admission =
             new("events-value", schemaId: 1, schema: new object());
 
         public ValueTask PrepareAsync(
@@ -340,7 +340,7 @@ public class RoutingSerdeBenchmarks
             SerializationContext context,
             CancellationToken cancellationToken = default)
         {
-            return new(Admission);
+            return new(s_admission);
         }
 
         public void SerializePrepared<TWriter>(
@@ -411,7 +411,7 @@ public class RoutingSerdeBenchmarks
 [ShortRunJob]
 public class HeaderRoutingLookupBenchmarks
 {
-    private static readonly ReadOnlyMemory<byte> Data = new byte[] { 1, 2, 3 };
+    private static readonly ReadOnlyMemory<byte> s_data = new byte[] { 1, 2, 3 };
     private readonly RoutingSerdeBenchmarks.EventDeserializer _deserializer = new();
     private HeaderRoutingDeserializer<RoutingSerdeBenchmarks.Event> _router = null!;
     private RecordHeaderRoutingLookup _matched;
@@ -493,7 +493,7 @@ public class HeaderRoutingLookupBenchmarks
     [Benchmark(Baseline = true)]
     public RoutingSerdeBenchmarks.Event LinearMatched()
     {
-        return _router.DeserializeWithHeaders(Data, _context, _matchedHeaders);
+        return _router.DeserializeWithHeaders(s_data, _context, _matchedHeaders);
     }
 
     [Benchmark]
@@ -530,7 +530,7 @@ public class HeaderRoutingLookupBenchmarks
     {
         return RecordHeaderDeserializer.Deserialize(
             _router,
-            Data,
+            s_data,
             _context,
             in lookup);
     }

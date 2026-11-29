@@ -178,11 +178,11 @@ public sealed class FetchBufferEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
     [Test]
     public async Task FetchMaxBytes_BelowFirstRecord_Kip74StillProgresses()
     {
-        const int fetchMaxBytes = 1024;
-        const int oversizedRecordSize = 10_000;
+        const int FetchMaxBytes = 1024;
+        const int OversizedRecordSize = 10_000;
         var expectedRecords = new (string Key, string Value)[]
         {
-            ("oversized", new string('X', oversizedRecordSize)),
+            ("oversized", new string('X', OversizedRecordSize)),
             ("after-oversized-1", "small-1"),
             ("after-oversized-2", "small-2")
         };
@@ -211,9 +211,9 @@ public sealed class FetchBufferEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
         await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
-            .WithFetchMaxBytes(fetchMaxBytes)
+            .WithFetchMaxBytes(FetchMaxBytes)
             .WithFetchBufferMemory(2 * 1024)
-            .WithMaxPartitionFetchBytes(oversizedRecordSize * 2)
+            .WithMaxPartitionFetchBytes(OversizedRecordSize * 2)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
 
         var tp = new TopicPartition(topic, 0);
@@ -222,7 +222,7 @@ public sealed class FetchBufferEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
         List<ConsumeResult<string, string>> messages = await ConsumeMessagesAsync(consumer, expectedRecords.Length);
 
         await Assert.That(messages).Count().IsEqualTo(expectedRecords.Length);
-        await Assert.That(messages[0].Value.Length).IsGreaterThan(fetchMaxBytes);
+        await Assert.That(messages[0].Value.Length).IsGreaterThan(FetchMaxBytes);
         for (int i = 0; i < expectedRecords.Length; i++)
         {
             await Assert.That(messages[i].Key).IsEqualTo(expectedRecords[i].Key);
@@ -237,21 +237,21 @@ public sealed class FetchBufferEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
     [NotInParallel]
     public async Task SmallFetchMaxBytes_HotEarlyPartition_DoesNotStarveLaterPartitions(bool enableFetchSessions)
     {
-        const int partitionCount = 4;
-        const int hotPartitionMessages = 20;
-        const int otherPartitionMessages = 4;
-        const int maxMessagesBeforeAllPartitions = 12;
+        const int PartitionCount = 4;
+        const int HotPartitionMessages = 20;
+        const int OtherPartitionMessages = 4;
+        const int MaxMessagesBeforeAllPartitions = 12;
         string value = new string('F', 8 * 1024);
-        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: PartitionCount);
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (int partition = 0; partition < partitionCount; partition++)
+        for (int partition = 0; partition < PartitionCount; partition++)
         {
-            int messageCount = partition == 0 ? hotPartitionMessages : otherPartitionMessages;
+            int messageCount = partition == 0 ? HotPartitionMessages : OtherPartitionMessages;
             for (int message = 0; message < messageCount; message++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
@@ -282,26 +282,26 @@ public sealed class FetchBufferEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
             new TopicPartition(topic, 3));
 
         var observedPartitions = new HashSet<int>();
-        int remainingMessages = maxMessagesBeforeAllPartitions;
+        int remainingMessages = MaxMessagesBeforeAllPartitions;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await foreach (ConsumeResult<string, string> message in consumer.ConsumeAsync(cts.Token))
         {
             observedPartitions.Add(message.Partition);
-            if (observedPartitions.Count == partitionCount || --remainingMessages == 0)
+            if (observedPartitions.Count == PartitionCount || --remainingMessages == 0)
             {
                 break;
             }
         }
 
-        await Assert.That(observedPartitions).Count().IsEqualTo(partitionCount);
+        await Assert.That(observedPartitions).Count().IsEqualTo(PartitionCount);
     }
 
     [Test]
     public async Task FetchBufferMemory_BoundsPipelinedResponsesAndRecordsDepletion()
     {
-        const int messageCount = 18;
-        const int messageSize = 12_000;
-        const long fetchBufferBytes = 64 * 1024;
+        const int MessageCount = 18;
+        const int MessageSize = 12_000;
+        const long FetchBufferBytes = 64 * 1024;
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
         string groupId = $"bounded-fetch-{Guid.NewGuid():N}";
 
@@ -310,13 +310,13 @@ public sealed class FetchBufferEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
                 Key = $"key-{i}",
-                Value = new string('X', messageSize),
+                Value = new string('X', MessageSize),
                 Partition = i % 3
             }, CancellationToken.None);
         }
@@ -327,7 +327,7 @@ public sealed class FetchBufferEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithOffsetCommitMode(OffsetCommitMode.Manual)
             .WithFetchMaxBytes(32 * 1024)
-            .WithFetchBufferMemory(fetchBufferBytes)
+            .WithFetchBufferMemory(FetchBufferBytes)
             .WithMaxPartitionFetchBytes(32 * 1024)
             .WithPrefetchPipelineDepth(5)
             .WithConnectionsPerBroker(2)
@@ -356,10 +356,10 @@ public sealed class FetchBufferEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
             await consumer.CommitAsync(coordinatorTimeout.Token);
         }
 
-        List<ConsumeResult<string, string>> messages = await ConsumeMessagesAsync(consumer, messageCount - 1);
+        List<ConsumeResult<string, string>> messages = await ConsumeMessagesAsync(consumer, MessageCount - 1);
 
-        await Assert.That(messages).Count().IsEqualTo(messageCount - 1);
-        await Assert.That(pool.UsedBytes).IsLessThanOrEqualTo(fetchBufferBytes);
+        await Assert.That(messages).Count().IsEqualTo(MessageCount - 1);
+        await Assert.That(pool.UsedBytes).IsLessThanOrEqualTo(FetchBufferBytes);
         await Assert.That(pool.DepletedDurationSeconds).IsGreaterThan(0);
     }
 
@@ -368,8 +368,8 @@ public sealed class FetchBufferEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
     {
         // Issue #3816: while the application stops draining records, a fetch response waits
         // for fetch-buffer memory. That local wait must not trip the receive timeout.
-        const int messageCount = 18;
-        const int messageSize = 12_000;
+        const int MessageCount = 18;
+        const int MessageSize = 12_000;
         var requestTimeout = TimeSpan.FromSeconds(3);
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
         string groupId = $"stalled-fetch-{Guid.NewGuid():N}";
@@ -379,13 +379,13 @@ public sealed class FetchBufferEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
                 Key = $"key-{i}",
-                Value = new string('X', messageSize),
+                Value = new string('X', MessageSize),
                 Partition = i % 3
             }, CancellationToken.None);
         }
@@ -432,9 +432,9 @@ public sealed class FetchBufferEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
         // The application stalls well past RequestTimeout with the fetch buffer full.
         await Task.Delay(requestTimeout * 3, consumeTimeout.Token);
 
-        List<ConsumeResult<string, string>> messages = await ConsumeMessagesAsync(consumer, messageCount - 1);
+        List<ConsumeResult<string, string>> messages = await ConsumeMessagesAsync(consumer, MessageCount - 1);
 
-        await Assert.That(messages).Count().IsEqualTo(messageCount - 1);
+        await Assert.That(messages).Count().IsEqualTo(MessageCount - 1);
         var receiveTimeouts = logs.Entries
             .Where(entry => entry.CategoryName == typeof(KafkaConnection).FullName
                 && entry.Message.StartsWith("Receive timeout", StringComparison.Ordinal))
@@ -509,12 +509,12 @@ public sealed class FetchBufferEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
             .BuildAsync();
 
         // Produce 10 messages each ~1KB to a single partition
-        const int messageCount = 10;
-        const int messageSize = 1_000;
+        const int MessageCount = 10;
+        const int MessageSize = 1_000;
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
-            string value = new string('M', messageSize);
+            string value = new string('M', MessageSize);
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
@@ -542,17 +542,17 @@ public sealed class FetchBufferEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
-            if (messages.Count >= messageCount)
+            if (messages.Count >= MessageCount)
             {
                 break;
             }
         }
 
         // Assert - all messages should be consumed despite the small per-partition limit
-        await Assert.That(messages).Count().IsEqualTo(messageCount);
-        for (int i = 0; i < messageCount; i++)
+        await Assert.That(messages).Count().IsEqualTo(MessageCount);
+        for (int i = 0; i < MessageCount; i++)
         {
-            await Assert.That(messages[i].Value.Length).IsEqualTo(messageSize);
+            await Assert.That(messages[i].Value.Length).IsEqualTo(MessageSize);
         }
     }
 }

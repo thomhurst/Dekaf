@@ -10,7 +10,7 @@ public class PartitionerBenchmarks
 {
     private const string Topic = "partitioner-hot-path";
     private const uint PositiveMask = 0x7fff_ffff;
-    private static readonly string[] Topics =
+    private static readonly string[] s_topics =
     [
         "partitioner-hot-path-0",
         "partitioner-hot-path-1",
@@ -89,7 +89,7 @@ public class PartitionerBenchmarks
         int result = 0;
         for (int i = 0; i < 1_000; i++)
         {
-            string topic = Topics[i % Topics.Length];
+            string topic = s_topics[i % s_topics.Length];
             int partition = _partitioner.Partition(
                 topic,
                 ReadOnlySpan<byte>.Empty,

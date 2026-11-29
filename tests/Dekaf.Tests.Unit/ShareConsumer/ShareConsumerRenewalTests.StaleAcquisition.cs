@@ -21,7 +21,7 @@ public sealed partial class ShareConsumerRenewalTests
                 [
                     new ShareFetchResponseTopic
                     {
-                        TopicId = TopicId,
+                        TopicId = s_topicId,
                         Partitions =
                         [
                             new ShareFetchResponsePartition
@@ -80,7 +80,7 @@ public sealed partial class ShareConsumerRenewalTests
                 [
                     new ShareFetchResponseTopic
                     {
-                        TopicId = TopicId,
+                        TopicId = s_topicId,
                         Partitions =
                         [
                             new ShareFetchResponsePartition

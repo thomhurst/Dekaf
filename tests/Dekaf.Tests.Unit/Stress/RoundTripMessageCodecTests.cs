@@ -80,17 +80,17 @@ public class RoundTripMessageCodecTests
     [Test]
     public async Task CreateAndDecode_RoundTripsMetadataAtRequestedSize()
     {
-        const int partitionCount = 6;
-        const int payloadSize = 256;
-        var factory = new RoundTripMessageFactory("test-run", partitionCount, payloadSize);
+        const int PartitionCount = 6;
+        const int PayloadSize = 256;
+        var factory = new RoundTripMessageFactory("test-run", PartitionCount, PayloadSize);
 
         RoundTripMessage message = factory.Create(partition: 4);
         bool decoded = RoundTripMessageCodec.TryDecode(message.Key, message.Value, out RoundTripMessageMetadata metadata);
 
         await Assert.That(decoded).IsTrue();
-        await Assert.That(message.Value).Count().IsEqualTo(payloadSize);
+        await Assert.That(message.Value).Count().IsEqualTo(PayloadSize);
         await Assert.That(message.ExpectedPartition).IsEqualTo(4);
-        await Assert.That(RoundTripMessageCodec.GetExpectedPartition(message.Key, partitionCount)).IsEqualTo(4);
+        await Assert.That(RoundTripMessageCodec.GetExpectedPartition(message.Key, PartitionCount)).IsEqualTo(4);
         await Assert.That(metadata.Partition).IsEqualTo(4);
         await Assert.That(metadata.Sequence).IsEqualTo(0);
         await Assert.That(metadata.Ordinal).IsEqualTo(4);
@@ -132,9 +132,9 @@ public class RoundTripMessageCodecTests
             _ = factory.Create(i % 2);
         }
 
-        const int iterations = 5_000;
+        const int Iterations = 5_000;
         long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < iterations; i++)
+        for (int i = 0; i < Iterations; i++)
         {
             _ = factory.Create(i % 2);
         }
@@ -149,17 +149,17 @@ public class RoundTripMessageCodecTests
     {
         // Record runs per consumed message inside the measured GC window at ~1M msg/s;
         // it must never allocate (no boxing, strings, or growing collections).
-        const int partitionCount = 2;
-        const int messagesPerPartition = 500;
-        var factory = new RoundTripMessageFactory("validator-alloc", partitionCount, payloadSize: 128);
-        var messages = new RoundTripMessage[partitionCount * messagesPerPartition];
+        const int PartitionCount = 2;
+        const int MessagesPerPartition = 500;
+        var factory = new RoundTripMessageFactory("validator-alloc", PartitionCount, payloadSize: 128);
+        var messages = new RoundTripMessage[PartitionCount * MessagesPerPartition];
         for (int i = 0; i < messages.Length; i++)
         {
-            messages[i] = factory.Create(i % partitionCount).Retain();
+            messages[i] = factory.Create(i % PartitionCount).Retain();
         }
 
         var validator = new RoundTripValidator(factory.ExpectedPerPartition);
-        long[] offsets = new long[partitionCount];
+        long[] offsets = new long[PartitionCount];
         // Warm every Record path (decode, key partition hash, bitmap) before measuring.
         validator.Record(messages[0].Key, messages[0].Value, messages[0].ExpectedPartition, offsets[messages[0].ExpectedPartition]++);
 
@@ -183,26 +183,26 @@ public class RoundTripMessageCodecTests
     {
         // The seen-set is a ulong bitmap; make sure duplicate detection works past the
         // first 64 sequences of a partition (cross-word indexing).
-        const int total = 100;
+        const int Total = 100;
         var factory = new RoundTripMessageFactory("bitmap-run", partitionCount: 1, payloadSize: 128);
-        var messages = new RoundTripMessage[total];
-        for (int i = 0; i < total; i++)
+        var messages = new RoundTripMessage[Total];
+        for (int i = 0; i < Total; i++)
         {
             messages[i] = factory.Create(partition: 0).Retain();
         }
 
         var validator = new RoundTripValidator(factory.ExpectedPerPartition);
-        for (int i = 0; i < total; i++)
+        for (int i = 0; i < Total; i++)
         {
             validator.Record(messages[i].Key, messages[i].Value, actualPartition: 0, actualOffset: i);
         }
 
-        validator.Record(messages[70].Key, messages[70].Value, actualPartition: 0, actualOffset: total);
+        validator.Record(messages[70].Key, messages[70].Value, actualPartition: 0, actualOffset: Total);
 
         RoundTripValidationSnapshot snapshot = validator.CreateSnapshot(timedOut: false);
         await Assert.That(snapshot.DuplicateMessages).IsEqualTo(1);
         await Assert.That(snapshot.MissingMessages).IsEqualTo(0);
-        await Assert.That(snapshot.ConsumedMessages).IsEqualTo(total + 1);
+        await Assert.That(snapshot.ConsumedMessages).IsEqualTo(Total + 1);
     }
 
     [Test]

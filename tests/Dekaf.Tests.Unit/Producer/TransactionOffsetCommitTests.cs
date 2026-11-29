@@ -14,7 +14,7 @@ namespace Dekaf.Tests.Unit.Producer;
 
 public sealed class TransactionOffsetCommitTests
 {
-    private static readonly Guid TopicId = new("00112233-4455-6677-8899-aabbccddeeff");
+    private static readonly Guid s_topicId = new("00112233-4455-6677-8899-aabbccddeeff");
 
     [Test]
     public async Task TV2_WithV6_UsesTopicIdAndConsumerMembership()
@@ -22,7 +22,7 @@ public sealed class TransactionOffsetCommitTests
         await using Harness harness = CreateHarness(
             transactionVersion: 2,
             txnOffsetCommitMaxVersion: 6,
-            topicId: TopicId);
+            topicId: s_topicId);
         var groupMetadata = new ConsumerGroupMetadata
         {
             GroupId = "group-1",
@@ -40,7 +40,7 @@ public sealed class TransactionOffsetCommitTests
         await Assert.That(request.GenerationIdOrMemberEpoch).IsEqualTo(7);
         await Assert.That(request.MemberId).IsEqualTo("member-1");
         await Assert.That(request.GroupInstanceId).IsEqualTo("instance-1");
-        await Assert.That(request.Topics.Single().TopicId).IsEqualTo(TopicId);
+        await Assert.That(request.Topics.Single().TopicId).IsEqualTo(s_topicId);
         await Assert.That(request.Topics.Single().Partitions.Single().CommittedLeaderEpoch).IsEqualTo(3);
         await Assert.That(request.Topics.Single().Partitions.Single().CommittedMetadata).IsEqualTo("metadata-1");
         await Assert.That(harness.Connection.Requests
@@ -85,7 +85,7 @@ public sealed class TransactionOffsetCommitTests
             transactionVersion: 2,
             txnOffsetCommitMaxVersion: 6,
             commitOutcomes: outcomes,
-            topicId: TopicId);
+            topicId: s_topicId);
 
         await harness.Producer.SendOffsetsToTransactionInternalAsync(
             [new TopicPartitionOffset("orders", 0, 42)],
@@ -107,7 +107,7 @@ public sealed class TransactionOffsetCommitTests
             transactionVersion: 2,
             txnOffsetCommitMaxVersion: 6,
             commitOutcomes: outcomes,
-            topicId: TopicId);
+            topicId: s_topicId);
 
         AbortableTransactionException? exception = await Assert.That(() => harness.Producer.SendOffsetsToTransactionInternalAsync(
                 [new TopicPartitionOffset("orders", 0, 42)],
@@ -226,7 +226,7 @@ public sealed class TransactionOffsetCommitTests
             transactionVersion: 2,
             txnOffsetCommitMaxVersion: 6,
             commitOutcomes: outcomes,
-            topicId: TopicId);
+            topicId: s_topicId);
 
         TransactionException? exception = await Assert.That(() => harness.Producer.SendOffsetsToTransactionInternalAsync(
                 [new TopicPartitionOffset("orders", 0, 42)],
@@ -250,7 +250,7 @@ public sealed class TransactionOffsetCommitTests
             transactionVersion: 2,
             txnOffsetCommitMaxVersion: 6,
             commitOutcomes: outcomes,
-            topicId: TopicId);
+            topicId: s_topicId);
 
         await harness.Producer.SendOffsetsToTransactionInternalAsync(
             [new TopicPartitionOffset("orders", 0, 42)],

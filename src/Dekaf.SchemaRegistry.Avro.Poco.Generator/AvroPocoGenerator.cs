@@ -23,7 +23,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
     private const string FieldAttribute = "Dekaf.SchemaRegistry.Avro.Poco.AvroFieldAttribute";
     private const string IgnoreAttribute = "Dekaf.SchemaRegistry.Avro.Poco.AvroIgnoreAttribute";
 
-    private static readonly DiagnosticDescriptor PartialRequired = new(
+    private static readonly DiagnosticDescriptor s_partialRequired = new(
         "DKAVRO001",
         "Avro POCO must be partial",
         "Type '{0}' must be partial to receive its generated Avro codec",
@@ -31,7 +31,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
-    private static readonly DiagnosticDescriptor UnsupportedType = new(
+    private static readonly DiagnosticDescriptor s_unsupportedType = new(
         "DKAVRO002",
         "Unsupported Avro POCO member",
         "Member '{0}' has unsupported Avro type '{1}': {2}",
@@ -39,7 +39,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
-    private static readonly DiagnosticDescriptor DuplicateOrder = new(
+    private static readonly DiagnosticDescriptor s_duplicateOrder = new(
         "DKAVRO003",
         "Duplicate Avro field order",
         "Type '{0}' uses Avro field order {1} more than once",
@@ -47,7 +47,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
-    private static readonly DiagnosticDescriptor InvalidDefault = new(
+    private static readonly DiagnosticDescriptor s_invalidDefault = new(
         "DKAVRO004",
         "Invalid Avro field default",
         "Member '{0}' has invalid DefaultJson: {1}",
@@ -55,7 +55,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
-    private static readonly DiagnosticDescriptor RecursiveShape = new(
+    private static readonly DiagnosticDescriptor s_recursiveShape = new(
         "DKAVRO005",
         "Recursive Avro POCO shape",
         "Type '{0}' contains a recursive by-value record path; recursive generated POCO records are not supported",
@@ -63,7 +63,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
-    private static readonly DiagnosticDescriptor InvalidMember = new(
+    private static readonly DiagnosticDescriptor s_invalidMember = new(
         "DKAVRO006",
         "Avro POCO member cannot be generated",
         "Member '{0}' must have a readable value and an assignable field, setter, or init accessor",
@@ -71,7 +71,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
-    private static readonly DiagnosticDescriptor UnsupportedDeclaration = new(
+    private static readonly DiagnosticDescriptor s_unsupportedDeclaration = new(
         "DKAVRO007",
         "Unsupported Avro POCO declaration",
         "Type '{0}' must be a non-generic, top-level class, record, or struct",
@@ -79,7 +79,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
-    private static readonly DiagnosticDescriptor DuplicateFieldName = new(
+    private static readonly DiagnosticDescriptor s_duplicateFieldName = new(
         "DKAVRO008",
         "Duplicate Avro field name",
         "Type '{0}' maps more than one member or alias to Avro field name '{1}'",
@@ -87,7 +87,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
-    private static readonly DiagnosticDescriptor AmbiguousUnion = new(
+    private static readonly DiagnosticDescriptor s_ambiguousUnion = new(
         "DKAVRO009",
         "Ambiguous Avro union",
         "Member '{0}' has ambiguous Avro union branches: {1}",
@@ -95,7 +95,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
-    private static readonly DiagnosticDescriptor InvalidAvroName = new(
+    private static readonly DiagnosticDescriptor s_invalidAvroName = new(
         "DKAVRO010",
         "Invalid Avro name",
         "'{0}' is not a valid Avro {1}",
@@ -103,7 +103,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
-    private static readonly DiagnosticDescriptor UnsupportedConstruction = new(
+    private static readonly DiagnosticDescriptor s_unsupportedConstruction = new(
         "DKAVRO011",
         "Avro POCO cannot be constructed",
         "Type '{0}' must be concrete and provide a parameterless constructor for generated deserialization",
@@ -111,7 +111,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
-    private static readonly DiagnosticDescriptor DuplicateFullName = new(
+    private static readonly DiagnosticDescriptor s_duplicateFullName = new(
         "DKAVRO012",
         "Duplicate Avro full name",
         "Types '{0}' and '{1}' both map to Avro full name '{2}'",
@@ -119,7 +119,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
-    private static readonly DiagnosticDescriptor UnsupportedInheritance = new(
+    private static readonly DiagnosticDescriptor s_unsupportedInheritance = new(
         "DKAVRO013",
         "Inherited Avro POCO members are unsupported",
         "Type '{0}' derives from '{1}'; generated Avro records do not support inherited instance members",
@@ -127,7 +127,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
-    private static readonly DiagnosticDescriptor DuplicateEnumValue = new(
+    private static readonly DiagnosticDescriptor s_duplicateEnumValue = new(
         "DKAVRO014",
         "Duplicate Avro enum value",
         "Enum '{0}' maps symbols '{1}' and '{2}' to the same CLR value; Avro enum aliases are unsupported",
@@ -135,7 +135,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
-    private static readonly DiagnosticDescriptor EmptyEnum = new(
+    private static readonly DiagnosticDescriptor s_emptyEnum = new(
         "DKAVRO015",
         "Empty Avro enum",
         "Enum '{0}' has no symbols; Avro enums require at least one symbol",
@@ -143,7 +143,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
-    private static readonly DiagnosticDescriptor NestedEmptyNamespace = new(
+    private static readonly DiagnosticDescriptor s_nestedEmptyNamespace = new(
         "DKAVRO016",
         "Nested Avro type has an empty namespace",
         "Member '{0}' uses Avro type '{1}' with an empty namespace inside namespace '{2}'; " +
@@ -170,7 +170,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             symbol.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal))
         {
             context.ReportDiagnostic(Diagnostic.Create(
-                UnsupportedDeclaration,
+                s_unsupportedDeclaration,
                 symbol.Locations.FirstOrDefault(),
                 symbol.ToDisplayString()));
             return;
@@ -180,7 +180,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             !symbol.InstanceConstructors.Any(static constructor => constructor.Parameters.Length == 0))
         {
             context.ReportDiagnostic(Diagnostic.Create(
-                UnsupportedConstruction,
+                s_unsupportedConstruction,
                 symbol.Locations.FirstOrDefault(),
                 symbol.ToDisplayString()));
             return;
@@ -191,7 +191,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 declaration.Modifiers.Any(SyntaxKind.PartialKeyword)))
         {
             context.ReportDiagnostic(Diagnostic.Create(
-                PartialRequired,
+                s_partialRequired,
                 symbol.Locations.FirstOrDefault(),
                 symbol.ToDisplayString()));
             return;
@@ -219,15 +219,15 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
     private static ulong StableHash(string value)
     {
-        const ulong offsetBasis = 14695981039346656037UL;
-        const ulong prime = 1099511628211UL;
-        ulong hash = offsetBasis;
+        const ulong OffsetBasis = 14695981039346656037UL;
+        const ulong Prime = 1099511628211UL;
+        ulong hash = OffsetBasis;
         unchecked
         {
             foreach (char character in value)
             {
                 hash ^= character;
-                hash *= prime;
+                hash *= Prime;
             }
         }
 
@@ -245,7 +245,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         return builder.ToString();
     }
 
-    private static readonly SymbolDisplayFormat NullableAnnotatedFormat =
+    private static readonly SymbolDisplayFormat s_nullableAnnotatedFormat =
         SymbolDisplayFormat.FullyQualifiedFormat.AddMiscellaneousOptions(
             SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
 
@@ -277,7 +277,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
             if (!_building.Add(symbol))
             {
-                Error(RecursiveShape, symbol.Locations.FirstOrDefault(), symbol.ToDisplayString());
+                Error(s_recursiveShape, symbol.Locations.FirstOrDefault(), symbol.ToDisplayString());
                 return null;
             }
 
@@ -285,7 +285,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 symbol.BaseType is { SpecialType: not SpecialType.System_Object } baseType)
             {
                 Error(
-                    UnsupportedInheritance,
+                    s_unsupportedInheritance,
                     symbol.Locations.FirstOrDefault(),
                     symbol.ToDisplayString(),
                     baseType.ToDisplayString());
@@ -302,7 +302,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             if (!IsAvroName(avroName) || !IsAvroNamespace(avroNamespace))
             {
                 Error(
-                    InvalidAvroName,
+                    s_invalidAvroName,
                     symbol.Locations.FirstOrDefault(),
                     !IsAvroName(avroName) ? avroName : avroNamespace,
                     !IsAvroName(avroName) ? "record name" : "namespace");
@@ -341,7 +341,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     case IPropertySymbol property when !property.IsIndexer && !property.IsImplicitlyDeclared:
                         if (property.GetMethod is null || property.SetMethod is null)
                         {
-                            Error(InvalidMember, property.Locations.FirstOrDefault(), property.Name);
+                            Error(s_invalidMember, property.Locations.FirstOrDefault(), property.Name);
                             continue;
                         }
 
@@ -358,7 +358,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     case IFieldSymbol field when !field.IsImplicitlyDeclared && !field.IsConst:
                         if (field.IsReadOnly)
                         {
-                            Error(InvalidMember, field.Locations.FirstOrDefault(), field.Name);
+                            Error(s_invalidMember, field.Locations.FirstOrDefault(), field.Name);
                             continue;
                         }
 
@@ -391,13 +391,13 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                         using var document = JsonDocument.Parse(defaultJson);
                         if (!TryValidateDefault(type, document.RootElement, out string defaultError))
                         {
-                            Error(InvalidDefault, member.Locations.FirstOrDefault(), member.Name, defaultError);
+                            Error(s_invalidDefault, member.Locations.FirstOrDefault(), member.Name, defaultError);
                             continue;
                         }
                     }
                     catch (JsonException exception)
                     {
-                        Error(InvalidDefault, member.Locations.FirstOrDefault(), member.Name, exception.Message);
+                        Error(s_invalidDefault, member.Locations.FirstOrDefault(), member.Name, exception.Message);
                         continue;
                     }
                 }
@@ -406,7 +406,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 ImmutableArray<string> aliases = GetNamedStrings(attribute, "Aliases");
                 if (!IsAvroName(avroFieldName))
                 {
-                    Error(InvalidAvroName, member.Locations.FirstOrDefault(), avroFieldName, "field name");
+                    Error(s_invalidAvroName, member.Locations.FirstOrDefault(), avroFieldName, "field name");
                     continue;
                 }
 
@@ -418,7 +418,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                         continue;
                     }
 
-                    Error(InvalidAvroName, member.Locations.FirstOrDefault(), alias ?? "<null>", "field alias");
+                    Error(s_invalidAvroName, member.Locations.FirstOrDefault(), alias ?? "<null>", "field alias");
                     hasInvalidAlias = true;
                 }
 
@@ -440,7 +440,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
             if (members.Count == 0)
             {
-                Error(UnsupportedType, symbol.Locations.FirstOrDefault(), symbol.Name, symbol.Name,
+                Error(s_unsupportedType, symbol.Locations.FirstOrDefault(), symbol.Name, symbol.Name,
                     "record has no assignable instance members");
                 _building.Remove(symbol);
                 return null;
@@ -452,19 +452,19 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             {
                 if (member.Order >= 0 && !explicitOrders.Add(member.Order))
                 {
-                    Error(DuplicateOrder, symbol.Locations.FirstOrDefault(), symbol.ToDisplayString(), member.Order);
+                    Error(s_duplicateOrder, symbol.Locations.FirstOrDefault(), symbol.ToDisplayString(), member.Order);
                 }
 
                 if (!avroNames.Add(member.AvroName))
                 {
-                    Error(DuplicateFieldName, symbol.Locations.FirstOrDefault(), symbol.ToDisplayString(), member.AvroName);
+                    Error(s_duplicateFieldName, symbol.Locations.FirstOrDefault(), symbol.ToDisplayString(), member.AvroName);
                 }
 
                 foreach (string alias in member.Aliases)
                 {
                     if (!avroNames.Add(alias))
                     {
-                        Error(DuplicateFieldName, symbol.Locations.FirstOrDefault(), symbol.ToDisplayString(), alias);
+                        Error(s_duplicateFieldName, symbol.Locations.FirstOrDefault(), symbol.ToDisplayString(), alias);
                     }
                 }
             }
@@ -599,7 +599,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             {
                 if (symbol.SpecialType != SpecialType.System_Object && symbol.TypeKind != TypeKind.Interface)
                 {
-                    Error(UnsupportedType, member.Locations.FirstOrDefault(), member.Name,
+                    Error(s_unsupportedType, member.Locations.FirstOrDefault(), member.Name,
                         symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
                         "explicit unions require an object or interface member");
                     return null;
@@ -615,7 +615,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 {
                     if (unionType is null)
                     {
-                        Error(UnsupportedType, member.Locations.FirstOrDefault(), member.Name,
+                        Error(s_unsupportedType, member.Locations.FirstOrDefault(), member.Name,
                             "<null>", "union branch types cannot be null");
                         return null;
                     }
@@ -632,7 +632,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                         }
 
                         Error(
-                            AmbiguousUnion,
+                            s_ambiguousUnion,
                             member.Locations.FirstOrDefault(),
                             member.Name,
                             $"overlapping CLR branches '{unionTypes[left].ToDisplayString()}' and " +
@@ -645,7 +645,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 {
                     if (symbol.TypeKind == TypeKind.Interface && !IsAssignableTo(unionType, symbol))
                     {
-                        Error(UnsupportedType, member.Locations.FirstOrDefault(), member.Name,
+                        Error(s_unsupportedType, member.Locations.FirstOrDefault(), member.Name,
                             unionType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
                             $"union branch does not implement '{symbol.ToDisplayString()}'");
                         return null;
@@ -666,7 +666,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     string identity = GetUnionIdentity(branch);
                     if (!identities.Add(identity))
                     {
-                        Error(AmbiguousUnion, member.Locations.FirstOrDefault(), member.Name,
+                        Error(s_ambiguousUnion, member.Locations.FirstOrDefault(), member.Name,
                             $"duplicate Avro branch '{identity}'");
                         return null;
                     }
@@ -680,7 +680,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     }
 
                     Error(
-                        UnsupportedType,
+                        s_unsupportedType,
                         member.Locations.FirstOrDefault(),
                         member.Name,
                         unionType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
@@ -702,7 +702,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             // collection constructions match the member type; the top-level annotation is
             // represented by the Nullable wrapper below.
             string display = symbol.WithNullableAnnotation(NullableAnnotation.NotAnnotated)
-                .ToDisplayString(NullableAnnotatedFormat);
+                .ToDisplayString(s_nullableAnnotatedFormat);
             TypeModel? model = symbol.SpecialType switch
             {
                 SpecialType.System_Boolean => TypeModel.Primitive(TypeKindModel.Boolean, display),
@@ -720,7 +720,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             {
                 if (!array.IsSZArray)
                 {
-                    Error(UnsupportedType, member.Locations.FirstOrDefault(), member.Name, display,
+                    Error(s_unsupportedType, member.Locations.FirstOrDefault(), member.Name, display,
                         "only single-dimensional zero-based (SZ) arrays are supported");
                     return null;
                 }
@@ -769,7 +769,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 if (!IsAvroName(enumSymbol.Name) || !IsAvroNamespace(enumNamespace))
                 {
                     Error(
-                        InvalidAvroName,
+                        s_invalidAvroName,
                         member.Locations.FirstOrDefault(),
                         !IsAvroName(enumSymbol.Name) ? enumSymbol.Name : enumNamespace,
                         !IsAvroName(enumSymbol.Name) ? "enum name" : "enum namespace");
@@ -784,7 +784,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 if (enumFields.IsEmpty)
                 {
                     Error(
-                        EmptyEnum,
+                        s_emptyEnum,
                         member.Locations.FirstOrDefault(),
                         enumSymbol.ToDisplayString());
                     return null;
@@ -800,7 +800,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                         }
 
                         Error(
-                            DuplicateEnumValue,
+                            s_duplicateEnumValue,
                             member.Locations.FirstOrDefault(),
                             enumSymbol.ToDisplayString(),
                             enumFields[left].Name,
@@ -817,7 +817,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                         continue;
                     }
 
-                    Error(InvalidAvroName, member.Locations.FirstOrDefault(), enumValue, "enum symbol");
+                    Error(s_invalidAvroName, member.Locations.FirstOrDefault(), enumValue, "enum symbol");
                     return null;
                 }
 
@@ -858,7 +858,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
             if (model is null)
             {
-                Error(UnsupportedType, member.Locations.FirstOrDefault(), member.Name, display,
+                Error(s_unsupportedType, member.Locations.FirstOrDefault(), member.Name, display,
                     symbol.SpecialType == SpecialType.System_Decimal
                         ? "decimal fields require Precision between 1 and 29 and Scale between 0 and min(Precision, 28)"
                         : "use a supported primitive, enum, array, List<T>, Dictionary<string,T>, union, or [AvroRecord] type");
@@ -871,21 +871,21 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 model.Kind is TypeKindModel.Record or TypeKindModel.Enum &&
                 model.FullName!.IndexOf('.') < 0)
             {
-                Error(NestedEmptyNamespace, member.Locations.FirstOrDefault(), member.Name,
+                Error(s_nestedEmptyNamespace, member.Locations.FirstOrDefault(), member.Name,
                     model.FullName, enclosingNamespace);
                 return null;
             }
 
             if (model.Kind != TypeKindModel.Decimal && (precision != 0 || scale != 0))
             {
-                Error(UnsupportedType, member.Locations.FirstOrDefault(), member.Name, display,
+                Error(s_unsupportedType, member.Locations.FirstOrDefault(), member.Name, display,
                     "Precision and Scale are supported only for decimal members");
                 return null;
             }
 
             if (!string.IsNullOrEmpty(logicalType) && !string.Equals(model.LogicalTypeName, logicalType, StringComparison.Ordinal))
             {
-                Error(UnsupportedType, member.Locations.FirstOrDefault(), member.Name, display,
+                Error(s_unsupportedType, member.Locations.FirstOrDefault(), member.Name, display,
                     $"logical type '{logicalType}' does not match its CLR mapping");
                 return null;
             }
@@ -917,7 +917,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 }
 
                 Error(
-                    DuplicateFullName,
+                    s_duplicateFullName,
                     location,
                     existingSymbol.ToDisplayString(),
                     symbol.ToDisplayString(),
@@ -1027,7 +1027,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
         private static string GetClrType(ITypeSymbol symbol)
         {
-            return symbol.ToDisplayString(NullableAnnotatedFormat);
+            return symbol.ToDisplayString(s_nullableAnnotatedFormat);
         }
 
         private static string GetUnionIdentity(TypeModel type)
@@ -2335,20 +2335,20 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
         private static long ComputeParsingFingerprint64(string parsingCanonicalForm)
         {
-            const ulong empty = 0xC15D213AA4D7A795UL;
+            const ulong Empty = 0xC15D213AA4D7A795UL;
             Span<ulong> table = stackalloc ulong[256];
             for (int index = 0; index < table.Length; index++)
             {
                 ulong value = (ulong)index;
                 for (int bit = 0; bit < 8; bit++)
                 {
-                    value = (value >> 1) ^ (empty & unchecked(0UL - (value & 1)));
+                    value = (value >> 1) ^ (Empty & unchecked(0UL - (value & 1)));
                 }
 
                 table[index] = value;
             }
 
-            ulong fingerprint = empty;
+            ulong fingerprint = Empty;
             foreach (byte value in Encoding.UTF8.GetBytes(parsingCanonicalForm))
             {
                 fingerprint = (fingerprint >> 8) ^ table[(byte)(fingerprint ^ value)];

@@ -17,7 +17,7 @@ namespace Dekaf.Tests.Unit.Producer;
 public class StrandedBatchBackstopTests
 {
     private const string Topic = "backstop-topic";
-    private static readonly TopicPartition Partition = new(Topic, 0);
+    private static readonly TopicPartition s_partition = new(Topic, 0);
 
     private static ProducerOptions CreateTestOptions()
     {
@@ -116,7 +116,7 @@ public class StrandedBatchBackstopTests
 
         await AppendOneRecordAsync(accumulator);
         await SealAndDropNotificationsAsync(accumulator);
-        accumulator.MutePartition(Partition);
+        accumulator.MutePartition(s_partition);
 
         // Muted heads cannot be dispatched; the backstop must neither re-publish nor log,
         // no matter how long the idle window lasts.
@@ -130,7 +130,7 @@ public class StrandedBatchBackstopTests
         await Assert.That(capturingLogger.Messages.Any(m => m.Level == LogLevel.Warning)).IsFalse();
 
         // Unmute re-publishes the partition itself (existing contract).
-        accumulator.UnmutePartition(Partition);
+        accumulator.UnmutePartition(s_partition);
         await Assert.That(RunReadyPass(accumulator, metadataManager)).Contains(1);
     }
 

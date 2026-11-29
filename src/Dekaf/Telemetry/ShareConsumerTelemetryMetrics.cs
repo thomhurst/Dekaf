@@ -10,7 +10,7 @@ internal sealed class ShareConsumerTelemetryMetrics
     private const string Prefix = "org.apache.kafka.consumer.share.";
     private const string FetchPrefix = Prefix + "fetch.manager.";
     private const string CoordinatorPrefix = Prefix + "coordinator.";
-    private static readonly string[] Names =
+    private static readonly string[] s_names =
     [
         Prefix + "last.poll.seconds.ago", Prefix + "time.between.poll.avg",
         Prefix + "time.between.poll.max", Prefix + "poll.idle.ratio.avg",
@@ -69,9 +69,9 @@ internal sealed class ShareConsumerTelemetryMetrics
     private readonly Measurement _heartbeatLatency = new();
     private readonly Measurement _fetchLatency = new();
     private readonly Measurement _fetchThrottle = new();
-    private readonly bool[] _requestedRates = new bool[Names.Length];
-    private readonly long[] _previousValues = new long[Names.Length];
-    private readonly long[] _previousTimes = new long[Names.Length];
+    private readonly bool[] _requestedRates = new bool[s_names.Length];
+    private readonly long[] _previousValues = new long[s_names.Length];
+    private readonly long[] _previousTimes = new long[s_names.Length];
     private long _heartbeats, _rebalances, _fetches, _bytes, _records, _sentAcks, _failedAcks;
     private long _maxFetchBytes, _maxFetchRecords;
     private long _recordFetches;
@@ -119,9 +119,9 @@ internal sealed class ShareConsumerTelemetryMetrics
     {
         Groups groups = Groups.None;
         long now = _clock();
-        for (int index = 0; index < Names.Length; index++)
+        for (int index = 0; index < s_names.Length; index++)
         {
-            bool requested = Requested(Names[index], prefixes);
+            bool requested = Requested(s_names[index], prefixes);
             var metric = (Metric)index;
             if (IsRate(metric))
             {
@@ -431,9 +431,9 @@ internal sealed class ShareConsumerTelemetryMetrics
         (double Average, long Max) fetch = _fetchLatency.Read();
         (double Average, long Max) throttle = _fetchThrottle.Read();
         long recordFetches = Volatile.Read(ref _recordFetches);
-        for (int index = 0; index < Names.Length; index++)
+        for (int index = 0; index < s_names.Length; index++)
         {
-            if (!Requested(Names[index], subscription.RequestedMetrics))
+            if (!Requested(s_names[index], subscription.RequestedMetrics))
             {
                 continue;
             }
@@ -477,7 +477,7 @@ internal sealed class ShareConsumerTelemetryMetrics
                 _previousValues[index] = total;
             }
 
-            metrics.Add(new ClientTelemetryMetric(Names[index], kind, value, []));
+            metrics.Add(new ClientTelemetryMetric(s_names[index], kind, value, []));
         }
     }
 

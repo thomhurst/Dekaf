@@ -232,15 +232,15 @@ public class ObjectPoolTests
     [Repeat(10)]
     public async Task ConcurrentRentReturn_MaintainsBounds()
     {
-        const int maxPool = 32;
-        const int threadCount = 8;
-        const int opsPerThread = 500;
-        var pool = new TestPool(maxPool);
-        pool.PreWarm(maxPool);
+        const int MaxPool = 32;
+        const int ThreadCount = 8;
+        const int OpsPerThread = 500;
+        var pool = new TestPool(MaxPool);
+        pool.PreWarm(MaxPool);
 
-        IEnumerable<Task> tasks = Enumerable.Range(0, threadCount).Select(_ => Task.Run(() =>
+        IEnumerable<Task> tasks = Enumerable.Range(0, ThreadCount).Select(_ => Task.Run(() =>
         {
-            for (int i = 0; i < opsPerThread; i++)
+            for (int i = 0; i < OpsPerThread; i++)
             {
                 TestItem item = pool.Rent();
                 pool.Return(item);
@@ -251,22 +251,22 @@ public class ObjectPoolTests
 
         // Pool count should be within bounds (approximate due to lock-free design)
         await Assert.That(pool.ApproximateCount).IsGreaterThanOrEqualTo(0);
-        await Assert.That(pool.ApproximateCount).IsLessThanOrEqualTo(maxPool + threadCount); // Small overshoot OK
+        await Assert.That(pool.ApproximateCount).IsLessThanOrEqualTo(MaxPool + ThreadCount); // Small overshoot OK
     }
 
     [Test]
     [Repeat(10)]
     public async Task ConcurrentOverflow_NeverRentsDestroyedItem()
     {
-        const int threadCount = 8;
-        const int opsPerThread = 1_000;
+        const int ThreadCount = 8;
+        const int OpsPerThread = 1_000;
         var pool = new TestPool(1);
         pool.PreWarm(1);
         int corruptedRents = 0;
 
-        IEnumerable<Task> tasks = Enumerable.Range(0, threadCount).Select(_ => Task.Run(() =>
+        IEnumerable<Task> tasks = Enumerable.Range(0, ThreadCount).Select(_ => Task.Run(() =>
         {
-            for (int i = 0; i < opsPerThread; i++)
+            for (int i = 0; i < OpsPerThread; i++)
             {
                 TestItem item = pool.Rent();
                 if (item.WasDestroyed)
@@ -281,6 +281,6 @@ public class ObjectPoolTests
         await Task.WhenAll(tasks);
 
         await Assert.That(corruptedRents).IsEqualTo(0);
-        await Assert.That(pool.ApproximateCount).IsBetween(0, threadCount + 1);
+        await Assert.That(pool.ApproximateCount).IsBetween(0, ThreadCount + 1);
     }
 }

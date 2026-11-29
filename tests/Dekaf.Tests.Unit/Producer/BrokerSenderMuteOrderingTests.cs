@@ -26,13 +26,13 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
 {
     // Well below the 30s TUnit timeout so a stalled wait fails with a state dump instead of
     // an opaque test-level timeout, while still generous for loaded CI runners.
-    private static readonly TimeSpan DiagnosticWaitTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan s_diagnosticWaitTimeout = TimeSpan.FromSeconds(15);
 
-    private static readonly MethodInfo CoalesceBatchMethod = typeof(BrokerSender).GetMethod(
+    private static readonly MethodInfo s_coalesceBatchMethod = typeof(BrokerSender).GetMethod(
         "CoalesceBatch",
         BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-    private static readonly Type PartitionCarryOverType = typeof(BrokerSender).GetNestedType(
+    private static readonly Type s_partitionCarryOverType = typeof(BrokerSender).GetNestedType(
         "PartitionCarryOver",
         BindingFlags.NonPublic)!;
 
@@ -80,7 +80,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
 
             await TestWait.UntilAsync(
                 () => !pool.Retired.IsEmpty,
-                DiagnosticWaitTimeout,
+                s_diagnosticWaitTimeout,
                 () => "The request-timeout sweep did not retire the connection",
                 ct,
                 pollInterval: TimeSpan.FromMilliseconds(1));
@@ -171,7 +171,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             // has walked past the later request too.
             await TestWait.UntilAsync(
                 () => Volatile.Read(ref failedBatches) >= 2,
-                DiagnosticWaitTimeout,
+                s_diagnosticWaitTimeout,
                 () => "The request-timeout sweep did not fail both pending requests",
                 ct,
                 pollInterval: TimeSpan.FromMilliseconds(1));
@@ -295,11 +295,11 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         }
     }
 
-    private static readonly Type BatchReferenceType = typeof(BrokerSender).GetNestedType(
+    private static readonly Type s_batchReferenceType = typeof(BrokerSender).GetNestedType(
         "BatchReference",
         BindingFlags.NonPublic)!;
 
-    private static readonly FieldInfo MutedPartitionsField = typeof(BrokerSender).GetField(
+    private static readonly FieldInfo s_mutedPartitionsField = typeof(BrokerSender).GetField(
         "_mutedPartitions",
         BindingFlags.Instance | BindingFlags.NonPublic)!;
 
@@ -531,17 +531,17 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
 
     private static object CreateCarryOver()
     {
-        return Activator.CreateInstance(PartitionCarryOverType)!;
+        return Activator.CreateInstance(s_partitionCarryOverType)!;
     }
 
     private static int GetCarryOverCount(object carryOver)
     {
-        return (int)PartitionCarryOverType.GetProperty("Count")!.GetValue(carryOver)!;
+        return (int)s_partitionCarryOverType.GetProperty("Count")!.GetValue(carryOver)!;
     }
 
     private static object CreateBatchReference(ReadyBatch batch, int generation)
     {
-        return Activator.CreateInstance(BatchReferenceType, batch, generation)!;
+        return Activator.CreateInstance(s_batchReferenceType, batch, generation)!;
     }
 
     private static void InvokeCoalesceBatch(
@@ -577,7 +577,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             fromCarryOver
         };
 
-        CoalesceBatchMethod.Invoke(sender, args);
+        s_coalesceBatchMethod.Invoke(sender, args);
         coalescedCount = (int)args[3]!;
     }
 
@@ -843,7 +843,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
 
             await TestWait.UntilAsync(
                 () => (int)getMigratingCount.Invoke(sender, null)! == 0,
-                DiagnosticWaitTimeout,
+                s_diagnosticWaitTimeout,
                 () => "The send loop's request-timeout sweep did not clear the migration fence",
                 ct,
                 pollInterval: TimeSpan.FromMilliseconds(1));
@@ -1043,7 +1043,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             }
 
             sender.Enqueue(firstBatch);
-            if (!sendLogger.TryWaitForSend(0, DiagnosticWaitTimeout, ct))
+            if (!sendLogger.TryWaitForSend(0, s_diagnosticWaitTimeout, ct))
             {
                 throw new TimeoutException($"Send 1 never happened: {Diagnose()}");
             }
@@ -1053,7 +1053,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             secondBatch = CreateTestBatch(vtPool, "test-topic", partition: 0);
             sender.Enqueue(secondBatch);
 
-            if (!sendLogger.TryWaitForSend(1, DiagnosticWaitTimeout, ct))
+            if (!sendLogger.TryWaitForSend(1, s_diagnosticWaitTimeout, ct))
             {
                 throw new TimeoutException($"Send 2 never happened: {Diagnose()}");
             }
@@ -1063,7 +1063,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             responses[0].SetResult(CreateSuccessResponse("test-topic", partition: 0, baseOffset: 100));
             responses[1].SetResult(CreateSuccessResponse("test-topic", partition: 0, baseOffset: 101));
 
-            if (!allAcknowledged.Wait(DiagnosticWaitTimeout, ct))
+            if (!allAcknowledged.Wait(s_diagnosticWaitTimeout, ct))
             {
                 throw new TimeoutException($"Acknowledgements never arrived: {Diagnose()}");
             }
@@ -1394,12 +1394,12 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
     [Test]
     public async Task CoalesceBatch_SeparateDrainPasses_RespectsMaxRequestSizeBudget()
     {
-        const string topic = "test-topic";
-        const int encodedBatchSize = 100;
+        const string Topic = "test-topic";
+        const int EncodedBatchSize = 100;
         int maxRequestSize = ProduceRequestSizeCalculator.GetConservativeSingleBatchRequestBodySize(
             transactionalId: null,
-            topic,
-            encodedBatchSize);
+            Topic,
+            EncodedBatchSize);
         var responseQueue = new Queue<TaskCompletionSource<ProduceResponse>>();
         (IConnectionPool pool, TestKafkaConnection _) = CreateMockConnection(responseQueue);
         ProducerOptions options = CreateOptions(maxRequestSize: maxRequestSize);
@@ -1410,8 +1410,8 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
 
         try
         {
-            ReadyBatch firstBatch = CreateMinimalBatch(topic, partition: 0);
-            ReadyBatch secondBatch = CreateMinimalBatch(topic, partition: 1);
+            ReadyBatch firstBatch = CreateMinimalBatch(Topic, partition: 0);
+            ReadyBatch secondBatch = CreateMinimalBatch(Topic, partition: 1);
             var coalescedBatches = new ReadyBatch[4];
             int[] coalescedGenerations = new int[4];
             int coalescedCount = 0;
@@ -1437,8 +1437,8 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
                 coalescedPartitions,
                 carryOver);
 
-            await Assert.That(firstBatch.EncodedSize).IsEqualTo(encodedBatchSize);
-            await Assert.That(maxRequestSize).IsGreaterThan(encodedBatchSize);
+            await Assert.That(firstBatch.EncodedSize).IsEqualTo(EncodedBatchSize);
+            await Assert.That(maxRequestSize).IsGreaterThan(EncodedBatchSize);
             await Assert.That(coalescedCount).IsEqualTo(1);
             await Assert.That(coalescedBatches[0]).IsSameReferenceAs(firstBatch);
             await Assert.That(GetCarryOverCount(carryOver)).IsEqualTo(1);
@@ -1690,23 +1690,23 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
 
         try
         {
-            await iterationGate.FirstIteration.Task.WaitAsync(DiagnosticWaitTimeout, ct);
+            await iterationGate.FirstIteration.Task.WaitAsync(s_diagnosticWaitTimeout, ct);
             sender.EnqueueBulk(batches.GetRange(0, batchCount));
             iterationGate.ReleaseFirst();
-            await requestSent.Task.WaitAsync(DiagnosticWaitTimeout, ct);
+            await requestSent.Task.WaitAsync(s_diagnosticWaitTimeout, ct);
             // The first coalesce pass must carry over its same-partition successor before sending.
-            await WaitForDiagAsync(batches[1], 'O', DiagnosticWaitTimeout, ct);
+            await WaitForDiagAsync(batches[1], 'O', s_diagnosticWaitTimeout, ct);
             response.SetResult(CreateInlineLeaderErrorResponse("test-topic", 0, leaderId: 2, leaderEpoch: 6));
             if (deferBarrier)
             {
-                BrokerSender source = await barrierRequested.Task.WaitAsync(DiagnosticWaitTimeout, ct);
+                BrokerSender source = await barrierRequested.Task.WaitAsync(s_diagnosticWaitTimeout, ct);
                 // Model an accumulator drain already in progress when the retry reroutes.
                 // Its last batch must publish before the producer acknowledges the barrier.
                 sender.Enqueue(batches[^1]);
                 source.PublishRerouteBarrier();
             }
 
-            await handoffComplete.Task.WaitAsync(DiagnosticWaitTimeout, ct);
+            await handoffComplete.Task.WaitAsync(s_diagnosticWaitTimeout, ct);
 
             await Assert.That(rerouted).Count().IsEqualTo(totalBatches);
             for (int i = 0; i < totalBatches; i++)
@@ -1717,7 +1717,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
 
             await Assert.That(connection.CapturedProduceRequestCount).IsEqualTo(1);
             await TestWait.UntilAsync(() => !accumulator.IsMuted(batches[0].TopicPartition),
-                DiagnosticWaitTimeout, () => "Partition stayed muted after reroute handoff", ct);
+                s_diagnosticWaitTimeout, () => "Partition stayed muted after reroute handoff", ct);
         }
         finally
         {
@@ -1774,11 +1774,11 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
 
         try
         {
-            await iterationGate.FirstIteration.Task.WaitAsync(DiagnosticWaitTimeout, ct);
+            await iterationGate.FirstIteration.Task.WaitAsync(s_diagnosticWaitTimeout, ct);
             // Rerouting clears IsRetry before publishing to the actual destination sender.
             destination.EnqueueBulk([first, second]);
             iterationGate.ReleaseFirst();
-            await allAcknowledged.Task.WaitAsync(DiagnosticWaitTimeout, ct);
+            await allAcknowledged.Task.WaitAsync(s_diagnosticWaitTimeout, ct);
 
             await Assert.That(Volatile.Read(ref muteReleased)).IsEqualTo(1);
             await Assert.That(acknowledgedCounts).Count().IsEqualTo(2);
@@ -2000,7 +2000,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             }
         });
         var mutedPartitions =
-            (ConcurrentDictionary<TopicPartition, byte>)MutedPartitionsField.GetValue(sender)!;
+            (ConcurrentDictionary<TopicPartition, byte>)s_mutedPartitionsField.GetValue(sender)!;
         var partitionZero = new TopicPartition("test-topic", 0);
 
         try
@@ -2032,7 +2032,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             // Observe p0's mute before making C visible. This prevents C from dispatching
             // against the still-in-flight first request and bypassing the state under test.
             await Assert.That(() => mutedPartitions.ContainsKey(partitionZero))
-                .Eventually(isMuted => isMuted.IsTrue(), DiagnosticWaitTimeout);
+                .Eventually(isMuted => isMuted.IsTrue(), s_diagnosticWaitTimeout);
             await Assert.That(Volatile.Read(ref partitionAttempts[0])).IsEqualTo(1);
 
             ReadyBatch batchC = CreateTestBatch(vtPool, "test-topic", 1);
@@ -3070,7 +3070,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             // unmuted, the loop has already decided the retried partition.
             await TestWait.UntilAsync(
                 () => !accumulator.IsMuted(markerPartition),
-                DiagnosticWaitTimeout,
+                s_diagnosticWaitTimeout,
                 () => "The send loop did not drain the deferred unmutes.",
                 ct);
 

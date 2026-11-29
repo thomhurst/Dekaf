@@ -161,7 +161,7 @@ public sealed partial class KafkaConnectionTests
         };
         request.SetTopicDataScratch([topic], 1);
 
-        const int correlationId = 123;
+        const int CorrelationId = 123;
         short headerVersion = KafkaMessageMetadata<ProduceRequest, ProduceResponse>
             .GetRequestHeaderVersion(apiVersion);
         var expectedBody = new ArrayBufferWriter<byte>();
@@ -170,7 +170,7 @@ public sealed partial class KafkaConnectionTests
         {
             ApiKey = ApiKey.Produce,
             ApiVersion = apiVersion,
-            CorrelationId = correlationId,
+            CorrelationId = CorrelationId,
             ClientId = "segment-client",
             HeaderVersion = headerVersion
         }.Write(ref expectedWriter);
@@ -182,7 +182,7 @@ public sealed partial class KafkaConnectionTests
         var connection = new KafkaConnection("localhost", 9092, "segment-client");
         bool segmented = connection.TryPreSerializeSingleBatchProduceRequest(
             request,
-            correlationId,
+            CorrelationId,
             apiVersion,
             headerVersion,
             out byte[] metadataArray,
@@ -253,13 +253,13 @@ public sealed partial class KafkaConnectionTests
     [Test]
     public async Task ScatterGatherSender_PreSizesChunkedPendingSegments()
     {
-        const int chunkedBatchSegmentCount = 66;
+        const int ChunkedBatchSegmentCount = 66;
 
         using var sender = new KafkaConnection.SocketScatterGatherSender(
-            chunkedBatchSegmentCount);
+            ChunkedBatchSegmentCount);
 
         await Assert.That(sender.PendingSegments.Capacity)
-            .IsGreaterThanOrEqualTo(chunkedBatchSegmentCount);
+            .IsGreaterThanOrEqualTo(ChunkedBatchSegmentCount);
     }
 
     [Test]
@@ -737,23 +737,23 @@ public sealed partial class KafkaConnectionTests
     [Test]
     public async Task PipelinedResponse_MaxOwnershipGeneration_RetiresWithoutReset()
     {
-        const BindingFlags instanceFlags = BindingFlags.Instance | BindingFlags.NonPublic;
-        const BindingFlags staticFlags = BindingFlags.Static | BindingFlags.NonPublic;
+        const BindingFlags InstanceFlags = BindingFlags.Instance | BindingFlags.NonPublic;
+        const BindingFlags StaticFlags = BindingFlags.Static | BindingFlags.NonPublic;
         Type responseType = typeof(KafkaConnection)
             .GetNestedType("PooledPipelinedResponse`2", BindingFlags.NonPublic)!
             .MakeGenericType(typeof(ApiVersionsRequest), typeof(ApiVersionsResponse));
         object response = Activator.CreateInstance(responseType, nonPublic: true)!;
-        FieldInfo generationField = responseType.GetField("_ownershipGeneration", instanceFlags)!;
+        FieldInfo generationField = responseType.GetField("_ownershipGeneration", InstanceFlags)!;
         int maxGeneration = (int)responseType
-            .GetField("MaxOwnershipGeneration", staticFlags)!
+            .GetField("MaxOwnershipGeneration", StaticFlags)!
             .GetRawConstantValue()!;
         generationField.SetValue(response, maxGeneration);
 
-        FieldInfo coreField = responseType.GetField("_core", instanceFlags)!;
+        FieldInfo coreField = responseType.GetField("_core", InstanceFlags)!;
         short versionBefore = ((ManualResetValueTaskSourceCore<ApiVersionsResponse>)coreField
             .GetValue(response)!).Version;
         bool reset = (bool)responseType
-            .GetMethod("TryResetForPooling", instanceFlags)!
+            .GetMethod("TryResetForPooling", InstanceFlags)!
             .Invoke(response, null)!;
         short versionAfter = ((ManualResetValueTaskSourceCore<ApiVersionsResponse>)coreField
             .GetValue(response)!).Version;
@@ -1412,10 +1412,10 @@ public sealed partial class KafkaConnectionTests
                 ]
             };
 
-            const short apiVersion = 12;
+            const short ApiVersion = 12;
             await connection.SendFireAndForgetAsync<ProduceRequest, ProduceResponse>(
                 request,
-                apiVersion,
+                ApiVersion,
                 cancellationToken);
 
             byte[] actual = await ReadRequestFrameAsync(serverClient.GetStream(), cancellationToken);
@@ -1425,12 +1425,12 @@ public sealed partial class KafkaConnectionTests
             new RequestHeader
             {
                 ApiKey = ApiKey.Produce,
-                ApiVersion = apiVersion,
+                ApiVersion = ApiVersion,
                 CorrelationId = correlationId,
                 HeaderVersion = KafkaMessageMetadata<ProduceRequest, ProduceResponse>
-                    .GetRequestHeaderVersion(apiVersion)
+                    .GetRequestHeaderVersion(ApiVersion)
             }.Write(ref expectedWriter);
-            request.Write(ref expectedWriter, apiVersion);
+            request.Write(ref expectedWriter, ApiVersion);
 
             await Assert.That(actual).IsEquivalentTo(expectedBuffer.WrittenSpan.ToArray());
         }
@@ -1651,24 +1651,24 @@ public sealed partial class KafkaConnectionTests
     [Test]
     public async Task ApplyServerCertificateHostNamePolicy_WhenEnabled_PreservesNameMismatch()
     {
-        const SslPolicyErrors errors =
+        const SslPolicyErrors Errors =
             SslPolicyErrors.RemoteCertificateNameMismatch | SslPolicyErrors.RemoteCertificateChainErrors;
 
         SslPolicyErrors result = KafkaConnection.ApplyServerCertificateHostNamePolicy(
-            errors,
+            Errors,
             validateServerCertificateHostName: true);
 
-        await Assert.That(result).IsEqualTo(errors);
+        await Assert.That(result).IsEqualTo(Errors);
     }
 
     [Test]
     public async Task ApplyServerCertificateHostNamePolicy_WhenDisabled_RemovesOnlyNameMismatch()
     {
-        const SslPolicyErrors errors =
+        const SslPolicyErrors Errors =
             SslPolicyErrors.RemoteCertificateNameMismatch | SslPolicyErrors.RemoteCertificateChainErrors;
 
         SslPolicyErrors result = KafkaConnection.ApplyServerCertificateHostNamePolicy(
-            errors,
+            Errors,
             validateServerCertificateHostName: false);
 
         await Assert.That(result).IsEqualTo(SslPolicyErrors.RemoteCertificateChainErrors);

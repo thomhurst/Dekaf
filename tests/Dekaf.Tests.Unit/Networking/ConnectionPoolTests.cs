@@ -2017,9 +2017,9 @@ public sealed class ConnectionPoolTests
     [NotInParallel]
     public async Task GetConnectionByIndexAsync_AfterAdaptiveScaleUp_UsesScaledGroup()
     {
-        const int scaledCount = 3;
+        const int ScaledCount = 3;
         int captureScaledConnections = 0;
-        var scaledConnections = new IKafkaConnection?[scaledCount];
+        var scaledConnections = new IKafkaConnection?[ScaledCount];
         var pool = new ConnectionPool(
             clientId: "test-client",
             connectionOptions: new ConnectionOptions(),
@@ -2041,22 +2041,22 @@ public sealed class ConnectionPoolTests
 
             IKafkaConnection originalSingleConnection = await pool.GetConnectionAsync(1);
             Volatile.Write(ref captureScaledConnections, 1);
-            int actualScaledCount = await pool.ScaleConnectionGroupAsync(1, newCount: scaledCount);
+            int actualScaledCount = await pool.ScaleConnectionGroupAsync(1, newCount: ScaledCount);
             Volatile.Write(ref captureScaledConnections, 0);
 
             IKafkaConnection connection0 = await pool.GetConnectionByIndexAsync(1, index: 0);
             IKafkaConnection connection1 = await pool.GetConnectionByIndexAsync(1, index: 1);
             IKafkaConnection connection2 = await pool.GetConnectionByIndexAsync(1, index: 2);
 
-            await Assert.That(actualScaledCount).IsEqualTo(scaledCount);
+            await Assert.That(actualScaledCount).IsEqualTo(ScaledCount);
             await Assert.That(connection0).IsSameReferenceAs(scaledConnections[0]);
             await Assert.That(connection1).IsSameReferenceAs(scaledConnections[1]);
             await Assert.That(connection2).IsSameReferenceAs(scaledConnections[2]);
             await Assert.That(connection0).IsNotSameReferenceAs(originalSingleConnection);
 
             BrokerConnectionStatus status = ((IConnectionPoolStatusSource)pool).GetBrokerConnectionStatus().Single();
-            await Assert.That(status.ConnectionCount).IsEqualTo(scaledCount + 1);
-            await Assert.That(status.ConnectedConnectionCount).IsEqualTo(scaledCount + 1);
+            await Assert.That(status.ConnectionCount).IsEqualTo(ScaledCount + 1);
+            await Assert.That(status.ConnectedConnectionCount).IsEqualTo(ScaledCount + 1);
         }
     }
 
@@ -2064,7 +2064,7 @@ public sealed class ConnectionPoolTests
     [NotInParallel]
     public async Task CreateConnectionGroup_AfterConnectionFailure_WaitsForReconnectBackoff()
     {
-        const int connectionsPerBroker = 2;
+        const int ConnectionsPerBroker = 2;
         int attempts = 0;
         var observedBackoff = new TaskCompletionSource<TimeSpan>(
             TaskCreationOptions.RunContinuationsAsynchronously);
@@ -2079,10 +2079,10 @@ public sealed class ConnectionPoolTests
         var pool = new ConnectionPool(
             clientId: "test-client",
             connectionOptions: options,
-            connectionsPerBroker: connectionsPerBroker,
+            connectionsPerBroker: ConnectionsPerBroker,
             connectionFactory: (brokerId, host, port, _, _) =>
             {
-                if (Interlocked.Increment(ref attempts) <= connectionsPerBroker)
+                if (Interlocked.Increment(ref attempts) <= ConnectionsPerBroker)
                 {
                     return new ValueTask<IKafkaConnection>(Task.FromException<IKafkaConnection>(
                         new InvalidOperationException("broker down")));
@@ -2908,7 +2908,7 @@ public sealed class ConnectionPoolTests
     [NotInParallel]
     public async Task ConnectionSetupTimeout_GroupBackoffLongerThanRoundStillAttempts()
     {
-        const int connectionsPerBroker = 2;
+        const int ConnectionsPerBroker = 2;
         int attempts = 0;
         await using var pool = new ConnectionPool(
             clientId: "test-client",
@@ -2919,10 +2919,10 @@ public sealed class ConnectionPoolTests
                 ReconnectBackoff = TimeSpan.FromMilliseconds(100),
                 ReconnectBackoffMax = TimeSpan.FromMilliseconds(100)
             },
-            connectionsPerBroker,
+            ConnectionsPerBroker,
             connectionFactory: (brokerId, host, port, _, _) =>
             {
-                if (Interlocked.Increment(ref attempts) <= connectionsPerBroker)
+                if (Interlocked.Increment(ref attempts) <= ConnectionsPerBroker)
                 {
                     throw new InvalidOperationException("broker down");
                 }
@@ -2945,7 +2945,7 @@ public sealed class ConnectionPoolTests
     [NotInParallel]
     public async Task ConnectionSetupTimeout_ScaleBackoffLongerThanRoundStillAttempts()
     {
-        const int initialConnections = 2;
+        const int InitialConnections = 2;
         int scaling = 0;
         int scaleAttempts = 0;
         await using var pool = new ConnectionPool(
@@ -2957,11 +2957,11 @@ public sealed class ConnectionPoolTests
                 ReconnectBackoff = TimeSpan.FromMilliseconds(100),
                 ReconnectBackoffMax = TimeSpan.FromMilliseconds(100)
             },
-            connectionsPerBroker: initialConnections,
+            connectionsPerBroker: InitialConnections,
             connectionFactory: (brokerId, host, port, _, _) =>
             {
                 if (Volatile.Read(ref scaling) != 0
-                    && Interlocked.Increment(ref scaleAttempts) <= initialConnections)
+                    && Interlocked.Increment(ref scaleAttempts) <= InitialConnections)
                 {
                     throw new InvalidOperationException("broker down");
                 }
@@ -3158,9 +3158,9 @@ public sealed class ConnectionPoolTests
     [NotInParallel]
     public async Task ReplaceConnectionInGroup_DisconnectedReplacementPreservesSetupBackoff()
     {
-        const int connectionsPerBroker = 2;
+        const int ConnectionsPerBroker = 2;
         var observedTimeouts = new ConcurrentQueue<TimeSpan>();
-        int initialConnectionsRemaining = connectionsPerBroker;
+        int initialConnectionsRemaining = ConnectionsPerBroker;
         int replacementAttempts = 0;
         var options = new ConnectionOptions
         {
@@ -3173,7 +3173,7 @@ public sealed class ConnectionPoolTests
         var pool = new ConnectionPool(
             clientId: "test-client",
             connectionOptions: options,
-            connectionsPerBroker: connectionsPerBroker,
+            connectionsPerBroker: ConnectionsPerBroker,
             connectionFactory: (brokerId, host, port, _, _) =>
             {
                 IKafkaConnection connection = CreateConnectedConnection(brokerId, host, port);
@@ -3217,7 +3217,7 @@ public sealed class ConnectionPoolTests
     [NotInParallel]
     public async Task ReplaceConnectionInGroup_ReconnectBackoffRespectsOverallDeadline()
     {
-        const int connectionsPerBroker = 2;
+        const int ConnectionsPerBroker = 2;
         int initialCreationDone = 0;
         int replacementAttempts = 0;
         var options = new ConnectionOptions
@@ -3230,7 +3230,7 @@ public sealed class ConnectionPoolTests
         var pool = new ConnectionPool(
             clientId: "test-client",
             connectionOptions: options,
-            connectionsPerBroker: connectionsPerBroker,
+            connectionsPerBroker: ConnectionsPerBroker,
             connectionFactory: (brokerId, host, port, _, _) =>
             {
                 if (Volatile.Read(ref initialCreationDone) != 0

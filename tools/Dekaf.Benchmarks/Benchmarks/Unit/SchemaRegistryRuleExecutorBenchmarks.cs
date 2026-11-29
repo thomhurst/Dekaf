@@ -285,7 +285,7 @@ public class SchemaRegistryRuleExecutorBenchmarks
 [SimpleJob(launchCount: 1, warmupCount: 3, iterationCount: 10, invocationCount: 1)]
 public class SchemaRegistryCelFreshContextBenchmarks
 {
-    private static readonly byte[] Payload = "benchmark-payload"u8.ToArray();
+    private static readonly byte[] s_payload = "benchmark-payload"u8.ToArray();
     private readonly SchemaRegistryRuleExecutor _executor = new([new CelSchemaRegistryRuleHandler()]);
     private readonly Schema _schema = new()
     {
@@ -359,13 +359,13 @@ public class SchemaRegistryCelFreshContextBenchmarks
     [Benchmark]
     public ReadOnlyMemory<byte> ActiveCelConditionWithFreshEqualTopic()
     {
-        return _executor.TransformSerializedPayload(Payload, _context);
+        return _executor.TransformSerializedPayload(s_payload, _context);
     }
 
     [Benchmark]
     public ReadOnlyMemory<byte> ActiveCelTransformWithFreshEqualTopic()
     {
-        return _executor.TransformSerializedPayload(Payload, _transformContext);
+        return _executor.TransformSerializedPayload(s_payload, _transformContext);
     }
 }
 
@@ -376,8 +376,8 @@ public class SchemaRegistryCelFreshContextBenchmarks
 [SimpleJob(launchCount: 1, warmupCount: 3, iterationCount: 10)]
 public class SchemaRegistryRuleContextBenchmarks
 {
-    private static readonly byte[] Payload = "benchmark-payload"u8.ToArray();
-    private static readonly Schema BenchmarkSchema = new()
+    private static readonly byte[] s_payload = "benchmark-payload"u8.ToArray();
+    private static readonly Schema s_benchmarkSchema = new()
     {
         SchemaType = SchemaType.Json,
         SchemaString = "{}"
@@ -400,10 +400,10 @@ public class SchemaRegistryRuleContextBenchmarks
         _serializer = new SchemaRegistrySerializer<byte[]>(
             client,
             static (value, writer) => writer.Write(value),
-            static () => BenchmarkSchema,
+            static () => s_benchmarkSchema,
             ruleExecutor: PassThroughRuleExecutor.Instance);
         ArrayBufferWriter<byte> destination = _destination;
-        _serializer.Serialize(Payload, ref destination, _context);
+        _serializer.Serialize(s_payload, ref destination, _context);
         _encodedPayload = _destination.WrittenMemory.ToArray();
         _deserializer = new SchemaRegistryDeserializer<ReadOnlyMemory<byte>>(
             client,
@@ -418,7 +418,7 @@ public class SchemaRegistryRuleContextBenchmarks
     {
         _destination.ResetWrittenCount();
         ArrayBufferWriter<byte> destination = _destination;
-        _serializer.Serialize(Payload, ref destination, _context);
+        _serializer.Serialize(s_payload, ref destination, _context);
     }
 
     [Benchmark]
@@ -453,13 +453,13 @@ public class SchemaRegistryRuleContextBenchmarks
     {
         public bool TryGetCachedSchema(int id, out Schema schema)
         {
-            schema = BenchmarkSchema;
+            schema = s_benchmarkSchema;
             return true;
         }
 
         public bool TryGetCachedSchema(int id, string subject, out Schema schema)
         {
-            schema = BenchmarkSchema;
+            schema = s_benchmarkSchema;
             return true;
         }
 
@@ -473,7 +473,7 @@ public class SchemaRegistryRuleContextBenchmarks
 
         public Task<Schema> GetSchemaAsync(int id, CancellationToken cancellationToken = default)
         {
-            return Task.FromResult(BenchmarkSchema);
+            return Task.FromResult(s_benchmarkSchema);
         }
 
         public Task<RegisteredSchema> GetSchemaBySubjectAsync(
@@ -534,10 +534,10 @@ public class SchemaRegistryRuleContextBenchmarks
 [SimpleJob(launchCount: 1, warmupCount: 3, iterationCount: 10)]
 public class SchemaRegistryMigrationBenchmarks
 {
-    private static readonly byte[] Payload = "benchmark-payload"u8.ToArray();
-    private static readonly byte[] LargePayload = Enumerable.Repeat((byte)'x', 64 * 1024).ToArray();
-    private static readonly byte[] LargePayloadCopy = LargePayload.ToArray();
-    private static readonly SerializationContext Context = new()
+    private static readonly byte[] s_payload = "benchmark-payload"u8.ToArray();
+    private static readonly byte[] s_largePayload = Enumerable.Repeat((byte)'x', 64 * 1024).ToArray();
+    private static readonly byte[] s_largePayloadCopy = s_largePayload.ToArray();
+    private static readonly SerializationContext s_context = new()
     {
         Topic = "benchmark-topic",
         Component = SerializationComponent.Value
@@ -591,11 +591,11 @@ public class SchemaRegistryMigrationBenchmarks
     public ReadOnlyMemory<byte> NoMigration()
     {
         return _noMigration.Transform(
-            Payload,
+            s_payload,
             1,
             "benchmark-topic-value",
             _noMigrationWriter,
-            Context,
+            s_context,
             SchemaRegistryPayloadFormat.Json).Payload;
     }
 
@@ -603,11 +603,11 @@ public class SchemaRegistryMigrationBenchmarks
     public ReadOnlyMemory<byte> DisabledMigration()
     {
         return _disabledMigration.Transform(
-            Payload,
+            s_payload,
             1,
             "benchmark-topic-value",
             _disabledWriter,
-            Context,
+            s_context,
             SchemaRegistryPayloadFormat.Json).Payload;
     }
 
@@ -615,11 +615,11 @@ public class SchemaRegistryMigrationBenchmarks
     public ReadOnlyMemory<byte> ActiveMigration()
     {
         return _activeMigration.Transform(
-            Payload,
+            s_payload,
             1,
             "benchmark-topic-value",
             _activeWriter,
-            Context,
+            s_context,
             SchemaRegistryPayloadFormat.Json).Payload;
     }
 
@@ -630,11 +630,11 @@ public class SchemaRegistryMigrationBenchmarks
         _alternatingSchemaId = schemaId == 1 ? 2 : 1;
         Schema writer = schemaId == 1 ? _alternatingWriterOne : _alternatingWriterTwo;
         return _alternatingMigration.Transform(
-            Payload,
+            s_payload,
             schemaId,
             "benchmark-topic-value",
             writer,
-            Context,
+            s_context,
             SchemaRegistryPayloadFormat.Json).Payload;
     }
 
@@ -642,11 +642,11 @@ public class SchemaRegistryMigrationBenchmarks
     public ReadOnlyMemory<byte> LegacyReaderDomainNoOp()
     {
         return _legacyReaderDomain.Transform(
-            LargePayload,
+            s_largePayload,
             1,
             "benchmark-topic-value",
             _legacyReaderDomainWriter,
-            Context,
+            s_context,
             SchemaRegistryPayloadFormat.Json).Payload;
     }
 
@@ -654,11 +654,11 @@ public class SchemaRegistryMigrationBenchmarks
     public ReadOnlyMemory<byte> ReportedReaderDomainNoOp()
     {
         return _reportedReaderDomain.Transform(
-            LargePayload,
+            s_largePayload,
             1,
             "benchmark-topic-value",
             _reportedReaderDomainWriter,
-            Context,
+            s_context,
             SchemaRegistryPayloadFormat.Json).Payload;
     }
 
@@ -777,7 +777,7 @@ public class SchemaRegistryMigrationBenchmarks
             ReadOnlyMemory<byte> payload,
             SchemaRegistryRuleHandlerContext context)
         {
-            return LargePayloadCopy;
+            return s_largePayloadCopy;
         }
     }
 
@@ -798,7 +798,7 @@ public class SchemaRegistryMigrationBenchmarks
             ReadOnlyMemory<byte> payload,
             SchemaRegistryRuleHandlerContext context)
         {
-            return LargePayloadCopy;
+            return s_largePayloadCopy;
         }
         public ReadOnlyMemory<byte> TransformDeserializedPayload(
             ReadOnlyMemory<byte> payload,
@@ -806,7 +806,7 @@ public class SchemaRegistryMigrationBenchmarks
             out bool payloadChanged)
         {
             payloadChanged = false;
-            return LargePayloadCopy;
+            return s_largePayloadCopy;
         }
     }
 

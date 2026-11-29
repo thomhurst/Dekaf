@@ -23,7 +23,7 @@ public class ProducerFireHotPathBenchmarks
 {
     private const string Topic = "producer-fire-hot-path";
     private const long FixtureCapacityBytes = 1L << 30;
-    private static readonly string[] Keys = BenchmarkData.CreateKeys(10_000);
+    private static readonly string[] s_keys = BenchmarkData.CreateKeys(10_000);
 
     private KafkaProducer<string, string> _producer = null!;
     private RecordAccumulator _accumulator = null!;
@@ -115,7 +115,7 @@ public class ProducerFireHotPathBenchmarks
             _messages[i] = new ProducerMessage<string, string>
             {
                 Topic = Topic,
-                Key = Keys[i],
+                Key = s_keys[i],
                 Value = _value
             };
         }

@@ -109,7 +109,7 @@ public class ControllerMetadataRefreshBenchmarks
 
     private sealed class TestConnection : IKafkaConnection
     {
-        private static readonly DescribeClusterResponse Response = new()
+        private static readonly DescribeClusterResponse s_response = new()
         {
             ErrorCode = ErrorCode.None,
             EndpointType = DescribeClusterEndpointType.Controller,
@@ -130,7 +130,7 @@ public class ControllerMetadataRefreshBenchmarks
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
         {
-            IKafkaResponse response = Response;
+            IKafkaResponse response = s_response;
             return ValueTask.FromResult((TResponse)response);
         }
 

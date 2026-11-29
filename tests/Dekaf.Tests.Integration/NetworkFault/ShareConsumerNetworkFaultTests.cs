@@ -15,12 +15,12 @@ namespace Dekaf.Tests.Integration.NetworkFault;
 [NotInParallel("ShareFaultKafkaContainer")]
 public sealed class ShareConsumerNetworkFaultTests(ShareFaultKafkaContainer kafka)
 {
-    private static readonly TimeSpan TestTimeout = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan s_testTimeout = TimeSpan.FromMinutes(3);
 
     [Test]
     public async Task ConnectionReset_WithAcknowledgementsPending_OpensANewSessionAndKeepsConsuming()
     {
-        using var testTimeout = new CancellationTokenSource(TestTimeout);
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
         CancellationToken cancellationToken = testTimeout.Token;
         string topic = await kafka.CreateTestTopicAsync(partitions: 1);
 
@@ -86,7 +86,7 @@ public sealed class ShareConsumerNetworkFaultTests(ShareFaultKafkaContainer kafk
     [Test]
     public async Task ConnectionReset_WhileRecordsAreBuffered_DeliversThemAndAcknowledgesOnTheNewSession()
     {
-        using var testTimeout = new CancellationTokenSource(TestTimeout);
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
         CancellationToken cancellationToken = testTimeout.Token;
         string topic = await kafka.CreateTestTopicAsync(partitions: 1);
 
@@ -199,7 +199,7 @@ public sealed class ShareConsumerNetworkFaultTests(ShareFaultKafkaContainer kafk
     [Test]
     public async Task MemberExpired_WithAcknowledgementsPending_RejoinsAndKeepsConsuming()
     {
-        using var testTimeout = new CancellationTokenSource(TestTimeout);
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
         CancellationToken cancellationToken = testTimeout.Token;
         string topic = await kafka.CreateTestTopicAsync(partitions: 1);
         string groupId = $"network-fault-share-expiry-{Guid.NewGuid():N}";
@@ -237,7 +237,7 @@ public sealed class ShareConsumerNetworkFaultTests(ShareFaultKafkaContainer kafk
     [Test]
     public async Task GroupDeletedWhileMemberExpired_RejoinsAndKeepsConsuming()
     {
-        using var testTimeout = new CancellationTokenSource(TestTimeout);
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
         CancellationToken cancellationToken = testTimeout.Token;
         string topic = await kafka.CreateTestTopicAsync(partitions: 1);
         string groupId = $"network-fault-share-deleted-{Guid.NewGuid():N}";
@@ -299,7 +299,7 @@ public sealed class ShareConsumerNetworkFaultTests(ShareFaultKafkaContainer kafk
     [Test]
     public async Task MemberExpired_WhilePolling_RejoinsAndKeepsConsuming()
     {
-        using var testTimeout = new CancellationTokenSource(TestTimeout);
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
         CancellationToken cancellationToken = testTimeout.Token;
         string topic = await kafka.CreateTestTopicAsync(partitions: 1);
         string groupId = $"network-fault-share-expiry-polling-{Guid.NewGuid():N}";
@@ -465,24 +465,24 @@ public sealed class ShareConsumerNetworkFaultTests(ShareFaultKafkaContainer kafk
         string groupId,
         CancellationToken cancellationToken)
     {
-        const string offsetReset = "share.auto.offset.reset";
+        const string OffsetReset = "share.auto.offset.reset";
         var resource = new ConfigResource { Type = ConfigResourceType.Group, Name = groupId };
         await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
         {
-            [resource] = [ConfigAlter.Set(offsetReset, "earliest")]
+            [resource] = [ConfigAlter.Set(OffsetReset, "earliest")]
         }, cancellationToken: cancellationToken);
 
         for (int attempt = 0; ; attempt++)
         {
             IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigEntry>> configs = await admin.DescribeConfigsAsync([resource], cancellationToken: cancellationToken);
-            if (configs[resource].Any(entry => entry.Name == offsetReset && entry.Value == "earliest"))
+            if (configs[resource].Any(entry => entry.Name == OffsetReset && entry.Value == "earliest"))
             {
                 return;
             }
 
             if (attempt == 20)
             {
-                throw new TimeoutException($"Group {groupId} did not report {offsetReset}=earliest.");
+                throw new TimeoutException($"Group {groupId} did not report {OffsetReset}=earliest.");
             }
 
             await Task.Delay(TimeSpan.FromMilliseconds(250), cancellationToken);

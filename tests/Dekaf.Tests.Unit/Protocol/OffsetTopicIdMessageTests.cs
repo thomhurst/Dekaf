@@ -6,7 +6,7 @@ namespace Dekaf.Tests.Unit.Protocol;
 
 public sealed class OffsetTopicIdMessageTests
 {
-    private static readonly Guid TopicId = new("00112233-4455-6677-8899-aabbccddeeff");
+    private static readonly Guid s_topicId = new("00112233-4455-6677-8899-aabbccddeeff");
 
     [Test]
     public async Task OffsetCommitRequest_V10_WritesTopicIdInsteadOfName()
@@ -21,7 +21,7 @@ public sealed class OffsetTopicIdMessageTests
                 new OffsetCommitRequestTopic
                 {
                     Name = "topic-a",
-                    TopicId = TopicId,
+                    TopicId = s_topicId,
                     Partitions =
                     [
                         new OffsetCommitRequestPartition
@@ -43,7 +43,7 @@ public sealed class OffsetTopicIdMessageTests
         _ = reader.ReadCompactString();
         _ = reader.ReadUnsignedVarInt();
 
-        await Assert.That(reader.ReadUuid()).IsEqualTo(TopicId);
+        await Assert.That(reader.ReadUuid()).IsEqualTo(s_topicId);
     }
 
     [Test]
@@ -53,7 +53,7 @@ public sealed class OffsetTopicIdMessageTests
         var writer = new KafkaProtocolWriter(buffer);
         writer.WriteInt32(0);
         writer.WriteUnsignedVarInt(2);
-        writer.WriteUuid(TopicId);
+        writer.WriteUuid(s_topicId);
         writer.WriteUnsignedVarInt(1);
         writer.WriteEmptyTaggedFields();
         writer.WriteEmptyTaggedFields();
@@ -61,7 +61,7 @@ public sealed class OffsetTopicIdMessageTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var response = (OffsetCommitResponse)OffsetCommitResponse.Read(ref reader, version: 10);
 
-        await Assert.That(response.Topics.Single().TopicId).IsEqualTo(TopicId);
+        await Assert.That(response.Topics.Single().TopicId).IsEqualTo(s_topicId);
         await Assert.That(response.Topics.Single().Name).IsEmpty();
     }
 
@@ -83,7 +83,7 @@ public sealed class OffsetTopicIdMessageTests
                 new TxnOffsetCommitRequestTopic
                 {
                     Name = "topic-a",
-                    TopicId = TopicId,
+                    TopicId = s_topicId,
                     Partitions =
                     [
                         new TxnOffsetCommitRequestPartition
@@ -109,7 +109,7 @@ public sealed class OffsetTopicIdMessageTests
         _ = reader.ReadCompactString();
         _ = reader.ReadUnsignedVarInt();
 
-        await Assert.That(reader.ReadUuid()).IsEqualTo(TopicId);
+        await Assert.That(reader.ReadUuid()).IsEqualTo(s_topicId);
     }
 
     [Test]
@@ -119,7 +119,7 @@ public sealed class OffsetTopicIdMessageTests
         var writer = new KafkaProtocolWriter(buffer);
         writer.WriteInt32(0);
         writer.WriteUnsignedVarInt(2);
-        writer.WriteUuid(TopicId);
+        writer.WriteUuid(s_topicId);
         writer.WriteUnsignedVarInt(1);
         writer.WriteEmptyTaggedFields();
         writer.WriteEmptyTaggedFields();
@@ -127,7 +127,7 @@ public sealed class OffsetTopicIdMessageTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var response = (TxnOffsetCommitResponse)TxnOffsetCommitResponse.Read(ref reader, version: 6);
 
-        await Assert.That(response.Topics.Single().TopicId).IsEqualTo(TopicId);
+        await Assert.That(response.Topics.Single().TopicId).IsEqualTo(s_topicId);
         await Assert.That(response.Topics.Single().Name).IsEmpty();
     }
 
@@ -149,7 +149,7 @@ public sealed class OffsetTopicIdMessageTests
                         new OffsetFetchRequestTopic
                         {
                             Name = "topic-a",
-                            TopicId = TopicId,
+                            TopicId = s_topicId,
                             PartitionIndexes = [2]
                         }
                     ]
@@ -165,7 +165,7 @@ public sealed class OffsetTopicIdMessageTests
         _ = reader.ReadInt32();
         _ = reader.ReadUnsignedVarInt();
 
-        await Assert.That(reader.ReadUuid()).IsEqualTo(TopicId);
+        await Assert.That(reader.ReadUuid()).IsEqualTo(s_topicId);
     }
 
     [Test]
@@ -177,7 +177,7 @@ public sealed class OffsetTopicIdMessageTests
         writer.WriteUnsignedVarInt(2);
         writer.WriteCompactString("group-a");
         writer.WriteUnsignedVarInt(2);
-        writer.WriteUuid(TopicId);
+        writer.WriteUuid(s_topicId);
         writer.WriteUnsignedVarInt(1);
         writer.WriteEmptyTaggedFields();
         writer.WriteInt16((short)ErrorCode.None);
@@ -188,7 +188,7 @@ public sealed class OffsetTopicIdMessageTests
         var response = (OffsetFetchResponse)OffsetFetchResponse.Read(ref reader, version: 10);
         OffsetFetchResponseTopic topic = response.Groups!.Single().Topics.Single();
 
-        await Assert.That(topic.TopicId).IsEqualTo(TopicId);
+        await Assert.That(topic.TopicId).IsEqualTo(s_topicId);
         await Assert.That(topic.Name).IsEmpty();
     }
 
@@ -215,7 +215,7 @@ public sealed class OffsetTopicIdMessageTests
                         new OffsetFetchRequestTopic
                         {
                             Name = "topic-a",
-                            TopicId = TopicId,
+                            TopicId = s_topicId,
                             PartitionIndexes = [2]
                         }
                     ]
@@ -244,6 +244,6 @@ public sealed class OffsetTopicIdMessageTests
         await Assert.That(allTopicsArrayLength).IsEqualTo(0);
         await Assert.That(selectedTopicsGroupId).IsEqualTo("selected-topics");
         await Assert.That(selectedTopicsArrayLength).IsEqualTo(2);
-        await Assert.That(selectedTopicId).IsEqualTo(TopicId);
+        await Assert.That(selectedTopicId).IsEqualTo(s_topicId);
     }
 }

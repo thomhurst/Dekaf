@@ -211,7 +211,7 @@ public class TransactionalProduceAllocationBenchmarks
         IAsyncSerializerPreparationAdmission<string>
     {
         internal static readonly PreparedStringSerializer Instance = new();
-        private static readonly object PreparedSchema = new();
+        private static readonly object s_preparedSchema = new();
 
         public ValueTask PrepareAsync(
             string value,
@@ -226,7 +226,7 @@ public class TransactionalProduceAllocationBenchmarks
             SerializationContext context,
             CancellationToken cancellationToken = default)
         {
-            return new(new SerializerPreparationAdmission("benchmark", 1, PreparedSchema));
+            return new(new SerializerPreparationAdmission("benchmark", 1, s_preparedSchema));
         }
 
         public void Serialize<TWriter>(string value, ref TWriter destination, SerializationContext context)

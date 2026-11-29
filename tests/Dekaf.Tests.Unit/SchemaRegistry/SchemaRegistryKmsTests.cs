@@ -6,7 +6,7 @@ namespace Dekaf.Tests.Unit.SchemaRegistry;
 
 public sealed class SchemaRegistryKmsTests
 {
-    private static readonly byte[] KekMaterial =
+    private static readonly byte[] s_kekMaterial =
     [
         0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
         0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
@@ -14,7 +14,7 @@ public sealed class SchemaRegistryKmsTests
         0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F
     ];
 
-    private static readonly byte[] Rfc5649Kek =
+    private static readonly byte[] s_rfc5649Kek =
         Convert.FromHexString("5840DF6E29B02AF1AB493B705BF16EA1AE8338F4DCC176A8");
 
     [Test]
@@ -122,7 +122,7 @@ public sealed class SchemaRegistryKmsTests
     [Test]
     public async Task LocalKmsProvider_CopiesConfiguredKeyMaterial()
     {
-        byte[] originalKek = KekMaterial.ToArray();
+        byte[] originalKek = s_kekMaterial.ToArray();
         var provider = new LocalKmsProvider(new Dictionary<string, byte[]>(StringComparer.Ordinal)
         {
             ["local://payments"] = originalKek
@@ -180,7 +180,7 @@ public sealed class SchemaRegistryKmsTests
     {
         return new(new Dictionary<string, byte[]>(StringComparer.Ordinal)
         {
-            ["local://payments"] = KekMaterial
+            ["local://payments"] = s_kekMaterial
         }, type);
     }
 

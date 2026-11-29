@@ -44,7 +44,7 @@ public class ShareConsumerDeadLetterQueueTests(KafkaTestContainer kafka) : Kafka
     [Arguments(true)]
     public async Task RecordPastDeliveryLimit_IsWrittenToDeadLetterTopic(bool copyRecord)
     {
-        const int deliveryLimit = 2;
+        const int DeliveryLimit = 2;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         (string topic, string deadLetterTopic, string group) = await CreateTopicsAsync(timeout.Token);
         await using (IAdminClient admin = Kafka.CreateAdminClient().WithBootstrapServers(KafkaContainer.BootstrapServers).Build())
@@ -52,7 +52,7 @@ public class ShareConsumerDeadLetterQueueTests(KafkaTestContainer kafka) : Kafka
             await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
             {
                 [new ConfigResource { Type = ConfigResourceType.Group, Name = group }] =
-                    [ConfigAlter.Set("share.delivery.count.limit", deliveryLimit.ToString(System.Globalization.CultureInfo.InvariantCulture))]
+                    [ConfigAlter.Set("share.delivery.count.limit", DeliveryLimit.ToString(System.Globalization.CultureInfo.InvariantCulture))]
             }, cancellationToken: timeout.Token);
         }
 
@@ -64,13 +64,13 @@ public class ShareConsumerDeadLetterQueueTests(KafkaTestContainer kafka) : Kafka
             // Each release makes the record available again until the broker archives it at the limit.
             consumer.Acknowledge(record, AcknowledgeType.Release);
             await consumer.CommitAsync(timeout.Token);
-            if (record.DeliveryCount >= deliveryLimit)
+            if (record.DeliveryCount >= DeliveryLimit)
             {
                 break;
             }
         }
 
-        await AssertDeadLetterRecordAsync(deadLetterTopic, topic, group, copyRecord, deliveryLimit, timeout.Token);
+        await AssertDeadLetterRecordAsync(deadLetterTopic, topic, group, copyRecord, DeliveryLimit, timeout.Token);
     }
 
     [Test]

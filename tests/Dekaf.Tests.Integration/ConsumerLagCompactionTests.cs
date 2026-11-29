@@ -87,9 +87,9 @@ public sealed class ConsumerLagCompactionTests(KafkaTestContainer kafka) : Kafka
     public async Task CompactedTopic_WatermarkOffsets_AccurateAfterCompaction()
     {
         string topic = await CreateCompactedTopicAsync();
-        const int uniqueKeys = 5;
-        const int duplicatesPerKey = 10;
-        int totalProduced = uniqueKeys * duplicatesPerKey;
+        const int UniqueKeys = 5;
+        const int DuplicatesPerKey = 10;
+        int totalProduced = UniqueKeys * DuplicatesPerKey;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -98,9 +98,9 @@ public sealed class ConsumerLagCompactionTests(KafkaTestContainer kafka) : Kafka
 
         // Produce many messages with duplicate keys to encourage compaction.
         // Each key gets multiple values; after compaction only the latest per key survives.
-        for (int round = 0; round < duplicatesPerKey; round++)
+        for (int round = 0; round < DuplicatesPerKey; round++)
         {
-            for (int key = 0; key < uniqueKeys; key++)
+            for (int key = 0; key < UniqueKeys; key++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -145,12 +145,12 @@ public sealed class ConsumerLagCompactionTests(KafkaTestContainer kafka) : Kafka
     public async Task CompactedTopic_ConsumerLag_UsesProcessedOffsetBoundary()
     {
         string topic = await CreateCompactedTopicAsync();
-        const int uniqueKeys = 10;
-        const int duplicatesPerKey = 5;
-        const int totalProduced = uniqueKeys * duplicatesPerKey;
-        const string lagBoundaryKey = "lag-boundary";
-        const long lagBoundaryOffset = totalProduced / 2;
-        const int markerTimeoutSeconds = 30;
+        const int UniqueKeys = 10;
+        const int DuplicatesPerKey = 5;
+        const int TotalProduced = UniqueKeys * DuplicatesPerKey;
+        const string LagBoundaryKey = "lag-boundary";
+        const long LagBoundaryOffset = TotalProduced / 2;
+        const int MarkerTimeoutSeconds = 30;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -164,16 +164,16 @@ public sealed class ConsumerLagCompactionTests(KafkaTestContainer kafka) : Kafka
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
                     Topic = topic,
-                    Key = producedOffset == lagBoundaryOffset
-                        ? lagBoundaryKey
-                        : $"key-{producedOffset % uniqueKeys}",
-                    Value = $"value-round-{producedOffset / uniqueKeys}"
+                    Key = producedOffset == LagBoundaryOffset
+                        ? LagBoundaryKey
+                        : $"key-{producedOffset % UniqueKeys}",
+                    Value = $"value-round-{producedOffset / UniqueKeys}"
                 }, CancellationToken.None);
             }
         }
 
         // Stop production at the marker so the consumer cannot prefetch beyond it.
-        await ProduceRangeAsync(0, (int)lagBoundaryOffset + 1);
+        await ProduceRangeAsync(0, (int)LagBoundaryOffset + 1);
 
         await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -186,13 +186,13 @@ public sealed class ConsumerLagCompactionTests(KafkaTestContainer kafka) : Kafka
         // Consume through a stable offset boundary. Counting physical records is invalid for
         // compacted topics because earlier duplicate-key records may already be gone.
         long? processedOffset = null;
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(markerTimeoutSeconds));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(MarkerTimeoutSeconds));
 
         try
         {
             await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
             {
-                if (msg.Key != lagBoundaryKey)
+                if (msg.Key != LagBoundaryKey)
                 {
                     continue;
                 }
@@ -206,15 +206,15 @@ public sealed class ConsumerLagCompactionTests(KafkaTestContainer kafka) : Kafka
             // Let the assertion below report which deterministic boundary was missed.
         }
 
-        await Assert.That(processedOffset).IsEqualTo(lagBoundaryOffset)
-            .Because($"Consumer should reach marker '{lagBoundaryKey}' before the {markerTimeoutSeconds}-second timeout");
+        await Assert.That(processedOffset).IsEqualTo(LagBoundaryOffset)
+            .Because($"Consumer should reach marker '{LagBoundaryKey}' before the {MarkerTimeoutSeconds}-second timeout");
 
         // The unique marker gives the exact consumed offset regardless of compacted gaps.
         long processedPosition = processedOffset!.Value + 1;
 
         // Produce the tail only after the marker enumerator has stopped. Background prefetch
         // can fetch these records, but it must not advance the reported consumed position.
-        await ProduceRangeAsync((int)processedPosition, totalProduced);
+        await ProduceRangeAsync((int)processedPosition, TotalProduced);
 
         long? reportedPosition = consumer.GetPosition(tp);
         WatermarkOffsets watermarks = await consumer.QueryWatermarkOffsetsAsync(tp);
@@ -222,12 +222,12 @@ public sealed class ConsumerLagCompactionTests(KafkaTestContainer kafka) : Kafka
         await Assert.That(reportedPosition).IsEqualTo(processedPosition);
 
         // High watermark always reflects total produced, regardless of compaction
-        await Assert.That(watermarks.High).IsEqualTo(totalProduced);
+        await Assert.That(watermarks.High).IsEqualTo(TotalProduced);
 
         // Lag is calculated as high watermark minus position.
         // Even with compaction, offset-based lag reflects the offset distance,
         // not the number of physically remaining messages.
-        long expectedLag = totalProduced - processedPosition;
+        long expectedLag = TotalProduced - processedPosition;
         long lag = watermarks.High - reportedPosition!.Value;
         await Assert.That(lag).IsEqualTo(expectedLag);
 
@@ -237,7 +237,7 @@ public sealed class ConsumerLagCompactionTests(KafkaTestContainer kafka) : Kafka
         WatermarkOffsets watermarksAfterCompaction = await consumer.QueryWatermarkOffsetsAsync(tp);
 
         // High watermark must remain the same after compaction
-        await Assert.That(watermarksAfterCompaction.High).IsEqualTo(totalProduced);
+        await Assert.That(watermarksAfterCompaction.High).IsEqualTo(TotalProduced);
 
         long? reportedPositionAfterCompaction = consumer.GetPosition(tp);
         await Assert.That(reportedPositionAfterCompaction).IsEqualTo(processedPosition);
@@ -250,7 +250,7 @@ public sealed class ConsumerLagCompactionTests(KafkaTestContainer kafka) : Kafka
     public async Task RetentionPolicyTrim_WatermarkUpdatesCorrectly()
     {
         string topic = await CreateRetentionTopicAsync();
-        const int messageCount = 50;
+        const int MessageCount = 50;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -258,7 +258,7 @@ public sealed class ConsumerLagCompactionTests(KafkaTestContainer kafka) : Kafka
             .BuildAsync();
 
         // Produce messages
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -277,7 +277,7 @@ public sealed class ConsumerLagCompactionTests(KafkaTestContainer kafka) : Kafka
 
         // Initial watermarks
         WatermarkOffsets initialWatermarks = await consumer.QueryWatermarkOffsetsAsync(tp);
-        await Assert.That(initialWatermarks.High).IsEqualTo(messageCount);
+        await Assert.That(initialWatermarks.High).IsEqualTo(MessageCount);
         await Assert.That(initialWatermarks.Low).IsEqualTo(0);
 
         // Wait for retention to potentially trim old segments.
@@ -299,7 +299,7 @@ public sealed class ConsumerLagCompactionTests(KafkaTestContainer kafka) : Kafka
         WatermarkOffsets watermarksAfterRetention = await consumer.QueryWatermarkOffsetsAsync(tp);
 
         // High watermark should now be messageCount + 1 (for the trigger message)
-        await Assert.That(watermarksAfterRetention.High).IsEqualTo(messageCount + 1);
+        await Assert.That(watermarksAfterRetention.High).IsEqualTo(MessageCount + 1);
 
         // Low watermark may have advanced due to retention-based deletion.
         // Whether it actually advances depends on Kafka's internal cleanup timing,
@@ -311,7 +311,7 @@ public sealed class ConsumerLagCompactionTests(KafkaTestContainer kafka) : Kafka
         // After retention trim, this range may be smaller than the total produced count.
         long availableRange = watermarksAfterRetention.High - watermarksAfterRetention.Low;
         await Assert.That(availableRange).IsGreaterThanOrEqualTo(0);
-        await Assert.That(availableRange).IsLessThanOrEqualTo(messageCount + 1);
+        await Assert.That(availableRange).IsLessThanOrEqualTo(MessageCount + 1);
     }
 
     [Test]
@@ -325,8 +325,8 @@ public sealed class ConsumerLagCompactionTests(KafkaTestContainer kafka) : Kafka
             .BuildAsync();
 
         // Phase 1: Produce initial messages with duplicate keys
-        const int initialUniqueKeys = 20;
-        for (int key = 0; key < initialUniqueKeys; key++)
+        const int InitialUniqueKeys = 20;
+        for (int key = 0; key < InitialUniqueKeys; key++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -345,10 +345,10 @@ public sealed class ConsumerLagCompactionTests(KafkaTestContainer kafka) : Kafka
 
         // Verify initial high watermark
         WatermarkOffsets watermarks1 = await consumer.QueryWatermarkOffsetsAsync(tp);
-        await Assert.That(watermarks1.High).IsEqualTo(initialUniqueKeys);
+        await Assert.That(watermarks1.High).IsEqualTo(InitialUniqueKeys);
 
         // Phase 2: Overwrite all keys with new values (triggers compaction candidates)
-        for (int key = 0; key < initialUniqueKeys; key++)
+        for (int key = 0; key < InitialUniqueKeys; key++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -358,7 +358,7 @@ public sealed class ConsumerLagCompactionTests(KafkaTestContainer kafka) : Kafka
             }, CancellationToken.None);
         }
 
-        int totalProduced = initialUniqueKeys * 2;
+        int totalProduced = InitialUniqueKeys * 2;
 
         // High watermark should reflect all produced messages
         WatermarkOffsets watermarks2 = await consumer.QueryWatermarkOffsetsAsync(tp);
@@ -373,8 +373,8 @@ public sealed class ConsumerLagCompactionTests(KafkaTestContainer kafka) : Kafka
         await Assert.That(watermarks3.High).IsEqualTo(totalProduced);
 
         // Phase 4: Produce additional messages and verify high watermark advances correctly
-        const int additionalMessages = 5;
-        for (int i = 0; i < additionalMessages; i++)
+        const int AdditionalMessages = 5;
+        for (int i = 0; i < AdditionalMessages; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -385,7 +385,7 @@ public sealed class ConsumerLagCompactionTests(KafkaTestContainer kafka) : Kafka
         }
 
         WatermarkOffsets watermarks4 = await consumer.QueryWatermarkOffsetsAsync(tp);
-        await Assert.That(watermarks4.High).IsEqualTo(totalProduced + additionalMessages);
+        await Assert.That(watermarks4.High).IsEqualTo(totalProduced + AdditionalMessages);
 
         // Verify low watermark is still valid
         await Assert.That(watermarks4.Low).IsGreaterThanOrEqualTo(0);

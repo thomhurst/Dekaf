@@ -9,7 +9,7 @@ namespace Dekaf.Security.Sasl;
 
 internal static class OAuthBearerJwtAssertion
 {
-    private static readonly HashSet<string> ReservedClaims = new(StringComparer.Ordinal)
+    private static readonly HashSet<string> s_reservedClaims = new(StringComparer.Ordinal)
     {
         "iss",
         "sub",
@@ -135,7 +135,7 @@ internal static class OAuthBearerJwtAssertion
 
         foreach (string name in claims.Keys)
         {
-            if (ReservedClaims.Contains(name))
+            if (s_reservedClaims.Contains(name))
             {
                 throw new InvalidOperationException($"JWT-bearer additional claim '{name}' conflicts with a reserved assertion claim");
             }

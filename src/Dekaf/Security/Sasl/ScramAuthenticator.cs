@@ -13,7 +13,7 @@ public sealed partial class ScramAuthenticator : ISaslAuthenticator
     /// <summary>Default upper bound on server-requested PBKDF2 iterations.</summary>
     public const int DefaultMaxIterations = 1_000_000;
 
-    private static readonly Encoding ChallengeEncoding = new UTF8Encoding(false, true);
+    private static readonly Encoding s_challengeEncoding = new UTF8Encoding(false, true);
     private readonly string _username;
     private readonly string _password;
     private readonly HashAlgorithmName _hashAlgorithm;
@@ -121,8 +121,8 @@ public sealed partial class ScramAuthenticator : ISaslAuthenticator
         {
             return _state switch
             {
-                ScramState.ClientFirstSent => HandleServerFirst(ChallengeEncoding.GetString(challenge)),
-                ScramState.ClientFinalSent => HandleServerFinal(ChallengeEncoding.GetString(challenge)),
+                ScramState.ClientFirstSent => HandleServerFirst(s_challengeEncoding.GetString(challenge)),
+                ScramState.ClientFinalSent => HandleServerFinal(s_challengeEncoding.GetString(challenge)),
                 _ => throw new InvalidOperationException($"Unexpected state: {_state}")
             };
         }

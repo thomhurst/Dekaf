@@ -202,7 +202,7 @@ internal sealed class DetachableBufferWriter : IBufferWriter<byte>, IDisposable
 
     // Single-slot cache: nested rents safely allocate another wrapper instead of sharing live state.
     [ThreadStatic]
-    private static DetachableBufferWriter? t_cachedWriter;
+    private static DetachableBufferWriter? s_threadCachedWriter;
 
     private ArrayPool<byte>? _arrayPool;
     private byte[] _buffer = [];
@@ -215,14 +215,14 @@ internal sealed class DetachableBufferWriter : IBufferWriter<byte>, IDisposable
 
     public static DetachableBufferWriter Rent(ArrayPool<byte> arrayPool, int initialCapacity)
     {
-        DetachableBufferWriter? writer = t_cachedWriter;
+        DetachableBufferWriter? writer = s_threadCachedWriter;
         if (writer is null)
         {
             writer = new DetachableBufferWriter();
         }
         else
         {
-            t_cachedWriter = null;
+            s_threadCachedWriter = null;
         }
 
         writer._arrayPool = arrayPool;
@@ -286,7 +286,7 @@ internal sealed class DetachableBufferWriter : IBufferWriter<byte>, IDisposable
             arrayPool.Return(buf, clearArray: false);
         }
 
-        t_cachedWriter ??= this;
+        s_threadCachedWriter ??= this;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -2399,33 +2399,33 @@ internal static class Crc32C
     private const int HardwareLargeInputThreshold = 256 * 1024;
 #endif
 
-    private static readonly uint[] Table = GenerateTable();
+    private static readonly uint[] s_table = GenerateTable();
     // Element n applies 2^n zero bytes to a CRC, so arbitrary lengths compose from set bits.
-    private static readonly uint[][] ByteShiftPowerOperators = CreateByteShiftPowerOperators();
+    private static readonly uint[][] s_byteShiftPowerOperators = CreateByteShiftPowerOperators();
 #if !NETSTANDARD2_0
-    private static readonly uint[] HardwareShiftChunk = CreateShiftOperator(HardwareParallelChunkSize);
-    private static readonly uint[] HardwareShiftTwoChunks = CreateShiftOperator(HardwareParallelChunkSize * 2);
-    private static readonly uint[] HardwareMediumShiftChunk =
+    private static readonly uint[] s_hardwareShiftChunk = CreateShiftOperator(HardwareParallelChunkSize);
+    private static readonly uint[] s_hardwareShiftTwoChunks = CreateShiftOperator(HardwareParallelChunkSize * 2);
+    private static readonly uint[] s_hardwareMediumShiftChunk =
         CreateShiftOperator(HardwareMediumParallelChunkSize);
-    private static readonly uint[] HardwareMediumShiftTwoChunks =
+    private static readonly uint[] s_hardwareMediumShiftTwoChunks =
         CreateShiftOperator(HardwareMediumParallelChunkSize * 2);
-    private static readonly uint[] HardwareLargeShiftChunk =
+    private static readonly uint[] s_hardwareLargeShiftChunk =
         CreateShiftOperator(HardwareLargeParallelChunkSize);
-    private static readonly uint[] HardwareLargeShiftTwoChunks =
+    private static readonly uint[] s_hardwareLargeShiftTwoChunks =
         CreateShiftOperator(HardwareLargeParallelChunkSize * 2);
 #endif
 
     private static uint[] GenerateTable()
     {
         uint[] table = new uint[SliceCount * TableSize];
-        const uint polynomial = 0x82F63B78; // Reversed Castagnoli polynomial
+        const uint Polynomial = 0x82F63B78; // Reversed Castagnoli polynomial
 
         for (int i = 0; i < TableSize; i++)
         {
             uint crc = (uint)i;
             for (int j = 0; j < 8; j++)
             {
-                crc = (crc & 1) != 0 ? (crc >> 1) ^ polynomial : crc >> 1;
+                crc = (crc & 1) != 0 ? (crc >> 1) ^ Polynomial : crc >> 1;
             }
 
             table[i] = crc;
@@ -2546,7 +2546,7 @@ internal static class Crc32C
 
             // crc1/crc2 start from zero, so combine the three independent chains by
             // shifting each raw CRC state as though its following chunks were zero bytes.
-            crc = ShiftCrc32C(crc0, HardwareShiftTwoChunks) ^ ShiftCrc32C(crc1, HardwareShiftChunk) ^ crc2;
+            crc = ShiftCrc32C(crc0, s_hardwareShiftTwoChunks) ^ ShiftCrc32C(crc1, s_hardwareShiftChunk) ^ crc2;
             offset += HardwareParallelBlockSize;
         }
 
@@ -2580,8 +2580,8 @@ internal static class Crc32C
                         data.Slice(offset + (HardwareMediumParallelChunkSize * 2) + i, 8)));
             }
 
-            crc = ShiftCrc32C(crc0, HardwareMediumShiftTwoChunks)
-                ^ ShiftCrc32C(crc1, HardwareMediumShiftChunk)
+            crc = ShiftCrc32C(crc0, s_hardwareMediumShiftTwoChunks)
+                ^ ShiftCrc32C(crc1, s_hardwareMediumShiftChunk)
                 ^ crc2;
             offset += HardwareMediumParallelBlockSize;
         }
@@ -2616,8 +2616,8 @@ internal static class Crc32C
                         data.Slice(offset + (HardwareLargeParallelChunkSize * 2) + i, 8)));
             }
 
-            crc = ShiftCrc32C(crc0, HardwareLargeShiftTwoChunks)
-                ^ ShiftCrc32C(crc1, HardwareLargeShiftChunk)
+            crc = ShiftCrc32C(crc0, s_hardwareLargeShiftTwoChunks)
+                ^ ShiftCrc32C(crc1, s_hardwareLargeShiftChunk)
                 ^ crc2;
             offset += HardwareLargeParallelBlockSize;
         }
@@ -2707,7 +2707,7 @@ internal static class Crc32C
                     BinaryPrimitives.ReadUInt64LittleEndian(data.Slice(offset + (HardwareParallelChunkSize * 2) + i, 8)));
             }
 
-            crc = ShiftCrc32C(crc0, HardwareShiftTwoChunks) ^ ShiftCrc32C(crc1, HardwareShiftChunk) ^ crc2;
+            crc = ShiftCrc32C(crc0, s_hardwareShiftTwoChunks) ^ ShiftCrc32C(crc1, s_hardwareShiftChunk) ^ crc2;
             offset += HardwareParallelBlockSize;
         }
 
@@ -2761,21 +2761,21 @@ internal static class Crc32C
             uint next = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(i + 4, 4));
 
             crc =
-                Table[(7 * TableSize) + (int)(crc & 0xFF)] ^
-                Table[(6 * TableSize) + (int)((crc >> 8) & 0xFF)] ^
-                Table[(5 * TableSize) + (int)((crc >> 16) & 0xFF)] ^
-                Table[(4 * TableSize) + (int)(crc >> 24)] ^
-                Table[(3 * TableSize) + (int)(next & 0xFF)] ^
-                Table[(2 * TableSize) + (int)((next >> 8) & 0xFF)] ^
-                Table[TableSize + (int)((next >> 16) & 0xFF)] ^
-                Table[(int)(next >> 24)];
+                s_table[(7 * TableSize) + (int)(crc & 0xFF)] ^
+                s_table[(6 * TableSize) + (int)((crc >> 8) & 0xFF)] ^
+                s_table[(5 * TableSize) + (int)((crc >> 16) & 0xFF)] ^
+                s_table[(4 * TableSize) + (int)(crc >> 24)] ^
+                s_table[(3 * TableSize) + (int)(next & 0xFF)] ^
+                s_table[(2 * TableSize) + (int)((next >> 8) & 0xFF)] ^
+                s_table[TableSize + (int)((next >> 16) & 0xFF)] ^
+                s_table[(int)(next >> 24)];
 
             i += 8;
         }
 
         while (i < data.Length)
         {
-            crc = Table[(int)((crc ^ data[i]) & 0xFF)] ^ (crc >> 8);
+            crc = s_table[(int)((crc ^ data[i]) & 0xFF)] ^ (crc >> 8);
             i++;
         }
 
@@ -2840,7 +2840,7 @@ internal static class Crc32C
         {
             if ((byteCount & 1) != 0)
             {
-                crc = ShiftCrc32C(crc, ByteShiftPowerOperators[bit]);
+                crc = ShiftCrc32C(crc, s_byteShiftPowerOperators[bit]);
             }
 
             byteCount >>= 1;

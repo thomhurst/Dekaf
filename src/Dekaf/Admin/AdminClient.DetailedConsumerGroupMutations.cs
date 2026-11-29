@@ -39,7 +39,7 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
         }
 
         CancellationToken token = deadline.Token;
-        const string operation = "DeleteConsumerGroupsDetailed";
+        const string Operation = "DeleteConsumerGroupsDetailed";
         HashSet<string>? stoppedGroups = null;
 
         void StopUnsentGroup(string group, Exception failure)
@@ -60,7 +60,7 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
             await WithRetryAsync(async _ =>
             {
                 token.ThrowIfCancellationRequested();
-                await EnsureInitializedAsync(token, operation).ConfigureAwait(false);
+                await EnsureInitializedAsync(token, Operation).ConfigureAwait(false);
                 var byCoordinator = new Dictionary<int, List<string>>();
                 Exception? retryFailure = null;
                 foreach (string group in groups)
@@ -142,7 +142,7 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                     }
                     catch (Exception exception) when (IsDetailedMutationFailure(exception) || exception is InvalidOperationException or MalformedProtocolDataException)
                     {
-                        Exception failure = MutationFailure(exception, deadline, timeoutMs, operation, cancellationToken);
+                        Exception failure = MutationFailure(exception, deadline, timeoutMs, Operation, cancellationToken);
                         foreach (string group in batch.Value)
                         {
                             results[group] = AdminMutationResult.Unconfirmed(AdminMutationOutcome.Unknown,
@@ -170,12 +170,12 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                 {
                     throw retryFailure;
                 }
-            }, token, Timeout.Infinite, operation).ConfigureAwait(false);
+            }, token, Timeout.Infinite, Operation).ConfigureAwait(false);
         }
         catch (Exception exception) when (IsDetailedMutationFailure(exception) || exception is InvalidOperationException or MalformedProtocolDataException)
         {
             AddNotAttemptedMutations(groups, static group => group, results,
-                MutationFailure(exception, deadline, timeoutMs, operation, cancellationToken));
+                MutationFailure(exception, deadline, timeoutMs, Operation, cancellationToken));
         }
 
         return results;

@@ -7,7 +7,7 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 [MemoryDiagnoser]
 public class ShareConsumerTelemetryParsingBenchmarks
 {
-    private static readonly string[] MetricPrefixes = ["org.apache.kafka.consumer.share."];
+    private static readonly string[] s_metricPrefixes = ["org.apache.kafka.consumer.share."];
     private ShareConsumerParsingBenchmarks _parsing = null!;
     private Action _resetSynchronous = static () =>
     {
@@ -54,7 +54,7 @@ public class ShareConsumerTelemetryParsingBenchmarks
             }
 
             metrics.GetType().GetMethod("Subscribe", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .Invoke(metrics, [MetricPrefixes]);
+                .Invoke(metrics, [s_metricPrefixes]);
             metrics.GetType().GetMethod("FetchStarted", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .Invoke(metrics, [1]);
             object? sample = metrics.GetType().GetMethod("GetFetchSample", BindingFlags.Instance | BindingFlags.NonPublic)!

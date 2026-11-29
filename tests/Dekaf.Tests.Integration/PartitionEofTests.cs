@@ -512,8 +512,8 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
             .BuildAsync();
 
         // Produce a few messages
-        const int messageCount = 5;
-        for (int i = 0; i < messageCount; i++)
+        const int MessageCount = 5;
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -553,7 +553,7 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         }
 
         // Assert - should have all messages and received EOF
-        await Assert.That(messages.Count).IsEqualTo(messageCount);
+        await Assert.That(messages.Count).IsEqualTo(MessageCount);
         await Assert.That(eofReceived).IsTrue();
     }
 

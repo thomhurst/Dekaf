@@ -7,7 +7,7 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 [MemoryDiagnoser]
 public class ShareConsumerBufferedTelemetryBenchmarks
 {
-    private static readonly string[] MetricPrefixes = ["org.apache.kafka.consumer.share."];
+    private static readonly string[] s_metricPrefixes = ["org.apache.kafka.consumer.share."];
     private ShareConsumerPollBufferBenchmarks _poll = null!;
 
     [Params(1, 64)]
@@ -56,7 +56,7 @@ public class ShareConsumerBufferedTelemetryBenchmarks
         }
 
         metrics.GetType().GetMethod("Subscribe", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(metrics, [MetricPrefixes]);
+            .Invoke(metrics, [s_metricPrefixes]);
         // Begin a response under the subscription before measuring its retained windows.
         _poll.Resubscribe();
         await _poll.PollWindow();

@@ -61,7 +61,7 @@ public class AvroPocoSchemaRegistryBenchmarks
         _generic = new AvroSchemaRegistrySerializer<GenericRecord>(
             new AvroSchemaRegistrySerializerBenchmarks.BenchmarkSchemaRegistryClient());
         _pocoValue = new PocoBenchmarkRecord { Id = 42, Name = "benchmark" };
-        _specificValue = new SpecificPocoBenchmarkRecord { id = 42, name = "benchmark" };
+        _specificValue = new SpecificPocoBenchmarkRecord { Id = 42, Name = "benchmark" };
         var schema = (Avro.RecordSchema)AvroSchema.Parse(SchemaJson);
         _genericValue = new GenericRecord(schema);
         _genericValue.Add("id", 42);
@@ -121,11 +121,11 @@ public class AvroPocoSchemaRegistryBenchmarks
     {
         public static readonly AvroSchema _SCHEMA = AvroSchema.Parse(SchemaJson);
 
-        public int id
+        public int Id
         {
             get; init;
         }
-        public string name
+        public string Name
         {
             get; init;
         } = string.Empty;
@@ -135,8 +135,8 @@ public class AvroPocoSchemaRegistryBenchmarks
         {
             return fieldPos switch
             {
-                0 => id,
-                1 => name,
+                0 => Id,
+                1 => Name,
                 _ => throw new ArgumentOutOfRangeException(nameof(fieldPos))
             };
         }
@@ -572,8 +572,8 @@ public class AvroPocoSchemaRegistryDeserializationBenchmarks
 
     private static byte[] CreateTimeSpanWireData()
     {
-        const long microseconds = 43_200_000_000L;
-        ulong encoded = (ulong)(microseconds << 1);
+        const long Microseconds = 43_200_000_000L;
+        ulong encoded = (ulong)(Microseconds << 1);
         byte[]? wireData = new byte[15];
         BinaryPrimitives.WriteInt32BigEndian(wireData.AsSpan(1, 4), SchemaId);
         int position = 5;
@@ -817,7 +817,7 @@ public class AvroPocoPreparedConsumerBenchmarks
     private const int BatchCount = 800;
     private const int PollsPerIteration = RecordsPerBatch * BatchCount;
     private const string Topic = "avro-poco-prepared-consumer";
-    private static readonly TimeSpan PollTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan s_pollTimeout = TimeSpan.FromSeconds(10);
 
     private sealed class AvroPocoPreparedConsumerConfig : ManualConfig
     {
@@ -894,13 +894,13 @@ public class AvroPocoPreparedConsumerBenchmarks
     [Benchmark(Baseline = true)]
     public ValueTask<ConsumeResult<ReadOnlyMemory<byte>, PocoBenchmarkRecord>?> PlainSynchronous()
     {
-        return _plainConsumer.ConsumeOneAsync(PollTimeout);
+        return _plainConsumer.ConsumeOneAsync(s_pollTimeout);
     }
 
     [Benchmark]
     public ValueTask<ConsumeResult<ReadOnlyMemory<byte>, PocoBenchmarkRecord>?> PreparedSynchronous()
     {
-        return _preparedConsumer.ConsumeOneAsync(PollTimeout);
+        return _preparedConsumer.ConsumeOneAsync(s_pollTimeout);
     }
 
     [GlobalCleanup]
@@ -1398,11 +1398,11 @@ public sealed class PocoBenchmarkSpecificRecord : ISpecificRecord
     public static readonly AvroSchema _SCHEMA =
         AvroSchema.Parse(AvroPocoSchemaRegistryDeserializationBenchmarks.SchemaJson);
 
-    public int id
+    public int Id
     {
         get; private set;
     }
-    public string name
+    public string Name
     {
         get; private set;
     } = string.Empty;
@@ -1412,8 +1412,8 @@ public sealed class PocoBenchmarkSpecificRecord : ISpecificRecord
     {
         return fieldPos switch
         {
-            0 => id,
-            1 => name,
+            0 => Id,
+            1 => Name,
             _ => throw new ArgumentOutOfRangeException(nameof(fieldPos))
         };
     }
@@ -1423,10 +1423,10 @@ public sealed class PocoBenchmarkSpecificRecord : ISpecificRecord
         switch (fieldPos)
         {
             case 0:
-                id = (int)fieldValue;
+                Id = (int)fieldValue;
                 break;
             case 1:
-                name = (string)fieldValue;
+                Name = (string)fieldValue;
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(fieldPos));

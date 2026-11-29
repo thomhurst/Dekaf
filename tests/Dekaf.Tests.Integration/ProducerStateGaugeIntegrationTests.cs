@@ -13,7 +13,7 @@ namespace Dekaf.Tests.Integration;
 [Category("Telemetry")]
 public sealed class ProducerStateGaugeIntegrationTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
-    private static readonly string[] BrokerLongGauges =
+    private static readonly string[] s_brokerLongGauges =
     [
         "dekaf.producer.broker.budget_bytes",
         "dekaf.producer.broker.unacked_bytes",
@@ -83,7 +83,7 @@ public sealed class ProducerStateGaugeIntegrationTests(KafkaTestContainer kafka)
                 observed = samples.Where(sample => sample.ClientId == clientId).ToList();
             }
 
-            foreach (string instrument in BrokerLongGauges)
+            foreach (string instrument in s_brokerLongGauges)
             {
                 var instrumentSamples = observed.Where(sample => sample.Instrument == instrument).ToList();
                 await Assert.That(instrumentSamples).IsNotEmpty()

@@ -35,7 +35,7 @@ internal readonly struct KafkaConnectionLease(
 
 internal static class ConnectionPoolLeaseExtensions
 {
-    private static readonly TimeSpan LeaseRetryDelay = TimeSpan.FromMilliseconds(1);
+    private static readonly TimeSpan s_leaseRetryDelay = TimeSpan.FromMilliseconds(1);
 
     public static async ValueTask<KafkaConnectionLease> LeaseConnectionAsync(
         this IConnectionPool connectionPool,
@@ -52,7 +52,7 @@ internal static class ConnectionPoolLeaseExtensions
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            await Task.Delay(LeaseRetryDelay, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(s_leaseRetryDelay, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -72,7 +72,7 @@ internal static class ConnectionPoolLeaseExtensions
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            await Task.Delay(LeaseRetryDelay, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(s_leaseRetryDelay, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -92,7 +92,7 @@ internal static class ConnectionPoolLeaseExtensions
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            await Task.Delay(LeaseRetryDelay, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(s_leaseRetryDelay, cancellationToken).ConfigureAwait(false);
         }
     }
 }

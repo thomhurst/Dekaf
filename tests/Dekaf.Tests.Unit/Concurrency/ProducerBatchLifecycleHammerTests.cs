@@ -15,10 +15,10 @@ public sealed class ProducerBatchLifecycleHammerTests
     private const int IterationCount = 10_000;
     private const int WorkerCount = 3;
 
-    private static readonly FieldInfo InFlightBatchCountField = typeof(RecordAccumulator)
+    private static readonly FieldInfo s_inFlightBatchCountField = typeof(RecordAccumulator)
         .GetField("_inFlightBatchCount", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
-    private static readonly FieldInfo ReadyBatchPoolField = typeof(RecordAccumulator)
+    private static readonly FieldInfo s_readyBatchPoolField = typeof(RecordAccumulator)
         .GetField("_readyBatchPool", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
     [Test]
@@ -247,7 +247,7 @@ public sealed class ProducerBatchLifecycleHammerTests
 
     private static long GetInFlightBatchCount(RecordAccumulator accumulator)
     {
-        return (long)InFlightBatchCountField.GetValue(accumulator)!;
+        return (long)s_inFlightBatchCountField.GetValue(accumulator)!;
     }
 
     private static PooledMemory RentPayload(int seed)
@@ -261,7 +261,7 @@ public sealed class ProducerBatchLifecycleHammerTests
         RecordAccumulator accumulator,
         CancellationToken cancellationToken)
     {
-        var pool = (ReadyBatchPool)ReadyBatchPoolField.GetValue(accumulator)!;
+        var pool = (ReadyBatchPool)s_readyBatchPoolField.GetValue(accumulator)!;
         using var barrier = new Barrier(3);
         Task<ReadyBatch>[] rents = Enumerable.Range(0, 2)
             .Select(_ => Task.Factory.StartNew(

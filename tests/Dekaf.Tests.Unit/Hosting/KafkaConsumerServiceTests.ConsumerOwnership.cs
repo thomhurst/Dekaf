@@ -19,7 +19,7 @@ namespace Dekaf.Tests.Unit.Hosting;
 /// </summary>
 public sealed partial class KafkaConsumerServiceTests
 {
-    private static readonly TopicPartition FetchedPartition = new("orders", 1);
+    private static readonly TopicPartition s_fetchedPartition = new("orders", 1);
 
     [Test]
     public async Task RealConsumer_RevokedAndReassignedBetweenDeliveryAndProcessing_RoutesAndStoresNothing()
@@ -29,25 +29,25 @@ public sealed partial class KafkaConsumerServiceTests
         // to the ended ownership: a DLQ copy would duplicate the new ownership's, and its stored
         // offset would rewind the new ownership's progress.
         await using KafkaConsumer<string, string> consumer = CreateGroupConsumer();
-        AssignAndInitialize(consumer, FetchedPartition);
-        using var fetch = PendingFetchData.Create(FetchedPartition.Topic, FetchedPartition.Partition, Array.Empty<RecordBatch>());
+        AssignAndInitialize(consumer, s_fetchedPartition);
+        using var fetch = PendingFetchData.Create(s_fetchedPartition.Topic, s_fetchedPartition.Partition, Array.Empty<RecordBatch>());
         ConsumeResult<string, string> record = CreateFetchedRecord(fetch, offset: 42);
         IKafkaProducer<byte[]?, byte[]?> producer = CreateRoutingProducer();
         await using RebalancingFailureService service = CreateRebalancingService(consumer, deadLetterOptions: new DeadLetterOptions());
         SetDlqProducer(service, producer);
         IRebalanceListener listener = CreatePostponementListener(service);
 
-        RevokeBySync(consumer, FetchedPartition);
-        await listener.OnPartitionsRevokedAsync([FetchedPartition], CancellationToken.None);
-        AssignAndInitialize(consumer, FetchedPartition);
-        await listener.OnPartitionsAssignedAsync([FetchedPartition], CancellationToken.None);
+        RevokeBySync(consumer, s_fetchedPartition);
+        await listener.OnPartitionsRevokedAsync([s_fetchedPartition], CancellationToken.None);
+        AssignAndInitialize(consumer, s_fetchedPartition);
+        await listener.OnPartitionsAssignedAsync([s_fetchedPartition], CancellationToken.None);
 
         await ProcessWithRetriesAsync(service, record, CancellationToken.None);
 
         await producer.DidNotReceive().ProduceAsync(
             Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>());
         await Assert.That(GetDirtyStoredOffsets(consumer)).IsEmpty();
-        await Assert.That(consumer.Paused.Contains(FetchedPartition)).IsFalse();
+        await Assert.That(consumer.Paused.Contains(s_fetchedPartition)).IsFalse();
     }
 
     [Test]
@@ -57,8 +57,8 @@ public sealed partial class KafkaConsumerServiceTests
         // not synchronized yet. The revocation commit has run or is running, so an offset stored
         // now would be committed after it, over the next owner's progress.
         await using KafkaConsumer<string, string> consumer = CreateGroupConsumer();
-        AssignAndInitialize(consumer, FetchedPartition);
-        using var fetch = PendingFetchData.Create(FetchedPartition.Topic, FetchedPartition.Partition, Array.Empty<RecordBatch>());
+        AssignAndInitialize(consumer, s_fetchedPartition);
+        using var fetch = PendingFetchData.Create(s_fetchedPartition.Topic, s_fetchedPartition.Partition, Array.Empty<RecordBatch>());
         ConsumeResult<string, string> record = CreateFetchedRecord(fetch, offset: 42);
         IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
@@ -81,8 +81,8 @@ public sealed partial class KafkaConsumerServiceTests
     public async Task RealConsumer_RecordOfCurrentOwnership_IsRoutedAndStored()
     {
         await using KafkaConsumer<string, string> consumer = CreateGroupConsumer();
-        AssignAndInitialize(consumer, FetchedPartition);
-        using var fetch = PendingFetchData.Create(FetchedPartition.Topic, FetchedPartition.Partition, Array.Empty<RecordBatch>());
+        AssignAndInitialize(consumer, s_fetchedPartition);
+        using var fetch = PendingFetchData.Create(s_fetchedPartition.Topic, s_fetchedPartition.Partition, Array.Empty<RecordBatch>());
         ConsumeResult<string, string> record = CreateFetchedRecord(fetch, offset: 42);
         IKafkaProducer<byte[]?, byte[]?> producer = CreateRoutingProducer();
         await using RebalancingFailureService service = CreateRebalancingService(consumer, deadLetterOptions: new DeadLetterOptions());
@@ -92,7 +92,7 @@ public sealed partial class KafkaConsumerServiceTests
 
         await producer.Received(1).ProduceAsync(
             Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>());
-        await Assert.That(GetDirtyStoredOffsets(consumer)[FetchedPartition]).IsEqualTo(43);
+        await Assert.That(GetDirtyStoredOffsets(consumer)[s_fetchedPartition]).IsEqualTo(43);
     }
 
     [Test]
@@ -104,9 +104,9 @@ public sealed partial class KafkaConsumerServiceTests
         // An application's decorator cannot implement the consumer's internal ownership interface:
         // the service falls back to the decorator's public Assignment.
         await using KafkaConsumer<string, string> inner = CreateGroupConsumer();
-        AssignAndInitialize(inner, FetchedPartition);
+        AssignAndInitialize(inner, s_fetchedPartition);
         IKafkaConsumer<string, string> consumer = Decorate(inner);
-        using var fetch = PendingFetchData.Create(FetchedPartition.Topic, FetchedPartition.Partition, Array.Empty<RecordBatch>());
+        using var fetch = PendingFetchData.Create(s_fetchedPartition.Topic, s_fetchedPartition.Partition, Array.Empty<RecordBatch>());
         IKafkaProducer<byte[]?, byte[]?> producer = CreateRoutingProducer();
         await using RebalancingFailureService service = CreateRebalancingService(
             consumer,
@@ -119,7 +119,7 @@ public sealed partial class KafkaConsumerServiceTests
 
         service.DuringProcessing = () =>
         {
-            RevokeBySync(inner, FetchedPartition);
+            RevokeBySync(inner, s_fetchedPartition);
             return ValueTask.CompletedTask;
         };
 
@@ -140,9 +140,9 @@ public sealed partial class KafkaConsumerServiceTests
         // still routes the record; the wrapped consumer's own check keeps its offset from being
         // stored for the revoked partition.
         await using KafkaConsumer<string, string> inner = CreateGroupConsumer();
-        AssignAndInitialize(inner, FetchedPartition);
+        AssignAndInitialize(inner, s_fetchedPartition);
         IKafkaConsumer<string, string> consumer = Decorate(inner);
-        using var fetch = PendingFetchData.Create(FetchedPartition.Topic, FetchedPartition.Partition, Array.Empty<RecordBatch>());
+        using var fetch = PendingFetchData.Create(s_fetchedPartition.Topic, s_fetchedPartition.Partition, Array.Empty<RecordBatch>());
         IKafkaProducer<byte[]?, byte[]?> producer = CreateRoutingProducer();
         await using RebalancingFailureService service = CreateRebalancingService(consumer, deadLetterOptions: new DeadLetterOptions());
         SetDlqProducer(service, producer);
@@ -167,8 +167,8 @@ public sealed partial class KafkaConsumerServiceTests
         // acts, the partition is assigned back and synchronized. The old record's offset must not
         // be sought into, nor the partition paused for, the new ownership.
         await using KafkaConsumer<string, string> inner = CreateGroupConsumer();
-        AssignAndInitialize(inner, FetchedPartition);
-        using var fetch = PendingFetchData.Create(FetchedPartition.Topic, FetchedPartition.Partition, Array.Empty<RecordBatch>());
+        AssignAndInitialize(inner, s_fetchedPartition);
+        using var fetch = PendingFetchData.Create(s_fetchedPartition.Topic, s_fetchedPartition.Partition, Array.Empty<RecordBatch>());
         IKafkaProducer<byte[]?, byte[]?> producer = CreateRoutingProducer();
         await using RebalancingFailureService service = CreateRebalancingService(inner, deadLetterOptions: new DeadLetterOptions());
         SetDlqProducer(service, producer);
@@ -185,8 +185,8 @@ public sealed partial class KafkaConsumerServiceTests
                 return;
             }
 
-            RevokeBySync(inner, FetchedPartition);
-            AssignAndInitialize(inner, FetchedPartition);
+            RevokeBySync(inner, s_fetchedPartition);
+            AssignAndInitialize(inner, s_fetchedPartition);
         };
 
         Dekaf.Extensions.Hosting.KafkaConsumerService<string, string>.AfterOwnershipCheckedForTest += reassignBeforeRewind;
@@ -200,8 +200,8 @@ public sealed partial class KafkaConsumerServiceTests
         }
 
         await Assert.That(Volatile.Read(ref reassigned)).IsEqualTo(1);
-        await Assert.That(inner.GetPosition(FetchedPartition)).IsEqualTo(0);
-        await Assert.That(inner.Paused.Contains(FetchedPartition)).IsFalse();
+        await Assert.That(inner.GetPosition(s_fetchedPartition)).IsEqualTo(0);
+        await Assert.That(inner.Paused.Contains(s_fetchedPartition)).IsFalse();
         await producer.DidNotReceive().ProduceAsync(
             Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>());
     }
@@ -243,7 +243,7 @@ public sealed partial class KafkaConsumerServiceTests
             Serializers.String,
             connectionPool,
             metadataManager);
-        consumer.Subscribe(FetchedPartition.Topic);
+        consumer.Subscribe(s_fetchedPartition.Topic);
         return consumer;
     }
 

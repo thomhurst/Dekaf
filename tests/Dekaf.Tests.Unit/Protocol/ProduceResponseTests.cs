@@ -6,7 +6,7 @@ namespace Dekaf.Tests.Unit.Protocol;
 
 public class ProduceResponseTests
 {
-    private static readonly byte[] LegacyFetchResponse = Convert.FromHexString(
+    private static readonly byte[] s_legacyFetchResponse = Convert.FromHexString(
         "00000000" + // ThrottleTimeMs
         "00000001" + // Topics
         "0005746F706963" + // Topic
@@ -437,7 +437,7 @@ public class ProduceResponseTests
 
     private static int ParseLegacyFetchResponseFromSpan()
     {
-        var reader = new KafkaProtocolReader(LegacyFetchResponse.AsSpan());
+        var reader = new KafkaProtocolReader(s_legacyFetchResponse.AsSpan());
         var response = (FetchResponse)FetchResponse.Read(ref reader, version: 6);
         int topicCount = response.Responses.Count;
         response.ReturnToPool();

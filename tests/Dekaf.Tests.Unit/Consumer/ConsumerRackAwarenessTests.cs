@@ -13,7 +13,7 @@ namespace Dekaf.Tests.Unit.Consumer;
 public sealed partial class ConsumerRackAwarenessTests
 {
     private const string Topic = "rack-aware-topic";
-    private static readonly TopicPartition Partition = new(Topic, 0);
+    private static readonly TopicPartition s_partition = new(Topic, 0);
 
     [Test]
     public async Task FetchRequest_WithClientRack_SendsRackId()
@@ -38,7 +38,7 @@ public sealed partial class ConsumerRackAwarenessTests
         await using MetadataManager metadataManager = CreateMetadataManager(pool);
         await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager, clientRack: "rack-a");
 
-        await InvokeFetchFromBrokerAsync(consumer, brokerId: 1, [Partition]);
+        await InvokeFetchFromBrokerAsync(consumer, brokerId: 1, [s_partition]);
 
         await Assert.That(capturedRackId).IsEqualTo("rack-a");
     }
@@ -60,12 +60,12 @@ public sealed partial class ConsumerRackAwarenessTests
 
         await using MetadataManager metadataManager = CreateMetadataManager(pool);
         await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager, clientRack: "rack-a");
-        consumer.Assign(Partition);
+        consumer.Assign(s_partition);
 
         Dictionary<int, List<TopicPartition>> initialGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(initialGroups).ContainsKey(1);
 
-        await InvokeFetchFromBrokerAsync(consumer, brokerId: 1, [Partition]);
+        await InvokeFetchFromBrokerAsync(consumer, brokerId: 1, [s_partition]);
 
         Dictionary<int, List<TopicPartition>> preferredGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(preferredGroups).ContainsKey(2);
@@ -92,9 +92,9 @@ public sealed partial class ConsumerRackAwarenessTests
 
         await using MetadataManager metadataManager = CreateMetadataManager(pool);
         await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager, clientRack: "rack-a");
-        consumer.Assign(Partition);
+        consumer.Assign(s_partition);
 
-        await InvokeFetchFromBrokerAsync(consumer, brokerId: 1, [Partition]);
+        await InvokeFetchFromBrokerAsync(consumer, brokerId: 1, [s_partition]);
         Dictionary<int, List<TopicPartition>> preferredGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(preferredGroups).ContainsKey(2);
 
@@ -134,13 +134,13 @@ public sealed partial class ConsumerRackAwarenessTests
 
         await using MetadataManager metadataManager = CreateMetadataManager(pool);
         await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager, clientRack: "rack-a");
-        consumer.Assign(Partition);
+        consumer.Assign(s_partition);
 
-        await InvokeFetchFromBrokerAsync(consumer, brokerId: 1, [Partition]);
+        await InvokeFetchFromBrokerAsync(consumer, brokerId: 1, [s_partition]);
         Dictionary<int, List<TopicPartition>> preferredGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(preferredGroups).ContainsKey(2);
 
-        await InvokeFetchFromBrokerAsync(consumer, brokerId: 2, [Partition]);
+        await InvokeFetchFromBrokerAsync(consumer, brokerId: 2, [s_partition]);
 
         Dictionary<int, List<TopicPartition>> fallbackGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(fallbackGroups).ContainsKey(1);
@@ -173,13 +173,13 @@ public sealed partial class ConsumerRackAwarenessTests
 
         await using MetadataManager metadataManager = CreateMetadataManager(pool);
         await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager, clientRack: "rack-a");
-        consumer.Assign(Partition);
+        consumer.Assign(s_partition);
 
-        await InvokeFetchFromBrokerAsync(consumer, brokerId: 1, [Partition]);
+        await InvokeFetchFromBrokerAsync(consumer, brokerId: 1, [s_partition]);
         Dictionary<int, List<TopicPartition>> preferredGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(preferredGroups).ContainsKey(2);
 
-        await InvokeFetchFromBrokerWithErrorHandlingAsync(consumer, brokerId: 2, [Partition]);
+        await InvokeFetchFromBrokerWithErrorHandlingAsync(consumer, brokerId: 2, [s_partition]);
 
         Dictionary<int, List<TopicPartition>> fallbackGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(fallbackGroups).ContainsKey(1);
@@ -214,13 +214,13 @@ public sealed partial class ConsumerRackAwarenessTests
 
         await using MetadataManager metadataManager = CreateMetadataManager(pool);
         await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager, clientRack: "rack-a");
-        consumer.Assign(Partition);
+        consumer.Assign(s_partition);
 
-        await InvokeFetchFromBrokerAsync(consumer, brokerId: 1, [Partition]);
+        await InvokeFetchFromBrokerAsync(consumer, brokerId: 1, [s_partition]);
         Dictionary<int, List<TopicPartition>> preferredGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(preferredGroups).ContainsKey(2);
 
-        await InvokeFetchFromBrokerAsync(consumer, brokerId: 2, [Partition]);
+        await InvokeFetchFromBrokerAsync(consumer, brokerId: 2, [s_partition]);
 
         Dictionary<int, List<TopicPartition>> fallbackGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(fallbackGroups).ContainsKey(1);
@@ -244,9 +244,9 @@ public sealed partial class ConsumerRackAwarenessTests
 
         await using MetadataManager metadataManager = CreateMetadataManager(pool);
         await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager, clientRack: null);
-        consumer.Assign(Partition);
+        consumer.Assign(s_partition);
 
-        await InvokeFetchFromBrokerAsync(consumer, brokerId: 1, [Partition]);
+        await InvokeFetchFromBrokerAsync(consumer, brokerId: 1, [s_partition]);
 
         Dictionary<int, List<TopicPartition>> groups = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(groups).ContainsKey(1);
@@ -460,7 +460,7 @@ public sealed partial class ConsumerRackAwarenessTests
 
         PropertyInfo indexer = preferredReadReplicas.GetType().GetProperty("Item")
             ?? throw new InvalidOperationException("_preferredReadReplicas indexer not found");
-        indexer.SetValue(preferredReadReplicas, expiredState, [Partition]);
+        indexer.SetValue(preferredReadReplicas, expiredState, [s_partition]);
     }
 
     private static void ExpirePartitionBrokerCache(

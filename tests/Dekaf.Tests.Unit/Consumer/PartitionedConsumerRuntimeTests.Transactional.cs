@@ -86,7 +86,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer();
         consumer.SetAssignment(partitions);
         var transactions = new FakeTransactions();
-        const int recordsPerPartition = 200;
+        const int RecordsPerPartition = 200;
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         Task runTask = consumer.RunPartitionedAsync(
@@ -110,8 +110,8 @@ public sealed partial class PartitionedConsumerRuntimeTests
         // Two waves, so at least two transactions commit.
         for (int wave = 1; wave <= 2; wave++)
         {
-            int end = recordsPerPartition * wave / 2;
-            for (int offset = end - (recordsPerPartition / 2); offset < end; offset++)
+            int end = RecordsPerPartition * wave / 2;
+            for (int offset = end - (RecordsPerPartition / 2); offset < end; offset++)
             {
                 foreach (TopicPartition partition in partitions)
                 {

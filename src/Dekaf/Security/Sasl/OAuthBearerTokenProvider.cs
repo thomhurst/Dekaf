@@ -10,9 +10,9 @@ namespace Dekaf.Security.Sasl;
 /// </summary>
 public sealed class OAuthBearerTokenProvider : IDisposable
 {
-    private static readonly TimeSpan PooledConnectionLifetime = TimeSpan.FromMinutes(2);
-    private static readonly string[] TokenResponsePrincipalClaims = ["sub", "client_id", "object_id", "oid"];
-    private static readonly string[] JwtPrincipalClaims = ["sub", "azp", "client_id", "appid", "oid"];
+    private static readonly TimeSpan s_pooledConnectionLifetime = TimeSpan.FromMinutes(2);
+    private static readonly string[] s_tokenResponsePrincipalClaims = ["sub", "client_id", "object_id", "oid"];
+    private static readonly string[] s_jwtPrincipalClaims = ["sub", "azp", "client_id", "appid", "oid"];
 
     private readonly OAuthBearerConfig _config;
     private readonly HttpClient _httpClient;
@@ -48,7 +48,7 @@ public sealed class OAuthBearerTokenProvider : IDisposable
             System.Reflection.PropertyInfo lifetimeProperty = handlerType.GetProperty("PooledConnectionLifetime");
             if (lifetimeProperty is not null && lifetimeProperty.CanWrite)
             {
-                lifetimeProperty.SetValue(handler, PooledConnectionLifetime);
+                lifetimeProperty.SetValue(handler, s_pooledConnectionLifetime);
                 System.Reflection.PropertyInfo useProxyProperty = handlerType.GetProperty("UseProxy");
                 if (useProxyProperty is not null && useProxyProperty.CanWrite)
                 {
@@ -65,7 +65,7 @@ public sealed class OAuthBearerTokenProvider : IDisposable
 #else
         return new SocketsHttpHandler
         {
-            PooledConnectionLifetime = PooledConnectionLifetime,
+            PooledConnectionLifetime = s_pooledConnectionLifetime,
             UseProxy = useProxy
         };
 #endif
@@ -361,7 +361,7 @@ public sealed class OAuthBearerTokenProvider : IDisposable
     private static string ExtractPrincipalName(string accessToken, JsonElement tokenResponse)
     {
         // First, try to get from token response (some providers include it)
-        foreach (string responseClaim in TokenResponsePrincipalClaims)
+        foreach (string responseClaim in s_tokenResponsePrincipalClaims)
         {
             if (tokenResponse.TryGetProperty(responseClaim, out JsonElement responseClaimElement))
             {
@@ -397,7 +397,7 @@ public sealed class OAuthBearerTokenProvider : IDisposable
                 JsonElement payloadRoot = payloadDoc.RootElement;
 
                 // Try 'sub' claim first, then 'azp' (authorized party), then 'client_id'
-                foreach (string claim in JwtPrincipalClaims)
+                foreach (string claim in s_jwtPrincipalClaims)
                 {
                     if (payloadRoot.TryGetProperty(claim, out JsonElement claimElement))
                     {

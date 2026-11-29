@@ -13,7 +13,7 @@ namespace Dekaf.Tests.Unit.Admin;
 
 public sealed class AdminClientShareGroupOffsetQueriesTests
 {
-    private static readonly TopicPartition Partition = new("input", 0);
+    private static readonly TopicPartition s_partition = new("input", 0);
 
     [Test]
     public async Task Query_CancellationDuringEmptyResultsPreventsSuccess()
@@ -101,7 +101,7 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
         IAdminClient client = admin;
         IReadOnlyDictionary<string, ShareGroupOffsetsResult> results = await client.ListShareGroupOffsetsAsync(Specs("first", "second"));
         await Assert.That(results.Keys).IsEquivalentTo(["first", "second"]);
-        ShareGroupOffsetDescription offset = results["first"].Offsets[Partition];
+        ShareGroupOffsetDescription offset = results["first"].Offsets[s_partition];
         await Assert.That(offset.StartOffset).IsEqualTo(42);
         await Assert.That(offset.LeaderEpoch).IsEqualTo(7);
         await Assert.That(offset.Lag).IsEqualTo(version == 0 ? -1 : 9);
@@ -166,7 +166,7 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
         connection.SendAsync<DescribeShareGroupOffsetsRequest, DescribeShareGroupOffsetsResponse>(Arg.Any<DescribeShareGroupOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(new DescribeShareGroupOffsetsResponse { Groups = [Group("ok"), Group("denied", ErrorCode.GroupAuthorizationFailed)] }));
         IReadOnlyDictionary<string, ShareGroupOffsetsResult> results = await admin.ListShareGroupOffsetsAsync(Specs("ok", "denied"));
-        await Assert.That(results["ok"].Offsets[Partition].StartOffset).IsEqualTo(42);
+        await Assert.That(results["ok"].Offsets[s_partition].StartOffset).IsEqualTo(42);
         await Assert.That(results["denied"].ErrorCode).IsEqualTo(ErrorCode.GroupAuthorizationFailed);
     }
 
@@ -203,7 +203,7 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
         Dictionary<string, ListShareGroupOffsetsSpec> specs = Specs("missing", "duplicate", "selected");
         specs["selected"] = new()
         {
-            TopicPartitions = [Partition, new("input", 2)]
+            TopicPartitions = [s_partition, new("input", 2)]
         };
         IReadOnlyDictionary<string, ShareGroupOffsetsResult> result = await admin.ListShareGroupOffsetsAsync(specs);
         await Assert.That(result.Count).IsEqualTo(3);
@@ -283,7 +283,7 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
         await Assert.That(async () => await admin.ListShareGroupOffsetsAsync(new Dictionary<string, ListShareGroupOffsetsSpec> { [" "] = new() })).Throws<ArgumentException>();
         await Assert.That(async () => await admin.ListShareGroupOffsetsAsync(new Dictionary<string, ListShareGroupOffsetsSpec> { ["g"] = null! })).Throws<ArgumentNullException>();
         await Assert.That(async () => await admin.ListShareGroupOffsetsAsync(Specs("g"), new() { TimeoutMs = -1 })).Throws<ArgumentOutOfRangeException>();
-        foreach (TopicPartition[] partitions in new TopicPartition[][] { [Partition, Partition], [new("input", -1)], [new("", 0)] })
+        foreach (TopicPartition[] partitions in new TopicPartition[][] { [s_partition, s_partition], [new("input", -1)], [new("", 0)] })
         {
             await Assert.That(async () => await admin.ListShareGroupOffsetsAsync(new Dictionary<string, ListShareGroupOffsetsSpec> { ["g"] = new() { TopicPartitions = partitions } })).Throws<ArgumentException>();
         }

@@ -11,9 +11,9 @@ namespace Dekaf.StressTests.FaultInjection;
 
 internal static class FaultInjectionRunner
 {
-    private static readonly TimeSpan OperationTimeout = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan ProducerFlushTimeout = TimeSpan.FromMinutes(2);
-    private static readonly TimeSpan RecoveryTimeout = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan s_operationTimeout = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan s_producerFlushTimeout = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan s_recoveryTimeout = TimeSpan.FromMinutes(1);
 
     // Small transactions keep many commit boundaries inside one fault window.
     internal const int RecordsPerTransaction = 5;
@@ -165,7 +165,7 @@ internal static class FaultInjectionRunner
             .ConfigureAwait(false);
 
         using var windowCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        windowCts.CancelAfter(OperationTimeout);
+        windowCts.CancelAfter(s_operationTimeout);
         using var liveConsumerCts = CancellationTokenSource.CreateLinkedTokenSource(windowCts.Token);
         using var joiningConsumerCts = CancellationTokenSource.CreateLinkedTokenSource(windowCts.Token);
         var liveState = new LiveConsumerState();
@@ -506,7 +506,7 @@ internal static class FaultInjectionRunner
         CancellationToken cancellationToken)
     {
         await producerFlush.AsTask()
-            .WaitAsync(ProducerFlushTimeout, cancellationToken).ConfigureAwait(false);
+            .WaitAsync(s_producerFlushTimeout, cancellationToken).ConfigureAwait(false);
         readyForFault.TrySetResult();
         return acceptedMessages;
     }
@@ -560,7 +560,7 @@ internal static class FaultInjectionRunner
             Console.WriteLine($"  Flushing {accepted:N0} accepted messages...");
             await producer.FlushAsync(CancellationToken.None)
                 .AsTask()
-                .WaitAsync(ProducerFlushTimeout, CancellationToken.None)
+                .WaitAsync(s_producerFlushTimeout, CancellationToken.None)
                 .ConfigureAwait(false);
             return new ProducerOutcome(accepted, firstFaultMessageId, firstPostHealMessageId);
         }
@@ -701,7 +701,7 @@ internal static class FaultInjectionRunner
         CancellationToken cancellationToken,
         string label = "Live")
     {
-        DateTime deadline = DateTime.UtcNow + RecoveryTimeout;
+        DateTime deadline = DateTime.UtcNow + s_recoveryTimeout;
         while (DateTime.UtcNow < deadline)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -798,11 +798,11 @@ internal static class FaultInjectionRunner
                     }
 
                     stopRequestedAt ??= Stopwatch.GetTimestamp();
-                    if (Stopwatch.GetElapsedTime(stopRequestedAt.Value) > RecoveryTimeout)
+                    if (Stopwatch.GetElapsedTime(stopRequestedAt.Value) > s_recoveryTimeout)
                     {
                         recoveryFailure = new TimeoutException(
                             $"Only {committedAfterHeal} of {RequiredTransactionsAfterHeal} transactions committed " +
-                            $"within {RecoveryTimeout.TotalSeconds:N0}s of the end of the window.", lastFailure);
+                            $"within {s_recoveryTimeout.TotalSeconds:N0}s of the end of the window.", lastFailure);
                         break;
                     }
                 }
@@ -1053,7 +1053,7 @@ internal static class FaultInjectionRunner
             while (partitionsAtEnd.Count < partitionCount)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (stopwatch.Elapsed > OperationTimeout)
+                if (stopwatch.Elapsed > s_operationTimeout)
                 {
                     throw new TimeoutException(
                         $"Read-committed oracle reached the end of {partitionsAtEnd.Count} of {partitionCount} partitions.");
@@ -1116,7 +1116,7 @@ internal static class FaultInjectionRunner
             consumer.Assign(assignments);
             var ids = new List<long>(checked((int)Math.Min(expectedCount, int.MaxValue)));
             var stopwatch = Stopwatch.StartNew();
-            while (ids.Count < expectedCount && stopwatch.Elapsed < OperationTimeout)
+            while (ids.Count < expectedCount && stopwatch.Elapsed < s_operationTimeout)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 Confluent.Kafka.ConsumeResult<string, string> record = consumer.Consume(TimeSpan.FromSeconds(1));

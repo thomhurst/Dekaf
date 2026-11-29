@@ -4,17 +4,17 @@ namespace Dekaf.Tests.Unit.Producer;
 
 public sealed class PartitionInflightTrackerTests
 {
-    private static readonly TopicPartition Tp0 = new("test-topic", 0);
-    private static readonly TopicPartition Tp1 = new("test-topic", 1);
+    private static readonly TopicPartition s_tp0 = new("test-topic", 0);
+    private static readonly TopicPartition s_tp1 = new("test-topic", 1);
 
     [Test]
     public async Task Register_SingleBatch_ReturnsEntryWithCorrectProperties()
     {
         var tracker = new PartitionInflightTracker(enablePruning: false);
 
-        InflightEntry entry = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry = tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
 
-        await Assert.That(entry.TopicPartition).IsEqualTo(Tp0);
+        await Assert.That(entry.TopicPartition).IsEqualTo(s_tp0);
         await Assert.That(entry.BaseSequence).IsEqualTo(0);
         await Assert.That(entry.RecordCount).IsEqualTo(10);
     }
@@ -24,9 +24,9 @@ public sealed class PartitionInflightTrackerTests
     {
         var tracker = new PartitionInflightTracker(enablePruning: false);
 
-        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
-        InflightEntry entry2 = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
-        InflightEntry entry3 = tracker.Register(Tp0, baseSequence: 15, recordCount: 8);
+        InflightEntry entry1 = tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry2 = tracker.Register(s_tp0, baseSequence: 10, recordCount: 5);
+        InflightEntry entry3 = tracker.Register(s_tp0, baseSequence: 15, recordCount: 8);
 
         // entry1 is head: no previous, next is entry2
         await Assert.That(entry1.Previous).IsNull();
@@ -46,8 +46,8 @@ public sealed class PartitionInflightTrackerTests
     {
         var tracker = new PartitionInflightTracker(enablePruning: false);
 
-        InflightEntry entry0 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
-        InflightEntry entry1 = tracker.Register(Tp1, baseSequence: 0, recordCount: 5);
+        InflightEntry entry0 = tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry1 = tracker.Register(s_tp1, baseSequence: 0, recordCount: 5);
 
         // Each partition has its own list — no cross-links
         await Assert.That(entry0.Previous).IsNull();
@@ -55,8 +55,8 @@ public sealed class PartitionInflightTrackerTests
         await Assert.That(entry1.Previous).IsNull();
         await Assert.That(entry1.Next).IsNull();
 
-        await Assert.That(tracker.GetInflightCount(Tp0)).IsEqualTo(1);
-        await Assert.That(tracker.GetInflightCount(Tp1)).IsEqualTo(1);
+        await Assert.That(tracker.GetInflightCount(s_tp0)).IsEqualTo(1);
+        await Assert.That(tracker.GetInflightCount(s_tp1)).IsEqualTo(1);
     }
 
     [Test]
@@ -64,14 +64,14 @@ public sealed class PartitionInflightTrackerTests
     {
         var tracker = new PartitionInflightTracker(enablePruning: false);
 
-        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
-        InflightEntry entry2 = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
+        InflightEntry entry1 = tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry2 = tracker.Register(s_tp0, baseSequence: 10, recordCount: 5);
 
         tracker.Complete(entry1);
 
         // entry2 is now head
         await Assert.That(entry2.Previous).IsNull();
-        await Assert.That(tracker.GetInflightCount(Tp0)).IsEqualTo(1);
+        await Assert.That(tracker.GetInflightCount(s_tp0)).IsEqualTo(1);
     }
 
     [Test]
@@ -79,16 +79,16 @@ public sealed class PartitionInflightTrackerTests
     {
         var tracker = new PartitionInflightTracker(enablePruning: false);
 
-        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
-        InflightEntry entry2 = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
-        InflightEntry entry3 = tracker.Register(Tp0, baseSequence: 15, recordCount: 8);
+        InflightEntry entry1 = tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry2 = tracker.Register(s_tp0, baseSequence: 10, recordCount: 5);
+        InflightEntry entry3 = tracker.Register(s_tp0, baseSequence: 15, recordCount: 8);
 
         tracker.Complete(entry2);
 
         // entry1 and entry3 are now linked directly
         await Assert.That(entry1.Next).IsEqualTo(entry3);
         await Assert.That(entry3.Previous).IsEqualTo(entry1);
-        await Assert.That(tracker.GetInflightCount(Tp0)).IsEqualTo(2);
+        await Assert.That(tracker.GetInflightCount(s_tp0)).IsEqualTo(2);
     }
 
     [Test]
@@ -96,14 +96,14 @@ public sealed class PartitionInflightTrackerTests
     {
         var tracker = new PartitionInflightTracker(enablePruning: false);
 
-        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
-        InflightEntry entry2 = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
+        InflightEntry entry1 = tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry2 = tracker.Register(s_tp0, baseSequence: 10, recordCount: 5);
 
         tracker.Complete(entry2);
 
         // entry1 is now both head and tail
         await Assert.That(entry1.Next).IsNull();
-        await Assert.That(tracker.GetInflightCount(Tp0)).IsEqualTo(1);
+        await Assert.That(tracker.GetInflightCount(s_tp0)).IsEqualTo(1);
     }
 
     [Test]
@@ -111,11 +111,11 @@ public sealed class PartitionInflightTrackerTests
     {
         var tracker = new PartitionInflightTracker(enablePruning: false);
 
-        InflightEntry entry = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry = tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
 
         tracker.Complete(entry);
 
-        await Assert.That(tracker.GetInflightCount(Tp0)).IsEqualTo(0);
+        await Assert.That(tracker.GetInflightCount(s_tp0)).IsEqualTo(0);
     }
 
     [Test]
@@ -123,8 +123,8 @@ public sealed class PartitionInflightTrackerTests
     {
         var tracker = new PartitionInflightTracker(enablePruning: false);
 
-        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
-        InflightEntry entry2 = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
+        InflightEntry entry1 = tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry2 = tracker.Register(s_tp0, baseSequence: 10, recordCount: 5);
 
         // Successor starts waiting for predecessor
         ValueTask waitTask = tracker.WaitForPredecessorAsync(entry2, CancellationToken.None);
@@ -144,7 +144,7 @@ public sealed class PartitionInflightTrackerTests
     {
         var tracker = new PartitionInflightTracker(enablePruning: false);
 
-        InflightEntry entry = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry = tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
 
         // No predecessor — should complete immediately
         ValueTask waitTask = tracker.WaitForPredecessorAsync(entry, CancellationToken.None);
@@ -157,8 +157,8 @@ public sealed class PartitionInflightTrackerTests
     {
         var tracker = new PartitionInflightTracker(enablePruning: false);
 
-        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
-        InflightEntry entry2 = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
+        InflightEntry entry1 = tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry2 = tracker.Register(s_tp0, baseSequence: 10, recordCount: 5);
 
         // Complete predecessor first
         tracker.Complete(entry1);
@@ -173,8 +173,8 @@ public sealed class PartitionInflightTrackerTests
     {
         var tracker = new PartitionInflightTracker(enablePruning: false);
 
-        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
-        InflightEntry entry2 = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
+        InflightEntry entry1 = tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry2 = tracker.Register(s_tp0, baseSequence: 10, recordCount: 5);
 
         // WaitForPredecessorAsync enters the lock synchronously, finds the predecessor,
         // gets its TCS task, then hits the first real await — so the returned ValueTask
@@ -195,8 +195,8 @@ public sealed class PartitionInflightTrackerTests
     {
         var tracker = new PartitionInflightTracker(enablePruning: false);
 
-        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
-        InflightEntry entry2 = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
+        InflightEntry entry1 = tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry2 = tracker.Register(s_tp0, baseSequence: 10, recordCount: 5);
 
         using var cts = new CancellationTokenSource();
         ValueTask waitTask = tracker.WaitForPredecessorAsync(entry2, cts.Token);
@@ -212,8 +212,8 @@ public sealed class PartitionInflightTrackerTests
     {
         var tracker = new PartitionInflightTracker(enablePruning: false);
 
-        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
-        InflightEntry entry2 = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
+        InflightEntry entry1 = tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry2 = tracker.Register(s_tp0, baseSequence: 10, recordCount: 5);
 
         // Complete entry1 without anyone waiting — TCS should never be created
         tracker.Complete(entry1);
@@ -231,16 +231,16 @@ public sealed class PartitionInflightTrackerTests
     {
         var tracker = new PartitionInflightTracker(enablePruning: false);
 
-        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
-        InflightEntry entry2 = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
-        InflightEntry entry3 = tracker.Register(Tp0, baseSequence: 15, recordCount: 8);
+        InflightEntry entry1 = tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry2 = tracker.Register(s_tp0, baseSequence: 10, recordCount: 5);
+        InflightEntry entry3 = tracker.Register(s_tp0, baseSequence: 15, recordCount: 8);
 
         // Start waiting on predecessors
         ValueTask wait2 = tracker.WaitForPredecessorAsync(entry2, CancellationToken.None);
         ValueTask wait3 = tracker.WaitForPredecessorAsync(entry3, CancellationToken.None);
 
         var testException = new InvalidOperationException("Fatal error");
-        tracker.FailAll(Tp0, testException);
+        tracker.FailAll(s_tp0, testException);
 
         // entry2 was waiting on entry1 — should get the exception
         await Assert.ThrowsAsync<InvalidOperationException>(async () => await wait2);
@@ -248,7 +248,7 @@ public sealed class PartitionInflightTrackerTests
         // entry3 was waiting on entry2 — should also get the exception
         await Assert.ThrowsAsync<InvalidOperationException>(async () => await wait3);
 
-        await Assert.That(tracker.GetInflightCount(Tp0)).IsEqualTo(0);
+        await Assert.That(tracker.GetInflightCount(s_tp0)).IsEqualTo(0);
     }
 
     [Test]
@@ -257,9 +257,9 @@ public sealed class PartitionInflightTrackerTests
         var tracker = new PartitionInflightTracker(enablePruning: false);
 
         // Should not throw
-        tracker.FailAll(Tp0, new InvalidOperationException("test"));
+        tracker.FailAll(s_tp0, new InvalidOperationException("test"));
 
-        await Assert.That(tracker.GetInflightCount(Tp0)).IsEqualTo(0);
+        await Assert.That(tracker.GetInflightCount(s_tp0)).IsEqualTo(0);
     }
 
     [Test]
@@ -267,35 +267,35 @@ public sealed class PartitionInflightTrackerTests
     {
         var tracker = new PartitionInflightTracker(enablePruning: false);
 
-        await Assert.That(tracker.GetInflightCount(Tp0)).IsEqualTo(0);
+        await Assert.That(tracker.GetInflightCount(s_tp0)).IsEqualTo(0);
 
-        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
-        await Assert.That(tracker.GetInflightCount(Tp0)).IsEqualTo(1);
+        InflightEntry entry1 = tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
+        await Assert.That(tracker.GetInflightCount(s_tp0)).IsEqualTo(1);
 
-        InflightEntry entry2 = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
-        await Assert.That(tracker.GetInflightCount(Tp0)).IsEqualTo(2);
+        InflightEntry entry2 = tracker.Register(s_tp0, baseSequence: 10, recordCount: 5);
+        await Assert.That(tracker.GetInflightCount(s_tp0)).IsEqualTo(2);
 
         tracker.Complete(entry1);
-        await Assert.That(tracker.GetInflightCount(Tp0)).IsEqualTo(1);
+        await Assert.That(tracker.GetInflightCount(s_tp0)).IsEqualTo(1);
 
         tracker.Complete(entry2);
-        await Assert.That(tracker.GetInflightCount(Tp0)).IsEqualTo(0);
+        await Assert.That(tracker.GetInflightCount(s_tp0)).IsEqualTo(0);
     }
 
     [Test]
     public async Task ConcurrentRegisterAndComplete_NoCorruption()
     {
         var tracker = new PartitionInflightTracker(enablePruning: false);
-        const int iterations = 1000;
+        const int Iterations = 1000;
 
         var tasks = new List<Task>();
 
-        for (int i = 0; i < iterations; i++)
+        for (int i = 0; i < Iterations; i++)
         {
             int seq = i;
             tasks.Add(Task.Run(() =>
             {
-                InflightEntry entry = tracker.Register(Tp0, baseSequence: seq, recordCount: 1);
+                InflightEntry entry = tracker.Register(s_tp0, baseSequence: seq, recordCount: 1);
                 // Simulate brief work
                 Thread.SpinWait(10);
                 tracker.Complete(entry);
@@ -304,7 +304,7 @@ public sealed class PartitionInflightTrackerTests
 
         await Task.WhenAll(tasks);
 
-        await Assert.That(tracker.GetInflightCount(Tp0)).IsEqualTo(0);
+        await Assert.That(tracker.GetInflightCount(s_tp0)).IsEqualTo(0);
     }
 
     [Test]
@@ -337,17 +337,17 @@ public sealed class PartitionInflightTrackerTests
         // Reproduces the failure mode that previously caused Gen2 promotion in single-broker
         // idempotent stress: when sustained working set fits within MaxPoolSize, every Rent
         // after warm-up must be a pool hit (no fresh allocations).
-        const int capacity = 16;
-        var pool = new InflightEntryPool(maxPoolSize: capacity);
+        const int Capacity = 16;
+        var pool = new InflightEntryPool(maxPoolSize: Capacity);
 
         // Warm the pool to capacity.
-        var warmRented = new InflightEntry[capacity];
-        for (int i = 0; i < capacity; i++)
+        var warmRented = new InflightEntry[Capacity];
+        for (int i = 0; i < Capacity; i++)
         {
             warmRented[i] = pool.Rent();
         }
 
-        for (int i = 0; i < capacity; i++)
+        for (int i = 0; i < Capacity; i++)
         {
             pool.Return(warmRented[i]);
         }
@@ -357,13 +357,13 @@ public sealed class PartitionInflightTrackerTests
         // Sustained churn at capacity: rent N, return N, repeated.
         for (int iter = 0; iter < 100; iter++)
         {
-            var batch = new InflightEntry[capacity];
-            for (int i = 0; i < capacity; i++)
+            var batch = new InflightEntry[Capacity];
+            for (int i = 0; i < Capacity; i++)
             {
                 batch[i] = pool.Rent();
             }
 
-            for (int i = 0; i < capacity; i++)
+            for (int i = 0; i < Capacity; i++)
             {
                 pool.Return(batch[i]);
             }
@@ -380,7 +380,7 @@ public sealed class PartitionInflightTrackerTests
         ReadyBatch batch = pool.Rent();
 
         var entry = new InflightEntry();
-        entry.Initialize(Tp0, baseSequence: 0, recordCount: 10);
+        entry.Initialize(s_tp0, baseSequence: 0, recordCount: 10);
         batch.InflightEntry = entry;
 
         await Assert.That(batch.InflightEntry).IsNotNull();
@@ -400,10 +400,10 @@ public sealed class PartitionInflightTrackerTests
 
         await Assert.That(tracker.GetTrackedPartitionCount()).IsEqualTo(0);
 
-        tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
+        tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
         await Assert.That(tracker.GetTrackedPartitionCount()).IsEqualTo(1);
 
-        tracker.Register(Tp1, baseSequence: 0, recordCount: 5);
+        tracker.Register(s_tp1, baseSequence: 0, recordCount: 5);
         await Assert.That(tracker.GetTrackedPartitionCount()).IsEqualTo(2);
     }
 
@@ -412,7 +412,7 @@ public sealed class PartitionInflightTrackerTests
     {
         var tracker = new PartitionInflightTracker(enablePruning: false);
 
-        InflightEntry entry = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry = tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
         tracker.Complete(entry);
 
         // Partition is now idle (Count == 0). Prune with a cutoff far in the future
@@ -429,7 +429,7 @@ public sealed class PartitionInflightTrackerTests
         var tracker = new PartitionInflightTracker(enablePruning: false);
 
         // Register but do NOT complete — partition has inflight entries
-        tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
+        tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
 
         tracker.PruneWithCutoff(long.MaxValue);
 
@@ -442,7 +442,7 @@ public sealed class PartitionInflightTrackerTests
     {
         var tracker = new PartitionInflightTracker(enablePruning: false);
 
-        InflightEntry entry = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry = tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
         tracker.Complete(entry);
 
         // Prune with cutoff of 0 — the idle timestamp will be newer than this
@@ -457,19 +457,19 @@ public sealed class PartitionInflightTrackerTests
     {
         var tracker = new PartitionInflightTracker(enablePruning: false);
 
-        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry1 = tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
         tracker.Complete(entry1);
 
         tracker.PruneWithCutoff(long.MaxValue);
         await Assert.That(tracker.GetTrackedPartitionCount()).IsEqualTo(0);
 
         // Re-register on the same partition — should create fresh state
-        InflightEntry entry2 = tracker.Register(Tp0, baseSequence: 100, recordCount: 5);
+        InflightEntry entry2 = tracker.Register(s_tp0, baseSequence: 100, recordCount: 5);
         await Assert.That(tracker.GetTrackedPartitionCount()).IsEqualTo(1);
-        await Assert.That(tracker.GetInflightCount(Tp0)).IsEqualTo(1);
+        await Assert.That(tracker.GetInflightCount(s_tp0)).IsEqualTo(1);
 
         tracker.Complete(entry2);
-        await Assert.That(tracker.GetInflightCount(Tp0)).IsEqualTo(0);
+        await Assert.That(tracker.GetInflightCount(s_tp0)).IsEqualTo(0);
     }
 
     [Test]
@@ -477,44 +477,44 @@ public sealed class PartitionInflightTrackerTests
     {
         var tracker = new PartitionInflightTracker(enablePruning: false);
 
-        InflightEntry idle = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry idle = tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
         // A Register whose GetOrAdd resolved this state before the pruner removed it.
         PartitionState resolvedBeforePrune = idle.State!;
         tracker.Complete(idle);
         tracker.PruneWithCutoff(long.MaxValue);
 
         var raced = new InflightEntry();
-        raced.Initialize(Tp0, baseSequence: 10, recordCount: 5);
+        raced.Initialize(s_tp0, baseSequence: 10, recordCount: 5);
         await Assert.That(PartitionInflightTracker.TryAppend(resolvedBeforePrune, raced)).IsFalse();
         await Assert.That(resolvedBeforePrune.Count).IsEqualTo(0);
 
         // The retried registration lands on the state dictionary lookups see.
-        InflightEntry entry = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
+        InflightEntry entry = tracker.Register(s_tp0, baseSequence: 10, recordCount: 5);
         await Assert.That(entry.State).IsNotSameReferenceAs(resolvedBeforePrune);
-        await Assert.That(tracker.GetInflightCount(Tp0)).IsEqualTo(1);
-        await Assert.That(tracker.HasInflightBefore(Tp0, baseSequence: 15)).IsTrue();
-        await Assert.That(tracker.AnyInflightPartition(static (tp, _) => tp == Tp0, 0)).IsTrue();
+        await Assert.That(tracker.GetInflightCount(s_tp0)).IsEqualTo(1);
+        await Assert.That(tracker.HasInflightBefore(s_tp0, baseSequence: 15)).IsTrue();
+        await Assert.That(tracker.AnyInflightPartition(static (tp, _) => tp == s_tp0, 0)).IsTrue();
     }
 
     [Test]
     public async Task RestartFence_CoversOnlyEntriesInFlightAtTheRestart_AndLiftsWhenTheyLeave()
     {
         var tracker = new PartitionInflightTracker(enablePruning: false);
-        InflightEntry successor = tracker.Register(Tp0, baseSequence: 5, recordCount: 5);
+        InflightEntry successor = tracker.Register(s_tp0, baseSequence: 5, recordCount: 5);
         PartitionState state = successor.State!;
         PartitionInflightTracker.FenceRestartLocked(state);
         // Registered after the restart (sequence 0 of the new state): not part of the fence.
-        InflightEntry restartHead = tracker.Register(Tp0, baseSequence: 0, recordCount: 5);
+        InflightEntry restartHead = tracker.Register(s_tp0, baseSequence: 0, recordCount: 5);
 
         await Assert.That(successor.PrecedesRestart).IsTrue();
         await Assert.That(restartHead.PrecedesRestart).IsFalse();
-        await Assert.That(tracker.IsRestartFencedBefore(Tp0, baseSequence: -1)).IsTrue();
-        await Assert.That(tracker.IsRestartFencedBefore(Tp0, baseSequence: 5)).IsFalse();
-        await Assert.That(tracker.IsRestartFencedBefore(Tp0, baseSequence: 10)).IsTrue();
+        await Assert.That(tracker.IsRestartFencedBefore(s_tp0, baseSequence: -1)).IsTrue();
+        await Assert.That(tracker.IsRestartFencedBefore(s_tp0, baseSequence: 5)).IsFalse();
+        await Assert.That(tracker.IsRestartFencedBefore(s_tp0, baseSequence: 10)).IsTrue();
         await Assert.That(tracker.AnyInflightPartition(static (_, _) => false, 0)).IsTrue();
 
         tracker.Complete(successor);
-        await Assert.That(tracker.IsRestartFencedBefore(Tp0, baseSequence: -1)).IsFalse();
+        await Assert.That(tracker.IsRestartFencedBefore(s_tp0, baseSequence: -1)).IsFalse();
         await Assert.That(state.RestartFenced).IsFalse();
         await Assert.That(tracker.AnyInflightPartition(static (_, _) => false, 0)).IsFalse();
 
@@ -533,15 +533,15 @@ public sealed class PartitionInflightTrackerTests
 
         tracker.AddCompletionWaiter(wake);
         tracker.AddCompletionWaiter(wake); // idempotent: still woken once per completion
-        tracker.Complete(tracker.Register(Tp0, baseSequence: 0, recordCount: 10));
+        tracker.Complete(tracker.Register(s_tp0, baseSequence: 0, recordCount: 10));
         await Assert.That(wakes).IsEqualTo(1);
 
-        tracker.Register(Tp1, baseSequence: 0, recordCount: 10);
-        tracker.FailAll(Tp1, new InvalidOperationException("test"));
+        tracker.Register(s_tp1, baseSequence: 0, recordCount: 10);
+        tracker.FailAll(s_tp1, new InvalidOperationException("test"));
         await Assert.That(wakes).IsEqualTo(2);
 
         tracker.RemoveCompletionWaiter(wake);
-        tracker.Complete(tracker.Register(Tp0, baseSequence: 10, recordCount: 10));
+        tracker.Complete(tracker.Register(s_tp0, baseSequence: 10, recordCount: 10));
         await Assert.That(wakes).IsEqualTo(2);
     }
 
@@ -550,13 +550,13 @@ public sealed class PartitionInflightTrackerTests
     {
         var tracker = new PartitionInflightTracker(enablePruning: false);
 
-        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
-        InflightEntry entry2 = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
+        InflightEntry entry1 = tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry2 = tracker.Register(s_tp0, baseSequence: 10, recordCount: 5);
 
         tracker.Complete(entry1);
         tracker.Complete(entry2);
 
-        await Assert.That(tracker.GetInflightCount(Tp0)).IsEqualTo(0);
+        await Assert.That(tracker.GetInflightCount(s_tp0)).IsEqualTo(0);
     }
 
     [Test]
@@ -566,17 +566,17 @@ public sealed class PartitionInflightTrackerTests
         // and attempting removal, the partition is NOT removed.
         var tracker = new PartitionInflightTracker(enablePruning: false);
 
-        InflightEntry entry = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry = tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
         tracker.Complete(entry);
 
         // Re-register immediately (simulating concurrent Register)
-        tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
+        tracker.Register(s_tp0, baseSequence: 10, recordCount: 5);
 
         // Now prune — should NOT remove because Count is now 1
         tracker.PruneWithCutoff(long.MaxValue);
 
         await Assert.That(tracker.GetTrackedPartitionCount()).IsEqualTo(1);
-        await Assert.That(tracker.GetInflightCount(Tp0)).IsEqualTo(1);
+        await Assert.That(tracker.GetInflightCount(s_tp0)).IsEqualTo(1);
     }
 
     [Test]
@@ -586,9 +586,9 @@ public sealed class PartitionInflightTrackerTests
         tracker.Dispose();
 
         // After dispose, register/complete should still work (no timer needed)
-        InflightEntry entry = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry = tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
         tracker.Complete(entry);
 
-        await Assert.That(tracker.GetInflightCount(Tp0)).IsEqualTo(0);
+        await Assert.That(tracker.GetInflightCount(s_tp0)).IsEqualTo(0);
     }
 }

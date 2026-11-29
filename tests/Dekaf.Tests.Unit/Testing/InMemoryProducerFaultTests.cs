@@ -895,7 +895,7 @@ public sealed class InMemoryProducerFaultTests
     [Test]
     public async Task TransactionOffsets_ConcurrentStagingCommitsEveryOffset()
     {
-        const int operationCount = 32;
+        const int OperationCount = 32;
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.InitTransactionsAsync();
@@ -903,13 +903,13 @@ public sealed class InMemoryProducerFaultTests
         var scope = new KafkaFaultScope(
             KafkaFaultOperation.SendOffsetsToTransaction,
             groupId: "billing");
-        KafkaFaultBarrier[] barriers = CreateOffsetBarriers(cluster, scope, operationCount);
-        Task[] operations = StageOffsets(transaction, operationCount);
+        KafkaFaultBarrier[] barriers = CreateOffsetBarriers(cluster, scope, OperationCount);
+        Task[] operations = StageOffsets(transaction, OperationCount);
         await WaitUntilEnteredAsync(barriers);
         await ReleaseAsync(barriers);
         await Task.WhenAll(operations);
         await transaction.CommitAsync();
-        await AssertOffsetsCommittedAsync(cluster, operationCount);
+        await AssertOffsetsCommittedAsync(cluster, OperationCount);
     }
 
     private static KafkaFaultBarrier[] CreateOffsetBarriers(

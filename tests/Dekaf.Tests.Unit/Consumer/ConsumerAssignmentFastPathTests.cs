@@ -19,16 +19,16 @@ namespace Dekaf.Tests.Unit.Consumer;
 [NotInParallel]
 public sealed partial class ConsumerAssignmentFastPathTests
 {
-    private static readonly Guid TestTopicId = Guid.Parse("00000000-0000-0000-0000-000000000001");
-    private static readonly FieldInfo PollVersionField = typeof(ConsumerCoordinator).GetField(
+    private static readonly Guid s_testTopicId = Guid.Parse("00000000-0000-0000-0000-000000000001");
+    private static readonly FieldInfo s_pollVersionField = typeof(ConsumerCoordinator).GetField(
         "_pollVersion",
         BindingFlags.NonPublic | BindingFlags.Instance)
         ?? throw new InvalidOperationException("_pollVersion field not found.");
-    private static readonly FieldInfo LastPollTimestampField = typeof(ConsumerCoordinator).GetField(
+    private static readonly FieldInfo s_lastPollTimestampField = typeof(ConsumerCoordinator).GetField(
         "_lastPollTimestamp",
         BindingFlags.NonPublic | BindingFlags.Instance)
         ?? throw new InvalidOperationException("_lastPollTimestamp field not found.");
-    private static readonly FieldInfo CommittedOffsetGenerationField = typeof(KafkaConsumer<string, string>).GetField(
+    private static readonly FieldInfo s_committedOffsetGenerationField = typeof(KafkaConsumer<string, string>).GetField(
         "_committedOffsetGeneration",
         BindingFlags.NonPublic | BindingFlags.Instance)
         ?? throw new InvalidOperationException("_committedOffsetGeneration field not found.");
@@ -289,12 +289,12 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await consumer.EnsureAssignmentAsync(CancellationToken.None);
 
         var partition = new TopicPartition("test-topic", 0);
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
         Type type = typeof(KafkaConsumer<string, string>);
         // Record 4 was yielded and is still being processed.
-        type.GetMethod("PublishActiveConsumedPosition", flags)!.Invoke(consumer, [partition, 5L, -1]);
+        type.GetMethod("PublishActiveConsumedPosition", Flags)!.Invoke(consumer, [partition, 5L, -1]);
 
-        object? snapshot = type.GetMethod("CaptureLeaveCommitSnapshot", flags)!
+        object? snapshot = type.GetMethod("CaptureLeaveCommitSnapshot", Flags)!
             .Invoke(consumer, [GetCoordinator(consumer).Assignment, 0]);
 
         await Assert.That(consumer.DirtyStoredOffsetsForTest.ContainsKey(partition)).IsFalse();
@@ -1081,7 +1081,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             // the assignment continuation under full-suite ThreadPool contention; TUnit's test
             // timeout remains the backstop for a genuine failure to start position initialization.
             await offsetFetchStarted.Task.WaitAsync(testTimeout);
-            LastPollTimestampField.SetValue(
+            s_lastPollTimestampField.SetValue(
                 coordinator,
                 Stopwatch.GetTimestamp() - Stopwatch.Frequency);
             await coordinator.RecordPollAsync(CancellationToken.None);
@@ -1121,7 +1121,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             delayCancellation.Token).AsTask();
         try
         {
-            LastPollTimestampField.SetValue(
+            s_lastPollTimestampField.SetValue(
                 coordinator,
                 Stopwatch.GetTimestamp() - (Stopwatch.Frequency * 600L));
             await coordinator.RecordPollAsync(CancellationToken.None);
@@ -1627,7 +1627,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             await Assert.That(first[partition].Offset).IsEqualTo(10);
             await Assert.That(second[partition].Offset).IsEqualTo(20);
             await Assert.That(await consumer.GetCommittedOffsetAsync(partition)).IsEqualTo(20);
-            await Assert.That((long)CommittedOffsetGenerationField.GetValue(consumer)!).IsEqualTo(2);
+            await Assert.That((long)s_committedOffsetGenerationField.GetValue(consumer)!).IsEqualTo(2);
             await Assert.That(fetchCount).IsEqualTo(2);
         }
         finally
@@ -3362,7 +3362,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await InvokeHandleTopicIdentityChangesAsync(consumer, "test-topic", rejectedTopicId);
 
         await Assert.That(GetFetchPositions(consumer)[partition]).IsEqualTo(100L);
-        await Assert.That(GetObservedTopicIds(consumer)["test-topic"]).IsEqualTo(TestTopicId);
+        await Assert.That(GetObservedTopicIds(consumer)["test-topic"]).IsEqualTo(s_testTopicId);
     }
 
     [Test]
@@ -3395,7 +3395,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                     [
                         new FetchResponseTopic
                         {
-                            TopicId = TestTopicId,
+                            TopicId = s_testTopicId,
                             Partitions =
                             [
                                 new FetchResponsePartition
@@ -3447,7 +3447,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             GetFetchBufferEpoch(consumer));
 
         await Assert.That(pending).IsNull();
-        await Assert.That(requestedTopicId).IsEqualTo(TestTopicId);
+        await Assert.That(requestedTopicId).IsEqualTo(s_testTopicId);
         await Assert.That(GetObservedTopicIds(consumer)["test-topic"]).IsEqualTo(recreatedTopicId);
         _ = connection.Received(1).SendAsync<MetadataRequest, MetadataResponse>(
             Arg.Any<MetadataRequest>(),
@@ -3557,7 +3557,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         metadataManager.SetApiVersion(ApiKey.ConsumerGroupHeartbeat, 0, 0);
         metadataManager.SetApiVersion(ApiKey.FindCoordinator, 4, 5);
         metadataManager.SetApiVersion(ApiKey.OffsetFetch, OffsetFetchRequest.LowestSupportedVersion, 9);
-        metadataManager.Metadata.Update(CreateMetadataResponse(TestTopicId, partitionCount: 2));
+        metadataManager.Metadata.Update(CreateMetadataResponse(s_testTopicId, partitionCount: 2));
 
         return metadataManager;
     }
@@ -3967,7 +3967,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 new TopicMetadata
                 {
                     Name = "test-topic",
-                    TopicId = TestTopicId,
+                    TopicId = s_testTopicId,
                     ErrorCode = ErrorCode.None,
                     Partitions = leaders.Select(static (leader, partition) => new PartitionMetadata
                     {
@@ -4036,7 +4036,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             [
                 new ConsumerGroupHeartbeatTopicPartitions
                 {
-                    TopicId = TestTopicId,
+                    TopicId = s_testTopicId,
                     Partitions = partitions
                 }
             ],
@@ -4054,7 +4054,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             [
                 new ConsumerGroupHeartbeatTopicPartitions
                 {
-                    TopicId = TestTopicId,
+                    TopicId = s_testTopicId,
                     Partitions = partitions,
                     NewPartitions = newPartitions
                 }
@@ -4520,7 +4520,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     private static long GetPollVersion(KafkaConsumer<string, string> consumer)
     {
-        return (long)PollVersionField.GetValue(GetCoordinator(consumer))!;
+        return (long)s_pollVersionField.GetValue(GetCoordinator(consumer))!;
     }
 
     private static void InvalidateCoordinatorAssignmentSnapshot(KafkaConsumer<string, string> consumer)

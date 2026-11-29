@@ -18,12 +18,12 @@ public class SchemaRegistryHeaderPreparationBenchmarks
         "{\"type\":\"record\",\"name\":\"ValidatedOrder\",\"fields\":[{\"name\":\"id\",\"type\":\"int\",\"confluent:rules\":[{\"name\":\"nonnegative\",\"expr\":\"this >= 0\"}]}]}";
     private const string AvroPocoValidationSchema =
         "{\"type\":\"record\",\"name\":\"PocoWriterUnionBenchmarkRecord\",\"namespace\":\"Dekaf.Benchmarks.Benchmarks.Unit\",\"fields\":[{\"name\":\"value\",\"type\":[\"int\",\"long\"]}]}";
-    private static readonly Guid SchemaGuid = new("11111111-2222-3333-4444-555555555555");
-    private static readonly byte[] AvroPayload = [84];
-    private static readonly byte[] AvroPocoPayload = [0, 84];
-    private static readonly byte[] AvroPrefixPayload = [0, 0, 0, 0, 1, 84];
-    private static readonly byte[] ProtobufPayload = [0x0A, 0x01, (byte)'x'];
-    private static readonly byte[] ProtobufPrefixPayload = [0, 0, 0, 0, 1, 0, 0x0A, 0x01, (byte)'x'];
+    private static readonly Guid s_schemaGuid = new("11111111-2222-3333-4444-555555555555");
+    private static readonly byte[] s_avroPayload = [84];
+    private static readonly byte[] s_avroPocoPayload = [0, 84];
+    private static readonly byte[] s_avroPrefixPayload = [0, 0, 0, 0, 1, 84];
+    private static readonly byte[] s_protobufPayload = [0x0A, 0x01, (byte)'x'];
+    private static readonly byte[] s_protobufPrefixPayload = [0, 0, 0, 0, 1, 0, 0x0A, 0x01, (byte)'x'];
 
     private IRecordHeaderAsyncDeserializerPreparer<GenericRecord> _avroHeaderPreparer = null!;
     private IRecordHeaderAsyncDeserializerPreparer<StringValue> _protobufHeaderPreparer = null!;
@@ -57,8 +57,8 @@ public class SchemaRegistryHeaderPreparationBenchmarks
     [GlobalSetup]
     public async Task Setup()
     {
-        const string subject = "benchmark-orders-value";
-        var strategy = new FixedSubjectNameStrategy(subject);
+        const string Subject = "benchmark-orders-value";
+        var strategy = new FixedSubjectNameStrategy(Subject);
         var avroRegistry = new BenchmarkSchemaRegistryClient(new Schema
         {
             SchemaType = SchemaType.Avro,
@@ -130,8 +130,8 @@ public class SchemaRegistryHeaderPreparationBenchmarks
 
         var avroHeader = new Header(
             SchemaIdentityHeaderNames.Value,
-            SchemaIdentityFraming.CreateSchemaGuidFrame(SchemaGuid));
-        byte[] protobufIdentity = SchemaIdentityFraming.CreateSchemaGuidFrame(SchemaGuid);
+            SchemaIdentityFraming.CreateSchemaGuidFrame(s_schemaGuid));
+        byte[] protobufIdentity = SchemaIdentityFraming.CreateSchemaGuidFrame(s_schemaGuid);
         byte[] protobufHeaderValue = new byte[protobufIdentity.Length + 1];
         protobufIdentity.CopyTo(protobufHeaderValue, 0);
         var protobufHeader = new Header(SchemaIdentityHeaderNames.Value, protobufHeaderValue);
@@ -149,20 +149,20 @@ public class SchemaRegistryHeaderPreparationBenchmarks
         await PrepareAvroGuidHeaderCached().ConfigureAwait(false);
         await PrepareProtobufGuidHeaderCached().ConfigureAwait(false);
         await _avroValidationPreparer.PrepareAsync(
-                AvroPayload,
+                s_avroPayload,
                 _avroContext,
                 _avroValidationHeaders,
                 CancellationToken.None)
             .ConfigureAwait(false);
         await _avroPocoValidationPreparer.PrepareAsync(
-                AvroPocoPayload,
+                s_avroPocoPayload,
                 _avroContext,
                 _avroPocoValidationHeaders,
                 CancellationToken.None)
             .ConfigureAwait(false);
         _ = RecordHeaderDeserializer.Deserialize(
             _avroDual,
-            AvroPrefixPayload,
+            s_avroPrefixPayload,
             _avroPrefixContext,
             in _avroPrefixHeaders);
     }
@@ -182,7 +182,7 @@ public class SchemaRegistryHeaderPreparationBenchmarks
     public ValueTask PrepareAvroGuidHeaderCached()
     {
         return _avroHeaderPreparer.PrepareAsync(
-            AvroPayload,
+            s_avroPayload,
             _avroContext,
             _avroHeaders,
             CancellationToken.None);
@@ -192,7 +192,7 @@ public class SchemaRegistryHeaderPreparationBenchmarks
     public ValueTask PrepareProtobufGuidHeaderCached()
     {
         return _protobufHeaderPreparer.PrepareAsync(
-            ProtobufPayload,
+            s_protobufPayload,
             _protobufContext,
             _protobufHeaders,
             CancellationToken.None);
@@ -202,7 +202,7 @@ public class SchemaRegistryHeaderPreparationBenchmarks
     public GenericRecord DeserializeAvroDualPrefixRouted()
     {
         if (!_avroDualPreparer.TryDeserialize(
-            AvroPrefixPayload,
+            s_avroPrefixPayload,
             _avroPrefixContext,
             in _avroPrefixHeaders,
             out GenericRecord value))
@@ -217,7 +217,7 @@ public class SchemaRegistryHeaderPreparationBenchmarks
     public GenericRecord DeserializeAvroDualPrefixDoubleRead()
     {
         _ = _avroDoubleReadPreparer.TryDeserialize(
-            AvroPrefixPayload,
+            s_avroPrefixPayload,
             _avroPrefixContext,
             in _avroPrefixHeaders,
             out GenericRecord value);
@@ -228,7 +228,7 @@ public class SchemaRegistryHeaderPreparationBenchmarks
     public GenericRecord DeserializeAvroGuidHeaderWithInlineValidation()
     {
         if (!_avroValidationPreparer.TryDeserialize(
-                AvroPayload,
+                s_avroPayload,
                 _avroContext,
                 in _avroValidationHeaders,
                 out GenericRecord value))
@@ -249,7 +249,7 @@ public class SchemaRegistryHeaderPreparationBenchmarks
     public PocoWriterUnionBenchmarkRecord DeserializeAvroPocoGuidHeaderWithInlineValidation()
     {
         if (!_avroPocoValidationPreparer.TryDeserialize(
-                AvroPocoPayload,
+                s_avroPocoPayload,
                 _avroContext,
                 in _avroPocoValidationHeaders,
                 out PocoWriterUnionBenchmarkRecord value))
@@ -264,7 +264,7 @@ public class SchemaRegistryHeaderPreparationBenchmarks
     public StringValue DeserializeProtobufDualPrefixRouted()
     {
         if (!_protobufDualPreparer.TryDeserialize(
-            ProtobufPrefixPayload,
+            s_protobufPrefixPayload,
             _protobufPrefixContext,
             in _protobufPrefixHeaders,
             out StringValue value))
@@ -279,7 +279,7 @@ public class SchemaRegistryHeaderPreparationBenchmarks
     public StringValue DeserializeProtobufDualPrefixDoubleRead()
     {
         _ = _protobufDoubleReadPreparer.TryDeserialize(
-            ProtobufPrefixPayload,
+            s_protobufPrefixPayload,
             _protobufPrefixContext,
             in _protobufPrefixHeaders,
             out StringValue value);
@@ -409,7 +409,7 @@ public class SchemaRegistryHeaderPreparationBenchmarks
             return Task.FromResult(new RegisteredSchema
             {
                 Id = 1,
-                Guid = SchemaGuid.ToString("D"),
+                Guid = s_schemaGuid.ToString("D"),
                 Subject = subject,
                 Version = 1,
                 Schema = schema

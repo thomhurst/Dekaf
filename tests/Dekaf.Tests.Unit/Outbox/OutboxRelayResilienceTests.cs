@@ -11,7 +11,7 @@ namespace Dekaf.Tests.Unit.Outbox;
 /// </summary>
 public sealed class OutboxRelayResilienceTests
 {
-    private static readonly TimeSpan SignalTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_signalTimeout = TimeSpan.FromSeconds(30);
 
     [Test]
     public async Task PoisonHeadRow_RowsBehindItAreDeliveredOnce_NotOnEveryRetry()
@@ -27,7 +27,7 @@ public sealed class OutboxRelayResilienceTests
         {
             // Row 1 keeps failing. The publisher sends the whole batch at once, as the default
             // one does, so rows 2..5 reach Kafka on the first attempt although none is marked.
-            await publisher.AttemptsReached.Task.WaitAsync(SignalTimeout);
+            await publisher.AttemptsReached.Task.WaitAsync(s_signalTimeout);
 
             for (long id = 2L; id <= 5; id++)
             {
@@ -39,11 +39,11 @@ public sealed class OutboxRelayResilienceTests
             await Assert.That(store.FetchSizes.Skip(1).All(size => size == 1)).IsTrue();
 
             publisher.Accept(1);
-            await store.WaitForEmptyAsync(SignalTimeout);
+            await store.WaitForEmptyAsync(s_signalTimeout);
         }
         finally
         {
-            await relay.StopAsync(CancellationToken.None).WaitAsync(SignalTimeout);
+            await relay.StopAsync(CancellationToken.None).WaitAsync(s_signalTimeout);
         }
 
         // One batch of duplicates for the poison row, however long it was stuck.
@@ -68,16 +68,16 @@ public sealed class OutboxRelayResilienceTests
         await relay.StartAsync(CancellationToken.None);
         try
         {
-            await publisher.AttemptsReached.Task.WaitAsync(SignalTimeout);
+            await publisher.AttemptsReached.Task.WaitAsync(s_signalTimeout);
             store.Enqueue(Row(10, bucket: 1), Row(11, bucket: 1));
-            await store.WaitForBucketEmptyAsync(1, SignalTimeout);
+            await store.WaitForBucketEmptyAsync(1, s_signalTimeout);
 
             await Assert.That(store.MarkedIds.Order().ToArray()).IsEquivalentTo(new long[] { 10, 11 });
             await Assert.That(publisher.Deliveries(2)).IsEqualTo(1);
         }
         finally
         {
-            await relay.StopAsync(CancellationToken.None).WaitAsync(SignalTimeout);
+            await relay.StopAsync(CancellationToken.None).WaitAsync(s_signalTimeout);
         }
     }
 
@@ -111,7 +111,7 @@ public sealed class OutboxRelayResilienceTests
             // Three batches wait in bucket 1. A poison row in bucket 0 must hold back only
             // its own bucket: pacing the whole relay by it would drain every healthy bucket at
             // one batch per ErrorBackoff.
-            await store.WaitForBucketEmptyAsync(1, SignalTimeout);
+            await store.WaitForBucketEmptyAsync(1, s_signalTimeout);
             await Assert.That(store.MarkedIds.Order().ToArray()).IsEquivalentTo(new long[] { 10, 11, 12, 13, 14, 15 });
 
             // The poison row is not retried before its own backoff has passed.
@@ -119,11 +119,11 @@ public sealed class OutboxRelayResilienceTests
             await Assert.That(publisher.RejectedAttempts).IsEqualTo(1);
             publisher.Accept(1);
             time.Advance(options.ErrorBackoff);
-            await store.WaitForEmptyAsync(SignalTimeout);
+            await store.WaitForEmptyAsync(s_signalTimeout);
         }
         finally
         {
-            await relay.StopAsync(CancellationToken.None).WaitAsync(SignalTimeout);
+            await relay.StopAsync(CancellationToken.None).WaitAsync(s_signalTimeout);
         }
     }
 
@@ -157,17 +157,17 @@ public sealed class OutboxRelayResilienceTests
             await time.WaitForTimerAsync(options.ErrorBackoff);
             store.Enqueue(Row(10, bucket: 1));
             notifier.NotifyCommitted(new HashSet<int> { 1 });
-            await store.WaitForBucketEmptyAsync(1, SignalTimeout);
+            await store.WaitForBucketEmptyAsync(1, s_signalTimeout);
             await Assert.That(publisher.RejectedAttempts).IsEqualTo(1);
 
             // The poison row is still retried once its own backoff has passed.
             publisher.Accept(1);
             time.Advance(options.ErrorBackoff);
-            await store.WaitForEmptyAsync(SignalTimeout);
+            await store.WaitForEmptyAsync(s_signalTimeout);
         }
         finally
         {
-            await relay.StopAsync(CancellationToken.None).WaitAsync(SignalTimeout);
+            await relay.StopAsync(CancellationToken.None).WaitAsync(s_signalTimeout);
         }
     }
 
@@ -238,18 +238,18 @@ public sealed class OutboxRelayResilienceTests
             // A commit to a healthy bucket still ends the wait at once.
             store.Enqueue(Row(10, bucket: 1));
             notifier.NotifyCommitted(new HashSet<int> { 1 });
-            await store.WaitForBucketEmptyAsync(1, SignalTimeout);
+            await store.WaitForBucketEmptyAsync(1, s_signalTimeout);
             await time.WaitForTimerAsync(options.ErrorBackoff);
 
             // The poison row is still retried once its own backoff has passed, and the rows
             // committed behind it follow.
             publisher.Accept(1);
             time.Advance(options.ErrorBackoff);
-            await store.WaitForEmptyAsync(SignalTimeout);
+            await store.WaitForEmptyAsync(s_signalTimeout);
         }
         finally
         {
-            await relay.StopAsync(CancellationToken.None).WaitAsync(SignalTimeout);
+            await relay.StopAsync(CancellationToken.None).WaitAsync(s_signalTimeout);
         }
     }
 
@@ -299,7 +299,7 @@ public sealed class OutboxRelayResilienceTests
         }
         finally
         {
-            await relay.StopAsync(CancellationToken.None).WaitAsync(SignalTimeout);
+            await relay.StopAsync(CancellationToken.None).WaitAsync(s_signalTimeout);
         }
     }
 
@@ -347,7 +347,7 @@ public sealed class OutboxRelayResilienceTests
         }
         finally
         {
-            await relay.StopAsync(CancellationToken.None).WaitAsync(SignalTimeout);
+            await relay.StopAsync(CancellationToken.None).WaitAsync(s_signalTimeout);
         }
     }
 
@@ -391,19 +391,19 @@ public sealed class OutboxRelayResilienceTests
 
             publisher.Accept(1);
             time.Advance(TimeSpan.FromSeconds(20));
-            await store.WaitForBucketEmptyAsync(0, SignalTimeout);
+            await store.WaitForBucketEmptyAsync(0, s_signalTimeout);
         }
         finally
         {
-            await relay.StopAsync(CancellationToken.None).WaitAsync(SignalTimeout);
+            await relay.StopAsync(CancellationToken.None).WaitAsync(s_signalTimeout);
         }
     }
 
     [Test]
     public async Task FruitlessFailures_BackOffExponentiallyWithJitter_AndKeepTheLeases()
     {
-        const int failures = 14;
-        var time = new AutoAdvanceTimeProvider(fireLimit: failures);
+        const int Failures = 14;
+        var time = new AutoAdvanceTimeProvider(fireLimit: Failures);
         var store = new RowStore { ProbeAlwaysFails = true };
         var options = new OutboxRelayOptions
         {
@@ -416,10 +416,10 @@ public sealed class OutboxRelayResilienceTests
 
         using OutboxRelayService relay = CreateRelay(store, new ConcurrentSendPublisher(), options, time);
         await relay.StartAsync(CancellationToken.None);
-        await time.LimitReached.Task.WaitAsync(SignalTimeout);
-        await relay.StopAsync(CancellationToken.None).WaitAsync(SignalTimeout);
+        await time.LimitReached.Task.WaitAsync(s_signalTimeout);
+        await relay.StopAsync(CancellationToken.None).WaitAsync(s_signalTimeout);
 
-        TimeSpan[] delays = time.Delays.Take(failures).ToArray();
+        TimeSpan[] delays = time.Delays.Take(Failures).ToArray();
         await Assert.That(delays[0]).IsEqualTo(options.ErrorBackoff);
         for (int index = 0; index < delays.Length; index++)
         {
@@ -431,7 +431,7 @@ public sealed class OutboxRelayResilienceTests
 
         // The ceiling is reached, and the waits under it are spread rather than equal.
         await Assert.That(delays.Max()).IsGreaterThan(options.ErrorBackoff * 4);
-        await Assert.That(delays.Distinct().Count()).IsGreaterThan(failures / 2);
+        await Assert.That(delays.Distinct().Count()).IsGreaterThan(Failures / 2);
 
         // A failed probe wrote no lease, so it is no reason to reacquire: the only
         // acquisitions are the ones the renew interval asks for.
@@ -442,8 +442,8 @@ public sealed class OutboxRelayResilienceTests
     [Test]
     public async Task FruitlessFailures_NeverBackOffPastTheNextRenewal_SoAKeptLeaseDoesNotRunOut()
     {
-        const int failures = 40;
-        var time = new AutoAdvanceTimeProvider(fireLimit: failures);
+        const int Failures = 40;
+        var time = new AutoAdvanceTimeProvider(fireLimit: Failures);
         var store = new RowStore { ProbeAlwaysFails = true, Clock = time };
         // A renew interval this close to the lease duration leaves no room for a backoff that
         // ignores how old the kept lease already is: the ceiling alone is a whole interval.
@@ -459,8 +459,8 @@ public sealed class OutboxRelayResilienceTests
 
         using OutboxRelayService relay = CreateRelay(store, new ConcurrentSendPublisher(), options, time);
         await relay.StartAsync(CancellationToken.None);
-        await time.LimitReached.Task.WaitAsync(SignalTimeout);
-        await relay.StopAsync(CancellationToken.None).WaitAsync(SignalTimeout);
+        await time.LimitReached.Task.WaitAsync(s_signalTimeout);
+        await relay.StopAsync(CancellationToken.None).WaitAsync(s_signalTimeout);
 
         long[] renewals = store.LeaseCallTimestamps.ToArray();
         await Assert.That(renewals.Length).IsGreaterThan(2);
@@ -471,7 +471,7 @@ public sealed class OutboxRelayResilienceTests
         }
 
         // Still a backoff: every wait is at least the configured one.
-        await Assert.That(time.Delays.Take(failures).Min()).IsGreaterThanOrEqualTo(options.ErrorBackoff);
+        await Assert.That(time.Delays.Take(Failures).Min()).IsGreaterThanOrEqualTo(options.ErrorBackoff);
     }
 
     [Test]
@@ -491,8 +491,8 @@ public sealed class OutboxRelayResilienceTests
 
         using OutboxRelayService relay = CreateRelay(store, new ConcurrentSendPublisher(), options, time);
         await relay.StartAsync(CancellationToken.None);
-        await time.LimitReached.Task.WaitAsync(SignalTimeout);
-        await relay.StopAsync(CancellationToken.None).WaitAsync(SignalTimeout);
+        await time.LimitReached.Task.WaitAsync(s_signalTimeout);
+        await relay.StopAsync(CancellationToken.None).WaitAsync(s_signalTimeout);
 
         IReadOnlyList<TimeSpan> delays = time.Delays;
         await Assert.That(delays[3]).IsEqualTo(options.PollInterval);
@@ -509,10 +509,10 @@ public sealed class OutboxRelayResilienceTests
         await relay.StartAsync(CancellationToken.None);
         try
         {
-            await publisher.Entered.Task.WaitAsync(SignalTimeout);
+            await publisher.Entered.Task.WaitAsync(s_signalTimeout);
             await time.WaitForTimerAsync(TimeSpan.FromSeconds(10));
             time.Advance(TimeSpan.FromSeconds(10));
-            await store.RenewalAttempted.Task.WaitAsync(SignalTimeout);
+            await store.RenewalAttempted.Task.WaitAsync(s_signalTimeout);
 
             // 10 s into a 30 s lease: a throttled renewal proves nothing about ownership.
             publisher.Completion.SetResult(new OutboxPublishResult(1, null));
@@ -521,12 +521,12 @@ public sealed class OutboxRelayResilienceTests
             await Assert.That(store.MarkCount).IsEqualTo(1);
             // Ownership was still dropped, so the next cycle reacquires before publishing.
             time.Advance(TimeSpan.FromSeconds(1));
-            await store.SecondAcquisition.Task.WaitAsync(SignalTimeout);
+            await store.SecondAcquisition.Task.WaitAsync(s_signalTimeout);
         }
         finally
         {
             publisher.Completion.TrySetResult(new OutboxPublishResult(0, null));
-            await relay.StopAsync(CancellationToken.None).WaitAsync(SignalTimeout);
+            await relay.StopAsync(CancellationToken.None).WaitAsync(s_signalTimeout);
         }
     }
 
@@ -540,10 +540,10 @@ public sealed class OutboxRelayResilienceTests
         await relay.StartAsync(CancellationToken.None);
         try
         {
-            await publisher.Entered.Task.WaitAsync(SignalTimeout);
+            await publisher.Entered.Task.WaitAsync(s_signalTimeout);
             await time.WaitForTimerAsync(TimeSpan.FromSeconds(10));
             time.Advance(TimeSpan.FromSeconds(10));
-            await store.RenewalAttempted.Task.WaitAsync(SignalTimeout);
+            await store.RenewalAttempted.Task.WaitAsync(s_signalTimeout);
 
             // The lease nobody could extend runs out before Kafka answers.
             time.Advance(TimeSpan.FromSeconds(25));
@@ -554,7 +554,7 @@ public sealed class OutboxRelayResilienceTests
         }
         finally
         {
-            await relay.StopAsync(CancellationToken.None).WaitAsync(SignalTimeout);
+            await relay.StopAsync(CancellationToken.None).WaitAsync(s_signalTimeout);
         }
     }
 
@@ -570,18 +570,18 @@ public sealed class OutboxRelayResilienceTests
         {
             // A relay that a notifier could stop has already faulted by the time it would wait.
             Task waited = notifier.Waited.Task;
-            await Assert.That(await Task.WhenAny(waited, relay.ExecuteTask!).WaitAsync(SignalTimeout))
+            await Assert.That(await Task.WhenAny(waited, relay.ExecuteTask!).WaitAsync(s_signalTimeout))
                 .IsSameReferenceAs(waited);
             store.Enqueue(Row(1));
 
-            Task drained = store.WaitForEmptyAsync(SignalTimeout);
+            Task drained = store.WaitForEmptyAsync(s_signalTimeout);
             await Assert.That(await Task.WhenAny(drained, relay.ExecuteTask!)).IsSameReferenceAs(drained);
             await drained;
             await Assert.That(notifier.OwnershipCalls).IsGreaterThanOrEqualTo(1);
         }
         finally
         {
-            await relay.StopAsync(CancellationToken.None).WaitAsync(SignalTimeout);
+            await relay.StopAsync(CancellationToken.None).WaitAsync(s_signalTimeout);
         }
     }
 
@@ -611,7 +611,7 @@ public sealed class OutboxRelayResilienceTests
         }
         finally
         {
-            await relay.StopAsync(CancellationToken.None).WaitAsync(SignalTimeout);
+            await relay.StopAsync(CancellationToken.None).WaitAsync(s_signalTimeout);
         }
     }
 
@@ -1005,7 +1005,7 @@ public sealed class OutboxRelayResilienceTests
 
     private sealed class RenewableStore(ManualTimeProvider time) : IOutboxStore, IOutboxLeaseRenewalStore
     {
-        private static readonly IReadOnlyList<int> Buckets = [0];
+        private static readonly IReadOnlyList<int> s_buckets = [0];
         private readonly OutboxMessage[] _batch = [new()
         { Id = 1, MessageId = Guid.NewGuid(), Bucket = 0, Topic = "topic", CreatedAtUtc = DateTimeOffset.UnixEpoch }];
         private int _markCount;
@@ -1035,7 +1035,7 @@ public sealed class OutboxRelayResilienceTests
                 SecondAcquisition.TrySetResult();
             }
 
-            return ValueTask.FromResult(Buckets);
+            return ValueTask.FromResult(s_buckets);
         }
 
         public ValueTask<bool> RenewBucketLeasesAsync(OutboxLeaseRequest request, IReadOnlyList<int> buckets,
@@ -1051,7 +1051,7 @@ public sealed class OutboxRelayResilienceTests
         public ValueTask<IReadOnlyList<int>> GetBucketsWithPendingAsync(IReadOnlyList<int> buckets,
             CancellationToken cancellationToken = default)
         {
-            return ValueTask.FromResult<IReadOnlyList<int>>(MarkCount == 0 ? Buckets : []);
+            return ValueTask.FromResult<IReadOnlyList<int>>(MarkCount == 0 ? s_buckets : []);
         }
 
         public ValueTask<IReadOnlyList<OutboxMessage>> GetNextBatchAsync(int bucket, int maxCount,

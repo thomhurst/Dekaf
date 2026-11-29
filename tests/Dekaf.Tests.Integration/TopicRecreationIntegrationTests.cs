@@ -10,7 +10,7 @@ namespace Dekaf.Tests.Integration;
 [Category("Resilience")]
 public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
-    private static readonly TimeSpan MetadataMaxAge = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan s_metadataMaxAge = TimeSpan.FromSeconds(1);
 
     [Test]
     [Timeout(120_000)]
@@ -261,7 +261,7 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
     {
         return await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
-            .WithMetadataMaxAge(MetadataMaxAge)
+            .WithMetadataMaxAge(s_metadataMaxAge)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -288,7 +288,7 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
             .WithAutoOffsetReset(autoOffsetReset)
             .WithOffsetCommitMode(OffsetCommitMode.Manual)
             .WithAutoOffsetStore(false)
-            .WithMetadataMaxAge(MetadataMaxAge)
+            .WithMetadataMaxAge(s_metadataMaxAge)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken)
             .ConfigureAwait(false);

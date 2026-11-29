@@ -18,14 +18,14 @@ public sealed class FanOutPatternTests(KafkaTestContainer kafka) : KafkaIntegrat
     {
         // Simulate: order-events consumed by billing, shipping, and notification services
         string topic = await KafkaContainer.CreateTestTopicAsync();
-        const int messageCount = 10;
+        const int MessageCount = 10;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -40,14 +40,14 @@ public sealed class FanOutPatternTests(KafkaTestContainer kafka) : KafkaIntegrat
         string shippingGroup = $"shipping-{Guid.NewGuid():N}";
         string notificationGroup = $"notification-{Guid.NewGuid():N}";
 
-        List<ConsumeResult<string, string>> billingMessages = await ConsumeAllAsync(topic, billingGroup, messageCount, cancellationToken);
-        List<ConsumeResult<string, string>> shippingMessages = await ConsumeAllAsync(topic, shippingGroup, messageCount, cancellationToken);
-        List<ConsumeResult<string, string>> notificationMessages = await ConsumeAllAsync(topic, notificationGroup, messageCount, cancellationToken);
+        List<ConsumeResult<string, string>> billingMessages = await ConsumeAllAsync(topic, billingGroup, MessageCount, cancellationToken);
+        List<ConsumeResult<string, string>> shippingMessages = await ConsumeAllAsync(topic, shippingGroup, MessageCount, cancellationToken);
+        List<ConsumeResult<string, string>> notificationMessages = await ConsumeAllAsync(topic, notificationGroup, MessageCount, cancellationToken);
 
         // Each group should get all messages independently
-        await Assert.That(billingMessages).Count().IsEqualTo(messageCount);
-        await Assert.That(shippingMessages).Count().IsEqualTo(messageCount);
-        await Assert.That(notificationMessages).Count().IsEqualTo(messageCount);
+        await Assert.That(billingMessages).Count().IsEqualTo(MessageCount);
+        await Assert.That(shippingMessages).Count().IsEqualTo(MessageCount);
+        await Assert.That(notificationMessages).Count().IsEqualTo(MessageCount);
 
         // Verify message content is the same across groups
         var billingValues = billingMessages.Select(m => m.Value).OrderBy(v => v).ToList();
@@ -63,14 +63,14 @@ public sealed class FanOutPatternTests(KafkaTestContainer kafka) : KafkaIntegrat
     {
         // Fast consumer reads all, slow consumer reads partial - they don't affect each other
         string topic = await KafkaContainer.CreateTestTopicAsync();
-        const int messageCount = 10;
+        const int MessageCount = 10;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -97,7 +97,7 @@ public sealed class FanOutPatternTests(KafkaTestContainer kafka) : KafkaIntegrat
         await foreach (ConsumeResult<string, string> msg in fastConsumer.ConsumeAsync(cts1.Token))
         {
             fastMessages.Add(msg);
-            if (fastMessages.Count >= messageCount)
+            if (fastMessages.Count >= MessageCount)
             {
                 break;
             }
@@ -130,12 +130,12 @@ public sealed class FanOutPatternTests(KafkaTestContainer kafka) : KafkaIntegrat
 
         await slowConsumer.CommitAsync();
 
-        await Assert.That(fastMessages).Count().IsEqualTo(messageCount);
+        await Assert.That(fastMessages).Count().IsEqualTo(MessageCount);
         await Assert.That(slowMessages).Count().IsEqualTo(3);
 
         // Verify fast consumer committed offset at 10
         long? fastOffset = await fastConsumer.GetCommittedOffsetAsync(new TopicPartition(topic, 0));
-        await Assert.That(fastOffset).IsEqualTo(messageCount);
+        await Assert.That(fastOffset).IsEqualTo(MessageCount);
 
         // Verify slow consumer committed offset at 3
         long? slowOffset = await slowConsumer.GetCommittedOffsetAsync(new TopicPartition(topic, 0));
@@ -194,14 +194,14 @@ public sealed class FanOutPatternTests(KafkaTestContainer kafka) : KafkaIntegrat
     {
         // Multiple consumer groups consuming the same topic at the same time
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
-        const int messageCount = 30;
+        const int MessageCount = 30;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -233,7 +233,7 @@ public sealed class FanOutPatternTests(KafkaTestContainer kafka) : KafkaIntegrat
             await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
             {
                 messages.Add(msg);
-                if (messages.Count >= messageCount)
+                if (messages.Count >= MessageCount)
                 {
                     break;
                 }
@@ -247,7 +247,7 @@ public sealed class FanOutPatternTests(KafkaTestContainer kafka) : KafkaIntegrat
         // Each concurrent group should have received all messages
         foreach (List<ConsumeResult<string, string>> groupMessages in results)
         {
-            await Assert.That(groupMessages).Count().IsEqualTo(messageCount);
+            await Assert.That(groupMessages).Count().IsEqualTo(MessageCount);
         }
     }
 

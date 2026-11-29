@@ -29,7 +29,7 @@ public class ProducerBenchmarks
     private Confluent.Kafka.IProducer<string, string> _confluentFireAndForgetProducer = null!;
 
     private const string Topic = "benchmark-producer";
-    private static readonly TimeSpan QueueFullRetryTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_queueFullRetryTimeout = TimeSpan.FromSeconds(30);
     private string _messageValue = null!;
     private string[] _keys = null!;
     private (string? Key, string Value)[] _batchMessages = null!;
@@ -187,7 +187,7 @@ public class ProducerBenchmarks
             message,
             deliveryHandler: null,
             cancellationToken: CancellationToken.None,
-            retryTimeout: QueueFullRetryTimeout);
+            retryTimeout: s_queueFullRetryTimeout);
     }
 
     [BenchmarkCategory("FireAndForget")]

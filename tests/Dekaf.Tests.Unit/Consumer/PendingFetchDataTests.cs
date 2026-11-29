@@ -8,86 +8,86 @@ namespace Dekaf.Tests.Unit.Consumer;
 
 public class PendingFetchDataTests
 {
-    private static readonly FieldInfo ActivityNameField = typeof(PendingFetchData)
+    private static readonly FieldInfo s_activityNameField = typeof(PendingFetchData)
         .GetField("_activityName", BindingFlags.Instance | BindingFlags.NonPublic)!;
-    private static readonly FieldInfo PoolField = typeof(PendingFetchData)
+    private static readonly FieldInfo s_poolField = typeof(PendingFetchData)
         .GetField("s_pool", BindingFlags.Static | BindingFlags.NonPublic)!;
-    private static readonly FieldInfo ParsedRecordSlabField = typeof(PendingFetchData)
+    private static readonly FieldInfo s_parsedRecordSlabField = typeof(PendingFetchData)
         .GetField("_parsedRecordSlab", BindingFlags.Instance | BindingFlags.NonPublic)!;
-    private static readonly FieldInfo ParsedRecordSlabOwnerField = typeof(PendingFetchData)
+    private static readonly FieldInfo s_parsedRecordSlabOwnerField = typeof(PendingFetchData)
         .GetField("_parsedRecordSlabOwner", BindingFlags.Instance | BindingFlags.NonPublic)!;
-    private static readonly FieldInfo ParsedRecordSlabLengthField = typeof(PendingFetchData)
+    private static readonly FieldInfo s_parsedRecordSlabLengthField = typeof(PendingFetchData)
         .GetField("_parsedRecordSlabLength", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
     private static void ClearPool()
     {
-        PoolField.FieldType.GetMethod(nameof(Reservoir.ObjectPool<object>.Clear))!
-            .Invoke(PoolField.GetValue(null), null);
+        s_poolField.FieldType.GetMethod(nameof(Reservoir.ObjectPool<object>.Clear))!
+            .Invoke(s_poolField.GetValue(null), null);
     }
 
     [Test]
     public async Task Constructor_WithActivityName_UsesCachedValue()
     {
         // Arrange
-        const string topic = "test-topic";
-        const string activityName = "process test-topic";
+        const string Topic = "test-topic";
+        const string ActivityName = "process test-topic";
 
         using var pending = PendingFetchData.Create(
-            topic,
+            Topic,
             partitionIndex: 0,
             batches: Array.Empty<RecordBatch>(),
-            activityName: activityName);
+            activityName: ActivityName);
 
         // Assert - uses the provided cached activity name
-        await Assert.That(pending.ActivityName).IsEqualTo(activityName);
+        await Assert.That(pending.ActivityName).IsEqualTo(ActivityName);
     }
 
     [Test]
     public async Task Constructor_WithoutActivityName_DefersActivityNameAllocation()
     {
         // Arrange
-        const string topic = "my-topic";
+        const string Topic = "my-topic";
 
         using var pending = PendingFetchData.Create(
-            topic,
+            Topic,
             partitionIndex: 0,
             batches: Array.Empty<RecordBatch>());
 
         // Assert - no tracing listener has requested the activity name yet.
-        await Assert.That(ActivityNameField.GetValue(pending)).IsNull();
+        await Assert.That(s_activityNameField.GetValue(pending)).IsNull();
     }
 
     [Test]
     public async Task ActivityName_WithoutProvidedName_GeneratesOnDemand()
     {
         // Arrange
-        const string topic = "my-topic";
+        const string Topic = "my-topic";
 
         using var pending = PendingFetchData.Create(
-            topic,
+            Topic,
             partitionIndex: 0,
             batches: Array.Empty<RecordBatch>());
 
         // Assert - falls back to lazy activity name creation
         await Assert.That(pending.ActivityName).IsEqualTo("process my-topic");
-        await Assert.That(ActivityNameField.GetValue(pending)).IsSameReferenceAs(pending.ActivityName);
+        await Assert.That(s_activityNameField.GetValue(pending)).IsSameReferenceAs(pending.ActivityName);
     }
 
     [Test]
     public async Task Constructor_WithActivityName_AvoidsDuplicateAllocation()
     {
         // Arrange - pre-compute the activity name (simulating the cache)
-        const string topic = "shared-topic";
-        string activityName = $"process {topic}";
+        const string Topic = "shared-topic";
+        string activityName = $"process {Topic}";
 
         using var pending1 = PendingFetchData.Create(
-            topic,
+            Topic,
             partitionIndex: 0,
             batches: Array.Empty<RecordBatch>(),
             activityName: activityName);
 
         using var pending2 = PendingFetchData.Create(
-            topic,
+            Topic,
             partitionIndex: 1,
             batches: Array.Empty<RecordBatch>(),
             activityName: activityName);
@@ -200,17 +200,17 @@ public class PendingFetchDataTests
         var slabPool = new RecordingSlabPool();
         var slab = new Record[32];
         slab[^1] = new Record { Value = new byte[] { 42 } };
-        ParsedRecordSlabField.SetValue(first, slab);
-        ParsedRecordSlabOwnerField.SetValue(first, slabPool);
-        ParsedRecordSlabLengthField.SetValue(first, slab.Length);
+        s_parsedRecordSlabField.SetValue(first, slab);
+        s_parsedRecordSlabOwnerField.SetValue(first, slabPool);
+        s_parsedRecordSlabLengthField.SetValue(first, slab.Length);
         first.Dispose();
 
         using var second = PendingFetchData.Create("topic-2", 1, Array.Empty<RecordBatch>());
 
         await Assert.That(second).IsSameReferenceAs(first);
-        await Assert.That(ParsedRecordSlabField.GetValue(second)).IsNull();
-        await Assert.That(ParsedRecordSlabOwnerField.GetValue(second)).IsNull();
-        await Assert.That(ParsedRecordSlabLengthField.GetValue(second)).IsEqualTo(0);
+        await Assert.That(s_parsedRecordSlabField.GetValue(second)).IsNull();
+        await Assert.That(s_parsedRecordSlabOwnerField.GetValue(second)).IsNull();
+        await Assert.That(s_parsedRecordSlabLengthField.GetValue(second)).IsEqualTo(0);
         // The owner scrubs the used range itself and returns to the pool it rented from,
         // without paying for the pool's whole-array clear.
         await Assert.That(slabPool.Returned).IsSameReferenceAs(slab);

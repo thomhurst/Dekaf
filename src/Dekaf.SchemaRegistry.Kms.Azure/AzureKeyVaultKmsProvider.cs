@@ -314,14 +314,14 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
 
     private static bool HasTrustedVaultAuthority(string? value)
     {
-        const string httpsPrefix = "https://";
-        const string defaultPort = ":443";
-        if (value is null || !value.StartsWith(httpsPrefix, StringComparison.OrdinalIgnoreCase))
+        const string HttpsPrefix = "https://";
+        const string DefaultPort = ":443";
+        if (value is null || !value.StartsWith(HttpsPrefix, StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
 
-        ReadOnlySpan<char> remainder = value.AsSpan(httpsPrefix.Length);
+        ReadOnlySpan<char> remainder = value.AsSpan(HttpsPrefix.Length);
         int pathStart = remainder.IndexOf('/');
         if (pathStart <= 0)
         {
@@ -329,9 +329,9 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
         }
 
         ReadOnlySpan<char> authority = remainder[..pathStart];
-        if (authority.EndsWith(defaultPort, StringComparison.Ordinal))
+        if (authority.EndsWith(DefaultPort, StringComparison.Ordinal))
         {
-            authority = authority[..^defaultPort.Length];
+            authority = authority[..^DefaultPort.Length];
         }
 
         return IsTrustedVaultHost(authority);

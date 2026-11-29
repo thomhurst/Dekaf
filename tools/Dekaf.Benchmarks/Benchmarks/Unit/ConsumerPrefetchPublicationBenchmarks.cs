@@ -13,7 +13,7 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 public class ConsumerPrefetchPublicationBenchmarks
 {
     private const string Topic = "prefetch-publication";
-    private static readonly TopicPartition Partition = new(Topic, 0);
+    private static readonly TopicPartition s_partition = new(Topic, 0);
     private readonly RecordBatch[] _firstBatches = new RecordBatch[1];
     private readonly RecordBatch[] _secondBatches = new RecordBatch[1];
     private readonly PendingFetchData[] _pending = new PendingFetchData[2];
@@ -74,7 +74,7 @@ public class ConsumerPrefetchPublicationBenchmarks
     [Benchmark]
     public int PublishAndDrain()
     {
-        _positions[Partition] = 0;
+        _positions[s_partition] = 0;
         _firstBatches[0] = CreateBatch(0);
         _secondBatches[0] = CreateBatch(RecordsPerResponse - RecordsPerResponse * OverlapPercent / 100);
         _pending[0] = PendingFetchData.Create(Topic, 0, _firstBatches, skipRecordsBelowOffset: 0);

@@ -13,11 +13,11 @@ public sealed partial class ShareConsumerRenewalTests
 {
     // Offsets 0-6 are acquired. Offset 1 was removed by compaction, offset 3 is a COMMIT
     // marker, and offsets 5-6 have no record bytes in the response.
-    private static readonly long[] GapResponseDataOffsets = [0, 2, 4];
-    private static readonly (long First, long Last)[] GapResponseGaps = [(1, 1), (3, 3), (5, 6)];
+    private static readonly long[] s_gapResponseDataOffsets = [0, 2, 4];
+    private static readonly (long First, long Last)[] s_gapResponseGaps = [(1, 1), (3, 3), (5, 6)];
     // With a truncated tail, offsets 5-6 hold records the response did not carry whole,
     // so they must not be acknowledged as gaps.
-    private static readonly (long First, long Last)[] TruncatedResponseGaps = [(1, 1), (3, 3)];
+    private static readonly (long First, long Last)[] s_truncatedResponseGaps = [(1, 1), (3, 3)];
 
     public enum GapResponseTail
     {
@@ -35,7 +35,7 @@ public sealed partial class ShareConsumerRenewalTests
     // Offset 4 is cut short with TruncatedFirstRecord, so only offsets 0 and 2 are delivered.
     private static long[] DeliveredOffsets(GapResponseTail tail)
     {
-        return tail == GapResponseTail.TruncatedFirstRecord ? [0, 2] : GapResponseDataOffsets;
+        return tail == GapResponseTail.TruncatedFirstRecord ? [0, 2] : s_gapResponseDataOffsets;
     }
 
     [Test]
@@ -109,7 +109,7 @@ public sealed partial class ShareConsumerRenewalTests
 
         Dictionary<long, byte> types = ExpandFlushedTypes(sent);
         await AssertGapTypes(types, mode == ShareAcknowledgementMode.Implicit ? AcknowledgeType.Accept : null,
-            tail == GapResponseTail.None ? GapResponseGaps : TruncatedResponseGaps, expectedDelivered);
+            tail == GapResponseTail.None ? s_gapResponseGaps : s_truncatedResponseGaps, expectedDelivered);
     }
 
     [Test]
@@ -156,7 +156,7 @@ public sealed partial class ShareConsumerRenewalTests
         Dictionary<long, byte> types = ExpandFlushedTypes(sent.Select(static batch =>
             new AcknowledgementBatchData(batch.FirstOffset, batch.LastOffset, batch.AcknowledgeTypes.ToArray())).ToList());
         await AssertGapTypes(types, mode == ShareAcknowledgementMode.Implicit ? AcknowledgeType.Accept : null,
-            tail == GapResponseTail.None ? GapResponseGaps : TruncatedResponseGaps, expectedDelivered);
+            tail == GapResponseTail.None ? s_gapResponseGaps : s_truncatedResponseGaps, expectedDelivered);
     }
 
     [Test]
@@ -172,7 +172,7 @@ public sealed partial class ShareConsumerRenewalTests
         fixture.Consumer.Subscribe("topic");
         await using (IAsyncEnumerator<ShareConsumeResult<string, string>> poll = fixture.Consumer.PollAsync().GetAsyncEnumerator())
         {
-            for (int index = 0; index < GapResponseDataOffsets.Length; index++)
+            for (int index = 0; index < s_gapResponseDataOffsets.Length; index++)
             {
                 await Assert.That(await poll.MoveNextAsync()).IsTrue();
             }
@@ -187,7 +187,7 @@ public sealed partial class ShareConsumerRenewalTests
             new AcknowledgementBatchData(batch.FirstOffset, batch.LastOffset, batch.AcknowledgeTypes.ToArray())).ToList());
         // Releasing a gap would only make the broker acquire it again. The final epoch
         // releases the delivered records without listing them.
-        foreach ((long first, long last) in GapResponseGaps)
+        foreach ((long first, long last) in s_gapResponseGaps)
         {
             for (long offset = first; offset <= last; offset++)
             {
@@ -195,7 +195,7 @@ public sealed partial class ShareConsumerRenewalTests
             }
         }
 
-        foreach (long offset in GapResponseDataOffsets)
+        foreach (long offset in s_gapResponseDataOffsets)
         {
             if (types.TryGetValue(offset, out byte type))
             {
@@ -268,7 +268,7 @@ public sealed partial class ShareConsumerRenewalTests
 
         if (deliveredType is { } type)
         {
-            foreach (long offset in deliveredOffsets ?? GapResponseDataOffsets)
+            foreach (long offset in deliveredOffsets ?? s_gapResponseDataOffsets)
             {
                 expected[offset] = (byte)type;
             }
@@ -364,11 +364,11 @@ public sealed partial class ShareConsumerRenewalTests
         {
             // Cut the last record's value short and shrink the batch length to match, so the
             // envelope is complete but the declared last record is not.
-            const int cut = 3;
-            byte[] bytes = buffer.WrittenSpan[..^cut].ToArray();
+            const int Cut = 3;
+            byte[] bytes = buffer.WrittenSpan[..^Cut].ToArray();
             Span<byte> lengthField = bytes.AsSpan(dataStart + sizeof(long), sizeof(int));
             BinaryPrimitives.WriteInt32BigEndian(lengthField,
-                BinaryPrimitives.ReadInt32BigEndian(lengthField) - cut);
+                BinaryPrimitives.ReadInt32BigEndian(lengthField) - Cut);
             recordBytes = bytes;
         }
         else if (tail == GapResponseTail.TruncatedBatch)
@@ -399,7 +399,7 @@ public sealed partial class ShareConsumerRenewalTests
             [
                 new ShareFetchResponseTopic
                 {
-                    TopicId = TopicId,
+                    TopicId = s_topicId,
                     Partitions =
                     [
                         new ShareFetchResponsePartition

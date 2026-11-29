@@ -207,7 +207,7 @@ public class Crc32CTests
 
     private static uint ComputeBitwise(ReadOnlySpan<byte> data)
     {
-        const uint polynomial = 0x82F63B78;
+        const uint Polynomial = 0x82F63B78;
         uint crc = 0xFFFFFFFFu;
 
         foreach (byte b in data)
@@ -216,7 +216,7 @@ public class Crc32CTests
 
             for (int i = 0; i < 8; i++)
             {
-                crc = (crc & 1) != 0 ? (crc >> 1) ^ polynomial : crc >> 1;
+                crc = (crc & 1) != 0 ? (crc >> 1) ^ Polynomial : crc >> 1;
             }
         }
 

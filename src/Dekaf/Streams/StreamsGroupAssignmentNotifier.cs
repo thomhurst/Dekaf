@@ -15,7 +15,7 @@ namespace Dekaf.Streams;
 /// </remarks>
 internal sealed partial class StreamsGroupAssignmentNotifier
 {
-    private static readonly AsyncLocal<StreamsGroupAssignmentNotifier?> Dispatching = new();
+    private static readonly AsyncLocal<StreamsGroupAssignmentNotifier?> s_dispatching = new();
 
     private readonly IStreamsGroupAssignmentListener _listener;
     private readonly ILogger _logger;
@@ -98,12 +98,12 @@ internal sealed partial class StreamsGroupAssignmentNotifier
         _stopping.Cancel();
         _notifications.Writer.TryComplete();
 
-        return ReferenceEquals(Dispatching.Value, this) ? Task.CompletedTask : _dispatchTask;
+        return ReferenceEquals(s_dispatching.Value, this) ? Task.CompletedTask : _dispatchTask;
     }
 
     private async Task DispatchAsync()
     {
-        Dispatching.Value = this;
+        s_dispatching.Value = this;
         CancellationToken token = _stopping.Token;
         while (!token.IsCancellationRequested
                && await _notifications.Reader.WaitToReadAsync().ConfigureAwait(false))

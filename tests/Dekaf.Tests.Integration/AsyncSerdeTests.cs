@@ -180,7 +180,7 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
     {
         string topic = await KafkaContainer.CreateTestTopicAsync();
         string groupId = $"test-group-{Guid.NewGuid():N}";
-        const int messageCount = 50;
+        const int MessageCount = 50;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -188,7 +188,7 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var messages = Enumerable.Range(0, messageCount)
+        var messages = Enumerable.Range(0, MessageCount)
             .Select(i => new ProducerMessage<string, string>
             {
                 Topic = topic,
@@ -198,7 +198,7 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
             .ToList();
 
         RecordMetadata[] results = await producer.ProduceAllAsync(messages);
-        await Assert.That(results.Length).IsEqualTo(messageCount);
+        await Assert.That(results.Length).IsEqualTo(MessageCount);
 
         await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -215,14 +215,14 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
         await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token))
         {
             seen.Add(result.Value);
-            if (seen.Count == messageCount)
+            if (seen.Count == MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(seen.Count).IsEqualTo(messageCount);
-        for (int i = 0; i < messageCount; i++)
+        await Assert.That(seen.Count).IsEqualTo(MessageCount);
+        for (int i = 0; i < MessageCount; i++)
         {
             await Assert.That(seen.Contains($"value-{i}")).IsTrue();
         }

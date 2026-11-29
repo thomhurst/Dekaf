@@ -11,7 +11,7 @@ namespace Dekaf.Tests.Unit.Consumer;
 /// </summary>
 public sealed partial class ConsumerAssignmentFastPathTests
 {
-    private static readonly TopicPartition Partition1 = new("test-topic", 1);
+    private static readonly TopicPartition s_partition1 = new("test-topic", 1);
 
     [Test]
     public async Task EnsureAssignmentAsync_ConsumerAwarePauseInAssignedAfterRevokeAndReassign_SurvivesSync()
@@ -25,9 +25,9 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         listener.OnAssignedConsumer = static (consumer, partitions) =>
         {
-            if (partitions.Contains(Partition1))
+            if (partitions.Contains(s_partition1))
             {
-                consumer.Pause(Partition1);
+                consumer.Pause(s_partition1);
             }
         };
 
@@ -35,7 +35,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await harness.HeartbeatAsync(); // assigns partition 1 again; the callback pauses it
         await harness.Consumer.EnsureAssignmentAsync(CancellationToken.None);
 
-        await Assert.That(harness.Consumer.Paused).Contains(Partition1);
+        await Assert.That(harness.Consumer.Paused).Contains(s_partition1);
     }
 
     [Test]
@@ -50,9 +50,9 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         listener.OnAssigned = partitions =>
         {
-            if (partitions.Contains(Partition1))
+            if (partitions.Contains(s_partition1))
             {
-                harness.Consumer.Pause(Partition1);
+                harness.Consumer.Pause(s_partition1);
             }
         };
 
@@ -60,7 +60,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await harness.HeartbeatAsync();
         await harness.Consumer.EnsureAssignmentAsync(CancellationToken.None);
 
-        await Assert.That(harness.Consumer.Paused).Contains(Partition1);
+        await Assert.That(harness.Consumer.Paused).Contains(s_partition1);
     }
 
     [Test]
@@ -77,9 +77,9 @@ public sealed partial class ConsumerAssignmentFastPathTests
         listener.OnLost = _ => lost++;
         listener.OnAssigned = partitions =>
         {
-            if (partitions.Contains(Partition1))
+            if (partitions.Contains(s_partition1))
             {
-                harness.Consumer.Pause(Partition1);
+                harness.Consumer.Pause(s_partition1);
             }
         };
 
@@ -88,7 +88,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await harness.Consumer.EnsureAssignmentAsync(CancellationToken.None);
 
         await Assert.That(lost).IsEqualTo(1);
-        await Assert.That(harness.Consumer.Paused).Contains(Partition1);
+        await Assert.That(harness.Consumer.Paused).Contains(s_partition1);
     }
 
     [Test]
@@ -101,12 +101,12 @@ public sealed partial class ConsumerAssignmentFastPathTests
             AssignedResponse(2, 0),
             AssignedResponse(3, 0, 1));
 
-        harness.Consumer.Pause(Partition1);
+        harness.Consumer.Pause(s_partition1);
         await harness.HeartbeatAsync();
         await harness.HeartbeatAsync();
         await harness.Consumer.EnsureAssignmentAsync(CancellationToken.None);
 
-        await Assert.That(harness.Consumer.Paused).DoesNotContain(Partition1);
+        await Assert.That(harness.Consumer.Paused).DoesNotContain(s_partition1);
     }
 
     [Test]
@@ -121,21 +121,21 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         listener.OnAssigned = partitions =>
         {
-            if (!partitions.Contains(Partition1))
+            if (!partitions.Contains(s_partition1))
             {
                 return;
             }
 
-            harness.Consumer.Pause(Partition1);
-            harness.Consumer.Resume(Partition1);
+            harness.Consumer.Pause(s_partition1);
+            harness.Consumer.Resume(s_partition1);
         };
 
-        harness.Consumer.Pause(Partition1);
+        harness.Consumer.Pause(s_partition1);
         await harness.HeartbeatAsync();
         await harness.HeartbeatAsync();
         await harness.Consumer.EnsureAssignmentAsync(CancellationToken.None);
 
-        await Assert.That(harness.Consumer.Paused).DoesNotContain(Partition1);
+        await Assert.That(harness.Consumer.Paused).DoesNotContain(s_partition1);
     }
 
     [Test]
@@ -154,9 +154,9 @@ public sealed partial class ConsumerAssignmentFastPathTests
         listener.OnAssigned = partitions =>
         {
             // Only the first reassignment pauses; the ownership it paused ends before the sync.
-            if (partitions.Contains(Partition1) && ++assignedCalls == 1)
+            if (partitions.Contains(s_partition1) && ++assignedCalls == 1)
             {
-                harness.Consumer.Pause(Partition1);
+                harness.Consumer.Pause(s_partition1);
             }
         };
 
@@ -168,7 +168,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await harness.Consumer.EnsureAssignmentAsync(CancellationToken.None);
 
         await Assert.That(assignedCalls).IsEqualTo(2);
-        await Assert.That(harness.Consumer.Paused).DoesNotContain(Partition1);
+        await Assert.That(harness.Consumer.Paused).DoesNotContain(s_partition1);
     }
 
     [Test]
@@ -185,7 +185,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         listener.OnAssigned = partitions =>
         {
-            if (partitions.Contains(Partition1))
+            if (partitions.Contains(s_partition1))
             {
                 Seek(harness.Consumer, kind);
             }
@@ -195,8 +195,8 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await harness.Consumer.EnsureAssignmentAsync(CancellationToken.None);
 
         long expected = ExpectedSeekOffset(kind);
-        await Assert.That(harness.Consumer.GetRawPosition(Partition1)).IsEqualTo(expected);
-        await Assert.That(GetFetchPositions(harness.Consumer)[Partition1]).IsEqualTo(expected);
+        await Assert.That(harness.Consumer.GetRawPosition(s_partition1)).IsEqualTo(expected);
+        await Assert.That(GetFetchPositions(harness.Consumer)[s_partition1]).IsEqualTo(expected);
     }
 
     [Test]
@@ -211,9 +211,9 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         listener.OnAssigned = partitions =>
         {
-            if (partitions.Contains(Partition1))
+            if (partitions.Contains(s_partition1))
             {
-                harness.Consumer.Seek(new TopicPartitionOffset(Partition1.Topic, Partition1.Partition, 42));
+                harness.Consumer.Seek(new TopicPartitionOffset(s_partition1.Topic, s_partition1.Partition, 42));
             }
         };
 
@@ -221,8 +221,8 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await harness.HeartbeatAsync();
         await harness.Consumer.EnsureAssignmentAsync(CancellationToken.None);
 
-        await Assert.That(harness.Consumer.GetPosition(Partition1)).IsEqualTo(42L);
-        await Assert.That(GetFetchPositions(harness.Consumer)[Partition1]).IsEqualTo(42L);
+        await Assert.That(harness.Consumer.GetPosition(s_partition1)).IsEqualTo(42L);
+        await Assert.That(GetFetchPositions(harness.Consumer)[s_partition1]).IsEqualTo(42L);
     }
 
     [Test]
@@ -240,9 +240,9 @@ public sealed partial class ConsumerAssignmentFastPathTests
         int assignedCalls = 0;
         listener.OnAssigned = partitions =>
         {
-            if (partitions.Contains(Partition1) && ++assignedCalls == 1)
+            if (partitions.Contains(s_partition1) && ++assignedCalls == 1)
             {
-                harness.Consumer.Seek(new TopicPartitionOffset(Partition1.Topic, Partition1.Partition, 42));
+                harness.Consumer.Seek(new TopicPartitionOffset(s_partition1.Topic, s_partition1.Partition, 42));
             }
         };
 
@@ -254,7 +254,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await harness.Consumer.EnsureAssignmentAsync(CancellationToken.None);
 
         await Assert.That(assignedCalls).IsEqualTo(2);
-        await Assert.That(harness.Consumer.GetPosition(Partition1)).IsEqualTo(20L);
+        await Assert.That(harness.Consumer.GetPosition(s_partition1)).IsEqualTo(20L);
     }
 
     [Test]
@@ -295,18 +295,18 @@ public sealed partial class ConsumerAssignmentFastPathTests
         long? afterSeek = -2;
         listener.OnAssigned = partitions =>
         {
-            if (!partitions.Contains(Partition1))
+            if (!partitions.Contains(s_partition1))
             {
                 return;
             }
 
-            beforeSeek = harness.Consumer.GetPosition(Partition1);
-            harness.Consumer.Seek(new TopicPartitionOffset(Partition1.Topic, Partition1.Partition, 42));
-            afterSeek = harness.Consumer.GetPosition(Partition1);
+            beforeSeek = harness.Consumer.GetPosition(s_partition1);
+            harness.Consumer.Seek(new TopicPartitionOffset(s_partition1.Topic, s_partition1.Partition, 42));
+            afterSeek = harness.Consumer.GetPosition(s_partition1);
         };
 
         // The previous ownership consumed up to 77.
-        harness.Consumer.Seek(new TopicPartitionOffset(Partition1.Topic, Partition1.Partition, 77));
+        harness.Consumer.Seek(new TopicPartitionOffset(s_partition1.Topic, s_partition1.Partition, 77));
         await harness.HeartbeatAsync();
         await harness.HeartbeatAsync();
 
@@ -329,10 +329,10 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         // A seek from the application's own flow (not a callback) before the sync belongs to the
         // previous ownership: the sync starts the new ownership at the committed offset.
-        harness.Consumer.Seek(new TopicPartitionOffset(Partition1.Topic, Partition1.Partition, 42));
+        harness.Consumer.Seek(new TopicPartitionOffset(s_partition1.Topic, s_partition1.Partition, 42));
         await harness.Consumer.EnsureAssignmentAsync(CancellationToken.None);
 
-        await Assert.That(harness.Consumer.GetPosition(Partition1)).IsEqualTo(20L);
+        await Assert.That(harness.Consumer.GetPosition(s_partition1)).IsEqualTo(20L);
     }
 
     [Test]
@@ -375,17 +375,17 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 AssignedResponse(1, 0),
                 AssignedResponse(2, 0, 1));
 
-        var seek = new TopicPartitionOffset(Partition1.Topic, Partition1.Partition, 42);
+        var seek = new TopicPartitionOffset(s_partition1.Topic, s_partition1.Partition, 42);
         listener.OnAssigned = partitions =>
         {
-            if (partitions.Contains(Partition1))
+            if (partitions.Contains(s_partition1))
             {
                 harness.Consumer.Seek(seek);
             }
         };
         listener.OnAssignedConsumer = (consumer, partitions) =>
         {
-            if (partitions.Contains(Partition1))
+            if (partitions.Contains(s_partition1))
             {
                 consumer.Seek(seek);
             }
@@ -395,7 +395,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await harness.HeartbeatAsync();
         Abandon(harness.Consumer, abandon);
 
-        await Assert.That(harness.Consumer.GetRebalancePosition(Partition1)).IsNull();
+        await Assert.That(harness.Consumer.GetRebalancePosition(s_partition1)).IsNull();
 
         // A later subscription assigned the same partition starts at the committed offset. The
         // abandon left the group, so that subscription joins afresh and is announced partition 1
@@ -404,7 +404,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         listener.OnAssignedConsumer = null;
         harness.Consumer.Subscribe("test-topic");
         await harness.Consumer.EnsureAssignmentAsync(CancellationToken.None);
-        await Assert.That(harness.Consumer.GetPosition(Partition1)).IsEqualTo(20L);
+        await Assert.That(harness.Consumer.GetPosition(s_partition1)).IsEqualTo(20L);
     }
 
     [Test]
@@ -429,23 +429,23 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         listener.OnAssigned = partitions =>
         {
-            if (partitions.Contains(Partition1))
+            if (partitions.Contains(s_partition1))
             {
-                harness.Consumer.Pause(Partition1);
+                harness.Consumer.Pause(s_partition1);
             }
         };
         listener.OnAssignedConsumer = static (consumer, partitions) =>
         {
-            if (partitions.Contains(Partition1))
+            if (partitions.Contains(s_partition1))
             {
-                consumer.Pause(Partition1);
+                consumer.Pause(s_partition1);
             }
         };
 
         await harness.HeartbeatAsync();
         Abandon(harness.Consumer, abandon);
 
-        await Assert.That(harness.Consumer.Paused).DoesNotContain(Partition1);
+        await Assert.That(harness.Consumer.Paused).DoesNotContain(s_partition1);
     }
 
     [Test]
@@ -459,9 +459,9 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         listener.OnAssigned = partitions =>
         {
-            if (partitions.Contains(Partition1))
+            if (partitions.Contains(s_partition1))
             {
-                harness.Consumer.Pause(Partition1);
+                harness.Consumer.Pause(s_partition1);
             }
         };
 
@@ -469,9 +469,9 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await harness.Consumer.EnsureAssignmentAsync(CancellationToken.None);
 
         // Partition 1 is synchronized and paused; a manual assignment that keeps it keeps the pause.
-        harness.Consumer.Assign(new TopicPartition("test-topic", 0), Partition1);
+        harness.Consumer.Assign(new TopicPartition("test-topic", 0), s_partition1);
 
-        await Assert.That(harness.Consumer.Paused).Contains(Partition1);
+        await Assert.That(harness.Consumer.Paused).Contains(s_partition1);
     }
 
     [Test]
@@ -488,9 +488,9 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         listener.OnAssigned = partitions =>
         {
-            if (partitions.Contains(Partition1))
+            if (partitions.Contains(s_partition1))
             {
-                harness.Consumer.Pause(Partition1);
+                harness.Consumer.Pause(s_partition1);
             }
         };
 
@@ -502,12 +502,12 @@ public sealed partial class ConsumerAssignmentFastPathTests
         Task? resume = null;
         KafkaConsumer<string, string>.AfterPartitionPauseClearedForTest = (consumer, partition) =>
         {
-            if (!ReferenceEquals(consumer, harness.Consumer) || partition != Partition1 || resume is not null)
+            if (!ReferenceEquals(consumer, harness.Consumer) || partition != s_partition1 || resume is not null)
             {
                 return;
             }
 
-            resume = Task.Run(() => harness.Consumer.Resume(Partition1), testTimeout);
+            resume = Task.Run(() => harness.Consumer.Resume(s_partition1), testTimeout);
             // Bounded: a resume serialized with the restoration cannot finish until sync releases
             // it, and either order must end resumed.
             try
@@ -527,7 +527,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         await Assert.That(resume).IsNotNull();
         await resume!.WaitAsync(testTimeout);
-        await Assert.That(harness.Consumer.Paused).DoesNotContain(Partition1);
+        await Assert.That(harness.Consumer.Paused).DoesNotContain(s_partition1);
     }
 
     [Test]
@@ -544,7 +544,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         Task? resume = null;
         listener.OnAssigned = partitions =>
         {
-            if (!partitions.Contains(Partition1))
+            if (!partitions.Contains(s_partition1))
             {
                 return;
             }
@@ -552,12 +552,12 @@ public sealed partial class ConsumerAssignmentFastPathTests
             // Another thread resumes between the callback's pause and its record of that pause.
             KafkaConsumer<string, string>.AfterPartitionPausedForTest = (consumer, partition) =>
             {
-                if (!ReferenceEquals(consumer, harness.Consumer) || partition != Partition1 || resume is not null)
+                if (!ReferenceEquals(consumer, harness.Consumer) || partition != s_partition1 || resume is not null)
                 {
                     return;
                 }
 
-                resume = Task.Run(() => harness.Consumer.Resume(Partition1), testTimeout);
+                resume = Task.Run(() => harness.Consumer.Resume(s_partition1), testTimeout);
                 try
                 {
                     resume.Wait(TimeSpan.FromMilliseconds(500), testTimeout);
@@ -566,7 +566,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             };
             try
             {
-                harness.Consumer.Pause(Partition1);
+                harness.Consumer.Pause(s_partition1);
             }
             finally
             {
@@ -580,7 +580,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await resume!.WaitAsync(testTimeout);
         await harness.Consumer.EnsureAssignmentAsync(CancellationToken.None);
 
-        await Assert.That(harness.Consumer.Paused).DoesNotContain(Partition1);
+        await Assert.That(harness.Consumer.Paused).DoesNotContain(s_partition1);
     }
 
     [Test]
@@ -595,9 +595,9 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         listener.OnAssigned = partitions =>
         {
-            if (partitions.Contains(Partition1))
+            if (partitions.Contains(s_partition1))
             {
-                harness.Consumer.Pause(Partition1);
+                harness.Consumer.Pause(s_partition1);
             }
         };
 
@@ -626,7 +626,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         await harness.Consumer.EnsureAssignmentAsync(CancellationToken.None);
 
-        await Assert.That(harness.Consumer.Paused).Contains(Partition1);
+        await Assert.That(harness.Consumer.Paused).Contains(s_partition1);
     }
 
     [Test]
@@ -641,13 +641,13 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         listener.OnAssigned = partitions =>
         {
-            if (!partitions.Contains(Partition1))
+            if (!partitions.Contains(s_partition1))
             {
                 return;
             }
 
-            harness.Consumer.Seek(new TopicPartitionOffset(Partition1.Topic, Partition1.Partition, 42));
-            harness.Consumer.Pause(Partition1);
+            harness.Consumer.Seek(new TopicPartitionOffset(s_partition1.Topic, s_partition1.Partition, 42));
+            harness.Consumer.Pause(s_partition1);
         };
 
         await harness.HeartbeatAsync();
@@ -674,8 +674,8 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await harness.Consumer.EnsureAssignmentAsync(CancellationToken.None);
 
         await Assert.That(calls).IsEqualTo(2);
-        await Assert.That(harness.Consumer.GetPosition(Partition1)).IsEqualTo(42L);
-        await Assert.That(harness.Consumer.Paused).Contains(Partition1);
+        await Assert.That(harness.Consumer.GetPosition(s_partition1)).IsEqualTo(42L);
+        await Assert.That(harness.Consumer.Paused).Contains(s_partition1);
         // Acknowledged: the seek is no longer pending.
         await Assert.That(GetPendingRebalanceSeekCount(harness.Consumer)).IsEqualTo(0);
     }
@@ -702,8 +702,8 @@ public sealed partial class ConsumerAssignmentFastPathTests
                     async () =>
                     {
                         await secondCallbackRunning.Task;
-                        bool inContext = coordinator.TryGetAssignedCallbackRevocationSequence(Partition1, out _);
-                        harness.Consumer.Seek(new TopicPartitionOffset(Partition1.Topic, Partition1.Partition, 42));
+                        bool inContext = coordinator.TryGetAssignedCallbackRevocationSequence(s_partition1, out _);
+                        harness.Consumer.Seek(new TopicPartitionOffset(s_partition1.Topic, s_partition1.Partition, 42));
                         return inContext;
                     },
                     testTimeout);
@@ -716,7 +716,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         await coordinator.DeliverAssignedCallbacksForTestAsync(
             [new TopicPartition("test-topic", 0)],
-            [Partition1]);
+            [s_partition1]);
 
         await Assert.That(await lateWork!).IsFalse();
         await Assert.That(GetPendingRebalanceSeekCount(harness.Consumer)).IsEqualTo(0);
@@ -775,13 +775,13 @@ public sealed partial class ConsumerAssignmentFastPathTests
         switch (kind)
         {
             case SeekKind.Offset:
-                consumer.Seek(new TopicPartitionOffset(Partition1.Topic, Partition1.Partition, 42));
+                consumer.Seek(new TopicPartitionOffset(s_partition1.Topic, s_partition1.Partition, 42));
                 break;
             case SeekKind.Beginning:
-                consumer.SeekToBeginning(Partition1);
+                consumer.SeekToBeginning(s_partition1);
                 break;
             default:
-                consumer.SeekToEnd(Partition1);
+                consumer.SeekToEnd(s_partition1);
                 break;
         }
     }

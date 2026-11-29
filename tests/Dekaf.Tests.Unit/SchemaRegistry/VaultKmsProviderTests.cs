@@ -12,9 +12,9 @@ public partial class VaultKmsProviderTests
     private const string KeyReference = "https://vault.example:8200/transit/keys/orders-kek";
     private const string NestedMountKeyReference =
         "https://vault.example:8200/team/transit/keys/orders-kek";
-    private static readonly Uri VaultAddress = new("https://vault.example:8200/");
-    private static readonly string[] ExpectedTokenHeader = ["token"];
-    private static readonly string[] ExpectedNamespaceHeader = ["finance"];
+    private static readonly Uri s_vaultAddress = new("https://vault.example:8200/");
+    private static readonly string[] s_expectedTokenHeader = ["token"];
+    private static readonly string[] s_expectedNamespaceHeader = ["finance"];
 
     [Test]
     public async Task WrapAndUnwrap_ResolveAddressMountKeyAndNamespace()
@@ -36,7 +36,7 @@ public partial class VaultKmsProviderTests
                 Arg.Any<ReadOnlyMemory<byte>>(),
                 Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(new byte[] { 1, 2, 3 }));
-        var provider = new VaultKmsProvider(client, VaultAddress, "finance");
+        var provider = new VaultKmsProvider(client, s_vaultAddress, "finance");
         byte[] plaintext = new byte[] { 1, 2, 3 };
 
         SchemaRegistryKmsKeyReference keyReference = CreateKeyReference(NestedMountKeyReference);
@@ -46,14 +46,14 @@ public partial class VaultKmsProviderTests
         await Assert.That(encrypted).IsEquivalentTo(Encoding.UTF8.GetBytes("vault:v1:wrapped"));
         await Assert.That(decrypted).IsEquivalentTo(plaintext);
         await client.Received(1).EncryptAsync(
-            VaultAddress,
+            s_vaultAddress,
             "team/transit",
             "orders-kek",
             "finance",
             Arg.Is<ReadOnlyMemory<byte>>(value => MemoryEquals(value, plaintext)),
             Arg.Any<CancellationToken>());
         await client.Received(1).DecryptAsync(
-            VaultAddress,
+            s_vaultAddress,
             "team/transit",
             "orders-kek",
             "finance",
@@ -77,7 +77,7 @@ public partial class VaultKmsProviderTests
                 Arg.Any<ReadOnlyMemory<byte>>(),
                 Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromException<byte[]>(failure));
-        var provider = new VaultKmsProvider(client, VaultAddress);
+        var provider = new VaultKmsProvider(client, s_vaultAddress);
 
         SchemaRegistryKmsException? exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
             () => provider.UnwrapKeyAsync(Encoding.UTF8.GetBytes("vault:v1:bad"), CreateKeyReference()).AsTask());
@@ -100,7 +100,7 @@ public partial class VaultKmsProviderTests
                 Arg.Any<ReadOnlyMemory<byte>>(),
                 Arg.Any<CancellationToken>())
             .Returns(call => new ValueTask<byte[]>(WaitForCancellationAsync(call.Arg<CancellationToken>())));
-        var provider = new VaultKmsProvider(client, VaultAddress);
+        var provider = new VaultKmsProvider(client, s_vaultAddress);
         using var cancellation = new CancellationTokenSource();
         Task<byte[]> operation = provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference(), cancellation.Token).AsTask();
 
@@ -108,7 +108,7 @@ public partial class VaultKmsProviderTests
 
         await Assert.That(async () => await operation).Throws<OperationCanceledException>();
         await client.Received(1).EncryptAsync(
-            VaultAddress,
+            s_vaultAddress,
             "transit",
             "orders-kek",
             null,
@@ -128,7 +128,7 @@ public partial class VaultKmsProviderTests
                 Arg.Any<ReadOnlyMemory<byte>>(),
                 Arg.Any<CancellationToken>())
             .Returns(call => new ValueTask<byte[]>(EchoAfterYieldAsync(call.Arg<ReadOnlyMemory<byte>>())));
-        var provider = new VaultKmsProvider(client, VaultAddress);
+        var provider = new VaultKmsProvider(client, s_vaultAddress);
 
         Task<byte[]>[] operations = Enumerable.Range(1, 32)
             .Select(value => provider.WrapKeyAsync(new byte[] { (byte)value }, CreateKeyReference()).AsTask())
@@ -141,7 +141,7 @@ public partial class VaultKmsProviderTests
         }
 
         await client.Received(32).EncryptAsync(
-            VaultAddress,
+            s_vaultAddress,
             "transit",
             "orders-kek",
             null,
@@ -153,7 +153,7 @@ public partial class VaultKmsProviderTests
     public async Task ServerProvidedAuthority_IsRejectedBeforeVaultCall()
     {
         IVaultTransitClient client = Substitute.For<IVaultTransitClient>();
-        var provider = new VaultKmsProvider(client, VaultAddress);
+        var provider = new VaultKmsProvider(client, s_vaultAddress);
 
         await Assert.That(async () => await provider.WrapKeyAsync(
                 new byte[] { 1 },
@@ -172,7 +172,7 @@ public partial class VaultKmsProviderTests
     public async Task InvalidKeyReference_IsRejectedBeforeVaultCall(string keyId)
     {
         IVaultTransitClient client = Substitute.For<IVaultTransitClient>();
-        var provider = new VaultKmsProvider(client, VaultAddress);
+        var provider = new VaultKmsProvider(client, s_vaultAddress);
 
         await Assert.That(async () => await provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference(keyId)))
             .Throws<SchemaRegistryKmsException>();
@@ -187,9 +187,9 @@ public partial class VaultKmsProviderTests
         var handler = new RecordingHandler(async (request, cancellationToken) =>
         {
             string body = await request.Content!.ReadAsStringAsync(cancellationToken);
-            await Assert.That(request.Headers.GetValues("X-Vault-Token")).IsEquivalentTo(ExpectedTokenHeader);
+            await Assert.That(request.Headers.GetValues("X-Vault-Token")).IsEquivalentTo(s_expectedTokenHeader);
             await Assert.That(request.Headers.GetValues("X-Vault-Namespace"))
-                .IsEquivalentTo(ExpectedNamespaceHeader);
+                .IsEquivalentTo(s_expectedNamespaceHeader);
 
             requestNumber++;
             if (requestNumber == 1)
@@ -209,9 +209,9 @@ public partial class VaultKmsProviderTests
         var client = new VaultTransitHttpClient(httpClient, new VaultStaticTokenProvider("token"));
 
         byte[] encrypted = await client.EncryptAsync(
-            VaultAddress, "team/transit", "orders-kek", "finance", new byte[] { 1, 2, 3 });
+            s_vaultAddress, "team/transit", "orders-kek", "finance", new byte[] { 1, 2, 3 });
         byte[] decrypted = await client.DecryptAsync(
-            VaultAddress, "team/transit", "orders-kek", "finance", encrypted);
+            s_vaultAddress, "team/transit", "orders-kek", "finance", encrypted);
 
         await Assert.That(encrypted).IsEquivalentTo(Encoding.UTF8.GetBytes("vault:v1:wrapped"));
         await Assert.That(decrypted).IsEquivalentTo(new byte[] { 1, 2, 3 });
@@ -230,7 +230,7 @@ public partial class VaultKmsProviderTests
         var client = new VaultTransitHttpClient(httpClient, new VaultStaticTokenProvider("token"));
         using var cancellation = new CancellationTokenSource();
         Task<byte[]> operation = client.EncryptAsync(
-            VaultAddress, "transit", "orders-kek", null, new byte[] { 1 }, cancellation.Token).AsTask();
+            s_vaultAddress, "transit", "orders-kek", null, new byte[] { 1 }, cancellation.Token).AsTask();
 
         cancellation.Cancel();
 
@@ -259,7 +259,7 @@ public partial class VaultKmsProviderTests
         var client = new VaultTransitHttpClient(httpClient, new VaultStaticTokenProvider("token"));
 
         await Assert.That(async () => await client.EncryptAsync(
-                VaultAddress,
+                s_vaultAddress,
                 "transit",
                 keyName,
                 null,
@@ -341,7 +341,7 @@ public partial class VaultKmsProviderTests
             string body = await request.Content!.ReadAsStringAsync(cancellationToken);
             await Assert.That(request.RequestUri!.AbsolutePath).IsEqualTo("/v1/auth/team-approle/login");
             await Assert.That(request.Headers.GetValues("X-Vault-Namespace"))
-                .IsEquivalentTo(ExpectedNamespaceHeader);
+                .IsEquivalentTo(s_expectedNamespaceHeader);
             await Assert.That(body).Contains("\"role_id\":\"role\"");
             await Assert.That(body).Contains("\"secret_id\":\"secret\"");
             await Task.Yield();
@@ -352,7 +352,7 @@ public partial class VaultKmsProviderTests
         var provider = new VaultAppRoleTokenProvider(httpClient, "role", "secret", "team-approle");
 
         Task<string>[] operations = Enumerable.Range(0, 32)
-            .Select(_ => provider.GetTokenAsync(VaultAddress, "finance").AsTask())
+            .Select(_ => provider.GetTokenAsync(s_vaultAddress, "finance").AsTask())
             .ToArray();
         string[] tokens = await Task.WhenAll(operations);
 
@@ -384,8 +384,8 @@ public partial class VaultKmsProviderTests
             "approle",
             timeProvider);
 
-        _ = await provider.GetTokenAsync(VaultAddress, null);
-        _ = await provider.GetTokenAsync(VaultAddress, null);
+        _ = await provider.GetTokenAsync(s_vaultAddress, null);
+        _ = await provider.GetTokenAsync(s_vaultAddress, null);
 
         await Assert.That(loginCount).IsEqualTo(2);
     }

@@ -26,7 +26,7 @@ public sealed class SubjectNameResolverTests
     [Test]
     public async Task GetTopicSubjectName_EqualTopicInstancesRemainEqualAfterConcurrentEviction()
     {
-        const int churnTopicCount = 2048;
+        const int ChurnTopicCount = 2048;
         string topicValue = $"subject-eviction-{Guid.NewGuid():N}";
         string firstTopic = new string(topicValue.AsSpan());
         string secondTopic = new string(topicValue.AsSpan());
@@ -34,7 +34,7 @@ public sealed class SubjectNameResolverTests
         var churnTask = Task.Run(async () =>
         {
             await startEviction.Task;
-            for (int index = 0; index < churnTopicCount; index++)
+            for (int index = 0; index < ChurnTopicCount; index++)
             {
                 SubjectNameResolver.GetTopicSubjectName(
                     $"{topicValue}-churn-{index}",
@@ -81,8 +81,8 @@ public sealed class SubjectNameResolverTests
     [Test]
     public async Task SubjectCaches_StableTopicInstancesSurviveContentCacheEviction()
     {
-        const int topicCount = 2048;
-        string[] topics = new string[topicCount];
+        const int TopicCount = 2048;
+        string[] topics = new string[TopicCount];
         var strategy = new CountingRecordSubjectNameStrategy();
         DeserializerSubjectNameCache cache = DeserializerSubjectNameCache.Create(
             new SchemaRegistryDeserializerConfig
@@ -114,13 +114,13 @@ public sealed class SubjectNameResolverTests
         await Assert.That(configuredSubject).IsSameReferenceAs(firstConfiguredSubject);
         await Assert.That(topicSubject).IsEqualTo("orders-0-value");
         await Assert.That(configuredSubject).IsEqualTo("orders-0-Order");
-        await Assert.That(strategy.CallCount).IsEqualTo(topicCount);
+        await Assert.That(strategy.CallCount).IsEqualTo(TopicCount);
     }
 
     [Test]
     public async Task DeserializerSubjectNameCache_OverflowRetainsIdentityEntries()
     {
-        const int schemaCount = 1025;
+        const int SchemaCount = 1025;
         var strategy = new CountingRecordSubjectNameStrategy();
         DeserializerSubjectNameCache cache = DeserializerSubjectNameCache.Create(
             new SchemaRegistryDeserializerConfig
@@ -132,16 +132,16 @@ public sealed class SubjectNameResolverTests
             SchemaType = SchemaType.Json,
             SchemaString = """{ "type": "object", "title": "Order" }"""
         };
-        const string topic = "orders";
+        const string Topic = "orders";
 
-        for (int schemaId = 0; schemaId < schemaCount; schemaId++)
+        for (int schemaId = 0; schemaId < SchemaCount; schemaId++)
         {
-            cache.GetSubjectName(schemaId, schema, topic, isKey: false, "Fallback");
+            cache.GetSubjectName(schemaId, schema, Topic, isKey: false, "Fallback");
         }
 
-        cache.GetSubjectName(0, schema, topic, isKey: false, "Fallback");
+        cache.GetSubjectName(0, schema, Topic, isKey: false, "Fallback");
 
-        await Assert.That(strategy.CallCount).IsEqualTo(schemaCount);
+        await Assert.That(strategy.CallCount).IsEqualTo(SchemaCount);
     }
 
     private sealed class CountingRecordSubjectNameStrategy : ISubjectNameStrategy

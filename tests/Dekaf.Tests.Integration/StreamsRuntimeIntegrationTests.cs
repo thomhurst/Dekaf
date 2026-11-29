@@ -18,7 +18,7 @@ namespace Dekaf.Tests.Integration;
 [SupportsKafka(440)]
 public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(90);
+    private static readonly TimeSpan s_timeout = TimeSpan.FromSeconds(90);
 
     [Test]
     [Arguments(ProcessingGuarantee.ExactlyOnce)]
@@ -283,7 +283,7 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
             .ToTopic(output, Serializers.String, Serializers.Int64);
 
         await using RunningApp app = Start(changed.Build());
-        StreamsException? failure = await Assert.That(async () => await app.Run.WaitAsync(Timeout)).Throws<StreamsException>();
+        StreamsException? failure = await Assert.That(async () => await app.Run.WaitAsync(s_timeout)).Throws<StreamsException>();
         await Assert.That(failure!.Message).Contains("topology");
         await Assert.That(app.Streams.State).IsEqualTo(KafkaStreamsState.Failed);
     }
@@ -392,7 +392,7 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         await ProduceAsync(input, [.. Enumerable.Range(0, 20).Select(static i => ("k", $"v{i}")), ("k", "poison")]);
         await using (RunningApp failing = Start(Build()))
         {
-            StreamsException? failure = await Assert.That(async () => await failing.Run.WaitAsync(Timeout)).Throws<StreamsException>();
+            StreamsException? failure = await Assert.That(async () => await failing.Run.WaitAsync(s_timeout)).Throws<StreamsException>();
             await Assert.That(failure!.InnerException).IsTypeOf<InvalidOperationException>();
             await Assert.That(failing.Streams.State).IsEqualTo(KafkaStreamsState.Failed);
         }
@@ -541,7 +541,7 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         consumer.Subscribe(topic);
 
         var records = new List<(string Key, TValue Value)>();
-        using var timeout = new CancellationTokenSource(Timeout);
+        using var timeout = new CancellationTokenSource(s_timeout);
         try
         {
             await foreach (ConsumeResult<string, TValue> record in consumer.ConsumeAsync(timeout.Token))
@@ -558,7 +558,7 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         }
 
         throw new TimeoutException(
-            $"Topic '{topic}' did not reach the expected output within {Timeout}. Read {records.Count} records: " +
+            $"Topic '{topic}' did not reach the expected output within {s_timeout}. Read {records.Count} records: " +
             string.Join(", ", records.TakeLast(20).Select(static r => $"{r.Key}={r.Value}")));
     }
 

@@ -15,8 +15,8 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 public class ConsumerFollowerOffsetRetryBenchmarks
 {
     private const string Topic = "replica-benchmark";
-    private static readonly TopicPartition Partition = new(Topic, 0);
-    private readonly List<TopicPartition> _partitions = [Partition];
+    private static readonly TopicPartition s_partition = new(Topic, 0);
+    private readonly List<TopicPartition> _partitions = [s_partition];
     private KafkaConsumer<byte[], byte[]> _consumer = null!;
     private BenchmarkConnection _leader = null!;
     private BenchmarkConnection _follower = null!;
@@ -76,7 +76,7 @@ public class ConsumerFollowerOffsetRetryBenchmarks
             EnableFetchSessions = false,
             AutoOffsetReset = AutoOffsetReset.Latest
         }, Serializers.ByteArray, Serializers.ByteArray, pool, metadata);
-        _consumer.Assign(Partition);
+        _consumer.Assign(s_partition);
         bool preservesFollowerPosition = BufferedConsumerHarness.BindFollowerFetchHandlers(
             _consumer, out _fetch, out _prefetch, out _setPosition);
         _positions = BufferedConsumerHarness.GetFetchPositions(_consumer);
@@ -106,10 +106,10 @@ public class ConsumerFollowerOffsetRetryBenchmarks
     public long FollowerErrorThenLeaderSuccess()
     {
         Run(2, ErrorCode.OffsetOutOfRange);
-        _positions[Partition] = 42;
-        _setPosition(Partition, 42, false);
+        _positions[s_partition] = 42;
+        _setPosition(s_partition, 42, false);
         Fetch(1);
-        return _positions[Partition];
+        return _positions[s_partition];
     }
 
     [Benchmark]
@@ -126,12 +126,12 @@ public class ConsumerFollowerOffsetRetryBenchmarks
 
     private long Run(int brokerId, ErrorCode error)
     {
-        _positions[Partition] = 42;
-        _setPosition(Partition, 42, false);
+        _positions[s_partition] = 42;
+        _setPosition(s_partition, 42, false);
         _leader.Error = brokerId == 1 ? error : ErrorCode.None;
         _follower.Error = brokerId == 2 ? error : ErrorCode.None;
         Fetch(brokerId);
-        return _positions[Partition];
+        return _positions[s_partition];
     }
 
     private void Fetch(int brokerId)

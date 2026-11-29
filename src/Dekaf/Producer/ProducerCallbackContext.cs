@@ -3,24 +3,24 @@ namespace Dekaf.Producer;
 internal static class ProducerCallbackContext
 {
     [ThreadStatic]
-    private static bool t_isInDeliveryCallback;
+    private static bool s_threadIsInDeliveryCallback;
 
-    internal static bool IsInDeliveryCallback => t_isInDeliveryCallback;
+    internal static bool IsInDeliveryCallback => s_threadIsInDeliveryCallback;
 
     internal static void Invoke(
         Action<RecordMetadata, Exception?> callback,
         RecordMetadata metadata,
         Exception? exception)
     {
-        bool previous = t_isInDeliveryCallback;
-        t_isInDeliveryCallback = true;
+        bool previous = s_threadIsInDeliveryCallback;
+        s_threadIsInDeliveryCallback = true;
         try
         {
             callback(metadata, exception);
         }
         finally
         {
-            t_isInDeliveryCallback = previous;
+            s_threadIsInDeliveryCallback = previous;
         }
     }
 }

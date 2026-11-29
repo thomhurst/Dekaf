@@ -5,8 +5,8 @@ namespace Dekaf.Tests.Unit.Networking;
 
 public sealed class DnsPreferenceLifetimeTests
 {
-    private static readonly IPAddress First = IPAddress.Parse("192.0.2.10");
-    private static readonly IPAddress Second = IPAddress.Parse("192.0.2.11");
+    private static readonly IPAddress s_first = IPAddress.Parse("192.0.2.10");
+    private static readonly IPAddress s_second = IPAddress.Parse("192.0.2.11");
 
     [Test]
     [Arguments(false)]
@@ -17,13 +17,13 @@ public sealed class DnsPreferenceLifetimeTests
         string[] hosts = Enumerable.Range(0, 4096).Select(index => $"broker-{index}.example").ToArray();
         if (concurrent)
         {
-            Parallel.For(0, hosts.Length, index => resolver.MarkSuccessful(hosts[index], 9092, ClientDnsLookup.UseAllDnsIps, Second));
+            Parallel.For(0, hosts.Length, index => resolver.MarkSuccessful(hosts[index], 9092, ClientDnsLookup.UseAllDnsIps, s_second));
         }
         else
         {
             foreach (string host in hosts)
             {
-                resolver.MarkSuccessful(host, 9092, ClientDnsLookup.UseAllDnsIps, Second);
+                resolver.MarkSuccessful(host, 9092, ClientDnsLookup.UseAllDnsIps, s_second);
             }
         }
 
@@ -32,7 +32,7 @@ public sealed class DnsPreferenceLifetimeTests
         foreach (string host in hosts)
         {
             IReadOnlyList<ClientDnsEndpoint> endpoints = await resolver.ResolveAsync(host, 9092, ClientDnsLookup.UseAllDnsIps, default);
-            if (endpoints[0].Address.Equals(Second))
+            if (endpoints[0].Address.Equals(s_second))
             {
                 retained++;
             }
@@ -41,26 +41,26 @@ public sealed class DnsPreferenceLifetimeTests
         await Assert.That(retained).IsGreaterThan(0);
         await Assert.That(retained).IsLessThanOrEqualTo(1024);
 
-        resolver.MarkSuccessful("most-recent.example", 9092, ClientDnsLookup.UseAllDnsIps, Second);
+        resolver.MarkSuccessful("most-recent.example", 9092, ClientDnsLookup.UseAllDnsIps, s_second);
         IReadOnlyList<ClientDnsEndpoint> latest = await resolver.ResolveAsync("most-recent.example", 9092, ClientDnsLookup.UseAllDnsIps, default);
-        await Assert.That(latest[0].Address).IsEqualTo(Second);
+        await Assert.That(latest[0].Address).IsEqualTo(s_second);
     }
 
     [Test]
     public async Task DuplicateAddresses_PreserveDnsOrderAndUniqueEndpoints()
     {
-        var lookup = new Lookup { Addresses = [First, IPAddress.Parse("192.0.2.10"), Second, Second] };
+        var lookup = new Lookup { Addresses = [s_first, IPAddress.Parse("192.0.2.10"), s_second, s_second] };
         var resolver = new ClientDnsEndpointResolver(lookup);
         IReadOnlyList<ClientDnsEndpoint> endpoints = await resolver.ResolveAsync("duplicates.example", 9092, ClientDnsLookup.UseAllDnsIps, default);
         await Assert.That(endpoints.Count).IsEqualTo(2);
-        await Assert.That(endpoints[0].Address).IsEqualTo(First);
-        await Assert.That(endpoints[1].Address).IsEqualTo(Second);
+        await Assert.That(endpoints[0].Address).IsEqualTo(s_first);
+        await Assert.That(endpoints[1].Address).IsEqualTo(s_second);
 
-        resolver.MarkSuccessful("duplicates.example", 9092, ClientDnsLookup.UseAllDnsIps, Second);
+        resolver.MarkSuccessful("duplicates.example", 9092, ClientDnsLookup.UseAllDnsIps, s_second);
         endpoints = await resolver.ResolveAsync("duplicates.example", 9092, ClientDnsLookup.UseAllDnsIps, default);
         await Assert.That(endpoints.Count).IsEqualTo(2);
-        await Assert.That(endpoints[0].Address).IsEqualTo(Second);
-        await Assert.That(endpoints[1].Address).IsEqualTo(First);
+        await Assert.That(endpoints[0].Address).IsEqualTo(s_second);
+        await Assert.That(endpoints[1].Address).IsEqualTo(s_first);
     }
 
     [Test]
@@ -69,11 +69,11 @@ public sealed class DnsPreferenceLifetimeTests
         var resolver = new ClientDnsEndpointResolver(new Lookup());
         for (int index = 0; index < 10000; index++)
         {
-            resolver.MarkSuccessful("stable.example", 9092, ClientDnsLookup.UseAllDnsIps, index % 2 == 0 ? First : Second);
+            resolver.MarkSuccessful("stable.example", 9092, ClientDnsLookup.UseAllDnsIps, index % 2 == 0 ? s_first : s_second);
         }
 
         IReadOnlyList<ClientDnsEndpoint> endpoints = await resolver.ResolveAsync("stable.example", 9092, ClientDnsLookup.UseAllDnsIps, default);
-        await Assert.That(endpoints[0].Address).IsEqualTo(Second);
+        await Assert.That(endpoints[0].Address).IsEqualTo(s_second);
     }
 
     [Test]
@@ -81,17 +81,17 @@ public sealed class DnsPreferenceLifetimeTests
     {
         var lookup = new Lookup();
         var resolver = new ClientDnsEndpointResolver(lookup);
-        resolver.MarkSuccessful("alias.example", 9092, ClientDnsLookup.UseAllDnsIps, Second);
+        resolver.MarkSuccessful("alias.example", 9092, ClientDnsLookup.UseAllDnsIps, s_second);
         IReadOnlyList<ClientDnsEndpoint> otherPort = await resolver.ResolveAsync("alias.example", 9093, ClientDnsLookup.UseAllDnsIps, default);
         IReadOnlyList<ClientDnsEndpoint> canonical = await resolver.ResolveAsync("alias.example", 9092, ClientDnsLookup.ResolveCanonicalBootstrapServersOnly, default);
-        await Assert.That(otherPort[0].Address).IsEqualTo(First);
-        await Assert.That(canonical[0].Address).IsEqualTo(First);
+        await Assert.That(otherPort[0].Address).IsEqualTo(s_first);
+        await Assert.That(canonical[0].Address).IsEqualTo(s_first);
         await Assert.That(canonical[0].TargetHost).IsEqualTo("canonical.example");
 
-        lookup.Addresses = [First];
+        lookup.Addresses = [s_first];
         IReadOnlyList<ClientDnsEndpoint> changed = await resolver.ResolveAsync("alias.example", 9092, ClientDnsLookup.UseAllDnsIps, default);
         await Assert.That(changed.Count).IsEqualTo(1);
-        await Assert.That(changed[0].Address).IsEqualTo(First);
+        await Assert.That(changed[0].Address).IsEqualTo(s_first);
     }
 
     private sealed class Lookup : IDnsLookup
@@ -99,7 +99,7 @@ public sealed class DnsPreferenceLifetimeTests
         internal IPAddress[] Addresses
         {
             get; set;
-        } = [First, Second];
+        } = [s_first, s_second];
         public ValueTask<IPAddress[]> GetHostAddressesAsync(string host, CancellationToken cancellationToken)
         {
             return ValueTask.FromResult(Addresses);

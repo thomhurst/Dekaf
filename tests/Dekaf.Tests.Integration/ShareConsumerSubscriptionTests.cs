@@ -260,7 +260,7 @@ public sealed class ShareConsumerSubscriptionTests(KafkaTestContainer kafka) : K
         string group = $"share-missing-topic-{Guid.NewGuid():N}";
         // Share groups take their session timeout from the broker; the client value is only
         // the join deadline, so a short one keeps this test fast.
-        const int joinDeadlineMs = 3_000;
+        const int JoinDeadlineMs = 3_000;
         await using IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
         await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
@@ -270,13 +270,13 @@ public sealed class ShareConsumerSubscriptionTests(KafkaTestContainer kafka) : K
         });
         await using IKafkaShareConsumer<string, string> consumer = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
-            .WithSessionTimeoutMs(joinDeadlineMs).SubscribeTo(topic).BuildAsync();
+            .WithSessionTimeoutMs(JoinDeadlineMs).SubscribeTo(topic).BuildAsync();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         var received = new List<string>();
         Task poll = ConsumeAsync();
 
         // Idle through several join deadlines; a join timeout would complete the poll.
-        var idle = Task.Delay(TimeSpan.FromMilliseconds(joinDeadlineMs * 3), timeout.Token);
+        var idle = Task.Delay(TimeSpan.FromMilliseconds(JoinDeadlineMs * 3), timeout.Token);
         if (await Task.WhenAny(poll, idle) == poll)
         {
             await poll;

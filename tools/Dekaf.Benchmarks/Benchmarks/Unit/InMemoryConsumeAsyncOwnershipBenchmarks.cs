@@ -14,7 +14,7 @@ public class InMemoryConsumeAsyncOwnershipBenchmarks
     private const string HeaderTopic = "in-memory-consume-async-ownership-headers";
     private const string GroupId = "in-memory-consume-async-ownership-group";
     private const int NormalRecordCount = 16_384;
-    private static readonly TopicPartition Partition = new(Topic, 0);
+    private static readonly TopicPartition s_partition = new(Topic, 0);
 
     private InMemoryConsumer<Ignore, Ignore> _normalConsumer = null!;
     private CancellationTokenSource _normalCancellation = null!;

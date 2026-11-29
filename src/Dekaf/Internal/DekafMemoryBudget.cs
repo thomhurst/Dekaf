@@ -54,14 +54,14 @@ public static class DekafMemoryBudget
     // with headroom for a co-located consumer when GC memory info is unavailable.
     private const ulong FallbackBudgetBytes = 320UL * 1024 * 1024;
 
-    private static readonly object _lock = new();
-    private static readonly MemoryBudgetDispatcher _dispatcher = new();
-    private static ulong? _explicitBudget;
-    private static double _percentOfAvailable = DefaultPercentOfAvailable;
-    private static ulong _explicitlyReserved;
+    private static readonly object s_lock = new();
+    private static readonly MemoryBudgetDispatcher s_dispatcher = new();
+    private static ulong? s_explicitBudget;
+    private static double s_percentOfAvailable = DefaultPercentOfAvailable;
+    private static ulong s_explicitlyReserved;
 
-    private static readonly List<IBudgetedInstance> _producers = new();
-    private static readonly List<IBudgetedInstance> _consumers = new();
+    private static readonly List<IBudgetedInstance> s_producers = new();
+    private static readonly List<IBudgetedInstance> s_consumers = new();
 
     internal static IDekafMemoryBudget Global
     {
@@ -86,7 +86,7 @@ public static class DekafMemoryBudget
     {
         get
         {
-            lock (_lock)
+            lock (s_lock)
             {
                 return ComputeTotalBudgetUnlocked();
             }
@@ -111,13 +111,13 @@ public static class DekafMemoryBudget
     public static void SetBudget(ulong bytes)
     {
         ArgumentOutOfRangeException.ThrowIfZero(bytes);
-        lock (_lock)
+        lock (s_lock)
         {
-            _explicitBudget = bytes;
+            s_explicitBudget = bytes;
             ScheduleRebalanceUnlocked();
         }
 
-        _dispatcher.Dispatch();
+        s_dispatcher.Dispatch();
     }
 
     /// <summary>
@@ -131,34 +131,34 @@ public static class DekafMemoryBudget
                 "Must be in the range (0.0, 1.0].");
         }
 
-        lock (_lock)
+        lock (s_lock)
         {
-            _explicitBudget = null;
-            _percentOfAvailable = percentOfAvailable;
+            s_explicitBudget = null;
+            s_percentOfAvailable = percentOfAvailable;
             ScheduleRebalanceUnlocked();
         }
 
-        _dispatcher.Dispatch();
+        s_dispatcher.Dispatch();
     }
 
     internal static void RegisterProducer(IBudgetedInstance instance)
     {
-        lock (_lock)
+        lock (s_lock)
         {
-            _producers.Add(instance);
+            s_producers.Add(instance);
             ScheduleRebalanceUnlocked();
         }
 
-        _dispatcher.Dispatch();
+        s_dispatcher.Dispatch();
     }
 
     internal static void UnregisterProducer(IBudgetedInstance instance)
     {
         try
         {
-            lock (_lock)
+            lock (s_lock)
             {
-                if (!_producers.Remove(instance))
+                if (!s_producers.Remove(instance))
                 {
                     return;
                 }
@@ -166,7 +166,7 @@ public static class DekafMemoryBudget
                 ScheduleRebalanceUnlocked();
             }
 
-            _dispatcher.Dispatch();
+            s_dispatcher.Dispatch();
         }
         catch (Exception ex)
         {
@@ -182,22 +182,22 @@ public static class DekafMemoryBudget
 
     internal static void RegisterConsumer(IBudgetedInstance instance)
     {
-        lock (_lock)
+        lock (s_lock)
         {
-            _consumers.Add(instance);
+            s_consumers.Add(instance);
             ScheduleRebalanceUnlocked();
         }
 
-        _dispatcher.Dispatch();
+        s_dispatcher.Dispatch();
     }
 
     internal static void UnregisterConsumer(IBudgetedInstance instance)
     {
         try
         {
-            lock (_lock)
+            lock (s_lock)
             {
-                if (!_consumers.Remove(instance))
+                if (!s_consumers.Remove(instance))
                 {
                     return;
                 }
@@ -205,7 +205,7 @@ public static class DekafMemoryBudget
                 ScheduleRebalanceUnlocked();
             }
 
-            _dispatcher.Dispatch();
+            s_dispatcher.Dispatch();
         }
         catch (Exception ex)
         {
@@ -225,28 +225,28 @@ public static class DekafMemoryBudget
     /// </summary>
     internal static void ReserveExplicit(ulong bytes)
     {
-        lock (_lock)
+        lock (s_lock)
         {
-            _explicitlyReserved += bytes;
+            s_explicitlyReserved += bytes;
             ScheduleRebalanceUnlocked();
         }
 
-        _dispatcher.Dispatch();
+        s_dispatcher.Dispatch();
     }
 
     internal static void ReleaseExplicit(ulong bytes)
     {
         try
         {
-            lock (_lock)
+            lock (s_lock)
             {
-                _explicitlyReserved = _explicitlyReserved >= bytes
-                    ? _explicitlyReserved - bytes
+                s_explicitlyReserved = s_explicitlyReserved >= bytes
+                    ? s_explicitlyReserved - bytes
                     : 0;
                 ScheduleRebalanceUnlocked();
             }
 
-            _dispatcher.Dispatch();
+            s_dispatcher.Dispatch();
         }
         catch (Exception ex)
         {
@@ -265,22 +265,22 @@ public static class DekafMemoryBudget
     /// </summary>
     internal static void ResetForTesting()
     {
-        lock (_lock)
+        lock (s_lock)
         {
-            _explicitBudget = null;
-            _percentOfAvailable = DefaultPercentOfAvailable;
-            _explicitlyReserved = 0;
-            _producers.Clear();
-            _consumers.Clear();
+            s_explicitBudget = null;
+            s_percentOfAvailable = DefaultPercentOfAvailable;
+            s_explicitlyReserved = 0;
+            s_producers.Clear();
+            s_consumers.Clear();
             OnBookkeepingError = null;
         }
     }
 
     private static ulong ComputeTotalBudgetUnlocked()
     {
-        if (_explicitBudget.HasValue)
+        if (s_explicitBudget.HasValue)
         {
-            return _explicitBudget.Value;
+            return s_explicitBudget.Value;
         }
 
         ulong available = (ulong)GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
@@ -289,13 +289,13 @@ public static class DekafMemoryBudget
             return FallbackBudgetBytes;
         }
 
-        return (ulong)(available * _percentOfAvailable);
+        return (ulong)(available * s_percentOfAvailable);
     }
 
     private static ulong AutoBudgetUnlocked()
     {
         ulong total = ComputeTotalBudgetUnlocked();
-        return total > _explicitlyReserved ? total - _explicitlyReserved : 0;
+        return total > s_explicitlyReserved ? total - s_explicitlyReserved : 0;
     }
 
     /// <summary>
@@ -305,11 +305,11 @@ public static class DekafMemoryBudget
     /// </summary>
     internal static ulong PreviewProducerLimit()
     {
-        lock (_lock)
+        lock (s_lock)
         {
-            int producerCount = _producers.Count + 1;
+            int producerCount = s_producers.Count + 1;
             ulong auto = AutoBudgetUnlocked();
-            ulong share = _consumers.Count == 0 ? auto : (ulong)(auto * ProducerShareWhenBoth);
+            ulong share = s_consumers.Count == 0 ? auto : (ulong)(auto * ProducerShareWhenBoth);
             ulong perInstance = share / (ulong)producerCount / (ulong)ProducerOverheadDivisor;
             return Math.Max(perInstance, ProducerFloorBytes);
         }
@@ -320,47 +320,47 @@ public static class DekafMemoryBudget
     /// </summary>
     internal static ulong PreviewConsumerLimit()
     {
-        lock (_lock)
+        lock (s_lock)
         {
-            int consumerCount = _consumers.Count + 1;
+            int consumerCount = s_consumers.Count + 1;
             ulong auto = AutoBudgetUnlocked();
-            ulong share = _producers.Count == 0 ? auto : (ulong)(auto * ConsumerShareWhenBoth);
+            ulong share = s_producers.Count == 0 ? auto : (ulong)(auto * ConsumerShareWhenBoth);
             return Math.Max(share / (ulong)consumerCount, ConsumerFloorBytes);
         }
     }
 
     private static ulong ComputePerProducerLimitUnlocked()
     {
-        if (_producers.Count == 0)
+        if (s_producers.Count == 0)
         {
             return 0;
         }
 
         ulong auto = AutoBudgetUnlocked();
-        ulong share = _consumers.Count == 0 ? auto : (ulong)(auto * ProducerShareWhenBoth);
-        ulong perInstance = share / (ulong)_producers.Count / (ulong)ProducerOverheadDivisor;
+        ulong share = s_consumers.Count == 0 ? auto : (ulong)(auto * ProducerShareWhenBoth);
+        ulong perInstance = share / (ulong)s_producers.Count / (ulong)ProducerOverheadDivisor;
         return Math.Max(perInstance, ProducerFloorBytes);
     }
 
     private static ulong ComputePerConsumerLimitUnlocked()
     {
-        if (_consumers.Count == 0)
+        if (s_consumers.Count == 0)
         {
             return 0;
         }
 
         ulong auto = AutoBudgetUnlocked();
-        ulong share = _producers.Count == 0 ? auto : (ulong)(auto * ConsumerShareWhenBoth);
-        ulong perInstance = share / (ulong)_consumers.Count;
+        ulong share = s_producers.Count == 0 ? auto : (ulong)(auto * ConsumerShareWhenBoth);
+        ulong perInstance = share / (ulong)s_consumers.Count;
         return Math.Max(perInstance, ConsumerFloorBytes);
     }
 
     private static void ScheduleRebalanceUnlocked()
     {
         // Publish while holding the budget lock so snapshot order matches state changes.
-        _dispatcher.Schedule(
-            _producers.ToArray(),
-            _consumers.ToArray(),
+        s_dispatcher.Schedule(
+            s_producers.ToArray(),
+            s_consumers.ToArray(),
             ComputePerProducerLimitUnlocked(),
             ComputePerConsumerLimitUnlocked());
     }

@@ -131,11 +131,11 @@ public abstract class KafkaTestContainer : IAsyncInitializer, IAsyncDisposable
     private async Task WaitForKafkaAsync()
     {
         Console.WriteLine("[KafkaTestContainer] Waiting for Kafka to be ready...");
-        const int maxAttempts = 30;
+        const int MaxAttempts = 30;
 
         BootstrapServerList.Endpoint endpoint = BootstrapServerList.Parse(BootstrapServers);
 
-        for (int attempt = 0; attempt < maxAttempts; attempt++)
+        for (int attempt = 0; attempt < MaxAttempts; attempt++)
         {
             try
             {
@@ -152,7 +152,7 @@ public abstract class KafkaTestContainer : IAsyncInitializer, IAsyncDisposable
             await Task.Delay(1000).ConfigureAwait(false);
         }
 
-        throw new InvalidOperationException($"Kafka not ready after {maxAttempts} attempts");
+        throw new InvalidOperationException($"Kafka not ready after {MaxAttempts} attempts");
     }
 
     /// <summary>

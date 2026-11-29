@@ -184,11 +184,11 @@ public class TopicProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest
     {
         // Arrange
         string topic = await KafkaContainer.CreateTestTopicAsync();
-        const int messageCount = 10;
+        const int MessageCount = 10;
 
         await using ITopicProducer<string, string> producer = await BuildTopicProducerAsync(topic);
 
-        (string?, string)[] messages = Enumerable.Range(0, messageCount)
+        (string?, string)[] messages = Enumerable.Range(0, MessageCount)
             .Select(i => ((string?)$"key-{i}", $"value-{i}"))
             .ToArray();
 
@@ -196,7 +196,7 @@ public class TopicProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest
         RecordMetadata[] results = await producer.ProduceAllAsync(messages);
 
         // Assert
-        await Assert.That(results).Count().IsEqualTo(messageCount);
+        await Assert.That(results).Count().IsEqualTo(MessageCount);
         foreach (RecordMetadata result in results)
         {
             await Assert.That(result.Topic).IsEqualTo(topic);
@@ -317,19 +317,19 @@ public class TopicProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest
     {
         // Arrange
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
-        const int messageCount = 100;
+        const int MessageCount = 100;
 
         await using ITopicProducer<string, string> producer = await BuildTopicProducerAsync(topic);
 
         // Act - produce concurrently
-        Task<RecordMetadata>[] tasks = Enumerable.Range(0, messageCount)
+        Task<RecordMetadata>[] tasks = Enumerable.Range(0, MessageCount)
             .Select(i => producer.ProduceAsync($"key-{i}", $"value-{i}", CancellationToken.None).AsTask())
             .ToArray();
 
         RecordMetadata[] results = await Task.WhenAll(tasks);
 
         // Assert
-        await Assert.That(results).Count().IsEqualTo(messageCount);
+        await Assert.That(results).Count().IsEqualTo(MessageCount);
         foreach (RecordMetadata result in results)
         {
             await Assert.That(result.Topic).IsEqualTo(topic);

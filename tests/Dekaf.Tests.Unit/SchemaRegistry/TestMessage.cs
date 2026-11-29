@@ -9,9 +9,9 @@ namespace Dekaf.Tests.Unit.SchemaRegistry;
 /// </summary>
 public sealed class TestMessage : IMessage<TestMessage>, IBufferMessage
 {
-    private static readonly MessageParser<TestMessage> _parser = new(() => new TestMessage());
-    private static readonly MessageDescriptor _descriptor;
-    private static readonly FileDescriptor _fileDescriptor;
+    private static readonly MessageParser<TestMessage> s_parser = new(() => new TestMessage());
+    private static readonly MessageDescriptor s_descriptor;
+    private static readonly FileDescriptor s_fileDescriptor;
     private UnknownFieldSet? _unknownFields;
 
     static TestMessage()
@@ -58,9 +58,9 @@ public sealed class TestMessage : IMessage<TestMessage>, IBufferMessage
         fileDescriptorProto.MessageType.Add(messageType);
 
         // Build the descriptor
-        _fileDescriptor = FileDescriptor.BuildFromByteStrings(
+        s_fileDescriptor = FileDescriptor.BuildFromByteStrings(
             [fileDescriptorProto.ToByteString()]).Single();
-        _descriptor = _fileDescriptor.MessageTypes[0];
+        s_descriptor = s_fileDescriptor.MessageTypes[0];
     }
 
     public int Id
@@ -76,10 +76,10 @@ public sealed class TestMessage : IMessage<TestMessage>, IBufferMessage
         get; set;
     }
 
-    public static MessageParser<TestMessage> Parser => _parser;
-    public static MessageDescriptor Descriptor => _descriptor;
+    public static MessageParser<TestMessage> Parser => s_parser;
+    public static MessageDescriptor Descriptor => s_descriptor;
 
-    MessageDescriptor IMessage.Descriptor => _descriptor;
+    MessageDescriptor IMessage.Descriptor => s_descriptor;
 
     public int CalculateSize()
     {

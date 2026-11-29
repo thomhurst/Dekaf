@@ -15,7 +15,7 @@ public sealed class ProducerLimitBoundaryTests(KafkaTestContainer kafka) : Kafka
 {
     private const int BoundarySize = 1_024;
     private const int TraceparentValueLength = 55;
-    private static readonly Header[] InjectedTraceHeaders =
+    private static readonly Header[] s_injectedTraceHeaders =
         [new("traceparent", new byte[TraceparentValueLength])];
 
     [Test]
@@ -236,8 +236,8 @@ public sealed class ProducerLimitBoundaryTests(KafkaTestContainer kafka) : Kafka
             keyLength: 0,
             isValueNull: false,
             valueLength: payloadLength,
-            headers: InjectedTraceHeaders,
-            headerCount: InjectedTraceHeaders.Length);
+            headers: s_injectedTraceHeaders,
+            headerCount: s_injectedTraceHeaders.Length);
         return RecordBatch.TotalBatchHeaderSize + Record.VarIntSize(bodySize) + bodySize;
     }
 

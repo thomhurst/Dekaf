@@ -4,10 +4,10 @@ namespace Dekaf.Testing;
 
 public sealed partial class InMemoryAdminClient : IGroupListingAdminClient
 {
-    private static readonly string[] ConsumerGroupTypes = ["consumer", "classic"];
-    private static readonly string[] ConsumerProtocolTypes = ["consumer", ""];
-    private static readonly string[] ShareGroupTypes = ["share"];
-    private static readonly string[] StreamsGroupTypes = ["streams"];
+    private static readonly string[] s_consumerGroupTypes = ["consumer", "classic"];
+    private static readonly string[] s_consumerProtocolTypes = ["consumer", ""];
+    private static readonly string[] s_shareGroupTypes = ["share"];
+    private static readonly string[] s_streamsGroupTypes = ["streams"];
 
     public ValueTask<IReadOnlyList<GroupListing>> ListGroupsAsync(
         ListGroupsOptions? options = null,

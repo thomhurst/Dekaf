@@ -16,7 +16,7 @@ public class PartitionedShutdownBenchmarks
 {
     private const int RecordCount = 1024;
     private const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
-    private static readonly TimeSpan SafetyTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan s_safetyTimeout = TimeSpan.FromSeconds(10);
     private PartitionedConsumerRuntime<string, string> _runtime = null!;
     private PartitionLane<string, string> _lane = null!;
     private Func<ValueTask> _stop = null!;
@@ -41,7 +41,7 @@ public class PartitionedShutdownBenchmarks
         {
             CommitPolicy = PartitionCommitPolicy.UserManaged,
             StopPolicy = PartitionStopPolicy.Drain,
-            StopTimeout = SafetyTimeout
+            StopTimeout = s_safetyTimeout
         }, null);
         Type runtimeType = _runtime.GetType();
         _stop = runtimeType.GetMethod("StopAllBoundedAsync", PrivateInstance)!
@@ -96,7 +96,7 @@ public class PartitionedShutdownBenchmarks
                 context.MarkProcessed(record);
             }
         });
-        started.Task.WaitAsync(SafetyTimeout).GetAwaiter().GetResult();
+        started.Task.WaitAsync(s_safetyTimeout).GetAwaiter().GetResult();
     }
 
     [Benchmark]
@@ -116,7 +116,7 @@ public class PartitionedShutdownBenchmarks
         {
             // Also release and observe the handler if the measured operation failed.
             _release.TrySetResult();
-            Exception? failure = _lane.StopAsync(PartitionStopPolicy.Cancel, SafetyTimeout)
+            Exception? failure = _lane.StopAsync(PartitionStopPolicy.Cancel, s_safetyTimeout)
                 .AsTask().GetAwaiter().GetResult();
             _backpressure.GetAwaiter().GetResult();
             if (failure is not null || _processorFailure is not null)

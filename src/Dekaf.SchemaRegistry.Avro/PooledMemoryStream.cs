@@ -8,7 +8,7 @@ namespace Dekaf.SchemaRegistry.Avro;
 /// </summary>
 internal sealed class PooledMemoryStream : Stream
 {
-    private static readonly byte[] EmptyBuffer = [];
+    private static readonly byte[] s_emptyBuffer = [];
 
     private byte[] _buffer;
     private int _origin;
@@ -23,7 +23,7 @@ internal sealed class PooledMemoryStream : Stream
     /// <param name="initialBuffer">The initial buffer (should be rented from ArrayPool).</param>
     public PooledMemoryStream(byte[] initialBuffer)
     {
-        _buffer = EmptyBuffer;
+        _buffer = s_emptyBuffer;
         Reset(initialBuffer);
     }
 
@@ -34,7 +34,7 @@ internal sealed class PooledMemoryStream : Stream
     /// <param name="length">The number of valid bytes in the buffer.</param>
     public PooledMemoryStream(byte[] buffer, int length)
     {
-        _buffer = EmptyBuffer;
+        _buffer = s_emptyBuffer;
         Reset(buffer, length);
     }
 
@@ -84,7 +84,7 @@ internal sealed class PooledMemoryStream : Stream
     {
         ReleaseOwnedBuffer();
 
-        _buffer = EmptyBuffer;
+        _buffer = s_emptyBuffer;
         _origin = 0;
         _position = 0;
         _length = 0;
@@ -324,7 +324,7 @@ internal sealed class PooledMemoryStream : Stream
             ReleaseOwnedBuffer();
         }
 
-        _buffer = EmptyBuffer;
+        _buffer = s_emptyBuffer;
         _origin = 0;
         _disposed = true;
         base.Dispose(disposing);

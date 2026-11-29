@@ -16,9 +16,9 @@ internal sealed class ConsumerConnectionScaler : IDisposable
     /// </summary>
     internal const int MaxFetchConnectionsPerBroker = 8;
 
-    private static readonly TimeSpan ScaleUpSustained = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan ScaleDownSustained = TimeSpan.FromSeconds(120);
-    private static readonly TimeSpan Cooldown = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan s_scaleUpSustained = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan s_scaleDownSustained = TimeSpan.FromSeconds(120);
+    private static readonly TimeSpan s_cooldown = TimeSpan.FromSeconds(5);
 
     private readonly int _initialConnectionCount;
     private readonly int _maxConnectionCount;
@@ -116,14 +116,14 @@ internal sealed class ConsumerConnectionScaler : IDisposable
                 return;
             }
 
-            if (_lastScaleTimestamp != 0 && Stopwatch.GetElapsedTime(_lastScaleTimestamp, now) < Cooldown)
+            if (_lastScaleTimestamp != 0 && Stopwatch.GetElapsedTime(_lastScaleTimestamp, now) < s_cooldown)
             {
                 return;
             }
 
             if (_saturationStartTimestamp != 0
                 && _currentConnectionCount < _maxConnectionCount
-                && Stopwatch.GetElapsedTime(_saturationStartTimestamp, now) >= ScaleUpSustained)
+                && Stopwatch.GetElapsedTime(_saturationStartTimestamp, now) >= s_scaleUpSustained)
             {
                 Interlocked.Increment(ref _currentConnectionCount);
                 _saturationStartTimestamp = 0;
@@ -132,7 +132,7 @@ internal sealed class ConsumerConnectionScaler : IDisposable
             }
             else if (_lowUtilizationStartTimestamp != 0
                 && _currentConnectionCount > _initialConnectionCount
-                && Stopwatch.GetElapsedTime(_lowUtilizationStartTimestamp, now) >= ScaleDownSustained)
+                && Stopwatch.GetElapsedTime(_lowUtilizationStartTimestamp, now) >= s_scaleDownSustained)
             {
                 Interlocked.Decrement(ref _currentConnectionCount);
                 _lowUtilizationStartTimestamp = 0;

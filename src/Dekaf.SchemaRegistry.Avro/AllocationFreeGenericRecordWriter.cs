@@ -10,8 +10,8 @@ namespace Dekaf.SchemaRegistry.Avro;
 internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchema schema)
 {
     private const int StackBufferSize = 256;
-    private static readonly DateTime UnixEpoch = new(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-    private static readonly DateTime LocalUnixEpoch = new(1970, 1, 1, 0, 0, 0, DateTimeKind.Unspecified);
+    private static readonly DateTime s_unixEpoch = new(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime s_localUnixEpoch = new(1970, 1, 1, 0, 0, 0, DateTimeKind.Unspecified);
     private readonly global::Avro.RecordSchema _schema = schema;
     private readonly WriterCache _writerCache = WriterCache.Create(schema);
 
@@ -1036,19 +1036,19 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
         switch (schema.LogicalType)
         {
             case Date:
-                encoder.WriteInt((value.Date - UnixEpoch).Days);
+                encoder.WriteInt((value.Date - s_unixEpoch).Days);
                 return;
             case TimestampMillisecond:
-                encoder.WriteLong((long)(value.ToUniversalTime() - UnixEpoch).TotalMilliseconds);
+                encoder.WriteLong((long)(value.ToUniversalTime() - s_unixEpoch).TotalMilliseconds);
                 return;
             case TimestampMicrosecond:
-                encoder.WriteLong((value.ToUniversalTime() - UnixEpoch).Ticks / 10);
+                encoder.WriteLong((value.ToUniversalTime() - s_unixEpoch).Ticks / 10);
                 return;
             case LocalTimestampMillisecond:
-                encoder.WriteLong((long)(AsLocalWallClock(value) - LocalUnixEpoch).TotalMilliseconds);
+                encoder.WriteLong((long)(AsLocalWallClock(value) - s_localUnixEpoch).TotalMilliseconds);
                 return;
             case LocalTimestampMicrosecond:
-                encoder.WriteLong((AsLocalWallClock(value) - LocalUnixEpoch).Ticks / 10);
+                encoder.WriteLong((AsLocalWallClock(value) - s_localUnixEpoch).Ticks / 10);
                 return;
             default:
                 throw TypeMismatch(value, schema.LogicalTypeName);

@@ -145,8 +145,8 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
     {
         string topic = await oauthKafka.CreateTestTopicAsync();
         string groupId = $"oauth-roundtrip-group-{Guid.NewGuid():N}";
-        const string expectedKey = "oauth-roundtrip-key";
-        const string expectedValue = "oauth-roundtrip-value";
+        const string ExpectedKey = "oauth-roundtrip-key";
+        const string ExpectedValue = "oauth-roundtrip-value";
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(oauthKafka.BootstrapServers)
@@ -159,8 +159,8 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
         RecordMetadata produceResult = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
-            Key = expectedKey,
-            Value = expectedValue
+            Key = ExpectedKey,
+            Value = ExpectedValue
         }, CancellationToken.None);
 
         await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
@@ -181,8 +181,8 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
 
         await Assert.That(consumeResult).IsNotNull();
         ConsumeResult<string, string> record = consumeResult!.Value;
-        await Assert.That(record.Key).IsEqualTo(expectedKey);
-        await Assert.That(record.Value).IsEqualTo(expectedValue);
+        await Assert.That(record.Key).IsEqualTo(ExpectedKey);
+        await Assert.That(record.Value).IsEqualTo(ExpectedValue);
     }
 
     [Test]

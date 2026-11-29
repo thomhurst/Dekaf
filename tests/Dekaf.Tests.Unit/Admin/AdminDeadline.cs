@@ -9,7 +9,7 @@ namespace Dekaf.Tests.Unit.Admin;
 /// </summary>
 internal static class AdminDeadline
 {
-    private static readonly FieldInfo Source = typeof(CancellationToken).GetField("_source", BindingFlags.Instance | BindingFlags.NonPublic)
+    private static readonly FieldInfo s_source = typeof(CancellationToken).GetField("_source", BindingFlags.Instance | BindingFlags.NonPublic)
         ?? throw new MissingFieldException(nameof(CancellationToken), "_source");
 
     /// <summary>
@@ -19,6 +19,6 @@ internal static class AdminDeadline
     /// </summary>
     public static void Expire(CancellationToken token)
     {
-        ((CancellationTokenSource)Source.GetValue(token)!).Cancel();
+        ((CancellationTokenSource)s_source.GetValue(token)!).Cancel();
     }
 }

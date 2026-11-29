@@ -305,7 +305,7 @@ public class AzureKeyVaultKmsProviderTests
     [Test]
     public async Task SameVersionAcrossKeys_RetainsBothEmbeddedVersionClients()
     {
-        const string otherKeyUri = "https://orders.vault.azure.net/keys/kek";
+        const string OtherKeyUri = "https://orders.vault.azure.net/keys/kek";
         CryptographyClient client = CreateClient(VersionedKeyUri);
         client.UnwrapKeyAsync(Arg.Any<KeyWrapAlgorithm>(), Arg.Any<byte[]>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromException<UnwrapResult>(new RequestFailedException(503, "Unavailable")));
@@ -319,7 +319,7 @@ public class AzureKeyVaultKmsProviderTests
                 .Throws<SchemaRegistryKmsException>();
             await Assert.That(async () => await provider.UnwrapKeyAsync(
                     ciphertext,
-                    CreateKeyReference(otherKeyUri)))
+                    CreateKeyReference(OtherKeyUri)))
                 .Throws<SchemaRegistryKmsException>();
         }
 

@@ -16,7 +16,7 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
     [Timeout(90_000)]
     public async Task SubscriptionProbe_DistinguishesUnconfiguredAndReadyClients(CancellationToken cancellationToken)
     {
-        const string metricName = "com.example.telemetry.readiness";
+        const string MetricName = "com.example.telemetry.readiness";
         string clientId = $"telemetry-readiness-{Guid.NewGuid():N}";
         Protocol.Messages.GetTelemetrySubscriptionsResponse unconfigured = await kafka.ReadSubscriptionAsync(clientId, cancellationToken);
         await Assert.That(unconfigured.ErrorCode).IsEqualTo(Protocol.ErrorCode.None);
@@ -28,14 +28,14 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
         {
             [new ConfigResource { Type = ConfigResourceType.ClientMetrics, Name = clientId }] =
             [
-                ConfigAlter.Set("metrics", metricName),
+                ConfigAlter.Set("metrics", MetricName),
                 ConfigAlter.Set("interval.ms", "500"),
                 ConfigAlter.Set("match", $"client_id={clientId}")
             ]
         }, cancellationToken: cancellationToken);
 
-        Protocol.Messages.GetTelemetrySubscriptionsResponse ready = await kafka.WaitForSubscriptionAsync(clientId, [metricName], 500, cancellationToken);
-        await Assert.That(ready.RequestedMetrics).Contains(metricName);
+        Protocol.Messages.GetTelemetrySubscriptionsResponse ready = await kafka.WaitForSubscriptionAsync(clientId, [MetricName], 500, cancellationToken);
+        await Assert.That(ready.RequestedMetrics).Contains(MetricName);
         await Assert.That(ready.PushIntervalMs).IsEqualTo(500);
     }
 
@@ -46,21 +46,21 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
     public async Task Producer_BrokerReceivesBuiltInAndApplicationMetrics(
         double applicationValue, CancellationToken cancellationToken)
     {
-        const string applicationName = "com.example.telemetry.integration.depth";
-        const string builtinName = "org.apache.kafka.producer.connection.creation.total";
+        const string ApplicationName = "com.example.telemetry.integration.depth";
+        const string BuiltinName = "org.apache.kafka.producer.connection.creation.total";
         string clientId = $"telemetry-receiver-{Guid.NewGuid():N}";
         await using IAdminClient admin = kafka.CreateAdminClient();
         await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
         {
             [new ConfigResource { Type = ConfigResourceType.ClientMetrics, Name = clientId }] =
             [
-                ConfigAlter.Set("metrics", $"{applicationName},{builtinName}"),
+                ConfigAlter.Set("metrics", $"{ApplicationName},{BuiltinName}"),
                 ConfigAlter.Set("interval.ms", "1000"),
                 ConfigAlter.Set("match", $"client_id={clientId}")
             ]
         }, cancellationToken: cancellationToken);
 
-        await kafka.WaitForSubscriptionAsync(clientId, [applicationName, builtinName], 1000, cancellationToken);
+        await kafka.WaitForSubscriptionAsync(clientId, [ApplicationName, BuiltinName], 1000, cancellationToken);
 
         Producer.IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
@@ -68,7 +68,7 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
             .WithClientRack("producer-rack")
             .WithTransactionalId(clientId + "-transaction")
             .RegisterMetricForSubscription(new ApplicationTelemetryMetric(
-                applicationName, ApplicationTelemetryMetricKind.Gauge, () => applicationValue))
+                ApplicationName, ApplicationTelemetryMetricKind.Gauge, () => applicationValue))
             .BuildAsync(cancellationToken);
         try
         {
@@ -77,8 +77,8 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
             ReceivedTelemetry received = await kafka.WaitForPayloadAsync(clientId, payload =>
             {
                 Metric[] metrics = Decode(payload);
-                return !payload.IsTerminating && metrics.Any(metric => metric.Name == applicationName)
-                    && metrics.Any(metric => metric.Name == builtinName);
+                return !payload.IsTerminating && metrics.Any(metric => metric.Name == ApplicationName)
+                    && metrics.Any(metric => metric.Name == BuiltinName);
             }, cancellationToken);
             await Assert.That(received.ClientInstanceId).IsEqualTo(identity!.Value);
             await Assert.That(received.Data.Length).IsGreaterThan(0);
@@ -90,8 +90,8 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
                 ["transactional_id"] = clientId + "-transaction"
             });
             Metric[] decoded = Decode(received);
-            Metric application = decoded.Single(metric => metric.Name == applicationName);
-            Metric builtin = decoded.Single(metric => metric.Name == builtinName);
+            Metric application = decoded.Single(metric => metric.Name == ApplicationName);
+            Metric builtin = decoded.Single(metric => metric.Name == BuiltinName);
             await Assert.That(builtin.Unit).IsEqualTo("1");
             await Assert.That(application.Gauge.DataPoints.Single().AsDouble).IsEqualTo(applicationValue);
             await Assert.That(builtin.Sum.IsMonotonic).IsTrue();
@@ -99,7 +99,7 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
 
             await producer.DisposeAsync();
             ReceivedTelemetry terminating = await kafka.WaitForPayloadAsync(clientId,
-                payload => payload.IsTerminating && Decode(payload).Any(metric => metric.Name == applicationName),
+                payload => payload.IsTerminating && Decode(payload).Any(metric => metric.Name == ApplicationName),
                 cancellationToken);
             await Assert.That(terminating.ClientInstanceId).IsEqualTo(identity.Value);
         }
@@ -116,20 +116,20 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
     public async Task ShareConsumer_BrokerReceivesApplicationMetric(
         double applicationValue, CancellationToken cancellationToken)
     {
-        const string applicationName = "com.example.telemetry.share.depth";
+        const string ApplicationName = "com.example.telemetry.share.depth";
         string clientId = $"share-telemetry-receiver-{Guid.NewGuid():N}";
         await using IAdminClient admin = kafka.CreateAdminClient();
         await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
         {
             [new ConfigResource { Type = ConfigResourceType.ClientMetrics, Name = clientId }] =
             [
-                ConfigAlter.Set("metrics", applicationName),
+                ConfigAlter.Set("metrics", ApplicationName),
                 ConfigAlter.Set("interval.ms", "1000"),
                 ConfigAlter.Set("match", $"client_id={clientId}")
             ]
         }, cancellationToken: cancellationToken);
 
-        await kafka.WaitForSubscriptionAsync(clientId, [applicationName], 1000, cancellationToken);
+        await kafka.WaitForSubscriptionAsync(clientId, [ApplicationName], 1000, cancellationToken);
 
         IKafkaShareConsumer<string, string> consumer = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
@@ -137,7 +137,7 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
             .WithGroupId(clientId + "-group")
             .WithRackId("share-rack")
             .RegisterMetricForSubscription(new ApplicationTelemetryMetric(
-                applicationName, ApplicationTelemetryMetricKind.Gauge, () => applicationValue,
+                ApplicationName, ApplicationTelemetryMetricKind.Gauge, () => applicationValue,
                 new Dictionary<string, string> { ["tenant"] = clientId }))
             .BuildAsync(cancellationToken);
         try
@@ -145,7 +145,7 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
             Guid? identity = ((IKafkaClientInstanceIdentity)consumer).ClientInstanceId;
             await Assert.That(identity).IsNotNull();
             ReceivedTelemetry received = await kafka.WaitForPayloadAsync(clientId,
-                payload => !payload.IsTerminating && Decode(payload).Any(metric => metric.Name == applicationName),
+                payload => !payload.IsTerminating && Decode(payload).Any(metric => metric.Name == ApplicationName),
                 cancellationToken);
             await Assert.That(received.ClientInstanceId).IsEqualTo(identity!.Value);
             await Assert.That(received.ContentType).IsEqualTo("OTLP");
@@ -154,7 +154,7 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
                 ["client_rack"] = "share-rack",
                 ["group_id"] = clientId + "-group"
             });
-            Metric application = Decode(received).Single(metric => metric.Name == applicationName);
+            Metric application = Decode(received).Single(metric => metric.Name == ApplicationName);
             NumberDataPoint point = application.Gauge.DataPoints.Single();
             await Assert.That(point.AsDouble).IsEqualTo(applicationValue);
             await Assert.That(point.Attributes.Single(attribute => attribute.Key == "tenant").Value.StringValue)
@@ -162,7 +162,7 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
 
             await consumer.DisposeAsync();
             ReceivedTelemetry terminating = await kafka.WaitForPayloadAsync(clientId,
-                payload => payload.IsTerminating && Decode(payload).Any(metric => metric.Name == applicationName),
+                payload => payload.IsTerminating && Decode(payload).Any(metric => metric.Name == ApplicationName),
                 cancellationToken);
             await Assert.That(terminating.ClientInstanceId).IsEqualTo(identity.Value);
         }
@@ -179,11 +179,11 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
     public async Task ShareConsumer_BrokerReceivesBuiltInsDuringFetchAndAcknowledgement(
         bool batchApi, CancellationToken cancellationToken)
     {
-        const string applicationName = "com.example.telemetry.share.processing";
-        const string recordsName = "org.apache.kafka.consumer.share.fetch.manager.records.consumed.total";
-        const string acknowledgementsName = "org.apache.kafka.consumer.share.fetch.manager.acknowledgements.send.total";
-        const string acknowledgementErrorsName = "org.apache.kafka.consumer.share.fetch.manager.acknowledgements.error.total";
-        const string fetchesName = "org.apache.kafka.consumer.share.fetch.manager.fetch.total";
+        const string ApplicationName = "com.example.telemetry.share.processing";
+        const string RecordsName = "org.apache.kafka.consumer.share.fetch.manager.records.consumed.total";
+        const string AcknowledgementsName = "org.apache.kafka.consumer.share.fetch.manager.acknowledgements.send.total";
+        const string AcknowledgementErrorsName = "org.apache.kafka.consumer.share.fetch.manager.acknowledgements.error.total";
+        const string FetchesName = "org.apache.kafka.consumer.share.fetch.manager.fetch.total";
         string clientId = $"share-builtins-{Guid.NewGuid():N}";
         string group = $"share-builtins-group-{Guid.NewGuid():N}";
         string topic = await kafka.CreateTestTopicAsync(partitions: 1);
@@ -192,7 +192,7 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
         {
             [new ConfigResource { Type = ConfigResourceType.ClientMetrics, Name = clientId }] =
             [
-                ConfigAlter.Set("metrics", $"{applicationName},{recordsName},{acknowledgementsName},{acknowledgementErrorsName},{fetchesName}"),
+                ConfigAlter.Set("metrics", $"{ApplicationName},{RecordsName},{AcknowledgementsName},{AcknowledgementErrorsName},{FetchesName}"),
                 ConfigAlter.Set("interval.ms", "1000"),
                 ConfigAlter.Set("match", $"client_id={clientId}")
             ],
@@ -200,7 +200,7 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
                 [ConfigAlter.Set("share.auto.offset.reset", "earliest")]
         }, cancellationToken: cancellationToken);
         await kafka.WaitForSubscriptionAsync(clientId,
-            [applicationName, recordsName, acknowledgementsName, acknowledgementErrorsName, fetchesName], 1000, cancellationToken);
+            [ApplicationName, RecordsName, AcknowledgementsName, AcknowledgementErrorsName, FetchesName], 1000, cancellationToken);
         await using Producer.IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers).BuildAsync(cancellationToken);
         await ShareConsumerTestHelper.ProduceAsync(producer, topic, count: 2);
@@ -208,7 +208,7 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
         await using IKafkaShareConsumer<string, string> consumer = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers).WithClientId(clientId).WithGroupId(group)
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit)
-            .RegisterMetricForSubscription(new ApplicationTelemetryMetric(applicationName,
+            .RegisterMetricForSubscription(new ApplicationTelemetryMetric(ApplicationName,
                 ApplicationTelemetryMetricKind.Gauge, () => Volatile.Read(ref applicationValue)))
             .BuildAsync(cancellationToken);
         // The probe confirms broker configuration. Wait for this consumer to export both
@@ -216,8 +216,8 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
         ReceivedTelemetry baseline = await kafka.WaitForPayloadAsync(clientId, payload =>
         {
             Metric[] metrics = Decode(payload);
-            return !payload.IsTerminating && metrics.Any(metric => metric.Name == recordsName)
-                && metrics.Any(metric => metric.Name == acknowledgementsName);
+            return !payload.IsTerminating && metrics.Any(metric => metric.Name == RecordsName)
+                && metrics.Any(metric => metric.Name == AcknowledgementsName);
         }, cancellationToken);
         Guid? identity = ((IKafkaClientInstanceIdentity)consumer).ClientInstanceId;
         await Assert.That(identity).IsEqualTo(baseline.ClientInstanceId);
@@ -258,14 +258,14 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
 
         string?[] expected = ["value-0", "value-1"];
         await Assert.That(values).IsEquivalentTo(expected);
-        foreach (string name in new[] { recordsName, acknowledgementsName })
+        foreach (string name in new[] { RecordsName, AcknowledgementsName })
         {
             ReceivedTelemetry received = await kafka.WaitForPayloadAsync(clientId, payload =>
                 !payload.IsTerminating && Decode(payload).Any(metric => metric.Name == name
                     && metric.Sum.DataPoints.Single().AsDouble > 0), cancellationToken);
             await Assert.That(received.ClientInstanceId).IsEqualTo(identity!.Value);
             Metric[] decoded = Decode(received);
-            await Assert.That(decoded.Single(metric => metric.Name == applicationName)
+            await Assert.That(decoded.Single(metric => metric.Name == ApplicationName)
                 .Gauge.DataPoints.Single().AsDouble).IsEqualTo(42d);
             await Assert.That(decoded.Single(metric => metric.Name == name).Sum.IsMonotonic).IsTrue();
         }
@@ -285,25 +285,25 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
         {
             Volatile.Write(ref applicationValue, marker);
             await kafka.WaitForPayloadAsync(clientId, payload => !payload.IsTerminating
-                && Decode(payload).Any(metric => metric.Name == applicationName
+                && Decode(payload).Any(metric => metric.Name == ApplicationName
                     && metric.Gauge.DataPoints.Single().AsDouble == marker), cancellationToken);
         }
 
         IReadOnlyList<ReceivedTelemetry> beforeClose = await kafka.ReadPayloadsAsync(clientId, cancellationToken);
-        double fetchesBeforeClose = ExportedTotal(beforeClose, fetchesName);
+        double fetchesBeforeClose = ExportedTotal(beforeClose, FetchesName);
         await Assert.That(fetchesBeforeClose).IsGreaterThan(0d);
         await consumer.DisposeAsync();
         ReceivedTelemetry terminating = await kafka.WaitForPayloadAsync(clientId,
-            payload => payload.IsTerminating && Decode(payload).Any(metric => metric.Name == fetchesName), cancellationToken);
+            payload => payload.IsTerminating && Decode(payload).Any(metric => metric.Name == FetchesName), cancellationToken);
         await Assert.That(terminating.ClientInstanceId).IsEqualTo(identity!.Value);
         IReadOnlyList<ReceivedTelemetry> finalPayloads = await kafka.ReadPayloadsAsync(clientId, cancellationToken);
         // Sum every delta: a periodic push may export the close fetch before termination.
         // This single-broker consumer sends exactly one session-close fetch.
-        await Assert.That(ExportedTotal(finalPayloads, fetchesName))
+        await Assert.That(ExportedTotal(finalPayloads, FetchesName))
             .IsEqualTo(fetchesBeforeClose + 1d);
-        await Assert.That(ExportedTotal(finalPayloads, acknowledgementsName))
+        await Assert.That(ExportedTotal(finalPayloads, AcknowledgementsName))
             .IsEqualTo(2d);
-        await Assert.That(ExportedTotal(finalPayloads, acknowledgementErrorsName))
+        await Assert.That(ExportedTotal(finalPayloads, AcknowledgementErrorsName))
             .IsEqualTo(0d);
     }
 
@@ -311,7 +311,7 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
     [Timeout(90_000)]
     public async Task Consumer_BrokerReceivesConfiguredAndCurrentMembershipResources(CancellationToken cancellationToken)
     {
-        const string metricName = "com.example.telemetry.membership";
+        const string MetricName = "com.example.telemetry.membership";
         string clientId = $"resource-consumer-{Guid.NewGuid():N}";
         string groupId = clientId + "-group";
         string topic = await kafka.CreateTestTopicAsync(partitions: 1);
@@ -320,12 +320,12 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
         {
             [new ConfigResource { Type = ConfigResourceType.ClientMetrics, Name = clientId }] =
             [
-                ConfigAlter.Set("metrics", metricName),
+                ConfigAlter.Set("metrics", MetricName),
                 ConfigAlter.Set("interval.ms", "500"),
                 ConfigAlter.Set("match", $"client_id={clientId}")
             ]
         }, cancellationToken: cancellationToken);
-        await kafka.WaitForSubscriptionAsync(clientId, [metricName], 500, cancellationToken);
+        await kafka.WaitForSubscriptionAsync(clientId, [MetricName], 500, cancellationToken);
         await using Producer.IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers).BuildAsync(cancellationToken);
         await producer.ProduceAsync(topic, "key", "value", cancellationToken);
@@ -333,10 +333,10 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
             .WithBootstrapServers(kafka.BootstrapServers).WithClientId(clientId)
             .WithGroupId(groupId).WithGroupInstanceId(clientId + "-instance").WithClientRack("consumer-rack")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
-            .RegisterMetricForSubscription(new(metricName, ApplicationTelemetryMetricKind.Gauge, static () => 1))
+            .RegisterMetricForSubscription(new(MetricName, ApplicationTelemetryMetricKind.Gauge, static () => 1))
             .BuildAsync(cancellationToken);
         ReceivedTelemetry beforeJoin = await kafka.WaitForPayloadAsync(clientId,
-            payload => !payload.IsTerminating && Decode(payload).Any(metric => metric.Name == metricName), cancellationToken);
+            payload => !payload.IsTerminating && Decode(payload).Any(metric => metric.Name == MetricName), cancellationToken);
         await Assert.That(ResourceAttributes(beforeJoin)).IsEquivalentTo(new Dictionary<string, string>
         {
             ["client_rack"] = "consumer-rack",
@@ -551,9 +551,9 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
         CancellationToken cancellationToken)
     {
         // Replace the ID-less bootstrap connection so node-tagged metrics have a known broker ID.
-        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-        var pool = (Networking.ConnectionPool)ownerType.GetField("_connectionPool", flags)!.GetValue(owner)!;
-        var metadata = (Metadata.MetadataManager)ownerType.GetField("_metadataManager", flags)!.GetValue(owner)!;
+        const System.Reflection.BindingFlags Flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var pool = (Networking.ConnectionPool)ownerType.GetField("_connectionPool", Flags)!.GetValue(owner)!;
+        var metadata = (Metadata.MetadataManager)ownerType.GetField("_metadataManager", Flags)!.GetValue(owner)!;
         int brokerId = metadata.GetEndpointsToTry().First(endpoint => endpoint.BrokerId >= 0).BrokerId;
         await pool.CloseAllAsync();
         Networking.IKafkaConnection connection = await pool.GetConnectionAsync(brokerId, cancellationToken);

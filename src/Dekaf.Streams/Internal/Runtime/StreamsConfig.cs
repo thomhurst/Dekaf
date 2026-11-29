@@ -86,23 +86,23 @@ internal static class StreamsMetrics
 {
     public const string MeterName = "Dekaf.Streams";
 
-    private static readonly Meter Meter = new(MeterName);
+    private static readonly Meter s_meter = new(MeterName);
 
     public static readonly Counter<long> RecordsProcessed =
-        Meter.CreateCounter<long>("dekaf.streams.records.processed", "{record}", "Records processed by tasks.");
+        s_meter.CreateCounter<long>("dekaf.streams.records.processed", "{record}", "Records processed by tasks.");
 
     public static readonly Counter<long> RecordsRestored =
-        Meter.CreateCounter<long>("dekaf.streams.records.restored", "{record}", "Changelog records applied while restoring state.");
+        s_meter.CreateCounter<long>("dekaf.streams.records.restored", "{record}", "Changelog records applied while restoring state.");
 
     public static readonly Counter<long> Commits =
-        Meter.CreateCounter<long>("dekaf.streams.commits", "{commit}", "Completed commits.");
+        s_meter.CreateCounter<long>("dekaf.streams.commits", "{commit}", "Completed commits.");
 
     public static readonly Counter<long> AbortedCommits =
-        Meter.CreateCounter<long>("dekaf.streams.commits.aborted", "{commit}", "Commits that were aborted; their tasks were restored and their input reprocessed.");
+        s_meter.CreateCounter<long>("dekaf.streams.commits.aborted", "{commit}", "Commits that were aborted; their tasks were restored and their input reprocessed.");
 
     public static readonly Histogram<double> CommitDuration =
-        Meter.CreateHistogram<double>("dekaf.streams.commit.duration", "s", "Time taken by a commit.");
+        s_meter.CreateHistogram<double>("dekaf.streams.commit.duration", "s", "Time taken by a commit.");
 
     public static readonly UpDownCounter<long> ActiveTasks =
-        Meter.CreateUpDownCounter<long>("dekaf.streams.tasks.active", "{task}", "Tasks currently owned and processing.");
+        s_meter.CreateUpDownCounter<long>("dekaf.streams.tasks.active", "{task}", "Tasks currently owned and processing.");
 }

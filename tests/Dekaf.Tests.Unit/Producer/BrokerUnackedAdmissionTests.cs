@@ -40,27 +40,27 @@ public sealed class BrokerUnackedAdmissionTests
     [Test]
     public async Task ColdStartAdmission_UsesOneBatchPerConfiguredConnection()
     {
-        const int batchSize = 1_024;
-        const int connectionsPerBroker = 3;
+        const int BatchSize = 1_024;
+        const int ConnectionsPerBroker = 3;
         ProducerOptions options = CreateOptions(
             capOverride: null,
-            batchSize: batchSize,
-            connectionsPerBroker: connectionsPerBroker);
+            batchSize: BatchSize,
+            connectionsPerBroker: ConnectionsPerBroker);
         await using var accumulator = new RecordAccumulator(
             options,
             resolveLeaderId: (_, _) => LeaderNodeId);
 
         BrokerUnackedByteBudget budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
 
-        await Assert.That(budget.BudgetBytes).IsEqualTo(batchSize * connectionsPerBroker);
+        await Assert.That(budget.BudgetBytes).IsEqualTo(BatchSize * ConnectionsPerBroker);
     }
 
     [Test]
     public async Task ColdStartAdmission_ExplicitCapOverrideKeepsControllerWindow()
     {
-        const int capOverride = 10_000;
+        const int CapOverride = 10_000;
         ProducerOptions options = CreateOptions(
-            capOverride,
+            CapOverride,
             batchSize: 1_024,
             connectionsPerBroker: 3);
         await using var accumulator = new RecordAccumulator(
@@ -69,16 +69,16 @@ public sealed class BrokerUnackedAdmissionTests
 
         BrokerUnackedByteBudget budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
 
-        await Assert.That(budget.BudgetBytes).IsEqualTo(capOverride);
+        await Assert.That(budget.BudgetBytes).IsEqualTo(CapOverride);
     }
 
     [Test]
     public async Task ColdStartAdmission_AcksNoneKeepsControllerWindow()
     {
-        const int batchSize = 1_024;
+        const int BatchSize = 1_024;
         ProducerOptions options = CreateOptions(
             capOverride: null,
-            batchSize: batchSize,
+            batchSize: BatchSize,
             acks: Acks.None);
         await using var accumulator = new RecordAccumulator(
             options,
@@ -86,7 +86,7 @@ public sealed class BrokerUnackedAdmissionTests
 
         BrokerUnackedByteBudget budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
 
-        await Assert.That(budget.BudgetBytes).IsEqualTo(batchSize * 16);
+        await Assert.That(budget.BudgetBytes).IsEqualTo(BatchSize * 16);
     }
 
     /// <summary>

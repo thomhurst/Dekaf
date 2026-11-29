@@ -23,10 +23,10 @@ public sealed class IdempotentProducerEdgeCaseTests(KafkaTestContainer kafka) : 
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        const int messageCount = 50;
+        const int MessageCount = 50;
         var offsets = new List<long>();
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -58,13 +58,13 @@ public sealed class IdempotentProducerEdgeCaseTests(KafkaTestContainer kafka) : 
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
-            if (messages.Count >= messageCount)
+            if (messages.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(messages).Count().IsEqualTo(messageCount);
+        await Assert.That(messages).Count().IsEqualTo(MessageCount);
     }
 
     [Test]
@@ -78,13 +78,13 @@ public sealed class IdempotentProducerEdgeCaseTests(KafkaTestContainer kafka) : 
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        const int tasksCount = 5;
-        const int messagesPerTask = 20;
+        const int TasksCount = 5;
+        const int MessagesPerTask = 20;
         var allMetadata = new ConcurrentBag<RecordMetadata>();
 
-        Task[] tasks = Enumerable.Range(0, tasksCount).Select(async t =>
+        Task[] tasks = Enumerable.Range(0, TasksCount).Select(async t =>
         {
-            for (int i = 0; i < messagesPerTask; i++)
+            for (int i = 0; i < MessagesPerTask; i++)
             {
                 RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -100,7 +100,7 @@ public sealed class IdempotentProducerEdgeCaseTests(KafkaTestContainer kafka) : 
 
         // All offsets should be unique (no duplicates)
         var uniqueOffsets = allMetadata.Select(m => m.Offset).Distinct().ToList();
-        await Assert.That(uniqueOffsets).Count().IsEqualTo(tasksCount * messagesPerTask);
+        await Assert.That(uniqueOffsets).Count().IsEqualTo(TasksCount * MessagesPerTask);
 
         // Verify exact message count via consumer
         await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
@@ -117,17 +117,17 @@ public sealed class IdempotentProducerEdgeCaseTests(KafkaTestContainer kafka) : 
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
-            if (messages.Count >= tasksCount * messagesPerTask)
+            if (messages.Count >= TasksCount * MessagesPerTask)
             {
                 break;
             }
         }
 
-        await Assert.That(messages).Count().IsEqualTo(tasksCount * messagesPerTask);
+        await Assert.That(messages).Count().IsEqualTo(TasksCount * MessagesPerTask);
 
         // Verify no duplicate values
         var uniqueValues = messages.Select(m => m.Value).Distinct().ToList();
-        await Assert.That(uniqueValues).Count().IsEqualTo(tasksCount * messagesPerTask);
+        await Assert.That(uniqueValues).Count().IsEqualTo(TasksCount * MessagesPerTask);
     }
 
     [Test]
@@ -141,8 +141,8 @@ public sealed class IdempotentProducerEdgeCaseTests(KafkaTestContainer kafka) : 
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        const int messageCount = 200;
-        for (int i = 0; i < messageCount; i++)
+        const int MessageCount = 200;
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -169,16 +169,16 @@ public sealed class IdempotentProducerEdgeCaseTests(KafkaTestContainer kafka) : 
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
-            if (messages.Count >= messageCount)
+            if (messages.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(messages).Count().IsEqualTo(messageCount);
+        await Assert.That(messages).Count().IsEqualTo(MessageCount);
 
         var uniqueValues = messages.Select(m => m.Value).Distinct().ToList();
-        await Assert.That(uniqueValues).Count().IsEqualTo(messageCount);
+        await Assert.That(uniqueValues).Count().IsEqualTo(MessageCount);
     }
 
     [Test]
@@ -192,10 +192,10 @@ public sealed class IdempotentProducerEdgeCaseTests(KafkaTestContainer kafka) : 
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        const int messagesPerPartition = 25;
+        const int MessagesPerPartition = 25;
         for (int p = 0; p < 4; p++)
         {
-            for (int i = 0; i < messagesPerPartition; i++)
+            for (int i = 0; i < MessagesPerPartition; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -227,7 +227,7 @@ public sealed class IdempotentProducerEdgeCaseTests(KafkaTestContainer kafka) : 
         {
             messagesByPartition[msg.Partition].Add(msg);
             int total = messagesByPartition.Values.Sum(l => l.Count);
-            if (total >= 4 * messagesPerPartition)
+            if (total >= 4 * MessagesPerPartition)
             {
                 break;
             }
@@ -237,7 +237,7 @@ public sealed class IdempotentProducerEdgeCaseTests(KafkaTestContainer kafka) : 
         for (int p = 0; p < 4; p++)
         {
             List<ConsumeResult<string, string>> partitionMessages = messagesByPartition[p];
-            await Assert.That(partitionMessages).Count().IsEqualTo(messagesPerPartition);
+            await Assert.That(partitionMessages).Count().IsEqualTo(MessagesPerPartition);
 
             for (int i = 1; i < partitionMessages.Count; i++)
             {
@@ -330,8 +330,8 @@ public sealed class IdempotentProducerEdgeCaseTests(KafkaTestContainer kafka) : 
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        const int messageCount = 30;
-        for (int i = 0; i < messageCount; i++)
+        const int MessageCount = 30;
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -355,16 +355,16 @@ public sealed class IdempotentProducerEdgeCaseTests(KafkaTestContainer kafka) : 
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
-            if (messages.Count >= messageCount)
+            if (messages.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(messages).Count().IsEqualTo(messageCount);
+        await Assert.That(messages).Count().IsEqualTo(MessageCount);
 
         // Verify strict ordering even with small batches
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await Assert.That(messages[i].Value).IsEqualTo($"small-batch-{i}");
         }

@@ -22,8 +22,8 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        const int messageCount = 500;
-        for (int i = 0; i < messageCount; i++)
+        const int MessageCount = 500;
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -51,7 +51,7 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             count++;
-            if (count >= messageCount)
+            if (count >= MessageCount)
             {
                 break;
             }
@@ -59,7 +59,7 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
 
         sw.Stop();
 
-        await Assert.That(count).IsEqualTo(messageCount);
+        await Assert.That(count).IsEqualTo(MessageCount);
         // High throughput should consume 500 messages well within 30 seconds
         await Assert.That(sw.Elapsed).IsLessThan(TimeSpan.FromSeconds(20));
     }
@@ -75,8 +75,8 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
             .BuildAsync();
 
         // Produce messages first
-        const int messageCount = 50;
-        for (int i = 0; i < messageCount; i++)
+        const int MessageCount = 50;
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -103,7 +103,7 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
-            if (messages.Count >= messageCount)
+            if (messages.Count >= MessageCount)
             {
                 break;
             }
@@ -111,7 +111,7 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
 
         sw.Stop();
 
-        await Assert.That(messages).Count().IsEqualTo(messageCount);
+        await Assert.That(messages).Count().IsEqualTo(MessageCount);
         // Low latency preset should consume quickly
         await Assert.That(sw.Elapsed).IsLessThan(TimeSpan.FromSeconds(15));
     }
@@ -127,8 +127,8 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
             .BuildAsync();
 
         // Produce many messages
-        const int totalMessages = 100;
-        for (int i = 0; i < totalMessages; i++)
+        const int TotalMessages = 100;
+        for (int i = 0; i < TotalMessages; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -155,13 +155,13 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
-            if (messages.Count >= totalMessages)
+            if (messages.Count >= TotalMessages)
             {
                 break;
             }
         }
 
-        await Assert.That(messages).Count().IsEqualTo(totalMessages);
+        await Assert.That(messages).Count().IsEqualTo(TotalMessages);
     }
 
     [Test]
@@ -300,8 +300,8 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        const int messageCount = 20;
-        for (int i = 0; i < messageCount; i++)
+        const int MessageCount = 20;
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -325,16 +325,16 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
-            if (messages.Count >= messageCount)
+            if (messages.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(messages).Count().IsEqualTo(messageCount);
+        await Assert.That(messages).Count().IsEqualTo(MessageCount);
 
         // All messages should be present and ordered
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await Assert.That(messages[i].Value).IsEqualTo($"value-{i}");
         }

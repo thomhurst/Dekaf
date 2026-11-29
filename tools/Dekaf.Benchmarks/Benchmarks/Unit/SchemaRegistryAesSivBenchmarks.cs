@@ -68,13 +68,13 @@ public class SchemaRegistryAesSivBenchmarks
 
     private sealed class KeyRegistry : ISchemaRegistryClient
     {
-        private static readonly Task<Kek> KeyEncryptionKey = Task.FromResult(new Kek
+        private static readonly Task<Kek> s_keyEncryptionKey = Task.FromResult(new Kek
         {
             Name = "benchmark-kek",
             KmsType = "local-kms",
             KmsKeyId = "benchmark-key"
         });
-        private static readonly Task<Dek> DataEncryptionKey = Task.FromResult(new Dek
+        private static readonly Task<Dek> s_dataEncryptionKey = Task.FromResult(new Dek
         {
             KekName = "benchmark-kek",
             Subject = "benchmark-value",
@@ -85,12 +85,12 @@ public class SchemaRegistryAesSivBenchmarks
 
         public Task<Kek> GetKekAsync(string name, bool deleted = false, CancellationToken cancellationToken = default)
         {
-            return KeyEncryptionKey;
+            return s_keyEncryptionKey;
         }
         public Task<Dek> GetDekAsync(string kekName, string subject, DekAlgorithm? algorithm = null,
             bool deleted = false, CancellationToken cancellationToken = default)
         {
-            return DataEncryptionKey;
+            return s_dataEncryptionKey;
         }
         public Task<int> RegisterSchemaAsync(string subject, Schema schema, CancellationToken cancellationToken = default)
         {

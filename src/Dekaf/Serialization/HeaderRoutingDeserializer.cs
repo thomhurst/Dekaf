@@ -375,13 +375,13 @@ public sealed class HeaderRoutingDeserializer<T> :
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static ulong Hash(ReadOnlySpan<byte> value)
     {
-        const ulong offsetBasis = 14695981039346656037UL;
-        const ulong prime = 1099511628211UL;
-        ulong hash = offsetBasis;
+        const ulong OffsetBasis = 14695981039346656037UL;
+        const ulong Prime = 1099511628211UL;
+        ulong hash = OffsetBasis;
         for (int i = 0; i < value.Length; i++)
         {
             hash ^= value[i];
-            hash *= prime;
+            hash *= Prime;
         }
 
         return hash;

@@ -333,7 +333,7 @@ public sealed class ProtobufSchemaReferenceTests
 
 public sealed class ReferenceGraphMessage : IMessage<ReferenceGraphMessage>, IBufferMessage
 {
-    private static readonly MessageParser<ReferenceGraphMessage> MessageParser = new(
+    private static readonly MessageParser<ReferenceGraphMessage> s_messageParser = new(
         static () => new ReferenceGraphMessage());
     private UnknownFieldSet? _unknownFields;
 
@@ -369,7 +369,7 @@ public sealed class ReferenceGraphMessage : IMessage<ReferenceGraphMessage>, IBu
     {
         get;
     }
-    public static MessageParser<ReferenceGraphMessage> Parser => MessageParser;
+    public static MessageParser<ReferenceGraphMessage> Parser => s_messageParser;
     MessageDescriptor IMessage.Descriptor => Descriptor;
 
     public int CalculateSize()

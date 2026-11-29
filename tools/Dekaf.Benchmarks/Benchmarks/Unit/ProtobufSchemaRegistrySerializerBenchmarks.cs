@@ -157,7 +157,7 @@ public class ProtobufSchemaRegistrySerializerBenchmarks
 
     private sealed class BenchmarkSchemaRegistryClient : ISchemaRegistryClient
     {
-        private static readonly Schema LatestSchema = new()
+        private static readonly Schema s_latestSchema = new()
         {
             SchemaType = SchemaType.Protobuf,
             SchemaString = StringValue.Descriptor.File.SerializedData.ToBase64()
@@ -186,7 +186,7 @@ public class ProtobufSchemaRegistrySerializerBenchmarks
                 Id = 1,
                 Subject = subject,
                 Version = 1,
-                Schema = LatestSchema
+                Schema = s_latestSchema
             });
         }
 

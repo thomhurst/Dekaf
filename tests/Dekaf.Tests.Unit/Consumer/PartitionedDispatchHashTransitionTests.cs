@@ -79,8 +79,8 @@ public class PartitionedDispatchHashTransitionTests
     [Arguments(64)]
     public async Task Promotion_StopsCompatibilityProbesWhileOnlyShortLanesRemain(int heldKeySize)
     {
-        const int recordCount = 12;
-        var input = new PartitionLane<ReadOnlyMemory<byte>, int>(new TopicPartition("dispatch", 0), recordCount,
+        const int RecordCount = 12;
+        var input = new PartitionLane<ReadOnlyMemory<byte>, int>(new TopicPartition("dispatch", 0), RecordCount,
             static (_, _) => default, static _ =>
             {
             }, static (_, _) =>
@@ -88,7 +88,7 @@ public class PartitionedDispatchHashTransitionTests
             });
         var probe = new CountingMemory(1024);
         probe.Bytes[0] = 0x80;
-        for (int offset = 0; offset < recordCount; offset++)
+        for (int offset = 0; offset < RecordCount; offset++)
         {
             ReadOnlyMemory<byte> key;
             if (offset == 0)
@@ -99,7 +99,7 @@ public class PartitionedDispatchHashTransitionTests
             {
                 key = new byte[] { 1 };
             }
-            else if (offset == recordCount - 1)
+            else if (offset == RecordCount - 1)
             {
                 key = probe.Memory;
             }
@@ -120,13 +120,13 @@ public class PartitionedDispatchHashTransitionTests
         probe.Reads = 0;
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var dispatcher = new KeyOrderedPartitionDispatcher<ReadOnlyMemory<byte>, int>(
-            new PartitionProcessorContext<ReadOnlyMemory<byte>, int>(input), 1, 2, recordCount,
+            new PartitionProcessorContext<ReadOnlyMemory<byte>, int>(input), 1, 2, RecordCount,
             (records, _) => records[0].Offset < 2 ? new ValueTask(release.Task) : default,
             automaticCompletion: true);
         Task running = dispatcher.RunAsync(CancellationToken.None).AsTask();
         try
         {
-            await Assert.That(dispatcher.LaneCount).IsEqualTo(recordCount);
+            await Assert.That(dispatcher.LaneCount).IsEqualTo(RecordCount);
             // All nine sampled lanes have migrated. The held short/null keys must
             // not make a new large key read its memory for a compatibility probe.
             await Assert.That(probe.Reads).IsEqualTo(1);

@@ -7,7 +7,7 @@ namespace Dekaf.SchemaRegistry.Avro.Poco;
 /// <summary>Allocation-free Avro binary writer used by generated codecs.</summary>
 public ref struct AvroValueWriter
 {
-    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+    private static readonly UTF8Encoding s_strictUtf8 = new(false, true);
 
     private Span<byte> _destination;
     private int _position;
@@ -184,33 +184,33 @@ public ref struct AvroValueWriter
             return;
         }
 
-        int byteCount = StrictUtf8.GetByteCount(value);
+        int byteCount = s_strictUtf8.GetByteCount(value);
         WriteInt64(byteCount);
         if (!Ensure(byteCount))
         {
             return;
         }
 
-        _position += StrictUtf8.GetBytes(value, _destination.Slice(_position, byteCount));
+        _position += s_strictUtf8.GetBytes(value, _destination.Slice(_position, byteCount));
     }
 
     /// <summary>Writes an Avro UUID logical value without allocating a string.</summary>
     public void WriteUuid(Guid value)
     {
-        const int formattedLength = 36;
-        WriteInt64(formattedLength);
-        if (!Ensure(formattedLength))
+        const int FormattedLength = 36;
+        WriteInt64(FormattedLength);
+        if (!Ensure(FormattedLength))
         {
             return;
         }
 
-        Span<char> characters = stackalloc char[formattedLength];
-        if (!value.TryFormat(characters, out int charsWritten, "D") || charsWritten != formattedLength)
+        Span<char> characters = stackalloc char[FormattedLength];
+        if (!value.TryFormat(characters, out int charsWritten, "D") || charsWritten != FormattedLength)
         {
             throw new InvalidOperationException("UUID formatting failed.");
         }
 
-        _position += Encoding.UTF8.GetBytes(characters, _destination.Slice(_position, formattedLength));
+        _position += Encoding.UTF8.GetBytes(characters, _destination.Slice(_position, FormattedLength));
     }
 
     /// <summary>Writes an enum or union branch index.</summary>

@@ -7,7 +7,7 @@ namespace Dekaf.Tests.Unit.Streams;
 
 public sealed class StreamTaskTests
 {
-    private static readonly ISerde<long> Long = Serializers.Int64;
+    private static readonly ISerde<long> s_long = Serializers.Int64;
 
     [Test]
     public async Task Restore_RebuildsStoresFromTheirChangelogs()
@@ -84,12 +84,12 @@ public sealed class StreamTaskTests
     public async Task Construction_ClosesTheStoresItOpenedWhenAProcessorFails()
     {
         var builder = new StreamsBuilder("app");
-        builder.Stream("numbers", Long, Long)
+        builder.Stream("numbers", s_long, s_long)
             .Process<long, long>(
                 "failing",
                 static () => throw new InvalidOperationException("factory"),
-                Stores.KeyValue("first", Long, Long),
-                Stores.KeyValue("second", Long, Long));
+                Stores.KeyValue("first", s_long, s_long),
+                Stores.KeyValue("second", s_long, s_long));
         var engine = new CountingEngine();
 
         await Assert.That(() => new StreamTask(builder.Build(), 0, 0, new RecordingCollector(), engine))
@@ -110,15 +110,15 @@ public sealed class StreamTaskTests
     public async Task SteadyStateProcessing_AllocatesNothing()
     {
         var builder = new StreamsBuilder("app");
-        IStream<long, long> numbers = builder.Stream("numbers", Long, Long);
+        IStream<long, long> numbers = builder.Stream("numbers", s_long, s_long);
         numbers
             .Where(static (_, value) => value >= 0)
             .Select(static (_, value) => value * 2)
-            .ToTopic("doubled", Long, Long);
-        numbers.GroupByKey().Count("counts").ToStream().ToTopic("counts-out", Long, Long);
+            .ToTopic("doubled", s_long, s_long);
+        numbers.GroupByKey().Count("counts").ToStream().ToTopic("counts-out", s_long, s_long);
         numbers.GroupByKey()
             .WindowedBy(TimeWindows.Tumbling(TimeSpan.FromHours(1)))
-            .Aggregate("sums", static () => 0L, static (_, value, sum) => sum + value, Long);
+            .Aggregate("sums", static () => 0L, static (_, value, sum) => sum + value, s_long);
 
         using var task = new StreamTask(builder.Build(), 0, 0, new DiscardingCollector());
         var records = new RawRecord[64];
@@ -152,13 +152,13 @@ public sealed class StreamTaskTests
     private static Topology BuildCountingTopology()
     {
         var builder = new StreamsBuilder("app");
-        IStream<long, long> numbers = builder.Stream("numbers", Long, Long);
+        IStream<long, long> numbers = builder.Stream("numbers", s_long, s_long);
         numbers.GroupByKey().Count("counts");
         numbers.GroupByKey()
             .WindowedBy(TimeWindows.Tumbling(TimeSpan.FromSeconds(2)))
             .Count("windowed")
             .ToStream()
-            .ToTopic("windowed-out", WindowedSerde.Create(Long, TimeSpan.FromSeconds(2)), Long);
+            .ToTopic("windowed-out", WindowedSerde.Create(s_long, TimeSpan.FromSeconds(2)), s_long);
         return builder.Build();
     }
 

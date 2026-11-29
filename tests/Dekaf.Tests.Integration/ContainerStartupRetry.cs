@@ -86,12 +86,12 @@ internal static class ContainerStartupRetry
             return (message.Contains("/manifests/", StringComparison.OrdinalIgnoreCase) &&
                     message.Contains("received unexpected HTTP status", StringComparison.OrdinalIgnoreCase)) ||
                    (message.Contains("/v2/", StringComparison.OrdinalIgnoreCase) &&
-                    RegistryTimeouts.Any(timeout => message.Contains(timeout, StringComparison.OrdinalIgnoreCase)));
+                    s_registryTimeouts.Any(timeout => message.Contains(timeout, StringComparison.OrdinalIgnoreCase)));
         });
     }
 
     // Docker daemon wording when the registry does not answer in time (Go net/http errors).
-    private static readonly string[] RegistryTimeouts =
+    private static readonly string[] s_registryTimeouts =
     [
         "context deadline exceeded",
         "Client.Timeout exceeded",

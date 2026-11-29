@@ -174,11 +174,11 @@ public sealed class PartitionedKeyComparerIntegrationTests(KafkaTestContainer ka
 
     private async Task VerifyCollisionTransitionAsync<TKey>(IDeserializer<TKey> deserializer)
     {
-        const int recordCount = 14;
+        const int RecordCount = 14;
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
         await using IKafkaProducer<byte[], string> producer = await Kafka.CreateProducer<byte[], string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync();
-        for (int offset = 0; offset < recordCount; offset++)
+        for (int offset = 0; offset < RecordCount; offset++)
         {
             int identity = offset switch
             {
@@ -194,7 +194,7 @@ public sealed class PartitionedKeyComparerIntegrationTests(KafkaTestContainer ka
         TaskCompletionSource allKeysRead = NewSignal();
         await using IKafkaConsumer<TKey, string> consumer = await Kafka.CreateConsumer<TKey, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
-            .WithKeyDeserializer(new CountingKeyDeserializer<TKey>(deserializer, recordCount, allKeysRead))
+            .WithKeyDeserializer(new CountingKeyDeserializer<TKey>(deserializer, RecordCount, allKeysRead))
             .WithValueDeserializer(Serializers.String)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithOffsetCommitMode(OffsetCommitMode.Manual)
@@ -232,7 +232,7 @@ public sealed class PartitionedKeyComparerIntegrationTests(KafkaTestContainer ka
                     break;
             }
 
-            if (Interlocked.Increment(ref processed) == recordCount)
+            if (Interlocked.Increment(ref processed) == RecordCount)
             {
                 complete.TrySetResult();
             }
@@ -363,11 +363,11 @@ public sealed class PartitionedKeyComparerIntegrationTests(KafkaTestContainer ka
 
     private sealed class ReplacingValueInterceptor : IConsumerInterceptor<ReadOnlyMemory<byte>, string>
     {
-        private static readonly byte[] Replacement = "replaced"u8.ToArray();
+        private static readonly byte[] s_replacement = "replaced"u8.ToArray();
         public ConsumeResult<ReadOnlyMemory<byte>, string> OnConsume(ConsumeResult<ReadOnlyMemory<byte>, string> result)
         {
             return new(result.Topic, result.Partition, result.Offset, result.Key, result.IsKeyNull,
-                Replacement, false, result.Headers, result.TimestampMs, result.TimestampType,
+                s_replacement, false, result.Headers, result.TimestampMs, result.TimestampType,
                 result.LeaderEpoch, Serializers.RawBytes, Serializers.String, result.IsPartitionEof);
         }
 

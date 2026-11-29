@@ -11,7 +11,7 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 [MemoryDiagnoser(displayGenColumns: false)]
 public class AvroInlineValidationBenchmarks
 {
-    private static readonly int[] TwoItems = [1, 2];
+    private static readonly int[] s_twoItems = [1, 2];
 
     private AvroInlineRuleValidator _validator = null!;
     private ReadOnlyMemory<byte> _payload;
@@ -77,7 +77,7 @@ public class AvroInlineValidationBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "ValidationBenchmarkRecord",
@@ -96,7 +96,7 @@ public class AvroInlineValidationBenchmarks
               ]
             }
             """;
-        var schema = (RecordSchema)AvroSchema.Parse(schemaText);
+        var schema = (RecordSchema)AvroSchema.Parse(SchemaText);
         var record = new GenericRecord(schema);
         record.Add("name", "dekaf");
         record.Add("age", 42);
@@ -108,7 +108,7 @@ public class AvroInlineValidationBenchmarks
         _validator = new AvroInlineRuleValidator(schema);
         _validator.Validate(_payload, 1, failFast: false);
 
-        const string arrayEqualitySchema = """
+        const string ArrayEqualitySchema = """
             {
               "type": "record",
               "name": "ArrayEqualityBenchmarkRecord",
@@ -120,13 +120,13 @@ public class AvroInlineValidationBenchmarks
             }
             """;
         _arrayEqualityValidator = new AvroInlineRuleValidator(
-            AvroSchema.Parse(arrayEqualitySchema));
+            AvroSchema.Parse(ArrayEqualitySchema));
         _equalArrayPayload = new byte[] { 4, 2, 4, 0, 4, 2, 4, 0 };
         _segmentedArrayPayload = new byte[] { 4, 2, 4, 0, 2, 2, 2, 4, 0 };
         _arrayEqualityValidator.Validate(_equalArrayPayload, 2, failFast: false);
         _arrayEqualityValidator.Validate(_segmentedArrayPayload, 2, failFast: false);
 
-        const string conditionalArrayEqualitySchema = """
+        const string ConditionalArrayEqualitySchema = """
             {
               "type": "record",
               "name": "ConditionalArrayEqualityBenchmarkRecord",
@@ -141,10 +141,10 @@ public class AvroInlineValidationBenchmarks
             }
             """;
         _conditionalArrayEqualityValidator = new AvroInlineRuleValidator(
-            AvroSchema.Parse(conditionalArrayEqualitySchema));
+            AvroSchema.Parse(ConditionalArrayEqualitySchema));
         _conditionalArrayEqualityValidator.Validate(_segmentedArrayPayload, 10, failFast: false);
 
-        const string conditionalArraySizeSchema = """
+        const string ConditionalArraySizeSchema = """
             {
               "type": "record",
               "name": "ConditionalArraySizeBenchmarkRecord",
@@ -159,7 +159,7 @@ public class AvroInlineValidationBenchmarks
               ]
             }
             """;
-        var conditionalSizeSchema = (RecordSchema)AvroSchema.Parse(conditionalArraySizeSchema);
+        var conditionalSizeSchema = (RecordSchema)AvroSchema.Parse(ConditionalArraySizeSchema);
         var conditionalSizeRecord = new GenericRecord(conditionalSizeSchema);
         int[] conditionalSizeItems = Enumerable.Range(0, 128).ToArray();
         conditionalSizeRecord.Add("flag", true);
@@ -178,7 +178,7 @@ public class AvroInlineValidationBenchmarks
             21,
             failFast: false);
 
-        const string unionArrayEqualitySchema = """
+        const string UnionArrayEqualitySchema = """
             {
               "type": "record",
               "name": "UnionArrayEqualityBenchmarkRecord",
@@ -190,7 +190,7 @@ public class AvroInlineValidationBenchmarks
             }
             """;
         _unionArrayEqualityValidator = new AvroInlineRuleValidator(
-            AvroSchema.Parse(unionArrayEqualitySchema));
+            AvroSchema.Parse(UnionArrayEqualitySchema));
         _equalUnionArrayControlPayload = new byte[] { 2, 0, 2, 0, 2, 0, 2, 0 };
         _equalUnionArrayReorderedPayload = new byte[] { 2, 0, 2, 0, 2, 2, 2, 0 };
         _unionArrayEqualityValidator.Validate(
@@ -198,7 +198,7 @@ public class AvroInlineValidationBenchmarks
             17,
             failFast: false);
 
-        const string unionConcreteArrayEqualitySchema = """
+        const string UnionConcreteArrayEqualitySchema = """
             {
               "type": "record",
               "name": "UnionConcreteArrayEqualityBenchmarkRecord",
@@ -210,14 +210,14 @@ public class AvroInlineValidationBenchmarks
             }
             """;
         _unionConcreteArrayEqualityValidator = new AvroInlineRuleValidator(
-            AvroSchema.Parse(unionConcreteArrayEqualitySchema));
+            AvroSchema.Parse(UnionConcreteArrayEqualitySchema));
         _equalUnionConcreteArrayPayload = new byte[] { 2, 2, 2, 0, 2, 2, 0 };
         _unionConcreteArrayEqualityValidator.Validate(
             _equalUnionConcreteArrayPayload,
             20,
             failFast: false);
 
-        const string mapEqualitySchema = """
+        const string MapEqualitySchema = """
             {
               "type": "record",
               "name": "MapEqualityBenchmarkRecord",
@@ -228,7 +228,7 @@ public class AvroInlineValidationBenchmarks
               ]
             }
             """;
-        _mapEqualityValidator = new AvroInlineRuleValidator(AvroSchema.Parse(mapEqualitySchema));
+        _mapEqualityValidator = new AvroInlineRuleValidator(AvroSchema.Parse(MapEqualitySchema));
         _reorderedMapPayload = new byte[]
         {
             4, 2, (byte)'a', 2, 2, (byte)'b', 4, 0,
@@ -236,7 +236,7 @@ public class AvroInlineValidationBenchmarks
         };
         _mapEqualityValidator.Validate(_reorderedMapPayload, 3, failFast: false);
 
-        const string recordSizeSchema = """
+        const string RecordSizeSchema = """
             {
               "type": "record",
               "name": "RecordSizeBenchmarkRecord",
@@ -247,7 +247,7 @@ public class AvroInlineValidationBenchmarks
               ]
             }
             """;
-        var sizedSchema = (RecordSchema)AvroSchema.Parse(recordSizeSchema);
+        var sizedSchema = (RecordSchema)AvroSchema.Parse(RecordSizeSchema);
         var sizedRecord = new GenericRecord(sizedSchema);
         sizedRecord.Add("name", "dekaf");
         sizedRecord.Add("age", 42);
@@ -259,7 +259,7 @@ public class AvroInlineValidationBenchmarks
         _recordSizeValidator = new AvroInlineRuleValidator(sizedSchema);
         _recordSizeValidator.Validate(_recordSizePayload, 4, failFast: false);
 
-        const string memberOnlyRecordSchema = """
+        const string MemberOnlyRecordSchema = """
             {
               "type": "record",
               "name": "MemberOnlyRecordBenchmarkRecord",
@@ -270,7 +270,7 @@ public class AvroInlineValidationBenchmarks
               ]
             }
             """;
-        var memberOnlySchema = (RecordSchema)AvroSchema.Parse(memberOnlyRecordSchema);
+        var memberOnlySchema = (RecordSchema)AvroSchema.Parse(MemberOnlyRecordSchema);
         var memberOnlyRecord = new GenericRecord(memberOnlySchema);
         memberOnlyRecord.Add("name", "dekaf");
         memberOnlyRecord.Add("age", 42);
@@ -282,7 +282,7 @@ public class AvroInlineValidationBenchmarks
         _memberOnlyRecordValidator = new AvroInlineRuleValidator(memberOnlySchema);
         _memberOnlyRecordValidator.Validate(_memberOnlyRecordPayload, 11, failFast: false);
 
-        const string nullableAggregateSchema = """
+        const string NullableAggregateSchema = """
             {
               "type": "record",
               "name": "NullableAggregateBenchmarkRecord",
@@ -301,12 +301,12 @@ public class AvroInlineValidationBenchmarks
               ]
             }
             """;
-        var nullableSchema = (RecordSchema)AvroSchema.Parse(nullableAggregateSchema);
+        var nullableSchema = (RecordSchema)AvroSchema.Parse(NullableAggregateSchema);
         var nullableChildSchema = (RecordSchema)((UnionSchema)nullableSchema.Fields[1].Schema)[1];
         var nullableChild = new GenericRecord(nullableChildSchema);
         nullableChild.Add("code", 7);
         var nullableRecord = new GenericRecord(nullableSchema);
-        nullableRecord.Add("items", TwoItems);
+        nullableRecord.Add("items", s_twoItems);
         nullableRecord.Add("child", nullableChild);
         using var nullableStream = new MemoryStream();
         var nullableEncoder = new BinaryEncoder(nullableStream);
@@ -316,7 +316,7 @@ public class AvroInlineValidationBenchmarks
         _nullableAggregateValidator = new AvroInlineRuleValidator(nullableSchema);
         _nullableAggregateValidator.Validate(_nullableAggregatePayload, 5, failFast: false);
 
-        const string mixedFloatingSchema = """
+        const string MixedFloatingSchema = """
             {
               "type": "double",
               "confluent:rules": [{
@@ -325,7 +325,7 @@ public class AvroInlineValidationBenchmarks
               }]
             }
             """;
-        var floatingSchema = AvroSchema.Parse(mixedFloatingSchema);
+        var floatingSchema = AvroSchema.Parse(MixedFloatingSchema);
         using var floatingStream = new MemoryStream();
         var floatingEncoder = new BinaryEncoder(floatingStream);
         new GenericDatumWriter<double>(floatingSchema).Write(9007199254740992d, floatingEncoder);
@@ -334,7 +334,7 @@ public class AvroInlineValidationBenchmarks
         _mixedFloatingValidator = new AvroInlineRuleValidator(floatingSchema);
         _mixedFloatingValidator.Validate(_mixedFloatingPayload, 6, failFast: false);
 
-        const string mixedFloatingArithmeticSchema = """
+        const string MixedFloatingArithmeticSchema = """
             {
               "type": "record",
               "name": "MixedFloatingArithmeticBenchmarkRecord",
@@ -348,7 +348,7 @@ public class AvroInlineValidationBenchmarks
               ]
             }
             """;
-        var arithmeticSchema = (RecordSchema)AvroSchema.Parse(mixedFloatingArithmeticSchema);
+        var arithmeticSchema = (RecordSchema)AvroSchema.Parse(MixedFloatingArithmeticSchema);
         var arithmeticRecord = new GenericRecord(arithmeticSchema);
         arithmeticRecord.Add("exact", 1L);
         arithmeticRecord.Add("floating", 1d);
@@ -363,7 +363,7 @@ public class AvroInlineValidationBenchmarks
             14,
             failFast: false);
 
-        const string nanAggregateSchema = """
+        const string NanAggregateSchema = """
             {
               "type": "record",
               "name": "NaNAggregateBenchmarkRecord",
@@ -374,7 +374,7 @@ public class AvroInlineValidationBenchmarks
               ]
             }
             """;
-        var nanSchema = (RecordSchema)AvroSchema.Parse(nanAggregateSchema);
+        var nanSchema = (RecordSchema)AvroSchema.Parse(NanAggregateSchema);
         var nanRecord = new GenericRecord(nanSchema);
         nanRecord.Add("left", new[] { double.NaN });
         nanRecord.Add("right", new[] { double.NaN });
@@ -386,14 +386,14 @@ public class AvroInlineValidationBenchmarks
         _nanAggregateValidator = new AvroInlineRuleValidator(nanSchema);
         _nanAggregateValidator.Validate(_nanAggregatePayload, 7, failFast: false);
 
-        const string rootNanAggregateSchema = """
+        const string RootNanAggregateSchema = """
             {
               "type": "array",
               "items": "double",
               "confluent:rules": [{ "name": "not-equal", "expr": "this != this" }]
             }
             """;
-        var rootNanSchema = (ArraySchema)AvroSchema.Parse(rootNanAggregateSchema);
+        var rootNanSchema = (ArraySchema)AvroSchema.Parse(RootNanAggregateSchema);
         using var rootNanStream = new MemoryStream();
         var rootNanEncoder = new BinaryEncoder(rootNanStream);
         new GenericDatumWriter<object>(rootNanSchema).Write(new[] { double.NaN }, rootNanEncoder);
@@ -402,7 +402,7 @@ public class AvroInlineValidationBenchmarks
         _rootNanAggregateValidator = new AvroInlineRuleValidator(rootNanSchema);
         _rootNanAggregateValidator.Validate(_rootNanAggregatePayload, 8, failFast: false);
 
-        const string enumSchemaText = """
+        const string EnumSchemaText = """
             {
               "type": "record",
               "name": "EnumBenchmarkRecord",
@@ -413,7 +413,7 @@ public class AvroInlineValidationBenchmarks
               }]
             }
             """;
-        var enumSchema = (RecordSchema)AvroSchema.Parse(enumSchemaText);
+        var enumSchema = (RecordSchema)AvroSchema.Parse(EnumSchemaText);
         var statusSchema = (EnumSchema)enumSchema.Fields[0].Schema;
         var enumRecord = new GenericRecord(enumSchema);
         enumRecord.Add("status", new GenericEnum(statusSchema, "OPEN"));
@@ -425,7 +425,7 @@ public class AvroInlineValidationBenchmarks
         _enumValidator = new AvroInlineRuleValidator(enumSchema);
         _enumValidator.Validate(_enumPayload, 9, failFast: false);
 
-        const string rootArrayNestedSchemaText = """
+        const string RootArrayNestedSchemaText = """
             {
               "type": "array",
               "confluent:rules": [{ "name": "size", "expr": "size(this) == 128" }],
@@ -435,7 +435,7 @@ public class AvroInlineValidationBenchmarks
               }
             }
             """;
-        var rootArrayNestedSchema = (ArraySchema)AvroSchema.Parse(rootArrayNestedSchemaText);
+        var rootArrayNestedSchema = (ArraySchema)AvroSchema.Parse(RootArrayNestedSchemaText);
         int[] rootArrayNestedItems = new int[128];
         Array.Fill(rootArrayNestedItems, 1);
         using var rootArrayNestedStream = new MemoryStream();
@@ -448,7 +448,7 @@ public class AvroInlineValidationBenchmarks
         _rootArrayNestedValidator = new AvroInlineRuleValidator(rootArrayNestedSchema);
         _rootArrayNestedValidator.Validate(_rootArrayNestedPayload, 12, failFast: false);
 
-        const string rootArrayHasSchemaText = """
+        const string RootArrayHasSchemaText = """
             {
               "type": "array",
               "confluent:rules": [{ "name": "present", "expr": "has(this)" }],
@@ -456,10 +456,10 @@ public class AvroInlineValidationBenchmarks
             }
             """;
         _rootArrayHasValidator = new AvroInlineRuleValidator(
-            AvroSchema.Parse(rootArrayHasSchemaText));
+            AvroSchema.Parse(RootArrayHasSchemaText));
         _rootArrayHasValidator.Validate(_rootArrayNestedPayload, 18, failFast: false);
 
-        const string memberArrayHasSchemaText = """
+        const string MemberArrayHasSchemaText = """
             {
               "type": "record",
               "name": "MemberArrayHasBenchmarkRecord",
@@ -468,10 +468,10 @@ public class AvroInlineValidationBenchmarks
             }
             """;
         _memberArrayHasValidator = new AvroInlineRuleValidator(
-            AvroSchema.Parse(memberArrayHasSchemaText));
+            AvroSchema.Parse(MemberArrayHasSchemaText));
         _memberArrayHasValidator.Validate(_rootArrayNestedPayload, 19, failFast: false);
 
-        const string mapMemberNestedSchemaText = """
+        const string MapMemberNestedSchemaText = """
             {
               "type": "map",
               "confluent:rules": [{ "name": "selected", "expr": "this.selected.code > 0" }],
@@ -486,7 +486,7 @@ public class AvroInlineValidationBenchmarks
               }
             }
             """;
-        var mapMemberNestedSchema = (MapSchema)AvroSchema.Parse(mapMemberNestedSchemaText);
+        var mapMemberNestedSchema = (MapSchema)AvroSchema.Parse(MapMemberNestedSchemaText);
         var mapMemberNestedValueSchema = (RecordSchema)mapMemberNestedSchema.ValueSchema;
         var mapMemberNestedValues = new Dictionary<string, object>(128);
         for (int index = 0; index < 127; index++)
@@ -509,7 +509,7 @@ public class AvroInlineValidationBenchmarks
         _mapMemberNestedValidator = new AvroInlineRuleValidator(mapMemberNestedSchema);
         _mapMemberNestedValidator.Validate(_mapMemberNestedPayload, 13, failFast: false);
 
-        const string mapMemberAggregateSchemaText = """
+        const string MapMemberAggregateSchemaText = """
             {
               "type": "map",
               "confluent:rules": [{ "name": "selected", "expr": "this.selected.code > 0" }],
@@ -522,7 +522,7 @@ public class AvroInlineValidationBenchmarks
             }
             """;
         _mapMemberAggregateValidator = new AvroInlineRuleValidator(
-            AvroSchema.Parse(mapMemberAggregateSchemaText));
+            AvroSchema.Parse(MapMemberAggregateSchemaText));
         _mapMemberAggregateValidator.Validate(_mapMemberNestedPayload, 20, failFast: false);
 
         var unionSchemaText = new StringBuilder(
@@ -564,7 +564,7 @@ public class AvroInlineValidationBenchmarks
         _unionMemberNestedValidator = new AvroInlineRuleValidator(unionMemberNestedSchema);
         _unionMemberNestedValidator.Validate(_unionMemberNestedPayload, 14, failFast: false);
 
-        const string mixedRootMemberNestedSchemaText = """
+        const string MixedRootMemberNestedSchemaText = """
             {
               "type": "record",
               "name": "MixedRootMemberNestedBenchmarkRecord",
@@ -586,7 +586,7 @@ public class AvroInlineValidationBenchmarks
             }
             """;
         var mixedRootMemberNestedSchema = (RecordSchema)AvroSchema.Parse(
-            mixedRootMemberNestedSchemaText);
+            MixedRootMemberNestedSchemaText);
         var mixedRootMemberNestedRecord = new GenericRecord(mixedRootMemberNestedSchema);
         mixedRootMemberNestedRecord.Add("items", Enumerable.Range(1, 128).ToArray());
         using var mixedRootMemberNestedStream = new MemoryStream();
@@ -602,7 +602,7 @@ public class AvroInlineValidationBenchmarks
             15,
             failFast: false);
 
-        const string mixedRootFieldRuleSchemaText = """
+        const string MixedRootFieldRuleSchemaText = """
             {
               "type": "record",
               "name": "MixedRootFieldRuleBenchmarkRecord",
@@ -617,7 +617,7 @@ public class AvroInlineValidationBenchmarks
               }]
             }
             """;
-        var mixedRootFieldRuleSchema = (RecordSchema)AvroSchema.Parse(mixedRootFieldRuleSchemaText);
+        var mixedRootFieldRuleSchema = (RecordSchema)AvroSchema.Parse(MixedRootFieldRuleSchemaText);
         var mixedRootFieldRuleRecord = new GenericRecord(mixedRootFieldRuleSchema);
         mixedRootFieldRuleRecord.Add("items", Enumerable.Range(1, 128).ToArray());
         using var mixedRootFieldRuleStream = new MemoryStream();
@@ -630,7 +630,7 @@ public class AvroInlineValidationBenchmarks
         _mixedRootFieldRuleValidator = new AvroInlineRuleValidator(mixedRootFieldRuleSchema);
         _mixedRootFieldRuleValidator.Validate(_mixedRootFieldRulePayload, 21, failFast: false);
 
-        const string fieldMemberNestedSchemaText = """
+        const string FieldMemberNestedSchemaText = """
             {
               "type": "record",
               "name": "FieldMemberNestedBenchmarkRecord",
@@ -657,7 +657,7 @@ public class AvroInlineValidationBenchmarks
               }]
             }
             """;
-        var fieldMemberNestedSchema = (RecordSchema)AvroSchema.Parse(fieldMemberNestedSchemaText);
+        var fieldMemberNestedSchema = (RecordSchema)AvroSchema.Parse(FieldMemberNestedSchemaText);
         var fieldMemberNestedChildSchema = (RecordSchema)fieldMemberNestedSchema.Fields[0].Schema;
         var fieldMemberNestedChild = new GenericRecord(fieldMemberNestedChildSchema);
         fieldMemberNestedChild.Add("code", 1);
@@ -674,7 +674,7 @@ public class AvroInlineValidationBenchmarks
         _fieldMemberNestedValidator = new AvroInlineRuleValidator(fieldMemberNestedSchema);
         _fieldMemberNestedValidator.Validate(_fieldMemberNestedPayload, 28, failFast: false);
 
-        const string descendantFieldMemberNestedSchemaText = """
+        const string DescendantFieldMemberNestedSchemaText = """
             {
               "type": "record",
               "name": "DescendantFieldMemberNestedBenchmarkRecord",
@@ -708,7 +708,7 @@ public class AvroInlineValidationBenchmarks
             }
             """;
         var descendantSchema = (RecordSchema)AvroSchema.Parse(
-            descendantFieldMemberNestedSchemaText);
+            DescendantFieldMemberNestedSchemaText);
         var descendantContainerSchema = (RecordSchema)descendantSchema.Fields[0].Schema;
         var descendantChildSchema = (RecordSchema)descendantContainerSchema.Fields[0].Schema;
         var descendantChild = new GenericRecord(descendantChildSchema);
@@ -732,7 +732,7 @@ public class AvroInlineValidationBenchmarks
             30,
             failFast: false);
 
-        const string unionMapFieldMemberNestedSchemaText = """
+        const string UnionMapFieldMemberNestedSchemaText = """
             {
               "type": "record",
               "name": "UnionMapFieldMemberNestedBenchmarkRecord",
@@ -746,7 +746,7 @@ public class AvroInlineValidationBenchmarks
               }]
             }
             """;
-        var unionMapSchema = (RecordSchema)AvroSchema.Parse(unionMapFieldMemberNestedSchemaText);
+        var unionMapSchema = (RecordSchema)AvroSchema.Parse(UnionMapFieldMemberNestedSchemaText);
         var unionMapValues = new Dictionary<string, object>(1024);
         for (int index = 0; index < 1023; index++)
         {
@@ -767,7 +767,7 @@ public class AvroInlineValidationBenchmarks
             30,
             failFast: false);
 
-        const string schemaRuledFieldSizeSchemaText = """
+        const string SchemaRuledFieldSizeSchemaText = """
             {
               "type": "record",
               "name": "SchemaRuledFieldSizeBenchmarkRecord",
@@ -785,7 +785,7 @@ public class AvroInlineValidationBenchmarks
               }]
             }
             """;
-        var schemaRuledFieldSizeSchema = (RecordSchema)AvroSchema.Parse(schemaRuledFieldSizeSchemaText);
+        var schemaRuledFieldSizeSchema = (RecordSchema)AvroSchema.Parse(SchemaRuledFieldSizeSchemaText);
         var schemaRuledFieldSizeRecord = new GenericRecord(schemaRuledFieldSizeSchema);
         schemaRuledFieldSizeRecord.Add("items", Enumerable.Range(1, 128).ToArray());
         using var schemaRuledFieldSizeStream = new MemoryStream();
@@ -798,7 +798,7 @@ public class AvroInlineValidationBenchmarks
         _schemaRuledFieldSizeValidator = new AvroInlineRuleValidator(schemaRuledFieldSizeSchema);
         _schemaRuledFieldSizeValidator.Validate(_schemaRuledFieldSizePayload, 22, failFast: false);
 
-        const string nestedMemberFrameSchemaText = """
+        const string NestedMemberFrameSchemaText = """
             {
               "type": "record",
               "name": "NestedMemberFrameBenchmarkRecord",
@@ -824,7 +824,7 @@ public class AvroInlineValidationBenchmarks
             }
             """;
         var nestedMemberFrameSchema = (RecordSchema)AvroSchema.Parse(
-            nestedMemberFrameSchemaText);
+            NestedMemberFrameSchemaText);
         var nestedMemberFrameChildSchema = (RecordSchema)nestedMemberFrameSchema.Fields[1].Schema;
         var nestedMemberFrameChild = new GenericRecord(nestedMemberFrameChildSchema);
         nestedMemberFrameChild.Add("value", 1);
@@ -848,7 +848,7 @@ public class AvroInlineValidationBenchmarks
 
     private void SetupRecursiveValidationBenchmark()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "RecursiveValidationBenchmarkNode",
@@ -862,7 +862,7 @@ public class AvroInlineValidationBenchmarks
               ]
             }
             """;
-        var schema = AvroSchema.Parse(schemaText);
+        var schema = AvroSchema.Parse(SchemaText);
         byte[] payload = new byte[16];
         for (int index = 0; index < 7; index++)
         {
@@ -879,7 +879,7 @@ public class AvroInlineValidationBenchmarks
 
     private void SetupRecursivePrefixBenchmark()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "RecursivePrefixBenchmarkNode",
@@ -893,13 +893,13 @@ public class AvroInlineValidationBenchmarks
         byte[] payload = new byte[16];
         payload.AsSpan(0, 7).Fill(2);
         _recursivePrefixPayload = payload;
-        _recursivePrefixValidator = new AvroInlineRuleValidator(AvroSchema.Parse(schemaText));
+        _recursivePrefixValidator = new AvroInlineRuleValidator(AvroSchema.Parse(SchemaText));
         _recursivePrefixValidator.Validate(_recursivePrefixPayload, 32, failFast: false);
     }
 
     private void SetupRecursiveFieldRuleBenchmark()
     {
-        const string schemaText = """
+        const string SchemaText = """
             {
               "type": "record",
               "name": "RecursiveFieldBenchmarkWrapper",
@@ -919,7 +919,7 @@ public class AvroInlineValidationBenchmarks
         byte[] payload = new byte[8];
         payload.AsSpan(0, 7).Fill(2);
         _recursiveFieldRulePayload = payload;
-        _recursiveFieldRuleValidator = new AvroInlineRuleValidator(AvroSchema.Parse(schemaText));
+        _recursiveFieldRuleValidator = new AvroInlineRuleValidator(AvroSchema.Parse(SchemaText));
         _recursiveFieldRuleValidator.Validate(_recursiveFieldRulePayload, 33, failFast: false);
     }
 

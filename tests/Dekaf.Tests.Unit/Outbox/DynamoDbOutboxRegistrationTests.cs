@@ -8,14 +8,14 @@ namespace Dekaf.Tests.Unit.Outbox;
 
 public sealed class DynamoDbOutboxRegistrationTests
 {
-    private static readonly DynamoDbOutboxOptions Options = new() { TableName = "outbox" };
+    private static readonly DynamoDbOutboxOptions s_options = new() { TableName = "outbox" };
 
     [Test]
     public async Task Registration_ResolvesStoreAndWriter_FromTheContainersClient()
     {
         var services = new ServiceCollection();
         services.AddSingleton(Substitute.For<IAmazonDynamoDB>());
-        services.AddDekafDynamoDbOutboxStore(Options);
+        services.AddDekafDynamoDbOutboxStore(s_options);
         await using ServiceProvider provider = services.BuildServiceProvider();
 
         IOutboxStore store = provider.GetRequiredService<IOutboxStore>();
@@ -31,7 +31,7 @@ public sealed class DynamoDbOutboxRegistrationTests
     {
         int created = 0;
         var services = new ServiceCollection();
-        services.AddDekafDynamoDbOutboxStore(Options, _ =>
+        services.AddDekafDynamoDbOutboxStore(s_options, _ =>
         {
             created++;
             return Substitute.For<IAmazonDynamoDB>();
@@ -49,7 +49,7 @@ public sealed class DynamoDbOutboxRegistrationTests
     public async Task MissingClient_FailsWhenTheStoreIsResolved_NamingTheClient()
     {
         var services = new ServiceCollection();
-        services.AddDekafDynamoDbOutboxStore(Options);
+        services.AddDekafDynamoDbOutboxStore(s_options);
         await using ServiceProvider provider = services.BuildServiceProvider();
 
         await Assert.That(() => provider.GetRequiredService<IOutboxStore>()).Throws<InvalidOperationException>()
@@ -63,7 +63,7 @@ public sealed class DynamoDbOutboxRegistrationTests
         var services = new ServiceCollection();
         services.AddSingleton(existing);
         services.AddSingleton(Substitute.For<IAmazonDynamoDB>());
-        services.AddDekafDynamoDbOutboxStore(Options);
+        services.AddDekafDynamoDbOutboxStore(s_options);
         await using ServiceProvider provider = services.BuildServiceProvider();
 
         await Assert.That(provider.GetRequiredService<IOutboxStore>()).IsSameReferenceAs(existing);
@@ -85,7 +85,7 @@ public sealed class DynamoDbOutboxRegistrationTests
         var services = new ServiceCollection();
         services.AddSingleton<IOutboxNotifier>(notifier);
         services.AddSingleton(Substitute.For<IAmazonDynamoDB>());
-        services.AddDekafDynamoDbOutboxStore(Options);
+        services.AddDekafDynamoDbOutboxStore(s_options);
         await using ServiceProvider provider = services.BuildServiceProvider();
 
         provider.GetRequiredService<IDynamoDbOutboxWriter>().NotifyCommitted(new OutboxMessage

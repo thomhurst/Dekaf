@@ -22,7 +22,7 @@ public sealed class ConsumerReadCommittedEndOffsetTests
     private const long Position = 100;
     private const long LastStableOffset = 100;
     private const long HighWatermark = 120;
-    private static readonly TopicPartition Partition0 = new(Topic, 0);
+    private static readonly TopicPartition s_partition0 = new(Topic, 0);
 
     [Test]
     [Arguments(IsolationLevel.ReadCommitted, true)]
@@ -73,7 +73,7 @@ public sealed class ConsumerReadCommittedEndOffsetTests
         }
 
         var positions = (ConcurrentDictionary<TopicPartition, long>)GetField("_positions").GetValue(consumer)!;
-        positions[Partition0] = Position;
+        positions[s_partition0] = Position;
 
         System.Diagnostics.Metrics.Measurement<long> measurement = consumer.ObserveConsumerLag().Single();
         object? partitionId = null;
@@ -96,7 +96,7 @@ public sealed class ConsumerReadCommittedEndOffsetTests
             .GetValue(consumer)!;
         if (expectEof)
         {
-            await Assert.That(eofs.Single()).IsEqualTo((Partition0, Position));
+            await Assert.That(eofs.Single()).IsEqualTo((s_partition0, Position));
         }
         else
         {
@@ -206,7 +206,7 @@ public sealed class ConsumerReadCommittedEndOffsetTests
 
         object? result = method.Invoke(
             consumer,
-            [1, new List<TopicPartition> { Partition0 }, GetFetchBufferEpoch(consumer), CancellationToken.None]);
+            [1, new List<TopicPartition> { s_partition0 }, GetFetchBufferEpoch(consumer), CancellationToken.None]);
         if (result is not ValueTask<List<PendingFetchData>?> valueTask)
         {
             throw new InvalidOperationException("FetchFromBrokerAsync returned unexpected type");
@@ -223,7 +223,7 @@ public sealed class ConsumerReadCommittedEndOffsetTests
 
         object? result = method.Invoke(
             consumer,
-            [1, new List<TopicPartition> { Partition0 }, 0, 1, 0, GetFetchBufferEpoch(consumer), CancellationToken.None]);
+            [1, new List<TopicPartition> { s_partition0 }, 0, 1, 0, GetFetchBufferEpoch(consumer), CancellationToken.None]);
         if (result is not ValueTask valueTask)
         {
             throw new InvalidOperationException("PrefetchFromBrokerAsync returned unexpected type");

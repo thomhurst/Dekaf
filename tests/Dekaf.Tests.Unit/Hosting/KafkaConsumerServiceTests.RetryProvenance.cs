@@ -13,7 +13,7 @@ namespace Dekaf.Tests.Unit.Hosting;
 /// </summary>
 public sealed partial class KafkaConsumerServiceTests
 {
-    private static readonly TimeSpan[] ProvenanceDelays = [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30)];
+    private static readonly TimeSpan[] s_provenanceDelays = [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30)];
 
     [Test]
     public async Task RetryProvenance_SourceRecordWithFutureDueTime_IsProcessedWithoutPostponing()
@@ -38,7 +38,7 @@ public sealed partial class KafkaConsumerServiceTests
         IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         await using var service = new TestConsumerService(consumer, ["orders"],
             deadLetterOptions: ProvenanceDeadLetterOptions());
-        Headers headers = RetryTopicHeaders.Build(CreateResult("orders"), 1, ProvenanceDelays[0],
+        Headers headers = RetryTopicHeaders.Build(CreateResult("orders"), 1, s_provenanceDelays[0],
             DateTimeOffset.UtcNow.AddMinutes(5));
         ConsumeResult<string, string> result = CreateResult("orders-retry-5s", partition: 1, offset: 42, headers: headers.ToList());
 
@@ -94,10 +94,10 @@ public sealed partial class KafkaConsumerServiceTests
         (FailingConsumerService service, List<ProducerMessage<byte[]?, byte[]?>> sent) = CreateProvenanceService();
         await using FailingConsumerService _ = service;
         var firstTierHeaders = new List<Header>(RetryTopicHeaders.Build(CreateResult("orders", partition: 1, offset: 42), 1,
-            ProvenanceDelays[0], DateTimeOffset.UtcNow.AddSeconds(-1)));
+            s_provenanceDelays[0], DateTimeOffset.UtcNow.AddSeconds(-1)));
         ReplaceHeader(firstTierHeaders, RetryTopicHeaders.SourceTopicKey, "unrelated");
         var secondTierHeaders = new List<Header>(RetryTopicHeaders.Build(CreateResult("orders", partition: 1, offset: 42), 2,
-            ProvenanceDelays[1], DateTimeOffset.UtcNow.AddSeconds(-1)));
+            s_provenanceDelays[1], DateTimeOffset.UtcNow.AddSeconds(-1)));
         ReplaceHeader(secondTierHeaders, RetryTopicHeaders.SourceTopicKey, "unrelated");
 
         await ProcessWithRetriesAsync(service, CreateResult("orders-retry-5s", 0, 10, firstTierHeaders), CancellationToken.None);
@@ -187,7 +187,7 @@ public sealed partial class KafkaConsumerServiceTests
     {
         return new()
         {
-            RetryTopics = new RetryTopicOptions { Delays = ProvenanceDelays }
+            RetryTopics = new RetryTopicOptions { Delays = s_provenanceDelays }
         };
     }
 

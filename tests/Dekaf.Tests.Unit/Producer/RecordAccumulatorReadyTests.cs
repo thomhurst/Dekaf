@@ -392,7 +392,7 @@ public class RecordAccumulatorReadyTests
     [Test]
     public async Task Ready_CompressedBatch_UsesLearnedRatioForOutputCapacity()
     {
-        const string topic = "test-topic";
+        const string Topic = "test-topic";
         var options = new ProducerOptions
         {
             BootstrapServers = ["localhost:9092"],
@@ -404,18 +404,18 @@ public class RecordAccumulatorReadyTests
         };
         var codecs = new CompressionCodecRegistry();
         await using var accumulator = new RecordAccumulator(options, codecs);
-        await using MetadataManager metadataManager = CreateMetadataManager(topic, 1, nodeId: 1);
+        await using MetadataManager metadataManager = CreateMetadataManager(Topic, 1, nodeId: 1);
         CompressionRatioEstimator estimator = GetPrivateField<CompressionRatioEstimator>(accumulator, "_compressionRatioEstimator");
         for (int i = 0; i < 200; i++)
         {
-            estimator.Update(topic, CompressionType.Gzip, observedRatio: 0.1);
+            estimator.Update(Topic, CompressionType.Gzip, observedRatio: 0.1);
         }
 
         ReadyBatch? batch = null;
         try
         {
             bool appended = await accumulator.AppendFromSpansAsync(
-                topic, partition: 0, timestamp: 0, keyData: default, keyIsNull: true,
+                Topic, partition: 0, timestamp: 0, keyData: default, keyIsNull: true,
                 valueData: new byte[5 * 1024 * 1024], valueIsNull: false,
                 headers: null, headerCount: 0, callback: null,
                 CancellationToken.None, partitionCount: 1);
@@ -1374,11 +1374,11 @@ public class RecordAccumulatorReadyTests
     [Test]
     public async Task Drain_MaxRequestSizeBudgetIncludesProduceRequestFraming()
     {
-        const string topic = "test-topic";
+        const string Topic = "test-topic";
         ProducerOptions options = CreateTestOptions(batchSize: 50, lingerMs: 10_000);
         await using var accumulator = new RecordAccumulator(options);
         await using var pool = new ValueTaskSourcePool<RecordMetadata>();
-        await using MetadataManager metadataManager = CreateMetadataManager(topic, partitionCount: 2, nodeId: 1);
+        await using MetadataManager metadataManager = CreateMetadataManager(Topic, partitionCount: 2, nodeId: 1);
         var nullMemory = new PooledMemory(null, 0, isNull: true);
 
         for (int partition = 0; partition < 2; partition++)
@@ -1386,7 +1386,7 @@ public class RecordAccumulatorReadyTests
             for (int record = 0; record < 2; record++)
             {
                 bool appended = accumulator.TryAppendWithCompletion(
-                    topic,
+                    Topic,
                     partition,
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     nullMemory,
@@ -1398,12 +1398,12 @@ public class RecordAccumulatorReadyTests
             }
         }
 
-        ReadyBatch firstBatch = PeekFirstReadyBatch(accumulator, topic, partition: 0);
-        ReadyBatch secondBatch = PeekFirstReadyBatch(accumulator, topic, partition: 1);
+        ReadyBatch firstBatch = PeekFirstReadyBatch(accumulator, Topic, partition: 0);
+        ReadyBatch secondBatch = PeekFirstReadyBatch(accumulator, Topic, partition: 1);
         int encodedBatchesOnlyBudget = firstBatch.EncodedSize + secondBatch.EncodedSize;
         await Assert.That(ProduceRequestSizeCalculator.GetConservativeSingleBatchRequestBodySize(
             transactionalId: null,
-            topic,
+            Topic,
             firstBatch.EncodedSize)).IsLessThanOrEqualTo(encodedBatchesOnlyBudget);
 
         var readyNodes = new HashSet<int>();
@@ -1423,31 +1423,31 @@ public class RecordAccumulatorReadyTests
     [Test]
     public async Task Drain_CompressedHeadExceedsMaxRequestSize_FailsLocally()
     {
-        const string topic = "test-topic";
-        const int maxRequestSize = 256;
+        const string Topic = "test-topic";
+        const int MaxRequestSize = 256;
         var options = new ProducerOptions
         {
             BootstrapServers = ["localhost:9092"],
             ClientId = "test-producer",
             BufferMemory = ulong.MaxValue,
             BatchSize = 100_000,
-            MaxRequestSize = maxRequestSize,
+            MaxRequestSize = MaxRequestSize,
             LingerMs = 0,
             CompressionType = CompressionType.Gzip
         };
         var compressionCodecs = new CompressionCodecRegistry();
         compressionCodecs.Register(new ExpandingCompressionCodec(
             CompressionType.Gzip,
-            compressedSize: maxRequestSize));
+            compressedSize: MaxRequestSize));
 
         await using var accumulator = new RecordAccumulator(options, compressionCodecs);
         await using var pool = new ValueTaskSourcePool<RecordMetadata>();
-        await using MetadataManager metadataManager = CreateMetadataManager(topic, partitionCount: 1, nodeId: 1);
+        await using MetadataManager metadataManager = CreateMetadataManager(Topic, partitionCount: 1, nodeId: 1);
         PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
         ValueTask<RecordMetadata> completionTask = completion.Task;
 
         bool appended = await accumulator.AppendAsync(
-            topic,
+            Topic,
             partition: 0,
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             PooledMemory.Null,
@@ -1474,14 +1474,14 @@ public class RecordAccumulatorReadyTests
         accumulator.Drain(
             metadataManager,
             readyNodes,
-            maxRequestSize,
+            MaxRequestSize,
             drainResult,
             batchListPool);
 
         await Assert.That(drainResult).DoesNotContainKey(1);
         ProduceException? exception = await Assert.ThrowsAsync<ProduceException>(async () => await completionTask);
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.MessageTooLarge);
-        await Assert.That(exception.Topic).IsEqualTo(topic);
+        await Assert.That(exception.Topic).IsEqualTo(Topic);
         await Assert.That(exception.Partition).IsEqualTo(0);
         await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
         await Assert.That(accumulator.HasPendingWork()).IsFalse();
@@ -1495,8 +1495,8 @@ public class RecordAccumulatorReadyTests
     [Test]
     public async Task Drain_TransactionalHeadExceedsMaxRequestSize_ReportsFailureBeforeCompleting()
     {
-        const string topic = "test-topic";
-        const int maxRequestSize = 256;
+        const string Topic = "test-topic";
+        const int MaxRequestSize = 256;
         var options = new ProducerOptions
         {
             BootstrapServers = ["localhost:9092"],
@@ -1504,20 +1504,20 @@ public class RecordAccumulatorReadyTests
             TransactionalId = "test-txn-id",
             BufferMemory = ulong.MaxValue,
             BatchSize = 100_000,
-            MaxRequestSize = maxRequestSize,
+            MaxRequestSize = MaxRequestSize,
             LingerMs = 0,
             CompressionType = CompressionType.Gzip
         };
         var compressionCodecs = new CompressionCodecRegistry();
         compressionCodecs.Register(new ExpandingCompressionCodec(
             CompressionType.Gzip,
-            compressedSize: maxRequestSize));
+            compressedSize: MaxRequestSize));
 
         await using var accumulator = new RecordAccumulator(options, compressionCodecs);
         accumulator.ProducerId = 42;
         accumulator.ProducerEpoch = 5;
         await using var pool = new ValueTaskSourcePool<RecordMetadata>();
-        await using MetadataManager metadataManager = CreateMetadataManager(topic, partitionCount: 1, nodeId: 1);
+        await using MetadataManager metadataManager = CreateMetadataManager(Topic, partitionCount: 1, nodeId: 1);
         PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
         ValueTask<RecordMetadata> completionTask = completion.Task;
         var reports = new ConcurrentQueue<(long ProducerId, short Epoch, ErrorCode ErrorCode, bool Completed)>();
@@ -1528,7 +1528,7 @@ public class RecordAccumulatorReadyTests
         };
 
         bool appended = await accumulator.AppendAsync(
-            topic,
+            Topic,
             partition: 0,
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             PooledMemory.Null,
@@ -1553,7 +1553,7 @@ public class RecordAccumulatorReadyTests
         accumulator.Drain(
             metadataManager,
             readyNodes,
-            maxRequestSize,
+            MaxRequestSize,
             new Dictionary<int, List<ReadyBatch>>(),
             new Stack<List<ReadyBatch>>());
 
@@ -1566,7 +1566,7 @@ public class RecordAccumulatorReadyTests
     [Test]
     public async Task PreSerialization_TransactionalBatchCompressionFails_ReportsFailureBeforeCompleting()
     {
-        const string topic = "test-topic";
+        const string Topic = "test-topic";
         var options = new ProducerOptions
         {
             BootstrapServers = ["localhost:9092"],
@@ -1594,7 +1594,7 @@ public class RecordAccumulatorReadyTests
         };
 
         bool appended = await accumulator.AppendAsync(
-            topic,
+            Topic,
             partition: 0,
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             PooledMemory.Null,

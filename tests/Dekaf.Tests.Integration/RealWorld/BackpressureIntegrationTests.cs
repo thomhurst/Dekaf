@@ -16,13 +16,13 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
     [Test, NotInParallel]
     public async Task AwaitedProduce_BufferMemoryBackpressure_CompletesThroughBrokerAck()
     {
-        const int bufferMemory = 65_536;
+        const int BufferMemory = 65_536;
         string topic = await KafkaContainer.CreateTestTopicAsync();
 
         await using var producer = (KafkaProducer<string, string>)await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-awaited-backpressure-handoff")
-            .WithBufferMemory(bufferMemory)
+            .WithBufferMemory(BufferMemory)
             .WithMaxBlock(TimeSpan.FromSeconds(30))
             .WithLinger(TimeSpan.Zero)
             .WithIdempotence(false)
@@ -34,7 +34,7 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
         await producer.ProduceAsync(topic, "warmup-key", "warmup-value");
 
         RecordAccumulator accumulator = producer.RecordAccumulator;
-        await Assert.That(accumulator.TryReserveMemoryForTest(bufferMemory)).IsTrue();
+        await Assert.That(accumulator.TryReserveMemoryForTest(BufferMemory)).IsTrue();
         bool reservationHeld = true;
 
         try
@@ -56,7 +56,7 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
                 description: "backpressured append never parked in the pending-append queue");
             await Assert.That(produce.IsCompleted).IsFalse();
 
-            accumulator.ReleaseMemory(bufferMemory);
+            accumulator.ReleaseMemory(BufferMemory);
             reservationHeld = false;
 
             RecordMetadata metadata = await produce.AsTask().WaitAsync(TimeSpan.FromSeconds(30));
@@ -70,7 +70,7 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
         {
             if (reservationHeld)
             {
-                accumulator.ReleaseMemory(bufferMemory);
+                accumulator.ReleaseMemory(BufferMemory);
             }
         }
     }
@@ -94,10 +94,10 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
 
         // Act - produce more data than the buffer can hold
         string messageValue = new string('x', 1000); // ~1KB per message
-        const int messageCount = 200; // ~200KB > 64KB buffer
+        const int MessageCount = 200; // ~200KB > 64KB buffer
 
         var produceTasks = new List<ValueTask<RecordMetadata>>();
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             produceTasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -115,7 +115,7 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
         }
 
         // Assert - all messages delivered
-        await Assert.That(results.Count).IsEqualTo(messageCount);
+        await Assert.That(results.Count).IsEqualTo(MessageCount);
         foreach (RecordMetadata result in results)
         {
             await Assert.That(result.Offset).IsGreaterThanOrEqualTo(0);
@@ -139,11 +139,11 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
             .BuildAsync();
 
         string messageValue = new string('x', 500);
-        const int messageCount = 500;
+        const int MessageCount = 500;
 
         // Act - rapid-fire production
         var produceTasks = new List<ValueTask<RecordMetadata>>();
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             produceTasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -159,7 +159,7 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
             results.Add(await task.ConfigureAwait(false));
         }
 
-        await Assert.That(results.Count).IsEqualTo(messageCount);
+        await Assert.That(results.Count).IsEqualTo(MessageCount);
 
         // Verify by consuming all messages
         await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
@@ -177,14 +177,14 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumed.Add(msg);
-            if (consumed.Count >= messageCount)
+            if (consumed.Count >= MessageCount)
             {
                 break;
             }
         }
 
         // Assert - no message loss
-        await Assert.That(consumed.Count).IsEqualTo(messageCount);
+        await Assert.That(consumed.Count).IsEqualTo(MessageCount);
     }
 
     [Test]
@@ -201,18 +201,18 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        const int tasksCount = 5;
-        const int messagesPerTask = 100;
+        const int TasksCount = 5;
+        const int MessagesPerTask = 100;
         var allResults = new ConcurrentBag<RecordMetadata>();
 
         // Act - 5 concurrent tasks each producing 100 messages
         var tasks = new List<Task>();
-        for (int t = 0; t < tasksCount; t++)
+        for (int t = 0; t < TasksCount; t++)
         {
             int taskId = t;
             tasks.Add(Task.Run(async () =>
             {
-                for (int i = 0; i < messagesPerTask; i++)
+                for (int i = 0; i < MessagesPerTask; i++)
                 {
                     RecordMetadata result = await producer.ProduceAsync(new ProducerMessage<string, string>
                     {
@@ -228,7 +228,7 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
         await Task.WhenAll(tasks).ConfigureAwait(false);
 
         // Assert - all messages delivered
-        await Assert.That(allResults.Count).IsEqualTo(tasksCount * messagesPerTask);
+        await Assert.That(allResults.Count).IsEqualTo(TasksCount * MessagesPerTask);
         foreach (RecordMetadata result in allResults)
         {
             await Assert.That(result.Offset).IsGreaterThanOrEqualTo(0);
@@ -250,10 +250,10 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
             .BuildAsync();
 
         string messageValue = new string('x', 500);
-        const int messageCount = 300;
+        const int MessageCount = 300;
 
         // Act - fire-and-forget with small buffer
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -281,13 +281,13 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumed.Add(msg);
-            if (consumed.Count >= messageCount)
+            if (consumed.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(consumed.Count).IsEqualTo(messageCount);
+        await Assert.That(consumed.Count).IsEqualTo(MessageCount);
     }
 
     [Test]
@@ -307,14 +307,14 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
             .BuildAsync();
 
         string messageValue = new string('x', 200);
-        const int messageCount = 1000;
+        const int MessageCount = 1000;
 
         // Act - produce with strict timeout to detect deadlocks
         var sw = Stopwatch.StartNew();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
 
         var produceTasks = new List<ValueTask<RecordMetadata>>();
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             produceTasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -333,7 +333,7 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
         sw.Stop();
 
         // Assert - completed without deadlock
-        await Assert.That(results.Count).IsEqualTo(messageCount);
+        await Assert.That(results.Count).IsEqualTo(MessageCount);
         await Assert.That(sw.Elapsed.TotalSeconds).IsLessThan(120);
     }
 
@@ -346,9 +346,9 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
     [Test, NotInParallel]
     public async Task LiveArenaBound_ChargesArenasToBufferMemory_AndDeliversEveryRecord()
     {
-        const int partitionCount = 6;
-        const int messageCount = 600;
-        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
+        const int PartitionCount = 6;
+        const int MessageCount = 600;
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: PartitionCount);
 
         await using var producer = (KafkaProducer<string, string>)await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -372,8 +372,8 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
         await producer.ProduceAsync(topic, "warmup-key", "warmup-value");
 
         string payload = new string('x', 200);
-        var produceTasks = new List<Task<RecordMetadata>>(messageCount);
-        for (int i = 0; i < messageCount; i++)
+        var produceTasks = new List<Task<RecordMetadata>>(MessageCount);
+        for (int i = 0; i < MessageCount; i++)
         {
             produceTasks.Add(producer.ProduceAsync(topic, $"key-{i}", payload).AsTask());
         }
@@ -382,7 +382,7 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
         await Assert.That(accumulator.ArenaChargedBytes).IsGreaterThan(0);
 
         RecordMetadata[] results = await Task.WhenAll(produceTasks).WaitAsync(TimeSpan.FromSeconds(90));
-        await Assert.That(results).Count().IsEqualTo(messageCount);
+        await Assert.That(results).Count().IsEqualTo(MessageCount);
         await Assert.That(results.All(static metadata => metadata.Offset >= 0)).IsTrue();
 
         await producer.FlushAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));

@@ -4,7 +4,7 @@ namespace Dekaf.Tests.Unit.Testing;
 
 public sealed class KafkaFaultPlanTests
 {
-    private static readonly KafkaFaultScope ProduceOrders = new(
+    private static readonly KafkaFaultScope s_produceOrders = new(
         KafkaFaultOperation.Produce,
         topic: "orders");
 
@@ -20,13 +20,13 @@ public sealed class KafkaFaultPlanTests
         IKafkaFaultPlan plan = new KafkaFaultPlan();
         var first = new InvalidOperationException("first");
         var second = new TimeoutException("second");
-        plan.Fail(ProduceOrders, first);
-        plan.Fail(ProduceOrders, second, occurrenceCount: 2);
+        plan.Fail(s_produceOrders, first);
+        plan.Fail(s_produceOrders, second, occurrenceCount: 2);
 
-        await AssertFaultAsync(plan, ProduceOrders, first);
-        await AssertFaultAsync(plan, ProduceOrders, second);
-        await AssertFaultAsync(plan, ProduceOrders, second);
-        await plan.ApplyAsync(ProduceOrders);
+        await AssertFaultAsync(plan, s_produceOrders, first);
+        await AssertFaultAsync(plan, s_produceOrders, second);
+        await AssertFaultAsync(plan, s_produceOrders, second);
+        await plan.ApplyAsync(s_produceOrders);
 
         await Assert.That(plan.Count).IsEqualTo(0);
     }
@@ -329,14 +329,14 @@ public sealed class KafkaFaultPlanTests
     {
         var plan = new KafkaFaultPlan();
         var failure = new InvalidOperationException("persistent");
-        plan.FailPersistently(ProduceOrders, failure);
+        plan.FailPersistently(s_produceOrders, failure);
 
-        await AssertFaultAsync(plan, ProduceOrders, failure);
-        await AssertFaultAsync(plan, ProduceOrders, failure);
+        await AssertFaultAsync(plan, s_produceOrders, failure);
+        await AssertFaultAsync(plan, s_produceOrders, failure);
         await Assert.That(plan.Count).IsEqualTo(1);
-        await Assert.That(plan.Clear(ProduceOrders)).IsEqualTo(1);
+        await Assert.That(plan.Clear(s_produceOrders)).IsEqualTo(1);
 
-        await plan.ApplyAsync(ProduceOrders);
+        await plan.ApplyAsync(s_produceOrders);
         await Assert.That(plan.Count).IsEqualTo(0);
     }
 
@@ -344,7 +344,7 @@ public sealed class KafkaFaultPlanTests
     public async Task Fail_IsThreadSafeAndConsumesExactOccurrenceCount()
     {
         var plan = new KafkaFaultPlan();
-        plan.Fail(ProduceOrders, new InvalidOperationException("concurrent"), occurrenceCount: 32);
+        plan.Fail(s_produceOrders, new InvalidOperationException("concurrent"), occurrenceCount: 32);
         int consumed = 0;
         plan.FaultConsumed += observation =>
         {
@@ -357,7 +357,7 @@ public sealed class KafkaFaultPlanTests
         var operations = new Task[64];
         for (int i = 0; i < operations.Length; i++)
         {
-            operations[i] = Task.Run(() => ApplyIgnoringFaultAsync(plan, ProduceOrders));
+            operations[i] = Task.Run(() => ApplyIgnoringFaultAsync(plan, s_produceOrders));
         }
 
         await Task.WhenAll(operations);
@@ -371,15 +371,15 @@ public sealed class KafkaFaultPlanTests
     {
         var plan = new KafkaFaultPlan();
         var failure = new InvalidOperationException("still queued");
-        plan.Fail(ProduceOrders, failure);
+        plan.Fail(s_produceOrders, failure);
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
 
         _ = await Assert.ThrowsAsync<OperationCanceledException>(
-            () => plan.ApplyAsync(ProduceOrders, cancellation.Token).AsTask());
+            () => plan.ApplyAsync(s_produceOrders, cancellation.Token).AsTask());
 
         await Assert.That(plan.Count).IsEqualTo(1);
-        await AssertFaultAsync(plan, ProduceOrders, failure);
+        await AssertFaultAsync(plan, s_produceOrders, failure);
     }
 
     [Test]
@@ -387,7 +387,7 @@ public sealed class KafkaFaultPlanTests
     {
         var plan = new KafkaFaultPlan();
 
-        ValueTask application = plan.ApplyAsync(ProduceOrders);
+        ValueTask application = plan.ApplyAsync(s_produceOrders);
 
         await Assert.That(application.IsCompletedSuccessfully).IsTrue();
         await application;
@@ -399,14 +399,14 @@ public sealed class KafkaFaultPlanTests
         var plan = new KafkaFaultPlan();
         var otherScope = new KafkaFaultScope(KafkaFaultOperation.Produce, "payments");
         var otherFailure = new InvalidOperationException("payments");
-        plan.Fail(ProduceOrders, new InvalidOperationException("orders"));
+        plan.Fail(s_produceOrders, new InvalidOperationException("orders"));
         plan.Fail(otherScope, otherFailure);
 
-        int removed = plan.Clear(ProduceOrders);
+        int removed = plan.Clear(s_produceOrders);
 
         await Assert.That(removed).IsEqualTo(1);
         await Assert.That(plan.Count).IsEqualTo(1);
-        await plan.ApplyAsync(ProduceOrders);
+        await plan.ApplyAsync(s_produceOrders);
         await AssertFaultAsync(plan, otherScope, otherFailure);
     }
 
@@ -414,10 +414,10 @@ public sealed class KafkaFaultPlanTests
     public async Task Clear_ExactScopeCancelsUnenteredBarrierWaiter()
     {
         var plan = new KafkaFaultPlan();
-        KafkaFaultBarrier barrier = plan.PauseNext(ProduceOrders);
+        KafkaFaultBarrier barrier = plan.PauseNext(s_produceOrders);
         Task entered = barrier.WaitUntilEnteredAsync().AsTask();
 
-        int removed = plan.Clear(ProduceOrders);
+        int removed = plan.Clear(s_produceOrders);
 
         await Assert.That(removed).IsEqualTo(1);
         await Assert.That(barrier.IsReleased).IsTrue();
@@ -430,9 +430,9 @@ public sealed class KafkaFaultPlanTests
         var plan = new KafkaFaultPlan();
         KafkaFaultObservation? observed = null;
         plan.FaultConsumed += observation => observed = observation;
-        KafkaFaultBarrier barrier = plan.PauseNext(ProduceOrders);
+        KafkaFaultBarrier barrier = plan.PauseNext(s_produceOrders);
 
-        Task operation = plan.ApplyAsync(ProduceOrders).AsTask();
+        Task operation = plan.ApplyAsync(s_produceOrders).AsTask();
         await barrier.WaitUntilEnteredAsync();
 
         await Assert.That(operation.IsCompleted).IsFalse();
@@ -447,10 +447,10 @@ public sealed class KafkaFaultPlanTests
     public async Task PauseNext_CancellationStopsWaitWithoutTimingDelay()
     {
         var plan = new KafkaFaultPlan();
-        KafkaFaultBarrier barrier = plan.PauseNext(ProduceOrders);
+        KafkaFaultBarrier barrier = plan.PauseNext(s_produceOrders);
         using var cancellation = new CancellationTokenSource();
 
-        Task operation = plan.ApplyAsync(ProduceOrders, cancellation.Token).AsTask();
+        Task operation = plan.ApplyAsync(s_produceOrders, cancellation.Token).AsTask();
         await barrier.WaitUntilEnteredAsync();
         cancellation.Cancel();
 
@@ -463,7 +463,7 @@ public sealed class KafkaFaultPlanTests
     public async Task Clear_RemovesAllRulesAndReleasesPendingBarriers()
     {
         var plan = new KafkaFaultPlan();
-        plan.Fail(ProduceOrders, new InvalidOperationException("failure"));
+        plan.Fail(s_produceOrders, new InvalidOperationException("failure"));
         KafkaFaultBarrier barrier = plan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.Fetch));
         Task entered = barrier.WaitUntilEnteredAsync().AsTask();
 
@@ -472,7 +472,7 @@ public sealed class KafkaFaultPlanTests
         await Assert.That(removed).IsEqualTo(2);
         await Assert.That(barrier.IsReleased).IsTrue();
         _ = await Assert.ThrowsAsync<TaskCanceledException>(() => entered);
-        await plan.ApplyAsync(ProduceOrders);
+        await plan.ApplyAsync(s_produceOrders);
     }
 
     [Test]
@@ -482,9 +482,9 @@ public sealed class KafkaFaultPlanTests
 
         await Assert.That(() => new KafkaFaultScope(KafkaFaultOperation.Produce, partition: -1))
             .Throws<ArgumentOutOfRangeException>();
-        await Assert.That(() => plan.Fail(ProduceOrders, new InvalidOperationException(), occurrenceCount: 0))
+        await Assert.That(() => plan.Fail(s_produceOrders, new InvalidOperationException(), occurrenceCount: 0))
             .Throws<ArgumentOutOfRangeException>();
-        await Assert.That(() => plan.Fail(ProduceOrders, null!))
+        await Assert.That(() => plan.Fail(s_produceOrders, null!))
             .Throws<ArgumentNullException>();
         await Assert.That(() => plan.Fail(default, new InvalidOperationException()))
             .Throws<ArgumentOutOfRangeException>();

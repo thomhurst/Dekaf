@@ -31,7 +31,7 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
     private const int SlowResponses = 2048;
 
     // Below the class timeout, so a stall is reported with the broker's request trace.
-    private static readonly TimeSpan StallTimeout = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan s_stallTimeout = TimeSpan.FromSeconds(60);
 
     // Fast responses keep the pipeline shallow; slow ones fill it to the in-flight limit, so the
     // send loop processes responses while a coalesced wave waits for capacity (step 6).
@@ -109,7 +109,7 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
 
             var failed = new HashSet<(TopicPartition, long)>();
             using var stallTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            stallTimeout.CancelAfter(StallTimeout);
+            stallTimeout.CancelAfter(s_stallTimeout);
             foreach ((TopicPartition partition, long firstOrdinal, int _, bool expired, Task<RecordMetadata> delivery) in deliveries)
             {
                 try
@@ -129,7 +129,7 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
                         .Select(entry => $"{entry.Partition.Partition}:{entry.FirstOrdinal}");
                     Assert.Fail(
                         $"The send loop stalled: no delivery for partition:ordinal {string.Join(", ", undelivered)} " +
-                        $"after {StallTimeout.TotalSeconds:N0} s.{Environment.NewLine}{broker.DescribeRequests()}");
+                        $"after {s_stallTimeout.TotalSeconds:N0} s.{Environment.NewLine}{broker.DescribeRequests()}");
                 }
             }
 
@@ -221,7 +221,7 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
             }
 
             using var stallTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            stallTimeout.CancelAfter(StallTimeout);
+            stallTimeout.CancelAfter(s_stallTimeout);
             try
             {
                 foreach (Task<RecordMetadata> delivery in deliveries)

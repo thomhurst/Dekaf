@@ -9,7 +9,7 @@ namespace Dekaf.Tests.Unit.Producer;
 /// </summary>
 public sealed class CoordinatedRetryTests
 {
-    private static readonly TopicPartition Tp0 = new("test-topic", 0);
+    private static readonly TopicPartition s_tp0 = new("test-topic", 0);
 
     [Test]
     public async Task OutOfOrderSequenceNumber_WaitsForPredecessor_ThenRetries()
@@ -18,8 +18,8 @@ public sealed class CoordinatedRetryTests
         // batch2 gets OutOfOrderSequenceNumber, waits for batch1 to complete, then retries.
         var tracker = new PartitionInflightTracker();
 
-        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
-        InflightEntry entry2 = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
+        InflightEntry entry1 = tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry2 = tracker.Register(s_tp0, baseSequence: 10, recordCount: 5);
 
         // batch2 got OutOfOrderSequenceNumber — start waiting for predecessor
         bool retryReady = false;
@@ -41,7 +41,7 @@ public sealed class CoordinatedRetryTests
 
         // batch2 retries and succeeds
         tracker.Complete(entry2);
-        await Assert.That(tracker.GetInflightCount(Tp0)).IsEqualTo(0);
+        await Assert.That(tracker.GetInflightCount(s_tp0)).IsEqualTo(0);
     }
 
     [Test]
@@ -51,7 +51,7 @@ public sealed class CoordinatedRetryTests
         // WaitForPredecessorAsync completes immediately — batch retries without delay.
         var tracker = new PartitionInflightTracker();
 
-        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry1 = tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
 
         // entry1 is the head — no predecessor
         ValueTask waitTask = tracker.WaitForPredecessorAsync(entry1, CancellationToken.None);
@@ -67,8 +67,8 @@ public sealed class CoordinatedRetryTests
         // Uses deterministic synchronization instead of wall-clock timing to avoid flakiness on slow CI.
         var tracker = new PartitionInflightTracker();
 
-        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
-        InflightEntry entry2 = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
+        InflightEntry entry1 = tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry2 = tracker.Register(s_tp0, baseSequence: 10, recordCount: 5);
 
         var waitingStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -99,15 +99,15 @@ public sealed class CoordinatedRetryTests
         // retries anyway (the broker may accept it now that predecessor is out of the way).
         var tracker = new PartitionInflightTracker();
 
-        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
-        InflightEntry entry2 = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
+        InflightEntry entry1 = tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry2 = tracker.Register(s_tp0, baseSequence: 10, recordCount: 5);
 
         // batch2 starts waiting for predecessor
         ValueTask waitTask = tracker.WaitForPredecessorAsync(entry2, CancellationToken.None);
 
         // Predecessor fails
         var fatalException = new InvalidOperationException("Network error");
-        tracker.FailAll(Tp0, fatalException);
+        tracker.FailAll(s_tp0, fatalException);
 
         // Successor should get the exception from predecessor's TCS
         InvalidOperationException? caughtException = await Assert.ThrowsAsync<InvalidOperationException>(async () => await waitTask);
@@ -116,7 +116,7 @@ public sealed class CoordinatedRetryTests
 
         // In the real SendBatchAsync, the successor would catch this and retry.
         // The tracker state is clean after FailAll.
-        await Assert.That(tracker.GetInflightCount(Tp0)).IsEqualTo(0);
+        await Assert.That(tracker.GetInflightCount(s_tp0)).IsEqualTo(0);
     }
 
     [Test]
@@ -127,9 +127,9 @@ public sealed class CoordinatedRetryTests
         // both (transitively) wait for batch1.
         var tracker = new PartitionInflightTracker();
 
-        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
-        InflightEntry entry2 = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
-        InflightEntry entry3 = tracker.Register(Tp0, baseSequence: 15, recordCount: 8);
+        InflightEntry entry1 = tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry2 = tracker.Register(s_tp0, baseSequence: 10, recordCount: 5);
+        InflightEntry entry3 = tracker.Register(s_tp0, baseSequence: 15, recordCount: 8);
 
         // batch2 waits for batch1, batch3 waits for batch2
         bool wait2Done = false;
@@ -166,7 +166,7 @@ public sealed class CoordinatedRetryTests
         await Assert.That(wait3Done).IsTrue();
 
         tracker.Complete(entry3);
-        await Assert.That(tracker.GetInflightCount(Tp0)).IsEqualTo(0);
+        await Assert.That(tracker.GetInflightCount(s_tp0)).IsEqualTo(0);
     }
 
     [Test]
@@ -179,8 +179,8 @@ public sealed class CoordinatedRetryTests
         // before calling WaitForPredecessorAsync.
         var tracker = new PartitionInflightTracker();
 
-        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
-        InflightEntry entry2 = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
+        InflightEntry entry1 = tracker.Register(s_tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry2 = tracker.Register(s_tp0, baseSequence: 10, recordCount: 5);
 
         // Simulate: entry2 gets LeaderNotAvailable.
         // Real code would NOT call WaitForPredecessorAsync — it uses backoff instead.
@@ -188,6 +188,6 @@ public sealed class CoordinatedRetryTests
         tracker.Complete(entry1);
         tracker.Complete(entry2);
 
-        await Assert.That(tracker.GetInflightCount(Tp0)).IsEqualTo(0);
+        await Assert.That(tracker.GetInflightCount(s_tp0)).IsEqualTo(0);
     }
 }

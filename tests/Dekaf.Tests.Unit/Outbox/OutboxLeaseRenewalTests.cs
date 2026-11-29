@@ -6,7 +6,7 @@ namespace Dekaf.Tests.Unit.Outbox;
 
 public sealed class OutboxLeaseRenewalTests
 {
-    private static readonly TimeSpan SignalTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_signalTimeout = TimeSpan.FromSeconds(30);
 
     [Test]
     public async Task Dispose_ThrowingRenewalCancellation_StillDisposesSource()
@@ -33,17 +33,17 @@ public sealed class OutboxLeaseRenewalTests
         await relay.StartAsync(CancellationToken.None);
         try
         {
-            await publisher.Entered.Task.WaitAsync(SignalTimeout);
+            await publisher.Entered.Task.WaitAsync(s_signalTimeout);
             for (int i = 0; i < 4; i++)
             {
                 await time.WaitForTimerAsync(TimeSpan.FromSeconds(10));
                 time.Advance(TimeSpan.FromSeconds(10));
-                await store.Renewals.Reader.ReadAsync().AsTask().WaitAsync(SignalTimeout);
+                await store.Renewals.Reader.ReadAsync().AsTask().WaitAsync(s_signalTimeout);
                 await Assert.That(await store.AcquireBucketLeasesAsync(PeerRequest())).IsEmpty();
             }
 
             publisher.Completion.SetResult(new OutboxPublishResult(1, null));
-            await store.Marked.Task.WaitAsync(SignalTimeout);
+            await store.Marked.Task.WaitAsync(s_signalTimeout);
             await Assert.That(store.MarkCount).IsEqualTo(1);
         }
         finally
@@ -63,7 +63,7 @@ public sealed class OutboxLeaseRenewalTests
         await relay.StartAsync(CancellationToken.None);
         try
         {
-            await publisher.Entered.Task.WaitAsync(SignalTimeout);
+            await publisher.Entered.Task.WaitAsync(s_signalTimeout);
             await time.WaitForTimerAsync(TimeSpan.FromSeconds(10));
             // Simulate a process pause: renewal cannot run before the original expiry.
             time.Advance(TimeSpan.FromSeconds(31));
@@ -91,11 +91,11 @@ public sealed class OutboxLeaseRenewalTests
         await relay.StartAsync(CancellationToken.None);
         try
         {
-            await publisher.Entered.Task.WaitAsync(SignalTimeout);
+            await publisher.Entered.Task.WaitAsync(s_signalTimeout);
             await Assert.That(store.RenewalCount).IsEqualTo(1);
             await Assert.That(store.ExpiresAt - time.GetUtcNow()).IsEqualTo(TimeSpan.FromSeconds(30));
             publisher.Completion.SetResult(new OutboxPublishResult(1, null));
-            await store.Marked.Task.WaitAsync(SignalTimeout);
+            await store.Marked.Task.WaitAsync(s_signalTimeout);
         }
         finally
         {
@@ -114,10 +114,10 @@ public sealed class OutboxLeaseRenewalTests
         await relay.StartAsync(CancellationToken.None);
         try
         {
-            await publisher.Entered.Task.WaitAsync(SignalTimeout);
+            await publisher.Entered.Task.WaitAsync(s_signalTimeout);
             await time.WaitForTimerAsync(TimeSpan.FromSeconds(10));
             time.Advance(TimeSpan.FromSeconds(10));
-            await store.Renewals.Reader.ReadAsync().AsTask().WaitAsync(SignalTimeout);
+            await store.Renewals.Reader.ReadAsync().AsTask().WaitAsync(s_signalTimeout);
             publisher.Completion.SetResult(new OutboxPublishResult(1, null));
             await time.WaitForTimerAsync(TimeSpan.FromSeconds(1));
             await Assert.That(store.MarkCount).IsEqualTo(0);
@@ -159,7 +159,7 @@ public sealed class OutboxLeaseRenewalTests
             new OutboxRelayOptions { MaxPublishDuration = TimeSpan.FromSeconds(5) },
             NullLogger<OutboxRelayService>.Instance, time);
         await relay.StartAsync(CancellationToken.None);
-        await Assert.That(async () => await relay.ExecuteTask!.WaitAsync(SignalTimeout))
+        await Assert.That(async () => await relay.ExecuteTask!.WaitAsync(s_signalTimeout))
             .Throws<OutboxMisconfigurationException>();
         await Assert.That(store.MarkCount).IsEqualTo(0);
     }
@@ -212,10 +212,10 @@ public sealed class OutboxLeaseRenewalTests
         {
             if (canPublish)
             {
-                await publisher.Entered.Task.WaitAsync(SignalTimeout);
+                await publisher.Entered.Task.WaitAsync(s_signalTimeout);
                 await Assert.That(inner.ExpiresAt - time.GetUtcNow()).IsEqualTo(TimeSpan.FromSeconds(30));
                 publisher.Completion.SetResult(new OutboxPublishResult(1, null));
-                await inner.Marked.Task.WaitAsync(SignalTimeout);
+                await inner.Marked.Task.WaitAsync(s_signalTimeout);
             }
             else
             {

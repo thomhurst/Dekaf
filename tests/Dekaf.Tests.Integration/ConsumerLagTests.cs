@@ -13,8 +13,8 @@ public sealed class ConsumerLagTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task ConsumerLag_PartiallyConsumed_ReportsCorrectLag()
     {
         string topic = await KafkaContainer.CreateTestTopicAsync();
-        const int totalMessages = 20;
-        const int consumeCount = 10;
+        const int TotalMessages = 20;
+        const int ConsumeCount = 10;
 
         // Produce messages
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
@@ -22,7 +22,7 @@ public sealed class ConsumerLagTests(KafkaTestContainer kafka) : KafkaIntegratio
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (int i = 0; i < totalMessages; i++)
+        for (int i = 0; i < TotalMessages; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -47,7 +47,7 @@ public sealed class ConsumerLagTests(KafkaTestContainer kafka) : KafkaIntegratio
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
-            if (messages.Count >= consumeCount)
+            if (messages.Count >= ConsumeCount)
             {
                 break;
             }
@@ -56,22 +56,22 @@ public sealed class ConsumerLagTests(KafkaTestContainer kafka) : KafkaIntegratio
         // Check position (next offset to consume)
         long? position = consumer.GetPosition(tp);
         await Assert.That(position).IsNotNull();
-        await Assert.That(position!.Value).IsEqualTo(consumeCount);
+        await Assert.That(position!.Value).IsEqualTo(ConsumeCount);
 
         // Check high watermark
         WatermarkOffsets watermarks = await consumer.QueryWatermarkOffsetsAsync(tp);
-        await Assert.That(watermarks.High).IsEqualTo(totalMessages);
+        await Assert.That(watermarks.High).IsEqualTo(TotalMessages);
 
         // Lag = high watermark - position
         long lag = watermarks.High - position.Value;
-        await Assert.That(lag).IsEqualTo(totalMessages - consumeCount);
+        await Assert.That(lag).IsEqualTo(TotalMessages - ConsumeCount);
     }
 
     [Test]
     public async Task ConsumerLag_FullyConsumed_LagIsZero()
     {
         string topic = await KafkaContainer.CreateTestTopicAsync();
-        const int totalMessages = 5;
+        const int TotalMessages = 5;
 
         // Produce messages
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
@@ -79,7 +79,7 @@ public sealed class ConsumerLagTests(KafkaTestContainer kafka) : KafkaIntegratio
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (int i = 0; i < totalMessages; i++)
+        for (int i = 0; i < TotalMessages; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -104,7 +104,7 @@ public sealed class ConsumerLagTests(KafkaTestContainer kafka) : KafkaIntegratio
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
-            if (messages.Count >= totalMessages)
+            if (messages.Count >= TotalMessages)
             {
                 break;
             }

@@ -44,7 +44,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
     private int _disposeStarted;
     private volatile bool _hasInDoubtFailedRecord;
     private volatile bool _consumerInitialized;
-    private static readonly TimeSpan MaxPostponementDelayChunk = TimeSpan.FromMilliseconds(int.MaxValue - 1);
+    private static readonly TimeSpan s_maxPostponementDelayChunk = TimeSpan.FromMilliseconds(int.MaxValue - 1);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="KafkaConsumerService{TKey, TValue}"/> class.
@@ -1454,9 +1454,9 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
                 return;
             }
 
-            TimeSpan delay = remaining <= MaxPostponementDelayChunk
+            TimeSpan delay = remaining <= s_maxPostponementDelayChunk
                 ? remaining
-                : MaxPostponementDelayChunk;
+                : s_maxPostponementDelayChunk;
 
             await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
         }

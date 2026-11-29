@@ -23,7 +23,7 @@ public enum ApplicationTelemetryMetricKind
 /// </summary>
 public sealed class ApplicationTelemetryMetric
 {
-    private static readonly IReadOnlyDictionary<string, string> EmptyAttributes =
+    private static readonly IReadOnlyDictionary<string, string> s_emptyAttributes =
         new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(0, StringComparer.Ordinal));
 
     /// <summary>
@@ -97,7 +97,7 @@ public sealed class ApplicationTelemetryMetric
     {
         if (attributes is null || attributes.Count == 0)
         {
-            return EmptyAttributes;
+            return s_emptyAttributes;
         }
 
         var copy = new Dictionary<string, string>(attributes.Count, StringComparer.Ordinal);

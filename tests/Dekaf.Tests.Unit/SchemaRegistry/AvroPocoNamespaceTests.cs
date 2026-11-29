@@ -10,12 +10,12 @@ namespace Dekaf.Tests.Unit.SchemaRegistry
         [Test]
         public async Task ApacheAvro_ExplicitEmptyNamespaceInheritsEnclosingNamespace()
         {
-            const string schemaJson =
+            const string SchemaJson =
                 """
                 {"type":"record","name":"Parent","namespace":"com.acme","fields":[{"name":"Item","type":{"type":"record","name":"Child","namespace":"","fields":[{"name":"Id","type":"int"}]}},{"name":"State","type":{"type":"enum","name":"Status","namespace":"","symbols":["Ready"]}}]}
                 """;
 
-            var schema = (RecordSchema)Schema.Parse(schemaJson);
+            var schema = (RecordSchema)Schema.Parse(SchemaJson);
 
             await Assert.That(schema.Fields[0].Schema.Fullname).IsEqualTo("com.acme.Child");
             await Assert.That(schema.Fields[1].Schema.Fullname).IsEqualTo("com.acme.Status");

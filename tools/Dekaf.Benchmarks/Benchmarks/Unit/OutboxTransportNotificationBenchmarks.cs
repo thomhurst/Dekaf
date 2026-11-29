@@ -16,7 +16,7 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 [MemoryDiagnoser]
 public class OutboxTransportNotificationBenchmarks
 {
-    private static readonly int[] Owned = [0];
+    private static readonly int[] s_owned = [0];
     [Params(8, 64)]
     public int BucketCount
     {
@@ -53,7 +53,7 @@ public class OutboxTransportNotificationBenchmarks
         services.AddDekafOutboxRelay(new OutboxRelayOptions { BucketCount = BucketCount });
         _provider = services.BuildServiceProvider();
         _notifier = (IOutboxBucketNotifier)_provider.GetRequiredService<IOutboxNotifier>();
-        _notifier.SetOwnedBuckets(Owned);
+        _notifier.SetOwnedBuckets(s_owned);
         int[] committed = new int[CommittedCount];
         for (int index = 0; index < committed.Length - 1; index++)
         {

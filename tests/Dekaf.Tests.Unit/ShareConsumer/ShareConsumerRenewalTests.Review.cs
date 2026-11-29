@@ -69,10 +69,10 @@ public sealed partial class ShareConsumerRenewalTests
     [Test]
     public async Task PollBatches_FragmentedAcquisitionRangesAreVisitedLinearly()
     {
-        const int count = 64;
+        const int Count = 64;
         var bytes = new List<byte>();
-        var ranges = new ShareFetchAcquiredRecords[count];
-        for (int index = 0; index < count; index++)
+        var ranges = new ShareFetchAcquiredRecords[Count];
+        for (int index = 0; index < Count; index++)
         {
             int offset = 100 + index * 2;
             bytes.AddRange(CreateFetchResponse(0, offset).Responses[0].Partitions[0].RecordBytes.ToArray());
@@ -87,7 +87,7 @@ public sealed partial class ShareConsumerRenewalTests
                 ErrorCode = ErrorCode.None,
                 Responses = [new ShareFetchResponseTopic
                 {
-                    TopicId = TopicId,
+                    TopicId = s_topicId,
                     Partitions = [new ShareFetchResponsePartition
                     {
                         PartitionIndex = 0,
@@ -103,7 +103,7 @@ public sealed partial class ShareConsumerRenewalTests
         PrepareForPoll(fixture.Consumer);
         fixture.Consumer.Subscribe("topic");
         await using IAsyncEnumerator<ShareConsumeBatch<string, string>> poll = fixture.Consumer.PollBatchesAsync().GetAsyncEnumerator();
-        for (int index = 0; index < count; index++)
+        for (int index = 0; index < Count; index++)
         {
             await Assert.That(await poll.MoveNextAsync()).IsTrue();
             ShareConsumeBatch<string, string>.Enumerator records = poll.Current.GetEnumerator();
@@ -112,7 +112,7 @@ public sealed partial class ShareConsumerRenewalTests
             await Assert.That(records.Current.DeliveryCount).IsEqualTo((short)1);
         }
 
-        await Assert.That(counted.Reads).IsLessThanOrEqualTo(count * 6);
+        await Assert.That(counted.Reads).IsLessThanOrEqualTo(Count * 6);
     }
 
     private sealed class CountedAcquisitionRanges(ShareFetchAcquiredRecords[] ranges) : IReadOnlyList<ShareFetchAcquiredRecords>

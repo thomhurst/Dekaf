@@ -100,7 +100,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
 
     // Rebootstrap runs inside a metadata refresh that callers are waiting on, so each host's
     // lookup is capped independently of the initial BootstrapResolveTimeoutMs budget.
-    private static readonly TimeSpan RebootstrapDnsTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan s_rebootstrapDnsTimeout = TimeSpan.FromSeconds(5);
 
     // Rebootstrap recovery state
     private readonly List<string> _originalBootstrapHostnames;
@@ -1977,7 +1977,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
             {
                 // Apply a per-host timeout to prevent DNS hangs from blocking rebootstrap
                 using var dnsCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                dnsCts.CancelAfter(RebootstrapDnsTimeout);
+                dnsCts.CancelAfter(s_rebootstrapDnsTimeout);
                 IReadOnlyList<ClientDnsEndpoint> endpoints = await _options.DnsResolver
                     .ResolveAsync(host, port, _options.ClientDnsLookup, dnsCts.Token)
                     .ConfigureAwait(false);
@@ -2016,7 +2016,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
         IKafkaConnection connection,
         CancellationToken cancellationToken)
     {
-        const short versionlessConnectionApiVersionsVersion = 3;
+        const short VersionlessConnectionApiVersionsVersion = 3;
 
         // Production connections negotiate during physical connection setup (v5 with the
         // expected cluster identity when one is known, otherwise v3, falling back on
@@ -2030,7 +2030,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
 
         ApiVersionsResponse response = await connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
             request,
-            versionlessConnectionApiVersionsVersion,
+            VersionlessConnectionApiVersionsVersion,
             cancellationToken).ConfigureAwait(false);
 
         if (response.ErrorCode != ErrorCode.None)

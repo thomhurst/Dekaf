@@ -29,9 +29,9 @@ public class ConsumerCoordinatorStablePollBenchmarks
 
         // The stable path never reaches the connection pool or metadata.
         _coordinator = new ConsumerCoordinator(options, null!, null!);
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
         CoordinatorSubscription.Set(_coordinator, _topics);
-        typeof(ConsumerCoordinator).GetField("_state", flags)!.SetValue(_coordinator, CoordinatorState.Stable);
+        typeof(ConsumerCoordinator).GetField("_state", Flags)!.SetValue(_coordinator, CoordinatorState.Stable);
 
         ValueTask pending = EnsureActiveGroup();
         if (!pending.IsCompletedSuccessfully)

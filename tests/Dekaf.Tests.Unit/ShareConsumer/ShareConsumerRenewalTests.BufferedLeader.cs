@@ -210,7 +210,7 @@ public sealed partial class ShareConsumerRenewalTests
             {
                 ErrorCode = ErrorCode.None,
                 Name = "topic",
-                TopicId = TopicId,
+                TopicId = s_topicId,
                 Partitions =
                 [
                     new PartitionMetadata

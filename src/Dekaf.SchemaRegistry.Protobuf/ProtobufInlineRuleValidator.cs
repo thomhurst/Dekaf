@@ -13,7 +13,7 @@ internal sealed class ProtobufInlineRuleExecutor(
     ISchemaRegistryClient schemaRegistry,
     MessageDescriptor descriptor) : IInlineValidationRuleExecutor
 {
-    private static readonly TimeSpan SchemaRegistryTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_schemaRegistryTimeout = TimeSpan.FromSeconds(30);
     private readonly ProtobufInlineRuleValidator _validator = new(descriptor, schemaRegistry);
     private readonly ConcurrentDictionary<int, Schema> _globalSchemas = [];
     private readonly ConcurrentDictionary<int, SchemaCacheEntry> _resolvedSchemas = [];
@@ -105,7 +105,7 @@ internal sealed class ProtobufInlineRuleExecutor(
                     ? GetSerializedSchema(formattedRegistry, schemaId, subject)
                     : _globalSchemas.GetOrAdd(
                     schemaId,
-                    static (id, registry) => registry.GetSchemaSync(id, SchemaRegistryTimeout),
+                    static (id, registry) => registry.GetSchemaSync(id, s_schemaRegistryTimeout),
                     schemaRegistry);
         }
         catch (Exception exception) when (exception is TimeoutException or
@@ -135,7 +135,7 @@ internal sealed class ProtobufInlineRuleExecutor(
         int schemaId,
         string subject)
     {
-        using var timeout = new CancellationTokenSource(SchemaRegistryTimeout);
+        using var timeout = new CancellationTokenSource(s_schemaRegistryTimeout);
         try
         {
             return schemaRegistry.GetSchemaWithFormatAsync(
@@ -163,7 +163,7 @@ internal sealed class ProtobufInlineRuleValidator : IInlineValidationRuleExecuto
 {
     internal const string SerializedSchemaFormat = "serialized";
     internal const int MaximumValidationDepth = 100;
-    private static readonly TimeSpan ReferenceResolutionTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_referenceResolutionTimeout = TimeSpan.FromSeconds(30);
     private readonly ProtobufMessageRulePlan _root;
     private readonly string _rootMessageName;
     private readonly string _rootSchema;
@@ -392,7 +392,7 @@ internal sealed class ProtobufInlineRuleValidator : IInlineValidationRuleExecuto
             if (!resolved.TryGetValue(key, out ResolvedReference resolvedReference))
             {
                 RegisteredSchema registered;
-                using var timeout = new CancellationTokenSource(ReferenceResolutionTimeout);
+                using var timeout = new CancellationTokenSource(s_referenceResolutionTimeout);
                 try
                 {
                     registered = schemaRegistry.GetSchemaBySubjectWithFormatAsync(
@@ -2514,7 +2514,7 @@ internal ref struct ProtobufNestedMemberPayloads
 
 internal static class ProtobufValidationValueDecoder
 {
-    private static readonly ConditionalWeakTable<EnumDescriptor, EnumClosure> EditionEnumClosures = new();
+    private static readonly ConditionalWeakTable<EnumDescriptor, EnumClosure> s_editionEnumClosures = new();
 
     internal static ValidationCelValue MergeMessage(
         FieldDescriptor descriptor,
@@ -2817,7 +2817,7 @@ internal static class ProtobufValidationValueDecoder
         }
 #pragma warning restore CS0618
 
-        return EditionEnumClosures.GetValue(
+        return s_editionEnumClosures.GetValue(
             descriptor.EnumType,
             static enumDescriptor => new EnumClosure(ResolveEditionEnumClosure(enumDescriptor))).IsClosed;
     }
@@ -3743,23 +3743,23 @@ internal ref struct ProtobufSemanticMessageState
 internal static class ProtobufSemanticFieldBuffers
 {
     [ThreadStatic]
-    private static ProtobufSemanticFieldState[][]? t_buffers;
+    private static ProtobufSemanticFieldState[][]? s_threadBuffers;
 
     [ThreadStatic]
-    private static int t_depth;
+    private static int s_threadDepth;
 
     internal static ProtobufSemanticFieldState[] Rent(int count, out int depth)
     {
-        depth = t_depth++;
-        ProtobufSemanticFieldState[][]? buffers = t_buffers;
+        depth = s_threadDepth++;
+        ProtobufSemanticFieldState[][]? buffers = s_threadBuffers;
         if (buffers is null)
         {
-            t_buffers = buffers = new ProtobufSemanticFieldState[4][];
+            s_threadBuffers = buffers = new ProtobufSemanticFieldState[4][];
         }
         else if (depth >= buffers.Length)
         {
             Array.Resize(ref buffers, buffers.Length * 2);
-            t_buffers = buffers;
+            s_threadBuffers = buffers;
         }
 
         ProtobufSemanticFieldState[] fields = buffers[depth];
@@ -3778,7 +3778,7 @@ internal static class ProtobufSemanticFieldBuffers
     internal static void Return(ProtobufSemanticFieldState[] fields, int count, int depth)
     {
         Array.Clear(fields, 0, count);
-        if (depth != --t_depth)
+        if (depth != --s_threadDepth)
         {
             throw new InvalidOperationException("Protobuf semantic equality buffers were returned out of order.");
         }

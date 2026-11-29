@@ -10,7 +10,7 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 public class BrokerUnackedByteBudgetBenchmarks
 {
     private const int Operations = 1_000;
-    private static readonly long RttTicks = Stopwatch.Frequency / 1_000;
+    private static readonly long s_rttTicks = Stopwatch.Frequency / 1_000;
 
     private BrokerUnackedByteBudget _budget = null!;
     private long _timestamp;
@@ -49,9 +49,9 @@ public class BrokerUnackedByteBudgetBenchmarks
             BrokerUnackedByteBudget.DeliverySnapshot snapshotAtSend = _budget.SnapshotDelivery(
                 _timestamp,
                 appLimited: false,
-                oldestBatchTimestamp: _timestamp - RttTicks,
+                oldestBatchTimestamp: _timestamp - s_rttTicks,
                 admissionGeneration: _budget.CurrentGeneration);
-            _timestamp += RttTicks;
+            _timestamp += s_rttTicks;
             _budget.OnAcked(ackedBytes: 1024 * 1024, snapshotAtSend, _timestamp);
         }
 
@@ -66,17 +66,17 @@ public class BrokerUnackedByteBudgetBenchmarks
     [Benchmark(OperationsPerInvoke = Operations)]
     public long RecordAcknowledgementPasses()
     {
-        const int acksPerPass = 5;
-        for (int i = 0; i < Operations / acksPerPass; i++)
+        const int AcksPerPass = 5;
+        for (int i = 0; i < Operations / AcksPerPass; i++)
         {
-            for (int j = 0; j < acksPerPass; j++)
+            for (int j = 0; j < AcksPerPass; j++)
             {
                 BrokerUnackedByteBudget.DeliverySnapshot snapshotAtSend = _budget.SnapshotDelivery(
                     _timestamp,
                     appLimited: false,
-                    oldestBatchTimestamp: _timestamp - RttTicks,
+                    oldestBatchTimestamp: _timestamp - s_rttTicks,
                     admissionGeneration: _budget.CurrentGeneration);
-                _timestamp += RttTicks;
+                _timestamp += s_rttTicks;
                 _budget.OnAcked(ackedBytes: 1024 * 1024, snapshotAtSend, _timestamp);
             }
 

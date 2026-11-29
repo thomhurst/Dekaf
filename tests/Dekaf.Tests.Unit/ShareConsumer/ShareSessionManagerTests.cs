@@ -153,20 +153,20 @@ public class ShareSessionManagerTests
     {
         // A commit and a poll send to every broker at once, and each per-broker task
         // advances or resets its own broker's epoch when its response arrives.
-        const int brokers = 8;
-        const int updates = 20_000;
-        const int lastReset = updates - 1 - ((updates - 1) % 97);
+        const int Brokers = 8;
+        const int Updates = 20_000;
+        const int LastReset = Updates - 1 - ((Updates - 1) % 97);
         var manager = new ShareSessionManager();
-        using var start = new Barrier(brokers);
+        using var start = new Barrier(Brokers);
 
-        var tasks = new Task[brokers];
-        for (int broker = 0; broker < brokers; broker++)
+        var tasks = new Task[Brokers];
+        for (int broker = 0; broker < Brokers; broker++)
         {
             int brokerId = broker;
             tasks[broker] = Task.Factory.StartNew(() =>
             {
                 start.SignalAndWait();
-                for (int i = 0; i < updates; i++)
+                for (int i = 0; i < Updates; i++)
                 {
                     manager.IncrementEpoch(brokerId);
                     if (i % 97 == 0)
@@ -181,10 +181,10 @@ public class ShareSessionManagerTests
         await Task.WhenAll(tasks);
 
         // The last reset is followed by one increment, then one per remaining iteration.
-        const int expected = 1 + (updates - 1 - lastReset);
-        for (int broker = 0; broker < brokers; broker++)
+        const int Expected = 1 + (Updates - 1 - LastReset);
+        for (int broker = 0; broker < Brokers; broker++)
         {
-            await Assert.That(manager.GetSessionEpoch(broker)).IsEqualTo(expected);
+            await Assert.That(manager.GetSessionEpoch(broker)).IsEqualTo(Expected);
         }
     }
 

@@ -9,7 +9,7 @@ namespace Dekaf.Tests.Unit.Testing;
 public sealed class InMemoryShareIsolationTests
 {
     private const string IsolationConfig = "share.isolation.level";
-    private static readonly ConfigResource Workers = new() { Type = ConfigResourceType.Group, Name = "workers" };
+    private static readonly ConfigResource s_workers = new() { Type = ConfigResourceType.Group, Name = "workers" };
 
     [Test]
     [Arguments(null, false)]
@@ -105,13 +105,13 @@ public sealed class InMemoryShareIsolationTests
     {
         var cluster = new InMemoryKafkaCluster();
         await using var admin = new InMemoryAdminClient(cluster);
-        await AssertIsolationAsync(admin, Workers, "read_uncommitted", isDefault: true);
+        await AssertIsolationAsync(admin, s_workers, "read_uncommitted", isDefault: true);
         await MutateAsync(admin, detailed, incremental, "read_committed", validateOnly: true);
-        await AssertIsolationAsync(admin, Workers, "read_uncommitted", isDefault: true);
+        await AssertIsolationAsync(admin, s_workers, "read_uncommitted", isDefault: true);
         await MutateAsync(admin, detailed, incremental, "read_committed");
 
         await using var otherAdmin = new InMemoryAdminClient(cluster);
-        await AssertIsolationAsync(otherAdmin, Workers, "read_committed", isDefault: false);
+        await AssertIsolationAsync(otherAdmin, s_workers, "read_committed", isDefault: false);
         await AssertIsolationAsync(otherAdmin, new()
         {
             Type = ConfigResourceType.Group,
@@ -119,16 +119,16 @@ public sealed class InMemoryShareIsolationTests
         }, "read_uncommitted", isDefault: true);
         await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
         {
-            [Workers] = [ConfigAlter.Set("share.heartbeat.interval.ms", "5000")]
+            [s_workers] = [ConfigAlter.Set("share.heartbeat.interval.ms", "5000")]
         });
-        await AssertIsolationAsync(otherAdmin, Workers, "read_committed", isDefault: false);
+        await AssertIsolationAsync(otherAdmin, s_workers, "read_committed", isDefault: false);
         await MutateAsync(admin, detailed, incremental, "read_uncommitted");
-        await AssertIsolationAsync(otherAdmin, Workers, "read_uncommitted", isDefault: false);
+        await AssertIsolationAsync(otherAdmin, s_workers, "read_uncommitted", isDefault: false);
         await MutateAsync(admin, detailed, incremental, "read_committed");
         await MutateAsync(admin, detailed, incremental, null, validateOnly: true);
-        await AssertIsolationAsync(otherAdmin, Workers, "read_committed", isDefault: false);
+        await AssertIsolationAsync(otherAdmin, s_workers, "read_committed", isDefault: false);
         await MutateAsync(admin, detailed, incremental, null);
-        await AssertIsolationAsync(otherAdmin, Workers, "read_uncommitted", isDefault: true);
+        await AssertIsolationAsync(otherAdmin, s_workers, "read_uncommitted", isDefault: true);
     }
 
     [Test]
@@ -144,7 +144,7 @@ public sealed class InMemoryShareIsolationTests
         if (detailed)
         {
             IReadOnlyDictionary<ConfigResource, AdminMutationResult> result = await MutateDetailedAsync(admin, incremental, "invalid", validateOnly: false);
-            await Assert.That(result[Workers].ErrorCode).IsEqualTo(ErrorCode.InvalidConfig);
+            await Assert.That(result[s_workers].ErrorCode).IsEqualTo(ErrorCode.InvalidConfig);
         }
         else
         {
@@ -152,7 +152,7 @@ public sealed class InMemoryShareIsolationTests
             await Assert.That(error!.ErrorCode).IsEqualTo(ErrorCode.InvalidConfig);
         }
 
-        await AssertIsolationAsync(admin, Workers, "read_committed", isDefault: false);
+        await AssertIsolationAsync(admin, s_workers, "read_committed", isDefault: false);
     }
 
     [Test]
@@ -166,7 +166,7 @@ public sealed class InMemoryShareIsolationTests
         await using var admin = new InMemoryAdminClient(cluster);
         await MutateAsync(admin, detailed: false, incremental, "read_committed");
         var other = new ConfigResource { Type = ConfigResourceType.Group, Name = "other" };
-        ConfigResource[] resources = invalidFirst ? new[] { Workers, other } : new[] { other, Workers };
+        ConfigResource[] resources = invalidFirst ? new[] { s_workers, other } : new[] { other, s_workers };
 
         KafkaException? error = await Assert.ThrowsAsync<KafkaException>(async () =>
         {
@@ -175,7 +175,7 @@ public sealed class InMemoryShareIsolationTests
                 var configs = new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>();
                 foreach (ConfigResource resource in resources)
                 {
-                    configs.Add(resource, [ConfigAlter.Set(IsolationConfig, resource == Workers ? "invalid" : "read_committed")]);
+                    configs.Add(resource, [ConfigAlter.Set(IsolationConfig, resource == s_workers ? "invalid" : "read_committed")]);
                 }
 
                 await admin.IncrementalAlterConfigsAsync(configs);
@@ -185,7 +185,7 @@ public sealed class InMemoryShareIsolationTests
                 var configs = new Dictionary<ConfigResource, IReadOnlyList<ConfigEntry>>();
                 foreach (ConfigResource resource in resources)
                 {
-                    configs.Add(resource, [new() { Name = IsolationConfig, Value = resource == Workers ? "invalid" : "read_committed" }]);
+                    configs.Add(resource, [new() { Name = IsolationConfig, Value = resource == s_workers ? "invalid" : "read_committed" }]);
                 }
 
                 await admin.AlterConfigsAsync(configs);
@@ -193,7 +193,7 @@ public sealed class InMemoryShareIsolationTests
         });
 
         await Assert.That(error!.ErrorCode).IsEqualTo(ErrorCode.InvalidConfig);
-        await AssertIsolationAsync(admin, Workers, "read_committed", isDefault: false);
+        await AssertIsolationAsync(admin, s_workers, "read_committed", isDefault: false);
         await AssertIsolationAsync(admin, other, "read_committed", isDefault: false);
     }
 
@@ -206,10 +206,10 @@ public sealed class InMemoryShareIsolationTests
         await using var admin = new InMemoryAdminClient(cluster);
         IReadOnlyDictionary<ConfigResource, AdminMutationResult> result = await admin.IncrementalAlterConfigsDetailedAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
         {
-            [Workers] = [new() { Name = IsolationConfig, Value = "read_committed", Operation = operation }]
+            [s_workers] = [new() { Name = IsolationConfig, Value = "read_committed", Operation = operation }]
         });
-        await Assert.That(result[Workers].ErrorCode).IsEqualTo(ErrorCode.InvalidConfig);
-        await AssertIsolationAsync(admin, Workers, "read_uncommitted", isDefault: true);
+        await Assert.That(result[s_workers].ErrorCode).IsEqualTo(ErrorCode.InvalidConfig);
+        await AssertIsolationAsync(admin, s_workers, "read_uncommitted", isDefault: true);
     }
 
     [Test]
@@ -217,17 +217,17 @@ public sealed class InMemoryShareIsolationTests
     {
         var cluster = new InMemoryKafkaCluster();
         await using var admin = new InMemoryAdminClient(cluster);
-        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.Admin, groupId: Workers.Name));
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.Admin, groupId: s_workers.Name));
         using var cancellation = new CancellationTokenSource();
         Task mutation = admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
         {
-            [Workers] = [ConfigAlter.Set(IsolationConfig, "read_committed")]
+            [s_workers] = [ConfigAlter.Set(IsolationConfig, "read_committed")]
         }, cancellationToken: cancellation.Token).AsTask();
         await barrier.WaitUntilEnteredAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
         cancellation.Cancel();
         await Assert.ThrowsAsync<OperationCanceledException>(() => mutation);
         barrier.Release();
-        await AssertIsolationAsync(admin, Workers, "read_uncommitted", isDefault: true);
+        await AssertIsolationAsync(admin, s_workers, "read_uncommitted", isDefault: true);
     }
 
     [Test]
@@ -251,20 +251,20 @@ public sealed class InMemoryShareIsolationTests
         await using var ordinaryProducer = new InMemoryProducer<string, string>(cluster);
         Dekaf.Producer.RecordMetadata ordinary = await ordinaryProducer.ProduceAsync("orders", "key", "ordinary");
         await using var consumer = new InMemoryShareConsumer<string, string>(cluster,
-            new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest, GroupId = Workers.Name, MaxPollRecords = 1 });
+            new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest, GroupId = s_workers.Name, MaxPollRecords = 1 });
         consumer.Subscribe("orders");
         EnableFaultPath(cluster, withFault);
 
         Dekaf.ShareConsumer.ShareConsumeResult<string, string> first = await consumer.PollAsync().FirstAsync();
         await Assert.That(first.Offset).IsEqualTo(0);
         await consumer.CommitAsync();
-        await Assert.That(cluster.GetCommittedShareOffset(Workers.Name, new("orders", 0))).IsEqualTo(1);
+        await Assert.That(cluster.GetCommittedShareOffset(s_workers.Name, new("orders", 0))).IsEqualTo(1);
 
         Dekaf.ShareConsumer.ShareConsumeResult<string, string> second = await consumer.PollAsync().FirstAsync();
         await Assert.That(second.Offset).IsEqualTo(1);
         await Assert.That(second.Value).IsEqualTo("second");
         await consumer.CommitAsync();
-        await Assert.That(cluster.GetCommittedShareOffset(Workers.Name, new("orders", 0))).IsEqualTo(ordinary.Offset);
+        await Assert.That(cluster.GetCommittedShareOffset(s_workers.Name, new("orders", 0))).IsEqualTo(ordinary.Offset);
         await Assert.That((await consumer.PollAsync().FirstAsync()).Value).IsEqualTo("ordinary");
     }
 
@@ -280,7 +280,7 @@ public sealed class InMemoryShareIsolationTests
         if (detailed)
         {
             IReadOnlyDictionary<ConfigResource, AdminMutationResult> result = await MutateDetailedAsync(admin, incremental, value, validateOnly);
-            await Assert.That(result[Workers].IsSuccess).IsTrue();
+            await Assert.That(result[s_workers].IsSuccess).IsTrue();
         }
         else if (incremental)
         {
@@ -316,7 +316,7 @@ public sealed class InMemoryShareIsolationTests
     {
         return new()
         {
-            [Workers] = [value is null ? ConfigAlter.Delete(IsolationConfig) : ConfigAlter.Set(IsolationConfig, value)]
+            [s_workers] = [value is null ? ConfigAlter.Delete(IsolationConfig) : ConfigAlter.Set(IsolationConfig, value)]
         };
     }
 
@@ -324,7 +324,7 @@ public sealed class InMemoryShareIsolationTests
     {
         return new()
         {
-            [Workers] = value is null ? [] : [new() { Name = IsolationConfig, Value = value }]
+            [s_workers] = value is null ? [] : [new() { Name = IsolationConfig, Value = value }]
         };
     }
 
@@ -338,13 +338,13 @@ public sealed class InMemoryShareIsolationTests
         await using var admin = new InMemoryAdminClient(cluster);
         await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
         {
-            [Workers] = [ConfigAlter.Set(IsolationConfig, isolation)]
+            [s_workers] = [ConfigAlter.Set(IsolationConfig, isolation)]
         });
     }
 
     private static InMemoryShareConsumer<string, string> CreateConsumer(InMemoryKafkaCluster cluster)
     {
-        var consumer = new InMemoryShareConsumer<string, string>(cluster, new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest, GroupId = Workers.Name });
+        var consumer = new InMemoryShareConsumer<string, string>(cluster, new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest, GroupId = s_workers.Name });
         consumer.Subscribe("orders");
         return consumer;
     }
@@ -356,6 +356,6 @@ public sealed class InMemoryShareIsolationTests
             return;
         }
         // A pre-released barrier exercises fault acquisition without a timing dependency.
-        cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.ShareConsume, "orders", 0, Workers.Name)).Release();
+        cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.ShareConsume, "orders", 0, s_workers.Name)).Release();
     }
 }

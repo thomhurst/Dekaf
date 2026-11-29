@@ -156,7 +156,7 @@ public sealed class EventHubsEmulatorIntegrationTests(EventHubsEmulatorContainer
     [Test]
     public async Task BatchedProduction_ConsumesEveryMessageExactlyOnce()
     {
-        const int messageCount = 50;
+        const int MessageCount = 50;
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(emulator.BootstrapServers)
             .WithClientId("eventhubs-batch-producer")
@@ -166,8 +166,8 @@ public sealed class EventHubsEmulatorIntegrationTests(EventHubsEmulatorContainer
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var produces = new Task<RecordMetadata>[messageCount];
-        for (int i = 0; i < messageCount; i++)
+        var produces = new Task<RecordMetadata>[MessageCount];
+        for (int i = 0; i < MessageCount; i++)
         {
             produces[i] = producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -189,14 +189,14 @@ public sealed class EventHubsEmulatorIntegrationTests(EventHubsEmulatorContainer
         await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(timeout.Token))
         {
             await Assert.That(values.Add(result.Value)).IsTrue();
-            if (values.Count == messageCount)
+            if (values.Count == MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(values.Count).IsEqualTo(messageCount);
-        for (int i = 0; i < messageCount; i++)
+        await Assert.That(values.Count).IsEqualTo(MessageCount);
+        for (int i = 0; i < MessageCount; i++)
         {
             await Assert.That(values).Contains($"batch-value-{i}");
         }

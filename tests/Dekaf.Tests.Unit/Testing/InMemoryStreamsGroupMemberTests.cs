@@ -261,11 +261,11 @@ public sealed class InMemoryStreamsGroupMemberTests
                 TaskEndOffsets = []
             }));
 
-        const string message =
+        const string Message =
             "The Streams group member is not initialized. Call InitializeAsync() before joining.";
-        await Assert.That(joinException.Message).IsEqualTo(message);
-        await Assert.That(updateException.Message).IsEqualTo(message);
-        await Assert.That(reportException.Message).IsEqualTo(message);
+        await Assert.That(joinException.Message).IsEqualTo(Message);
+        await Assert.That(updateException.Message).IsEqualTo(Message);
+        await Assert.That(reportException.Message).IsEqualTo(Message);
     }
 
     private static InMemoryStreamsGroupMember CreateMember()

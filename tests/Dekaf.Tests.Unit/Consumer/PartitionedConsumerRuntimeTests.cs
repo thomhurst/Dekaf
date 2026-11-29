@@ -141,11 +141,11 @@ public sealed partial class PartitionedConsumerRuntimeTests
     [Arguments(8192)]
     public async Task LargeFetch_ReservesCompletionStorageInBoundedChunks(int queueCapacity)
     {
-        const int count = 4098;
+        const int Count = 4098;
         var partition = new TopicPartition("topic-a", 0);
         var consumer = new TestConsumer();
         consumer.SetAssignment(partition);
-        ConsumeResult<string, string>[] records = Enumerable.Range(0, count).Select(index => CreateResult(partition, index * 2L)).ToArray();
+        ConsumeResult<string, string>[] records = Enumerable.Range(0, Count).Select(index => CreateResult(partition, index * 2L)).ToArray();
         consumer.Enqueue(records);
         var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         int processed = 0;
@@ -157,7 +157,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
             {
                 largestReservation = Math.Max(largestReservation, message.ProcessingBatch!.Nodes!.Length);
                 context.MarkProcessed(message);
-                if (++processed == count)
+                if (++processed == Count)
                 {
                     completed.TrySetResult();
                 }
@@ -176,9 +176,9 @@ public sealed partial class PartitionedConsumerRuntimeTests
             await StopRuntimeAsync(cancellation, running);
         }
 
-        await Assert.That(processed).IsEqualTo(count);
+        await Assert.That(processed).IsEqualTo(Count);
         await Assert.That(largestReservation).IsLessThanOrEqualTo(1024);
-        await Assert.That(consumer.CommitCalls.Single().Single().Offset).IsEqualTo((count - 1) * 2L + 1);
+        await Assert.That(consumer.CommitCalls.Single().Single().Offset).IsEqualTo((Count - 1) * 2L + 1);
     }
 
     [Test]
@@ -927,12 +927,12 @@ public sealed partial class PartitionedConsumerRuntimeTests
     {
         // A one-record queue makes the router hold enumerated records while the lane fails, so
         // the rewind covers both records left in the lane and records the router still holds.
-        const int recordCount = 20;
-        const long failingOffset = 2;
+        const int RecordCount = 20;
+        const long FailingOffset = 2;
         var partition = new TopicPartition("topic-a", 0);
         var consumer = new TestConsumer();
         consumer.SetAssignment(partition);
-        consumer.Enqueue(Enumerable.Range(0, recordCount).Select(offset => CreateResult(partition, offset)).ToArray());
+        consumer.Enqueue(Enumerable.Range(0, RecordCount).Select(offset => CreateResult(partition, offset)).ToArray());
 
         int attempts = 0;
         TaskCompletionSource redeliveredAll = NewCompletionSource();
@@ -947,7 +947,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                 {
                     if (firstAttempt)
                     {
-                        if (message.Offset == failingOffset)
+                        if (message.Offset == FailingOffset)
                         {
                             throw new InvalidOperationException("ignored failure");
                         }
@@ -958,7 +958,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
 
                     redelivered.Enqueue(message.Offset);
                     context.MarkProcessed(message);
-                    if (message.Offset == recordCount - 1)
+                    if (message.Offset == RecordCount - 1)
                     {
                         redeliveredAll.TrySetResult();
                     }
@@ -975,7 +975,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         await StopRuntimeAsync(cts, runTask).ConfigureAwait(false);
 
         await Assert.That(redelivered.ToArray())
-            .IsEquivalentTo(Enumerable.Range((int)failingOffset + 1, recordCount - (int)failingOffset - 1)
+            .IsEquivalentTo(Enumerable.Range((int)FailingOffset + 1, RecordCount - (int)FailingOffset - 1)
                 .Select(offset => (long)offset)
                 .ToArray());
     }

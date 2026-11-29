@@ -15,9 +15,9 @@ public sealed class ConsumerRackAwarenessIntegrationTests(RackAwareKafkaContaine
     [Arguments(true)]
     public async Task RackAwarePrefetch_PreservesEveryPartitionSequence(bool batch)
     {
-        const int partitions = 6;
-        const int recordsPerPartition = 10_000;
-        string topic = await kafka.CreateTopicWithRemoteLeaderAndLocalFollowerAsync(partitions);
+        const int Partitions = 6;
+        const int RecordsPerPartition = 10_000;
+        string topic = await kafka.CreateTopicWithRemoteLeaderAndLocalFollowerAsync(Partitions);
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         await using (IKafkaProducer<string, byte[]> producer = await Kafka.CreateProducer<string, byte[]>()
             .WithBootstrapServers(kafka.BootstrapServers)
@@ -27,9 +27,9 @@ public sealed class ConsumerRackAwarenessIntegrationTests(RackAwareKafkaContaine
             .BuildAsync(timeout.Token))
         {
             byte[] value = new byte[1000];
-            for (int offset = 0; offset < recordsPerPartition; offset++)
+            for (int offset = 0; offset < RecordsPerPartition; offset++)
             {
-                for (int partition = 0; partition < partitions; partition++)
+                for (int partition = 0; partition < Partitions; partition++)
                 {
                     await producer.FireAsync(new ProducerMessage<string, byte[]>
                     {
@@ -61,15 +61,15 @@ public sealed class ConsumerRackAwarenessIntegrationTests(RackAwareKafkaContaine
             FetchMaxBytes = 16 * 1024 * 1024
         }, Serializers.String, Serializers.ByteArray);
         await consumer.InitializeAsync(timeout.Token);
-        consumer.IncrementalAssign(Enumerable.Range(0, partitions)
+        consumer.IncrementalAssign(Enumerable.Range(0, Partitions)
             .Select(partition => new TopicPartitionOffset(topic, partition, 0)).ToArray());
-        long[] nextOffsets = new long[partitions];
+        long[] nextOffsets = new long[Partitions];
         int consumed = 0;
 
         void Verify(ConsumeResult<string, byte[]> record)
         {
             long expected = nextOffsets[record.Partition];
-            if (record.Offset != expected || expected >= recordsPerPartition)
+            if (record.Offset != expected || expected >= RecordsPerPartition)
             {
                 throw new InvalidOperationException($"Partition {record.Partition}: got {record.Offset}, expected {expected}.");
             }
@@ -87,7 +87,7 @@ public sealed class ConsumerRackAwarenessIntegrationTests(RackAwareKafkaContaine
                     Verify(record);
                 }
 
-                if (consumed == partitions * recordsPerPartition)
+                if (consumed == Partitions * RecordsPerPartition)
                 {
                     break;
                 }
@@ -98,14 +98,14 @@ public sealed class ConsumerRackAwarenessIntegrationTests(RackAwareKafkaContaine
             await foreach (ConsumeResult<string, byte[]> record in consumer.ConsumeAsync(timeout.Token))
             {
                 Verify(record);
-                if (consumed == partitions * recordsPerPartition)
+                if (consumed == Partitions * RecordsPerPartition)
                 {
                     break;
                 }
             }
         }
 
-        await Assert.That(nextOffsets.All(static offset => offset == recordsPerPartition)).IsTrue();
+        await Assert.That(nextOffsets.All(static offset => offset == RecordsPerPartition)).IsTrue();
     }
 
     [Test]

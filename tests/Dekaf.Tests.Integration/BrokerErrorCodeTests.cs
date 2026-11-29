@@ -69,7 +69,7 @@ public sealed class BrokerErrorCodeTests(KafkaTestContainer kafka) : KafkaIntegr
     public async Task DescribeTopicsByName_AutoCreateDisabled_ReportsMissingTopicWithoutCreatingIt()
     {
         string missingTopic = $"describe-only-{Guid.NewGuid():N}";
-        const string invalidTopic = "invalid topic name";
+        const string InvalidTopic = "invalid topic name";
 
         await using IAdminClient adminClient = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -77,11 +77,11 @@ public sealed class BrokerErrorCodeTests(KafkaTestContainer kafka) : KafkaIntegr
             .Build();
 
         IReadOnlyDictionary<string, TopicDescription> result = await adminClient.DescribeTopicsAsync(
-            [missingTopic, invalidTopic],
+            [missingTopic, InvalidTopic],
             new DescribeTopicsOptions { AllowAutoTopicCreation = false });
 
         await Assert.That(result[missingTopic].ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
-        await Assert.That(result[invalidTopic].ErrorCode).IsEqualTo(ErrorCode.InvalidTopicException);
+        await Assert.That(result[InvalidTopic].ErrorCode).IsEqualTo(ErrorCode.InvalidTopicException);
         await Assert.That(await TopicExistsAsync(missingTopic)).IsFalse();
     }
 

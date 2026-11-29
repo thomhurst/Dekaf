@@ -6,16 +6,16 @@ namespace Dekaf.Tests.Unit.Streams;
 
 public sealed class StreamsTopologyTests
 {
-    private static readonly ISerde<string> Text = Serializers.String;
-    private static readonly ISerde<long> Long = Serializers.Int64;
+    private static readonly ISerde<string> s_text = Serializers.String;
+    private static readonly ISerde<long> s_long = Serializers.Int64;
 
     [Test]
     public async Task StatelessOperators_TransformAndRouteRecords()
     {
         var builder = new StreamsBuilder("app");
         var peeked = new List<string>();
-        IStream<string, string> lines = builder.Stream("lines", Text, Text);
-        IStream<string, string> other = builder.Stream("other", Text, Text);
+        IStream<string, string> lines = builder.Stream("lines", s_text, s_text);
+        IStream<string, string> other = builder.Stream("other", s_text, s_text);
 
         lines
             .Where(static (_, line) => line.Length > 0)
@@ -29,12 +29,12 @@ public sealed class StreamsTopologyTests
             .Merge(other)
             .Peek((_, word) => peeked.Add(word))
             .Select(static (_, word) => (long)word.Length)
-            .ToTopic("lengths", Text, Long);
+            .ToTopic("lengths", s_text, s_long);
 
         using var driver = new TopologyTestDriver(builder.Build());
-        TestInputTopic<string, string> input = driver.CreateInputTopic("lines", Text, Text);
-        TestInputTopic<string, string> otherInput = driver.CreateInputTopic("other", Text, Text);
-        TestOutputTopic<string, long> output = driver.CreateOutputTopic("lengths", Text, Long);
+        TestInputTopic<string, string> input = driver.CreateInputTopic("lines", s_text, s_text);
+        TestInputTopic<string, string> otherInput = driver.CreateInputTopic("other", s_text, s_text);
+        TestOutputTopic<string, long> output = driver.CreateOutputTopic("lengths", s_text, s_long);
 
         input.Pipe("k1", "to be", timestamp: 5);
         input.Pipe("k2", "", timestamp: 6);
@@ -50,7 +50,7 @@ public sealed class StreamsTopologyTests
     public async Task WordCount_RepartitionsCountsAndLogsEveryUpdate()
     {
         var builder = new StreamsBuilder("word-count");
-        builder.Stream("sentences", Text, Text)
+        builder.Stream("sentences", s_text, s_text)
             .SelectMany<string>(static (_, sentence, sink) =>
             {
                 foreach (string word in sentence.Split(' '))
@@ -58,10 +58,10 @@ public sealed class StreamsTopologyTests
                     sink.Add(word);
                 }
             })
-            .GroupBy(static (_, word) => word, Text, Text)
+            .GroupBy(static (_, word) => word, s_text, s_text)
             .Count("counts")
             .ToStream()
-            .ToTopic("word-counts", Text, Long);
+            .ToTopic("word-counts", s_text, s_long);
         Topology topology = builder.Build();
 
         await Assert.That(topology.Subtopologies.Count).IsEqualTo(2);
@@ -70,11 +70,11 @@ public sealed class StreamsTopologyTests
         await Assert.That(topology.Subtopologies[1].ChangelogTopics).IsEquivalentTo(["word-count-counts-changelog"]);
 
         using var driver = new TopologyTestDriver(topology);
-        TestInputTopic<string, string> input = driver.CreateInputTopic("sentences", Text, Text);
+        TestInputTopic<string, string> input = driver.CreateInputTopic("sentences", s_text, s_text);
         input.Pipe("a", "hello streams");
         input.Pipe("b", "hello again");
 
-        IReadOnlyList<Record<string, long>> counts = driver.CreateOutputTopic("word-counts", Text, Long).ReadAll();
+        IReadOnlyList<Record<string, long>> counts = driver.CreateOutputTopic("word-counts", s_text, s_long).ReadAll();
         await Assert.That(counts.Select(static r => (r.Key, r.Value)))
             .IsEquivalentTo([("hello", 1L), ("streams", 1L), ("hello", 2L), ("again", 1L)]);
 
@@ -84,7 +84,7 @@ public sealed class StreamsTopologyTests
         await Assert.That(hello).IsEqualTo(2);
         await Assert.That(store.TryGet("missing", out _)).IsFalse();
 
-        IReadOnlyList<Record<string, long>> changelog = driver.CreateOutputTopic("word-count-counts-changelog", Text, Long).ReadAll();
+        IReadOnlyList<Record<string, long>> changelog = driver.CreateOutputTopic("word-count-counts-changelog", s_text, s_long).ReadAll();
         await Assert.That(changelog.Count).IsEqualTo(4);
         await Assert.That((changelog[2].Key, changelog[2].Value)).IsEqualTo(("hello", 2L));
     }
@@ -93,26 +93,26 @@ public sealed class StreamsTopologyTests
     public async Task AggregateAndReduce_KeepStatePerKey()
     {
         var builder = new StreamsBuilder("app");
-        IStream<string, long> amounts = builder.Stream("amounts", Text, Long);
+        IStream<string, long> amounts = builder.Stream("amounts", s_text, s_long);
         amounts.GroupByKey()
-            .Aggregate("totals", static () => 100L, static (_, amount, total) => total + amount, Long)
+            .Aggregate("totals", static () => 100L, static (_, amount, total) => total + amount, s_long)
             .ToStream()
-            .ToTopic("totals-out", Text, Long);
+            .ToTopic("totals-out", s_text, s_long);
         amounts.GroupByKey()
-            .Reduce("max", static (current, next) => Math.Max(current, next), Long)
+            .Reduce("max", static (current, next) => Math.Max(current, next), s_long)
             .ToStream()
-            .ToTopic("max-out", Text, Long);
+            .ToTopic("max-out", s_text, s_long);
 
         using var driver = new TopologyTestDriver(builder.Build());
-        TestInputTopic<string, long> input = driver.CreateInputTopic("amounts", Text, Long);
+        TestInputTopic<string, long> input = driver.CreateInputTopic("amounts", s_text, s_long);
         input.Pipe("a", 5);
         input.Pipe("a", 3);
         input.Pipe("b", 1);
         input.Pipe(null!, 9);
 
-        await Assert.That(driver.CreateOutputTopic("totals-out", Text, Long).ReadAll().Select(static r => (r.Key, r.Value)))
+        await Assert.That(driver.CreateOutputTopic("totals-out", s_text, s_long).ReadAll().Select(static r => (r.Key, r.Value)))
             .IsEquivalentTo([("a", 105L), ("a", 108L), ("b", 101L)]);
-        await Assert.That(driver.CreateOutputTopic("max-out", Text, Long).ReadAll().Select(static r => (r.Key, r.Value)))
+        await Assert.That(driver.CreateOutputTopic("max-out", s_text, s_long).ReadAll().Select(static r => (r.Key, r.Value)))
             .IsEquivalentTo([("a", 5L), ("a", 5L), ("b", 1L)]);
 
         // The null-key record is skipped by both aggregations.
@@ -123,11 +123,11 @@ public sealed class StreamsTopologyTests
     public async Task StreamTableJoin_UsesTheLatestTableValueAndHonoursTombstones()
     {
         var builder = new StreamsBuilder("app");
-        ITable<string, string> customers = builder.Table("customers", "customers-store", Text, Text);
-        IStream<string, long> orders = builder.Stream("orders", Text, Long);
-        orders.Join(customers, static (amount, name) => $"{name}:{amount}").ToTopic("joined", Text, Text);
+        ITable<string, string> customers = builder.Table("customers", "customers-store", s_text, s_text);
+        IStream<string, long> orders = builder.Stream("orders", s_text, s_long);
+        orders.Join(customers, static (amount, name) => $"{name}:{amount}").ToTopic("joined", s_text, s_text);
         orders.LeftJoin(customers, static (amount, name, found) => found ? $"{name}:{amount}" : $"?:{amount}")
-            .ToTopic("left-joined", Text, Text);
+            .ToTopic("left-joined", s_text, s_text);
         Topology topology = builder.Build();
 
         // The stream and the table share a subtopology and must be co-partitioned.
@@ -139,10 +139,10 @@ public sealed class StreamsTopologyTests
         await Assert.That(group.StateChangelogTopics.Count).IsEqualTo(0);
 
         using var driver = new TopologyTestDriver(topology);
-        TestInputTopic<string, string> customerInput = driver.CreateInputTopic("customers", Text, Text);
-        TestInputTopic<string, long> orderInput = driver.CreateInputTopic("orders", Text, Long);
-        TestOutputTopic<string, string> joined = driver.CreateOutputTopic("joined", Text, Text);
-        TestOutputTopic<string, string> leftJoined = driver.CreateOutputTopic("left-joined", Text, Text);
+        TestInputTopic<string, string> customerInput = driver.CreateInputTopic("customers", s_text, s_text);
+        TestInputTopic<string, long> orderInput = driver.CreateInputTopic("orders", s_text, s_long);
+        TestOutputTopic<string, string> joined = driver.CreateOutputTopic("joined", s_text, s_text);
+        TestOutputTopic<string, string> leftJoined = driver.CreateOutputTopic("left-joined", s_text, s_text);
 
         orderInput.Pipe("c1", 10);
         customerInput.Pipe("c1", "Ada");
@@ -162,16 +162,16 @@ public sealed class StreamsTopologyTests
     public async Task TumblingWindow_ForwardsEveryUpdateAndDropsLateRecords()
     {
         var builder = new StreamsBuilder("app");
-        builder.Stream("clicks", Text, Text)
+        builder.Stream("clicks", s_text, s_text)
             .GroupByKey()
             .WindowedBy(TimeWindows.Tumbling(TimeSpan.FromSeconds(10)).WithGrace(TimeSpan.FromSeconds(5)))
             .Count("clicks-per-window")
             .ToStream()
-            .ToTopic("out", WindowedSerde.Create(Text, TimeSpan.FromSeconds(10)), Long);
+            .ToTopic("out", WindowedSerde.Create(s_text, TimeSpan.FromSeconds(10)), s_long);
 
         using var driver = new TopologyTestDriver(builder.Build());
-        TestInputTopic<string, string> input = driver.CreateInputTopic("clicks", Text, Text);
-        TestOutputTopic<Windowed<string>, long> output = driver.CreateOutputTopic("out", WindowedSerde.Create(Text, TimeSpan.FromSeconds(10)), Long);
+        TestInputTopic<string, string> input = driver.CreateInputTopic("clicks", s_text, s_text);
+        TestOutputTopic<Windowed<string>, long> output = driver.CreateOutputTopic("out", WindowedSerde.Create(s_text, TimeSpan.FromSeconds(10)), s_long);
 
         input.Pipe("u", "x", timestamp: 1_000);
         input.Pipe("u", "x", timestamp: 9_999);
@@ -197,17 +197,17 @@ public sealed class StreamsTopologyTests
     {
         var builder = new StreamsBuilder("app");
         TimeWindows windows = TimeWindows.Tumbling(TimeSpan.FromSeconds(10)).WithGrace(TimeSpan.FromSeconds(2)).EmitOnClose();
-        ISerde<Windowed<string>> serde = WindowedSerde.Create(Text, windows.Size);
-        builder.Stream("clicks", Text, Text)
+        ISerde<Windowed<string>> serde = WindowedSerde.Create(s_text, windows.Size);
+        builder.Stream("clicks", s_text, s_text)
             .GroupByKey()
             .WindowedBy(windows)
             .Count("final-counts")
             .ToStream()
-            .ToTopic("out", serde, Long);
+            .ToTopic("out", serde, s_long);
 
         using var driver = new TopologyTestDriver(builder.Build());
-        TestInputTopic<string, string> input = driver.CreateInputTopic("clicks", Text, Text);
-        TestOutputTopic<Windowed<string>, long> output = driver.CreateOutputTopic("out", serde, Long);
+        TestInputTopic<string, string> input = driver.CreateInputTopic("clicks", s_text, s_text);
+        TestOutputTopic<Windowed<string>, long> output = driver.CreateOutputTopic("out", serde, s_long);
 
         input.Pipe("a", "x", timestamp: 1_000);
         input.Pipe("b", "x", timestamp: 2_000);
@@ -221,7 +221,7 @@ public sealed class StreamsTopologyTests
         await Assert.That(closed[0].Timestamp).IsEqualTo(9_999);
 
         // Four updates, the record of how far windows are closed, and a tombstone per closed entry.
-        IReadOnlyList<Record<Windowed<string>, long>> changelog = driver.CreateOutputTopic("app-final-counts-changelog", serde, Long).ReadAll();
+        IReadOnlyList<Record<Windowed<string>, long>> changelog = driver.CreateOutputTopic("app-final-counts-changelog", serde, s_long).ReadAll();
         await Assert.That(changelog.Count).IsEqualTo(7);
         await Assert.That(changelog.Count(static record => record.IsValueNull)).IsEqualTo(2);
     }
@@ -231,18 +231,18 @@ public sealed class StreamsTopologyTests
     {
         var builder = new StreamsBuilder("app");
         var windows = TimeWindows.Hopping(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(5));
-        ISerde<Windowed<string>> serde = WindowedSerde.Create(Text, windows.Size);
-        builder.Stream("clicks", Text, Text)
+        ISerde<Windowed<string>> serde = WindowedSerde.Create(s_text, windows.Size);
+        builder.Stream("clicks", s_text, s_text)
             .GroupByKey()
             .WindowedBy(windows)
             .Count("hopping")
             .ToStream()
-            .ToTopic("out", serde, Long);
+            .ToTopic("out", serde, s_long);
 
         using var driver = new TopologyTestDriver(builder.Build());
-        driver.CreateInputTopic("clicks", Text, Text).Pipe("a", "x", timestamp: 7_000);
+        driver.CreateInputTopic("clicks", s_text, s_text).Pipe("a", "x", timestamp: 7_000);
 
-        IEnumerable<long> starts = driver.CreateOutputTopic("out", serde, Long).ReadAll().Select(static r => r.Key.Start);
+        IEnumerable<long> starts = driver.CreateOutputTopic("out", serde, s_long).ReadAll().Select(static r => r.Key.Start);
         await Assert.That(starts).IsEquivalentTo([5_000L, 0L]);
     }
 
@@ -250,10 +250,10 @@ public sealed class StreamsTopologyTests
     public async Task StatefulHandler_KeepsStatePerKey()
     {
         var builder = new StreamsBuilder("app");
-        builder.Stream("events", Text, Text)
+        builder.Stream("events", s_text, s_text)
             .Process<long, string, string>(
                 "dedupe",
-                Long,
+                s_long,
                 static (in Record<string, string> record, IValueState<long> lastSeen, IForwarder<string, string> output) =>
                 {
                     if (lastSeen.TryGet(out long timestamp) && timestamp >= record.Timestamp)
@@ -264,18 +264,18 @@ public sealed class StreamsTopologyTests
                     lastSeen.Set(record.Timestamp);
                     output.Forward(in record);
                 })
-            .ToTopic("deduped", Text, Text);
+            .ToTopic("deduped", s_text, s_text);
         Topology topology = builder.Build();
         await Assert.That(topology.Subtopologies[0].ChangelogTopics).IsEquivalentTo(["app-dedupe-changelog"]);
 
         using var driver = new TopologyTestDriver(topology);
-        TestInputTopic<string, string> input = driver.CreateInputTopic("events", Text, Text);
+        TestInputTopic<string, string> input = driver.CreateInputTopic("events", s_text, s_text);
         input.Pipe("a", "first", timestamp: 10);
         input.Pipe("a", "replayed", timestamp: 10);
         input.Pipe("b", "other", timestamp: 5);
         input.Pipe("a", "second", timestamp: 11);
 
-        await Assert.That(driver.CreateOutputTopic("deduped", Text, Text).ReadAll().Select(static r => r.Value))
+        await Assert.That(driver.CreateOutputTopic("deduped", s_text, s_text).ReadAll().Select(static r => r.Value))
             .IsEquivalentTo(["first", "other", "second"]);
         await Assert.That(driver.GetKeyValueStore<string, long>("dedupe").TryGet("a", out long last)).IsTrue();
         await Assert.That(last).IsEqualTo(11);
@@ -285,22 +285,22 @@ public sealed class StreamsTopologyTests
     public async Task Processor_UsesOnlyTheStoresItDeclared()
     {
         var builder = new StreamsBuilder("app");
-        builder.Stream("events", Text, Long)
-            .Process("running-total", static () => new RunningTotal(), Stores.KeyValue("totals", Text, Long))
-            .ToTopic("out", Text, Long);
+        builder.Stream("events", s_text, s_long)
+            .Process("running-total", static () => new RunningTotal(), Stores.KeyValue("totals", s_text, s_long))
+            .ToTopic("out", s_text, s_long);
 
         using var driver = new TopologyTestDriver(builder.Build());
-        TestInputTopic<string, long> input = driver.CreateInputTopic("events", Text, Long);
+        TestInputTopic<string, long> input = driver.CreateInputTopic("events", s_text, s_long);
         input.Pipe("a", 2);
         input.Pipe("a", 3);
 
-        await Assert.That(driver.CreateOutputTopic("out", Text, Long).ReadAll().Select(static r => r.Value))
+        await Assert.That(driver.CreateOutputTopic("out", s_text, s_long).ReadAll().Select(static r => r.Value))
             .IsEquivalentTo([2L, 5L]);
 
         var undeclared = new StreamsBuilder("app");
-        undeclared.Stream("events", Text, Long)
+        undeclared.Stream("events", s_text, s_long)
             .Process("running-total", static () => new RunningTotal())
-            .ToTopic("out", Text, Long);
+            .ToTopic("out", s_text, s_long);
         await Assert.That(() => new TopologyTestDriver(undeclared.Build())).Throws<StreamsException>();
     }
 
@@ -315,15 +315,15 @@ public sealed class StreamsTopologyTests
                 builder.OnError(handler);
             }
 
-            builder.Stream("numbers", Text, Text)
+            builder.Stream("numbers", s_text, s_text)
                 .Select(static (_, value) => long.Parse(value, System.Globalization.CultureInfo.InvariantCulture))
-                .ToTopic("parsed", Text, Long);
+                .ToTopic("parsed", s_text, s_long);
             return builder.Build();
         }
 
         using (var failing = new TopologyTestDriver(Build(null)))
         {
-            TestInputTopic<string, string> input = failing.CreateInputTopic("numbers", Text, Text);
+            TestInputTopic<string, string> input = failing.CreateInputTopic("numbers", s_text, s_text);
             StreamsException? thrown = await Assert.That(() => input.Pipe("k", "nope")).Throws<StreamsException>();
             await Assert.That(thrown!.InnerException).IsTypeOf<FormatException>();
         }
@@ -335,18 +335,18 @@ public sealed class StreamsTopologyTests
             return ErrorResponse.Continue;
         })))
         {
-            TestInputTopic<string, string> input = skipping.CreateInputTopic("numbers", Text, Text);
+            TestInputTopic<string, string> input = skipping.CreateInputTopic("numbers", s_text, s_text);
             input.Pipe("k", "1");
             input.Pipe("k", "nope");
             input.Pipe("k", "3");
-            await Assert.That(skipping.CreateOutputTopic("parsed", Text, Long).ReadAll().Select(static r => r.Value))
+            await Assert.That(skipping.CreateOutputTopic("parsed", s_text, s_long).ReadAll().Select(static r => r.Value))
                 .IsEquivalentTo([1L, 3L]);
             await Assert.That((seen.Topic, seen.Partition, seen.Offset)).IsEqualTo(("numbers", 0, 1L));
         }
 
         using var deadLettering = new TopologyTestDriver(Build(static _ => ErrorResponse.DeadLetter("numbers-dlq")));
-        deadLettering.CreateInputTopic("numbers", Text, Text).Pipe("k", "nope", timestamp: 42);
-        IReadOnlyList<Record<string, string>> dead = deadLettering.CreateOutputTopic("numbers-dlq", Text, Text).ReadAll();
+        deadLettering.CreateInputTopic("numbers", s_text, s_text).Pipe("k", "nope", timestamp: 42);
+        IReadOnlyList<Record<string, string>> dead = deadLettering.CreateOutputTopic("numbers-dlq", s_text, s_text).ReadAll();
         await Assert.That(dead.Count).IsEqualTo(1);
         await Assert.That((dead[0].Key, dead[0].Value, dead[0].Timestamp)).IsEqualTo(("k", "nope", 42L));
     }
@@ -358,30 +358,30 @@ public sealed class StreamsTopologyTests
         await Assert.That(() => new StreamsBuilder("app").Build()).Throws<TopologyException>();
 
         var duplicateTopic = new StreamsBuilder("app");
-        duplicateTopic.Stream("t", Text, Text);
-        await Assert.That(() => duplicateTopic.Table("t", "store", Text, Text)).Throws<TopologyException>();
+        duplicateTopic.Stream("t", s_text, s_text);
+        await Assert.That(() => duplicateTopic.Table("t", "store", s_text, s_text)).Throws<TopologyException>();
 
         var duplicateName = new StreamsBuilder("app");
-        IStream<string, string> stream = duplicateName.Stream("t", Text, Text);
+        IStream<string, string> stream = duplicateName.Stream("t", s_text, s_text);
         stream.GroupByKey().Count("counts");
         await Assert.That(() => stream.GroupByKey().Count("counts")).Throws<TopologyException>();
 
         // After the key changes, records are not partitioned by it until they are repartitioned.
-        IStream<string, string> rekeyed = new StreamsBuilder("app").Stream("t", Text, Text).SelectKey(static (_, value) => value);
+        IStream<string, string> rekeyed = new StreamsBuilder("app").Stream("t", s_text, s_text).SelectKey(static (_, value) => value);
         await Assert.That(() => rekeyed.GroupByKey()).Throws<TopologyException>();
-        IStream<string, string> repartitioned = rekeyed.Repartition("by-value", Text, Text);
+        IStream<string, string> repartitioned = rekeyed.Repartition("by-value", s_text, s_text);
         await Assert.That(repartitioned.GroupByKey()).IsNotNull();
 
         var windowedBuilder = new StreamsBuilder("app");
-        ITable<Windowed<string>, long> windowed = windowedBuilder.Stream("t", Text, Text)
+        ITable<Windowed<string>, long> windowed = windowedBuilder.Stream("t", s_text, s_text)
             .GroupByKey()
             .WindowedBy(TimeWindows.Tumbling(TimeSpan.FromSeconds(1)))
             .Count("windowed");
         await Assert.That(() => windowed.ToStream().Join(windowed, static (count, _) => count)).Throws<TopologyException>();
 
         var built = new StreamsBuilder("app");
-        IStream<string, string> source = built.Stream("t", Text, Text);
-        source.ToTopic("out", Text, Text);
+        IStream<string, string> source = built.Stream("t", s_text, s_text);
+        source.ToTopic("out", s_text, s_text);
         built.Build();
         await Assert.That(() => source.Where(static (_, _) => true)).Throws<TopologyException>();
     }
@@ -390,12 +390,12 @@ public sealed class StreamsTopologyTests
     public async Task ToStreamsGroupTopology_DescribesInternalTopicsAndTheProcessingGraph()
     {
         var builder = new StreamsBuilder("app");
-        builder.Stream("clicks", Text, Text)
-            .GroupBy(static (_, page) => page, Text, Text)
+        builder.Stream("clicks", s_text, s_text)
+            .GroupBy(static (_, page) => page, s_text, s_text)
             .WindowedBy(TimeWindows.Tumbling(TimeSpan.FromMinutes(1)).WithGrace(TimeSpan.FromSeconds(30)))
             .Count("per-page")
             .ToStream()
-            .ToTopic("out", WindowedSerde.Create(Text, TimeSpan.FromMinutes(1)), Long);
+            .ToTopic("out", WindowedSerde.Create(s_text, TimeSpan.FromMinutes(1)), s_long);
         Topology topology = builder.Build();
         var group = topology.ToStreamsGroupTopology();
 
@@ -422,7 +422,7 @@ public sealed class StreamsTopologyTests
     [Test]
     public async Task WindowedSerde_WritesTheKeyThenTheBigEndianWindowStart()
     {
-        ISerde<Windowed<string>> serde = WindowedSerde.Create(Text, TimeSpan.FromSeconds(10));
+        ISerde<Windowed<string>> serde = WindowedSerde.Create(s_text, TimeSpan.FromSeconds(10));
         var buffer = new System.Buffers.ArrayBufferWriter<byte>();
         var context = new SerializationContext { Topic = "t", Component = SerializationComponent.Key };
         serde.Serialize(new Windowed<string>("ab", 258, 10_258), ref buffer, context);
@@ -436,10 +436,10 @@ public sealed class StreamsTopologyTests
     public async Task NullKeysAndValues_StayNullForValueTypes()
     {
         var builder = new StreamsBuilder("app");
-        IStream<long, long> numbers = builder.Stream("numbers", Long, Long);
-        numbers.ToTopic("copy", Long, Long);
+        IStream<long, long> numbers = builder.Stream("numbers", s_long, s_long);
+        numbers.ToTopic("copy", s_long, s_long);
         numbers.GroupByKey().Count("counts");
-        builder.Table("balances", "balances-store", Text, Long).ToStream().ToTopic("balance-changes", Text, Long);
+        builder.Table("balances", "balances-store", s_text, s_long).ToStream().ToTopic("balance-changes", s_text, s_long);
 
         using var driver = new TopologyTestDriver(builder.Build());
         ISerializer<byte[]?> bytes = Serializers.ByteArray!;
@@ -450,17 +450,17 @@ public sealed class StreamsTopologyTests
         // A null key read as long is not key 0: it is not counted, and it is written back as null.
         await Assert.That(driver.GetKeyValueStore<long, long>("counts").Count).IsEqualTo(1);
         await Assert.That(driver.DroppedRecordCount).IsEqualTo(1);
-        IReadOnlyList<Record<long, long>> copies = driver.CreateOutputTopic("copy", Long, Long).ReadAll();
+        IReadOnlyList<Record<long, long>> copies = driver.CreateOutputTopic("copy", s_long, s_long).ReadAll();
         await Assert.That(copies[0].IsKeyNull).IsTrue();
         await Assert.That(copies[0].IsValueNull).IsFalse();
         await Assert.That(copies[1].IsKeyNull).IsFalse();
         await Assert.That(copies[1].IsValueNull).IsTrue();
 
         // A tombstone on a table of longs deletes the key and is forwarded as a tombstone, not as 0.
-        TestInputTopic<string, byte[]?> balances = driver.CreateInputTopic("balances", Text, bytes);
+        TestInputTopic<string, byte[]?> balances = driver.CreateInputTopic("balances", s_text, bytes);
         balances.Pipe("a", new byte[8]);
         balances.Pipe("a", null);
-        IReadOnlyList<Record<string, long>> changes = driver.CreateOutputTopic("balance-changes", Text, Long).ReadAll();
+        IReadOnlyList<Record<string, long>> changes = driver.CreateOutputTopic("balance-changes", s_text, s_long).ReadAll();
         await Assert.That(changes[0].IsValueNull).IsFalse();
         await Assert.That(changes[1].IsValueNull).IsTrue();
         await Assert.That(driver.GetKeyValueStore<string, long>("balances-store").Count).IsEqualTo(0);
@@ -472,17 +472,17 @@ public sealed class StreamsTopologyTests
         var builder = new StreamsBuilder("app");
         builder.OnError(static _ => ErrorResponse.Continue);
         TimeWindows windows = TimeWindows.Tumbling(TimeSpan.FromSeconds(10)).EmitOnClose();
-        builder.Stream("clicks", Text, Text)
+        builder.Stream("clicks", s_text, s_text)
             .GroupByKey()
             .WindowedBy(windows)
             .Count("final")
             .ToStream()
             .Select(static (key, count) => key.Key == "bad" ? throw new InvalidOperationException("bad") : count)
             .SelectKey(static (key, _) => key.Key)
-            .ToTopic("out", Text, Long);
+            .ToTopic("out", s_text, s_long);
 
         using var driver = new TopologyTestDriver(builder.Build());
-        TestInputTopic<string, string> input = driver.CreateInputTopic("clicks", Text, Text);
+        TestInputTopic<string, string> input = driver.CreateInputTopic("clicks", s_text, s_text);
         foreach (string key in new[] { "a", "bad", "b", "c" })
         {
             input.Pipe(key, "x", timestamp: 1_000);
@@ -493,7 +493,7 @@ public sealed class StreamsTopologyTests
         input.Pipe("z", "x", timestamp: 10_000);
         input.Pipe("z", "x", timestamp: 10_001);
 
-        string[] emitted = driver.CreateOutputTopic("out", Text, Long).ReadAll().Select(static r => r.Key).ToArray();
+        string[] emitted = driver.CreateOutputTopic("out", s_text, s_long).ReadAll().Select(static r => r.Key).ToArray();
         await Assert.That(emitted.Order()).IsEquivalentTo(["a", "b", "c"]);
     }
 
@@ -502,18 +502,18 @@ public sealed class StreamsTopologyTests
     {
         var serde = new RecordingSerde();
         var builder = new StreamsBuilder("app");
-        ITable<string, string> table = builder.Table("customers", "customers-store", Text, serde);
-        builder.Stream("orders", Text, Text)
+        ITable<string, string> table = builder.Table("customers", "customers-store", s_text, serde);
+        builder.Stream("orders", s_text, s_text)
             .Join(table, static (order, customer) => $"{customer}:{order}")
-            .ToTopic("out", Text, Text);
-        builder.Stream("events", Text, Text)
+            .ToTopic("out", s_text, s_text);
+        builder.Stream("events", s_text, s_text)
             .GroupByKey()
             .Aggregate("latest", static () => "", static (_, value, _) => value, serde);
 
         using var driver = new TopologyTestDriver(builder.Build());
-        driver.CreateInputTopic("customers", Text, Text).Pipe("c1", "Ada");
-        driver.CreateInputTopic("orders", Text, Text).Pipe("c1", "o1");
-        TestInputTopic<string, string> events = driver.CreateInputTopic("events", Text, Text);
+        driver.CreateInputTopic("customers", s_text, s_text).Pipe("c1", "Ada");
+        driver.CreateInputTopic("orders", s_text, s_text).Pipe("c1", "o1");
+        TestInputTopic<string, string> events = driver.CreateInputTopic("events", s_text, s_text);
         events.Pipe("e1", "first");
         events.Pipe("e1", "second");
 
@@ -532,8 +532,8 @@ public sealed class StreamsTopologyTests
     public async Task Merge_RequiresItsSourceTopicsToBeCopartitioned()
     {
         var builder = new StreamsBuilder("app");
-        IStream<string, string> first = builder.Stream("first", Text, Text);
-        IStream<string, string> second = builder.Stream("second", Text, Text);
+        IStream<string, string> first = builder.Stream("first", s_text, s_text);
+        IStream<string, string> second = builder.Stream("second", s_text, s_text);
         first.Merge(second).GroupByKey().Count("merged-counts");
 
         // Without this the same key could sit in different tasks and be counted twice over.
@@ -542,9 +542,9 @@ public sealed class StreamsTopologyTests
 
         // Branching a stream and merging it back reads one topic, which needs no constraint.
         var branched = new StreamsBuilder("app");
-        IStream<string, string> source = branched.Stream("only", Text, Text);
+        IStream<string, string> source = branched.Stream("only", s_text, s_text);
         source.Where(static (_, value) => value.Length > 1).Merge(source.Where(static (_, value) => value.Length <= 1))
-            .ToTopic("out", Text, Text);
+            .ToTopic("out", s_text, s_text);
         await Assert.That(branched.Build().ToStreamsGroupTopology().Subtopologies.Single().CopartitionGroups).IsEmpty();
     }
 
@@ -553,9 +553,9 @@ public sealed class StreamsTopologyTests
     {
         var one = new StreamsBuilder("one");
         var other = new StreamsBuilder("other");
-        IStream<string, string> stream = one.Stream("a", Text, Text);
-        IStream<string, string> foreignStream = other.Stream("b", Text, Text);
-        ITable<string, string> foreignTable = other.Table("c", "store", Text, Text);
+        IStream<string, string> stream = one.Stream("a", s_text, s_text);
+        IStream<string, string> foreignStream = other.Stream("b", s_text, s_text);
+        ITable<string, string> foreignTable = other.Table("c", "store", s_text, s_text);
 
         await Assert.That(() => stream.Merge(foreignStream)).Throws<TopologyException>();
         await Assert.That(() => stream.Join(foreignTable, static (left, right) => left + right)).Throws<TopologyException>();

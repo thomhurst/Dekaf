@@ -18,7 +18,7 @@ public class ProducerSlowPathPoolingBenchmarks
 {
     private const string Topic = "producer-slow-path-pooling";
 
-    private static readonly Action<RecordMetadata, Exception?> DeliveryHandler = static (_, _) =>
+    private static readonly Action<RecordMetadata, Exception?> s_deliveryHandler = static (_, _) =>
     {
     };
 
@@ -55,7 +55,7 @@ public class ProducerSlowPathPoolingBenchmarks
     [Benchmark]
     public ValueTask FinishProduceAsyncWithCallback()
     {
-        return _finishWithCallback(_source.QueueResult(), DeliveryHandler);
+        return _finishWithCallback(_source.QueueResult(), s_deliveryHandler);
     }
 
     private sealed class DeferredBoolSource : IValueTaskSource<bool>, IThreadPoolWorkItem

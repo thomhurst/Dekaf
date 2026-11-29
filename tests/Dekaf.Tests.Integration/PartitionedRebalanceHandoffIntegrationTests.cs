@@ -79,8 +79,8 @@ public sealed class PartitionedRebalanceHandoffIntegrationTests(KafkaTestContain
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        const int recordCount = 5;
-        for (int i = 0; i < recordCount; i++)
+        const int RecordCount = 5;
+        for (int i = 0; i < RecordCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -92,7 +92,7 @@ public sealed class PartitionedRebalanceHandoffIntegrationTests(KafkaTestContain
         }
 
         await Assert.That(() => processed.TryGetValue(handedOffPartition, out ConcurrentQueue<long>? offsets) ? offsets.Count : 0)
-            .Eventually(count => count.IsEqualTo(recordCount), TimeSpan.FromSeconds(30));
+            .Eventually(count => count.IsEqualTo(RecordCount), TimeSpan.FromSeconds(30));
         await Assert.That(processed[handedOffPartition].ToArray()).IsEquivalentTo([0L, 1L, 2L, 3L, 4L]);
 
         await cts.CancelAsync();
@@ -117,10 +117,10 @@ public sealed class PartitionedRebalanceHandoffIntegrationTests(KafkaTestContain
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        const int recordsPerPartition = 3;
+        const int RecordsPerPartition = 3;
         for (int partition = 0; partition < 2; partition++)
         {
-            for (int i = 0; i < recordsPerPartition; i++)
+            for (int i = 0; i < RecordsPerPartition; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -201,7 +201,7 @@ public sealed class PartitionedRebalanceHandoffIntegrationTests(KafkaTestContain
         // records the runtime member already processed.
         await Assert.That(() => joinerRecords.Count)
             .Eventually(count => count.IsGreaterThanOrEqualTo(1), TimeSpan.FromSeconds(30));
-        await Assert.That(joinerRecords.ToArray()).IsEquivalentTo(new[] { (handedOffPartition, (long)recordsPerPartition) });
+        await Assert.That(joinerRecords.ToArray()).IsEquivalentTo(new[] { (handedOffPartition, (long)RecordsPerPartition) });
 
         await joiningCancellation.CancelAsync();
         await joiningLoop;

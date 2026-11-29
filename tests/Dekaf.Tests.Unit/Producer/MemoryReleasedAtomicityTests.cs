@@ -66,10 +66,10 @@ public class MemoryReleasedAtomicityTests
         // always compete. 500 iterations is sufficient to catch race conditions
         // (Barrier synchronizes all threads per iteration).
         int threadCount = Math.Max(2, Environment.ProcessorCount);
-        const int iterations = 500;
+        const int Iterations = 500;
         int failedIterations = 0;
 
-        for (int iter = 0; iter < iterations; iter++)
+        for (int iter = 0; iter < Iterations; iter++)
         {
             ReadyBatch batch = CreateMinimalBatch();
             int trueCount = 0;
@@ -118,13 +118,13 @@ public class MemoryReleasedAtomicityTests
 
         try
         {
-            const int batchCount = 50;
+            const int BatchCount = 50;
 
             // Append messages to create batches
             var pooledKey = new PooledMemory(null, 0, isNull: true);
             var pooledValue = new PooledMemory(null, 0, isNull: true);
 
-            for (int i = 0; i < batchCount; i++)
+            for (int i = 0; i < BatchCount; i++)
             {
                 await accumulator.AppendAsync(
                     "test-topic", i % 10, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -159,12 +159,12 @@ public class MemoryReleasedAtomicityTests
 
             // Race: multiple threads try to release each batch (simulating send loop
             // vs ForceFailAllInFlightBatches vs orphan sweep)
-            const int releaserThreads = 4;
+            const int ReleaserThreads = 4;
             var tasks = new List<Task>();
 
             foreach ((ReadyBatch batch, int _) in batches)
             {
-                for (int t = 0; t < releaserThreads; t++)
+                for (int t = 0; t < ReleaserThreads; t++)
                 {
                     tasks.Add(Task.Run(() => accumulator.ReleaseBatchMemory(batch)));
                 }

@@ -15,7 +15,7 @@ public sealed class MultiConnectionProducerTests(KafkaTestContainer kafka) : Kaf
     public async Task IdempotentMultiConnection_BasicCorrectness_NoDuplicatesNoGaps()
     {
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 6);
-        const int messageCount = 2_000;
+        const int MessageCount = 2_000;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -25,7 +25,7 @@ public sealed class MultiConnectionProducerTests(KafkaTestContainer kafka) : Kaf
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.FireAsync(topic, $"key-{i % 100}", $"msg-{i}");
         }
@@ -49,14 +49,14 @@ public sealed class MultiConnectionProducerTests(KafkaTestContainer kafka) : Kaf
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             received.Add(msg.Value!);
-            if (received.Count >= messageCount)
+            if (received.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(received).Count().IsEqualTo(messageCount);
-        for (int i = 0; i < messageCount; i++)
+        await Assert.That(received).Count().IsEqualTo(MessageCount);
+        for (int i = 0; i < MessageCount; i++)
         {
             await Assert.That(received).Contains($"msg-{i}");
         }
@@ -65,9 +65,9 @@ public sealed class MultiConnectionProducerTests(KafkaTestContainer kafka) : Kaf
     [Test]
     public async Task IdempotentMultiConnection_PerPartitionOrdering_Preserved()
     {
-        const int partitionCount = 4;
-        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
-        const int messagesPerPartition = 200;
+        const int PartitionCount = 4;
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: PartitionCount);
+        const int MessagesPerPartition = 200;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -78,7 +78,7 @@ public sealed class MultiConnectionProducerTests(KafkaTestContainer kafka) : Kaf
             .BuildAsync();
 
         // Warmup all partitions
-        for (int p = 0; p < partitionCount; p++)
+        for (int p = 0; p < PartitionCount; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -90,9 +90,9 @@ public sealed class MultiConnectionProducerTests(KafkaTestContainer kafka) : Kaf
         }
 
         // Produce sequenced messages to each partition
-        for (int p = 0; p < partitionCount; p++)
+        for (int p = 0; p < PartitionCount; p++)
         {
-            for (int i = 0; i < messagesPerPartition; i++)
+            for (int i = 0; i < MessagesPerPartition; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -112,17 +112,17 @@ public sealed class MultiConnectionProducerTests(KafkaTestContainer kafka) : Kaf
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
 
-        consumer.Assign(Enumerable.Range(0, partitionCount)
+        consumer.Assign(Enumerable.Range(0, PartitionCount)
             .Select(p => new TopicPartition(topic, p))
             .ToArray());
 
         var messagesByPartition = new Dictionary<int, List<string>>();
-        for (int p = 0; p < partitionCount; p++)
+        for (int p = 0; p < PartitionCount; p++)
         {
             messagesByPartition[p] = [];
         }
 
-        int totalExpected = partitionCount * messagesPerPartition;
+        int totalExpected = PartitionCount * MessagesPerPartition;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
@@ -139,13 +139,13 @@ public sealed class MultiConnectionProducerTests(KafkaTestContainer kafka) : Kaf
             }
         }
 
-        for (int p = 0; p < partitionCount; p++)
+        for (int p = 0; p < PartitionCount; p++)
         {
             List<string> messages = messagesByPartition[p];
-            await Assert.That(messages).Count().IsEqualTo(messagesPerPartition);
+            await Assert.That(messages).Count().IsEqualTo(MessagesPerPartition);
 
             // Verify strict ordering within this partition
-            for (int i = 0; i < messagesPerPartition; i++)
+            for (int i = 0; i < MessagesPerPartition; i++)
             {
                 await Assert.That(messages[i]).IsEqualTo($"p{p}-seq-{i:D4}");
             }
@@ -156,7 +156,7 @@ public sealed class MultiConnectionProducerTests(KafkaTestContainer kafka) : Kaf
     public async Task IdempotentMultiConnection_FlushAsync_DeliversAllMessages()
     {
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
-        const int messageCount = 2_000;
+        const int MessageCount = 2_000;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -166,7 +166,7 @@ public sealed class MultiConnectionProducerTests(KafkaTestContainer kafka) : Kaf
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.FireAsync(topic, $"key-{i % 50}", $"flush-msg-{i}");
         }
@@ -189,20 +189,20 @@ public sealed class MultiConnectionProducerTests(KafkaTestContainer kafka) : Kaf
         await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync(cts.Token))
         {
             count++;
-            if (count >= messageCount)
+            if (count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(count).IsEqualTo(messageCount);
+        await Assert.That(count).IsEqualTo(MessageCount);
     }
 
     [Test]
     public async Task IdempotentMultiConnection_FewerPartitionsThanConnections_Works()
     {
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        const int messageCount = 1_000;
+        const int MessageCount = 1_000;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -211,7 +211,7 @@ public sealed class MultiConnectionProducerTests(KafkaTestContainer kafka) : Kaf
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.FireAsync(topic, $"key-{i}", $"single-part-{i}");
         }
@@ -230,20 +230,20 @@ public sealed class MultiConnectionProducerTests(KafkaTestContainer kafka) : Kaf
         await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync(cts.Token))
         {
             count++;
-            if (count >= messageCount)
+            if (count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(count).IsEqualTo(messageCount);
+        await Assert.That(count).IsEqualTo(MessageCount);
     }
 
     [Test]
     public async Task IdempotentMultiConnection_Backpressure_NoDeadlock()
     {
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
-        const int messageCount = 2_000;
+        const int MessageCount = 2_000;
 
         // Small BufferMemory to force backpressure
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
@@ -258,7 +258,7 @@ public sealed class MultiConnectionProducerTests(KafkaTestContainer kafka) : Kaf
 
         // Produce all messages — should not deadlock
         var tasks = new List<ValueTask<RecordMetadata>>();
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             tasks.Add(producer.ProduceAsync(topic, $"key-{i % 20}", $"bp-msg-{i}", cts.Token));
         }
@@ -284,13 +284,13 @@ public sealed class MultiConnectionProducerTests(KafkaTestContainer kafka) : Kaf
         await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync(consumeCts.Token))
         {
             count++;
-            if (count >= messageCount)
+            if (count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(count).IsEqualTo(messageCount);
+        await Assert.That(count).IsEqualTo(MessageCount);
     }
 
     [Test]
@@ -318,7 +318,7 @@ public sealed class MultiConnectionProducerTests(KafkaTestContainer kafka) : Kaf
     public async Task NonIdempotentMultiConnection_RoundRobin_DeliversAllMessages()
     {
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
-        const int messageCount = 2_000;
+        const int MessageCount = 2_000;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -329,7 +329,7 @@ public sealed class MultiConnectionProducerTests(KafkaTestContainer kafka) : Kaf
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.FireAsync(topic, $"key-{i % 50}", $"rr-msg-{i}");
         }
@@ -351,21 +351,21 @@ public sealed class MultiConnectionProducerTests(KafkaTestContainer kafka) : Kaf
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             received.Add(msg.Value!);
-            if (received.Count >= messageCount)
+            if (received.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(received).Count().IsEqualTo(messageCount);
+        await Assert.That(received).Count().IsEqualTo(MessageCount);
     }
 
     [Test]
     public async Task IdempotentProducer_AdaptiveScaling_NoDuplicatesOrGaps()
     {
-        const int partitionCount = 6;
-        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
-        const int messageCount = 2_000;
+        const int PartitionCount = 6;
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: PartitionCount);
+        const int MessageCount = 2_000;
         string payload = new string('x', 512);
 
         // Start with 1 connection, enable adaptive scaling up to 3.
@@ -385,7 +385,7 @@ public sealed class MultiConnectionProducerTests(KafkaTestContainer kafka) : Kaf
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.FireAsync(topic, $"key-{i % 100}", $"msg-{i}:{payload}");
         }
@@ -404,7 +404,7 @@ public sealed class MultiConnectionProducerTests(KafkaTestContainer kafka) : Kaf
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
 
-        consumer.Assign(Enumerable.Range(0, partitionCount)
+        consumer.Assign(Enumerable.Range(0, PartitionCount)
             .Select(p => new TopicPartition(topic, p))
             .ToArray());
 
@@ -414,12 +414,12 @@ public sealed class MultiConnectionProducerTests(KafkaTestContainer kafka) : Kaf
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             received.Add(msg.Value!);
-            if (received.Count >= messageCount)
+            if (received.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(received).Count().IsEqualTo(messageCount);
+        await Assert.That(received).Count().IsEqualTo(MessageCount);
     }
 }

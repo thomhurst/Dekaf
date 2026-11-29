@@ -112,7 +112,7 @@ internal readonly record struct TransactionPartitionEnrollmentResult(
 /// </remarks>
 internal sealed partial class BrokerSender : IAsyncDisposable
 {
-    private static readonly double StopwatchTicksPerMillisecond = Stopwatch.Frequency / 1000.0;
+    private static readonly double s_stopwatchTicksPerMillisecond = Stopwatch.Frequency / 1000.0;
 
     /// <summary>
     /// Timeout for SendCoalescedAsync which only does TCP write + response task wiring.
@@ -124,11 +124,11 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     /// </summary>
     private const int SendCoalescedTimeoutMs = 1500;
 
-    private static readonly TimeSpan LeaseRetryDelay = TimeSpan.FromMilliseconds(1);
+    private static readonly TimeSpan s_leaseRetryDelay = TimeSpan.FromMilliseconds(1);
 
     private const int ResponsePollIntervalMs = 100;
     private const int BlockedBucketPollIntervalMs = 1;
-    private static readonly TimeSpan DisposalDrainTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan s_disposalDrainTimeout = TimeSpan.FromSeconds(5);
 
     // A request wave often reaches the sender over hundreds of microseconds. Waiting for one
     // short quiet period coalesces that wave without paying the full configured linger, while
@@ -1262,7 +1262,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         _onIdlePendingSendAwaitStarted = onIdlePendingSendAwaitStarted;
         _onSequenceRestartHeld = onSequenceRestartHeld;
         _onRestampRegistered = onRestampRegistered;
-        _disposalDrainTimeout = disposalDrainTimeout ?? DisposalDrainTimeout;
+        _disposalDrainTimeout = disposalDrainTimeout ?? s_disposalDrainTimeout;
 
         _eventChannel = eventChannel ??
             Channel.CreateUnbounded<SendLoopEvent>(new UnboundedChannelOptions
@@ -3691,7 +3691,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 break;
             }
 
-            long remainingMs = (long)(remainingTicks / StopwatchTicksPerMillisecond) + 1;
+            long remainingMs = (long)(remainingTicks / s_stopwatchTicksPerMillisecond) + 1;
             try
             {
                 await reset.WaitAsync(TimeSpan.FromMilliseconds(remainingMs), cancellationToken).ConfigureAwait(false);
@@ -6138,7 +6138,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             _options.RetryBackoffMs,
             _options.RetryBackoffMaxMs,
             ++batch.RetryFailureCount);
-        batch.RetryNotBefore = _getTimestamp() + (long)(delayMs * StopwatchTicksPerMillisecond);
+        batch.RetryNotBefore = _getTimestamp() + (long)(delayMs * s_stopwatchTicksPerMillisecond);
         return delayMs;
     }
 
@@ -6923,7 +6923,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
             // The pool handed out a retiring connection; give it a moment to publish the
             // replacement before asking again.
-            await Task.Delay(LeaseRetryDelay, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(s_leaseRetryDelay, cancellationToken).ConfigureAwait(false);
         }
     }
 

@@ -804,7 +804,7 @@ public sealed class ConsumeAsyncRecoveryTests
     public async Task ConsumeAsync_FaultedFetchOnPartition5_LogsCorrectPartition()
     {
         // Arrange: use partition 5 to verify the partition index is logged correctly
-        const int partitionIndex = 5;
+        const int PartitionIndex = 5;
         var loggerFactory = new CapturingLoggerFactory();
 
         var batch = new RecordBatch
@@ -814,12 +814,12 @@ public sealed class ConsumeAsyncRecoveryTests
             Attributes = 0,
             Records = new ThrowingRecordList([], 0)
         };
-        var faultingFetch = PendingFetchData.Create("orders", partitionIndex, [batch]);
-        var goodFetch = PendingFetchData.Create("orders", partitionIndex,
+        var faultingFetch = PendingFetchData.Create("orders", PartitionIndex, [batch]);
+        var goodFetch = PendingFetchData.Create("orders", PartitionIndex,
             [CreateBatch(100, CreateRecord(0, "k", "v"))]);
 
         await using KafkaConsumer<string, string> consumer = CreateConsumerWithPendingFetches(
-            loggerFactory, "orders", partitionIndex, faultingFetch, goodFetch);
+            loggerFactory, "orders", PartitionIndex, faultingFetch, goodFetch);
 
         using var cts = new CancellationTokenSource();
 
@@ -1010,8 +1010,8 @@ public sealed class ConsumeAsyncRecoveryTests
         }
 
         byte[] bytes = buffer.WrittenSpan.ToArray();
-        const int recordsStart = 61;
-        int position = recordsStart;
+        const int RecordsStart = 61;
+        int position = RecordsStart;
         int firstRecordLength = ReadZigZagVarInt(bytes, ref position);
         bytes.AsSpan(position + firstRecordLength, 6).Fill(0x80);
 

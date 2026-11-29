@@ -9,7 +9,7 @@ namespace Dekaf.StressTests.Metrics;
 
 internal sealed class ConsumerFetchDiagnosticsTracker : IDisposable
 {
-    private static readonly TimeSpan SampleInterval = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan s_sampleInterval = TimeSpan.FromMinutes(1);
     private static int s_activeMetricListener;
 
     private readonly string _topic;
@@ -175,7 +175,7 @@ internal sealed class ConsumerFetchDiagnosticsTracker : IDisposable
     {
         return _enabled
             ? StressTestHelpers.RunPeriodicAsync(
-                SampleInterval,
+                s_sampleInterval,
                 () => TryTakeSample(captureSnapshot),
                 cancellationToken)
             : Task.CompletedTask;

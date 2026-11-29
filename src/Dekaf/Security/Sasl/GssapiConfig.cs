@@ -195,10 +195,10 @@ public sealed class GssapiConfig
     internal static string NormalizeKeytabEnvironmentValue(string keytabPath)
     {
         string trimmed = keytabPath.Trim();
-        const string filePrefix = "FILE:";
-        if (trimmed.StartsWith(filePrefix, StringComparison.OrdinalIgnoreCase))
+        const string FilePrefix = "FILE:";
+        if (trimmed.StartsWith(FilePrefix, StringComparison.OrdinalIgnoreCase))
         {
-            return filePrefix + Path.GetFullPath(trimmed[filePrefix.Length..]);
+            return FilePrefix + Path.GetFullPath(trimmed[FilePrefix.Length..]);
         }
 
         return trimmed.Contains(':', StringComparison.Ordinal)
@@ -208,10 +208,10 @@ public sealed class GssapiConfig
 
     private static string? GetLocalKeytabPath(string environmentValue)
     {
-        const string filePrefix = "FILE:";
-        if (environmentValue.StartsWith(filePrefix, StringComparison.OrdinalIgnoreCase))
+        const string FilePrefix = "FILE:";
+        if (environmentValue.StartsWith(FilePrefix, StringComparison.OrdinalIgnoreCase))
         {
-            return environmentValue[filePrefix.Length..];
+            return environmentValue[FilePrefix.Length..];
         }
 
         return environmentValue.Contains(':', StringComparison.Ordinal)

@@ -225,8 +225,8 @@ public class BufferMemoryStressTests(KafkaTestContainer kafka) : KafkaIntegratio
         // pattern that caused KafkaTimeoutException in the consumer stress test.
         // 10K messages is enough to validate the metadata path without being
         // bottlenecked by single-partition sender throughput.
-        const int messageCount = 10_000;
-        for (int i = 0; i < messageCount; i++)
+        const int MessageCount = 10_000;
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.FireAsync(topic, $"key-{i % 100}", messageValue);
         }
@@ -248,17 +248,17 @@ public class BufferMemoryStressTests(KafkaTestContainer kafka) : KafkaIntegratio
             await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(testTimeout))
             {
                 received++;
-                if (received >= messageCount)
+                if (received >= MessageCount)
                 {
                     break;
                 }
             }
         }
-        catch (OperationCanceledException) when (received < messageCount)
+        catch (OperationCanceledException) when (received < MessageCount)
         {
             // Test timeout while consuming — will fail the assertion below
         }
 
-        await Assert.That(received).IsEqualTo(messageCount);
+        await Assert.That(received).IsEqualTo(MessageCount);
     }
 }

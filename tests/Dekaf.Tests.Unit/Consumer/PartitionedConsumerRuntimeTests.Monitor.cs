@@ -281,10 +281,10 @@ public sealed partial class PartitionedConsumerRuntimeTests
     public async Task OutstandingRecordTimeline_StalledFrontier_StaysBoundedAndNeverReportsLater()
     {
         var timeline = new OutstandingRecordTimeline();
-        const int batches = OutstandingRecordTimeline.MaximumCapacity * 4;
+        const int Batches = OutstandingRecordTimeline.MaximumCapacity * 4;
         // One record per batch at offset i, received at tick i. Offset 0 never completes, so no
         // entry can be pruned while later batches keep arriving.
-        for (int i = 0; i < batches; i++)
+        for (int i = 0; i < Batches; i++)
         {
             if (timeline.IsFull)
             {
@@ -296,7 +296,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
 
         await Assert.That(timeline.Capacity).IsEqualTo(OutstandingRecordTimeline.MaximumCapacity);
         await Assert.That(Arrival(timeline, 0)).IsEqualTo(0L);
-        for (int offset = 1; offset < batches; offset += 97)
+        for (int offset = 1; offset < Batches; offset += 97)
         {
             long arrival = Arrival(timeline, offset);
             await Assert.That(arrival).IsGreaterThanOrEqualTo(0L);
@@ -308,7 +308,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
     public async Task OutstandingRecordTimeline_ConcurrentReader_ReadsConsistentSnapshots()
     {
         var timeline = new OutstandingRecordTimeline();
-        const int batches = 200_000;
+        const int Batches = 200_000;
         int failures = 0;
         int done = 0;
 
@@ -318,14 +318,14 @@ public sealed partial class PartitionedConsumerRuntimeTests
             {
                 // Every record arrives at a tick equal to its offset, so a consistent snapshot
                 // never reports a negative or future tick while the ring grows, wraps and merges.
-                if (timeline.TryGetArrivalUtcTicks(0, out long ticks) && (ticks < 0 || ticks >= batches))
+                if (timeline.TryGetArrivalUtcTicks(0, out long ticks) && (ticks < 0 || ticks >= Batches))
                 {
                     Interlocked.Increment(ref failures);
                 }
             }
         });
 
-        for (int i = 0; i < batches; i++)
+        for (int i = 0; i < Batches; i++)
         {
             if (timeline.IsFull)
             {

@@ -29,7 +29,7 @@ public class ProducerProduceAsyncHotPathBenchmarks
     private const string Topic = "producer-produce-hot-path";
     private const int ProducesPerInvoke = 100;
     private const long FixtureCapacityBytes = 1L << 30;
-    private static readonly string[] Keys = BenchmarkData.CreateKeys(ProducesPerInvoke);
+    private static readonly string[] s_keys = BenchmarkData.CreateKeys(ProducesPerInvoke);
 
     private readonly ValueTask<RecordMetadata>[] _pending = new ValueTask<RecordMetadata>[ProducesPerInvoke];
     private KafkaProducer<string, string> _producer = null!;
@@ -87,7 +87,7 @@ public class ProducerProduceAsyncHotPathBenchmarks
             _messages[i] = new ProducerMessage<string, string>
             {
                 Topic = Topic,
-                Key = Keys[i],
+                Key = s_keys[i],
                 Value = value
             };
         }

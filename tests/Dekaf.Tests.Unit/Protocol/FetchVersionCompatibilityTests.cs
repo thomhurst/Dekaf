@@ -6,7 +6,7 @@ namespace Dekaf.Tests.Unit.Protocol;
 
 public sealed class FetchVersionCompatibilityTests
 {
-    private static readonly Guid DirectoryId = new("00112233-4455-6677-8899-aabbccddeeff");
+    private static readonly Guid s_directoryId = new("00112233-4455-6677-8899-aabbccddeeff");
 
     [Test]
     public async Task FetchMessages_SupportVersions4Through18()
@@ -42,7 +42,7 @@ public sealed class FetchVersionCompatibilityTests
             LastFetchedEpoch = 3,
             LogStartOffset = 5,
             PartitionMaxBytes = 1024,
-            ReplicaDirectoryId = DirectoryId,
+            ReplicaDirectoryId = s_directoryId,
             HighWatermark = 100
         };
 
@@ -65,7 +65,7 @@ public sealed class FetchVersionCompatibilityTests
             LastFetchedEpoch = 3,
             LogStartOffset = 5,
             PartitionMaxBytes = 1024,
-            ReplicaDirectoryId = DirectoryId,
+            ReplicaDirectoryId = s_directoryId,
             HighWatermark = 100
         };
 

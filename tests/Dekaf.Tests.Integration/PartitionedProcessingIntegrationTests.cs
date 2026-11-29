@@ -118,8 +118,8 @@ public sealed class PartitionedProcessingIntegrationTests(KafkaTestContainer kaf
     [Test]
     public async Task RunPartitionedAsync_IgnoreRedeliversRecordsQueuedBehindTheFailedRecord()
     {
-        const int recordCount = 20;
-        const long failingOffset = 2;
+        const int RecordCount = 20;
+        const long FailingOffset = 2;
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
         string groupId = $"partitioned-ignore-{Guid.NewGuid():N}";
 
@@ -128,7 +128,7 @@ public sealed class PartitionedProcessingIntegrationTests(KafkaTestContainer kaf
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync())
         {
-            for (int offset = 0; offset < recordCount; offset++)
+            for (int offset = 0; offset < RecordCount; offset++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -162,14 +162,14 @@ public sealed class PartitionedProcessingIntegrationTests(KafkaTestContainer kaf
                 {
                     // The fetch delivers every record at once, so the failure leaves the
                     // records after it queued in the lane.
-                    if (firstAttempt && message.Offset == failingOffset)
+                    if (firstAttempt && message.Offset == FailingOffset)
                     {
                         throw new InvalidOperationException("ignored failure");
                     }
 
                     processed.Enqueue(message.Offset);
                     context.MarkProcessed(message);
-                    if (message.Offset == recordCount - 1)
+                    if (message.Offset == RecordCount - 1)
                     {
                         await cts.CancelAsync().ConfigureAwait(false);
                     }
@@ -191,19 +191,19 @@ public sealed class PartitionedProcessingIntegrationTests(KafkaTestContainer kaf
         {
         }
 
-        long[] expected = Enumerable.Range(0, recordCount)
-            .Where(static offset => offset != failingOffset)
+        long[] expected = Enumerable.Range(0, RecordCount)
+            .Where(static offset => offset != FailingOffset)
             .Select(static offset => (long)offset)
             .ToArray();
         await Assert.That(processed.ToArray()).IsEquivalentTo(expected);
         await Assert.That(await consumer.GetCommittedOffsetAsync(new TopicPartition(topic, 0), CancellationToken.None))
-            .IsEqualTo(recordCount);
+            .IsEqualTo(RecordCount);
     }
 
     [Test]
     public async Task RunPartitionedAsync_ConsumerWithoutGroup_StopsOnCancellationWithoutCommitting()
     {
-        const int recordCount = 3;
+        const int RecordCount = 3;
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
 
         await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
@@ -211,7 +211,7 @@ public sealed class PartitionedProcessingIntegrationTests(KafkaTestContainer kaf
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync())
         {
-            for (int offset = 0; offset < recordCount; offset++)
+            for (int offset = 0; offset < RecordCount; offset++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -241,7 +241,7 @@ public sealed class PartitionedProcessingIntegrationTests(KafkaTestContainer kaf
                 {
                     processed.Enqueue(message.Offset);
                     context.MarkProcessed(message);
-                    if (processed.Count >= recordCount)
+                    if (processed.Count >= RecordCount)
                     {
                         await cts.CancelAsync().ConfigureAwait(false);
                     }

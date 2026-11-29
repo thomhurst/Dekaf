@@ -543,8 +543,8 @@ public class OffsetCommitModeTests(KafkaTestContainer kafka) : KafkaIntegrationT
     [Test]
     public async Task StoreOffsets_MultiplePartitions_StagesLocallyThenCommitsBatch()
     {
-        const int partitionCount = 3;
-        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount).ConfigureAwait(false);
+        const int PartitionCount = 3;
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: PartitionCount).ConfigureAwait(false);
         string groupId = $"batch-store-{Guid.NewGuid():N}";
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
@@ -553,7 +553,7 @@ public class OffsetCommitModeTests(KafkaTestContainer kafka) : KafkaIntegrationT
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (int partition = 0; partition < partitionCount; partition++)
+        for (int partition = 0; partition < PartitionCount; partition++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -575,9 +575,9 @@ public class OffsetCommitModeTests(KafkaTestContainer kafka) : KafkaIntegrationT
             .BuildAsync();
         consumer.Subscribe(topic);
 
-        var consumed = new List<ConsumeResult<string, string>>(partitionCount);
+        var consumed = new List<ConsumeResult<string, string>>(PartitionCount);
         using var consumeCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        while (consumed.Count < partitionCount)
+        while (consumed.Count < PartitionCount)
         {
             ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), consumeCts.Token)
                 .ConfigureAwait(false);
@@ -605,7 +605,7 @@ public class OffsetCommitModeTests(KafkaTestContainer kafka) : KafkaIntegrationT
         await consumer.CommitAsync(CancellationToken.None).ConfigureAwait(false);
 
         IReadOnlyDictionary<TopicPartition, long> committed = await admin.ListConsumerGroupOffsetsAsync(groupId).ConfigureAwait(false);
-        await Assert.That(committed).Count().IsEqualTo(partitionCount);
+        await Assert.That(committed).Count().IsEqualTo(PartitionCount);
         foreach (TopicPartitionOffset offset in offsets)
         {
             await Assert.That(committed[new TopicPartition(offset.Topic, offset.Partition)])

@@ -78,43 +78,43 @@ public readonly struct ShareBatchHeaders
 /// </remarks>
 public readonly struct ShareBatchRecord<TKey, TValue>
 {
-    private readonly ShareConsumeBatch<TKey, TValue> batch;
-    private readonly int index;
+    private readonly ShareConsumeBatch<TKey, TValue> _batch;
+    private readonly int _index;
     internal ShareBatchRecord(ShareConsumeBatch<TKey, TValue> batch, int index)
     {
-        this.batch = batch;
-        this.index = index;
+        _batch = batch;
+        _index = index;
     }
-    internal ShareConsumeBatch<TKey, TValue> Batch => batch;
-    internal int Index => index;
+    internal ShareConsumeBatch<TKey, TValue> Batch => _batch;
+    internal int Index => _index;
     /// <summary>Gets the topic name.</summary>
-    public string Topic => batch.TopicPartition.Topic;
+    public string Topic => _batch.TopicPartition.Topic;
     /// <summary>Gets the partition number.</summary>
-    public int Partition => batch.TopicPartition.Partition;
+    public int Partition => _batch.TopicPartition.Partition;
     /// <summary>Gets the absolute Kafka offset.</summary>
-    public long Offset => batch.BaseOffset + batch.GetEntry(index).Raw.OffsetDelta;
+    public long Offset => _batch.BaseOffset + _batch.GetEntry(_index).Raw.OffsetDelta;
     /// <summary>Gets the record timestamp in milliseconds since the Unix epoch.</summary>
-    public long TimestampMs => batch.GetRecordTimestamp(batch.GetEntry(index).Raw.TimestampDelta);
+    public long TimestampMs => _batch.GetRecordTimestamp(_batch.GetEntry(_index).Raw.TimestampDelta);
     /// <summary>Gets the broker-reported acquisition delivery count.</summary>
-    public int DeliveryCount => batch.GetEntry(index).DeliveryCount;
+    public int DeliveryCount => _batch.GetEntry(_index).DeliveryCount;
     /// <summary>Gets the deserialized key.</summary>
-    public TKey? Key => batch.GetEntry(index).Key;
+    public TKey? Key => _batch.GetEntry(_index).Key;
     /// <summary>Gets the deserialized value.</summary>
-    public TValue Value => batch.GetEntry(index).Value;
+    public TValue Value => _batch.GetEntry(_index).Value;
     /// <summary>Gets whether the Kafka key is null.</summary>
-    public bool IsKeyNull => batch.GetEntry(index).Raw.IsKeyNull;
+    public bool IsKeyNull => _batch.GetEntry(_index).Raw.IsKeyNull;
     /// <summary>Gets whether the Kafka value is null.</summary>
-    public bool IsValueNull => batch.GetEntry(index).Raw.IsValueNull;
+    public bool IsValueNull => _batch.GetEntry(_index).Raw.IsValueNull;
     /// <summary>Gets the borrowed serialized key bytes; use IsKeyNull to distinguish null from empty.</summary>
-    public ReadOnlyMemory<byte> KeyBytes => batch.GetEntry(index).Raw.Key;
+    public ReadOnlyMemory<byte> KeyBytes => _batch.GetEntry(_index).Raw.Key;
     /// <summary>Gets the borrowed serialized value bytes; use IsValueNull to distinguish null from empty.</summary>
-    public ReadOnlyMemory<byte> ValueBytes => batch.GetEntry(index).Raw.Value;
+    public ReadOnlyMemory<byte> ValueBytes => _batch.GetEntry(_index).Raw.Value;
     /// <summary>Gets the borrowed headers in wire order without allocating strings.</summary>
     public ShareBatchHeaders Headers
     {
         get
         {
-            ref readonly ShareBatchEntry<TKey, TValue> entry = ref batch.GetEntry(index);
+            ref readonly ShareBatchEntry<TKey, TValue> entry = ref _batch.GetEntry(_index);
             return new ShareBatchHeaders(entry.Raw.HeaderBytes, entry.Raw.HeaderCount);
         }
     }
@@ -215,10 +215,10 @@ public sealed class ShareConsumeBatch<TKey, TValue> : IDisposable
     /// <summary>Enumerates records synchronously and tracks delivery once per acquired record.</summary>
     public struct Enumerator
     {
-        private readonly ShareConsumeBatch<TKey, TValue> batch;
+        private readonly ShareConsumeBatch<TKey, TValue> _batch;
         internal Enumerator(ShareConsumeBatch<TKey, TValue> batch)
         {
-            this.batch = batch;
+            _batch = batch;
         }
         /// <summary>Gets the current borrowed record view.</summary>
         public ShareBatchRecord<TKey, TValue> Current
@@ -229,21 +229,21 @@ public sealed class ShareConsumeBatch<TKey, TValue> : IDisposable
         /// <summary>Advances to the next record and marks it delivered.</summary>
         public bool MoveNext()
         {
-            ObjectDisposedException.ThrowIf(batch.IsDisposed, batch);
-            if (batch._nextIndex == batch.Count)
+            ObjectDisposedException.ThrowIf(_batch.IsDisposed, _batch);
+            if (_batch._nextIndex == _batch.Count)
             {
                 return false;
             }
 
-            int position = batch._nextIndex++;
-            int index = batch._replayIndices is null ? position : batch._replayIndices[position];
-            batch._storage.Deliver(index);
-            if (batch._replayIndices is not null)
+            int position = _batch._nextIndex++;
+            int index = _batch._replayIndices is null ? position : _batch._replayIndices[position];
+            _batch._storage.Deliver(index);
+            if (_batch._replayIndices is not null)
             {
-                batch._storage.Tracker?.RecordReplay();
+                _batch._storage.Tracker?.RecordReplay();
             }
 
-            Current = new ShareBatchRecord<TKey, TValue>(batch, index);
+            Current = new ShareBatchRecord<TKey, TValue>(_batch, index);
             return true;
         }
     }

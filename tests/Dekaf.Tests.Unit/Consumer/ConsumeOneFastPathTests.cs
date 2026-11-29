@@ -265,11 +265,11 @@ public sealed partial class ConsumeOneFastPathTests
     [NotInParallel("ActivityListener")]
     public async Task ConsumeOneAsync_ColdDeserializerPreparation_CreatesOneConsumeActivity()
     {
-        const string activityTopic = "cold-preparation-activity-topic";
+        const string ActivityTopic = "cold-preparation-activity-topic";
         var started = new ConcurrentQueue<Activity>();
         var stopped = new ConcurrentQueue<Activity>();
-        using ActivityListener listener = CreateConsumeActivityListener(activityTopic, started, stopped);
-        var fetch = PendingFetchData.Create(activityTopic, Partition,
+        using ActivityListener listener = CreateConsumeActivityListener(ActivityTopic, started, stopped);
+        var fetch = PendingFetchData.Create(ActivityTopic, Partition,
         [
             CreateBatch(20, CreateRecord(0, "a", "one"))
         ]);
@@ -295,15 +295,15 @@ public sealed partial class ConsumeOneFastPathTests
     [NotInParallel("ActivityListener")]
     public async Task ConsumeOneAsync_ReplacedFetchAfterColdPreparation_StartsNewConsumeActivity()
     {
-        const string activityTopic = "replaced-cold-preparation-activity-topic";
+        const string ActivityTopic = "replaced-cold-preparation-activity-topic";
         var started = new ConcurrentQueue<Activity>();
         var stopped = new ConcurrentQueue<Activity>();
-        using ActivityListener listener = CreateConsumeActivityListener(activityTopic, started, stopped);
-        var originalFetch = PendingFetchData.Create(activityTopic, Partition,
+        using ActivityListener listener = CreateConsumeActivityListener(ActivityTopic, started, stopped);
+        var originalFetch = PendingFetchData.Create(ActivityTopic, Partition,
         [
             CreateBatch(20, CreateRecord(0, "a", "one"))
         ]);
-        var replacementFetch = PendingFetchData.Create(activityTopic, Partition,
+        var replacementFetch = PendingFetchData.Create(ActivityTopic, Partition,
         [
             CreateBatch(30, CreateRecord(0, "b", "two"))
         ]);
@@ -341,11 +341,11 @@ public sealed partial class ConsumeOneFastPathTests
     [NotInParallel("ActivityListener")]
     public async Task ConsumeOneAsync_CanceledColdPreparation_StopsConsumeActivity()
     {
-        const string activityTopic = "canceled-cold-preparation-activity-topic";
+        const string ActivityTopic = "canceled-cold-preparation-activity-topic";
         var started = new ConcurrentQueue<Activity>();
         var stopped = new ConcurrentQueue<Activity>();
-        using ActivityListener listener = CreateConsumeActivityListener(activityTopic, started, stopped);
-        var fetch = PendingFetchData.Create(activityTopic, Partition,
+        using ActivityListener listener = CreateConsumeActivityListener(ActivityTopic, started, stopped);
+        var fetch = PendingFetchData.Create(ActivityTopic, Partition,
         [
             CreateBatch(20, CreateRecord(0, "a", "one"))
         ]);

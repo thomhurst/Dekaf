@@ -57,7 +57,7 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
     public async Task Gzip_BatchOfMessages_AllPreserved()
     {
         string topic = await KafkaContainer.CreateTestTopicAsync();
-        const int messageCount = 50;
+        const int MessageCount = 50;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -68,7 +68,7 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
 
         // Produce many messages to test batch-level compression
         var pendingTasks = new List<ValueTask<RecordMetadata>>();
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             pendingTasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -97,15 +97,15 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
-            if (messages.Count >= messageCount)
+            if (messages.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(messages).Count().IsEqualTo(messageCount);
+        await Assert.That(messages).Count().IsEqualTo(MessageCount);
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             ConsumeResult<string, string> msg = messages.First(m => m.Key == $"batch-key-{i}");
             await Assert.That(msg.Value).StartsWith($"batch-compressed-value-{i}-");
@@ -196,7 +196,7 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
     {
         // ForHighThroughput preset with explicit compression
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
-        const int messageCount = 100;
+        const int MessageCount = 100;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -206,7 +206,7 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
             .BuildAsync();
 
         var pendingTasks = new List<ValueTask<RecordMetadata>>();
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             pendingTasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -235,13 +235,13 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
-            if (messages.Count >= messageCount)
+            if (messages.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(messages).Count().IsEqualTo(messageCount);
+        await Assert.That(messages).Count().IsEqualTo(MessageCount);
     }
 
     [Test]

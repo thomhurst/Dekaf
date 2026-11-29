@@ -33,8 +33,8 @@ public class ConsumerPollBenchmarks
     private const int ConfiguredPollsPerIteration = 400_000;
     private const int PrimeMessages = 1;
     private const string TopicPrefix = "benchmark-poll-";
-    private static readonly TimeSpan PollTimeout = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan SeedFlushTimeout = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan s_pollTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan s_seedFlushTimeout = TimeSpan.FromMinutes(2);
 
     private sealed class PollJobConfig : ManualConfig
     {
@@ -107,7 +107,7 @@ public class ConsumerPollBenchmarks
             }, deliveryTracker.Handler);
         }
 
-        int undeliveredMessages = _confluentProducer.Flush(SeedFlushTimeout);
+        int undeliveredMessages = _confluentProducer.Flush(s_seedFlushTimeout);
         deliveryTracker.EnsureComplete(totalMessages, undeliveredMessages);
     }
 
@@ -121,7 +121,7 @@ public class ConsumerPollBenchmarks
                 groupId: $"confluent-poll-{Guid.NewGuid():N}")).Build();
         _confluentPollConsumer.Subscribe(_topic);
 
-        if (_confluentPollConsumer.Consume(PollTimeout) is null)
+        if (_confluentPollConsumer.Consume(s_pollTimeout) is null)
         {
             throw new InvalidOperationException("Confluent poll consumer did not receive a prime message.");
         }
@@ -140,7 +140,7 @@ public class ConsumerPollBenchmarks
             .GetResult();
         _dekafPollConsumer.Subscribe(_topic);
 
-        if (_dekafPollConsumer.ConsumeOneAsync(PollTimeout).AsTask().GetAwaiter().GetResult() is null)
+        if (_dekafPollConsumer.ConsumeOneAsync(s_pollTimeout).AsTask().GetAwaiter().GetResult() is null)
         {
             throw new InvalidOperationException("Dekaf poll consumer did not receive a prime message.");
         }
@@ -174,13 +174,13 @@ public class ConsumerPollBenchmarks
     [Benchmark(Baseline = true)]
     public Confluent.Kafka.ConsumeResult<string, string>? Confluent_PollSingle()
     {
-        return _confluentPollConsumer!.Consume(PollTimeout);
+        return _confluentPollConsumer!.Consume(s_pollTimeout);
     }
 
     [BenchmarkCategory("PollSingle")]
     [Benchmark]
     public ValueTask<DekafConsumer.ConsumeResult<string, string>?> Dekaf_PollSingle()
     {
-        return _dekafPollConsumer!.ConsumeOneAsync(PollTimeout);
+        return _dekafPollConsumer!.ConsumeOneAsync(s_pollTimeout);
     }
 }

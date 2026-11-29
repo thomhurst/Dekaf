@@ -15,12 +15,12 @@ namespace Dekaf.Tests.Integration.NetworkFault;
 [NotInParallel("TransactionFaultKafkaContainer")]
 public sealed class HostedConsumerServiceNetworkFaultTests(TransactionFaultKafkaContainer kafka)
 {
-    private static readonly TimeSpan TestTimeout = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan s_testTimeout = TimeSpan.FromMinutes(3);
 
     [Test]
     public async Task BrokerUnreachableAtStartup_RestartsInsteadOfFaultingAndConsumesAfterHeal()
     {
-        using var testTimeout = new CancellationTokenSource(TestTimeout);
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
         CancellationToken cancellationToken = testTimeout.Token;
         string topic = await kafka.CreateTestTopicAsync();
         await SeedAsync(topic, "only-value", cancellationToken);
@@ -78,7 +78,7 @@ public sealed class HostedConsumerServiceNetworkFaultTests(TransactionFaultKafka
     [Test]
     public async Task MemberExpiredWhileRunning_KeepsRunningAndConsumesAfterRejoin()
     {
-        using var testTimeout = new CancellationTokenSource(TestTimeout);
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
         CancellationToken cancellationToken = testTimeout.Token;
         string topic = await kafka.CreateTestTopicAsync();
         string groupId = $"hosted-member-expiry-{Guid.NewGuid():N}";

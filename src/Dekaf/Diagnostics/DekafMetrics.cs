@@ -211,8 +211,8 @@ internal static class DekafMetrics
     // Each KafkaConsumer instance registers/unregisters its callback, avoiding
     // duplicate instrument registration and ensuring disposed consumers stop reporting.
 
-    private static readonly ConcurrentDictionary<Func<IEnumerable<Measurement<long>>>, byte> ConsumerLagCallbacks = new();
-    private static readonly ConcurrentDictionary<ConsumerFetchBufferStateSource, byte> ConsumerFetchBufferStateSources = new();
+    private static readonly ConcurrentDictionary<Func<IEnumerable<Measurement<long>>>, byte> s_consumerLagCallbacks = new();
+    private static readonly ConcurrentDictionary<ConsumerFetchBufferStateSource, byte> s_consumerFetchBufferStateSources = new();
 
     internal static readonly ObservableGauge<long> ConsumerLagGauge =
         DekafDiagnostics.Meter.CreateObservableGauge(
@@ -254,7 +254,7 @@ internal static class DekafMetrics
     /// </summary>
     internal static void RegisterConsumerLagCallback(Func<IEnumerable<Measurement<long>>> callback)
     {
-        ConsumerLagCallbacks.TryAdd(callback, 0);
+        s_consumerLagCallbacks.TryAdd(callback, 0);
     }
 
     /// <summary>
@@ -262,22 +262,22 @@ internal static class DekafMetrics
     /// </summary>
     internal static void UnregisterConsumerLagCallback(Func<IEnumerable<Measurement<long>>> callback)
     {
-        ConsumerLagCallbacks.TryRemove(callback, out _);
+        s_consumerLagCallbacks.TryRemove(callback, out _);
     }
 
     internal static void RegisterConsumerFetchBufferState(ConsumerFetchBufferStateSource source)
     {
-        ConsumerFetchBufferStateSources.TryAdd(source, 0);
+        s_consumerFetchBufferStateSources.TryAdd(source, 0);
     }
 
     internal static void UnregisterConsumerFetchBufferState(ConsumerFetchBufferStateSource source)
     {
-        ConsumerFetchBufferStateSources.TryRemove(source, out _);
+        s_consumerFetchBufferStateSources.TryRemove(source, out _);
     }
 
     private static IEnumerable<Measurement<long>> ObserveAllConsumerLag()
     {
-        foreach ((Func<IEnumerable<Measurement<long>>>? callback, _) in ConsumerLagCallbacks)
+        foreach ((Func<IEnumerable<Measurement<long>>>? callback, _) in s_consumerLagCallbacks)
         {
             IEnumerable<Measurement<long>> measurements;
             try
@@ -301,7 +301,7 @@ internal static class DekafMetrics
         Func<ConsumerFetchBufferStateSource, Measurement<T>> selector)
         where T : struct
     {
-        foreach ((ConsumerFetchBufferStateSource? source, _) in ConsumerFetchBufferStateSources)
+        foreach ((ConsumerFetchBufferStateSource? source, _) in s_consumerFetchBufferStateSources)
         {
             Measurement<T> measurement;
             try
@@ -324,7 +324,7 @@ internal static class DekafMetrics
     // instruments are pull-based, so nothing here ever runs on the produce hot path
     // and the closures below only execute when a metrics listener polls.
 
-    private static readonly ConcurrentDictionary<ProducerStateSource, byte> ProducerStateSources = new();
+    private static readonly ConcurrentDictionary<ProducerStateSource, byte> s_producerStateSources = new();
 
     internal static readonly ObservableGauge<long> ProducerBufferUsedBytes = ProducerGauge(
         "dekaf.producer.buffer.used_bytes", "By",
@@ -413,7 +413,7 @@ internal static class DekafMetrics
     /// </summary>
     internal static void RegisterProducerState(ProducerStateSource source)
     {
-        ProducerStateSources.TryAdd(source, 0);
+        s_producerStateSources.TryAdd(source, 0);
     }
 
     /// <summary>
@@ -421,7 +421,7 @@ internal static class DekafMetrics
     /// </summary>
     internal static void UnregisterProducerState(ProducerStateSource source)
     {
-        ProducerStateSources.TryRemove(source, out _);
+        s_producerStateSources.TryRemove(source, out _);
     }
 
     private static ObservableGauge<long> ProducerGauge(
@@ -460,7 +460,7 @@ internal static class DekafMetrics
         Func<ProducerStateSource, IEnumerable<Measurement<T>>> selector)
         where T : struct
     {
-        foreach ((ProducerStateSource? source, _) in ProducerStateSources)
+        foreach ((ProducerStateSource? source, _) in s_producerStateSources)
         {
             Measurement<T>[] measurements;
             try
@@ -482,7 +482,7 @@ internal static class DekafMetrics
     private static IEnumerable<Measurement<long>> ObserveProducers(
         Func<ProducerStateSource, Measurement<long>> selector)
     {
-        foreach ((ProducerStateSource? source, _) in ProducerStateSources)
+        foreach ((ProducerStateSource? source, _) in s_producerStateSources)
         {
             Measurement<long> measurement;
             try

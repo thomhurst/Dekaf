@@ -71,7 +71,7 @@ public sealed class ActiveConsumedPositionSeqlockTests
         // Every published tuple is fully derivable from its position, so any reader
         // observing a (topic, partition, epoch) that does not match its position has
         // seen a torn mix of two writes.
-        const long requiredDistinctPositions = 1_001;
+        const long RequiredDistinctPositions = 1_001;
         using var workersStop = new CancellationTokenSource();
         var requiredPositionsObserved = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
@@ -101,7 +101,7 @@ public sealed class ActiveConsumedPositionSeqlockTests
                 }
 
                 if (observedPositions.TryAdd(position, 0)
-                    && Interlocked.Increment(ref distinctPositionCount) == requiredDistinctPositions)
+                    && Interlocked.Increment(ref distinctPositionCount) == RequiredDistinctPositions)
                 {
                     requiredPositionsObserved.TrySetResult();
                 }
@@ -154,7 +154,7 @@ public sealed class ActiveConsumedPositionSeqlockTests
         await Assert.That(violations).IsEmpty();
         // Distinct positions guarantee the readers crossed same-partition and full-write transitions.
         await Assert.That(Interlocked.Read(ref distinctPositionCount))
-            .IsGreaterThanOrEqualTo(requiredDistinctPositions);
+            .IsGreaterThanOrEqualTo(RequiredDistinctPositions);
     }
 
     /// <summary>

@@ -194,8 +194,8 @@ public sealed class InterceptorExceptionTests(KafkaTestContainer kafka) : KafkaI
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        const int messageCount = 5;
-        for (int i = 0; i < messageCount; i++)
+        const int MessageCount = 5;
+        for (int i = 0; i < MessageCount; i++)
         {
             RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -208,7 +208,7 @@ public sealed class InterceptorExceptionTests(KafkaTestContainer kafka) : KafkaI
         }
 
         // All messages should have been tracked despite the throwing interceptor
-        await Assert.That(trackingInterceptor.SendCount).IsEqualTo(messageCount);
+        await Assert.That(trackingInterceptor.SendCount).IsEqualTo(MessageCount);
 
         // Verify all messages were produced by consuming them
         await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
@@ -225,15 +225,15 @@ public sealed class InterceptorExceptionTests(KafkaTestContainer kafka) : KafkaI
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumed.Add(msg);
-            if (consumed.Count >= messageCount)
+            if (consumed.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(consumed).Count().IsEqualTo(messageCount);
+        await Assert.That(consumed).Count().IsEqualTo(MessageCount);
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await Assert.That(consumed[i].Value).IsEqualTo($"value-{i}");
         }
@@ -252,8 +252,8 @@ public sealed class InterceptorExceptionTests(KafkaTestContainer kafka) : KafkaI
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        const int messageCount = 5;
-        for (int i = 0; i < messageCount; i++)
+        const int MessageCount = 5;
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -280,18 +280,18 @@ public sealed class InterceptorExceptionTests(KafkaTestContainer kafka) : KafkaI
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumed.Add(msg);
-            if (consumed.Count >= messageCount)
+            if (consumed.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(consumed).Count().IsEqualTo(messageCount);
+        await Assert.That(consumed).Count().IsEqualTo(MessageCount);
 
         // All messages should have been tracked despite the throwing interceptor
-        await Assert.That(trackingInterceptor.ConsumeCount).IsEqualTo(messageCount);
+        await Assert.That(trackingInterceptor.ConsumeCount).IsEqualTo(MessageCount);
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await Assert.That(consumed[i].Value).IsEqualTo($"value-{i}");
         }

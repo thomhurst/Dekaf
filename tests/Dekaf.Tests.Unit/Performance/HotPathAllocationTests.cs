@@ -57,10 +57,10 @@ public class HotPathAllocationTests
         await using var accumulator = new RecordAccumulator(options);
         byte[] key = "allocation-key"u8.ToArray();
         byte[] value = "allocation-value"u8.ToArray();
-        const long timestamp = 1_750_000_000_000;
+        const long Timestamp = 1_750_000_000_000;
 
         AllocationMeasurement measurement = WarmAndMeasure(
-            () => AppendToAccumulator(accumulator, key, value, timestamp),
+            () => AppendToAccumulator(accumulator, key, value, Timestamp),
             WarmupIterations,
             MeasuredIterations);
 

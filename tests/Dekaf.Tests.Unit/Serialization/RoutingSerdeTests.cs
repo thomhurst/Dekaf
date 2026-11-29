@@ -12,31 +12,31 @@ namespace Dekaf.Tests.Unit.Serialization;
 
 public sealed class RoutingSerdeTests
 {
-    private static readonly AlphaEvent Alpha = new();
-    private static readonly BetaEvent Beta = new();
-    private static readonly EventDeserializer<AlphaEvent> AlphaDeserializer = new(Alpha);
-    private static readonly EventDeserializer<BetaEvent> BetaDeserializer = new(Beta);
+    private static readonly AlphaEvent s_alpha = new();
+    private static readonly BetaEvent s_beta = new();
+    private static readonly EventDeserializer<AlphaEvent> s_alphaDeserializer = new(s_alpha);
+    private static readonly EventDeserializer<BetaEvent> s_betaDeserializer = new(s_beta);
 
     [Test]
     public async Task TopicDeserializer_RoutesDerivedTypesAndFallback()
     {
-        var fallback = new EventDeserializer<EventBase>(Beta);
+        var fallback = new EventDeserializer<EventBase>(s_beta);
         TopicRoutingDeserializer<EventBase> router = new TopicRoutingDeserializer<EventBase>()
-            .Register("alpha", AlphaDeserializer)
-            .Register("beta", BetaDeserializer)
+            .Register("alpha", s_alphaDeserializer)
+            .Register("beta", s_betaDeserializer)
             .SetFallback(fallback)
             .Freeze();
 
         await Assert.That(router.IsFrozen).IsTrue();
-        await Assert.That(router.Deserialize(ReadOnlyMemory<byte>.Empty, Context("alpha"))).IsSameReferenceAs(Alpha);
-        await Assert.That(router.Deserialize(ReadOnlyMemory<byte>.Empty, Context("beta"))).IsSameReferenceAs(Beta);
-        await Assert.That(router.Deserialize(ReadOnlyMemory<byte>.Empty, Context("other"))).IsSameReferenceAs(Beta);
+        await Assert.That(router.Deserialize(ReadOnlyMemory<byte>.Empty, Context("alpha"))).IsSameReferenceAs(s_alpha);
+        await Assert.That(router.Deserialize(ReadOnlyMemory<byte>.Empty, Context("beta"))).IsSameReferenceAs(s_beta);
+        await Assert.That(router.Deserialize(ReadOnlyMemory<byte>.Empty, Context("other"))).IsSameReferenceAs(s_beta);
     }
 
     [Test]
     public async Task SchemaIdDeserializer_RoutesFullConfluentFrame()
     {
-        var capturing = new CapturingDeserializer(Alpha);
+        var capturing = new CapturingDeserializer(s_alpha);
         SchemaIdRoutingDeserializer<EventBase> router = new SchemaIdRoutingDeserializer<EventBase>()
             .Register(42, capturing)
             .Freeze();
@@ -44,7 +44,7 @@ public sealed class RoutingSerdeTests
 
         EventBase result = router.Deserialize(frame, Context());
 
-        await Assert.That(result).IsSameReferenceAs(Alpha);
+        await Assert.That(result).IsSameReferenceAs(s_alpha);
         await Assert.That(capturing.Data.Span.SequenceEqual(frame)).IsTrue();
     }
 
@@ -52,18 +52,18 @@ public sealed class RoutingSerdeTests
     public async Task SchemaIdDeserializer_RoutesMultipleSchemaVersions()
     {
         SchemaIdRoutingDeserializer<EventBase> router = new SchemaIdRoutingDeserializer<EventBase>()
-            .Register(10, AlphaDeserializer)
-            .Register(11, BetaDeserializer)
+            .Register(10, s_alphaDeserializer)
+            .Register(11, s_betaDeserializer)
             .Freeze();
 
-        await Assert.That(router.Deserialize(Frame(10), Context())).IsSameReferenceAs(Alpha);
-        await Assert.That(router.Deserialize(Frame(11), Context())).IsSameReferenceAs(Beta);
+        await Assert.That(router.Deserialize(Frame(10), Context())).IsSameReferenceAs(s_alpha);
+        await Assert.That(router.Deserialize(Frame(11), Context())).IsSameReferenceAs(s_beta);
     }
 
     [Test]
     public async Task TopicDeserializer_PropagatesAsyncPreparationForDerivedRoute()
     {
-        var child = new PreparingDeserializer<AlphaEvent>(Alpha);
+        var child = new PreparingDeserializer<AlphaEvent>(s_alpha);
         TopicRoutingDeserializer<EventBase> router = new TopicRoutingDeserializer<EventBase>()
             .Register("alpha", child)
             .Freeze();
@@ -84,14 +84,14 @@ public sealed class RoutingSerdeTests
             .IsTrue();
         await Assert.That(preparedBefore).IsFalse();
         await Assert.That(preparedAfter).IsTrue();
-        await Assert.That(result).IsSameReferenceAs(Alpha);
+        await Assert.That(result).IsSameReferenceAs(s_alpha);
         await Assert.That(child.PrepareCount).IsEqualTo(1);
     }
 
     [Test]
     public async Task SchemaIdDeserializer_PropagatesAsyncPreparationForDerivedRoute()
     {
-        var child = new PreparingDeserializer<AlphaEvent>(Alpha);
+        var child = new PreparingDeserializer<AlphaEvent>(s_alpha);
         SchemaIdRoutingDeserializer<EventBase> router = new SchemaIdRoutingDeserializer<EventBase>()
             .Register(42, child)
             .Freeze();
@@ -105,16 +105,16 @@ public sealed class RoutingSerdeTests
 
         await Assert.That(preparedBefore).IsFalse();
         await Assert.That(preparedAfter).IsTrue();
-        await Assert.That(result).IsSameReferenceAs(Alpha);
+        await Assert.That(result).IsSameReferenceAs(s_alpha);
     }
 
     [Test]
     public async Task NestedHeaderDeserializer_PropagatesIndexedPreparation()
     {
-        var child = new PreparingDeserializer<EventBase>(Alpha);
+        var child = new PreparingDeserializer<EventBase>(s_alpha);
         var headerRouter = new HeaderRoutingDeserializer<EventBase>(
             "event-type",
-            new EventDeserializer<EventBase>(Beta),
+            new EventDeserializer<EventBase>(s_beta),
             new HeaderDeserializerRoute<EventBase>("alpha"u8.ToArray(), child));
         TopicRoutingDeserializer<EventBase> router = new TopicRoutingDeserializer<EventBase>()
             .Register("events", headerRouter)
@@ -149,14 +149,14 @@ public sealed class RoutingSerdeTests
 
         await Assert.That(preparedBefore).IsFalse();
         await Assert.That(preparedAfter).IsTrue();
-        await Assert.That(result).IsSameReferenceAs(Alpha);
+        await Assert.That(result).IsSameReferenceAs(s_alpha);
         await Assert.That(child.HeaderPathUsed).IsTrue();
     }
 
     [Test]
     public async Task NestedTopicDeserializer_RefreshesPreparationRequirementAtFreeze()
     {
-        var child = new PreparingDeserializer<AlphaEvent>(Alpha);
+        var child = new PreparingDeserializer<AlphaEvent>(s_alpha);
         var inner = new TopicRoutingDeserializer<AlphaEvent>();
         TopicRoutingDeserializer<EventBase> outer = new TopicRoutingDeserializer<EventBase>()
             .Register("alpha", inner);
@@ -179,17 +179,17 @@ public sealed class RoutingSerdeTests
             .IsTrue();
         await Assert.That(preparedBefore).IsFalse();
         await Assert.That(preparedAfter).IsTrue();
-        await Assert.That(result).IsSameReferenceAs(Alpha);
+        await Assert.That(result).IsSameReferenceAs(s_alpha);
     }
 
     [Test]
     public async Task HeaderDeserializer_RefreshesNestedPreparationRequirement()
     {
-        var child = new PreparingDeserializer<EventBase>(Alpha);
+        var child = new PreparingDeserializer<EventBase>(s_alpha);
         var topicRouter = new TopicRoutingDeserializer<EventBase>();
         var headerRouter = new HeaderRoutingDeserializer<EventBase>(
             "event-type",
-            new EventDeserializer<EventBase>(Beta),
+            new EventDeserializer<EventBase>(s_beta),
             new HeaderDeserializerRoute<EventBase>("alpha"u8.ToArray(), topicRouter));
         topicRouter.Register("alpha", child).Freeze();
 
@@ -217,7 +217,7 @@ public sealed class RoutingSerdeTests
     {
         // An unprepared route throws from Deserialize and reports false from TryDeserialize,
         // so any result below proves the tombstone never reached it.
-        var child = new PreparingDeserializer<AlphaEvent>(Alpha);
+        var child = new PreparingDeserializer<AlphaEvent>(s_alpha);
         SchemaIdRoutingDeserializer<EventBase> router = new SchemaIdRoutingDeserializer<EventBase>()
             .Register(12, child)
             .Freeze();
@@ -261,7 +261,7 @@ public sealed class RoutingSerdeTests
     public async Task SchemaIdDeserializer_RejectsNullKeyWithoutFrame()
     {
         SchemaIdRoutingDeserializer<EventBase> router = new SchemaIdRoutingDeserializer<EventBase>()
-            .Register(12, AlphaDeserializer)
+            .Register(12, s_alphaDeserializer)
             .Freeze();
 
         await Assert.That(() => router.Deserialize(
@@ -274,16 +274,16 @@ public sealed class RoutingSerdeTests
     public async Task Routers_RequireFreezeAndRejectLaterMutation()
     {
         TopicRoutingDeserializer<EventBase> router = new TopicRoutingDeserializer<EventBase>()
-            .Register("alpha", AlphaDeserializer);
+            .Register("alpha", s_alphaDeserializer);
 
         await Assert.That(() => router.Deserialize(ReadOnlyMemory<byte>.Empty, Context("alpha")))
             .Throws<InvalidOperationException>();
 
         router.Freeze();
 
-        await Assert.That(() => router.Register("beta", BetaDeserializer))
+        await Assert.That(() => router.Register("beta", s_betaDeserializer))
             .Throws<InvalidOperationException>();
-        await Assert.That(() => router.SetFallback(new EventDeserializer<EventBase>(Beta)))
+        await Assert.That(() => router.SetFallback(new EventDeserializer<EventBase>(s_beta)))
             .Throws<InvalidOperationException>();
     }
 
@@ -297,8 +297,8 @@ public sealed class RoutingSerdeTests
         var alphaBuffer = new ArrayBufferWriter<byte>();
         var betaBuffer = new ArrayBufferWriter<byte>();
 
-        router.Serialize(Alpha, ref alphaBuffer, Context("alpha"));
-        router.Serialize(Beta, ref betaBuffer, Context("beta"));
+        router.Serialize(s_alpha, ref alphaBuffer, Context("alpha"));
+        router.Serialize(s_beta, ref betaBuffer, Context("beta"));
 
         await Assert.That(alphaBuffer.WrittenSpan[0]).IsEqualTo((byte)0xA1);
         await Assert.That(betaBuffer.WrittenSpan[0]).IsEqualTo((byte)0xB2);
@@ -314,7 +314,7 @@ public sealed class RoutingSerdeTests
 
         void SerializeWrongType()
         {
-            router.Serialize(Beta, ref buffer, Context("alpha"));
+            router.Serialize(s_beta, ref buffer, Context("alpha"));
         }
 
         await Assert.That(SerializeWrongType).Throws<SerializationException>();
@@ -330,8 +330,8 @@ public sealed class RoutingSerdeTests
         var alphaBuffer = new ArrayBufferWriter<byte>();
         var betaBuffer = new ArrayBufferWriter<byte>();
 
-        router.Serialize(Alpha, ref alphaBuffer, Context());
-        router.Serialize(Beta, ref betaBuffer, Context());
+        router.Serialize(s_alpha, ref alphaBuffer, Context());
+        router.Serialize(s_beta, ref betaBuffer, Context());
 
         await Assert.That(alphaBuffer.WrittenSpan[0]).IsEqualTo((byte)0xA1);
         await Assert.That(betaBuffer.WrittenSpan[0]).IsEqualTo((byte)0xFF);
@@ -366,13 +366,13 @@ public sealed class RoutingSerdeTests
     public async Task FrozenRouter_SupportsConcurrentReads()
     {
         TopicRoutingDeserializer<EventBase> router = new TopicRoutingDeserializer<EventBase>()
-            .Register("alpha", AlphaDeserializer)
+            .Register("alpha", s_alphaDeserializer)
             .Freeze();
         int failures = 0;
 
         Parallel.For(0, 10_000, _ =>
         {
-            if (!ReferenceEquals(router.Deserialize(ReadOnlyMemory<byte>.Empty, Context("alpha")), Alpha))
+            if (!ReferenceEquals(router.Deserialize(ReadOnlyMemory<byte>.Empty, Context("alpha")), s_alpha))
             {
                 Interlocked.Increment(ref failures);
             }
@@ -384,19 +384,19 @@ public sealed class RoutingSerdeTests
     [Test]
     public async Task Registration_IsThreadSafeBeforeFreeze()
     {
-        const int routeCount = 64;
+        const int RouteCount = 64;
         var router = new TopicRoutingDeserializer<EventBase>();
 
-        Parallel.For(0, routeCount, index =>
-            router.Register($"topic-{index}", AlphaDeserializer));
+        Parallel.For(0, RouteCount, index =>
+            router.Register($"topic-{index}", s_alphaDeserializer));
         router.Freeze();
 
         int failures = 0;
-        Parallel.For(0, routeCount, index =>
+        Parallel.For(0, RouteCount, index =>
         {
             if (!ReferenceEquals(
                     router.Deserialize(ReadOnlyMemory<byte>.Empty, Context($"topic-{index}")),
-                    Alpha))
+                    s_alpha))
             {
                 Interlocked.Increment(ref failures);
             }
@@ -452,8 +452,8 @@ public sealed class RoutingSerdeTests
         IAsyncSerializerPreparationAdmission<EventBase> topicAdmission = topicRouter;
         IAsyncSerializerPreparationAdmission<EventBase> typeAdmission = typeRouter;
 
-        ValueTask<SerializerPreparationAdmission> topicPreparation = topicAdmission.PrepareForSerializationAsync(Alpha, Context("alpha"));
-        ValueTask<SerializerPreparationAdmission> typePreparation = typeAdmission.PrepareForSerializationAsync(Alpha, Context());
+        ValueTask<SerializerPreparationAdmission> topicPreparation = topicAdmission.PrepareForSerializationAsync(s_alpha, Context("alpha"));
+        ValueTask<SerializerPreparationAdmission> typePreparation = typeAdmission.PrepareForSerializationAsync(s_alpha, Context());
 
         await Assert.That(((ISerializerPreparationRequirement)topicRouter).RequiresPreparation).IsFalse();
         await Assert.That(((ISerializerPreparationRequirement)typeRouter).RequiresPreparation).IsFalse();
@@ -473,10 +473,10 @@ public sealed class RoutingSerdeTests
             .SetFallback(fallback)
             .Freeze();
 
-        await router.PrepareAsync(Alpha, Context("alpha"));
-        byte[] alphaBytes = Serialize(router, Alpha, Context("alpha"));
-        await router.PrepareAsync(Beta, Context("other"));
-        byte[] fallbackBytes = Serialize(router, Beta, Context("other"));
+        await router.PrepareAsync(s_alpha, Context("alpha"));
+        byte[] alphaBytes = Serialize(router, s_alpha, Context("alpha"));
+        await router.PrepareAsync(s_beta, Context("other"));
+        byte[] fallbackBytes = Serialize(router, s_beta, Context("other"));
 
         await Assert.That(((ISerializerPreparationRequirement)router).RequiresPreparation).IsTrue();
         await Assert.That(alpha.PrepareCount).IsEqualTo(1);
@@ -498,9 +498,9 @@ public sealed class RoutingSerdeTests
         IAsyncSerializerPreparationAdmission<EventBase> admission = router;
         SerializationContext context = Context("alpha");
 
-        SerializerPreparationAdmission prepared = await admission.PrepareForSerializationAsync(Alpha, context);
+        SerializerPreparationAdmission prepared = await admission.PrepareForSerializationAsync(s_alpha, context);
         var buffer = new ArrayBufferWriter<byte>();
-        admission.SerializePrepared(Alpha, ref buffer, context, in prepared);
+        admission.SerializePrepared(s_alpha, ref buffer, context, in prepared);
 
         await Assert.That(((ISerializerPreparationRequirement)router).RequiresPreparation).IsTrue();
         await Assert.That(prepared.IsPrepared).IsTrue();
@@ -520,7 +520,7 @@ public sealed class RoutingSerdeTests
             .Freeze();
         inner.Register(alpha).Freeze();
 
-        await router.PrepareAsync(Alpha, Context("alpha"));
+        await router.PrepareAsync(s_alpha, Context("alpha"));
 
         await Assert.That(alpha.PrepareCount).IsEqualTo(1);
     }
@@ -534,7 +534,7 @@ public sealed class RoutingSerdeTests
             .Freeze();
         IAsyncSerializerPreparationAdmission<EventBase> admission = router;
 
-        ValueTask<SerializerPreparationAdmission> preparation = admission.PrepareForSerializationAsync(Alpha, Context("alpha"));
+        ValueTask<SerializerPreparationAdmission> preparation = admission.PrepareForSerializationAsync(s_alpha, Context("alpha"));
 
         await Assert.That(preparation.IsCompletedSuccessfully).IsTrue();
         await Assert.That(preparation.Result.IsPrepared).IsFalse();
@@ -551,7 +551,7 @@ public sealed class RoutingSerdeTests
         IAsyncSerializerPreparationAdmission<EventBase> admission = router;
         using var cts = new CancellationTokenSource();
 
-        Task<SerializerPreparationAdmission> preparation = admission.PrepareForSerializationAsync(Alpha, Context(), cts.Token).AsTask();
+        Task<SerializerPreparationAdmission> preparation = admission.PrepareForSerializationAsync(s_alpha, Context(), cts.Token).AsTask();
         await alpha.Started.Task;
         await Assert.That(preparation.IsCompleted).IsFalse();
         await cts.CancelAsync();
@@ -584,10 +584,10 @@ public sealed class RoutingSerdeTests
         IAsyncSerializerPreparationAdmission<EventBase> admission = router;
         SerializationContext context = Context("alpha");
 
-        SerializerPreparationAdmission prepared = await admission.PrepareForSerializationAsync(Alpha, context);
+        SerializerPreparationAdmission prepared = await admission.PrepareForSerializationAsync(s_alpha, context);
         var buffer = new ArrayBufferWriter<byte>();
-        admission.SerializePrepared(Alpha, ref buffer, context, in prepared);
-        byte[] plainBytes = Serialize(router, Alpha, context);
+        admission.SerializePrepared(s_alpha, ref buffer, context, in prepared);
+        byte[] plainBytes = Serialize(router, s_alpha, context);
 
         await Assert.That(prepared.IsPrepared).IsTrue();
         await Assert.That(strategy.AsyncResolutionCount).IsEqualTo(1);
@@ -877,7 +877,7 @@ public sealed class RoutingSerdeTests
         ISerializer<T>,
         IAsyncSerializerPreparationAdmission<T>
     {
-        private static readonly object PreparedSchema = new();
+        private static readonly object s_preparedSchema = new();
 
         public int PrepareCount
         {
@@ -907,7 +907,7 @@ public sealed class RoutingSerdeTests
         {
             PrepareCount++;
             return new ValueTask<SerializerPreparationAdmission>(
-                new SerializerPreparationAdmission("subject", schemaId, PreparedSchema));
+                new SerializerPreparationAdmission("subject", schemaId, s_preparedSchema));
         }
 
         public void Serialize<TWriter>(T value, ref TWriter destination, SerializationContext context)

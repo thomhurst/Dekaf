@@ -165,11 +165,11 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         // Sealing stalled past the linger deadline (admission-flush stall, drain starvation):
         // the overrun is delay the caller pays, so the origin becomes the linger deadline
         // rather than the late seal that would hide it from the window governor.
-        const int lingerMs = 10;
+        const int LingerMs = 10;
         ReadyBatch readyBatch = CreateReadyBatchSealedAfter(
             creationAgeTicks: Stopwatch.Frequency / 10,
-            lingerMs);
-        long lingerTicks = lingerMs * Stopwatch.Frequency / 1_000;
+            LingerMs);
+        long lingerTicks = LingerMs * Stopwatch.Frequency / 1_000;
 
         try
         {
@@ -421,7 +421,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
     [Test]
     public async Task FailedSenderSplit_PreSerializationFailure_ReleasesPipelineAccounting()
     {
-        const string topic = "failed-sender-split";
+        const string Topic = "failed-sender-split";
         var options = new ProducerOptions
         {
             BootstrapServers = ["localhost:9092"],
@@ -440,7 +440,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             static (_, _, _, _, _) =>
             {
             });
-        var sourceBuilder = new PartitionBatch(new TopicPartition(topic, 0), options);
+        var sourceBuilder = new PartitionBatch(new TopicPartition(Topic, 0), options);
         sourceBuilder.SetSplitBatchSizeLimit(4_096);
         for (int i = 0; i < 8; i++)
         {
@@ -546,7 +546,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
     [Test]
     public async Task SelectWaveCoalesceTailTicks_ExcludesInitialDiscoveryDelay()
     {
-        const long configuredQuietTicks = 1_000;
+        const long ConfiguredQuietTicks = 1_000;
         long previousArrival = 0L;
         long maximumSiblingGap = 0L;
         int additionalBatchCount = 0;
@@ -562,7 +562,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             ref maximumSiblingGap,
             ref additionalBatchCount);
         long tailTicks = BrokerSender.SelectWaveCoalesceTailTicks(
-            configuredQuietTicks,
+            ConfiguredQuietTicks,
             maximumSiblingGap,
             additionalBatchCount);
 
@@ -1365,7 +1365,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         ErrorCode topicIdError,
         CancellationToken cancellationToken)
     {
-        const string topic = "topic-id-retry";
+        const string Topic = "topic-id-retry";
         var oldTopicId = Guid.Parse("00112233-4455-6677-8899-aabbccddeeff");
         var newTopicId = Guid.Parse("10213243-5465-7687-98a9-bacbdcedfe0f");
         var firstResponse = new TaskCompletionSource<ProduceResponse>();
@@ -1384,7 +1384,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         ProducerOptions options = CreateOptions(retryBackoffMs: 0, retryBackoffMaxMs: 0);
         var accumulator = new RecordAccumulator(options);
         await using var metadataManager = new MetadataManager(pool, options.BootstrapServers);
-        metadataManager.Metadata.Update(CreateLeaderMetadataResponse(topic, 1, 1, topicId: oldTopicId));
+        metadataManager.Metadata.Update(CreateLeaderMetadataResponse(Topic, 1, 1, topicId: oldTopicId));
         var valueTaskSourcePool = new ValueTaskSourcePool<RecordMetadata>();
         var acknowledged = new TaskCompletionSource<(TopicPartition TopicPartition, long Offset, Exception? Error)>(
             TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1399,11 +1399,11 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
 
         try
         {
-            sender.Enqueue(CreateTestBatch(valueTaskSourcePool, topic, partition: 0));
+            sender.Enqueue(CreateTestBatch(valueTaskSourcePool, Topic, partition: 0));
             await sends[0].Task.WaitAsync(cancellationToken);
 
             metadataManager.Metadata.Update(
-                CreateLeaderMetadataResponse(topic, 1, 2, topicId: newTopicId));
+                CreateLeaderMetadataResponse(Topic, 1, 2, topicId: newTopicId));
             firstResponse.SetResult(CreateTopicIdResponse(
                 oldTopicId, partition: 0, topicIdError));
 
@@ -1412,7 +1412,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
                 newTopicId, partition: 0, ErrorCode.None, baseOffset: 42));
 
             (TopicPartition TopicPartition, long Offset, Exception? Error) result = await acknowledged.Task.WaitAsync(cancellationToken);
-            await Assert.That(result.TopicPartition).IsEqualTo(new TopicPartition(topic, 0));
+            await Assert.That(result.TopicPartition).IsEqualTo(new TopicPartition(Topic, 0));
             await Assert.That(result.Offset).IsEqualTo(42);
             await Assert.That(result.Error).IsNull();
             await Assert.That(connection.CapturedProduceRequests.Count).IsEqualTo(2);
@@ -1443,7 +1443,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
     public async Task SendLoop_ProduceV13_LocalTopicIdMissPreservesPinnedConnection(
         CancellationToken cancellationToken)
     {
-        const string topic = "local-topic-id-miss";
+        const string Topic = "local-topic-id-miss";
         var topicId = Guid.Parse("00112233-4455-6677-8899-aabbccddeeff");
         var response = new TaskCompletionSource<ProduceResponse>();
         var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1454,7 +1454,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         ProducerOptions options = CreateOptions(retryBackoffMs: 0, retryBackoffMaxMs: 0);
         var accumulator = new RecordAccumulator(options);
         await using var metadataManager = new MetadataManager(pool, options.BootstrapServers);
-        metadataManager.Metadata.Update(CreateLeaderMetadataResponse(topic, 1, 1, topicId: Guid.Empty));
+        metadataManager.Metadata.Update(CreateLeaderMetadataResponse(Topic, 1, 1, topicId: Guid.Empty));
         var valueTaskSourcePool = new ValueTaskSourcePool<RecordMetadata>();
         var acknowledged = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
         BrokerSender sender = CreateSender(
@@ -1464,7 +1464,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             (_, _, _, _, error) => acknowledged.TrySetResult(error),
             metadataManager,
             produceApiVersion: 13);
-        ReadyBatch batch = CreateTestBatch(valueTaskSourcePool, topic, partition: 0);
+        ReadyBatch batch = CreateTestBatch(valueTaskSourcePool, Topic, partition: 0);
 
         try
         {
@@ -1473,7 +1473,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
 
             await Assert.That(GetPinnedConnection(sender, 0)).IsSameReferenceAs(connection);
 
-            metadataManager.Metadata.Update(CreateLeaderMetadataResponse(topic, 1, 2, topicId: topicId));
+            metadataManager.Metadata.Update(CreateLeaderMetadataResponse(Topic, 1, 2, topicId: topicId));
             await sent.Task.WaitAsync(cancellationToken);
             response.SetResult(CreateTopicIdResponse(topicId, 0, ErrorCode.None, baseOffset: 42));
 
@@ -1495,7 +1495,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
     public async Task SendLoop_ProduceV12_FallsBackToTopicNames(
         CancellationToken cancellationToken)
     {
-        const string topic = "produce-v12-fallback";
+        const string Topic = "produce-v12-fallback";
         var response = new TaskCompletionSource<ProduceResponse>();
         var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         (IConnectionPool pool, TestKafkaConnection connection) = CreateMockConnection(
@@ -1517,18 +1517,18 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
 
         try
         {
-            sender.Enqueue(CreateTestBatch(valueTaskSourcePool, topic, partition: 0));
+            sender.Enqueue(CreateTestBatch(valueTaskSourcePool, Topic, partition: 0));
             await sent.Task.WaitAsync(cancellationToken);
-            response.SetResult(CreateSuccessResponse(topic, partition: 0, baseOffset: 42));
+            response.SetResult(CreateSuccessResponse(Topic, partition: 0, baseOffset: 42));
 
             await Assert.That(await acknowledged.Task.WaitAsync(cancellationToken)).IsNull();
             await Assert.That(connection.CapturedProduceRequests.Count).IsEqualTo(1);
             await Assert.That(connection.CapturedProduceRequests[0].ApiVersion).IsEqualTo((short)12);
-            await Assert.That(connection.CapturedProduceRequests[0].Topics[0].Name).IsEqualTo(topic);
+            await Assert.That(connection.CapturedProduceRequests[0].Topics[0].Name).IsEqualTo(Topic);
         }
         finally
         {
-            response.TrySetResult(CreateSuccessResponse(topic, 0, baseOffset: 42));
+            response.TrySetResult(CreateSuccessResponse(Topic, 0, baseOffset: 42));
             await sender.DisposeAsync();
             await accumulator.DisposeAsync();
             await valueTaskSourcePool.DisposeAsync();
@@ -2363,7 +2363,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         // The original defect (#2529) was counters wired onto a path production traffic never
         // took, so this drives the real send loop end to end rather than calling CompleteSend
         // directly: enqueue -> serialize -> scripted ack -> per-batch counter emission.
-        const string topic = "sent-counter-real-path-topic";
+        const string Topic = "sent-counter-real-path-topic";
         // Resolve instrument names before the listener starts (static-initializer re-entry
         // landmine — see FireAndForgetDeliveryErrorMetricTests).
         string messagesSentName = DekafMetrics.MessagesSent.Name;
@@ -2374,7 +2374,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             [messagesSentName, bytesSentName],
             onLong: (instrument, measurement, tags, _) =>
             {
-                if (AccumulatorTestHelpers.GetTag(tags, DekafDiagnostics.MessagingDestinationName) != topic)
+                if (AccumulatorTestHelpers.GetTag(tags, DekafDiagnostics.MessagingDestinationName) != Topic)
                 {
                     return;
                 }
@@ -2392,7 +2392,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         var connection = new TestKafkaConnection
         {
             SendProducePipelinedAfterWrite = () => new ValueTask<Task<ProduceResponse>>(
-                Task.FromResult(CreateSuccessResponseForPartitions(topic, partitionCount: 1)))
+                Task.FromResult(CreateSuccessResponseForPartitions(Topic, partitionCount: 1)))
         };
         (IConnectionPool pool, TaskCompletionSource<int> _) = CreateScaleTrackingPool(connection);
         ProducerOptions options = CreateOptions();
@@ -2404,7 +2404,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
 
         try
         {
-            sender.Enqueue(CreateTestBatch(valueTaskSourcePool, topic, partition: 0, messageCount: 3));
+            sender.Enqueue(CreateTestBatch(valueTaskSourcePool, Topic, partition: 0, messageCount: 3));
 
             await WaitUntilAsync(() => Volatile.Read(ref messagesSent) >= 3, cancellationToken);
 
@@ -2490,8 +2490,8 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
     public async Task SendLoopPressure_ScalesConnections_WhenCoalescingBacklogPersists(
         bool enableAdaptiveConnections, CancellationToken cancellationToken)
     {
-        const int partitionCount = 8;
-        const int batchCount = 512;
+        const int PartitionCount = 8;
+        const int BatchCount = 512;
 
         ProducerOptions options = CreateOptions(maxInFlight: 1,
             enableAdaptiveConnections: enableAdaptiveConnections, scaleCooldownMsOverride: 0);
@@ -2513,7 +2513,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             }
 
             return new ValueTask<Task<ProduceResponse>>(
-                Task.FromResult(CreateSuccessResponseForPartitions("test-topic", partitionCount)));
+                Task.FromResult(CreateSuccessResponseForPartitions("test-topic", PartitionCount)));
         };
 
         (IConnectionPool pool, TaskCompletionSource<int> scaleRequested) = CreateScaleTrackingPool(connection);
@@ -2523,7 +2523,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             {
                 allAcknowledged.TrySetException(error);
             }
-            else if (Interlocked.Add(ref acknowledgedCount, count) == batchCount)
+            else if (Interlocked.Add(ref acknowledgedCount, count) == BatchCount)
             {
                 allAcknowledged.TrySetResult();
             }
@@ -2537,18 +2537,18 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             // Hold the first write until the entire backlog is queued. With maxInFlight=1,
             // coalescing consumes at most four batches per pass, so 511 queued batches
             // sustain more than the 100 pressure observations required for scaling.
-            for (int i = 1; i < batchCount; i++)
+            for (int i = 1; i < BatchCount; i++)
             {
-                sender.Enqueue(CreateTestBatch(vtPool, "test-topic", i % partitionCount));
+                sender.Enqueue(CreateTestBatch(vtPool, "test-topic", i % PartitionCount));
             }
 
             await Assert.That(Volatile.Read(ref sendCount)).IsEqualTo(1);
             await Assert.That(scaleRequested.Task.IsCompleted).IsFalse();
             releaseFirstWrite.SetResult(Task.FromResult(
-                CreateSuccessResponseForPartitions("test-topic", partitionCount)));
+                CreateSuccessResponseForPartitions("test-topic", PartitionCount)));
 
             await allAcknowledged.Task.WaitAsync(cancellationToken);
-            await Assert.That(Volatile.Read(ref acknowledgedCount)).IsEqualTo(batchCount);
+            await Assert.That(Volatile.Read(ref acknowledgedCount)).IsEqualTo(BatchCount);
             if (enableAdaptiveConnections)
             {
                 int targetCount = await scaleRequested.Task.WaitAsync(cancellationToken);
@@ -2562,7 +2562,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         finally
         {
             releaseFirstWrite.TrySetResult(Task.FromResult(
-                CreateSuccessResponseForPartitions("test-topic", partitionCount)));
+                CreateSuccessResponseForPartitions("test-topic", PartitionCount)));
             await sender.DisposeAsync();
             await accumulator.DisposeAsync();
             await vtPool.DisposeAsync();
@@ -4065,7 +4065,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
     [Timeout(30_000)]
     public async Task SendLoop_SendFailure_RefreshesMetadataAndReroutes(CancellationToken cancellationToken)
     {
-        const string topic = "test-topic";
+        const string Topic = "test-topic";
         var staleConnection = new TestKafkaConnection
         {
             SendProducePipelinedAfterWrite = () =>
@@ -4100,13 +4100,13 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             .Returns(_ =>
             {
                 Interlocked.Increment(ref metadataRequests);
-                return new ValueTask<MetadataResponse>(CreateLeaderMetadataResponse(topic, leaderId: 2, leaderEpoch: 2));
+                return new ValueTask<MetadataResponse>(CreateLeaderMetadataResponse(Topic, leaderId: 2, leaderEpoch: 2));
             });
 
         ProducerOptions options = CreateOptions(retryBackoffMs: 10, retryBackoffMaxMs: 10);
         var accumulator = new RecordAccumulator(options);
         await using var metadataManager = new MetadataManager(pool, options.BootstrapServers);
-        metadataManager.Metadata.Update(CreateLeaderMetadataResponse(topic, leaderId: 1, leaderEpoch: 1));
+        metadataManager.Metadata.Update(CreateLeaderMetadataResponse(Topic, leaderId: 1, leaderEpoch: 1));
         var vtPool = new ValueTaskSourcePool<RecordMetadata>();
         var rerouted = new TaskCompletionSource<ReadyBatch>(TaskCreationOptions.RunContinuationsAsynchronously);
         BrokerSender sender = CreateSender(
@@ -4121,14 +4121,14 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
 
         try
         {
-            ReadyBatch batch = CreateTestBatch(vtPool, topic, partition: 0);
+            ReadyBatch batch = CreateTestBatch(vtPool, Topic, partition: 0);
             sender.Enqueue(batch);
 
             ReadyBatch reroutedBatch = await rerouted.Task.WaitAsync(cancellationToken);
 
             await Assert.That(reroutedBatch).IsSameReferenceAs(batch);
             await Assert.That(Volatile.Read(ref metadataRequests)).IsEqualTo(1);
-            await Assert.That(metadataManager.Metadata.GetPartitionLeader(topic, 0)!.NodeId).IsEqualTo(2);
+            await Assert.That(metadataManager.Metadata.GetPartitionLeader(Topic, 0)!.NodeId).IsEqualTo(2);
         }
         finally
         {
@@ -4143,7 +4143,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
     public async Task SendLoop_SingleRequestWaveFailure_RefreshesMetadataOncePerTopic(
         CancellationToken cancellationToken)
     {
-        const string topic = "test-topic";
+        const string Topic = "test-topic";
         var staleConnection = new TestKafkaConnection
         {
             SendProducePipelinedAfterWrite = () =>
@@ -4179,19 +4179,19 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             {
                 Interlocked.Increment(ref metadataRequests);
                 return new ValueTask<MetadataResponse>(CreateLeaderMetadataResponse(
-                    topic, leaderId: 2, leaderEpoch: 2, partitionCount: 2));
+                    Topic, leaderId: 2, leaderEpoch: 2, partitionCount: 2));
             });
 
         ProducerOptions options = CreateOptions(retryBackoffMs: 10, retryBackoffMaxMs: 10);
         var accumulator = new RecordAccumulator(options);
         await using var metadataManager = new MetadataManager(pool, options.BootstrapServers);
         metadataManager.Metadata.Update(CreateLeaderMetadataResponse(
-            topic, leaderId: 1, leaderEpoch: 1, partitionCount: 2));
+            Topic, leaderId: 1, leaderEpoch: 1, partitionCount: 2));
         var valueTaskSourcePool = new ValueTaskSourcePool<RecordMetadata>();
         var rerouted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         int reroutedCount = 0;
-        ReadyBatch firstBatch = CreateTestBatch(valueTaskSourcePool, topic, partition: 0);
-        ReadyBatch secondBatch = CreateTestBatch(valueTaskSourcePool, topic, partition: 1);
+        ReadyBatch firstBatch = CreateTestBatch(valueTaskSourcePool, Topic, partition: 0);
+        ReadyBatch secondBatch = CreateTestBatch(valueTaskSourcePool, Topic, partition: 1);
         using var waveCoalesceStarted = new ManualResetEventSlim();
         using var bulkPublishCompleted = new ManualResetEventSlim();
         var eventChannel = new FirstWriteBlockingChannel<BrokerSender.SendLoopEvent>(
@@ -4224,8 +4224,8 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         var knownPartitions = (HashSet<TopicPartition>)typeof(BrokerSender).GetField(
             "_knownPartitions",
             BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(sender)!;
-        knownPartitions.Add(new TopicPartition(topic, 0));
-        knownPartitions.Add(new TopicPartition(topic, 1));
+        knownPartitions.Add(new TopicPartition(Topic, 0));
+        knownPartitions.Add(new TopicPartition(Topic, 1));
 
         try
         {
@@ -4309,7 +4309,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
     public async Task SendLoop_ParallelSendFailures_RefreshMetadataOncePerTopic(
         CancellationToken cancellationToken)
     {
-        const string topic = "test-topic";
+        const string Topic = "test-topic";
         var firstFailedConnection = new TestKafkaConnection
         {
             SendProducePipelinedAfterWrite = () =>
@@ -4359,7 +4359,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
                 }
 
                 return new ValueTask<MetadataResponse>(CreateLeaderMetadataResponse(
-                    topic, leaderId: 2, leaderEpoch: 2, partitionCount: 2));
+                    Topic, leaderId: 2, leaderEpoch: 2, partitionCount: 2));
             });
 
         ProducerOptions options = CreateOptions(
@@ -4370,13 +4370,13 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         var accumulator = new RecordAccumulator(options);
         await using var metadataManager = new MetadataManager(pool, options.BootstrapServers);
         metadataManager.Metadata.Update(CreateLeaderMetadataResponse(
-            topic, leaderId: 1, leaderEpoch: 1, partitionCount: 2));
+            Topic, leaderId: 1, leaderEpoch: 1, partitionCount: 2));
         var valueTaskSourcePool = new ValueTaskSourcePool<RecordMetadata>();
         var allRerouted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var reroutedBatches = new ConcurrentQueue<ReadyBatch>();
         int reroutedCount = 0;
-        ReadyBatch firstBatch = CreateTestBatch(valueTaskSourcePool, topic, partition: 0);
-        ReadyBatch secondBatch = CreateTestBatch(valueTaskSourcePool, topic, partition: 1);
+        ReadyBatch firstBatch = CreateTestBatch(valueTaskSourcePool, Topic, partition: 0);
+        ReadyBatch secondBatch = CreateTestBatch(valueTaskSourcePool, Topic, partition: 1);
         using var waveCoalesceStarted = new ManualResetEventSlim();
         using var bulkPublishCompleted = new ManualResetEventSlim();
         var eventChannel = new FirstWriteBlockingChannel<BrokerSender.SendLoopEvent>(
@@ -4450,7 +4450,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
     public async Task SendLoop_ParallelSendFailure_MutesPartitionBeforeSiblingWriteCompletes(
         CancellationToken cancellationToken)
     {
-        const string topic = "test-topic";
+        const string Topic = "test-topic";
         var failedConnection = new TestKafkaConnection
         {
             SendProducePipelinedAfterWrite = () =>
@@ -4464,7 +4464,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             {
                 siblingWriteStarted.TrySetResult();
                 await releaseSiblingWrite.Task;
-                return Task.FromResult(CreateSuccessResponse(topic, partition: 1, baseOffset: 0));
+                return Task.FromResult(CreateSuccessResponse(Topic, partition: 1, baseOffset: 0));
             }
         };
         IConnectionPool pool = Substitute.For<IConnectionPool>();
@@ -4499,7 +4499,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             {
                 metadataRefreshStarted.TrySetResult();
                 return new ValueTask<MetadataResponse>(CreateLeaderMetadataResponse(
-                    topic, leaderId: 2, leaderEpoch: 2));
+                    Topic, leaderId: 2, leaderEpoch: 2));
             });
 
         ProducerOptions options = CreateOptions(
@@ -4509,7 +4509,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             connectionsPerBroker: 2);
         var accumulator = new RecordAccumulator(options);
         await using var metadataManager = new MetadataManager(pool, options.BootstrapServers);
-        metadataManager.Metadata.Update(CreateLeaderMetadataResponse(topic, leaderId: 1, leaderEpoch: 1));
+        metadataManager.Metadata.Update(CreateLeaderMetadataResponse(Topic, leaderId: 1, leaderEpoch: 1));
         var vtPool = new ValueTaskSourcePool<RecordMetadata>();
         BrokerSender sender = CreateSender(
             pool,
@@ -4522,8 +4522,8 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
 
         try
         {
-            ReadyBatch failedBatch = CreateTestBatch(vtPool, topic, partition: 0);
-            ReadyBatch siblingBatch = CreateTestBatch(vtPool, topic, partition: 1);
+            ReadyBatch failedBatch = CreateTestBatch(vtPool, Topic, partition: 0);
+            ReadyBatch siblingBatch = CreateTestBatch(vtPool, Topic, partition: 1);
             sender.EnqueueBulk([failedBatch, siblingBatch]);
 
             await siblingWriteStarted.Task.WaitAsync(cancellationToken);
@@ -4549,10 +4549,10 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         // Completing responses in any order should work because each response
         // pushes a ResponseCompleted event to the unified channel.
 
-        const int batchCount = 3;
+        const int BatchCount = 3;
         var responseQueue = new Queue<TaskCompletionSource<ProduceResponse>>();
         var tcsList = new List<TaskCompletionSource<ProduceResponse>>();
-        for (int i = 0; i < batchCount; i++)
+        for (int i = 0; i < BatchCount; i++)
         {
             var tcs = new TaskCompletionSource<ProduceResponse>();
             tcsList.Add(tcs);
@@ -4585,7 +4585,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
                 lock (ackOffsets)
                 {
                     ackOffsets.Add(offset);
-                    if (ackOffsets.Count >= batchCount)
+                    if (ackOffsets.Count >= BatchCount)
                     {
                         allAcknowledged.TrySetResult();
                     }
@@ -4596,7 +4596,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         try
         {
             // Enqueue batches on different partitions
-            for (int i = 0; i < batchCount; i++)
+            for (int i = 0; i < BatchCount; i++)
             {
                 ReadyBatch batch = CreateTestBatch(vtPool, "test-topic", i);
                 sender.Enqueue(batch);
@@ -4638,9 +4638,9 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
                 };
             }
 
-            for (int i = batchCount - 1; i >= 0; i--)
+            for (int i = BatchCount - 1; i >= 0; i--)
             {
-                tcsList[i].TrySetResult(CreateCombinedResponse(batchCount));
+                tcsList[i].TrySetResult(CreateCombinedResponse(BatchCount));
             }
 
             await allAcknowledged.Task.WaitAsync(cancellationToken);
@@ -5142,7 +5142,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
     public async Task SendLoop_ThrottleObservedDuringConnectionCapacityWait_DelaysRemainingBucket(
         CancellationToken cancellationToken)
     {
-        const int throttleTimeMs = 250;
+        const int ThrottleTimeMs = 250;
 
         var firstResponse = new TaskCompletionSource<ProduceResponse>();
         var secondResponse = new TaskCompletionSource<ProduceResponse>();
@@ -5217,13 +5217,13 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             await WaitUntilAsync(() => delayedBatch.DiagTrace.Contains('S'), cancellationToken);
 
             firstResponse.SetResult(CreateSuccessResponse(
-                "test-topic", 0, baseOffset: 10, throttleTimeMs));
+                "test-topic", 0, baseOffset: 10, ThrottleTimeMs));
             secondResponse.SetResult(CreateSuccessResponse("test-topic", 2, baseOffset: 11));
 
             Task firstProgress = await Task.WhenAny(throttleWaitStarted.Task, sendSignals[2].Task)
                 .WaitAsync(cancellationToken);
             await Assert.That(firstProgress).IsSameReferenceAs(throttleWaitStarted.Task);
-            await Assert.That(await throttleWaitStarted.Task).IsEqualTo(throttleTimeMs);
+            await Assert.That(await throttleWaitStarted.Task).IsEqualTo(ThrottleTimeMs);
             await Assert.That(sendSignals[2].Task.IsCompleted).IsFalse();
 
             Volatile.Write(ref timestamp, timestamp + Stopwatch.Frequency);
@@ -5246,7 +5246,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
     public async Task SendLoop_PositiveBrokerThrottle_DelaysNextRequestWithoutDeliveryErrors(
         CancellationToken cancellationToken)
     {
-        const int throttleTimeMs = 250;
+        const int ThrottleTimeMs = 250;
 
         var firstResponse = new TaskCompletionSource<ProduceResponse>();
         var secondResponse = new TaskCompletionSource<ProduceResponse>();
@@ -5297,10 +5297,10 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
 
             sender.Enqueue(CreateTestBatch(valueTaskSourcePool, "test-topic", 1));
             firstResponse.SetResult(CreateSuccessResponse(
-                "test-topic", 0, baseOffset: 10, throttleTimeMs));
+                "test-topic", 0, baseOffset: 10, ThrottleTimeMs));
 
             int requestedDelayMs = await throttleWaitStarted.Task.WaitAsync(cancellationToken);
-            await Assert.That(requestedDelayMs).IsEqualTo(throttleTimeMs);
+            await Assert.That(requestedDelayMs).IsEqualTo(ThrottleTimeMs);
             await Assert.That(sendSignals[1].Task.IsCompleted).IsFalse();
 
             Volatile.Write(ref timestamp, timestamp + Stopwatch.Frequency);
@@ -5310,7 +5310,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             secondResponse.SetResult(CreateSuccessResponse("test-topic", 1, baseOffset: 11));
             await acknowledgements.Task.WaitAsync(cancellationToken);
 
-            await Assert.That(observedThrottleTimes).IsEquivalentTo([throttleTimeMs, 0]);
+            await Assert.That(observedThrottleTimes).IsEquivalentTo([ThrottleTimeMs, 0]);
             await Assert.That(Volatile.Read(ref sendCount)).IsEqualTo(2);
         }
         finally
@@ -5393,8 +5393,8 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
     public async Task SendLoop_InjectedClockControlsThrottleWakeupAndDeliveryExpiry(
         CancellationToken cancellationToken)
     {
-        const int deliveryTimeoutMs = 10_000;
-        const int throttleTimeMs = 20_000;
+        const int DeliveryTimeoutMs = 10_000;
+        const int ThrottleTimeMs = 20_000;
 
         var firstResponse = new TaskCompletionSource<ProduceResponse>();
         var secondResponse = new TaskCompletionSource<ProduceResponse>();
@@ -5408,7 +5408,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         });
         cancellationToken = GuardUnscriptedSends(cancellationToken);
 
-        ProducerOptions options = CreateOptions(maxInFlight: 1, deliveryTimeoutMs: deliveryTimeoutMs);
+        ProducerOptions options = CreateOptions(maxInFlight: 1, deliveryTimeoutMs: DeliveryTimeoutMs);
         var accumulator = new RecordAccumulator(options);
         var valueTaskSourcePool = new ValueTaskSourcePool<RecordMetadata>();
         ReadyBatch expiringBatch = CreateTestBatch(valueTaskSourcePool, "test-topic", 1);
@@ -5454,10 +5454,10 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
 
             sender.Enqueue(expiringBatch);
             firstResponse.SetResult(CreateSuccessResponse(
-                "test-topic", 0, baseOffset: 10, throttleTimeMs));
+                "test-topic", 0, baseOffset: 10, ThrottleTimeMs));
 
             await Assert.That(await firstDelayRequested.Task.WaitAsync(cancellationToken))
-                .IsEqualTo(deliveryTimeoutMs / 2);
+                .IsEqualTo(DeliveryTimeoutMs / 2);
 
             Task progress = await Task.WhenAny(deliveryFailure.Task, unexpectedSecondDelay.Task)
                 .WaitAsync(cancellationToken);
@@ -5508,14 +5508,14 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
     public async Task ProcessCompletedResponses_FeedsAckedBytesIntoUnackedBudget(
         CancellationToken cancellationToken)
     {
-        const int batchCount = 1;
-        const int dataSize = 5_000;
+        const int BatchCount = 1;
+        const int DataSize = 5_000;
 
-        TaskCompletionSource<ProduceResponse>[] responses = Enumerable.Range(0, batchCount)
+        TaskCompletionSource<ProduceResponse>[] responses = Enumerable.Range(0, BatchCount)
             .Select(_ => new TaskCompletionSource<ProduceResponse>())
             .ToArray();
         var responseQueue = new Queue<TaskCompletionSource<ProduceResponse>>(responses);
-        TaskCompletionSource[] sendSignals = Enumerable.Range(0, batchCount)
+        TaskCompletionSource[] sendSignals = Enumerable.Range(0, BatchCount)
             .Select(_ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously))
             .ToArray();
         int sendCount = 0;
@@ -5539,18 +5539,18 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
 
         try
         {
-            for (int i = 0; i < batchCount; i++)
+            for (int i = 0; i < BatchCount; i++)
             {
                 ReadyBatch batch = CreateTestBatch(
                     valueTaskSourcePool,
                     "test-topic",
                     0,
-                    dataSize: dataSize);
+                    dataSize: DataSize);
                 batch.SetEncodedSize(500);
                 sender.Enqueue(batch);
             }
 
-            for (int i = 0; i < batchCount; i++)
+            for (int i = 0; i < BatchCount; i++)
             {
                 await sendSignals[i].Task.WaitAsync(cancellationToken);
                 responses[i].SetResult(CreateSuccessResponse("test-topic", 0, baseOffset: i * 10));
@@ -5819,7 +5819,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
     public async Task AdmissionBlockPressure_TriggersScaleUp_WithoutBufferUtilization(
         CancellationToken cancellationToken)
     {
-        const int partitionCount = 4;
+        const int PartitionCount = 4;
 
         ProducerOptions options = CreateOptions(maxInFlight: 1,
             unackedByteBudgetCapOverride: 1_000_000, scaleCooldownMsOverride: 0);
@@ -5827,7 +5827,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         var valueTaskSourcePool = new ValueTaskSourcePool<RecordMetadata>();
         var connection = new TestKafkaConnection();
         connection.SendProducePipelinedAfterWrite = () => new ValueTask<Task<ProduceResponse>>(
-            Task.FromResult(CreateSuccessResponseForPartitions("test-topic", partitionCount)));
+            Task.FromResult(CreateSuccessResponseForPartitions("test-topic", PartitionCount)));
 
         (IConnectionPool pool, TaskCompletionSource<int> scaleRequested) = CreateScaleTrackingPool(connection);
 
@@ -5849,7 +5849,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             // Keep the send loop iterating so it reaches the scale check.
             for (int i = 0; i < 32; i++)
             {
-                sender.Enqueue(CreateTestBatch(valueTaskSourcePool, "test-topic", i % partitionCount));
+                sender.Enqueue(CreateTestBatch(valueTaskSourcePool, "test-topic", i % PartitionCount));
             }
 
             int targetCount = await scaleRequested.Task.WaitAsync(cancellationToken);

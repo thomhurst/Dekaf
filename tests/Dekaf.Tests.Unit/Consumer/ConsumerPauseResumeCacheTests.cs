@@ -28,37 +28,37 @@ public sealed class ConsumerPauseResumeCacheTests
         }
     }
 
-    private static readonly MethodInfo BuildFetchRequestTopicsMethod =
+    private static readonly MethodInfo s_buildFetchRequestTopicsMethod =
         typeof(KafkaConsumer<string, string>).GetMethod(
             "BuildFetchRequestTopics",
             BindingFlags.Instance | BindingFlags.NonPublic)
         ?? throw new InvalidOperationException("BuildFetchRequestTopics method not found");
 
-    private static readonly MethodInfo GroupPartitionsByBrokerMethod =
+    private static readonly MethodInfo s_groupPartitionsByBrokerMethod =
         typeof(KafkaConsumer<string, string>).GetMethod(
             "GroupPartitionsByBrokerAsync",
             BindingFlags.Instance | BindingFlags.NonPublic)
         ?? throw new InvalidOperationException("GroupPartitionsByBrokerAsync method not found");
 
-    private static readonly MethodInfo PublishPausedSnapshotMethod =
+    private static readonly MethodInfo s_publishPausedSnapshotMethod =
         typeof(KafkaConsumer<string, string>).GetMethod(
             "PublishPausedSnapshot",
             BindingFlags.Instance | BindingFlags.NonPublic)
         ?? throw new InvalidOperationException("PublishPausedSnapshot method not found");
 
-    private static readonly FieldInfo CachedPartitionsByBrokerField =
+    private static readonly FieldInfo s_cachedPartitionsByBrokerField =
         typeof(KafkaConsumer<string, string>).GetField(
             "_cachedPartitionsByBroker",
             BindingFlags.Instance | BindingFlags.NonPublic)
         ?? throw new InvalidOperationException("_cachedPartitionsByBroker field not found");
 
-    private static readonly FieldInfo FetchRequestTemplateCacheField =
+    private static readonly FieldInfo s_fetchRequestTemplateCacheField =
         typeof(KafkaConsumer<string, string>).GetField(
             "_fetchRequestTemplateCache",
             BindingFlags.Instance | BindingFlags.NonPublic)
         ?? throw new InvalidOperationException("_fetchRequestTemplateCache field not found");
 
-    private static readonly FieldInfo PreferredReadReplicasField =
+    private static readonly FieldInfo s_preferredReadReplicasField =
         typeof(KafkaConsumer<string, string>).GetField(
             "_preferredReadReplicas",
             BindingFlags.Instance | BindingFlags.NonPublic)
@@ -105,7 +105,7 @@ public sealed class ConsumerPauseResumeCacheTests
             {
                 paused.TryAdd(partition0, 0);
                 publisherMutated.Set();
-                PublishPausedSnapshotMethod.Invoke(consumer, null);
+                s_publishPausedSnapshotMethod.Invoke(consumer, null);
             }
             catch (Exception exception)
             {
@@ -1401,7 +1401,7 @@ public sealed class ConsumerPauseResumeCacheTests
         TopicPartition partition,
         int replicaId)
     {
-        object replicas = PreferredReadReplicasField.GetValue(consumer)
+        object replicas = s_preferredReadReplicasField.GetValue(consumer)
             ?? throw new InvalidOperationException("_preferredReadReplicas was null");
         Type stateType = replicas.GetType().GetGenericArguments()[1];
         object? state = Activator.CreateInstance(
@@ -1419,7 +1419,7 @@ public sealed class ConsumerPauseResumeCacheTests
     private static async ValueTask<Dictionary<int, List<TopicPartition>>> InvokeGroupPartitionsByBrokerAsync(
         KafkaConsumer<string, string> consumer)
     {
-        object? result = GroupPartitionsByBrokerMethod.Invoke(consumer, [CancellationToken.None]);
+        object? result = s_groupPartitionsByBrokerMethod.Invoke(consumer, [CancellationToken.None]);
         if (result is not ValueTask<Dictionary<int, List<TopicPartition>>> valueTask)
         {
             throw new InvalidOperationException("GroupPartitionsByBrokerAsync returned unexpected type");
@@ -1432,7 +1432,7 @@ public sealed class ConsumerPauseResumeCacheTests
         KafkaConsumer<string, string> consumer,
         List<TopicPartition> partitions)
     {
-        return (List<FetchRequestTopic>)BuildFetchRequestTopicsMethod.Invoke(
+        return (List<FetchRequestTopic>)s_buildFetchRequestTopicsMethod.Invoke(
             consumer,
             [partitions, 0, partitions.Count, 1])!;
     }
@@ -1440,7 +1440,7 @@ public sealed class ConsumerPauseResumeCacheTests
     private static Dictionary<int, List<TopicPartition>>? GetCachedPartitionsByBroker(
         KafkaConsumer<string, string> consumer)
     {
-        object? entry = CachedPartitionsByBrokerField.GetValue(consumer);
+        object? entry = s_cachedPartitionsByBrokerField.GetValue(consumer);
         if (entry is null)
         {
             return null;
@@ -1453,7 +1453,7 @@ public sealed class ConsumerPauseResumeCacheTests
 
     private static int GetFetchRequestTemplateCacheCount(KafkaConsumer<string, string> consumer)
     {
-        var cached = (System.Collections.ICollection)FetchRequestTemplateCacheField.GetValue(consumer)!;
+        var cached = (System.Collections.ICollection)s_fetchRequestTemplateCacheField.GetValue(consumer)!;
         return cached.Count;
     }
 

@@ -384,8 +384,8 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
             .BuildAsync();
 
         // Act - fire-and-forget messages
-        const int messageCount = 50;
-        for (int i = 0; i < messageCount; i++)
+        const int MessageCount = 50;
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -412,12 +412,12 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
         await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumed.Add(msg);
-            if (consumed.Count >= messageCount)
+            if (consumed.Count >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(consumed.Count).IsEqualTo(messageCount);
+        await Assert.That(consumed.Count).IsEqualTo(MessageCount);
     }
 }

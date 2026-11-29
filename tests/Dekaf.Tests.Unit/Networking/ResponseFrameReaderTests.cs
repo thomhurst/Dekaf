@@ -531,7 +531,7 @@ public sealed class ResponseFrameReaderTests
 /// </summary>
 internal static class ResponseFrameTestHelpers
 {
-    private static readonly PipeMemoryPool SharedMemoryPool = new();
+    private static readonly PipeMemoryPool s_sharedMemoryPool = new();
 
     public static ResponseFrameReader CreateReader(
         Stream stream,
@@ -544,7 +544,7 @@ internal static class ResponseFrameTestHelpers
             stream,
             receiveBufferSize,
             responseBufferPool ?? ResponseBufferPool.Default,
-            SharedMemoryPool,
+            s_sharedMemoryPool,
             onBytesReceived);
     }
 

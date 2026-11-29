@@ -31,7 +31,7 @@ public class PipelinedResponseAllocationBenchmarks
     private Func<ApiVersionsRequest, short, CancellationToken, ValueTask<ApiVersionsResponse>> _sendObserved = null!;
     private Func<ApiVersionsRequest, short, CancellationToken, ValueTask<ApiVersionsResponse>> _sendObservedAfterWrite = null!;
 
-    private static readonly Action WriteStarted = static () =>
+    private static readonly Action s_writeStarted = static () =>
     {
     };
     private ClientTelemetryMetricCollector _telemetryCollector = null!;
@@ -150,14 +150,14 @@ public class PipelinedResponseAllocationBenchmarks
     [Benchmark]
     public async ValueTask<ErrorCode> SharedObservedControlRequest()
     {
-        ApiVersionsResponse response = await _sendTelemetry(CreateRequest(), 3, _telemetryCollector, WriteStarted, CancellationToken.None);
+        ApiVersionsResponse response = await _sendTelemetry(CreateRequest(), 3, _telemetryCollector, s_writeStarted, CancellationToken.None);
         return response.ErrorCode;
     }
 
     [Benchmark]
     public async ValueTask<ErrorCode> SharedPipelinedControlRequest()
     {
-        PipelinedResponse<ApiVersionsResponse> pending = await _sendPipelinedTelemetry(CreateRequest(), 3, _telemetryCollector, WriteStarted, CancellationToken.None);
+        PipelinedResponse<ApiVersionsResponse> pending = await _sendPipelinedTelemetry(CreateRequest(), 3, _telemetryCollector, s_writeStarted, CancellationToken.None);
         ApiVersionsResponse response = await pending.AsValueTask();
         return response.ErrorCode;
     }

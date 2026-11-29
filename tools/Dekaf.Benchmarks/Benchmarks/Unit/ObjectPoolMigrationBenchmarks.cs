@@ -130,8 +130,8 @@ public class ObjectPoolMigrationBenchmarks
 public class PoolHotPathBenchmarks
 {
     private const int ArenaCapacity = 1024 * 1024;
-    private static readonly IReadOnlyList<RecordBatch> EmptyBatches = Array.Empty<RecordBatch>();
-    private static readonly byte[] ResponseFrame = [0, 0, 0, 1, 10];
+    private static readonly IReadOnlyList<RecordBatch> s_emptyBatches = Array.Empty<RecordBatch>();
+    private static readonly byte[] s_responseFrame = [0, 0, 0, 1, 10];
     private ValueTaskSourcePool<int> _valueTaskSources = null!;
     private PendingRequestPool _pendingRequests = null!;
     private CancellationTokenSource _requestTimeout = null!;
@@ -157,7 +157,7 @@ public class PoolHotPathBenchmarks
         var arena = BatchArena.RentOrCreate(ArenaCapacity);
         BatchArena.ReturnToPool(arena);
 
-        PendingFetchData.Create("benchmark", 0, EmptyBatches).Dispose();
+        PendingFetchData.Create("benchmark", 0, s_emptyBatches).Dispose();
     }
 
     [Benchmark]
@@ -171,7 +171,7 @@ public class PoolHotPathBenchmarks
     [Benchmark]
     public int PendingFetchDataRentReturn()
     {
-        var data = PendingFetchData.Create("benchmark", 0, EmptyBatches);
+        var data = PendingFetchData.Create("benchmark", 0, s_emptyBatches);
         int partitionIndex = data.PartitionIndex;
         data.Dispose();
         return partitionIndex;
@@ -204,7 +204,7 @@ public class PoolHotPathBenchmarks
         PooledPendingRequest request = _pendingRequests.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
         request.RegisterCancellation(_requestTimeout.Token);
-        request.TryComplete(new PooledResponseBuffer(ResponseFrame, ResponseFrame.Length, isPooled: false));
+        request.TryComplete(new PooledResponseBuffer(s_responseFrame, s_responseFrame.Length, isPooled: false));
         int length = request.AsValueTask().GetAwaiter().GetResult().Length;
         request.DisposeRegistration();
         _pendingRequests.Return(request);

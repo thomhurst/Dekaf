@@ -511,7 +511,7 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
         // Arrange
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
         string groupId = $"test-group-{Guid.NewGuid():N}";
-        const int messageCount = 100;
+        const int MessageCount = 100;
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -519,7 +519,7 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (int i = 0; i < messageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -555,8 +555,8 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
             consumer1.Subscribe(topic);
             consumer2.Subscribe(topic);
 
-            task1 = ConsumeUntilCountReached(consumer1, allMessages, messageCount, cts.Token);
-            task2 = ConsumeUntilCountReached(consumer2, allMessages, messageCount, cts.Token);
+            task1 = ConsumeUntilCountReached(consumer1, allMessages, MessageCount, cts.Token);
+            task2 = ConsumeUntilCountReached(consumer2, allMessages, MessageCount, cts.Token);
 
             await Task.WhenAny(
                 Task.WhenAll(task1, task2),
@@ -580,10 +580,10 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
         }
 
         // Assert - all messages should be consumed (no loss, no duplicates within same partition)
-        await Assert.That(allMessages.Count).IsGreaterThanOrEqualTo(messageCount);
+        await Assert.That(allMessages.Count).IsGreaterThanOrEqualTo(MessageCount);
 
         var uniqueValues = allMessages.Select(m => m.Value).Distinct().ToList();
-        await Assert.That(uniqueValues.Count).IsEqualTo(messageCount);
+        await Assert.That(uniqueValues.Count).IsEqualTo(MessageCount);
     }
 
     private static async Task ConsumeUntilCountReached(

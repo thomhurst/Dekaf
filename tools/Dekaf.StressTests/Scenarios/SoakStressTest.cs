@@ -13,10 +13,10 @@ namespace Dekaf.StressTests.Scenarios;
 internal sealed class SoakStressTest : IStressTestScenario
 {
     private const string WarmupKey = "__dekaf_soak_warmup__";
-    private static readonly TimeSpan WarmupTimeout = TimeSpan.FromMinutes(2);
-    private static readonly TimeSpan FlushTimeout = TimeSpan.FromMinutes(2);
-    private static readonly TimeSpan ConsumerCatchUpTimeout = TimeSpan.FromMinutes(2);
-    private static readonly TimeSpan ProducerPacingInterval = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan s_warmupTimeout = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan s_flushTimeout = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan s_consumerCatchUpTimeout = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan s_producerPacingInterval = TimeSpan.FromMilliseconds(100);
     private const double MinimumPacingRateRatio = 0.95;
 
     public string Name => "soak";
@@ -83,7 +83,7 @@ internal sealed class SoakStressTest : IStressTestScenario
         {
             await producer.ProduceAsync(options.Topic, WarmupKey, messageValue, cancellationToken).ConfigureAwait(false);
             await producer.FlushAsync(cancellationToken).ConfigureAwait(false);
-            await warmupSeen.Task.WaitAsync(WarmupTimeout, cancellationToken).ConfigureAwait(false);
+            await warmupSeen.Task.WaitAsync(s_warmupTimeout, cancellationToken).ConfigureAwait(false);
 
             long? startOffset = await StressTestHelpers.QueryTotalEndOffsetAsync(
                 options.BootstrapServers,
@@ -137,7 +137,7 @@ internal sealed class SoakStressTest : IStressTestScenario
             {
                 await producer.FlushAsync(CancellationToken.None)
                     .AsTask()
-                    .WaitAsync(FlushTimeout, CancellationToken.None)
+                    .WaitAsync(s_flushTimeout, CancellationToken.None)
                     .ConfigureAwait(false);
             }
             catch (TimeoutException ex)
@@ -374,7 +374,7 @@ internal sealed class SoakStressTest : IStressTestScenario
     {
         var stopwatch = Stopwatch.StartNew();
         long attemptedMessages = 0L;
-        TimeSpan nextPacingTick = ProducerPacingInterval;
+        TimeSpan nextPacingTick = s_producerPacingInterval;
         int maximumBurst = Math.Max(1, options.SoakMessagesPerSecond / 2);
 
         try
@@ -406,10 +406,10 @@ internal sealed class SoakStressTest : IStressTestScenario
                     }
                 }
 
-                nextPacingTick += ProducerPacingInterval;
-                if (nextPacingTick < stopwatch.Elapsed - ProducerPacingInterval)
+                nextPacingTick += s_producerPacingInterval;
+                if (nextPacingTick < stopwatch.Elapsed - s_producerPacingInterval)
                 {
-                    nextPacingTick = stopwatch.Elapsed + ProducerPacingInterval;
+                    nextPacingTick = stopwatch.Elapsed + s_producerPacingInterval;
                 }
             }
         }
@@ -426,7 +426,7 @@ internal sealed class SoakStressTest : IStressTestScenario
         CancellationToken cancellationToken)
     {
         var timeout = Stopwatch.StartNew();
-        while (consumedCount() < deliveredMessages && timeout.Elapsed < ConsumerCatchUpTimeout)
+        while (consumedCount() < deliveredMessages && timeout.Elapsed < s_consumerCatchUpTimeout)
         {
             if (consumerTask.IsCompleted)
             {

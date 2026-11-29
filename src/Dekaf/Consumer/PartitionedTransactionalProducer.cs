@@ -80,11 +80,11 @@ internal sealed class TransactionReadGate : IDisposable
 {
     private const int ClosedFlag = 1 << 30;
     private const int ReaderMask = ClosedFlag - 1;
-    private static readonly TaskCompletionSource OpenSource = CreateOpenSource();
+    private static readonly TaskCompletionSource s_openSource = CreateOpenSource();
 
     // Low bits count processors inside a read; ClosedFlag stops new reads.
     private int _state;
-    private TaskCompletionSource _opened = OpenSource;
+    private TaskCompletionSource _opened = s_openSource;
     private readonly AsyncAutoResetSignal _progress = new();
 
     public bool IsOpen => (Volatile.Read(ref _state) & ClosedFlag) == 0;
