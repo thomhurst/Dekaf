@@ -395,12 +395,15 @@ public static class Program
             ? NormalizePairedClientOrder(Environment.GetEnvironmentVariable("STRESS_CLIENT_ORDER"))
             : null;
 
+        var hostCpu = HostCpuInfo.Read();
         var allResults = new StressTestResults
         {
             RunStartedAtUtc = runStartedAt,
             RunCompletedAtUtc = runCompletedAt,
             MachineName = Environment.MachineName,
             ProcessorCount = Environment.ProcessorCount,
+            HostCpuModel = hostCpu.ModelName,
+            HostL3CacheSize = hostCpu.L3CacheSize,
             PairedClientOrder = pairedClientOrder,
             PairedSampleIndex = pairedClientOrder is not null
                 ? ReadPositiveEnvironmentInteger("STRESS_PAIRED_SAMPLE_INDEX")

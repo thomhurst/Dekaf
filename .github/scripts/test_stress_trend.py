@@ -581,6 +581,135 @@ class StressTrendTests(unittest.TestCase):
         )
         self.assertFalse(should_fail)
 
+    # Lanes of full run 45138753885 (#4256): the Confluent controls regressed in
+    # six of the eight paired lanes, while consumer-batch has no control.
+    SHIFTED_PAIRED_LANES = (
+        ("producer", 1),
+        ("producer", 3),
+        ("producer-idempotent", 1),
+        ("producer-idempotent", 3),
+        ("producer-acks-all", 1),
+        ("consumer", 1),
+    )
+    STABLE_PAIRED_LANES = (("producer-acks-all", 3), ("producer-transactional", 3))
+
+    def host_shift_runs(self):
+        lanes = self.SHIFTED_PAIRED_LANES + self.STABLE_PAIRED_LANES
+        runs = []
+        for index in range(1, 5):
+            observations = []
+            for scenario, brokers in lanes:
+                for client, rate, cpu in (("Dekaf", 1_500_000.0, 0.8), ("Confluent", 1_000_000.0, 1.5)):
+                    observations.append(history_run(
+                        index,
+                        messages_per_second=rate,
+                        cpu_micros_per_message=cpu,
+                        scenario=scenario,
+                        client=client,
+                        brokerCount=brokers,
+                    )["results"][0])
+            # consumer-batch's previous excursion (2026-09-06, 0.781 μs/msg).
+            batch_cpu = 0.781 if index == 4 else 0.73
+            batch_trends = {"cpuMicrosPerMessageTrend": "regression"} if index == 4 else {}
+            observations.append(history_run(
+                index,
+                messages_per_second=1_600_000.0,
+                cpu_micros_per_message=batch_cpu,
+                scenario="consumer-batch",
+                **batch_trends,
+            )["results"][0])
+            runs.append({"runStartedAtUtc": f"2026-09-{index:02d}T02:00:00Z", "results": observations})
+        return runs
+
+    def host_shift_results(self, shifted_lanes):
+        results = []
+        for scenario, brokers in self.SHIFTED_PAIRED_LANES + self.STABLE_PAIRED_LANES:
+            factor = 0.75 if (scenario, brokers) in shifted_lanes else 1.0
+            results.append(result(
+                1_500_000.0 * factor, 0.8 / factor, scenario=scenario, brokerCount=brokers,
+            ))
+            results.append(result(
+                1_000_000.0 * factor,
+                1.5 / factor,
+                scenario=scenario,
+                client="Confluent",
+                brokerCount=brokers,
+            ))
+        results.append(result(1_566_082.0, 0.868, scenario="consumer-batch"))
+        return results
+
+    def test_suite_wide_host_shift_downgrades_unpaired_lane_regression(self):
+        evaluations, updated, should_fail = evaluate_and_update(
+            {"version": 1, "runs": self.host_shift_runs()},
+            self.host_shift_results(self.SHIFTED_PAIRED_LANES),
+            "2026-11-23T08:29:33Z",
+        )
+
+        batch_cpu = next(
+            item for item in evaluations
+            if item["scenario"].startswith("consumer-batch")
+            and item["metric"] == "cpuMicrosPerMessage"
+        )
+        self.assertTrue(batch_cpu["repeatedRegression"])
+        self.assertTrue(batch_cpu["environmentShiftSuspected"])
+        self.assertFalse(batch_cpu["failureEligible"])
+        self.assertFalse(should_fail)
+        batch_observation = next(
+            item for item in updated["runs"][-1]["results"]
+            if item["scenario"] == "consumer-batch"
+        )
+        self.assertTrue(batch_observation["environmentShiftSuspected"])
+        # Clean paired lanes keep feeding their baselines.
+        self.assertFalse(any(
+            item.get("environmentShiftSuspected")
+            for item in updated["runs"][-1]["results"]
+            if (item["scenario"], item["brokerCount"]) in self.STABLE_PAIRED_LANES
+        ))
+        markdown = format_markdown(evaluations)
+        self.assertIn(
+            "| consumer-batch / Dekaf / 1 broker / 1000B / 15m | CPU μs/msg | 0.87 |",
+            markdown,
+        )
+        self.assertNotIn("Repeated regression (fail)", markdown)
+
+    def test_lane_local_shift_keeps_unpaired_lane_gate(self):
+        # Two of eight paired lanes regressed: lane-local noise, not a host change.
+        evaluations, updated, should_fail = evaluate_and_update(
+            {"version": 1, "runs": self.host_shift_runs()},
+            self.host_shift_results(self.SHIFTED_PAIRED_LANES[:2]),
+            "2026-11-23T08:29:33Z",
+        )
+
+        batch_cpu = next(
+            item for item in evaluations
+            if item["scenario"].startswith("consumer-batch")
+            and item["metric"] == "cpuMicrosPerMessage"
+        )
+        self.assertTrue(batch_cpu["failureEligible"])
+        self.assertNotIn("environmentShiftSuspected", batch_cpu)
+        self.assertTrue(should_fail)
+        self.assertFalse(any(
+            item.get("environmentShiftSuspected")
+            for item in updated["runs"][-1]["results"]
+            if item["scenario"] == "consumer-batch"
+        ))
+
+    def test_host_cpu_is_recorded_and_reported(self):
+        host = {"hostCpuModel": "AMD EPYC 9454P 48-Core Processor", "hostL3CacheSize": "32768K"}
+        evaluations, updated, _ = evaluate_and_update(
+            {"version": 1, "runs": [history_run(i) for i in range(1, 4)]},
+            [result(**host), result(scenario="consumer")],
+            "2026-07-01T02:00:00Z",
+        )
+
+        producer, consumer = updated["runs"][-1]["results"]
+        self.assertEqual("AMD EPYC 9454P 48-Core Processor (L3 32768K)", producer["hostCpu"])
+        self.assertNotIn("hostCpu", consumer)
+        self.assertIn(
+            "- AMD EPYC 9454P 48-Core Processor (L3 32768K): 1 scenario(s)",
+            format_markdown(evaluations),
+        )
+
     def test_stale_run_wide_shift_flags_are_rederived_on_load(self):
         # History written by the old run-wide rule carries flags on every
         # observation and on the run; only lanes whose Confluent control

@@ -31,6 +31,11 @@ RELATIVE_NOISE_FLOOR = 0.01
 # A candidate whose delivered/median drain ratio falls more than this far below
 # the same-run control's is treated as a delivery backlog, not a shared stall.
 DRAIN_RATIO_DIVERGENCE = 0.85
+# A run is treated as a suite-wide host shift, which also flags the lanes that
+# have no Confluent control, when the controls regressed in at least this
+# fraction of the paired lanes and in at least this many lanes.
+SUITE_SHIFT_MIN_FRACTION = 0.5
+SUITE_SHIFT_MIN_LANES = 2
 
 _IDENTITY_FIELDS = (
     "scenario",
@@ -233,26 +238,48 @@ def _pair_identity(result):
     return _lane_identity(result) + (paired_order_identity(result),)
 
 
+def _shifted_lanes(results):
+    """Lanes whose observations a host change makes untrustworthy as baselines.
+
+    A lane is one paid VM, so a regressed Confluent control normally marks only
+    its own lane: flagging the whole run kept every observation since
+    2026-07-13 out of the baselines, because some Confluent row regresses in
+    nearly every run. When the controls regressed in at least
+    SUITE_SHIFT_MIN_FRACTION of the paired lanes (and in at least
+    SUITE_SHIFT_MIN_LANES of them), the host pool itself changed, so the lanes
+    with no Confluent control are flagged too (#4256).
+    """
+    paired = set()
+    shifted = set()
+    lanes = set()
+    for item in results:
+        lane = _lane_identity(item)
+        lanes.add(lane)
+        if not _is_confluent(item):
+            continue
+        paired.add(lane)
+        if any(
+            item.get(f"{metric}Trend") == "regression"
+            for metric in _ENVIRONMENT_INDICATORS
+        ):
+            shifted.add(lane)
+    if (
+        len(shifted) >= SUITE_SHIFT_MIN_LANES
+        and len(shifted) >= SUITE_SHIFT_MIN_FRACTION * len(paired)
+    ):
+        shifted |= lanes - paired
+    return shifted, paired
+
+
 def _apply_environment_shift(run):
-    """Flag every observation from a lane whose Confluent control regressed.
+    """Flag every observation from a lane _shifted_lanes marks.
 
     Derived from the stored trend fields on every load and write rather than
     trusted from the file, so the rule can change without migrating the committed
-    history. A lane is one paid VM: a regressed control there says nothing about
-    the other lanes. Flagging the whole run instead kept every observation since
-    2026-07-13 out of the baselines, because some Confluent row regresses in
-    nearly every run.
+    history.
     """
     results = run.get("results", [])
-    shifted = {
-        _lane_identity(item)
-        for item in results
-        if _is_confluent(item)
-        and any(
-            item.get(f"{metric}Trend") == "regression"
-            for metric in _ENVIRONMENT_INDICATORS
-        )
-    }
+    shifted, _ = _shifted_lanes(results)
     for item in results:
         if _lane_identity(item) in shifted:
             item["environmentShiftSuspected"] = True
@@ -275,6 +302,14 @@ def _identity_record(result):
     record["consumerConnectionsPerBroker"] = _consumer_connections_per_broker(result)
     record["roundTripMessages"] = _roundtrip_messages(result)
     return record
+
+
+def _host_cpu(result):
+    """The host CPU a result ran on, for the report; None when not recorded."""
+    model = result.get("hostCpuModel")
+    if not model:
+        return None
+    return f"{model} (L3 {result.get('hostL3CacheSize') or 'unknown'})"
 
 
 def _metric_value(result, metric, definition):
@@ -376,6 +411,10 @@ def _order_balanced_aggregates(current_results):
             "pairedSampleCount": len(samples),
             _AGGREGATE_METRICS_FIELD: metrics,
         }
+        # Every order of a lane shares its VM, so the first sample names the host.
+        for field in ("hostCpuModel", "hostL3CacheSize"):
+            if samples[0].get(field):
+                aggregate[field] = samples[0][field]
         if backlog_substituted and "messagesPerSecond" in trended:
             aggregate["aggregateBacklogSubstituted"] = True
         aggregates.append(aggregate)
@@ -692,6 +731,9 @@ def evaluate_and_update(history, current_results, run_started_at):
         if _is_confluent(result)
     }
     family_throughput_regression = {}
+    # Dekaf baseline evaluations by lane, so a suite-wide host shift found once
+    # every observation is recorded can still downgrade the unpaired lanes.
+    dekaf_lane_evaluations = []
 
     for result in trend_results:
         is_confluent = _is_confluent(result)
@@ -710,6 +752,9 @@ def evaluate_and_update(history, current_results, run_started_at):
             diagnostic_metrics |= _CONTROL_RECORD_ONLY
         prior = _matching_observations(baseline_runs, result)
         observation = _identity_record(result)
+        host_cpu = _host_cpu(result)
+        if host_cpu is not None:
+            observation["hostCpu"] = host_cpu
         if is_aggregate:
             observation["orderBalancedAggregate"] = True
         throughput_regression = False
@@ -770,6 +815,8 @@ def evaluate_and_update(history, current_results, run_started_at):
                 "corroborated": None,
                 "backlogDrainSubstituted": backlog_substituted,
             }
+            if host_cpu is not None:
+                evaluation["hostCpu"] = host_cpu
 
             if len(history_values) >= MIN_BASELINE_RUNS:
                 status, center, mad, lower, upper = _metric_status(
@@ -834,6 +881,8 @@ def evaluate_and_update(history, current_results, run_started_at):
 
             if is_confluent and evaluation["status"] == "regression":
                 evaluation["environmentShiftSuspected"] = True
+            elif not is_confluent:
+                dekaf_lane_evaluations.append((_lane_identity(result), evaluation))
 
             evaluations.append(evaluation)
             if ratio_evaluation is not None:
@@ -913,13 +962,21 @@ def evaluate_and_update(history, current_results, run_started_at):
 
     # Product bars are reported only; latency gating happened above on the bands.
     evaluations.extend(paired_latency_thresholds(current_results))
-    should_fail = any(item.get("failureEligible", False) for item in evaluations)
 
     current_run = {
         "runStartedAtUtc": run_started_at,
         "results": observations,
     }
     _apply_environment_shift(current_run)
+    # Paired lanes are already normalised by their same-run control ratio; an
+    # unpaired lane has no control, so in a suite-wide shift its absolute
+    # regression is an environment warning rather than a failure.
+    shifted, paired = _shifted_lanes(observations)
+    for lane, evaluation in dekaf_lane_evaluations:
+        if lane in shifted and lane not in paired and evaluation["status"] == "regression":
+            evaluation["environmentShiftSuspected"] = True
+            evaluation["failureEligible"] = False
+    should_fail = any(item.get("failureEligible", False) for item in evaluations)
     updated_runs = baseline_runs + [current_run]
     updated = {
         "version": HISTORY_VERSION,
@@ -971,8 +1028,23 @@ def format_markdown(evaluations):
         lines.extend([
             "",
             "> Environment shift suspected: a Confluent control regressed beyond its trailing "
-            "band; that lane's observations are excluded from absolute baselines.",
+            "band; that lane's observations are excluded from absolute baselines. When the "
+            f"controls regressed in at least {SUITE_SHIFT_MIN_FRACTION:.0%} of the paired "
+            f"lanes (and at least {SUITE_SHIFT_MIN_LANES}), the host pool changed: lanes "
+            "without a Confluent control are excluded too, and their regressions warn "
+            "instead of failing.",
         ])
+
+    hosts = {}
+    for item in evaluations:
+        if item.get("hostCpu"):
+            hosts.setdefault(item["hostCpu"], set()).add(item["scenario"])
+    if hosts:
+        lines.extend(["", "Host CPUs this run:"])
+        lines.extend(
+            f"- {host}: {len(scenarios)} scenario(s)"
+            for host, scenarios in sorted(hosts.items())
+        )
 
     lines.extend([
         "",

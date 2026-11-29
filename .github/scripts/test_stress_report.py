@@ -49,11 +49,15 @@ class StressReportTests(unittest.TestCase):
             "pairedClientOrder": "dekaf-first",
             "pairedSampleIndex": 1,
             "pairedSampleCount": 2,
+            "hostCpuModel": "AMD EPYC 9454P 48-Core Processor",
+            "hostL3CacheSize": "32768K",
             "results": [stress_result("Dekaf", effective_rate=1400)],
         }
 
         results = results_with_run_metadata(envelope)
 
+        self.assertEqual("AMD EPYC 9454P 48-Core Processor", results[0]["hostCpuModel"])
+        self.assertEqual("32768K", results[0]["hostL3CacheSize"])
         self.assertEqual("dekaf-first", results[0]["pairedClientOrder"])
         self.assertEqual(1, results[0]["pairedSampleIndex"])
         self.assertEqual(2, results[0]["pairedSampleCount"])
