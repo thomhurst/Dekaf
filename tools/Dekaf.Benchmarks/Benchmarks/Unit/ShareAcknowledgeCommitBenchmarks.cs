@@ -15,7 +15,13 @@ public class ShareAcknowledgeCommitBenchmarks
 
     // Records stay on partition 0, so the non-matching plan's partition-1 selectors never fire.
     private static readonly ProducerMessage<string, string> Message =
-        new() { Topic = Topic, Key = "key", Value = "value", Partition = 0 };
+        new()
+        {
+            Topic = Topic,
+            Key = "key",
+            Value = "value",
+            Partition = 0
+        };
 
     [Params(false, true)]
     public bool ExplicitAcknowledgement

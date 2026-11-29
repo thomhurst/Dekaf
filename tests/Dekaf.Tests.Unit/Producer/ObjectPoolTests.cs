@@ -30,7 +30,10 @@ public class ObjectPoolTests
 
         protected override TestItem Create()
         {
-            return new() { Id = Interlocked.Increment(ref _nextId) };
+            return new()
+            {
+                Id = Interlocked.Increment(ref _nextId)
+            };
         }
         protected override void Reset(TestItem item)
         {

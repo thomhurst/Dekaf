@@ -30,7 +30,9 @@ public class ConsumeResultEpochBenchmarks
         {
             _records[index] = new ConsumeResult<string, string>("epoch", 0, index,
                 "key", "value", null, 0, TimestampType.CreateTime, _epochs[index])
-            { ProcessingIndex = index };
+            {
+                ProcessingIndex = index
+            };
         }
     }
 

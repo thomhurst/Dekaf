@@ -1558,7 +1558,9 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 {
                     throw new Errors.GroupException(ErrorCode.CoordinatorNotAvailable,
                         "FindCoordinator returned an empty Coordinators array")
-                    { GroupId = _options.GroupId };
+                    {
+                        GroupId = _options.GroupId
+                    };
                 }
 
                 Coordinator coordinator = response.Coordinators[0];
@@ -3618,27 +3620,39 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
             ErrorCode.UnknownMemberId => new GroupException(response.ErrorCode,
                 $"ConsumerGroupHeartbeat: unknown member ID (fenced): {response.ErrorMessage}")
-            { GroupId = _options.GroupId },
+            {
+                GroupId = _options.GroupId
+            },
 
             ErrorCode.FencedMemberEpoch => new GroupException(response.ErrorCode,
                 $"ConsumerGroupHeartbeat: fenced member epoch: {response.ErrorMessage}")
-            { GroupId = _options.GroupId },
+            {
+                GroupId = _options.GroupId
+            },
 
             ErrorCode.UnreleasedInstanceId => new GroupException(response.ErrorCode,
                 $"ConsumerGroupHeartbeat: unreleased instance ID '{_options.GroupInstanceId}': {response.ErrorMessage}")
-            { GroupId = _options.GroupId },
+            {
+                GroupId = _options.GroupId
+            },
 
             ErrorCode.UnsupportedAssignor => new GroupException(response.ErrorCode,
                 $"ConsumerGroupHeartbeat: unsupported assignor '{_options.GroupRemoteAssignor}': {response.ErrorMessage}")
-            { GroupId = _options.GroupId },
+            {
+                GroupId = _options.GroupId
+            },
 
             ErrorCode.InvalidRegularExpression => new GroupException(response.ErrorCode,
                 $"ConsumerGroupHeartbeat: invalid subscription regex '{subscribedTopicRegex}': {response.ErrorMessage}")
-            { GroupId = _options.GroupId },
+            {
+                GroupId = _options.GroupId
+            },
 
             _ => new GroupException(response.ErrorCode,
                 $"ConsumerGroupHeartbeat failed: {response.ErrorCode} - {response.ErrorMessage}")
-            { GroupId = _options.GroupId }
+            {
+                GroupId = _options.GroupId
+            }
         };
     }
 

@@ -112,7 +112,11 @@ public sealed class InMemoryShareIsolationTests
 
         await using var otherAdmin = new InMemoryAdminClient(cluster);
         await AssertIsolationAsync(otherAdmin, Workers, "read_committed", isDefault: false);
-        await AssertIsolationAsync(otherAdmin, new() { Type = ConfigResourceType.Group, Name = "other" }, "read_uncommitted", isDefault: true);
+        await AssertIsolationAsync(otherAdmin, new()
+        {
+            Type = ConfigResourceType.Group,
+            Name = "other"
+        }, "read_uncommitted", isDefault: true);
         await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
         {
             [Workers] = [ConfigAlter.Set("share.heartbeat.interval.ms", "5000")]
@@ -280,11 +284,17 @@ public sealed class InMemoryShareIsolationTests
         }
         else if (incremental)
         {
-            await admin.IncrementalAlterConfigsAsync(IncrementalChanges(value), new() { ValidateOnly = validateOnly });
+            await admin.IncrementalAlterConfigsAsync(IncrementalChanges(value), new()
+            {
+                ValidateOnly = validateOnly
+            });
         }
         else
         {
-            await admin.AlterConfigsAsync(ReplacementChanges(value), new() { ValidateOnly = validateOnly });
+            await admin.AlterConfigsAsync(ReplacementChanges(value), new()
+            {
+                ValidateOnly = validateOnly
+            });
         }
     }
 
@@ -292,8 +302,14 @@ public sealed class InMemoryShareIsolationTests
         InMemoryAdminClient admin, bool incremental, string? value, bool validateOnly)
     {
         return incremental
-            ? admin.IncrementalAlterConfigsDetailedAsync(IncrementalChanges(value), new() { ValidateOnly = validateOnly })
-            : admin.AlterConfigsDetailedAsync(ReplacementChanges(value), new() { ValidateOnly = validateOnly });
+            ? admin.IncrementalAlterConfigsDetailedAsync(IncrementalChanges(value), new()
+            {
+                ValidateOnly = validateOnly
+            })
+            : admin.AlterConfigsDetailedAsync(ReplacementChanges(value), new()
+            {
+                ValidateOnly = validateOnly
+            });
     }
 
     private static Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>> IncrementalChanges(string? value)

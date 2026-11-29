@@ -104,7 +104,10 @@ public sealed class MetadataRequest : IKafkaRequest<MetadataResponse>
     /// </summary>
     public static MetadataRequest ForAllTopics()
     {
-        return new() { Topics = null };
+        return new()
+        {
+            Topics = null
+        };
     }
 
     /// <summary>

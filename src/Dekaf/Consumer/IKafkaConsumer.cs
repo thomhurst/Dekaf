@@ -340,13 +340,22 @@ public interface IConsumerBatchOffsetStore
 public interface IConsumerCommitConfiguration
 {
     /// <summary>Gets whether offsets are committed automatically or explicitly.</summary>
-    OffsetCommitMode OffsetCommitMode { get; }
+    OffsetCommitMode OffsetCommitMode
+    {
+        get;
+    }
 
     /// <summary>Gets whether consumed offsets are staged automatically for commit.</summary>
-    bool EnableAutoOffsetStore { get; }
+    bool EnableAutoOffsetStore
+    {
+        get;
+    }
 
     /// <summary>Gets whether the consumer is configured to participate in a consumer group.</summary>
-    bool HasConsumerGroup { get; }
+    bool HasConsumerGroup
+    {
+        get;
+    }
 }
 
 /// <summary>
@@ -360,7 +369,10 @@ public interface IConsumerCommitConfiguration
 public interface IConsumerOffsetStoreTimingConfiguration : IConsumerCommitConfiguration
 {
     /// <summary>Gets whether consumed offsets are staged when records are delivered.</summary>
-    bool StoresOffsetsOnDelivery { get; }
+    bool StoresOffsetsOnDelivery
+    {
+        get;
+    }
 }
 
 /// <summary>
@@ -469,12 +481,18 @@ public interface IConsumerPartitions
     /// <summary>
     /// Gets the current assignment.
     /// </summary>
-    TopicPartitionSet Assignment { get; }
+    TopicPartitionSet Assignment
+    {
+        get;
+    }
 
     /// <summary>
     /// Gets the paused partitions.
     /// </summary>
-    TopicPartitionSet Paused { get; }
+    TopicPartitionSet Paused
+    {
+        get;
+    }
 
     /// <summary>
     /// Manually assigns partitions.

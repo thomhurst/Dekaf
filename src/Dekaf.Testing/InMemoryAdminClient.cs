@@ -888,7 +888,11 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
         List<AdminClient.ConfigMutation> items = AdminClient.SnapshotDetailedConfigs(configs, static change => new ConfigAlter
-        { Name = change.Name, Value = change.Value, Operation = change.Operation });
+        {
+            Name = change.Name,
+            Value = change.Value,
+            Operation = change.Operation
+        });
         if (items.Count == 0)
         {
             await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);

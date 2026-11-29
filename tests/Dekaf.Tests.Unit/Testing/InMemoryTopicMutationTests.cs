@@ -26,7 +26,10 @@ public sealed class InMemoryTopicMutationTests
             ReplicaAssignments = new Dictionary<int, IReadOnlyList<int>> { [0] = [0], [1] = [0] }
         };
 
-        await admin.CreateTopicsAsync([topic], new() { ValidateOnly = validateOnly });
+        await admin.CreateTopicsAsync([topic], new()
+        {
+            ValidateOnly = validateOnly
+        });
 
         if (validateOnly)
         {
@@ -80,7 +83,10 @@ public sealed class InMemoryTopicMutationTests
                 {
                     Name = "orders",
                     ReplicaAssignments = new Dictionary<int, IReadOnlyList<int>> { [partition] = [0] }
-                }], new() { ValidateOnly = validateOnly });
+                }], new()
+                {
+                    ValidateOnly = validateOnly
+                });
         }
 
         KafkaException? exception = await Assert.That(Create).Throws<KafkaException>();
@@ -109,7 +115,10 @@ public sealed class InMemoryTopicMutationTests
                         ReplicaAssignments = new Dictionary<int, IReadOnlyList<int>> { [0] = multiple ? [0, 1] : [1] }
                     },
                     new() { Name = "after" }
-                ], new() { ValidateOnly = validateOnly });
+                ], new()
+                {
+                    ValidateOnly = validateOnly
+                });
         }
 
         KafkaException? exception = await Assert.That(Create).Throws<KafkaException>();
@@ -162,7 +171,10 @@ public sealed class InMemoryTopicMutationTests
         {
             await admin.CreateTopicsAsync(
                 [new() { Name = "orders", NumPartitions = partitions }],
-                new() { ValidateOnly = validateOnly });
+                new()
+                {
+                    ValidateOnly = validateOnly
+                });
         }
 
         KafkaException? exception = await Assert.That(Create).Throws<KafkaException>();
@@ -233,7 +245,10 @@ public sealed class InMemoryTopicMutationTests
         {
             await admin.CreateTopicsAsync(
                 [new() { Name = "before" }, new() { Name = "existing-first" }, new() { Name = "after" }, new() { Name = "existing-last" }],
-                new() { ValidateOnly = validateOnly });
+                new()
+                {
+                    ValidateOnly = validateOnly
+                });
         }
 
         KafkaException? exception = await Assert.That(Create).Throws<KafkaException>();
@@ -249,7 +264,10 @@ public sealed class InMemoryTopicMutationTests
         var cluster = new InMemoryKafkaCluster();
         await using var admin = new InMemoryAdminClient(cluster);
 
-        await admin.CreateTopicsAsync([new() { Name = "orders", NumPartitions = 12 }], new() { ValidateOnly = true });
+        await admin.CreateTopicsAsync([new() { Name = "orders", NumPartitions = 12 }], new()
+        {
+            ValidateOnly = true
+        });
 
         await Assert.That(cluster.ListTopics()).IsEmpty();
     }

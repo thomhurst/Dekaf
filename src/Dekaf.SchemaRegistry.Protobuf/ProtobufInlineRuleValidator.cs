@@ -1163,7 +1163,10 @@ internal sealed class ProtobufFieldRulePlan(
     internal ValidationCelValue GetRuleValue(ValidationCelMemberValues values)
     {
         ValidationCelValue value = values.GetValue(RuntimeIndex, default);
-        return Descriptor.IsRepeated ? value with { SizeIndex = 0 } : value;
+        return Descriptor.IsRepeated ? value with
+        {
+            SizeIndex = 0
+        } : value;
     }
 
     internal int GetCollectionSize(ValidationCelSizeValues sizes)
@@ -1833,7 +1836,10 @@ internal sealed class ProtobufCompiledRuleSet
     {
         if (_valueFieldDescriptor is { IsRepeated: true } && value.Kind == ValidationCelValueKind.Array)
         {
-            value = value with { Utf8Literal = messagePayload };
+            value = value with
+            {
+                Utf8Literal = messagePayload
+            };
         }
 
         ValidationCelMemberValues memberValues = _memberCount == 0
@@ -2558,7 +2564,10 @@ internal static class ProtobufValidationValueDecoder
         return descriptor.FullName is
             "google.protobuf.Timestamp" or "google.protobuf.Duration"
         ? DecodeMessage(descriptor, mergedPayload)
-        : current with { Utf8Literal = mergedPayload };
+        : current with
+        {
+            Utf8Literal = mergedPayload
+        };
     }
 
     internal static ValidationCelValue Decode(

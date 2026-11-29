@@ -54,8 +54,16 @@ public sealed class InMemoryConfigTests
         await using var otherAdmin = new InMemoryAdminClient(cluster);
         var resource = ConfigResource.Topic("orders");
         Dictionary<ConfigResource, IReadOnlyList<ConfigEntry>> changes = Changes(resource,
-            new() { Name = "retention.ms", Value = "2000" },
-            new() { Name = "segment.ms", Value = null });
+            new()
+            {
+                Name = "retention.ms",
+                Value = "2000"
+            },
+            new()
+            {
+                Name = "segment.ms",
+                Value = null
+            });
 
         await AlterAsync(admin, changes, detailed, validateOnly);
 
@@ -78,8 +86,16 @@ public sealed class InMemoryConfigTests
         await using var admin = new InMemoryAdminClient(cluster);
         var resource = ConfigResource.Topic("orders");
         await AlterAsync(admin, Changes(resource,
-            new() { Name = "retention.ms", Value = "1000" },
-            new() { Name = "cleanup.policy", Value = "delete" }), detailed, validateOnly: false);
+            new()
+            {
+                Name = "retention.ms",
+                Value = "1000"
+            },
+            new()
+            {
+                Name = "cleanup.policy",
+                Value = "delete"
+            }), detailed, validateOnly: false);
         var incremental = new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
         {
             [resource] = [ConfigAlter.Set("retention.ms", "2000"), ConfigAlter.Set("segment.ms", "5000")]
@@ -140,7 +156,10 @@ public sealed class InMemoryConfigTests
 
         if (detailed)
         {
-            IReadOnlyDictionary<ConfigResource, AdminMutationResult> results = await admin.AlterConfigsDetailedAsync(changes, new() { ValidateOnly = validateOnly });
+            IReadOnlyDictionary<ConfigResource, AdminMutationResult> results = await admin.AlterConfigsDetailedAsync(changes, new()
+            {
+                ValidateOnly = validateOnly
+            });
             await Assert.That(results[before].IsSuccess).IsTrue();
             await Assert.That(results[missing].ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
             await Assert.That(results[after].IsSuccess).IsTrue();
@@ -206,7 +225,10 @@ public sealed class InMemoryConfigTests
 
     private static Dictionary<ConfigResource, IReadOnlyList<ConfigEntry>> Changes(ConfigResource resource, params ConfigEntry[] entries)
     {
-        return new() { [resource] = entries };
+        return new()
+        {
+            [resource] = entries
+        };
     }
 
     private static async Task AlterAsync(InMemoryAdminClient admin,
@@ -214,12 +236,18 @@ public sealed class InMemoryConfigTests
     {
         if (detailed)
         {
-            IReadOnlyDictionary<ConfigResource, AdminMutationResult> results = await admin.AlterConfigsDetailedAsync(changes, new() { ValidateOnly = validateOnly });
+            IReadOnlyDictionary<ConfigResource, AdminMutationResult> results = await admin.AlterConfigsDetailedAsync(changes, new()
+            {
+                ValidateOnly = validateOnly
+            });
             await Assert.That(results.Values.All(result => result.IsSuccess)).IsTrue();
         }
         else
         {
-            await admin.AlterConfigsAsync(changes, new() { ValidateOnly = validateOnly });
+            await admin.AlterConfigsAsync(changes, new()
+            {
+                ValidateOnly = validateOnly
+            });
         }
     }
 

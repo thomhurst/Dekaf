@@ -112,7 +112,10 @@ public sealed class AdminClientClassicGroupDescriptionTests
                 await Complete(group);
             }
 
-            return new() { Groups = [Group(group)] };
+            return new()
+            {
+                Groups = [Group(group)]
+            };
         }
     }
 
@@ -182,7 +185,10 @@ public sealed class AdminClientClassicGroupDescriptionTests
                 await WaitForOtherRequest(token);
             }
 
-            return new() { Groups = [Group(group, group == "first" ? ErrorCode.None : ErrorCode.GroupAuthorizationFailed)] };
+            return new()
+            {
+                Groups = [Group(group, group == "first" ? ErrorCode.None : ErrorCode.GroupAuthorizationFailed)]
+            };
         }
     }
 
@@ -215,7 +221,10 @@ public sealed class AdminClientClassicGroupDescriptionTests
         });
         IAdminClient capability = admin;
         ClassicGroupDescriptionResult result = (await capability.DescribeClassicGroupsAsync(["group"],
-            new() { IncludeAuthorizedOperations = true }))["group"];
+            new()
+            {
+                IncludeAuthorizedOperations = true
+            }))["group"];
         await Assert.That(result.ErrorCode).IsEqualTo(ErrorCode.None);
         ClassicGroupDescription description = result.Description!;
         await Assert.That(description.ProtocolType).IsEqualTo(protocol);
@@ -253,7 +262,10 @@ public sealed class AdminClientClassicGroupDescriptionTests
         (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateAdmin();
         await using AdminClient disposal = admin;
         Respond(connection, new DescribeGroupsResponseGroup() { GroupId = "group", GroupState = "Empty", Members = [], AuthorizedOperations = operations });
-        IReadOnlyDictionary<string, ClassicGroupDescriptionResult> results = await admin.DescribeClassicGroupsAsync(["group"], new() { IncludeAuthorizedOperations = requested });
+        IReadOnlyDictionary<string, ClassicGroupDescriptionResult> results = await admin.DescribeClassicGroupsAsync(["group"], new()
+        {
+            IncludeAuthorizedOperations = requested
+        });
         await Assert.That(results["group"].Description!.AuthorizedOperations).IsNull();
     }
 
@@ -416,7 +428,10 @@ public sealed class AdminClientClassicGroupDescriptionTests
         }
 
         using var cancellation = new CancellationTokenSource();
-        Task<IReadOnlyDictionary<string, ClassicGroupDescriptionResult>> operation = admin.DescribeClassicGroupsAsync(["group"], new() { TimeoutMs = timeout ? 1000 : 30000 }, cancellation.Token).AsTask();
+        Task<IReadOnlyDictionary<string, ClassicGroupDescriptionResult>> operation = admin.DescribeClassicGroupsAsync(["group"], new()
+        {
+            TimeoutMs = timeout ? 1000 : 30000
+        }, cancellation.Token).AsTask();
         if (timeout)
         {
             // The deadline is wall-clock, so under load it can expire before the stage is entered.
@@ -506,7 +521,10 @@ public sealed class AdminClientClassicGroupDescriptionTests
             .Returns(call => new ValueTask<IKafkaConnection>(FailAfterCancellation(call.Arg<CancellationToken>())));
 
         Task<IReadOnlyDictionary<string, ClassicGroupDescriptionResult>> operation = admin.DescribeClassicGroupsAsync(["group"],
-            new() { TimeoutMs = timeout ? 1000 : 30000 }, cancellation.Token).AsTask();
+            new()
+            {
+                TimeoutMs = timeout ? 1000 : 30000
+            }, cancellation.Token).AsTask();
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         if (timeout)
         {
@@ -894,7 +912,10 @@ public sealed class AdminClientClassicGroupDescriptionTests
             .Returns(call => new ValueTask<MetadataResponse>(FailAfterCancellation(call.Arg<CancellationToken>())));
 
         Task<IReadOnlyDictionary<string, ClassicGroupDescriptionResult>> operation = admin.DescribeClassicGroupsAsync(["group"],
-            new() { TimeoutMs = timeout ? 1000 : 30000 }, cancellation.Token).AsTask();
+            new()
+            {
+                TimeoutMs = timeout ? 1000 : 30000
+            }, cancellation.Token).AsTask();
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         if (timeout)
         {

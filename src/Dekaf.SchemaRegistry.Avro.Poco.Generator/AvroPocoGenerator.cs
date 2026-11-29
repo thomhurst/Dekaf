@@ -2896,7 +2896,10 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
         internal static TypeModel Collection(TypeKindModel kind, string symbolType, TypeModel item)
         {
-            return new(kind, symbolType) { Item = item };
+            return new(kind, symbolType)
+            {
+                Item = item
+            };
         }
 
         internal static TypeModel Nullable(string symbolType, TypeModel inner)
@@ -2909,7 +2912,10 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
         internal static TypeModel Union(string symbolType, ImmutableArray<TypeModel> branches)
         {
-            return new(TypeKindModel.Union, symbolType) { Branches = branches };
+            return new(TypeKindModel.Union, symbolType)
+            {
+                Branches = branches
+            };
         }
 
         internal static TypeModel CreateRecord(string symbolType, RecordModel record, bool isValueType)
@@ -2924,12 +2930,20 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
         internal static TypeModel Enum(string symbolType, string fullName, ImmutableArray<string> symbols)
         {
-            return new(TypeKindModel.Enum, symbolType) { FullName = fullName, Symbols = symbols };
+            return new(TypeKindModel.Enum, symbolType)
+            {
+                FullName = fullName,
+                Symbols = symbols
+            };
         }
 
         internal static TypeModel Decimal(string symbolType, int precision, int scale)
         {
-            return new(TypeKindModel.Decimal, symbolType) { Precision = precision, Scale = scale };
+            return new(TypeKindModel.Decimal, symbolType)
+            {
+                Precision = precision,
+                Scale = scale
+            };
         }
 
         internal TypeModel WithoutNullable()

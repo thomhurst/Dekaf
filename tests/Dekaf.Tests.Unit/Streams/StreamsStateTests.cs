@@ -272,7 +272,10 @@ public sealed class StreamsStateTests
         NullableBytesSerde serde = NullableBytesSerde.Instance;
         var context = new SerializationContext { Topic = "t", Component = SerializationComponent.Value };
 
-        await Assert.That(serde.Deserialize(default, context with { IsNull = true })).IsNull();
+        await Assert.That(serde.Deserialize(default, context with
+        {
+            IsNull = true
+        })).IsNull();
         ReadOnlyMemory<byte>? empty = serde.Deserialize(default, context);
         await Assert.That(empty.HasValue).IsTrue();
         await Assert.That(empty!.Value.IsEmpty).IsTrue();

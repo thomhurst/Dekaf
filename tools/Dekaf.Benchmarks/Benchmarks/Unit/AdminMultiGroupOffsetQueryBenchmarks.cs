@@ -47,7 +47,14 @@ public class AdminMultiGroupOffsetQueryBenchmarks
         {
             string groupId = $"group-{i}";
             _specs.Add(groupId, new());
-            coordinators[i] = new() { Key = groupId, NodeId = 1, Host = "localhost", Port = 9092, ErrorCode = ErrorCode.None };
+            coordinators[i] = new()
+            {
+                Key = groupId,
+                NodeId = 1,
+                Host = "localhost",
+                Port = 9092,
+                ErrorCode = ErrorCode.None
+            };
             stableGroups[i] = new()
             {
                 GroupId = groupId,
@@ -65,11 +72,25 @@ public class AdminMultiGroupOffsetQueryBenchmarks
                     }]
                 }]
             };
-            unstableGroups[i] = new() { GroupId = groupId, ErrorCode = ErrorCode.UnstableOffsetCommit, Topics = [] };
+            unstableGroups[i] = new()
+            {
+                GroupId = groupId,
+                ErrorCode = ErrorCode.UnstableOffsetCommit,
+                Topics = []
+            };
         }
 
-        _connection = new(metadata, new() { Groups = stableGroups }, new() { Groups = unstableGroups },
-            new() { Coordinators = coordinators });
+        _connection = new(metadata, new()
+        {
+            Groups = stableGroups
+        }, new()
+        {
+            Groups = unstableGroups
+        },
+            new()
+            {
+                Coordinators = coordinators
+            });
         var pool = new Pool(_connection);
         _metadata = new MetadataManager(pool, ["localhost:9092"]);
         _metadata.Metadata.Update(metadata);

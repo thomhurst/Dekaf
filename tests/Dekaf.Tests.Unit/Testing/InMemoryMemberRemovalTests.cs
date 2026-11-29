@@ -16,8 +16,14 @@ public sealed class InMemoryMemberRemovalTests
         cluster.RegisterConsumerGroupMember("group", "member", [], out _, "instance");
         cluster.RegisterConsumerGroupMember("group", "keep", [], out _);
         await using var admin = new InMemoryAdminClient(cluster);
-        ConsumerGroupMemberIdentity byInstance = new() { GroupInstanceId = "instance" };
-        ConsumerGroupMemberIdentity byMember = new() { MemberId = "member" };
+        ConsumerGroupMemberIdentity byInstance = new()
+        {
+            GroupInstanceId = "instance"
+        };
+        ConsumerGroupMemberIdentity byMember = new()
+        {
+            MemberId = "member"
+        };
         RemoveMembersFromConsumerGroupResult result = await admin.RemoveMembersFromConsumerGroupAsync("group", new ConsumerGroupMemberRemovalOptions
         {
             Members = [staticFirst ? byInstance : byMember, staticFirst ? byMember : byInstance,

@@ -18,7 +18,10 @@ public class AdminDetailedClientQuotaTests(KafkaTestContainer kafka) : KafkaInte
             ClientQuotaAlteration.Set(rejected, "not_a_quota_key", 1024)];
         try
         {
-            IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> validation = await admin.AlterClientQuotasDetailedAsync(alterations, new() { ValidateOnly = true });
+            IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> validation = await admin.AlterClientQuotasDetailedAsync(alterations, new()
+            {
+                ValidateOnly = true
+            });
             await Assert.That(validation[entity].IsSuccess).IsTrue();
             await Assert.That(validation[rejected].ErrorCode).IsEqualTo(ErrorCode.InvalidRequest);
             await Assert.That(validation[rejected].ErrorMessage).IsNotNull();

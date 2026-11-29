@@ -250,7 +250,9 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                 throw new GroupException(
                     ErrorCode.UnknownMemberId,
                     "Offsets cannot be committed because the Streams group member is not joined.")
-                { GroupId = GroupId };
+                {
+                    GroupId = GroupId
+                };
             }
 
             if (snapshot.MembershipGeneration != membershipGeneration)
@@ -258,7 +260,9 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                 throw new GroupException(
                     ErrorCode.FencedMemberEpoch,
                     "Offsets cannot be committed because the Streams group member lost the membership they were consumed under.")
-                { GroupId = GroupId };
+                {
+                    GroupId = GroupId
+                };
             }
 
             ErrorCode error;
@@ -327,7 +331,9 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
             if (!retriable || attempt >= MaxOffsetCommitAttempts)
             {
                 throw new GroupException(error, $"Committing offsets for Streams group '{GroupId}' failed: {error}.")
-                { GroupId = GroupId };
+                {
+                    GroupId = GroupId
+                };
             }
 
             await DelayForRetryAsync(attempt, cancellationToken).ConfigureAwait(false);
@@ -1154,7 +1160,9 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                         throw new GroupException(
                             $"StreamsGroupHeartbeat join returned member epoch {response.MemberEpoch} " +
                             "without an error; the member is not part of the group.")
-                        { GroupId = GroupId };
+                        {
+                            GroupId = GroupId
+                        };
                     }
 
                     return response;
@@ -1239,7 +1247,9 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
             throw new GroupException(
                 ErrorCode.CoordinatorNotAvailable,
                 $"StreamsGroupHeartbeat failed after {attemptLimit} coordinator attempts.")
-            { GroupId = GroupId };
+            {
+                GroupId = GroupId
+            };
         }
         catch (Exception exception) when (trackAmbiguousRequestFailure && ambiguousCompletionObserved)
         {
@@ -1312,7 +1322,9 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
             throw new GroupException(
                 ErrorCode.CoordinatorNotAvailable,
                 "No brokers available for Streams group coordinator discovery.")
-            { GroupId = GroupId };
+            {
+                GroupId = GroupId
+            };
         }
 
         var request = new FindCoordinatorRequest { Key = GroupId, KeyType = CoordinatorType.Group };
@@ -1338,7 +1350,9 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                     throw new GroupException(
                         ErrorCode.CoordinatorNotAvailable,
                         "FindCoordinator returned no Streams group coordinator.")
-                    { GroupId = GroupId };
+                    {
+                        GroupId = GroupId
+                    };
                 }
 
                 Coordinator coordinator = response.Coordinators[0];
@@ -1359,7 +1373,9 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                     throw new GroupException(
                         coordinator.ErrorCode,
                         $"FindCoordinator failed for Streams group '{GroupId}': {coordinator.ErrorCode}.")
-                    { GroupId = GroupId };
+                    {
+                        GroupId = GroupId
+                    };
                 }
 
                 _connectionPool.RegisterBroker(coordinator.NodeId, coordinator.Host, coordinator.Port);
@@ -1374,7 +1390,9 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                         ErrorCode.CoordinatorNotAvailable,
                         $"FindCoordinator failed after 5 attempts: {exception.Message}",
                         exception)
-                    { GroupId = GroupId };
+                    {
+                        GroupId = GroupId
+                    };
                 }
 
                 await DelayForRetryAsync(attempt + 1, cancellationToken).ConfigureAwait(false);
@@ -1384,7 +1402,9 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         throw new GroupException(
             ErrorCode.CoordinatorNotAvailable,
             "FindCoordinator failed after 5 attempts.")
-        { GroupId = GroupId };
+        {
+            GroupId = GroupId
+        };
     }
 
     // A connection retired by pool churn is retriable only while this member is alive.
@@ -1429,9 +1449,13 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                 errorCode,
                 "The Streams group heartbeat loop failed.",
                 exception)
-            { GroupId = GroupId },
+            {
+                GroupId = GroupId
+            },
             _ => new GroupException("The Streams group heartbeat loop failed.", exception)
-            { GroupId = GroupId }
+            {
+                GroupId = GroupId
+            }
         };
     }
 
@@ -1440,7 +1464,9 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         return new(
         response.ErrorCode,
         $"StreamsGroupHeartbeat failed: {response.ErrorCode} - {response.ErrorMessage}")
-        { GroupId = GroupId };
+        {
+            GroupId = GroupId
+        };
     }
 
     private StreamsGroupHeartbeatResult? ApplyResponse(
@@ -2142,7 +2168,10 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
 
         internal static MemberCommand ReportOffsets(StreamsGroupTaskOffsetReport report)
         {
-            return new(MemberCommandKind.ReportOffsets) { OffsetReport = report };
+            return new(MemberCommandKind.ReportOffsets)
+            {
+                OffsetReport = report
+            };
         }
 
         internal static MemberCommand Close(StreamsGroupCloseOptions options)

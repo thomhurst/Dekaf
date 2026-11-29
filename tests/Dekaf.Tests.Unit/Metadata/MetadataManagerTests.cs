@@ -2419,7 +2419,11 @@ public class MetadataManagerTests
 
         public async ValueTask<IPHostEntry> GetHostEntryAsync(string host, CancellationToken cancellationToken)
         {
-            return new() { HostName = host, AddressList = await GetHostAddressesAsync(host, cancellationToken) };
+            return new()
+            {
+                HostName = host,
+                AddressList = await GetHostAddressesAsync(host, cancellationToken)
+            };
         }
     }
 

@@ -4414,7 +4414,11 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         {
             // Keep the internal pause until the reservation completes. Revocation drops any
             // caller pause, so completion must resume a partition that has since been regained.
-            _pendingAutoCommitAdvancements[partition] = pending with { Invalidated = true, ResumePartition = true };
+            _pendingAutoCommitAdvancements[partition] = pending with
+            {
+                Invalidated = true,
+                ResumePartition = true
+            };
         }
         else
         {

@@ -257,7 +257,10 @@ public sealed class SchemaRegistryHttpPipelineTests
 
     private static SchemaRegistryConfig NewConfig()
     {
-        return new() { Url = "http://schema-registry.local" };
+        return new()
+        {
+            Url = "http://schema-registry.local"
+        };
     }
 
     private static SocketsHttpHandler UnwrapSocketsHandler(HttpMessageHandler handler)

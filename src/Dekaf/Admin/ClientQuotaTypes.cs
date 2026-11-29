@@ -73,7 +73,10 @@ public sealed class ClientQuotaFilter
     /// </summary>
     public static ClientQuotaFilter All()
     {
-        return new() { Components = [] };
+        return new()
+        {
+            Components = []
+        };
     }
 }
 
@@ -111,7 +114,12 @@ public sealed class ClientQuotaFilterComponent
     /// </summary>
     public static ClientQuotaFilterComponent Exact(ClientQuotaEntityType entityType, string name)
     {
-        return new() { EntityType = entityType, MatchType = ClientQuotaMatchType.Exact, Match = name };
+        return new()
+        {
+            EntityType = entityType,
+            MatchType = ClientQuotaMatchType.Exact,
+            Match = name
+        };
     }
 
     /// <summary>
@@ -119,7 +127,11 @@ public sealed class ClientQuotaFilterComponent
     /// </summary>
     public static ClientQuotaFilterComponent Default(ClientQuotaEntityType entityType)
     {
-        return new() { EntityType = entityType, MatchType = ClientQuotaMatchType.Default };
+        return new()
+        {
+            EntityType = entityType,
+            MatchType = ClientQuotaMatchType.Default
+        };
     }
 
     /// <summary>
@@ -127,7 +139,11 @@ public sealed class ClientQuotaFilterComponent
     /// </summary>
     public static ClientQuotaFilterComponent AnySpecified(ClientQuotaEntityType entityType)
     {
-        return new() { EntityType = entityType, MatchType = ClientQuotaMatchType.AnySpecified };
+        return new()
+        {
+            EntityType = entityType,
+            MatchType = ClientQuotaMatchType.AnySpecified
+        };
     }
 
     /// <summary>
@@ -183,7 +199,11 @@ public sealed class ClientQuotaEntityComponent
     /// </summary>
     public static ClientQuotaEntityComponent User(string? name)
     {
-        return new() { EntityType = ClientQuotaEntityType.User, Name = name };
+        return new()
+        {
+            EntityType = ClientQuotaEntityType.User,
+            Name = name
+        };
     }
 
     /// <summary>
@@ -191,7 +211,11 @@ public sealed class ClientQuotaEntityComponent
     /// </summary>
     public static ClientQuotaEntityComponent ClientId(string? name)
     {
-        return new() { EntityType = ClientQuotaEntityType.ClientId, Name = name };
+        return new()
+        {
+            EntityType = ClientQuotaEntityType.ClientId,
+            Name = name
+        };
     }
 
     /// <summary>
@@ -199,7 +223,11 @@ public sealed class ClientQuotaEntityComponent
     /// </summary>
     public static ClientQuotaEntityComponent Ip(string? name)
     {
-        return new() { EntityType = ClientQuotaEntityType.Ip, Name = name };
+        return new()
+        {
+            EntityType = ClientQuotaEntityType.Ip,
+            Name = name
+        };
     }
 }
 
@@ -245,7 +273,10 @@ public sealed class ClientQuotaEntity : IEquatable<ClientQuotaEntity>
     /// </summary>
     public static ClientQuotaEntity For(params ClientQuotaEntityComponent[] components)
     {
-        return new() { Components = components.ToList() };
+        return new()
+        {
+            Components = components.ToList()
+        };
     }
 
     public bool Equals(ClientQuotaEntity? other)
@@ -386,7 +417,11 @@ public sealed class ClientQuotaOperation
     /// </summary>
     public static ClientQuotaOperation Set(string key, double value)
     {
-        return new() { Key = key, Value = value };
+        return new()
+        {
+            Key = key,
+            Value = value
+        };
     }
 
     /// <summary>
@@ -394,7 +429,11 @@ public sealed class ClientQuotaOperation
     /// </summary>
     public static ClientQuotaOperation RemoveValue(string key)
     {
-        return new() { Key = key, Remove = true };
+        return new()
+        {
+            Key = key,
+            Remove = true
+        };
     }
 }
 
@@ -424,7 +463,11 @@ public sealed class ClientQuotaAlteration
     /// </summary>
     public static ClientQuotaAlteration Set(ClientQuotaEntity entity, string key, double value)
     {
-        return new() { Entity = entity, Operations = [ClientQuotaOperation.Set(key, value)] };
+        return new()
+        {
+            Entity = entity,
+            Operations = [ClientQuotaOperation.Set(key, value)]
+        };
     }
 
     /// <summary>
@@ -432,7 +475,11 @@ public sealed class ClientQuotaAlteration
     /// </summary>
     public static ClientQuotaAlteration Remove(ClientQuotaEntity entity, string key)
     {
-        return new() { Entity = entity, Operations = [ClientQuotaOperation.RemoveValue(key)] };
+        return new()
+        {
+            Entity = entity,
+            Operations = [ClientQuotaOperation.RemoveValue(key)]
+        };
     }
 
     /// <summary>

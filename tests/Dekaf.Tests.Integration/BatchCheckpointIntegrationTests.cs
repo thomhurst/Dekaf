@@ -28,7 +28,11 @@ public sealed class BatchCheckpointIntegrationTests(KafkaTestContainer kafka) : 
         await using (ITransaction<string, string> transaction = producer.BeginTransaction())
         {
             await transaction.ProduceAsync(new ProducerMessage<string, string>
-            { Topic = input, Key = "key", Value = "visible" }, cancellationToken);
+            {
+                Topic = input,
+                Key = "key",
+                Value = "visible"
+            }, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
 
@@ -36,7 +40,11 @@ public sealed class BatchCheckpointIntegrationTests(KafkaTestContainer kafka) : 
         await using (ITransaction<string, string> transaction = producer.BeginTransaction())
         {
             RecordMetadata result = await transaction.ProduceAsync(new ProducerMessage<string, string>
-            { Topic = input, Key = "key", Value = "aborted" }, cancellationToken);
+            {
+                Topic = input,
+                Key = "key",
+                Value = "aborted"
+            }, cancellationToken);
             abortedOffset = result.Offset;
             await transaction.AbortAsync(cancellationToken);
         }
@@ -74,7 +82,11 @@ public sealed class BatchCheckpointIntegrationTests(KafkaTestContainer kafka) : 
                 foreach (string value in values)
                 {
                     await transaction.ProduceAsync(new ProducerMessage<string, string>
-                    { Topic = output, Key = "key", Value = $"processed-{value}" }, cancellationToken);
+                    {
+                        Topic = output,
+                        Key = "key",
+                        Value = $"processed-{value}"
+                    }, cancellationToken);
                 }
 
                 await transaction.SendOffsetsToTransactionAsync([checkpoint], group, cancellationToken);

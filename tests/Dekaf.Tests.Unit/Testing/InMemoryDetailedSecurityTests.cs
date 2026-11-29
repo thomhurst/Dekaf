@@ -76,7 +76,10 @@ public sealed class InMemoryDetailedSecurityTests
         await Assert.That(await admin.AlterUserScramCredentialsDetailedAsync([])).IsEmpty();
         await Assert.ThrowsAsync<ArgumentException>(() => admin.AlterUserScramCredentialsDetailedAsync([
             AdminClientDetailedSecurityTests.Delete("duplicate"), AdminClientDetailedSecurityTests.Delete("duplicate")]).AsTask());
-        IReadOnlyDictionary<string, AdminMutationResult> result = await admin.AlterUserScramCredentialsDetailedAsync([AdminClientDetailedSecurityTests.Delete("timeout")], new() { TimeoutMs = 0 });
+        IReadOnlyDictionary<string, AdminMutationResult> result = await admin.AlterUserScramCredentialsDetailedAsync([AdminClientDetailedSecurityTests.Delete("timeout")], new()
+        {
+            TimeoutMs = 0
+        });
         await Assert.That(result["timeout"].Outcome).IsEqualTo(AdminMutationOutcome.NotAttempted);
         await Assert.That(result["timeout"].Exception).IsTypeOf<KafkaTimeoutException>();
     }

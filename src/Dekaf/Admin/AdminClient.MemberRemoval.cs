@@ -189,6 +189,9 @@ public sealed partial class AdminClient : IConsumerGroupMemberRemovalAdminClient
 
     private static GroupException MemberRemovalError(string groupId, ErrorCode errorCode)
     {
-        return new(errorCode, $"RemoveMembersFromConsumerGroup failed for group '{groupId}': {errorCode}") { GroupId = groupId };
+        return new(errorCode, $"RemoveMembersFromConsumerGroup failed for group '{groupId}': {errorCode}")
+        {
+            GroupId = groupId
+        };
     }
 }

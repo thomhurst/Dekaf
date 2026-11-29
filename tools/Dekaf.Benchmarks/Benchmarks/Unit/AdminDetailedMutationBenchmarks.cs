@@ -50,15 +50,37 @@ public class AdminDetailedMutationBenchmarks
             ErrorCode = _operation == "mixed" && name == _names[^1] ? ErrorCode.TopicAuthorizationFailed : ErrorCode.None
         }).ToArray();
         var retry = (CreateTopicsResponseTopic[])success.Clone();
-        retry[^1] = new() { Name = _names[^1], ErrorCode = ErrorCode.NotController };
+        retry[^1] = new()
+        {
+            Name = _names[^1],
+            ErrorCode = ErrorCode.NotController
+        };
         _connection = new(metadata,
-            new() { Topics = success }, new() { Topics = retry }, new() { Topics = [success[^1]] },
-            new() { Responses = _names.Select(static name => new DeleteTopicsResponseTopic { Name = name }).ToArray() },
-            new() { Results = _names.Select(static name => new CreatePartitionsResponseResult { Name = name }).ToArray() },
+            new()
+            {
+                Topics = success
+            }, new()
+            {
+                Topics = retry
+            }, new()
+            {
+                Topics = [success[^1]]
+            },
+            new()
+            {
+                Responses = _names.Select(static name => new DeleteTopicsResponseTopic { Name = name }).ToArray()
+            },
+            new()
+            {
+                Results = _names.Select(static name => new CreatePartitionsResponseResult { Name = name }).ToArray()
+            },
             new()
             {
                 Responses = _names.Select(static name => new AlterPartitionReassignmentsResponseTopic
-                { Name = name, Partitions = [new() { PartitionIndex = 0 }] }).ToArray()
+                {
+                    Name = name,
+                    Partitions = [new() { PartitionIndex = 0 }]
+                }).ToArray()
             });
         var pool = new Pool(_connection);
         _metadata = new MetadataManager(pool, ["localhost:9092"]);

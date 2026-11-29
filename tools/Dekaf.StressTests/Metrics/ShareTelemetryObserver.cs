@@ -132,7 +132,11 @@ internal sealed class ShareTelemetryObserver(Uri endpoint) : IDisposable
         var observations = new ShareTelemetryWorkerSnapshot[clients.Length];
         for (int i = 0; i < clients.Length; i++)
         {
-            observations[i] = new() { ClientId = clients[i], ClientInstanceId = identities[i] };
+            observations[i] = new()
+            {
+                ClientId = clients[i],
+                ClientInstanceId = identities[i]
+            };
         }
 
         foreach (string row in rows)

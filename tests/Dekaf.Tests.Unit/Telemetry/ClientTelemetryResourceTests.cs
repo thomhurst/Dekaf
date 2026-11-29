@@ -33,7 +33,10 @@ public sealed class ClientTelemetryResourceTests
     [Test]
     public async Task Collect_OmitsAbsentAndEmptyOptionalAttributes()
     {
-        ClientTelemetryMetricSnapshot snapshot = Snapshot() with { ResourceAttributes = new("", "group", null, "", null) };
+        ClientTelemetryMetricSnapshot snapshot = Snapshot() with
+        {
+            ResourceAttributes = new("", "group", null, "", null)
+        };
         Google.Protobuf.Collections.RepeatedField<KeyValue> attributes = Decode(snapshot).Resource.Attributes;
         await Assert.That(attributes.Count).IsEqualTo(1);
         await Assert.That(attributes.Single().Key).IsEqualTo("group_id");
@@ -69,8 +72,14 @@ public sealed class ClientTelemetryResourceTests
         await Assert.That(Decode(joined).Resource.Attributes.Single(a => a.Key == "group_member_id").Value.StringValue).IsEqualTo("member-a");
         await Assert.That(Decode(rejoined).Resource.Attributes.Single(a => a.Key == "group_member_id").Value.StringValue).IsEqualTo("member-b");
         await Assert.That(Decode(left).Resource.Attributes.Any(a => a.Key == "group_member_id")).IsFalse();
-        collector.Collect(subscription with { RequestedMetrics = [] });
-        collector.Collect(subscription with { RequestedMetrics = ["unmatched."] });
+        collector.Collect(subscription with
+        {
+            RequestedMetrics = []
+        });
+        collector.Collect(subscription with
+        {
+            RequestedMetrics = ["unmatched."]
+        });
         await Assert.That(calls).IsEqualTo(4);
     }
 

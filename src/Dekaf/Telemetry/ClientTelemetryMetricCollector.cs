@@ -310,7 +310,9 @@ internal sealed class ClientTelemetryMetricCollector
                     ClientTelemetryMetricKind.Counter,
                     value,
                     EmptyAttributes)
-                { UnitCode = ClientTelemetryMetricUnit.Dimensionless });
+                {
+                    UnitCode = ClientTelemetryMetricUnit.Dimensionless
+                });
             }
         }
 
@@ -339,7 +341,9 @@ internal sealed class ClientTelemetryMetricCollector
                         ClientTelemetryMetricKind.Gauge,
                         StopwatchTicksToMilliseconds(snapshot.TotalTimestampTicks) / snapshot.Count,
                         attributes)
-                    { UnitCode = ClientTelemetryMetricUnit.Milliseconds });
+                    {
+                        UnitCode = ClientTelemetryMetricUnit.Milliseconds
+                    });
                 }
 
                 if (includeRequestLatencyMax)
@@ -349,7 +353,9 @@ internal sealed class ClientTelemetryMetricCollector
                         ClientTelemetryMetricKind.Gauge,
                         StopwatchTicksToMilliseconds(snapshot.MaxTimestampTicks),
                         attributes)
-                    { UnitCode = ClientTelemetryMetricUnit.Milliseconds });
+                    {
+                        UnitCode = ClientTelemetryMetricUnit.Milliseconds
+                    });
                 }
             }
         }
@@ -369,7 +375,9 @@ internal sealed class ClientTelemetryMetricCollector
                         ClientTelemetryMetricKind.Gauge,
                         snapshot.Total / (double)snapshot.Count,
                         EmptyAttributes)
-                    { UnitCode = ClientTelemetryMetricUnit.Milliseconds });
+                    {
+                        UnitCode = ClientTelemetryMetricUnit.Milliseconds
+                    });
                 }
 
                 if (includeBrokerThrottleTimeMax)
@@ -379,7 +387,9 @@ internal sealed class ClientTelemetryMetricCollector
                         ClientTelemetryMetricKind.Gauge,
                         snapshot.Max,
                         EmptyAttributes)
-                    { UnitCode = ClientTelemetryMetricUnit.Milliseconds });
+                    {
+                        UnitCode = ClientTelemetryMetricUnit.Milliseconds
+                    });
                 }
             }
         }

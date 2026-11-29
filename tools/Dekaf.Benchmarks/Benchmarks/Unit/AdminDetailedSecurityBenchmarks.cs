@@ -29,24 +29,43 @@ public class AdminDetailedSecurityBenchmarks
         _bindings = names.Select(name => AclBinding.Allow(ResourcePattern.Topic(name), "User:fixture", AclOperation.Read)).ToArray();
         _alterations = names.Select(name => Scenario == "scram-upsert-1"
             ? (UserScramCredentialAlteration)new UserScramCredentialUpsertion
-            { User = name, Mechanism = ScramMechanism.ScramSha256, Iterations = 4096, Password = "benchmark-fixture", Salt = new byte[32] }
+            {
+                User = name,
+                Mechanism = ScramMechanism.ScramSha256,
+                Iterations = 4096,
+                Password = "benchmark-fixture",
+                Salt = new byte[32]
+            }
             : new UserScramCredentialDeletion { User = name, Mechanism = ScramMechanism.ScramSha256 }).ToArray();
         var metadata = new MetadataResponse
-        { Brokers = [new() { NodeId = 1, Host = "localhost", Port = 9092 }], ControllerId = 1, ClusterId = "fixture", Topics = [] };
+        {
+            Brokers = [new() { NodeId = 1, Host = "localhost", Port = 9092 }],
+            ControllerId = 1,
+            ClusterId = "fixture",
+            Topics = []
+        };
         var connection = new Connection(metadata,
             new()
             {
                 Results = names.Select((_, index) => new AclCreationResult
-                { ErrorCode = Scenario == "acl-mixed-32" && index == count - 1 ? ErrorCode.ClusterAuthorizationFailed : ErrorCode.None }).ToArray()
+                {
+                    ErrorCode = Scenario == "acl-mixed-32" && index == count - 1 ? ErrorCode.ClusterAuthorizationFailed : ErrorCode.None
+                }).ToArray()
             },
-            new() { Results = names.Select(name => new AlterUserScramCredentialsResult { User = name }).ToArray() });
+            new()
+            {
+                Results = names.Select(name => new AlterUserScramCredentialsResult { User = name }).ToArray()
+            });
         var pool = new Pool(connection);
         var manager = new MetadataManager(pool, ["localhost:9092"]);
         manager.Metadata.Update(metadata);
         manager.SetApiVersion(ApiKey.Metadata, 9, 13);
         manager.SetApiVersion(ApiKey.CreateAcls, 2, 3);
         manager.SetApiVersion(ApiKey.AlterUserScramCredentials, 0, 0);
-        _admin = new AdminClient(new() { BootstrapServers = ["localhost:9092"] }, pool, manager, ownsResources: true);
+        _admin = new AdminClient(new()
+        {
+            BootstrapServers = ["localhost:9092"]
+        }, pool, manager, ownsResources: true);
         if (await Mutate() != count)
         {
             throw new InvalidOperationException("Unexpected result count.");

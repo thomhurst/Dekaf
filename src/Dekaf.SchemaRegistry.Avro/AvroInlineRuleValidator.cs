@@ -3699,7 +3699,10 @@ internal sealed class AvroMemberResolver
                     if (value.Kind is ValidationCelValueKind.Array or ValidationCelValueKind.Object &&
                         value.SizeIndex == 0)
                     {
-                        value = value with { SizeIndex = sizeIndex };
+                        value = value with
+                        {
+                            SizeIndex = sizeIndex
+                        };
                     }
 
                     values.SetValue(MemberIndex, value, aggregateComparer);
@@ -3871,7 +3874,10 @@ internal sealed class AvroMemberResolver
             if (value.Kind is ValidationCelValueKind.Array or ValidationCelValueKind.Object &&
                 value.SizeIndex == 0)
             {
-                value = value with { SizeIndex = sizeIndex };
+                value = value with
+                {
+                    SizeIndex = sizeIndex
+                };
             }
 
             values.SetValue(memberIndex, value, aggregateComparer);

@@ -78,7 +78,10 @@ public sealed class ResourceTrendAnalyzerTests
     [Test]
     public async Task Analyze_TooFewPostWarmupSamples_FailsClosed()
     {
-        ResourceTrendThresholds thresholds = CreateThresholds() with { MinimumSampleCount = 60 };
+        ResourceTrendThresholds thresholds = CreateThresholds() with
+        {
+            MinimumSampleCount = 60
+        };
         List<ResourceSample> samples = CreateSamples(50, static _ => 0);
 
         ResourceTrendAnalysis analysis = ResourceTrendAnalyzer.Analyze(samples, thresholds);

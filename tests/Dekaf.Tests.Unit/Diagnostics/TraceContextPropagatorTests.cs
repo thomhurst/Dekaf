@@ -77,7 +77,10 @@ public sealed class TraceContextPropagatorTests
         var deferred = Header.CreateDeferredTraceparent("traceparent", activity);
         byte[] replacement = "replacement"u8.ToArray();
 
-        Header replaced = deferred with { Value = replacement };
+        Header replaced = deferred with
+        {
+            Value = replacement
+        };
 
         await Assert.That(replaced.Value.Span.SequenceEqual(replacement)).IsTrue();
         await Assert.That(replaced.GetValueAsString()).IsEqualTo("replacement");

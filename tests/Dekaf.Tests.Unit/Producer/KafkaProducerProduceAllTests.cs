@@ -160,7 +160,11 @@ public class KafkaProducerProduceAllTests
         {
             get
             {
-                return new() { Key = $"k{index}", Value = $"v{index}" };
+                return new()
+                {
+                    Key = $"k{index}",
+                    Value = $"v{index}"
+                };
             }
             set
             {

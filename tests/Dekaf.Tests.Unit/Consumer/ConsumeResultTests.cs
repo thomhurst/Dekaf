@@ -236,10 +236,14 @@ public class ConsumeResultTests
     {
         var original = new ConsumeResult<string, string>("original", 1, 42,
             "key", "value", null, 0, TimestampType.CreateTime, epoch)
-        { ProcessingIndex = 17 };
+        {
+            ProcessingIndex = 17
+        };
         var replacement = new ConsumeResult<string, string>("replacement", 2, 99,
             "key", "replacement", null, 0, TimestampType.CreateTime, 8)
-        { ProcessingIndex = 255 };
+        {
+            ProcessingIndex = 255
+        };
 
         ConsumeResult<string, string> result = replacement.WithBrokerIdentityFrom(in original);
 

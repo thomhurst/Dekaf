@@ -49,9 +49,18 @@ public class AdminDetailedConsumerGroupMutationBenchmarks
             }).ToArray()
         };
         var connection = new Connection(metadata,
-            new() { Topics = _topics.Select(topic => new OffsetCommitResponseTopic { Name = topic, TopicId = topicIds[topic], Partitions = [new() { PartitionIndex = 0, ErrorCode = ErrorCode.None }] }).ToArray() },
-            new() { Topics = _topics.Select(static topic => new OffsetDeleteResponseTopic { Name = topic, Partitions = [new() { PartitionIndex = 0, ErrorCode = ErrorCode.None }] }).ToArray() },
-            new() { Results = _topics.Select(static group => new DeleteGroupsResponseResult { GroupId = group }).ToArray() });
+            new()
+            {
+                Topics = _topics.Select(topic => new OffsetCommitResponseTopic { Name = topic, TopicId = topicIds[topic], Partitions = [new() { PartitionIndex = 0, ErrorCode = ErrorCode.None }] }).ToArray()
+            },
+            new()
+            {
+                Topics = _topics.Select(static topic => new OffsetDeleteResponseTopic { Name = topic, Partitions = [new() { PartitionIndex = 0, ErrorCode = ErrorCode.None }] }).ToArray()
+            },
+            new()
+            {
+                Results = _topics.Select(static group => new DeleteGroupsResponseResult { GroupId = group }).ToArray()
+            });
         var pool = new Pool(connection);
         _metadata = new MetadataManager(pool, ["localhost:9092"]);
         _metadata.Metadata.Update(metadata);
@@ -61,7 +70,10 @@ public class AdminDetailedConsumerGroupMutationBenchmarks
         _metadata.SetApiVersion(ApiKey.OffsetCommit, offsetCommitVersion, offsetCommitVersion);
         _metadata.SetApiVersion(ApiKey.OffsetDelete, 0, 0);
         _metadata.SetApiVersion(ApiKey.DeleteGroups, 2, 2);
-        _admin = new AdminClient(new() { BootstrapServers = ["localhost:9092"] }, pool, _metadata);
+        _admin = new AdminClient(new()
+        {
+            BootstrapServers = ["localhost:9092"]
+        }, pool, _metadata);
         IReadOnlyDictionary<TopicPartition, AdminMutationResult> altered = await _admin.AlterConsumerGroupOffsetsDetailedAsync("group", _offsets);
         IReadOnlyDictionary<TopicPartition, AdminMutationResult> deleted = await _admin.DeleteConsumerGroupOffsetsDetailedAsync("group", _partitions);
         IReadOnlyDictionary<string, AdminMutationResult> groups = await _admin.DeleteConsumerGroupsDetailedAsync(_topics);

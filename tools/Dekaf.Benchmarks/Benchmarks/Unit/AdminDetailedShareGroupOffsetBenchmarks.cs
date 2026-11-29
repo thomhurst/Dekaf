@@ -35,8 +35,14 @@ public class AdminDetailedShareGroupOffsetBenchmarks
         _offsets = _topics.Select(static topic => new ShareGroupOffsetAlteration { TopicPartition = new(topic, 0), StartOffset = 42 }).ToArray();
         var metadata = new MetadataResponse { Brokers = [new() { NodeId = 1, Host = "localhost", Port = 9092 }], ControllerId = 1, Topics = [] };
         var connection = new Connection(metadata,
-            new() { Responses = _topics.Select(static topic => new AlterShareGroupOffsetsResponseTopic { TopicName = topic, Partitions = [new() { PartitionIndex = 0 }] }).ToArray() },
-            new() { Responses = _topics.Select(static topic => new DeleteShareGroupOffsetsResponseTopic { TopicName = topic }).ToArray() });
+            new()
+            {
+                Responses = _topics.Select(static topic => new AlterShareGroupOffsetsResponseTopic { TopicName = topic, Partitions = [new() { PartitionIndex = 0 }] }).ToArray()
+            },
+            new()
+            {
+                Responses = _topics.Select(static topic => new DeleteShareGroupOffsetsResponseTopic { TopicName = topic }).ToArray()
+            });
         var pool = new Pool(connection);
         _metadata = new MetadataManager(pool, ["localhost:9092"]);
         _metadata.Metadata.Update(metadata);
@@ -44,7 +50,10 @@ public class AdminDetailedShareGroupOffsetBenchmarks
         _metadata.SetApiVersion(ApiKey.FindCoordinator, 4, 5);
         _metadata.SetApiVersion(ApiKey.AlterShareGroupOffsets, 0, 0);
         _metadata.SetApiVersion(ApiKey.DeleteShareGroupOffsets, 0, 0);
-        _admin = new AdminClient(new() { BootstrapServers = ["localhost:9092"] }, pool, _metadata);
+        _admin = new AdminClient(new()
+        {
+            BootstrapServers = ["localhost:9092"]
+        }, pool, _metadata);
         IReadOnlyDictionary<TopicPartition, AdminMutationResult> altered = await _admin.AlterShareGroupOffsetsDetailedAsync("group", _offsets);
         IReadOnlyDictionary<string, AdminMutationResult> deleted = await _admin.DeleteShareGroupOffsetsDetailedAsync("group", _topics);
         if (altered.Count != Count || deleted.Count != Count ||

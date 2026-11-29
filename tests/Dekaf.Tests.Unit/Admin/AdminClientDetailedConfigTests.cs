@@ -144,7 +144,10 @@ public sealed class AdminClientDetailedConfigTests
                 .Returns(call =>
                 {
                     ConfigResource[] resources = call.Arg<DescribeConfigsRequest>().Resources.Select(static item => new ConfigResource
-                    { Type = (ConfigResourceType)item.ResourceType, Name = item.ResourceName }).ToArray();
+                    {
+                        Type = (ConfigResourceType)item.ResourceType,
+                        Name = item.ResourceName
+                    }).ToArray();
                     observed.Add(pair.Key, resources);
                     return ValueTask.FromResult(new DescribeConfigsResponse
                     {
@@ -368,7 +371,10 @@ public sealed class AdminClientDetailedConfigTests
                 }]
                 });
             });
-        IReadOnlyDictionary<ConfigResource, AdminMutationResult> result = await admin.IncrementalAlterConfigsDetailedAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>> { [resource] = changes }, new() { ValidateOnly = true });
+        IReadOnlyDictionary<ConfigResource, AdminMutationResult> result = await admin.IncrementalAlterConfigsDetailedAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>> { [resource] = changes }, new()
+        {
+            ValidateOnly = true
+        });
         await Assert.That(result[resource].IsSuccess).IsTrue();
         await Assert.That(requests.Count).IsEqualTo(2);
         foreach (IncrementalAlterConfigsRequest request in requests)
@@ -401,8 +407,14 @@ public sealed class AdminClientDetailedConfigTests
 
         Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>> input = Input(first, later);
         ValueTask<IReadOnlyDictionary<ConfigResource, AdminMutationResult>> pending = incremental
-            ? admin.IncrementalAlterConfigsDetailedAsync(input, new() { TimeoutMs = 1000 })
-            : admin.AlterConfigsDetailedAsync(Replacement(input), new() { TimeoutMs = 1000 });
+            ? admin.IncrementalAlterConfigsDetailedAsync(input, new()
+            {
+                TimeoutMs = 1000
+            })
+            : admin.AlterConfigsDetailedAsync(Replacement(input), new()
+            {
+                TimeoutMs = 1000
+            });
         IReadOnlyDictionary<ConfigResource, AdminMutationResult> result = await pending.AsTask().WaitAsync(TimeSpan.FromSeconds(10));
         await Assert.That(result[first].Outcome).IsEqualTo(AdminMutationOutcome.Unknown);
         await Assert.That(result[later].Outcome).IsEqualTo(AdminMutationOutcome.NotAttempted);
@@ -425,7 +437,11 @@ public sealed class AdminClientDetailedConfigTests
             {
                 AlterConfigsRequest request = call.Arg<AlterConfigsRequest>();
                 requests.Add(request);
-                entries[0] = new() { Name = "changed", Value = "bad" };
+                entries[0] = new()
+                {
+                    Name = "changed",
+                    Value = "bad"
+                };
                 return ValueTask.FromResult(new AlterConfigsResponse
                 {
                     Responses = request.Resources.Select(resource => new AlterConfigsResourceResponse
@@ -437,7 +453,13 @@ public sealed class AdminClientDetailedConfigTests
                 });
             });
         IReadOnlyDictionary<ConfigResource, AdminMutationResult> result = await admin.AlterConfigsDetailedAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigEntry>>
-        { [first] = entries, [reset] = [] }, new() { ValidateOnly = true });
+        {
+            [first] = entries,
+            [reset] = []
+        }, new()
+        {
+            ValidateOnly = true
+        });
         await Assert.That(result.Values.All(static outcome => outcome.IsSuccess)).IsTrue();
         await Assert.That(requests.Count).IsEqualTo(2);
         foreach (AlterConfigsRequest request in requests)
@@ -502,8 +524,16 @@ public sealed class AdminClientDetailedConfigTests
                 .Returns(call => ValueTask.FromResult(new IncrementalAlterConfigsResponse
                 {
                     Responses = response(call.Arg<IncrementalAlterConfigsRequest>().Resources.Select(static item => new ConfigResource
-                    { Type = (ConfigResourceType)item.ResourceType, Name = item.ResourceName }).ToArray()).Select(static item => new IncrementalAlterConfigsResourceResponse
-                    { ResourceType = (sbyte)item.Resource.Type, ResourceName = item.Resource.Name, ErrorCode = item.Code, ErrorMessage = item.Message }).ToArray()
+                    {
+                        Type = (ConfigResourceType)item.ResourceType,
+                        Name = item.ResourceName
+                    }).ToArray()).Select(static item => new IncrementalAlterConfigsResourceResponse
+                    {
+                        ResourceType = (sbyte)item.Resource.Type,
+                        ResourceName = item.Resource.Name,
+                        ErrorCode = item.Code,
+                        ErrorMessage = item.Message
+                    }).ToArray()
                 }));
         }
         else
@@ -512,8 +542,16 @@ public sealed class AdminClientDetailedConfigTests
                 .Returns(call => ValueTask.FromResult(new AlterConfigsResponse
                 {
                     Responses = response(call.Arg<AlterConfigsRequest>().Resources.Select(static item => new ConfigResource
-                    { Type = (ConfigResourceType)item.ResourceType, Name = item.ResourceName }).ToArray()).Select(static item => new AlterConfigsResourceResponse
-                    { ResourceType = (sbyte)item.Resource.Type, ResourceName = item.Resource.Name, ErrorCode = item.Code, ErrorMessage = item.Message }).ToArray()
+                    {
+                        Type = (ConfigResourceType)item.ResourceType,
+                        Name = item.ResourceName
+                    }).ToArray()).Select(static item => new AlterConfigsResourceResponse
+                    {
+                        ResourceType = (sbyte)item.Resource.Type,
+                        ResourceName = item.Resource.Name,
+                        ErrorCode = item.Code,
+                        ErrorMessage = item.Message
+                    }).ToArray()
                 }));
         }
     }
@@ -537,7 +575,11 @@ public sealed class AdminClientDetailedConfigTests
         var metadata = new MetadataResponse
         {
             Brokers = connections.Keys.Select(static id => new BrokerMetadata
-            { NodeId = id, Host = $"broker-{id}", Port = 9092 }).ToArray(),
+            {
+                NodeId = id,
+                Host = $"broker-{id}",
+                Port = 9092
+            }).ToArray(),
             ControllerId = 1,
             Topics = []
         };

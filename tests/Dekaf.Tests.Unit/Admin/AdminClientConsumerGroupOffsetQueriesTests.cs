@@ -60,7 +60,10 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
                 return ValueTask.FromResult(response);
             });
 
-        IReadOnlyDictionary<string, ConsumerGroupOffsetsResult> results = await admin.ListConsumerGroupOffsetsAsync(Specs(0), new() { RequireStable = true });
+        IReadOnlyDictionary<string, ConsumerGroupOffsetsResult> results = await admin.ListConsumerGroupOffsetsAsync(Specs(0), new()
+        {
+            RequireStable = true
+        });
         await Assert.That(results[Group].Offsets[new(Topic, 0)].Offset!.Value.Offset).IsEqualTo(42);
         await Assert.That(requests).IsEqualTo(2);
         await Assert.That(retryRefreshes).IsEqualTo(0);
@@ -407,7 +410,10 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
     {
         return new()
         {
-            [Group] = new() { TopicPartitions = partitions.Select(static partition => new TopicPartition(Topic, partition)).ToArray() }
+            [Group] = new()
+            {
+                TopicPartitions = partitions.Select(static partition => new TopicPartition(Topic, partition)).ToArray()
+            }
         };
     }
 

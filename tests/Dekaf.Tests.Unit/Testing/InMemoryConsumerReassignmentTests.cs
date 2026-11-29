@@ -511,7 +511,13 @@ public sealed class InMemoryConsumerReassignmentTests
         await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", OffsetCommitMode.Manual);
         consumer.Subscribe("topic");
         var original = new TopicPartitionOffset("topic", 0, 5, 1) { Metadata = "original" };
-        TopicPartitionOffset newer = changeMetadata ? original with { Metadata = "newer" } : original with { LeaderEpoch = 2 };
+        TopicPartitionOffset newer = changeMetadata ? original with
+        {
+            Metadata = "newer"
+        } : original with
+        {
+            LeaderEpoch = 2
+        };
         consumer.StoreOffset(original);
         KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: "group"));
         Task commit = (explicitOffsets ? consumer.CommitAsync([original]) : consumer.CommitAsync()).AsTask();

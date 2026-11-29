@@ -130,7 +130,11 @@ public sealed class ConfigResource : IEquatable<ConfigResource>
     /// </summary>
     public static ConfigResource Topic(string topicName)
     {
-        return new() { Type = ConfigResourceType.Topic, Name = topicName };
+        return new()
+        {
+            Type = ConfigResourceType.Topic,
+            Name = topicName
+        };
     }
 
     /// <summary>
@@ -138,7 +142,11 @@ public sealed class ConfigResource : IEquatable<ConfigResource>
     /// </summary>
     public static ConfigResource Broker(int brokerId)
     {
-        return new() { Type = ConfigResourceType.Broker, Name = brokerId.ToString() };
+        return new()
+        {
+            Type = ConfigResourceType.Broker,
+            Name = brokerId.ToString()
+        };
     }
 
     /// <summary>
@@ -146,7 +154,11 @@ public sealed class ConfigResource : IEquatable<ConfigResource>
     /// </summary>
     public static ConfigResource ClusterBroker()
     {
-        return new() { Type = ConfigResourceType.Broker, Name = string.Empty };
+        return new()
+        {
+            Type = ConfigResourceType.Broker,
+            Name = string.Empty
+        };
     }
 
     /// <summary>
@@ -154,7 +166,11 @@ public sealed class ConfigResource : IEquatable<ConfigResource>
     /// </summary>
     public static ConfigResource BrokerLogger(int brokerId)
     {
-        return new() { Type = ConfigResourceType.BrokerLogger, Name = brokerId.ToString() };
+        return new()
+        {
+            Type = ConfigResourceType.BrokerLogger,
+            Name = brokerId.ToString()
+        };
     }
 
     public bool Equals(ConfigResource? other)
@@ -317,7 +333,12 @@ public sealed class ConfigAlter
     /// </summary>
     public static ConfigAlter Set(string name, string? value)
     {
-        return new() { Name = name, Value = value, Operation = ConfigAlterOperation.Set };
+        return new()
+        {
+            Name = name,
+            Value = value,
+            Operation = ConfigAlterOperation.Set
+        };
     }
 
     /// <summary>
@@ -325,7 +346,12 @@ public sealed class ConfigAlter
     /// </summary>
     public static ConfigAlter Delete(string name)
     {
-        return new() { Name = name, Value = null, Operation = ConfigAlterOperation.Delete };
+        return new()
+        {
+            Name = name,
+            Value = null,
+            Operation = ConfigAlterOperation.Delete
+        };
     }
 
     /// <summary>
@@ -333,7 +359,12 @@ public sealed class ConfigAlter
     /// </summary>
     public static ConfigAlter Append(string name, string value)
     {
-        return new() { Name = name, Value = value, Operation = ConfigAlterOperation.Append };
+        return new()
+        {
+            Name = name,
+            Value = value,
+            Operation = ConfigAlterOperation.Append
+        };
     }
 
     /// <summary>
@@ -341,7 +372,12 @@ public sealed class ConfigAlter
     /// </summary>
     public static ConfigAlter Subtract(string name, string value)
     {
-        return new() { Name = name, Value = value, Operation = ConfigAlterOperation.Subtract };
+        return new()
+        {
+            Name = name,
+            Value = value,
+            Operation = ConfigAlterOperation.Subtract
+        };
     }
 }
 

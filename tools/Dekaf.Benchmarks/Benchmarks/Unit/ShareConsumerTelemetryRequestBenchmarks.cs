@@ -34,7 +34,12 @@ public class ShareConsumerTelemetryRequestBenchmarks
     [GlobalSetup]
     public async Task Setup()
     {
-        _requests = new() { Hosted = Hosted, PartitionCount = 16, TelemetryMode = Telemetry };
+        _requests = new()
+        {
+            Hosted = Hosted,
+            PartitionCount = 16,
+            TelemetryMode = Telemetry
+        };
         await _requests.Setup();
     }
 

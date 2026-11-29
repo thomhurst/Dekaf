@@ -11,7 +11,11 @@ public class KeyedAdminClientRegistrationTests
     [Test]
     public async Task KeyedRegistrations_ResolveIndependentClients()
     {
-        IConfiguration configuration = Configuration(new() { ["BootstrapServers"] = "config:9092", ["ClientId"] = "from-config" });
+        IConfiguration configuration = Configuration(new()
+        {
+            ["BootstrapServers"] = "config:9092",
+            ["ClientId"] = "from-config"
+        });
         var services = new ServiceCollection();
         services.AddSingleton(new Settings("provider:9092"));
         services.AddDekaf(builder => builder
@@ -34,7 +38,11 @@ public class KeyedAdminClientRegistrationTests
     [Test]
     public async Task ProviderOverloads_WithOptionsAndConfiguration_ApplyCallbackLast()
     {
-        IConfiguration configuration = Configuration(new() { ["BootstrapServers"] = "config:9092", ["ClientId"] = "from-config" });
+        IConfiguration configuration = Configuration(new()
+        {
+            ["BootstrapServers"] = "config:9092",
+            ["ClientId"] = "from-config"
+        });
         var services = new ServiceCollection();
         services.AddDekaf(builder => builder
             .AddAdminClient("options", new AdminClientOptions { BootstrapServers = ["options:9092"], ClientId = "typed" },
@@ -82,7 +90,10 @@ public class KeyedAdminClientRegistrationTests
     [Test]
     public async Task ProviderOverloads_WithOptionsAndConfiguration_ResolveServicesFromProvider()
     {
-        IConfiguration configuration = Configuration(new() { ["BootstrapServers"] = "config:9092" });
+        IConfiguration configuration = Configuration(new()
+        {
+            ["BootstrapServers"] = "config:9092"
+        });
         var services = new ServiceCollection();
         services.AddSingleton(new Settings("provider-client"));
         services.AddDekaf(builder => builder

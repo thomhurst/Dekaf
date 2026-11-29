@@ -104,7 +104,10 @@ public sealed class InMemoryDetailedConsumerGroupMutationTests
         await Assert.That((await admin.DeleteConsumerGroupOffsetsDetailedAsync("group", [])).Count).IsEqualTo(0);
         await Assert.ThrowsAsync<ArgumentException>(() => admin.DeleteConsumerGroupsDetailedAsync(["same", "same"]).AsTask());
         await Assert.ThrowsAsync<OperationCanceledException>(() => admin.DeleteConsumerGroupsDetailedAsync(["group"], cancellationToken: new(true)).AsTask());
-        IReadOnlyDictionary<string, AdminMutationResult> timedOut = await admin.DeleteConsumerGroupsDetailedAsync(["group"], new() { TimeoutMs = 0 });
+        IReadOnlyDictionary<string, AdminMutationResult> timedOut = await admin.DeleteConsumerGroupsDetailedAsync(["group"], new()
+        {
+            TimeoutMs = 0
+        });
         await Assert.That(timedOut["group"].Outcome).IsEqualTo(AdminMutationOutcome.NotAttempted);
         await Assert.That(timedOut["group"].Exception).IsTypeOf<KafkaTimeoutException>();
         IReadOnlyDictionary<string, AdminMutationResult> result = await admin.DeleteConsumerGroupsDetailedAsync(["group"]);

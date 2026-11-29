@@ -65,7 +65,10 @@ public sealed class InMemoryPartitionExpansionTests
         await pending;
         await Assert.That(cluster.DescribeTopics(["orders"])["orders"].Partitions.Count).IsEqualTo(2);
 
-        expansion["orders"] = new() { TotalCount = 3 };
+        expansion["orders"] = new()
+        {
+            TotalCount = 3
+        };
         barrier = cluster.FaultPlan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.Admin, topic: "orders"));
         using var cancellation = new CancellationTokenSource();
         pending = client.CreatePartitionsAsync(expansion, cancellationToken: cancellation.Token).AsTask();

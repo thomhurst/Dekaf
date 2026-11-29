@@ -51,7 +51,9 @@ public sealed class StandardClientTelemetryMetricsTests
                     }
                 }
             })
-            { IsBackground = true };
+            {
+                IsBackground = true
+            };
             writers[index].Start();
         }
 

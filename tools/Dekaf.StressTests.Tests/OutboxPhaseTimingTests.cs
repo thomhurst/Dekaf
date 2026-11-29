@@ -18,6 +18,9 @@ public class OutboxPhaseTimingTests
         var snapshot = new OutboxWorkloadSnapshot(idle, idle, 45, activeElapsed, 1, 1, 0, operations);
         await Assert.That(snapshot.HasCompleteDuration(1, activeElapsed)).IsEqualTo(expected);
         await Assert.That(snapshot.HasCompleteDuration(2, activeElapsed)).IsFalse();
-        await Assert.That((snapshot with { ActiveWorkloadSeconds = 1 }).HasCompleteDuration(1, 60)).IsFalse();
+        await Assert.That((snapshot with
+        {
+            ActiveWorkloadSeconds = 1
+        }).HasCompleteDuration(1, 60)).IsFalse();
     }
 }

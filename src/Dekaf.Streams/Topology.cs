@@ -401,7 +401,11 @@ public sealed class Topology
 
     private static StreamsGroupKeyValue Config(string key, string value)
     {
-        return new() { Key = key, Value = value };
+        return new()
+        {
+            Key = key,
+            Value = value
+        };
     }
 }
 

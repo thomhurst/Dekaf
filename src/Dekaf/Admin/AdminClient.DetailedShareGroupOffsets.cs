@@ -92,16 +92,28 @@ public sealed partial class AdminClient : IDetailedShareGroupOffsetAdminClient
                 topics.Add(item.TopicPartition.Topic, partitions = new());
             }
 
-            partitions.Add(new() { PartitionIndex = item.TopicPartition.Partition, StartOffset = item.StartOffset });
+            partitions.Add(new()
+            {
+                PartitionIndex = item.TopicPartition.Partition,
+                StartOffset = item.StartOffset
+            });
         }
 
         var requests = new List<AlterShareGroupOffsetsRequestTopic>(topics.Count);
         foreach (KeyValuePair<string, List<AlterShareGroupOffsetsRequestPartition>> topic in topics)
         {
-            requests.Add(new() { TopicName = topic.Key, Partitions = topic.Value });
+            requests.Add(new()
+            {
+                TopicName = topic.Key,
+                Partitions = topic.Value
+            });
         }
 
-        return new() { GroupId = groupId, Topics = requests };
+        return new()
+        {
+            GroupId = groupId,
+            Topics = requests
+        };
     }
 
     private static Dictionary<TKey, AdminMutationResult> MapGroupMutationError<TItem, TKey>(List<TItem> items,

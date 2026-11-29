@@ -48,7 +48,10 @@ public class AdminClientDetailedShareGroupOffsetTests
                 .Returns(call => WaitForCancellation<AlterShareGroupOffsetsResponse>(entered, call.Arg<CancellationToken>()));
         }
 
-        Task<IReadOnlyDictionary<string, AdminMutationResult>> pending = Invoke(admin, delete, new() { TimeoutMs = timeout ? 500 : 30000 }, cancellation.Token).AsTask();
+        Task<IReadOnlyDictionary<string, AdminMutationResult>> pending = Invoke(admin, delete, new()
+        {
+            TimeoutMs = timeout ? 500 : 30000
+        }, cancellation.Token).AsTask();
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         if (!timeout)
         {
@@ -101,7 +104,10 @@ public class AdminClientDetailedShareGroupOffsetTests
     {
         (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         await using AdminClient owned = admin;
-        IReadOnlyDictionary<string, AdminMutationResult> results = await Invoke(admin, delete, new() { TimeoutMs = 0 });
+        IReadOnlyDictionary<string, AdminMutationResult> results = await Invoke(admin, delete, new()
+        {
+            TimeoutMs = 0
+        });
         await Assert.That(results.Values.All(static result => result.Outcome == AdminMutationOutcome.NotAttempted && result.Exception is KafkaTimeoutException)).IsTrue();
         await Assert.That(connection.ReceivedCalls()).IsEmpty();
     }

@@ -652,7 +652,9 @@ public sealed partial class ConsumerRackAwarenessTests
                         Monitor.Exit(metadata.Metadata.UpdateLock);
                     }
                 })
-                { IsBackground = true };
+                {
+                    IsBackground = true
+                };
                 publisher.Start();
                 if (!publisher.Join(TimeSpan.FromSeconds(10)))
                 {

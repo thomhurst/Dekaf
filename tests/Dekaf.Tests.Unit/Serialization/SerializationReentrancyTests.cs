@@ -276,11 +276,18 @@ public sealed class SerializationReentrancyTests
 
     private static Schema Schema()
     {
-        return new() { SchemaType = SchemaType.Json, SchemaString = "{}" };
+        return new()
+        {
+            SchemaType = SchemaType.Json,
+            SchemaString = "{}"
+        };
     }
     private static JsonSerializerOptions Options(CallbackConverter converter)
     {
-        return new() { Converters = { converter } };
+        return new()
+        {
+            Converters = { converter }
+        };
     }
     private static string Text(ArrayBufferWriter<byte> buffer, int offset = 0)
     {

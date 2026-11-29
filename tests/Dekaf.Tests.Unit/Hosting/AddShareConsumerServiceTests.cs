@@ -207,7 +207,11 @@ public class AddShareConsumerServiceTests
         }).Build();
         services.AddDekaf(builder => builder
             .AddShareConsumerService<Worker, string, string>("typed", new ShareConsumerOptions
-            { BootstrapServers = ["localhost:9092"], GroupId = "typed", AcknowledgementMode = ShareAcknowledgementMode.Explicit })
+            {
+                BootstrapServers = ["localhost:9092"],
+                GroupId = "typed",
+                AcknowledgementMode = ShareAcknowledgementMode.Explicit
+            })
             .AddShareConsumerService<Worker, string, string>("config", configuration, consumer => consumer.WithMaxPollRecords(1)));
         await using ServiceProvider provider = services.BuildServiceProvider();
         foreach (Worker worker in provider.GetServices<IHostedService>().OfType<Worker>())

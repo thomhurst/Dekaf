@@ -407,7 +407,11 @@ public sealed class SchemaRegistrySubjectDeletionTests
             {
                 if (FailDeletion)
                 {
-                    return Json(new { error_code = 40301, message = "denied" }, HttpStatusCode.Forbidden);
+                    return Json(new
+                    {
+                        error_code = 40301,
+                        message = "denied"
+                    }, HttpStatusCode.Forbidden);
                 }
 
                 if (!_subjects.Remove(subject))
@@ -427,7 +431,11 @@ public sealed class SchemaRegistrySubjectDeletionTests
             {
                 _registrations[subject] = _registrations.GetValueOrDefault(subject) + 1;
                 int id = Seed(subject, schema!);
-                return Json(new { id, guid = SchemaGuid(id).ToString("D") });
+                return Json(new
+                {
+                    id,
+                    guid = SchemaGuid(id).ToString("D")
+                });
             }
 
             if (!_subjects.TryGetValue(subject, out Dictionary<string, int>? schemas))
@@ -486,7 +494,11 @@ public sealed class SchemaRegistrySubjectDeletionTests
 
         private static HttpResponseMessage Missing()
         {
-            return Json(new { error_code = 40401, message = "missing subject" }, HttpStatusCode.NotFound);
+            return Json(new
+            {
+                error_code = 40401,
+                message = "missing subject"
+            }, HttpStatusCode.NotFound);
         }
 
         private static HttpResponseMessage Json<T>(T value, HttpStatusCode status = HttpStatusCode.OK)

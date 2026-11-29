@@ -46,7 +46,10 @@ public sealed class KafkaShareConsumerServiceTests
             _ => (KafkaException)new KafkaTimeoutException("unclassified timeout"),
         };
         var consumer = new TestConsumer(Record(0), Record(1))
-        { PollFailure = error, FailPollAfterRecords = afterRecord ? 1 : 0 };
+        {
+            PollFailure = error,
+            FailPollAfterRecords = afterRecord ? 1 : 0
+        };
         await using var service = new TestService(consumer,
             options: new KafkaShareConsumerServiceOptions { PollRetryBackoff = TimeSpan.FromMilliseconds(1) });
 
@@ -66,7 +69,9 @@ public sealed class KafkaShareConsumerServiceTests
         var consumer = new TestConsumer
         {
             PollFailure = new KafkaTimeoutException("join timed out")
-            { TimeoutKind = TimeoutKind.Rebalance }
+            {
+                TimeoutKind = TimeoutKind.Rebalance
+            }
         };
         await using var service = new TestService(consumer,
             options: new KafkaShareConsumerServiceOptions
@@ -316,7 +321,9 @@ public sealed class KafkaShareConsumerServiceTests
         var consumer = new TestConsumer(Record(0), Record(1));
         await using var service = new TestService(consumer, (record, _) => record.Offset == 0
             ? ValueTask.FromException(new InvalidOperationException()) : ValueTask.CompletedTask)
-        { Disposition = MessageFailureDisposition.Discard };
+        {
+            Disposition = MessageFailureDisposition.Discard
+        };
         await RunAsync(service);
         await Assert.That(consumer.Acknowledgements.Select(x => x.Type)).IsEquivalentTo([AcknowledgeType.Reject, AcknowledgeType.Accept]);
     }
@@ -327,7 +334,9 @@ public sealed class KafkaShareConsumerServiceTests
         var consumer = new TestConsumer(Record(0), Record(1));
         await using var service = new TestService(consumer, (record, _) => record.Offset == 0
             ? ValueTask.FromException(new InvalidOperationException()) : ValueTask.CompletedTask)
-        { Disposition = null };
+        {
+            Disposition = null
+        };
         await RunAsync(service);
         await Assert.That(consumer.Acknowledgements.Select(x => x.Type)).IsEquivalentTo([AcknowledgeType.Release, AcknowledgeType.Accept]);
         await Assert.That(service.ExecuteTask!.IsCompletedSuccessfully).IsTrue();
@@ -339,7 +348,9 @@ public sealed class KafkaShareConsumerServiceTests
         var consumer = new TestConsumer(Record(0), Record(1));
         await using var service = new TestService(consumer, (record, _) => record.Offset == 0
             ? ValueTask.FromException(new InvalidOperationException()) : ValueTask.CompletedTask)
-        { Disposition = MessageFailureDisposition.Redeliver };
+        {
+            Disposition = MessageFailureDisposition.Redeliver
+        };
         await RunAsync(service);
         await Assert.That(consumer.Acknowledgements.Select(x => x.Type)).IsEquivalentTo([AcknowledgeType.Release, AcknowledgeType.Accept]);
         await Assert.That(service.ExecuteTask!.IsCompletedSuccessfully).IsTrue();
@@ -403,7 +414,9 @@ public sealed class KafkaShareConsumerServiceTests
             });
         await using var service = new TestService(consumer, (_, _) => throw new InvalidOperationException("failed"),
             deadLetterOptions: new DeadLetterOptions())
-        { Producer = producer };
+        {
+            Producer = producer
+        };
         await service.StartAsync(default);
         await routing.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await Assert.That(consumer.Acknowledgements).IsEmpty();
@@ -425,7 +438,9 @@ public sealed class KafkaShareConsumerServiceTests
             .Returns(ValueTask.FromException<RecordMetadata>(routingError));
         await using var service = new TestService(consumer, (_, _) => throw new InvalidOperationException("process failure"),
             deadLetterOptions: new DeadLetterOptions())
-        { Producer = producer };
+        {
+            Producer = producer
+        };
         await Assert.That(async () => await RunAsync(service)).Throws<InvalidOperationException>();
         await Assert.That(service.RoutingFailures).IsEqualTo(1);
         await Assert.That(service.FailureContext!.Value.RoutingException).IsSameReferenceAs(routingError);
@@ -451,7 +466,9 @@ public sealed class KafkaShareConsumerServiceTests
             });
         await using var service = new TestService(consumer, (_, _) => throw new InvalidOperationException(),
             deadLetterOptions: new DeadLetterOptions { RetryTopics = new RetryTopicOptions { Delays = [TimeSpan.FromSeconds(1)] } })
-        { Producer = producer };
+        {
+            Producer = producer
+        };
         await RunAsync(service);
         await Assert.That(topics).IsEquivalentTo(["orders-retry-1s", "orders.DLQ"]);
         await Assert.That(consumer.Subscription).IsEquivalentTo(["orders", "orders-retry-1s"]);
@@ -512,7 +529,9 @@ public sealed class KafkaShareConsumerServiceTests
             {
                 RetryTopics = retryTopicsEnabled ? new RetryTopicOptions { Delays = [TimeSpan.FromSeconds(1)] } : null
             })
-        { Producer = producer };
+        {
+            Producer = producer
+        };
 
         await RunAsync(service);
 
@@ -565,7 +584,9 @@ public sealed class KafkaShareConsumerServiceTests
 
         await using var service = new TestService(consumer, (_, _) => throw new InvalidOperationException(),
             options: new KafkaShareConsumerServiceOptions { DrainOnShutdown = false }, deadLetterOptions: new DeadLetterOptions())
-        { Producer = producer };
+        {
+            Producer = producer
+        };
         await service.StartAsync(default);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await service.StopAsync(default);
@@ -818,7 +839,9 @@ public sealed class KafkaShareConsumerServiceTests
             throw new InvalidOperationException("failed after the lock lapsed");
         }, options: new KafkaShareConsumerServiceOptions { RenewalInterval = TimeSpan.FromMilliseconds(5) },
             retryPolicy: retry, deadLetterOptions: new DeadLetterOptions())
-        { Producer = producer };
+        {
+            Producer = producer
+        };
         await RunAsync(service);
         // The broker already redelivers the record: no in-place retry, no routed copy, no disposition.
         await Assert.That(calls).IsEqualTo(1);
@@ -852,7 +875,9 @@ public sealed class KafkaShareConsumerServiceTests
             throw new InvalidOperationException("failed after the broker rejected the renewal");
         }, options: new KafkaShareConsumerServiceOptions { RenewalInterval = TimeSpan.FromMilliseconds(5) },
             retryPolicy: retry, deadLetterOptions: new DeadLetterOptions())
-        { Producer = producer };
+        {
+            Producer = producer
+        };
         await RunAsync(service);
         await Assert.That(calls).IsEqualTo(1);
         await producer.DidNotReceive().ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>());
@@ -887,7 +912,9 @@ public sealed class KafkaShareConsumerServiceTests
         await using var service = new TestService(consumer, (_, _) => throw new InvalidOperationException("failed"),
             options: new KafkaShareConsumerServiceOptions { RenewalInterval = TimeSpan.FromMilliseconds(5) },
             deadLetterOptions: new DeadLetterOptions { RetryTopics = new RetryTopicOptions { Delays = [TimeSpan.FromSeconds(1)] } })
-        { Producer = producer };
+        {
+            Producer = producer
+        };
         await RunAsync(service);
         await Assert.That(topics).IsEquivalentTo(["orders-retry-1s"]);
         await Assert.That(service.FailureContext).IsNull();
@@ -995,7 +1022,9 @@ public sealed class KafkaShareConsumerServiceTests
         },
             options: new KafkaShareConsumerServiceOptions { DrainOnShutdown = false, RenewalInterval = TimeSpan.FromMilliseconds(5) },
             deadLetterOptions: new DeadLetterOptions { RetryTopics = new RetryTopicOptions { Delays = [TimeSpan.FromSeconds(1)] } })
-        { Producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>() };
+        {
+            Producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>()
+        };
         await service.StartAsync(default);
         await consumer.Renewed.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await service.StopAsync(default);

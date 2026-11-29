@@ -61,7 +61,10 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
     {
         (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         await using AdminClient owned = admin;
-        ValueTask<IReadOnlyDictionary<string, ShareGroupOffsetsResult>> query = admin.ListShareGroupOffsetsAsync(Specs(), new() { TimeoutMs = timeoutMs });
+        ValueTask<IReadOnlyDictionary<string, ShareGroupOffsetsResult>> query = admin.ListShareGroupOffsetsAsync(Specs(), new()
+        {
+            TimeoutMs = timeoutMs
+        });
         await Assert.That(query.IsCompletedSuccessfully).IsTrue();
         await Assert.That(await query).IsEmpty();
         await Assert.That(connection.ReceivedCalls()).IsEmpty();
@@ -198,7 +201,10 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
         connection.SendAsync<DescribeShareGroupOffsetsRequest, DescribeShareGroupOffsetsResponse>(Arg.Any<DescribeShareGroupOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(new DescribeShareGroupOffsetsResponse { Groups = [Group("duplicate"), Group("duplicate"), Group("selected"), Group("unrequested")] }));
         Dictionary<string, ListShareGroupOffsetsSpec> specs = Specs("missing", "duplicate", "selected");
-        specs["selected"] = new() { TopicPartitions = [Partition, new("input", 2)] };
+        specs["selected"] = new()
+        {
+            TopicPartitions = [Partition, new("input", 2)]
+        };
         IReadOnlyDictionary<string, ShareGroupOffsetsResult> result = await admin.ListShareGroupOffsetsAsync(specs);
         await Assert.That(result.Count).IsEqualTo(3);
         await Assert.That(result["missing"].ErrorCode).IsEqualTo(ErrorCode.UnknownServerError);
@@ -214,7 +220,10 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
         await using AdminClient owned = admin;
         await Assert.That(await admin.ListShareGroupOffsetsAsync(Specs())).IsEmpty();
         Dictionary<string, ListShareGroupOffsetsSpec> specs = Specs("none");
-        specs["none"] = new() { TopicPartitions = [] };
+        specs["none"] = new()
+        {
+            TopicPartitions = []
+        };
         IReadOnlyDictionary<string, ShareGroupOffsetsResult> result = await admin.ListShareGroupOffsetsAsync(specs);
         await Assert.That(result["none"].Offsets).IsEmpty();
         await Assert.That(connection.ReceivedCalls()).IsEmpty();
@@ -240,7 +249,10 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
             return new FindCoordinatorResponse { Coordinators = [] };
         }
 
-        Task<IReadOnlyDictionary<string, ShareGroupOffsetsResult>> pending = admin.ListShareGroupOffsetsAsync(Specs("wait"), new() { TimeoutMs = 30000 }, cancellation.Token).AsTask();
+        Task<IReadOnlyDictionary<string, ShareGroupOffsetsResult>> pending = admin.ListShareGroupOffsetsAsync(Specs("wait"), new()
+        {
+            TimeoutMs = 30000
+        }, cancellation.Token).AsTask();
         if (await Task.WhenAny(entered.Task, pending) == pending)
         {
             await pending;
@@ -406,6 +418,11 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
             metadata.SetApiVersion(ApiKey.DescribeShareGroupOffsets, 0, version);
         }
 
-        return (new AdminClient(new() { BootstrapServers = ["localhost:9092"], RetryBackoffMs = 1, RetryBackoffMaxMs = 1 }, pool, metadata, ownsResources: true), connection);
+        return (new AdminClient(new()
+        {
+            BootstrapServers = ["localhost:9092"],
+            RetryBackoffMs = 1,
+            RetryBackoffMaxMs = 1
+        }, pool, metadata, ownsResources: true), connection);
     }
 }

@@ -18,7 +18,10 @@ internal readonly record struct RoundTripMessage(
     /// </summary>
     public RoundTripMessage Retain()
     {
-        return this with { Value = Value.ToArray() };
+        return this with
+        {
+            Value = Value.ToArray()
+        };
     }
 }
 

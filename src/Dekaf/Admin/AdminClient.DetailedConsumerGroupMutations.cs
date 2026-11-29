@@ -279,7 +279,13 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                     pending.RemoveRange(retained, pending.Count - retained);
                 }
 
-                return new() { GroupId = groupId, GenerationIdOrMemberEpoch = -1, MemberId = string.Empty, Topics = requests };
+                return new()
+                {
+                    GroupId = groupId,
+                    GenerationIdOrMemberEpoch = -1,
+                    MemberId = string.Empty,
+                    Topics = requests
+                };
 
                 void ExcludeTopic(string name, KafkaException exception)
                 {
@@ -367,16 +373,27 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                         topics.Add(item.Topic, topicPartitions = []);
                     }
 
-                    topicPartitions.Add(new() { PartitionIndex = item.Partition });
+                    topicPartitions.Add(new()
+                    {
+                        PartitionIndex = item.Partition
+                    });
                 }
 
                 var requests = new List<OffsetDeleteRequestTopic>(topics.Count);
                 foreach (KeyValuePair<string, List<OffsetDeleteRequestPartition>> topic in topics)
                 {
-                    requests.Add(new() { Name = topic.Key, Partitions = topic.Value });
+                    requests.Add(new()
+                    {
+                        Name = topic.Key,
+                        Partitions = topic.Value
+                    });
                 }
 
-                return new() { GroupId = groupId, Topics = requests };
+                return new()
+                {
+                    GroupId = groupId,
+                    Topics = requests
+                };
             },
             static (pending, response) =>
             {

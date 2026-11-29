@@ -65,13 +65,21 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
                 var topicList = new List<DescribeShareGroupOffsetsRequestTopic>(byTopic.Count);
                 foreach ((string? topic, List<int>? indexes) in byTopic)
                 {
-                    topicList.Add(new() { TopicName = topic, Partitions = indexes });
+                    topicList.Add(new()
+                    {
+                        TopicName = topic,
+                        Partitions = indexes
+                    });
                 }
 
                 topics = topicList;
             }
 
-            requestGroups.Add(groupId, new() { GroupId = groupId, Topics = topics });
+            requestGroups.Add(groupId, new()
+            {
+                GroupId = groupId,
+                Topics = topics
+            });
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -120,7 +128,10 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
                         short version = _metadataManager.GetNegotiatedApiVersion(lease.Connection, ApiKey.DescribeShareGroupOffsets,
                             DescribeShareGroupOffsetsRequest.LowestSupportedVersion, DescribeShareGroupOffsetsRequest.HighestSupportedVersion);
                         DescribeShareGroupOffsetsResponse response = await lease.Connection.SendAsync<DescribeShareGroupOffsetsRequest, DescribeShareGroupOffsetsResponse>(
-                            new() { Groups = groups }, version, attemptToken).ConfigureAwait(false);
+                            new()
+                            {
+                                Groups = groups
+                            }, version, attemptToken).ConfigureAwait(false);
                         attemptToken.ThrowIfCancellationRequested();
                         var responseGroups = new Dictionary<string, DescribeShareGroupOffsetsResponseGroup?>(StringComparer.Ordinal);
                         foreach (DescribeShareGroupOffsetsResponseGroup group in response.Groups)
@@ -232,7 +243,13 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
 
     internal static ShareGroupOffsetsResult ShareGroupOffsetsError(string groupId, ErrorCode errorCode, string? message = null)
     {
-        return new() { GroupId = groupId, ErrorCode = errorCode, ErrorMessage = message, Offsets = new Dictionary<TopicPartition, ShareGroupOffsetDescription>() };
+        return new()
+        {
+            GroupId = groupId,
+            ErrorCode = errorCode,
+            ErrorMessage = message,
+            Offsets = new Dictionary<TopicPartition, ShareGroupOffsetDescription>()
+        };
     }
 
     private static ShareGroupOffsetsResult MapShareGroupOffsets(DescribeShareGroupOffsetsResponseGroup group,
@@ -286,6 +303,12 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
             }
         }
 
-        return new() { GroupId = group.GroupId, ErrorCode = group.ErrorCode, ErrorMessage = group.ErrorMessage, Offsets = offsets };
+        return new()
+        {
+            GroupId = group.GroupId,
+            ErrorCode = group.ErrorCode,
+            ErrorMessage = group.ErrorMessage,
+            Offsets = offsets
+        };
     }
 }

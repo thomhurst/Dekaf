@@ -138,7 +138,10 @@ internal sealed class FastPathProducerSpy<TKey, TValue> : IKafkaProducer<TKey, T
                 message.Timestamp,
                 cancellationToken);
             CapturedBatchKeys.Add(message.Key);
-            results.Add(Result with { Offset = results.Count });
+            results.Add(Result with
+            {
+                Offset = results.Count
+            });
         }
 
         return Task.FromResult(results.ToArray());

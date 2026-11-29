@@ -99,7 +99,9 @@ public sealed class PooledCompletionSourceMetricsTests
             DekafMetrics.InlineContinuationExceptions.Add(100);
             DekafMetrics.CompletionSourceFaults.Add(100);
         })
-        { IsBackground = true };
+        {
+            IsBackground = true
+        };
         otherThread.Start();
         bool joined = otherThread.Join(TimeSpan.FromSeconds(10));
 

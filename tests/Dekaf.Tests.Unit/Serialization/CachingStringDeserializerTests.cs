@@ -12,12 +12,20 @@ public class CachingStringDeserializerTests
 
     private static SerializationContext KeyContext(string topic = "test")
     {
-        return new() { Topic = topic, Component = SerializationComponent.Key };
+        return new()
+        {
+            Topic = topic,
+            Component = SerializationComponent.Key
+        };
     }
 
     private static SerializationContext ValueContext(string topic = "test")
     {
-        return new() { Topic = topic, Component = SerializationComponent.Value };
+        return new()
+        {
+            Topic = topic,
+            Component = SerializationComponent.Value
+        };
     }
 
     private static ReadOnlyMemory<byte> ToUtf8(string value)

@@ -15,7 +15,10 @@ public sealed class InMemoryDetailedClientQuotaTests
         var entity = ClientQuotaEntity.For(ClientQuotaEntityComponent.User("alice"), ClientQuotaEntityComponent.ClientId(null));
         var equivalent = ClientQuotaEntity.For(ClientQuotaEntityComponent.ClientId(null), ClientQuotaEntityComponent.User("alice"));
         ClientQuotaAlteration[] alterations = [ClientQuotaAlteration.Set(entity, "consumer_byte_rate", 4096)];
-        await Assert.That((await client.AlterClientQuotasDetailedAsync(alterations, new() { ValidateOnly = true }))[equivalent].IsSuccess).IsTrue();
+        await Assert.That((await client.AlterClientQuotasDetailedAsync(alterations, new()
+        {
+            ValidateOnly = true
+        }))[equivalent].IsSuccess).IsTrue();
         await Assert.That((await client.DescribeClientQuotasAsync(ClientQuotaFilter.All())).Count).IsEqualTo(0);
         await Assert.That((await client.AlterClientQuotasDetailedAsync(alterations))[equivalent].IsSuccess).IsTrue();
         await Assert.That((await client.DescribeClientQuotasAsync(ClientQuotaFilter.All()))[equivalent]["consumer_byte_rate"]).IsEqualTo(4096);
@@ -92,7 +95,10 @@ public sealed class InMemoryDetailedClientQuotaTests
         var entity = ClientQuotaEntity.ForUser(null);
         ClientQuotaAlteration[] request = new[] { ClientQuotaAlteration.Set(entity, "consumer_byte_rate", 1024) };
         await Assert.That((await admin.AlterClientQuotasDetailedAsync(request))[entity].Outcome).IsEqualTo(AdminMutationOutcome.Unknown);
-        IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> timedOut = await admin.AlterClientQuotasDetailedAsync(request, new() { TimeoutMs = 0 });
+        IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> timedOut = await admin.AlterClientQuotasDetailedAsync(request, new()
+        {
+            TimeoutMs = 0
+        });
         await Assert.That(timedOut[entity].Outcome).IsEqualTo(AdminMutationOutcome.NotAttempted);
         await Assert.That(timedOut[entity].Exception).IsTypeOf<KafkaTimeoutException>();
         await Assert.That((await admin.DescribeClientQuotasAsync(ClientQuotaFilter.All())).Count).IsEqualTo(0);

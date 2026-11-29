@@ -34,7 +34,9 @@ internal static class PackedEpochSmoke
 
             var result = new ConsumeResult<string, string>("epoch", 0, 10, "key", "value",
                 null, 0, TimestampType.CreateTime, epoch)
-            { ProcessingIndex = PackedProcessingEpoch.IndexCapacity - 1 };
+            {
+                ProcessingIndex = PackedProcessingEpoch.IndexCapacity - 1
+            };
             if (result.LeaderEpoch != epoch || result.ProcessingIndex != PackedProcessingEpoch.IndexCapacity - 1)
             {
                 throw new InvalidOperationException("ConsumeResult lost its leader epoch or completion index.");

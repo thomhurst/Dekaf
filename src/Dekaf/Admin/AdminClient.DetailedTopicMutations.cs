@@ -35,8 +35,16 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
             new(ApiKey.DeleteTopics, DeleteTopicsRequest.LowestSupportedVersion, DeleteTopicsRequest.HighestSupportedVersion, nameof(DeleteTopicsAsync)),
             timeout,
             (pending, version, _) => version >= 6
-                ? new() { Topics = pending.Select(static name => new DeleteTopicState { Name = name }).ToArray(), TimeoutMs = timeout }
-                : new() { TopicNames = pending, TimeoutMs = timeout },
+                ? new()
+                {
+                    Topics = pending.Select(static name => new DeleteTopicState { Name = name }).ToArray(),
+                    TimeoutMs = timeout
+                }
+                : new()
+                {
+                    TopicNames = pending,
+                    TimeoutMs = timeout
+                },
             static (_, response) => MapMutationResults(response.Responses, static item => item.Name ?? string.Empty,
                 static item => item.ErrorCode, static item => item.ErrorMessage), cancellationToken);
     }
@@ -191,7 +199,11 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
                 foreach (KeyValuePair<int, IReadOnlyList<int>> pair in requested)
                 {
                     ArgumentOutOfRangeException.ThrowIfNegative(pair.Key);
-                    assignments.Add(new() { PartitionIndex = pair.Key, BrokerIds = CopyMutationReplicas(pair.Value) });
+                    assignments.Add(new()
+                    {
+                        PartitionIndex = pair.Key,
+                        BrokerIds = CopyMutationReplicas(pair.Value)
+                    });
                 }
             }
 
@@ -269,13 +281,21 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
                 topics.Add(item.Key.Topic, partitions = new());
             }
 
-            partitions.Add(new() { PartitionIndex = item.Key.Partition, Replicas = item.Value });
+            partitions.Add(new()
+            {
+                PartitionIndex = item.Key.Partition,
+                Replicas = item.Value
+            });
         }
 
         var result = new List<AlterPartitionReassignmentsRequestTopic>(topics.Count);
         foreach (KeyValuePair<string, List<AlterPartitionReassignmentsRequestPartition>> topic in topics)
         {
-            result.Add(new() { Name = topic.Key, Partitions = topic.Value });
+            result.Add(new()
+            {
+                Name = topic.Key,
+                Partitions = topic.Value
+            });
         }
 
         return result;

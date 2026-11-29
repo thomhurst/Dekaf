@@ -229,7 +229,11 @@ public class ShareConsumerConfigurationRegistrationTests
     [Arguments(true)]
     public async Task ConfigurationAndProviderOverload_RunsLazilyOnceAndRegistersForInitialization(bool keyed)
     {
-        IConfiguration configuration = Configuration(new() { ["BootstrapServers"] = "broker:9092", ["GroupId"] = "group" });
+        IConfiguration configuration = Configuration(new()
+        {
+            ["BootstrapServers"] = "broker:9092",
+            ["GroupId"] = "group"
+        });
         int calls = 0;
         var services = new ServiceCollection();
         services.AddDekaf(builder =>
@@ -268,7 +272,11 @@ public class ShareConsumerConfigurationRegistrationTests
     [Arguments(true)]
     public async Task ConfigurationAndProviderOverload_RegistersDeadLetterOptionsWithConfiguredServers(bool keyed)
     {
-        IConfiguration configuration = Configuration(new() { ["BootstrapServers"] = "config:9092", ["GroupId"] = "group" });
+        IConfiguration configuration = Configuration(new()
+        {
+            ["BootstrapServers"] = "config:9092",
+            ["GroupId"] = "group"
+        });
         var services = new ServiceCollection();
         services.AddDekaf(builder =>
         {
@@ -299,7 +307,11 @@ public class ShareConsumerConfigurationRegistrationTests
     [Arguments(true)]
     public async Task HostedConfigurationAndProviderOverload_ForwardsDeadLetterOptions(bool keyed)
     {
-        IConfiguration configuration = Configuration(new() { ["BootstrapServers"] = "config:9092", ["GroupId"] = "workers" });
+        IConfiguration configuration = Configuration(new()
+        {
+            ["BootstrapServers"] = "config:9092",
+            ["GroupId"] = "workers"
+        });
         var services = new ServiceCollection();
         services.AddDekaf(builder =>
         {
@@ -363,7 +375,11 @@ public class ShareConsumerConfigurationRegistrationTests
     [Arguments(true)]
     public async Task HostedConfigurationAndProviderOverload_RejectsDuplicateServiceAndKey(bool keyed)
     {
-        IConfiguration configuration = Configuration(new() { ["BootstrapServers"] = "broker:9092", ["GroupId"] = "workers" });
+        IConfiguration configuration = Configuration(new()
+        {
+            ["BootstrapServers"] = "broker:9092",
+            ["GroupId"] = "workers"
+        });
         var services = new ServiceCollection();
         DekafBuilder builder = null!;
         services.AddDekaf(dekaf =>
@@ -454,7 +470,11 @@ public class ShareConsumerConfigurationRegistrationTests
     [Test]
     public async Task ConfigurationBinding_WithoutClientId_UsesShareConsumerDefault()
     {
-        IConfiguration configuration = Configuration(new() { ["BootstrapServers"] = "broker:9092", ["GroupId"] = "workers" });
+        IConfiguration configuration = Configuration(new()
+        {
+            ["BootstrapServers"] = "broker:9092",
+            ["GroupId"] = "workers"
+        });
         var services = new ServiceCollection();
         services.AddDekaf(builder => builder.AddShareConsumer<string, string>(configuration));
         await using ServiceProvider provider = services.BuildServiceProvider();
@@ -494,7 +514,11 @@ public class ShareConsumerConfigurationRegistrationTests
     public async Task ConfigurationOverload_AcceptsNullCallbackWithDeadLetterQueue()
     {
         // A null callback must bind to the nullable configuration overload, not a provider-aware one.
-        IConfiguration configuration = Configuration(new() { ["BootstrapServers"] = "broker:9092", ["GroupId"] = "workers" });
+        IConfiguration configuration = Configuration(new()
+        {
+            ["BootstrapServers"] = "broker:9092",
+            ["GroupId"] = "workers"
+        });
         var services = new ServiceCollection();
         services.AddDekaf(builder => builder
             .AddShareConsumer<string, string>(configuration, null, dlq => dlq.WithTopicSuffix(".dlq"))
@@ -510,7 +534,11 @@ public class ShareConsumerConfigurationRegistrationTests
     [Arguments(true)]
     public async Task HostedConfigurationAndProviderOverload_DefaultsToExplicitAcknowledgement(bool keyed)
     {
-        IConfiguration configuration = Configuration(new() { ["BootstrapServers"] = "broker:9092", ["GroupId"] = "workers" });
+        IConfiguration configuration = Configuration(new()
+        {
+            ["BootstrapServers"] = "broker:9092",
+            ["GroupId"] = "workers"
+        });
         var services = new ServiceCollection();
         services.AddSingleton(new Settings("worker-client"));
         services.AddDekaf(builder =>

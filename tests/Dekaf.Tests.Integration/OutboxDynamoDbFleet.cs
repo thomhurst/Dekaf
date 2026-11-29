@@ -359,7 +359,10 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
 
     private static AttributeValue Ticks(DateTimeOffset time)
     {
-        return new() { N = time.UtcTicks.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+        return new()
+        {
+            N = time.UtcTicks.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        };
     }
 
     /// <summary>A crash: the relay stops without a word. Its leases and heartbeat stay behind.</summary>

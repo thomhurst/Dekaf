@@ -279,7 +279,10 @@ public sealed class InterceptorTests(KafkaTestContainer kafka) : KafkaIntegratio
             Headers headers = message.Headers ?? new Headers();
             headers.Add("trace-id", traceId);
 
-            return message with { Headers = headers };
+            return message with
+            {
+                Headers = headers
+            };
         }
 
         public void OnAcknowledgement(RecordMetadata metadata, Exception? exception)
@@ -323,7 +326,10 @@ public sealed class InterceptorTests(KafkaTestContainer kafka) : KafkaIntegratio
         {
             Headers headers = message.Headers ?? new Headers();
             headers.Add(headerKey, headerValue);
-            return message with { Headers = headers };
+            return message with
+            {
+                Headers = headers
+            };
         }
 
         public void OnAcknowledgement(RecordMetadata metadata, Exception? exception)

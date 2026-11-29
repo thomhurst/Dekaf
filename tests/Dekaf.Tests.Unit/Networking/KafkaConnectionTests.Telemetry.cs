@@ -182,6 +182,10 @@ public sealed partial class KafkaConnectionTests
 
     private static ApiVersionsRequest TelemetryControlRequest()
     {
-        return new() { ClientSoftwareName = "test", ClientSoftwareVersion = "1.0" };
+        return new()
+        {
+            ClientSoftwareName = "test",
+            ClientSoftwareVersion = "1.0"
+        };
     }
 }
