@@ -87,6 +87,29 @@ public sealed class AdminClientWaitForTopicsTests
     }
 
     [Test]
+    [Arguments(2)]
+    [Arguments(-1)]
+    public async Task WaitForTopicsAsync_RefreshReportsLeaderlessAtCachedEpoch_IsNotReady(int leaderEpoch)
+    {
+        // The cache saw the topic ready (leader 1, epoch 2). A later response reports partition 1
+        // leaderless at the same or an unknown epoch: routing keeps the cached leader, but the
+        // wait must not report the topic ready.
+        bool leaderless = false;
+        (AdminClient admin, ConcurrentQueue<MetadataRequest> _) = CreateAdmin(() => leaderless
+            ? CreateLeaderlessAtEpochResponse(leaderEpoch)
+            : CreateMetadataResponse(TopicState.Ready));
+        await admin.WaitForTopicsAsync([TopicName]);
+        leaderless = true;
+
+        KafkaTimeoutException? error = await Assert.ThrowsAsync<KafkaTimeoutException>(() => admin.WaitForTopicsAsync(
+            [TopicName],
+            new WaitForTopicsOptions { TimeoutMs = 200 }).AsTask());
+
+        await Assert.That(((KafkaException)error!.InnerException!).ErrorCode).IsEqualTo(ErrorCode.LeaderNotAvailable);
+        await Assert.That(error.InnerException!.Message).Contains("Partition 1");
+    }
+
+    [Test]
     public async Task WaitForTopicsAsync_EveryBrokerBrieflyUnreachable_KeepsWaiting()
     {
         int failuresLeft = 3;
@@ -228,6 +251,27 @@ public sealed class AdminClientWaitForTopicsTests
                 TopicState.NoLeader => [CreateTopic(ErrorCode.None, [CreatePartition(0, leaderId: 1), CreatePartition(1, leaderId: -1)])],
                 _ => [CreateTopic(ErrorCode.None, [CreatePartition(0, leaderId: 1), CreatePartition(1, leaderId: 1)])],
             }
+        };
+    }
+
+    private static MetadataResponse CreateLeaderlessAtEpochResponse(int leaderEpoch)
+    {
+        var leaderless = new PartitionMetadata
+        {
+            PartitionIndex = 1,
+            LeaderId = -1,
+            LeaderEpoch = leaderEpoch,
+            ReplicaNodes = [1],
+            IsrNodes = [1],
+            OfflineReplicas = [],
+            ErrorCode = ErrorCode.LeaderNotAvailable
+        };
+        return new()
+        {
+            Brokers = [new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 }],
+            ClusterId = "test-cluster",
+            ControllerId = 1,
+            Topics = [CreateTopic(ErrorCode.None, [CreatePartition(0, leaderId: 1), leaderless])]
         };
     }
 

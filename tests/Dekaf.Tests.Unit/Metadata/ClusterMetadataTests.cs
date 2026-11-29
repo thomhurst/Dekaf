@@ -392,6 +392,41 @@ public sealed class ClusterMetadataTests
     }
 
     [Test]
+    [Arguments(5)]
+    [Arguments(-1)]
+    public async Task Update_LeaderlessAtCachedOrUnknownEpoch_KeepsLeaderAndRecordsLeaderless(int leaderEpoch)
+    {
+        var metadata = new ClusterMetadata();
+        metadata.Update(CreateMetadataResponse());
+
+        metadata.Update(CreateMetadataResponse(partition0LeaderId: -1, partition0LeaderEpoch: leaderEpoch));
+
+        PartitionInfo? partition = metadata.GetPartitionInfo("test-topic", 0);
+        await Assert.That(partition!.LeaderId).IsEqualTo(1);
+        await Assert.That(partition.LeaderEpoch).IsEqualTo(5);
+        await Assert.That(metadata.GetPartitionLeader("test-topic", 0)!.NodeId).IsEqualTo(1);
+        await Assert.That(partition.LatestRefreshReportedNoLeader).IsTrue();
+        await Assert.That(metadata.GetPartitionInfo("test-topic", 1)!.LatestRefreshReportedNoLeader).IsFalse();
+
+        metadata.Update(CreateMetadataResponse());
+
+        await Assert.That(metadata.GetPartitionInfo("test-topic", 0)!.LatestRefreshReportedNoLeader).IsFalse();
+    }
+
+    [Test]
+    public async Task Update_StaleLeaderEpochWithLeader_DoesNotRecordLeaderless()
+    {
+        var metadata = new ClusterMetadata();
+        metadata.Update(CreateMetadataResponse());
+
+        metadata.Update(CreateMetadataResponse(partition0LeaderId: 2, partition0LeaderEpoch: 4));
+
+        PartitionInfo? partition = metadata.GetPartitionInfo("test-topic", 0);
+        await Assert.That(partition!.LeaderId).IsEqualTo(1);
+        await Assert.That(partition.LatestRefreshReportedNoLeader).IsFalse();
+    }
+
+    [Test]
     public async Task GetPartitionInfo_HighPartitionIndex_ReturnsPartition()
     {
         var metadata = new ClusterMetadata();

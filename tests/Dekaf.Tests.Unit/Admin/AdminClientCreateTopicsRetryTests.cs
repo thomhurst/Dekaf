@@ -269,6 +269,61 @@ public sealed class AdminClientCreateTopicsRetryTests
             Arg.Any<CreateTopicsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>());
     }
 
+    [Test]
+    [Arguments(1)]
+    [Arguments(-1)]
+    public async Task CreateTopicsAsync_RefreshReportsLeaderlessAtCachedEpoch_KeepsWaitingForLeader(int leaderEpoch)
+    {
+        // The cache already holds the topic with leader 1 at epoch 1. Responses that report the
+        // partition leaderless at that (or an unknown) epoch keep the cached leader for routing,
+        // but the create must keep waiting until a response reports a leader.
+        (AdminClient admin, IKafkaConnection connection, MetadataManager metadata) = CreateAdminWithMockConnection();
+        int leaderlessResponses = 2;
+        int metadataRequests = 0;
+        connection.SendAsync<MetadataRequest, MetadataResponse>(
+                Arg.Any<MetadataRequest>(),
+                Arg.Any<short>(),
+                Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                Interlocked.Increment(ref metadataRequests);
+                MetadataResponse response = CreateMetadataResponse();
+                if (Interlocked.Decrement(ref leaderlessResponses) >= 0)
+                {
+                    PartitionMetadata partition = response.Topics[0].Partitions[0];
+                    response = CreateMetadataResponse(partitions: [
+                        new PartitionMetadata
+                        {
+                            PartitionIndex = partition.PartitionIndex,
+                            LeaderId = -1,
+                            LeaderEpoch = leaderEpoch,
+                            ReplicaNodes = partition.ReplicaNodes,
+                            IsrNodes = partition.IsrNodes,
+                            OfflineReplicas = [],
+                            ErrorCode = ErrorCode.LeaderNotAvailable
+                        }
+                    ]);
+                }
+
+                return ValueTask.FromResult(response);
+            });
+        connection.SendAsync<CreateTopicsRequest, CreateTopicsResponse>(
+                Arg.Any<CreateTopicsRequest>(),
+                Arg.Any<short>(),
+                Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(new CreateTopicsResponse
+            {
+                Topics = [new CreateTopicsResponseTopic { Name = TopicName, ErrorCode = ErrorCode.None }]
+            }));
+
+        await admin.CreateTopicsAsync([new NewTopic { Name = TopicName, NumPartitions = 1 }]);
+
+        await Assert.That(metadataRequests).IsGreaterThanOrEqualTo(3);
+        PartitionInfo? partitionInfo = metadata.Metadata.GetPartitionInfo(TopicName, 0);
+        await Assert.That(partitionInfo!.LeaderId).IsEqualTo(1);
+        await Assert.That(partitionInfo.LatestRefreshReportedNoLeader).IsFalse();
+    }
+
     private static async ValueTask<MetadataResponse> WaitForCancellationAsync(CancellationToken token)
     {
         await Task.Delay(Timeout.Infinite, token);
@@ -325,7 +380,7 @@ public sealed class AdminClientCreateTopicsRetryTests
         return (admin, connection, metadataManager);
     }
 
-    private static MetadataResponse CreateMetadataResponse(int controllerId = 1)
+    private static MetadataResponse CreateMetadataResponse(int controllerId = 1, IReadOnlyList<PartitionMetadata>? partitions = null)
     {
         return new()
         {
@@ -346,7 +401,7 @@ public sealed class AdminClientCreateTopicsRetryTests
                 {
                     Name = TopicName,
                     ErrorCode = ErrorCode.None,
-                    Partitions =
+                    Partitions = partitions ??
                     [
                         new PartitionMetadata
                         {

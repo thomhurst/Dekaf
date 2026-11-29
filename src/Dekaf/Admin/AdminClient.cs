@@ -684,8 +684,11 @@ public sealed partial class AdminClient :
 
         foreach (PartitionInfo partition in topic.Partitions)
         {
+            // LatestRefreshReportedNoLeader: the cache kept an earlier leader, but the latest
+            // response reported this partition leaderless at the same (or an unknown) epoch.
             if (partition.LeaderId < 0 ||
-                partition.ErrorCode is Protocol.ErrorCode.LeaderNotAvailable)
+                partition.ErrorCode is Protocol.ErrorCode.LeaderNotAvailable ||
+                partition.LatestRefreshReportedNoLeader)
             {
                 return new KafkaException(Protocol.ErrorCode.LeaderNotAvailable,
                     $"Partition {partition.PartitionIndex} of topic '{topicName}' has no leader yet.");
