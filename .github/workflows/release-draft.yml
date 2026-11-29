@@ -53,19 +53,29 @@ jobs:
           fetch-depth: 0  # Required for GitVersion
           persist-credentials: false
 
+      # GitVersion turns every remote-tracking branch into a local branch on CI, three git
+      # processes per branch. With full history that is over a thousand branches, which hangs
+      # GitVersion 7 past the job timeout. Versions come from tags and main, so keep only main.
+      - name: Keep only main's remote-tracking branch
+        run: |
+          git for-each-ref --format='delete %(refname)' refs/remotes/origin \
+            | { grep -v -x -e 'delete refs/remotes/origin/main' -e 'delete refs/remotes/origin/HEAD' || true; } \
+            | git update-ref --no-deref --stdin
+
       - name: Setup .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
       - name: Install GitVersion
-        uses: gittools/actions/gitversion/setup@7417b1089e2c7de93510f1901d656ddf60bb024f # v4.7.0
+        uses: gittools/actions/gitversion/setup@389fe43e6b0189b98c40c43553070ac029304635 # v5.0.0
         with:
-          versionSpec: '6.x'
+          versionSpec: '7.0.x'
 
       - name: Determine Version
         id: gitversion
-        uses: gittools/actions/gitversion/execute@7417b1089e2c7de93510f1901d656ddf60bb024f # v4.7.0
+        timeout-minutes: 5
+        uses: gittools/actions/gitversion/execute@389fe43e6b0189b98c40c43553070ac029304635 # v5.0.0
 
       - name: Update draft release
         env:

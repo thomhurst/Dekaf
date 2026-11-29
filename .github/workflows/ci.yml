@@ -179,6 +179,15 @@ jobs:
         with:
           fetch-depth: 0  # Required for GitVersion
 
+      # GitVersion turns every remote-tracking branch into a local branch on CI, three git
+      # processes per branch. With full history that is over a thousand branches, which hangs
+      # GitVersion 7 past the job timeout. Versions come from tags and main, so keep only main.
+      - name: Keep only main's remote-tracking branch
+        run: |
+          git for-each-ref --format='delete %(refname)' refs/remotes/origin \
+            | { grep -v -x -e 'delete refs/remotes/origin/main' -e 'delete refs/remotes/origin/HEAD' || true; } \
+            | git update-ref --no-deref --stdin
+
       - name: Setup .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -194,14 +203,15 @@ jobs:
 
       - name: Install GitVersion
         if: github.event_name != 'release'
-        uses: gittools/actions/gitversion/setup@220647997b450f3e9364b6cf6a357197f17d924b # v4.7.2
+        uses: gittools/actions/gitversion/setup@389fe43e6b0189b98c40c43553070ac029304635 # v5.0.0
         with:
-          versionSpec: '6.x'
+          versionSpec: '7.0.x'
 
       - name: Determine Version
         if: github.event_name != 'release'
         id: gitversion
-        uses: gittools/actions/gitversion/execute@220647997b450f3e9364b6cf6a357197f17d924b # v4.7.2
+        timeout-minutes: 5
+        uses: gittools/actions/gitversion/execute@389fe43e6b0189b98c40c43553070ac029304635 # v5.0.0
         continue-on-error: true  # Don't fail if GitVersion has issues on PR branches
 
       # GitVersion's version, or the release's tag when a release is published (which also

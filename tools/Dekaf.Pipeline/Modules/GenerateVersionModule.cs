@@ -8,7 +8,7 @@ public record VersionInfo(string SemVer, string? NuGetVersion);
 
 public class GenerateVersionModule : Module<VersionInfo>
 {
-    protected override async Task<VersionInfo> ExecuteAsync(IModuleContext context, CancellationToken cancellationToken)
+    protected override Task<VersionInfo> ExecuteAsync(IModuleContext context, CancellationToken cancellationToken)
     {
         // In CI, .github/scripts/resolve-version.sh has already chosen the version and exported it
         // as DEKAF_VERSION: the tag of a published release, or the version GitVersion computed for
@@ -18,7 +18,7 @@ public class GenerateVersionModule : Module<VersionInfo>
         if (!string.IsNullOrEmpty(resolvedVersion))
         {
             context.Logger.LogInformation("Using the version CI resolved: {SemVer}", resolvedVersion);
-            return new VersionInfo(resolvedVersion, resolvedVersion);
+            return Task.FromResult(new VersionInfo(resolvedVersion, resolvedVersion));
         }
 
         // A release must ship the version of its tag; never fall back to a computed one.
@@ -28,19 +28,14 @@ public class GenerateVersionModule : Module<VersionInfo>
                 "DEKAF_VERSION is not set on a release run; run .github/scripts/resolve-version.sh first.");
         }
 
-        // Local development, or a CI run where GitVersion failed: run GitVersion directly. SemVer
-        // excludes the +build metadata (which NuGet ignores), so it is the value we pack.
-        try
-        {
-            ModularPipelines.Git.GitVersionInformation gitVersionInformation = await context.Tools.Git.Versioning.GetVersioningInformationAsync(cancellationToken);
-            string semVer = gitVersionInformation.SemVer ?? gitVersionInformation.FullSemVer ?? "1.0.0";
-            context.Logger.LogInformation("Version is: {SemVer}", semVer);
-            return new VersionInfo(semVer, semVer);
-        }
-        catch (Exception ex)
-        {
-            context.Logger.LogWarning(ex, "GitVersion failed, using fallback version");
-            return new VersionInfo("0.0.1-local", "0.0.1-local");
-        }
+        // Local development, or a CI run where GitVersion failed: use the version GitVersion.MsBuild
+        // compiled into this pipeline. It runs the GitVersion version pinned in Directory.Packages.props
+        // against this repository's GitVersion.yml, so it understands the config the CI action reads.
+        // ModularPipelines.Git's GetVersioningInformationAsync is not used: it installs its own pinned
+        // GitVersion.Tool, which can lag the config format. SemVer excludes the +build metadata (which
+        // NuGet ignores), so it is the value we pack.
+        string semVer = GitVersionInformation.SemVer;
+        context.Logger.LogInformation("Version is: {SemVer}", semVer);
+        return Task.FromResult(new VersionInfo(semVer, semVer));
     }
 }
