@@ -44,6 +44,7 @@ internal static class Socks5Handshake
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        proxy.GetCredentials(out string? username, out string? password);
 
         // Not every target honours the token on socket I/O (netstandard2.0), so disposing the
         // socket is what reliably aborts a stalled proxy. The caller disposes it on failure anyway.
@@ -55,7 +56,7 @@ internal static class Socks5Handshake
 
         try
         {
-            await NegotiateAuthenticationAsync(stream, buffer, proxy, cancellationToken).ConfigureAwait(false);
+            await NegotiateAuthenticationAsync(stream, buffer, username, password, cancellationToken).ConfigureAwait(false);
             await SendConnectAsync(stream, buffer, host, port, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (cancellationToken.IsCancellationRequested
@@ -73,10 +74,11 @@ internal static class Socks5Handshake
     private static async ValueTask NegotiateAuthenticationAsync(
         NetworkStream stream,
         byte[] buffer,
-        ProxyConfig proxy,
+        string? username,
+        string? password,
         CancellationToken cancellationToken)
     {
-        bool offerCredentials = proxy.Username is not null;
+        bool offerCredentials = username is not null;
         buffer[0] = Version;
         if (offerCredentials)
         {
@@ -102,7 +104,7 @@ internal static class Socks5Handshake
 
         if (method == MethodUsernamePassword && offerCredentials)
         {
-            await AuthenticateAsync(stream, buffer, proxy, cancellationToken).ConfigureAwait(false);
+            await AuthenticateAsync(stream, buffer, username!, password ?? string.Empty, cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -119,12 +121,11 @@ internal static class Socks5Handshake
     private static async ValueTask AuthenticateAsync(
         NetworkStream stream,
         byte[] buffer,
-        ProxyConfig proxy,
+        string username,
+        string password,
         CancellationToken cancellationToken)
     {
-        // Lengths are validated by ProxyConfig (1 to 255 and 0 to 255 UTF-8 bytes).
-        string username = proxy.Username!;
-        string password = proxy.Password ?? string.Empty;
+        // These strings were captured and validated before any handshake I/O.
         buffer[0] = UsernamePasswordVersion;
         int usernameLength = Encoding.UTF8.GetBytes(username, 0, username.Length, buffer, 2);
         buffer[1] = (byte)usernameLength;

@@ -104,16 +104,19 @@ public sealed class Socks5ProxyTests
     [Test]
     public async Task ConnectAsync_ViaProxy_WithCredentials_PerformsUsernamePasswordAuth()
     {
-        await using FakeSocks5Proxy proxy = FakeSocks5Proxy.Start(requireCredentials: ("alice", "s3cr\u00e9t"));
+        var credentials = new NetworkCredential("alice", "s3cr\u00e9t");
+        await using FakeSocks5Proxy proxy = FakeSocks5Proxy.Start(
+            requireCredentials: ("alice", "s3cr\u00e9t"),
+            onGreeting: () => credentials.Password = new string('p', 256));
         await using var connection = new KafkaConnection(
             "broker.example",
             9092,
             options: new ConnectionOptions
             {
                 ConnectionTimeout = s_timeout,
-                Proxy = new ProxyConfig($"socks5h://127.0.0.1:{proxy.Port}")
+                Proxy = new ProxyConfig($"socks5h://ignored:wrong@127.0.0.1:{proxy.Port}")
                 {
-                    Credentials = new NetworkCredential("alice", "s3cr\u00e9t")
+                    Credentials = credentials
                 }
             });
 
@@ -311,6 +314,28 @@ public sealed class Socks5ProxyTests
     }
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Handshake_MutatedOversizedCredentials_RejectsBeforeIo(bool mutateUsername)
+    {
+        var credentials = new NetworkCredential("alice", "pw");
+        var config = new ProxyConfig("socks5h://proxy.example") { Credentials = credentials };
+        if (mutateUsername)
+        {
+            credentials.UserName = new string('u', 256);
+        }
+        else
+        {
+            credentials.Password = new string('p', 256);
+        }
+
+        using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        ArgumentException? exception = await Assert.That(() => Socks5Handshake.ConnectAsync(socket, config, "broker.example", 9092, CancellationToken.None).AsTask())
+            .Throws<ArgumentException>();
+        await Assert.That(exception!.ParamName).IsEqualTo(nameof(ProxyConfig.Credentials));
+    }
+
+    [Test]
     public async Task ProxyConfig_ExplicitCredentials_TakePrecedenceOverUserInfo()
     {
         var config = new ProxyConfig("socks5h://uri-user:uri-pw@proxy.example")
@@ -349,15 +374,17 @@ public sealed class Socks5ProxyTests
         private readonly TcpListener _listener;
         private readonly (string Username, string Password)? _credentials;
         private readonly byte _connectReply;
+        private readonly Action? _onGreeting;
         private readonly TaskCompletionSource<Request> _completion =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly Task _serveTask;
         private Socket? _socket;
 
-        private FakeSocks5Proxy((string, string)? credentials, byte connectReply)
+        private FakeSocks5Proxy((string, string)? credentials, byte connectReply, Action? onGreeting)
         {
             _credentials = credentials;
             _connectReply = connectReply;
+            _onGreeting = onGreeting;
             _listener = new TcpListener(IPAddress.Loopback, 0);
             _listener.Start();
             _serveTask = ServeAsync();
@@ -367,9 +394,9 @@ public sealed class Socks5ProxyTests
 
         public Task<Request> Completion => _completion.Task;
 
-        public static FakeSocks5Proxy Start((string, string)? requireCredentials = null, byte connectReply = 0x00)
+        public static FakeSocks5Proxy Start((string, string)? requireCredentials = null, byte connectReply = 0x00, Action? onGreeting = null)
         {
-            return new FakeSocks5Proxy(requireCredentials, connectReply);
+            return new FakeSocks5Proxy(requireCredentials, connectReply, onGreeting);
         }
 
         private async Task ServeAsync()
@@ -381,6 +408,7 @@ public sealed class Socks5ProxyTests
 
                 byte[] header = await ReadAsync(stream, 2);
                 byte[] methods = await ReadAsync(stream, header[1]);
+                _onGreeting?.Invoke();
                 byte selected = _credentials is null
                     ? (byte)0x00
                     : Array.IndexOf(methods, (byte)0x02) >= 0 ? (byte)0x02 : (byte)0xFF;

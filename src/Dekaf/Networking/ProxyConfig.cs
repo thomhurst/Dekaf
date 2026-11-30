@@ -157,6 +157,20 @@ public sealed class ProxyConfig
     internal string? Password => _credentials is not null ? _credentials.Password : _uriPassword;
 
     /// <summary>
+    /// Captures and validates credentials once for a handshake. NetworkCredential is mutable, so
+    /// initialization-time validation alone cannot protect the fixed-size authentication buffer.
+    /// </summary>
+    internal void GetCredentials(out string? username, out string? password)
+    {
+        username = Username;
+        password = Password;
+        if (username is not null)
+        {
+            ValidateSocksCredentials(username, password, nameof(Credentials));
+        }
+    }
+
+    /// <summary>
     /// Reads the proxy from the <c>all_proxy</c> or <c>ALL_PROXY</c> environment variable,
     /// checked in that order.
     /// </summary>
