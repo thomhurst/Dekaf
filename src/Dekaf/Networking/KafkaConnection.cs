@@ -696,6 +696,11 @@ public sealed partial class KafkaConnection :
         ProxyConfig proxy,
         CancellationToken cancellationToken)
     {
+        // The CONNECT request encodes the port as 16 bits. Reject what IPEndPoint would reject on the
+        // direct path instead of letting an unchecked cast wrap it to a different port.
+        ArgumentOutOfRangeException.ThrowIfNegative(_port);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(_port, IPEndPoint.MaxPort);
+
         IReadOnlyList<ClientDnsEndpoint> endpoints;
         try
         {

@@ -59,12 +59,34 @@ public sealed class Socks5ProxyTests
     }
 
     [Test]
-    public async Task ConnectAsync_ViaProxy_IpLiteralBroker_UsesIPv4AddressType()
+    [Arguments(65537)]
+    [Arguments(-1)]
+    public async Task ConnectAsync_ViaProxy_OutOfRangeBrokerPort_ThrowsBeforeContactingProxy(int port)
+    {
+        await using FakeSocks5Proxy proxy = FakeSocks5Proxy.Start();
+        await using var connection = new KafkaConnection(
+            "broker.example",
+            port,
+            options: new ConnectionOptions
+            {
+                ConnectionTimeout = s_timeout,
+                Proxy = new ProxyConfig($"socks5h://127.0.0.1:{proxy.Port}")
+            });
+
+        await Assert.That(() => connection.ConnectAsync().AsTask()).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(proxy.Completion.IsCompleted).IsFalse();
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(9092)]
+    [Arguments(65535)]
+    public async Task ConnectAsync_ViaProxy_IpLiteralBroker_UsesIPv4AddressType(int port)
     {
         await using FakeSocks5Proxy proxy = FakeSocks5Proxy.Start();
         await using var connection = new KafkaConnection(
             "10.1.2.3",
-            9092,
+            port,
             options: new ConnectionOptions
             {
                 ConnectionTimeout = s_timeout,
@@ -76,6 +98,7 @@ public sealed class Socks5ProxyTests
 
         await Assert.That(request.AddressType).IsEqualTo((byte)0x01);
         await Assert.That(request.Host).IsEqualTo("10.1.2.3");
+        await Assert.That(request.Port).IsEqualTo(port);
     }
 
     [Test]
