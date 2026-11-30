@@ -33,7 +33,7 @@ internal static class Socks5Handshake
     /// </summary>
     public static async ValueTask ConnectAsync(
         Socket socket,
-        Socks5ProxyConfig proxy,
+        ProxyConfig proxy,
         string host,
         int port,
         CancellationToken cancellationToken)
@@ -68,7 +68,7 @@ internal static class Socks5Handshake
     private static async ValueTask NegotiateAuthenticationAsync(
         NetworkStream stream,
         byte[] buffer,
-        Socks5ProxyConfig proxy,
+        ProxyConfig proxy,
         CancellationToken cancellationToken)
     {
         bool offerCredentials = proxy.Username is not null;
@@ -105,7 +105,7 @@ internal static class Socks5Handshake
         {
             throw new AuthenticationException(offerCredentials
                 ? "SOCKS5 proxy rejected both no-authentication and username/password authentication."
-                : "SOCKS5 proxy requires authentication; configure Socks5ProxyConfig.Username and Password.");
+                : "SOCKS5 proxy requires authentication; set ProxyConfig.Credentials or user info in the proxy URI.");
         }
 
         throw new IOException($"SOCKS5 proxy selected authentication method 0x{method:X2}, which was not offered.");
@@ -114,10 +114,10 @@ internal static class Socks5Handshake
     private static async ValueTask AuthenticateAsync(
         NetworkStream stream,
         byte[] buffer,
-        Socks5ProxyConfig proxy,
+        ProxyConfig proxy,
         CancellationToken cancellationToken)
     {
-        // Lengths are validated by Socks5ProxyConfig (1 to 255 and 0 to 255 UTF-8 bytes).
+        // Lengths are validated by ProxyConfig (1 to 255 and 0 to 255 UTF-8 bytes).
         string username = proxy.Username!;
         string password = proxy.Password ?? string.Empty;
         buffer[0] = UsernamePasswordVersion;

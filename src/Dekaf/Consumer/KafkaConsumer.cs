@@ -2447,7 +2447,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 SendBufferSize = options.SocketSendBufferBytes,
                 ReceiveBufferSize = options.SocketReceiveBufferBytes,
                 ClientDnsLookup = options.ClientDnsLookup,
-                Socks5Proxy = options.Socks5Proxy,
+                Proxy = options.Proxy,
                 DnsResolver = options.DnsResolver
             },
             loggerFactory,

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Reflection;
 using Dekaf.Admin;
 using Dekaf.Consumer;
@@ -7,83 +8,88 @@ using Dekaf.Producer;
 namespace Dekaf.Tests.Unit.Builder;
 
 [NotInParallel("AllProxyEnvironment")]
-public sealed class Socks5ProxyBuilderTests
+public sealed class ProxyBuilderTests
 {
     [Test]
-    public async Task WithSocks5Proxy_NoArguments_ReadsAllProxyEnvironmentVariable()
+    public async Task FromEnvironment_ReadsAllProxyEnvironmentVariable()
     {
         using var environment = new ProxyEnvironment(upper: "socks5://user:pw@proxy.example:1081");
 
-        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
-            .WithBootstrapServers("localhost:9092")
-            .WithSocks5Proxy()
-            .Build();
+        ProxyConfig proxy = ProxyConfig.FromEnvironment();
 
-        Socks5ProxyConfig? proxy = GetPool(producer).EffectiveConnectionOptions.Socks5Proxy;
-        await Assert.That(proxy).IsNotNull();
-        await Assert.That(proxy!.Host).IsEqualTo("proxy.example");
+        await Assert.That(proxy.Uri).IsEqualTo(new Uri("socks5://user:pw@proxy.example:1081"));
+        await Assert.That(proxy.Host).IsEqualTo("proxy.example");
         await Assert.That(proxy.Port).IsEqualTo(1081);
         await Assert.That(proxy.Username).IsEqualTo("user");
         await Assert.That(proxy.Password).IsEqualTo("pw");
     }
 
     [Test]
-    public async Task WithSocks5Proxy_NoArguments_PrefersLowercaseAllProxy()
+    public async Task FromEnvironment_PrefersLowercaseAllProxy()
     {
         using var environment = new ProxyEnvironment(
-            lower: "socks5://lower.example:1080",
-            upper: "socks5://upper.example:1080");
+            lower: "socks5h://lower.example:1080",
+            upper: "socks5h://upper.example:1080");
+
+        await Assert.That(ProxyConfig.FromEnvironment().Host).IsEqualTo("lower.example");
+    }
+
+    [Test]
+    public async Task FromEnvironment_UnsetVariable_Throws()
+    {
+        using var environment = new ProxyEnvironment();
+
+        await Assert.That(() => ProxyConfig.FromEnvironment()).Throws<InvalidOperationException>();
+    }
+
+    [Test]
+    public async Task FromEnvironment_UnsupportedScheme_ThrowsNamingVariable()
+    {
+        using var environment = new ProxyEnvironment(upper: "http://proxy.example:3128");
+
+        InvalidOperationException? exception = await Assert.That(() => ProxyConfig.FromEnvironment())
+            .Throws<InvalidOperationException>();
+
+        await Assert.That(exception!.Message.Contains("ALL_PROXY", StringComparison.OrdinalIgnoreCase)).IsTrue();
+        await Assert.That(exception.InnerException).IsTypeOf<ArgumentException>();
+    }
+
+    [Test]
+    public async Task WithProxy_FromEnvironment_ConfiguresConnectionPool()
+    {
+        using var environment = new ProxyEnvironment(upper: "socks5h://env.example:1080");
 
         await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("group")
-            .WithSocks5Proxy()
+            .WithProxy(ProxyConfig.FromEnvironment())
             .Build();
 
-        await Assert.That(GetPool(consumer).EffectiveConnectionOptions.Socks5Proxy!.Host)
-            .IsEqualTo("lower.example");
+        await Assert.That(GetPool(consumer).EffectiveConnectionOptions.Proxy!.Host).IsEqualTo("env.example");
     }
 
     [Test]
-    public async Task WithSocks5Proxy_NoArguments_UnsetVariable_Throws()
+    public async Task WithProxy_ExplicitCredentials_OverrideUriUserInfo()
     {
-        using var environment = new ProxyEnvironment();
-
-        await Assert.That(() => Kafka.CreateProducer<string, string>().WithSocks5Proxy())
-            .Throws<InvalidOperationException>();
-        await Assert.That(() => Kafka.CreateAdminClient().WithSocks5Proxy())
-            .Throws<InvalidOperationException>();
-    }
-
-    [Test]
-    public async Task WithSocks5Proxy_NoArguments_NonSocksVariable_Throws()
-    {
-        using var environment = new ProxyEnvironment(upper: "http://proxy.example:3128");
-
-        InvalidOperationException? exception = await Assert.That(
-                () => Kafka.CreateConsumer<string, string>().WithSocks5Proxy())
-            .Throws<InvalidOperationException>();
-
-        await Assert.That(exception!.Message.Contains("ALL_PROXY", StringComparison.OrdinalIgnoreCase)).IsTrue();
-    }
-
-    [Test]
-    public async Task WithSocks5Proxy_ExplicitConfig_IgnoresEnvironment()
-    {
-        using var environment = new ProxyEnvironment(upper: "socks5://env.example:1080");
+        var config = new ProxyConfig("socks5h://uri-user:uri-pw@proxy.example:9050")
+        {
+            Credentials = new NetworkCredential("explicit-user", "explicit-pw")
+        };
 
         await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
-            .WithSocks5Proxy(new Socks5ProxyConfig { Host = "explicit.example", Port = 9050 })
+            .WithProxy(config)
             .Build();
 
-        Socks5ProxyConfig proxy = GetPool(producer).EffectiveConnectionOptions.Socks5Proxy!;
-        await Assert.That(proxy.Host).IsEqualTo("explicit.example");
+        ProxyConfig proxy = GetPool(producer).EffectiveConnectionOptions.Proxy!;
+        await Assert.That(proxy).IsSameReferenceAs(config);
         await Assert.That(proxy.Port).IsEqualTo(9050);
+        await Assert.That(proxy.Username).IsEqualTo("explicit-user");
+        await Assert.That(proxy.Password).IsEqualTo("explicit-pw");
     }
 
     [Test]
-    public async Task Builders_WithoutSocks5Proxy_DoNotReadEnvironment()
+    public async Task Builders_WithoutProxy_DoNotReadEnvironment()
     {
         using var environment = new ProxyEnvironment(upper: "socks5://env.example:1080");
 
@@ -91,34 +97,33 @@ public sealed class Socks5ProxyBuilderTests
             .WithBootstrapServers("localhost:9092")
             .Build();
 
-        await Assert.That(GetPool(producer).EffectiveConnectionOptions.Socks5Proxy).IsNull();
+        await Assert.That(GetPool(producer).EffectiveConnectionOptions.Proxy).IsNull();
     }
 
     [Test]
-    public async Task RootClient_WithSocks5Proxy_ConfiguresSharedConnectionPool()
+    public async Task RootClient_WithProxy_ConfiguresSharedConnectionPool()
     {
-        using var environment = new ProxyEnvironment(upper: "socks5://shared.example:1080");
+        var config = new ProxyConfig("socks5h://shared.example");
 
-        await using KafkaClient client = Kafka.Connect("localhost:9092", builder => builder.WithSocks5Proxy());
+        await using KafkaClient client = Kafka.Connect("localhost:9092", builder => builder.WithProxy(config));
         await using IKafkaProducer<string, string> producer = client.CreateProducer<string, string>().Build();
 
-        await Assert.That(GetPool(producer).EffectiveConnectionOptions.Socks5Proxy!.Host)
-            .IsEqualTo("shared.example");
-        await Assert.That(() => client.CreateProducer<string, string>().WithSocks5Proxy())
+        await Assert.That(GetPool(producer).EffectiveConnectionOptions.Proxy).IsSameReferenceAs(config);
+        await Assert.That(() => client.CreateProducer<string, string>().WithProxy(config))
             .Throws<InvalidOperationException>();
     }
 
     [Test]
-    public async Task AdminClient_WithSocks5Proxy_PropagatesToConnectionPool()
+    public async Task AdminClient_WithProxy_PropagatesToConnectionPool()
     {
-        var config = new Socks5ProxyConfig { Host = "proxy.example" };
+        var config = new ProxyConfig("socks5h://proxy.example");
 
         await using IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers("localhost:9092")
-            .WithSocks5Proxy(config)
+            .WithProxy(config)
             .Build();
 
-        await Assert.That(GetPool(admin).EffectiveConnectionOptions.Socks5Proxy).IsSameReferenceAs(config);
+        await Assert.That(GetPool(admin).EffectiveConnectionOptions.Proxy).IsSameReferenceAs(config);
     }
 
     private static ConnectionPool GetPool(object client)

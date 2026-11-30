@@ -912,9 +912,9 @@ public sealed class ProducerOptions
     } = 120000;
 
     /// <summary>
-    /// SOCKS5 proxy used to reach brokers, or null to connect directly.
+    /// Proxy used to reach brokers, or null to connect directly. See <see cref="ProxyConfig"/>.
     /// </summary>
-    public Socks5ProxyConfig? Socks5Proxy
+    public ProxyConfig? Proxy
     {
         get; init;
     }

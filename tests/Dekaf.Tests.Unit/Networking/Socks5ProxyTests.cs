@@ -24,7 +24,7 @@ public sealed class Socks5ProxyTests
             options: new ConnectionOptions
             {
                 ConnectionTimeout = s_timeout,
-                Socks5Proxy = new Socks5ProxyConfig { Host = "127.0.0.1", Port = proxy.Port }
+                Proxy = new ProxyConfig($"socks5h://127.0.0.1:{proxy.Port}")
             });
 
         await connection.ConnectAsync();
@@ -48,7 +48,7 @@ public sealed class Socks5ProxyTests
             options: new ConnectionOptions
             {
                 ConnectionTimeout = s_timeout,
-                Socks5Proxy = new Socks5ProxyConfig { Host = "127.0.0.1", Port = proxy.Port }
+                Proxy = new ProxyConfig($"socks5h://127.0.0.1:{proxy.Port}")
             });
 
         await connection.ConnectAsync();
@@ -68,12 +68,9 @@ public sealed class Socks5ProxyTests
             options: new ConnectionOptions
             {
                 ConnectionTimeout = s_timeout,
-                Socks5Proxy = new Socks5ProxyConfig
+                Proxy = new ProxyConfig($"socks5h://127.0.0.1:{proxy.Port}")
                 {
-                    Host = "127.0.0.1",
-                    Port = proxy.Port,
-                    Username = "alice",
-                    Password = "s3cr\u00e9t"
+                    Credentials = new NetworkCredential("alice", "s3cr\u00e9t")
                 }
             });
 
@@ -94,12 +91,9 @@ public sealed class Socks5ProxyTests
             options: new ConnectionOptions
             {
                 ConnectionTimeout = s_timeout,
-                Socks5Proxy = new Socks5ProxyConfig
+                Proxy = new ProxyConfig($"socks5h://127.0.0.1:{proxy.Port}")
                 {
-                    Host = "127.0.0.1",
-                    Port = proxy.Port,
-                    Username = "alice",
-                    Password = "wrong"
+                    Credentials = new NetworkCredential("alice", "wrong")
                 }
             });
 
@@ -117,7 +111,7 @@ public sealed class Socks5ProxyTests
             options: new ConnectionOptions
             {
                 ConnectionTimeout = s_timeout,
-                Socks5Proxy = new Socks5ProxyConfig { Host = "127.0.0.1", Port = proxy.Port }
+                Proxy = new ProxyConfig($"socks5h://127.0.0.1:{proxy.Port}")
             });
 
         await Assert.That(() => connection.ConnectAsync().AsTask()).Throws<AuthenticationException>();
@@ -133,7 +127,7 @@ public sealed class Socks5ProxyTests
             options: new ConnectionOptions
             {
                 ConnectionTimeout = s_timeout,
-                Socks5Proxy = new Socks5ProxyConfig { Host = "127.0.0.1", Port = proxy.Port }
+                Proxy = new ProxyConfig($"socks5h://127.0.0.1:{proxy.Port}")
             });
 
         SocketException? exception = await Assert.That(() => connection.ConnectAsync().AsTask())
@@ -157,7 +151,7 @@ public sealed class Socks5ProxyTests
             options: new ConnectionOptions
             {
                 ConnectionTimeout = TimeSpan.FromMilliseconds(200),
-                Socks5Proxy = new Socks5ProxyConfig { Host = "127.0.0.1", Port = port }
+                Proxy = new ProxyConfig($"socks5h://127.0.0.1:{port}")
             });
 
         await Assert.That(() => connection.ConnectAsync().AsTask()).Throws<OperationCanceledException>();
@@ -185,27 +179,11 @@ public sealed class Socks5ProxyTests
             options: new ConnectionOptions
             {
                 ConnectionTimeout = s_timeout,
-                Socks5Proxy = new Socks5ProxyConfig { Host = "127.0.0.1", Port = port }
+                Proxy = new ProxyConfig($"socks5h://127.0.0.1:{port}")
             });
 
         await Assert.That(() => connection.ConnectAsync().AsTask()).Throws<IOException>();
         await serve.WaitAsync(s_timeout);
-    }
-
-    [Test]
-    [Arguments("socks5://proxy.example:1081", "proxy.example", 1081, null, null)]
-    [Arguments("socks5h://proxy.example", "proxy.example", 1080, null, null)]
-    [Arguments("proxy.example:2000", "proxy.example", 2000, null, null)]
-    [Arguments("SOCKS5://user:p%40ss@10.0.0.1:9050", "10.0.0.1", 9050, "user", "p@ss")]
-    [Arguments("socks5://user@[::1]:1080", "::1", 1080, "user", null)]
-    public async Task Parse_AcceptsSocks5Uris(string value, string host, int port, string? username, string? password)
-    {
-        Socks5ProxyConfig config = Socks5ProxyConfig.Parse(value);
-
-        await Assert.That(config.Host).IsEqualTo(host);
-        await Assert.That(config.Port).IsEqualTo(port);
-        await Assert.That(config.Username).IsEqualTo(username);
-        await Assert.That(config.Password).IsEqualTo(password);
     }
 
     [Test]
@@ -233,7 +211,7 @@ public sealed class Socks5ProxyTests
             {
                 ConnectionTimeout = s_timeout,
                 DnsResolver = resolver,
-                Socks5Proxy = new Socks5ProxyConfig { Host = "proxy.example", Port = proxy.Port }
+                Proxy = new ProxyConfig($"socks5h://proxy.example:{proxy.Port}")
             });
 
         await connection.ConnectAsync();
@@ -249,26 +227,57 @@ public sealed class Socks5ProxyTests
     }
 
     [Test]
+    [Arguments("socks5://proxy.example:1081", "proxy.example", 1081, null, null)]
+    [Arguments("socks5h://proxy.example", "proxy.example", 1080, null, null)]
+    [Arguments("SOCKS5://user:p%40ss@10.0.0.1:9050", "10.0.0.1", 9050, "user", "p@ss")]
+    [Arguments("socks5h://user@[::1]:1080", "::1", 1080, "user", null)]
+    public async Task ProxyConfig_AcceptsSocks5Uris(string value, string host, int port, string? username, string? password)
+    {
+        var config = new ProxyConfig(value);
+
+        await Assert.That(config.Host).IsEqualTo(host);
+        await Assert.That(config.Port).IsEqualTo(port);
+        await Assert.That(config.Username).IsEqualTo(username);
+        await Assert.That(config.Password).IsEqualTo(password);
+        await Assert.That(new ProxyConfig(new Uri(value)).Uri).IsEqualTo(config.Uri);
+    }
+
+    [Test]
     [Arguments("http://proxy.example:3128")]
     [Arguments("socks4://proxy.example:1080")]
     [Arguments("socks5://")]
     [Arguments("socks5://proxy.example:0")]
-    public async Task Parse_RejectsNonSocks5Values(string value)
+    [Arguments("proxy.example:1080")]
+    [Arguments("not a uri")]
+    public async Task ProxyConfig_RejectsUnsupportedOrInvalidUris(string value)
     {
-        await Assert.That(() => Socks5ProxyConfig.Parse(value)).Throws<FormatException>();
+        await Assert.That(() => new ProxyConfig(value)).Throws<ArgumentException>();
     }
 
     [Test]
-    public async Task Config_RejectsInvalidValues()
+    public async Task ProxyConfig_RejectsRelativeUriAndInvalidCredentials()
     {
-        await Assert.That(() => new Socks5ProxyConfig { Host = " " }).Throws<ArgumentException>();
-        await Assert.That(() => new Socks5ProxyConfig { Host = "p", Port = 0 }).Throws<ArgumentOutOfRangeException>();
-        await Assert.That(() => new Socks5ProxyConfig { Host = "p", Username = new string('u', 256) })
+        await Assert.That(() => new ProxyConfig(new Uri("/proxy", UriKind.Relative))).Throws<ArgumentException>();
+        await Assert.That(() => new ProxyConfig("socks5h://p") { Credentials = new NetworkCredential("", "pw") })
             .Throws<ArgumentException>();
-        await Assert.That(() => new Socks5ProxyConfig { Host = "p", Password = new string('p', 256) })
+        await Assert.That(() => new ProxyConfig("socks5h://p") { Credentials = new NetworkCredential(new string('u', 256), "pw") })
             .Throws<ArgumentException>();
+        await Assert.That(() => new ProxyConfig("socks5h://p") { Credentials = new NetworkCredential("u", new string('p', 256)) })
+            .Throws<ArgumentException>();
+        await Assert.That(() => new ProxyConfig($"socks5h://{new string('u', 256)}@p")).Throws<ArgumentException>();
     }
 
+    [Test]
+    public async Task ProxyConfig_ExplicitCredentials_TakePrecedenceOverUserInfo()
+    {
+        var config = new ProxyConfig("socks5h://uri-user:uri-pw@proxy.example")
+        {
+            Credentials = new NetworkCredential("explicit-user", "explicit-pw")
+        };
+
+        await Assert.That(config.Username).IsEqualTo("explicit-user");
+        await Assert.That(config.Password).IsEqualTo("explicit-pw");
+    }
     private static string? GetResolvedTargetHost(KafkaConnection connection)
     {
         FieldInfo field = typeof(KafkaConnection).GetField("_resolvedTargetHost", BindingFlags.NonPublic | BindingFlags.Instance)!;

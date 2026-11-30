@@ -95,7 +95,7 @@ public sealed partial class AdminClient :
                 OAuthBearerTokenProvider = options.OAuthBearerTokenProvider,
                 OAuthBearerToken = options.OAuthBearerToken,
                 ClientDnsLookup = options.ClientDnsLookup,
-                Socks5Proxy = options.Socks5Proxy,
+                Proxy = options.Proxy,
                 AwsMskIamConfig = options.AwsMskIamConfig
             },
             loggerFactory);
@@ -7705,9 +7705,9 @@ public sealed class AdminClientOptions
     } = ClientDnsLookup.UseAllDnsIps;
 
     /// <summary>
-    /// SOCKS5 proxy used to reach brokers, or null to connect directly.
+    /// Proxy used to reach brokers, or null to connect directly. See <see cref="ProxyConfig"/>.
     /// </summary>
-    public Socks5ProxyConfig? Socks5Proxy
+    public ProxyConfig? Proxy
     {
         get; init;
     }
@@ -7783,7 +7783,7 @@ public sealed class AdminClientBuilder
     private int _metadataRecoveryRebootstrapTriggerMs = 300000;
     private ClientDnsLookup _clientDnsLookup = ClientDnsLookup.UseAllDnsIps;
     private int _bootstrapResolveTimeoutMs = 120000;
-    private Socks5ProxyConfig? _socks5Proxy;
+    private ProxyConfig? _proxy;
     private TimeSpan? _metadataMaxAge;
     private readonly Dictionary<string, ApplicationTelemetryMetric> _applicationMetrics = new(StringComparer.Ordinal);
     private bool _enableMetricsPush = true;
@@ -8216,27 +8216,15 @@ public sealed class AdminClientBuilder
     }
 
     /// <summary>
-    /// Routes every broker connection through a SOCKS5 proxy. The proxy resolves broker hostnames;
-    /// TLS SNI and certificate validation still use the broker hostname.
+    /// Routes every broker connection through <paramref name="proxy"/>. The proxy resolves broker
+    /// hostnames; TLS SNI and certificate validation still use the broker hostname. Use
+    /// <see cref="ProxyConfig.FromEnvironment"/> to read <c>ALL_PROXY</c>.
     /// </summary>
-    public AdminClientBuilder WithSocks5Proxy(Socks5ProxyConfig proxy)
+    public AdminClientBuilder WithProxy(ProxyConfig proxy)
     {
         ThrowIfClientOwnedConnectionSettings();
         ArgumentNullException.ThrowIfNull(proxy);
-        _socks5Proxy = proxy;
-        return this;
-    }
-
-    /// <summary>
-    /// Routes every broker connection through the SOCKS5 proxy named by the <c>ALL_PROXY</c>
-    /// (or <c>all_proxy</c>) environment variable, as <c>socks5://[user[:password]@]host[:port]</c>.
-    /// The variable is read when this method is called.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">The variable is unset or is not a SOCKS5 URI.</exception>
-    public AdminClientBuilder WithSocks5Proxy()
-    {
-        ThrowIfClientOwnedConnectionSettings();
-        _socks5Proxy = Socks5ProxyConfig.FromEnvironment();
+        _proxy = proxy;
         return this;
     }
 
@@ -8514,7 +8502,7 @@ public sealed class AdminClientBuilder
             MetadataClusterCheckEnabled = _metadataClusterCheckEnabled,
             MetadataRecoveryRebootstrapTriggerMs = _metadataRecoveryRebootstrapTriggerMs,
             ClientDnsLookup = _clientDnsLookup,
-            Socks5Proxy = _socks5Proxy,
+            Proxy = _proxy,
             BootstrapResolveTimeoutMs = _bootstrapResolveTimeoutMs,
             EnableMetricsPush = _enableMetricsPush,
             ApplicationMetrics = _applicationMetrics.Count > 0 ? _applicationMetrics.Values.ToArray() : []

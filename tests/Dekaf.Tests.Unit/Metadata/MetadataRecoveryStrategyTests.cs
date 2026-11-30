@@ -892,7 +892,7 @@ public sealed class MetadataRecoveryStrategyTests
             clientId: "test-client",
             connectionOptions: new ConnectionOptions
             {
-                Socks5Proxy = new Socks5ProxyConfig { Host = "proxy.example" }
+                Proxy = new ProxyConfig("socks5h://proxy.example")
             },
             connectionsPerBroker: 1,
             connectionFactory: static (_, _, _, _, _) => throw new InvalidOperationException("unused"));

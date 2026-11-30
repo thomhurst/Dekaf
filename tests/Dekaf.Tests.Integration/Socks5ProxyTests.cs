@@ -20,11 +20,11 @@ public class Socks5ProxyTests(Socks5ProxyKafkaContainer kafka)
     public async Task ProduceAndConsume_ThroughAuthenticatedProxy_RoundTripsRecords()
     {
         string topic = $"socks5-{Guid.NewGuid():N}";
-        Socks5ProxyConfig proxy = kafka.CreateProxyConfig();
+        ProxyConfig proxy = kafka.CreateProxyConfig();
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(Socks5ProxyKafkaContainer.BootstrapServers)
-            .WithSocks5Proxy(proxy)
+            .WithProxy(proxy)
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -35,7 +35,7 @@ public class Socks5ProxyTests(Socks5ProxyKafkaContainer kafka)
 
         await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(Socks5ProxyKafkaContainer.BootstrapServers)
-            .WithSocks5Proxy(proxy)
+            .WithProxy(proxy)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithFetchMaxWait(TimeSpan.FromMilliseconds(100))
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -73,7 +73,7 @@ public class Socks5ProxyTests(Socks5ProxyKafkaContainer kafka)
 
             await using IAdminClient admin = Kafka.CreateAdminClient()
                 .WithBootstrapServers(Socks5ProxyKafkaContainer.BootstrapServers)
-                .WithSocks5Proxy()
+                .WithProxy(ProxyConfig.FromEnvironment())
                 .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
                 .Build();
 
@@ -98,7 +98,7 @@ public class Socks5ProxyTests(Socks5ProxyKafkaContainer kafka)
         {
             await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
                 .WithBootstrapServers(Socks5ProxyKafkaContainer.BootstrapServers)
-                .WithSocks5Proxy(kafka.CreateProxyConfig(password: "wrong-password"))
+                .WithProxy(kafka.CreateProxyConfig(password: "wrong-password"))
                 .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
                 .BuildAsync(timeout.Token);
         }).Throws<AuthenticationException>();

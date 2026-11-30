@@ -352,7 +352,7 @@ public sealed partial class ConnectionPool :
             ConnectionsMaxIdleMs = options.ConnectionsMaxIdleMs,
             MaxInFlightRequestsPerConnection = options.MaxInFlightRequestsPerConnection,
             ClientDnsLookup = options.ClientDnsLookup,
-            Socks5Proxy = options.Socks5Proxy,
+            Proxy = options.Proxy,
             DnsResolver = options.DnsResolver
         };
     }

@@ -1,3 +1,4 @@
+using System.Net;
 using Dekaf.Networking;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
@@ -40,14 +41,11 @@ public sealed class Socks5ProxyKafkaContainer : IAsyncInitializer, IAsyncDisposa
         get; private set;
     }
 
-    public Socks5ProxyConfig CreateProxyConfig(string password = ProxyPassword)
+    public ProxyConfig CreateProxyConfig(string password = ProxyPassword)
     {
-        return new Socks5ProxyConfig
+        return new ProxyConfig($"socks5h://{ProxyHost}:{ProxyMappedPort}")
         {
-            Host = ProxyHost,
-            Port = ProxyMappedPort,
-            Username = ProxyUsername,
-            Password = password
+            Credentials = new NetworkCredential(ProxyUsername, password)
         };
     }
 

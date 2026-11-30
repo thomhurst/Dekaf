@@ -1970,9 +1970,9 @@ public sealed partial class MetadataManager : IAsyncDisposable
         var seen = new HashSet<(string Host, int Port, IPAddress? Address)>();
         var resolved = new List<(string Host, int Port, IPAddress? Address)>();
 
-        // Through a SOCKS5 proxy the proxy resolves broker names, so a local lookup would only
+        // Through a proxy, the proxy resolves broker names, so a local lookup would only
         // delay recovery on names this host may not resolve. Keep the hostnames as they are.
-        if (_connectionPool is ConnectionPool { EffectiveConnectionOptions.Socks5Proxy: not null })
+        if (_connectionPool is ConnectionPool { EffectiveConnectionOptions.Proxy: not null })
         {
             foreach ((string host, int port) in _bootstrapEndpoints)
             {

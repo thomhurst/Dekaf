@@ -628,9 +628,9 @@ public sealed partial class KafkaConnection :
 
     private async ValueTask<(Socket Socket, string TargetHost)> ConnectSocketAsync(CancellationToken cancellationToken)
     {
-        if (_options.Socks5Proxy is { } proxy)
+        if (_options.Proxy is { } proxy)
         {
-            return await ConnectViaSocks5ProxyAsync(proxy, cancellationToken).ConfigureAwait(false);
+            return await ConnectViaProxyAsync(proxy, cancellationToken).ConfigureAwait(false);
         }
 
         IReadOnlyList<ClientDnsEndpoint> endpoints;
@@ -692,8 +692,8 @@ public sealed partial class KafkaConnection :
     /// resolved by the proxy. Returns the broker hostname as the TLS target so SNI and certificate
     /// validation see the broker, not the proxy; <see cref="TlsConfig.TargetHost"/> still wins.
     /// </summary>
-    private async ValueTask<(Socket Socket, string TargetHost)> ConnectViaSocks5ProxyAsync(
-        Socks5ProxyConfig proxy,
+    private async ValueTask<(Socket Socket, string TargetHost)> ConnectViaProxyAsync(
+        ProxyConfig proxy,
         CancellationToken cancellationToken)
     {
         IReadOnlyList<ClientDnsEndpoint> endpoints;
@@ -5892,12 +5892,12 @@ public sealed class ConnectionOptions
     } = ClientDnsLookup.UseAllDnsIps;
 
     /// <summary>
-    /// SOCKS5 proxy used to reach brokers. When set, every broker connection dials the proxy and
-    /// sends a CONNECT for the broker hostname and port; the proxy resolves broker DNS, so
+    /// Proxy used to reach brokers. When set, every broker connection dials the proxy, which opens
+    /// the tunnel to the broker hostname and port and resolves broker DNS, so
     /// <see cref="ClientDnsLookup"/> applies only to the proxy host. TLS SNI and certificate
     /// validation use the broker hostname unless <see cref="Security.TlsConfig.TargetHost"/> overrides it.
     /// </summary>
-    public Socks5ProxyConfig? Socks5Proxy
+    public ProxyConfig? Proxy
     {
         get; init;
     }
