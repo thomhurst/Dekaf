@@ -91,6 +91,65 @@ public class Socks5ProxyTests(Socks5ProxyKafkaContainer kafka)
     }
 
     [Test]
+    public async Task ProduceAndConsume_TlsThroughProxy_ValidatesBrokerHostname()
+    {
+        // The broker certificate's only name is the broker alias, never the proxy host, so this
+        // passes only if TLS runs end to end inside the tunnel and validates the broker name.
+        string topic = $"socks5-tls-{Guid.NewGuid():N}";
+        ProxyConfig proxy = kafka.CreateProxyConfig();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(Socks5ProxyKafkaContainer.TlsBootstrapServers)
+            .WithProxy(proxy)
+            .UseTls(kafka.CreateTlsConfig())
+            .WithAcks(Acks.All)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync(timeout.Token);
+
+        RecordMetadata produced = await producer.ProduceAsync(topic, "key", "tls-value", timeout.Token);
+
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(Socks5ProxyKafkaContainer.TlsBootstrapServers)
+            .WithProxy(proxy)
+            .UseTls(kafka.CreateTlsConfig())
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithFetchMaxWait(TimeSpan.FromMilliseconds(100))
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync(timeout.Token);
+        consumer.Assign(new TopicPartition(topic, 0));
+
+        string? consumed = null;
+        await foreach (ConsumeResult<string, string> message in consumer.ConsumeAsync(timeout.Token))
+        {
+            consumed = message.Value;
+            break;
+        }
+
+        await Assert.That(produced.Offset).IsEqualTo(0);
+        await Assert.That(consumed).IsEqualTo("tls-value");
+    }
+
+    [Test]
+    public async Task Producer_TlsTargetHostIsProxyHost_FailsCertificateValidation()
+    {
+        // Control for the test above: validating against the proxy's name must fail, which shows
+        // the broker certificate is really checked and TlsConfig.TargetHost still takes precedence.
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        {
+            await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+                .WithBootstrapServers(Socks5ProxyKafkaContainer.TlsBootstrapServers)
+                .WithProxy(kafka.CreateProxyConfig())
+                .UseTls(kafka.CreateTlsConfig(targetHost: kafka.ProxyHost))
+                .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+                .BuildAsync(timeout.Token);
+        });
+
+        await Assert.That(exception!.ToString()).Contains("RemoteCertificateNameMismatch");
+    }
+
+    [Test]
     public async Task Producer_WrongProxyPassword_FailsBootstrapWithAuthenticationException()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
