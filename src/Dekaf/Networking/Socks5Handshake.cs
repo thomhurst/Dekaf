@@ -58,6 +58,11 @@ internal static class Socks5Handshake
         {
             await NegotiateAuthenticationAsync(stream, buffer, username, password, cancellationToken).ConfigureAwait(false);
             await SendConnectAsync(stream, buffer, host, port, cancellationToken).ConfigureAwait(false);
+
+            // Stop cancellation from closing a successfully negotiated socket before handing it off.
+            // Dispose also waits for an already-running callback before checking its outcome.
+            registration.Dispose();
+            cancellationToken.ThrowIfCancellationRequested();
         }
         catch (Exception ex) when (cancellationToken.IsCancellationRequested
             && ex is ObjectDisposedException or IOException or SocketException)

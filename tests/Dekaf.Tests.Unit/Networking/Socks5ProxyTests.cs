@@ -251,6 +251,39 @@ public sealed class Socks5ProxyTests
     }
 
     [Test]
+    public async Task Handshake_CancelAfterConnectRequest_ThrowsCancellation()
+    {
+        using var cancellation = new CancellationTokenSource();
+        await using var proxy = FakeSocks5Proxy.Start(onConnect: cancellation.Cancel);
+        using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        await socket.ConnectAsync(IPAddress.Loopback, proxy.Port);
+        var config = new ProxyConfig($"socks5h://127.0.0.1:{proxy.Port}");
+
+        OperationCanceledException? exception = await Assert.That(() => Socks5Handshake.ConnectAsync(
+                socket, config, "broker.example", 9092, cancellation.Token).AsTask().WaitAsync(s_timeout))
+            .Throws<OperationCanceledException>();
+
+        await Assert.That(exception!.CancellationToken).IsEqualTo(cancellation.Token);
+        await Assert.That(socket.SafeHandle.IsClosed).IsTrue();
+    }
+
+    [Test]
+    public async Task Handshake_CancelAfterSuccess_DoesNotDisposeHandedOffSocket()
+    {
+        using var cancellation = new CancellationTokenSource();
+        await using var proxy = FakeSocks5Proxy.Start();
+        using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        await socket.ConnectAsync(IPAddress.Loopback, proxy.Port);
+        var config = new ProxyConfig($"socks5h://127.0.0.1:{proxy.Port}");
+
+        await Socks5Handshake.ConnectAsync(socket, config, "broker.example", 9092, cancellation.Token)
+            .AsTask().WaitAsync(s_timeout);
+        cancellation.Cancel();
+
+        await Assert.That(socket.SafeHandle.IsClosed).IsFalse();
+    }
+
+    [Test]
     public async Task ConnectAsync_ViaProxy_NonSocksPeer_ThrowsIOException()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
@@ -419,16 +452,18 @@ public sealed class Socks5ProxyTests
         private readonly (string Username, string Password)? _credentials;
         private readonly byte _connectReply;
         private readonly Action? _onGreeting;
+        private readonly Action? _onConnect;
         private readonly TaskCompletionSource<Request> _completion =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly Task _serveTask;
         private Socket? _socket;
 
-        private FakeSocks5Proxy((string, string)? credentials, byte connectReply, Action? onGreeting)
+        private FakeSocks5Proxy((string, string)? credentials, byte connectReply, Action? onGreeting, Action? onConnect)
         {
             _credentials = credentials;
             _connectReply = connectReply;
             _onGreeting = onGreeting;
+            _onConnect = onConnect;
             _listener = new TcpListener(IPAddress.Loopback, 0);
             _listener.Start();
             _serveTask = ServeAsync();
@@ -438,9 +473,9 @@ public sealed class Socks5ProxyTests
 
         public Task<Request> Completion => _completion.Task;
 
-        public static FakeSocks5Proxy Start((string, string)? requireCredentials = null, byte connectReply = 0x00, Action? onGreeting = null)
+        public static FakeSocks5Proxy Start((string, string)? requireCredentials = null, byte connectReply = 0x00, Action? onGreeting = null, Action? onConnect = null)
         {
-            return new FakeSocks5Proxy(requireCredentials, connectReply, onGreeting);
+            return new FakeSocks5Proxy(requireCredentials, connectReply, onGreeting, onConnect);
         }
 
         private async Task ServeAsync()
@@ -487,6 +522,7 @@ public sealed class Socks5ProxyTests
                 };
                 int port = BinaryPrimitives.ReadUInt16BigEndian(await ReadAsync(stream, 2));
                 var request = new Request(methods, addressType, host, port);
+                _onConnect?.Invoke();
 
                 // Reply with a domain-typed bound address to exercise variable-length parsing.
                 byte[] bound = Encoding.ASCII.GetBytes("bound.proxy");
