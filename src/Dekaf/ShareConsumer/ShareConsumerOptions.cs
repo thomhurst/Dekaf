@@ -453,6 +453,14 @@ public sealed class ShareConsumerOptions
     } = ClientDnsLookup.UseAllDnsIps;
 
     /// <summary>
+    /// SOCKS5 proxy used to reach brokers, or null to connect directly.
+    /// </summary>
+    public Socks5ProxyConfig? Socks5Proxy
+    {
+        get; init;
+    }
+
+    /// <summary>
     /// Whether new broker connections verify the expected cluster and node identity (KIP-1242).
     /// Default is true.
     /// </summary>

@@ -628,6 +628,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 ReceiveBufferSize = options.SocketReceiveBufferBytes,
                 MaxInFlightRequestsPerConnection = options.MaxInFlightRequestsPerConnection,
                 ClientDnsLookup = options.ClientDnsLookup,
+                Socks5Proxy = options.Socks5Proxy,
                 DnsResolver = options.DnsResolver
             },
             loggerFactory,

@@ -95,6 +95,7 @@ public sealed partial class AdminClient :
                 OAuthBearerTokenProvider = options.OAuthBearerTokenProvider,
                 OAuthBearerToken = options.OAuthBearerToken,
                 ClientDnsLookup = options.ClientDnsLookup,
+                Socks5Proxy = options.Socks5Proxy,
                 AwsMskIamConfig = options.AwsMskIamConfig
             },
             loggerFactory);
@@ -7704,6 +7705,14 @@ public sealed class AdminClientOptions
     } = ClientDnsLookup.UseAllDnsIps;
 
     /// <summary>
+    /// SOCKS5 proxy used to reach brokers, or null to connect directly.
+    /// </summary>
+    public Socks5ProxyConfig? Socks5Proxy
+    {
+        get; init;
+    }
+
+    /// <summary>
     /// Maximum time in milliseconds spent retrying initial bootstrap DNS resolution.
     /// Corresponds to Kafka's <c>bootstrap.resolve.timeout.ms</c>, but defaults to 120000 (the original
     /// KIP-909 value) where Kafka 4.4 defaults to 0. Zero resolves once with no deadline.
@@ -7774,6 +7783,7 @@ public sealed class AdminClientBuilder
     private int _metadataRecoveryRebootstrapTriggerMs = 300000;
     private ClientDnsLookup _clientDnsLookup = ClientDnsLookup.UseAllDnsIps;
     private int _bootstrapResolveTimeoutMs = 120000;
+    private Socks5ProxyConfig? _socks5Proxy;
     private TimeSpan? _metadataMaxAge;
     private readonly Dictionary<string, ApplicationTelemetryMetric> _applicationMetrics = new(StringComparer.Ordinal);
     private bool _enableMetricsPush = true;
@@ -8206,6 +8216,31 @@ public sealed class AdminClientBuilder
     }
 
     /// <summary>
+    /// Routes every broker connection through a SOCKS5 proxy. The proxy resolves broker hostnames;
+    /// TLS SNI and certificate validation still use the broker hostname.
+    /// </summary>
+    public AdminClientBuilder WithSocks5Proxy(Socks5ProxyConfig proxy)
+    {
+        ThrowIfClientOwnedConnectionSettings();
+        ArgumentNullException.ThrowIfNull(proxy);
+        _socks5Proxy = proxy;
+        return this;
+    }
+
+    /// <summary>
+    /// Routes every broker connection through the SOCKS5 proxy named by the <c>ALL_PROXY</c>
+    /// (or <c>all_proxy</c>) environment variable, as <c>socks5://[user[:password]@]host[:port]</c>.
+    /// The variable is read when this method is called.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The variable is unset or is not a SOCKS5 URI.</exception>
+    public AdminClientBuilder WithSocks5Proxy()
+    {
+        ThrowIfClientOwnedConnectionSettings();
+        _socks5Proxy = Socks5ProxyConfig.FromEnvironment();
+        return this;
+    }
+
+    /// <summary>
     /// Sets the KIP-909 deadline for resolving an initial bootstrap server DNS name.
     /// </summary>
     public AdminClientBuilder WithBootstrapResolveTimeout(TimeSpan timeout)
@@ -8479,6 +8514,7 @@ public sealed class AdminClientBuilder
             MetadataClusterCheckEnabled = _metadataClusterCheckEnabled,
             MetadataRecoveryRebootstrapTriggerMs = _metadataRecoveryRebootstrapTriggerMs,
             ClientDnsLookup = _clientDnsLookup,
+            Socks5Proxy = _socks5Proxy,
             BootstrapResolveTimeoutMs = _bootstrapResolveTimeoutMs,
             EnableMetricsPush = _enableMetricsPush,
             ApplicationMetrics = _applicationMetrics.Count > 0 ? _applicationMetrics.Values.ToArray() : []

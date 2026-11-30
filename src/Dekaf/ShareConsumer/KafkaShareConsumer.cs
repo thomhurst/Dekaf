@@ -131,7 +131,8 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                 AwsMskIamConfig = options.AwsMskIamConfig,
                 SendBufferSize = options.SocketSendBufferBytes,
                 ReceiveBufferSize = options.SocketReceiveBufferBytes,
-                ClientDnsLookup = options.ClientDnsLookup
+                ClientDnsLookup = options.ClientDnsLookup,
+                Socks5Proxy = options.Socks5Proxy
             },
             loggerFactory,
             connectionsPerBroker: options.ConnectionsPerBroker);

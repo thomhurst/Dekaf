@@ -774,6 +774,14 @@ public sealed class ConsumerOptions
     } = 120000;
 
     /// <summary>
+    /// SOCKS5 proxy used to reach brokers, or null to connect directly.
+    /// </summary>
+    public Socks5ProxyConfig? Socks5Proxy
+    {
+        get; init;
+    }
+
+    /// <summary>
     /// DNS resolver used by connections. Internal for deterministic tests.
     /// </summary>
     internal ClientDnsEndpointResolver DnsResolver

@@ -144,6 +144,7 @@ public sealed class KafkaClientBuilder
     private int _metadataRecoveryRebootstrapTriggerMs = 300000;
     private ClientDnsLookup _clientDnsLookup = ClientDnsLookup.UseAllDnsIps;
     private int _bootstrapResolveTimeoutMs = 120000;
+    private Socks5ProxyConfig? _socks5Proxy;
     private ulong? _memoryBudgetBytes;
     private ILoggerFactory? _loggerFactory;
 
@@ -636,6 +637,29 @@ public sealed class KafkaClientBuilder
     }
 
     /// <summary>
+    /// Routes every broker connection through a SOCKS5 proxy. The proxy resolves broker hostnames;
+    /// TLS SNI and certificate validation still use the broker hostname.
+    /// </summary>
+    public KafkaClientBuilder WithSocks5Proxy(Socks5ProxyConfig proxy)
+    {
+        ArgumentNullException.ThrowIfNull(proxy);
+        _socks5Proxy = proxy;
+        return this;
+    }
+
+    /// <summary>
+    /// Routes every broker connection through the SOCKS5 proxy named by the <c>ALL_PROXY</c>
+    /// (or <c>all_proxy</c>) environment variable, as <c>socks5://[user[:password]@]host[:port]</c>.
+    /// The variable is read when this method is called.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The variable is unset or is not a SOCKS5 URI.</exception>
+    public KafkaClientBuilder WithSocks5Proxy()
+    {
+        _socks5Proxy = Socks5ProxyConfig.FromEnvironment();
+        return this;
+    }
+
+    /// <summary>
     /// Sets the KIP-909 deadline for resolving an initial bootstrap server DNS name.
     /// </summary>
     public KafkaClientBuilder WithBootstrapResolveTimeout(TimeSpan timeout)
@@ -724,6 +748,7 @@ public sealed class KafkaClientBuilder
             EnableMetricsPush = _enableMetricsPush,
             MetadataRecoveryRebootstrapTriggerMs = _metadataRecoveryRebootstrapTriggerMs,
             ClientDnsLookup = _clientDnsLookup,
+            Socks5Proxy = _socks5Proxy,
             BootstrapResolveTimeoutMs = _bootstrapResolveTimeoutMs,
             MemoryBudgetBytes = _memoryBudgetBytes,
             LoggerFactory = _loggerFactory
@@ -917,6 +942,10 @@ internal sealed class KafkaClientOptions
         get; init;
     }
     public ClientDnsLookup ClientDnsLookup
+    {
+        get; init;
+    }
+    public Socks5ProxyConfig? Socks5Proxy
     {
         get; init;
     }
@@ -1143,7 +1172,8 @@ internal sealed class KafkaClientInfrastructure : IAsyncDisposable
             SendBufferSize = options.SocketSendBufferBytes,
             ReceiveBufferSize = options.SocketReceiveBufferBytes,
             MaxInFlightRequestsPerConnection = options.MaxInFlightRequestsPerConnection ?? 5,
-            ClientDnsLookup = options.ClientDnsLookup
+            ClientDnsLookup = options.ClientDnsLookup,
+            Socks5Proxy = options.Socks5Proxy
         };
     }
 

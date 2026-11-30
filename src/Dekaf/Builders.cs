@@ -78,6 +78,7 @@ public sealed class ProducerBuilder<TKey, TValue>
     private int _metadataRecoveryRebootstrapTriggerMs = 300000;
     private ClientDnsLookup _clientDnsLookup = ClientDnsLookup.UseAllDnsIps;
     private int _bootstrapResolveTimeoutMs = 120000;
+    private Socks5ProxyConfig? _socks5Proxy;
     private ClientDnsEndpointResolver _dnsResolver = ClientDnsEndpointResolver.Default;
     private bool _enableIdempotence = true;
     private int _connectionsPerBroker = 1;
@@ -1006,6 +1007,31 @@ public sealed class ProducerBuilder<TKey, TValue>
     }
 
     /// <summary>
+    /// Routes every broker connection through a SOCKS5 proxy. The proxy resolves broker hostnames;
+    /// TLS SNI and certificate validation still use the broker hostname.
+    /// </summary>
+    public ProducerBuilder<TKey, TValue> WithSocks5Proxy(Socks5ProxyConfig proxy)
+    {
+        ThrowIfClientOwnedConnectionSettings();
+        ArgumentNullException.ThrowIfNull(proxy);
+        _socks5Proxy = proxy;
+        return this;
+    }
+
+    /// <summary>
+    /// Routes every broker connection through the SOCKS5 proxy named by the <c>ALL_PROXY</c>
+    /// (or <c>all_proxy</c>) environment variable, as <c>socks5://[user[:password]@]host[:port]</c>.
+    /// The variable is read when this method is called.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The variable is unset or is not a SOCKS5 URI.</exception>
+    public ProducerBuilder<TKey, TValue> WithSocks5Proxy()
+    {
+        ThrowIfClientOwnedConnectionSettings();
+        _socks5Proxy = Socks5ProxyConfig.FromEnvironment();
+        return this;
+    }
+
+    /// <summary>
     /// Sets the KIP-909 deadline for resolving an initial bootstrap server DNS name.
     /// </summary>
     public ProducerBuilder<TKey, TValue> WithBootstrapResolveTimeout(TimeSpan timeout)
@@ -1633,6 +1659,7 @@ public sealed class ProducerBuilder<TKey, TValue>
             AllowAutoCreateTopics = _allowAutoCreateTopics,
             MetadataRecoveryRebootstrapTriggerMs = _metadataRecoveryRebootstrapTriggerMs,
             ClientDnsLookup = _clientDnsLookup,
+            Socks5Proxy = _socks5Proxy,
             BootstrapResolveTimeoutMs = _bootstrapResolveTimeoutMs,
             DnsResolver = _dnsResolver,
             SocketSendBufferBytes = _socketSendBufferBytes,
@@ -1858,6 +1885,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
     private int _metadataRecoveryRebootstrapTriggerMs = 300000;
     private ClientDnsLookup _clientDnsLookup = ClientDnsLookup.UseAllDnsIps;
     private int _bootstrapResolveTimeoutMs = 120000;
+    private Socks5ProxyConfig? _socks5Proxy;
     private ClientDnsEndpointResolver _dnsResolver = ClientDnsEndpointResolver.Default;
     private readonly List<string> _topicsToSubscribe = [];
     private string? _topicPatternToSubscribe;
@@ -3013,6 +3041,31 @@ public sealed class ConsumerBuilder<TKey, TValue>
     }
 
     /// <summary>
+    /// Routes every broker connection through a SOCKS5 proxy. The proxy resolves broker hostnames;
+    /// TLS SNI and certificate validation still use the broker hostname.
+    /// </summary>
+    public ConsumerBuilder<TKey, TValue> WithSocks5Proxy(Socks5ProxyConfig proxy)
+    {
+        ThrowIfClientOwnedConnectionSettings();
+        ArgumentNullException.ThrowIfNull(proxy);
+        _socks5Proxy = proxy;
+        return this;
+    }
+
+    /// <summary>
+    /// Routes every broker connection through the SOCKS5 proxy named by the <c>ALL_PROXY</c>
+    /// (or <c>all_proxy</c>) environment variable, as <c>socks5://[user[:password]@]host[:port]</c>.
+    /// The variable is read when this method is called.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The variable is unset or is not a SOCKS5 URI.</exception>
+    public ConsumerBuilder<TKey, TValue> WithSocks5Proxy()
+    {
+        ThrowIfClientOwnedConnectionSettings();
+        _socks5Proxy = Socks5ProxyConfig.FromEnvironment();
+        return this;
+    }
+
+    /// <summary>
     /// Sets the KIP-909 deadline for resolving an initial bootstrap server DNS name.
     /// </summary>
     public ConsumerBuilder<TKey, TValue> WithBootstrapResolveTimeout(TimeSpan timeout)
@@ -3645,6 +3698,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
             AllowAutoCreateTopics = _allowAutoCreateTopics,
             MetadataRecoveryRebootstrapTriggerMs = _metadataRecoveryRebootstrapTriggerMs,
             ClientDnsLookup = _clientDnsLookup,
+            Socks5Proxy = _socks5Proxy,
             BootstrapResolveTimeoutMs = _bootstrapResolveTimeoutMs,
             DnsResolver = _dnsResolver,
             Interceptors = _interceptors?.Count > 0 ? _interceptors.ToArray() : null,
@@ -3839,6 +3893,7 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
     private ClientDnsLookup _clientDnsLookup = ClientDnsLookup.UseAllDnsIps;
     private bool _metadataClusterCheckEnabled = true;
     private int _bootstrapResolveTimeoutMs = 120000;
+    private Socks5ProxyConfig? _socks5Proxy;
     private IRetryPolicy? _retryPolicy;
     private readonly List<string> _topicsToSubscribe = [];
     private readonly Dictionary<string, ApplicationTelemetryMetric> _applicationMetrics = new(StringComparer.Ordinal);
@@ -4467,6 +4522,31 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
     }
 
     /// <summary>
+    /// Routes every broker connection through a SOCKS5 proxy. The proxy resolves broker hostnames;
+    /// TLS SNI and certificate validation still use the broker hostname.
+    /// </summary>
+    public ShareConsumerBuilder<TKey, TValue> WithSocks5Proxy(Socks5ProxyConfig proxy)
+    {
+        ThrowIfClientOwnedConnectionSettings();
+        ArgumentNullException.ThrowIfNull(proxy);
+        _socks5Proxy = proxy;
+        return this;
+    }
+
+    /// <summary>
+    /// Routes every broker connection through the SOCKS5 proxy named by the <c>ALL_PROXY</c>
+    /// (or <c>all_proxy</c>) environment variable, as <c>socks5://[user[:password]@]host[:port]</c>.
+    /// The variable is read when this method is called.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The variable is unset or is not a SOCKS5 URI.</exception>
+    public ShareConsumerBuilder<TKey, TValue> WithSocks5Proxy()
+    {
+        ThrowIfClientOwnedConnectionSettings();
+        _socks5Proxy = Socks5ProxyConfig.FromEnvironment();
+        return this;
+    }
+
+    /// <summary>
     /// Controls KIP-1242 cluster and broker identity checks on new connections.
     /// </summary>
     public ShareConsumerBuilder<TKey, TValue> WithMetadataClusterCheck(bool enabled = true)
@@ -4648,6 +4728,7 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
             SocketReceiveBufferBytes = _socketReceiveBufferBytes,
             ConnectionsPerBroker = _connectionsPerBroker,
             ClientDnsLookup = _clientDnsLookup,
+            Socks5Proxy = _socks5Proxy,
             MetadataClusterCheckEnabled = _metadataClusterCheckEnabled,
             BootstrapResolveTimeoutMs = _bootstrapResolveTimeoutMs,
             RetryPolicy = _retryPolicy,

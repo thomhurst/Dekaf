@@ -628,6 +628,11 @@ public sealed partial class KafkaConnection :
 
     private async ValueTask<(Socket Socket, string TargetHost)> ConnectSocketAsync(CancellationToken cancellationToken)
     {
+        if (_options.Socks5Proxy is { } proxy)
+        {
+            return await ConnectViaSocks5ProxyAsync(proxy, cancellationToken).ConfigureAwait(false);
+        }
+
         IReadOnlyList<ClientDnsEndpoint> endpoints;
         try
         {
@@ -672,6 +677,86 @@ public sealed partial class KafkaConnection :
                 socket.Dispose();
                 lastException = ex;
             }
+        }
+
+        if (lastException is not null)
+        {
+            ExceptionDispatchInfo.Capture(lastException).Throw();
+        }
+
+        throw new SocketException((int)SocketError.HostNotFound);
+    }
+
+    /// <summary>
+    /// Dials the SOCKS5 proxy and asks it to CONNECT to the broker by name, so broker DNS is
+    /// resolved by the proxy. Returns the broker hostname as the TLS target so SNI and certificate
+    /// validation see the broker, not the proxy; <see cref="TlsConfig.TargetHost"/> still wins.
+    /// </summary>
+    private async ValueTask<(Socket Socket, string TargetHost)> ConnectViaSocks5ProxyAsync(
+        Socks5ProxyConfig proxy,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<ClientDnsEndpoint> endpoints;
+        try
+        {
+            endpoints = await _options.DnsResolver
+                .ResolveAsync(proxy.Host, proxy.Port, _options.ClientDnsLookup, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            throw new DnsResolutionException(proxy.Host, proxy.Port, ex);
+        }
+
+        if (endpoints.Count == 0)
+        {
+            throw new DnsResolutionException(
+                proxy.Host,
+                proxy.Port,
+                new SocketException((int)SocketError.HostNotFound));
+        }
+
+        Exception? lastException = null;
+        foreach (ClientDnsEndpoint endpoint in endpoints)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // CreateSocket keeps the configured buffer sizes, NoDelay and TCP keepalive on the
+            // proxy leg, which is the only socket this process owns for the broker connection.
+            Socket socket = CreateSocket(endpoint.Address.AddressFamily);
+            try
+            {
+                await socket.ConnectAsync(new IPEndPoint(endpoint.Address, endpoint.Port), cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                socket.Dispose();
+                throw;
+            }
+            catch (Exception ex)
+            {
+                socket.Dispose();
+                lastException = ex;
+                continue;
+            }
+
+            _options.DnsResolver.MarkSuccessful(proxy.Host, proxy.Port, _options.ClientDnsLookup, endpoint.Address);
+
+            // The proxy answered; a failed negotiation is the proxy's or broker's verdict, not a
+            // reason to try another proxy address.
+            try
+            {
+                await Socks5Handshake.ConnectAsync(socket, proxy, _host, _port, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
+
+            return (socket, _host);
         }
 
         if (lastException is not null)
@@ -5796,6 +5881,17 @@ public sealed class ConnectionOptions
     {
         get; init;
     } = ClientDnsLookup.UseAllDnsIps;
+
+    /// <summary>
+    /// SOCKS5 proxy used to reach brokers. When set, every broker connection dials the proxy and
+    /// sends a CONNECT for the broker hostname and port; the proxy resolves broker DNS, so
+    /// <see cref="ClientDnsLookup"/> applies only to the proxy host. TLS SNI and certificate
+    /// validation use the broker hostname unless <see cref="Security.TlsConfig.TargetHost"/> overrides it.
+    /// </summary>
+    public Socks5ProxyConfig? Socks5Proxy
+    {
+        get; init;
+    }
 
     /// <summary>
     /// DNS resolver used by connections. Internal for deterministic tests.

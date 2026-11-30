@@ -911,6 +911,14 @@ public sealed class ProducerOptions
         get; init;
     } = 120000;
 
+    /// <summary>
+    /// SOCKS5 proxy used to reach brokers, or null to connect directly.
+    /// </summary>
+    public Socks5ProxyConfig? Socks5Proxy
+    {
+        get; init;
+    }
+
     internal ClientDnsEndpointResolver DnsResolver
     {
         get; init;

@@ -972,3 +972,33 @@ Dekaf.Admin.WaitForTopicsOptions.TimeoutMs.init -> void
 Dekaf.Admin.WaitForTopicsOptions.WaitForTopicsOptions() -> void
 const Dekaf.Admin.WaitForTopicsOptions.DefaultTimeoutMs = 30000 -> int
 static Dekaf.Admin.AdminClientTopicReadinessExtensions.WaitForTopicsAsync(this Dekaf.Admin.IAdminClient! adminClient, System.Collections.Generic.IEnumerable<string!>! topicNames, Dekaf.Admin.WaitForTopicsOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+Dekaf.Admin.AdminClientBuilder.WithSocks5Proxy() -> Dekaf.Admin.AdminClientBuilder!
+Dekaf.Admin.AdminClientBuilder.WithSocks5Proxy(Dekaf.Networking.Socks5ProxyConfig! proxy) -> Dekaf.Admin.AdminClientBuilder!
+Dekaf.Admin.AdminClientOptions.Socks5Proxy.get -> Dekaf.Networking.Socks5ProxyConfig?
+Dekaf.Admin.AdminClientOptions.Socks5Proxy.init -> void
+Dekaf.Consumer.ConsumerOptions.Socks5Proxy.get -> Dekaf.Networking.Socks5ProxyConfig?
+Dekaf.Consumer.ConsumerOptions.Socks5Proxy.init -> void
+Dekaf.ConsumerBuilder<TKey, TValue>.WithSocks5Proxy() -> Dekaf.ConsumerBuilder<TKey, TValue>!
+Dekaf.ConsumerBuilder<TKey, TValue>.WithSocks5Proxy(Dekaf.Networking.Socks5ProxyConfig! proxy) -> Dekaf.ConsumerBuilder<TKey, TValue>!
+Dekaf.KafkaClientBuilder.WithSocks5Proxy() -> Dekaf.KafkaClientBuilder!
+Dekaf.KafkaClientBuilder.WithSocks5Proxy(Dekaf.Networking.Socks5ProxyConfig! proxy) -> Dekaf.KafkaClientBuilder!
+Dekaf.Networking.ConnectionOptions.Socks5Proxy.get -> Dekaf.Networking.Socks5ProxyConfig?
+Dekaf.Networking.ConnectionOptions.Socks5Proxy.init -> void
+Dekaf.Networking.Socks5ProxyConfig
+Dekaf.Networking.Socks5ProxyConfig.Host.get -> string!
+Dekaf.Networking.Socks5ProxyConfig.Host.init -> void
+Dekaf.Networking.Socks5ProxyConfig.Password.get -> string?
+Dekaf.Networking.Socks5ProxyConfig.Password.init -> void
+Dekaf.Networking.Socks5ProxyConfig.Port.get -> int
+Dekaf.Networking.Socks5ProxyConfig.Port.init -> void
+Dekaf.Networking.Socks5ProxyConfig.Socks5ProxyConfig() -> void
+Dekaf.Networking.Socks5ProxyConfig.Username.get -> string?
+Dekaf.Networking.Socks5ProxyConfig.Username.init -> void
+Dekaf.Producer.ProducerOptions.Socks5Proxy.get -> Dekaf.Networking.Socks5ProxyConfig?
+Dekaf.Producer.ProducerOptions.Socks5Proxy.init -> void
+Dekaf.ProducerBuilder<TKey, TValue>.WithSocks5Proxy() -> Dekaf.ProducerBuilder<TKey, TValue>!
+Dekaf.ProducerBuilder<TKey, TValue>.WithSocks5Proxy(Dekaf.Networking.Socks5ProxyConfig! proxy) -> Dekaf.ProducerBuilder<TKey, TValue>!
+Dekaf.ShareConsumer.ShareConsumerOptions.Socks5Proxy.get -> Dekaf.Networking.Socks5ProxyConfig?
+Dekaf.ShareConsumer.ShareConsumerOptions.Socks5Proxy.init -> void
+Dekaf.ShareConsumerBuilder<TKey, TValue>.WithSocks5Proxy() -> Dekaf.ShareConsumerBuilder<TKey, TValue>!
+Dekaf.ShareConsumerBuilder<TKey, TValue>.WithSocks5Proxy(Dekaf.Networking.Socks5ProxyConfig! proxy) -> Dekaf.ShareConsumerBuilder<TKey, TValue>!
