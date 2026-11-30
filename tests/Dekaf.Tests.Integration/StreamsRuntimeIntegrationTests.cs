@@ -306,9 +306,21 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
             .ToTopic(output, Serializers.String, Serializers.String);
         await using (RunningApp blocked = Start(mismatched.Build()))
         {
+            // The group exists only after the member's first heartbeat, so an early poll can see
+            // GroupIdNotFound; count that as no members yet.
             await TestWait.WaitForConditionAsync(
-                async () => (await admin.DescribeStreamsGroupsAsync([mismatchedId]))[mismatchedId],
-                static group => group.Members.Count == 1,
+                async () =>
+                {
+                    try
+                    {
+                        return (await admin.DescribeStreamsGroupsAsync([mismatchedId]))[mismatchedId].Members.Count;
+                    }
+                    catch (Errors.GroupException exception) when (exception.ErrorCode == ErrorCode.GroupIdNotFound)
+                    {
+                        return 0;
+                    }
+                },
+                static memberCount => memberCount == 1,
                 maxRetries: 60,
                 description: "the member joined");
             await Task.Delay(TimeSpan.FromSeconds(3));
