@@ -108,6 +108,7 @@ public sealed partial class AdminClient :
             RetryBackoffMaxMs = options.RetryBackoffMaxMs,
             MetadataRecoveryRebootstrapTriggerMs = options.MetadataRecoveryRebootstrapTriggerMs,
             ClientDnsLookup = options.ClientDnsLookup,
+            ResolveDnsThroughProxy = options.Proxy is not null,
             BootstrapResolveTimeoutMs = options.BootstrapResolveTimeoutMs
         };
         _metadataManager = new MetadataManager(
@@ -8520,6 +8521,7 @@ public sealed class AdminClientBuilder
             MetadataClusterCheckEnabled = _metadataClusterCheckEnabled,
             MetadataRecoveryRebootstrapTriggerMs = _metadataRecoveryRebootstrapTriggerMs,
             ClientDnsLookup = _clientDnsLookup,
+            ResolveDnsThroughProxy = options.Proxy is not null,
             BootstrapResolveTimeoutMs = _bootstrapResolveTimeoutMs,
             RetryBackoffMs = _retryBackoffMs,
             RetryBackoffMaxMs = _retryBackoffMaxMs

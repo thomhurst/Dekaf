@@ -1972,7 +1972,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
 
         // Through a proxy, the proxy resolves broker names, so a local lookup would only
         // delay recovery on names this host may not resolve. Keep the hostnames as they are.
-        if (_connectionPool is ConnectionPool { EffectiveConnectionOptions.Proxy: not null })
+        if (_options.ResolveDnsThroughProxy)
         {
             foreach ((string host, int port) in _bootstrapEndpoints)
             {
@@ -2557,6 +2557,14 @@ public sealed class MetadataOptions
     {
         get; init;
     } = ClientDnsLookup.UseAllDnsIps;
+
+    /// <summary>
+    /// Whether the connection transport resolves broker hostnames through a proxy.
+    /// </summary>
+    internal bool ResolveDnsThroughProxy
+    {
+        get; init;
+    }
 
     /// <summary>
     /// DNS resolver used when re-resolving bootstrap endpoints. Internal for deterministic tests.

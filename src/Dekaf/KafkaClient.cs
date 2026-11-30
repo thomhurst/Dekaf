@@ -1104,6 +1104,7 @@ internal sealed class KafkaClientInfrastructure : IAsyncDisposable
             AllowAutoTopicCreation = options.AllowAutoCreateTopics,
             MetadataRecoveryRebootstrapTriggerMs = options.MetadataRecoveryRebootstrapTriggerMs,
             ClientDnsLookup = options.ClientDnsLookup,
+            ResolveDnsThroughProxy = options.Proxy is not null,
             BootstrapResolveTimeoutMs = options.BootstrapResolveTimeoutMs,
             RetryBackoffMs = options.RetryBackoffMs,
             RetryBackoffMaxMs = options.RetryBackoffMaxMs

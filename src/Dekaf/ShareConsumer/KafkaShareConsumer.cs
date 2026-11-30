@@ -146,6 +146,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                 RetryBackoffMs = options.RetryBackoffMs,
                 RetryBackoffMaxMs = options.RetryBackoffMaxMs,
                 ClientDnsLookup = options.ClientDnsLookup,
+                ResolveDnsThroughProxy = options.Proxy is not null,
                 BootstrapResolveTimeoutMs = options.BootstrapResolveTimeoutMs
             },
             logger: loggerFactory?.CreateLogger<MetadataManager>());

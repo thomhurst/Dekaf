@@ -708,16 +708,20 @@ public sealed partial class KafkaConnection :
                 .ResolveAsync(proxy.Host, proxy.Port, _options.ClientDnsLookup, cancellationToken)
                 .ConfigureAwait(false);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
-            throw new DnsResolutionException(proxy.Host, proxy.Port, ex);
+            // Proxy DNS is a transport failure, not an unresolved bootstrap broker.
+            throw new IOException($"DNS resolution failed for proxy '{proxy.Host}:{proxy.Port}'.", ex);
         }
 
         if (endpoints.Count == 0)
         {
-            throw new DnsResolutionException(
-                proxy.Host,
-                proxy.Port,
+            throw new IOException(
+                $"DNS resolution failed for proxy '{proxy.Host}:{proxy.Port}'.",
                 new SocketException((int)SocketError.HostNotFound));
         }
 

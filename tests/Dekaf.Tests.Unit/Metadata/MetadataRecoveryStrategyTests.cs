@@ -394,6 +394,40 @@ public sealed class MetadataRecoveryStrategyTests
     }
 
     [Test]
+    public async Task ClientConstruction_ProxyDnsRouting_IsAppliedToEveryMetadataManager()
+    {
+        var proxy = new ProxyConfig("socks5h://proxy.example");
+        await using IKafkaProducer<string, string> builtProducer = Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers("localhost:9092").WithProxy(proxy).Build();
+        await using IKafkaConsumer<string, string> builtConsumer = Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers("localhost:9092").WithProxy(proxy).Build();
+        await using Dekaf.Admin.IAdminClient builtAdmin = Kafka.CreateAdminClient()
+            .WithBootstrapServers("localhost:9092").WithProxy(proxy).Build();
+        await using Dekaf.ShareConsumer.IKafkaShareConsumer<string, string> builtShareConsumer = Kafka.CreateShareConsumer<string, string>()
+            .WithBootstrapServers("localhost:9092").WithGroupId("proxy-group").WithProxy(proxy).Build();
+        await using var producer = new KafkaProducer<string, string>(
+            new ProducerOptions { BootstrapServers = ["localhost:9092"], Proxy = proxy },
+            Serializers.String, Serializers.String);
+        await using var consumer = new KafkaConsumer<string, string>(
+            new ConsumerOptions { BootstrapServers = ["localhost:9092"], Proxy = proxy },
+            Serializers.String, Serializers.String);
+        await using var admin = new Dekaf.Admin.AdminClient(
+            new Dekaf.Admin.AdminClientOptions { BootstrapServers = ["localhost:9092"], Proxy = proxy });
+        await using KafkaClient root = Kafka.Connect("localhost:9092", builder => builder.WithProxy(proxy));
+        await using IKafkaProducer<string, string> rootProducer = root.CreateProducer<string, string>().Build();
+
+        foreach (object client in new object[]
+        {
+            builtProducer, builtConsumer, builtAdmin, builtShareConsumer, producer, consumer, admin, rootProducer
+        })
+        {
+            await Assert.That(GetMetadataOptions(client).ResolveDnsThroughProxy).IsTrue();
+        }
+
+        await Assert.That(new MetadataOptions().ResolveDnsThroughProxy).IsFalse();
+    }
+
+    [Test]
     public async Task ProducerBuilder_MetadataRecoveryOptions_AreAppliedToMetadataManager()
     {
         await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
@@ -897,9 +931,13 @@ public sealed class MetadataRecoveryStrategyTests
             connectionsPerBroker: 1,
             connectionFactory: static (_, _, _, _, _) => throw new InvalidOperationException("unused"));
         await using var manager = new MetadataManager(
-            pool,
+            new MetadataProxyTests.PoolWrapper(pool),
             ["kafka-a.internal:9092", "kafka-b.internal:9093", "kafka-a.internal:9092"],
-            new MetadataOptions { DnsResolver = new ClientDnsEndpointResolver(lookup) });
+            new MetadataOptions
+            {
+                ResolveDnsThroughProxy = true,
+                DnsResolver = new ClientDnsEndpointResolver(lookup)
+            });
 
         List<(string Host, int Port, IPAddress? Address)> endpoints =
             await manager.ResolveBootstrapEndpointsAsync(CancellationToken.None);
