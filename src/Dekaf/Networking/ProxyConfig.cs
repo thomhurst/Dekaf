@@ -41,11 +41,12 @@ public sealed class ProxyConfig
     /// Creates a proxy configuration from <paramref name="uri"/>, for example
     /// <c>socks5h://proxy.example:1080</c>. User info in the URI
     /// (<c>user:password@</c>) supplies credentials unless <see cref="Credentials"/> is set.
+    /// URI credentials are validated when the SOCKS5 handshake starts, after explicit
+    /// credentials have been applied.
     /// </summary>
     /// <exception cref="ArgumentNullException"><paramref name="uri"/> is null.</exception>
     /// <exception cref="ArgumentException">
-    /// The URI is relative, has an unsupported scheme, has no host, has port 0, or carries
-    /// credentials the protocol cannot send.
+    /// The URI is relative, has an unsupported scheme, has no host, or has port 0.
     /// </exception>
     public ProxyConfig(Uri uri)
     {
@@ -82,12 +83,11 @@ public sealed class ProxyConfig
             int separator = userInfo.IndexOf(':');
             string username = Uri.UnescapeDataString(separator < 0 ? userInfo : userInfo[..separator]);
             string? password = separator < 0 ? null : Uri.UnescapeDataString(userInfo[(separator + 1)..]);
-            if (username.Length > 0)
-            {
-                ValidateSocksCredentials(username, password, nameof(uri));
-                _uriUsername = username;
-                _uriPassword = password;
-            }
+
+            // Keep even an empty username: it is invalid authentication, not absent authentication.
+            // Validation must wait until an object initializer can override URI credentials.
+            _uriUsername = username;
+            _uriPassword = password;
         }
 
         Uri = uri;
@@ -166,7 +166,7 @@ public sealed class ProxyConfig
         password = Password;
         if (username is not null)
         {
-            ValidateSocksCredentials(username, password, nameof(Credentials));
+            ValidateSocksCredentials(username, password, _credentials is null ? nameof(Uri) : nameof(Credentials));
         }
     }
 

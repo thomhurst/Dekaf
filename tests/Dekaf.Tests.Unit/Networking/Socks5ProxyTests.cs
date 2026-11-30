@@ -128,6 +128,51 @@ public sealed class Socks5ProxyTests
     }
 
     [Test]
+    [Arguments(0, 6)]
+    [Arguments(256, 6)]
+    [Arguments(5, 256)]
+    public async Task ConnectAsync_ViaProxy_ExplicitCredentials_OverrideInvalidUriCredentials(int usernameLength, int passwordLength)
+    {
+        await using var proxy = FakeSocks5Proxy.Start(requireCredentials: ("alice", "secret"));
+        string username = new('u', usernameLength);
+        string password = new('p', passwordLength);
+        await using var connection = new KafkaConnection(
+            "broker.example",
+            9092,
+            options: new ConnectionOptions
+            {
+                ConnectionTimeout = s_timeout,
+                Proxy = new ProxyConfig($"socks5h://{username}:{password}@127.0.0.1:{proxy.Port}")
+                {
+                    Credentials = new NetworkCredential("alice", "secret")
+                }
+            });
+
+        await connection.ConnectAsync();
+        FakeSocks5Proxy.Request request = await proxy.Completion.WaitAsync(s_timeout);
+
+        await Assert.That(connection.IsConnected).IsTrue();
+        await Assert.That(request.OfferedMethods).IsEquivalentTo(new byte[] { 0x00, 0x02 });
+    }
+
+    [Test]
+    [Arguments(0, 6)]
+    [Arguments(256, 6)]
+    [Arguments(5, 256)]
+    public async Task Handshake_InvalidUriCredentials_RejectsBeforeIo(int usernameLength, int passwordLength)
+    {
+        string username = new('u', usernameLength);
+        string password = new('p', passwordLength);
+        var config = new ProxyConfig($"socks5h://{username}:{password}@proxy.example");
+        using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+
+        ArgumentException? exception = await Assert.That(() => Socks5Handshake.ConnectAsync(socket, config, "broker.example", 9092, CancellationToken.None).AsTask())
+            .Throws<ArgumentException>();
+
+        await Assert.That(exception!.ParamName).IsEqualTo(nameof(ProxyConfig.Uri));
+    }
+
+    [Test]
     public async Task ConnectAsync_ViaProxy_WrongCredentials_ThrowsAuthenticationException()
     {
         await using FakeSocks5Proxy proxy = FakeSocks5Proxy.Start(requireCredentials: ("alice", "right"));
@@ -310,7 +355,6 @@ public sealed class Socks5ProxyTests
             .Throws<ArgumentException>();
         await Assert.That(() => new ProxyConfig("socks5h://p") { Credentials = new NetworkCredential("u", new string('p', 256)) })
             .Throws<ArgumentException>();
-        await Assert.That(() => new ProxyConfig($"socks5h://{new string('u', 256)}@p")).Throws<ArgumentException>();
     }
 
     [Test]
@@ -510,6 +554,9 @@ public sealed class Socks5ProxyTests
             {
                 // The serve loop observes the closed socket; its outcome is reported via Completion.
             }
+
+            // Some tests intentionally never connect, so nobody awaits their proxy completion.
+            _ = _completion.Task.Exception;
         }
 
         public sealed record Request(byte[] OfferedMethods, byte AddressType, string Host, int Port);
