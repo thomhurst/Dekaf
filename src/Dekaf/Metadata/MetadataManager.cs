@@ -2483,6 +2483,8 @@ public sealed partial class MetadataManager : IAsyncDisposable
 /// </summary>
 public sealed class MetadataOptions
 {
+    private bool _resolveDnsThroughProxy;
+
     /// <summary>
     /// Maximum time in milliseconds spent retrying initial bootstrap DNS resolution.
     /// This KIP-909 budget is independent of metadata initialization and request timeouts.
@@ -2563,7 +2565,8 @@ public sealed class MetadataOptions
     /// </summary>
     internal bool ResolveDnsThroughProxy
     {
-        get; init;
+        get => _resolveDnsThroughProxy;
+        init => _resolveDnsThroughProxy = value;
     }
 
     /// <summary>
@@ -2613,4 +2616,17 @@ public sealed class MetadataOptions
     {
         get; init;
     } = int.MaxValue;
+
+    /// <summary>Applies transport DNS routing without mutating caller-owned metadata options.</summary>
+    internal MetadataOptions WithProxyDnsResolution(bool resolveDnsThroughProxy)
+    {
+        if (_resolveDnsThroughProxy == resolveDnsThroughProxy)
+        {
+            return this;
+        }
+
+        var copy = (MetadataOptions)MemberwiseClone();
+        copy._resolveDnsThroughProxy = resolveDnsThroughProxy;
+        return copy;
+    }
 }

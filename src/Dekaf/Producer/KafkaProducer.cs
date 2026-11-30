@@ -651,6 +651,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             DnsResolver = options.DnsResolver,
             InitTimeoutMs = options.MaxBlockMs
         };
+        metadataOptions = metadataOptions.WithProxyDnsResolution(options.Proxy is not null);
         var metadataManager = new MetadataManager(
             connectionPool,
             options.BootstrapServers,

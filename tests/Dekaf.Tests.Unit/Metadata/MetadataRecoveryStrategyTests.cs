@@ -428,6 +428,40 @@ public sealed class MetadataRecoveryStrategyTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ClientConstruction_SuppliedMetadataOptions_PreserveSettingsAndProxyRouting(bool useProxy)
+    {
+        ProxyConfig? proxy = useProxy ? new ProxyConfig("socks5h://proxy.example") : null;
+        var suppliedOptions = new MetadataOptions
+        {
+            EnableBackgroundRefresh = false,
+            InitTimeoutMs = 1234,
+            MaxInitRetries = 2
+        };
+        await using var producer = new KafkaProducer<string, string>(
+            new ProducerOptions { BootstrapServers = ["localhost:9092"], Proxy = proxy },
+            Serializers.String, Serializers.String, metadataOptions: suppliedOptions);
+        await using var consumer = new KafkaConsumer<string, string>(
+            new ConsumerOptions { BootstrapServers = ["localhost:9092"], Proxy = proxy },
+            Serializers.String, Serializers.String, metadataOptions: suppliedOptions);
+        await using var admin = new Dekaf.Admin.AdminClient(
+            new Dekaf.Admin.AdminClientOptions { BootstrapServers = ["localhost:9092"], Proxy = proxy },
+            metadataOptions: suppliedOptions);
+
+        foreach (object client in new object[] { producer, consumer, admin })
+        {
+            MetadataOptions effective = GetMetadataOptions(client);
+            await Assert.That(effective.ResolveDnsThroughProxy).IsEqualTo(useProxy);
+            await Assert.That(effective.EnableBackgroundRefresh).IsFalse();
+            await Assert.That(effective.InitTimeoutMs).IsEqualTo(1234);
+            await Assert.That(effective.MaxInitRetries).IsEqualTo(2);
+        }
+
+        await Assert.That(suppliedOptions.ResolveDnsThroughProxy).IsFalse();
+    }
+
+    [Test]
     public async Task ProducerBuilder_MetadataRecoveryOptions_AreAppliedToMetadataManager()
     {
         await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()

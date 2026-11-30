@@ -2469,6 +2469,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             BootstrapResolveTimeoutMs = options.BootstrapResolveTimeoutMs,
             DnsResolver = options.DnsResolver
         };
+        metadataOptions = metadataOptions.WithProxyDnsResolution(options.Proxy is not null);
         var metadataManager = new MetadataManager(
             connectionPool,
             options.BootstrapServers,

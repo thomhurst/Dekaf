@@ -111,6 +111,7 @@ public sealed partial class AdminClient :
             ResolveDnsThroughProxy = options.Proxy is not null,
             BootstrapResolveTimeoutMs = options.BootstrapResolveTimeoutMs
         };
+        metadataOptions = metadataOptions.WithProxyDnsResolution(options.Proxy is not null);
         _metadataManager = new MetadataManager(
             _connectionPool,
             options.BootstrapServers,
