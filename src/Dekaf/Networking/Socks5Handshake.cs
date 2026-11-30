@@ -51,11 +51,11 @@ internal static class Socks5Handshake
         using CancellationTokenRegistration registration = cancellationToken.Register(
             static state => ((Socket)state!).Dispose(),
             socket);
-        using var stream = new NetworkStream(socket, ownsSocket: false);
         byte[] buffer = new byte[BufferSize];
 
         try
         {
+            using var stream = new NetworkStream(socket, ownsSocket: false);
             await NegotiateAuthenticationAsync(stream, buffer, username, password, cancellationToken).ConfigureAwait(false);
             await SendConnectAsync(stream, buffer, host, port, cancellationToken).ConfigureAwait(false);
 
