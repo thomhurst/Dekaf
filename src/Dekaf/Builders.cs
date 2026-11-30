@@ -1011,6 +1011,11 @@ public sealed class ProducerBuilder<TKey, TValue>
     /// hostnames; TLS SNI and certificate validation still use the broker hostname. Use
     /// <see cref="ProxyConfig.FromEnvironment"/> to read <c>ALL_PROXY</c>.
     /// </summary>
+    /// <remarks>
+    /// Both <c>socks5://</c> and <c>socks5h://</c> send broker hostnames to the proxy unresolved, unlike
+    /// curl, where <c>socks5://</c> resolves on the client. Advertised broker hostnames often resolve only
+    /// on the proxy's side of the network.
+    /// </remarks>
     public ProducerBuilder<TKey, TValue> WithProxy(ProxyConfig proxy)
     {
         ThrowIfClientOwnedConnectionSettings();
@@ -3033,6 +3038,11 @@ public sealed class ConsumerBuilder<TKey, TValue>
     /// hostnames; TLS SNI and certificate validation still use the broker hostname. Use
     /// <see cref="ProxyConfig.FromEnvironment"/> to read <c>ALL_PROXY</c>.
     /// </summary>
+    /// <remarks>
+    /// Both <c>socks5://</c> and <c>socks5h://</c> send broker hostnames to the proxy unresolved, unlike
+    /// curl, where <c>socks5://</c> resolves on the client. Advertised broker hostnames often resolve only
+    /// on the proxy's side of the network.
+    /// </remarks>
     public ConsumerBuilder<TKey, TValue> WithProxy(ProxyConfig proxy)
     {
         ThrowIfClientOwnedConnectionSettings();
@@ -4502,6 +4512,11 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
     /// hostnames; TLS SNI and certificate validation still use the broker hostname. Use
     /// <see cref="ProxyConfig.FromEnvironment"/> to read <c>ALL_PROXY</c>.
     /// </summary>
+    /// <remarks>
+    /// Both <c>socks5://</c> and <c>socks5h://</c> send broker hostnames to the proxy unresolved, unlike
+    /// curl, where <c>socks5://</c> resolves on the client. Advertised broker hostnames often resolve only
+    /// on the proxy's side of the network.
+    /// </remarks>
     public ShareConsumerBuilder<TKey, TValue> WithProxy(ProxyConfig proxy)
     {
         ThrowIfClientOwnedConnectionSettings();

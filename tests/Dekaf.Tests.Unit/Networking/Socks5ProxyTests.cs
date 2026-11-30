@@ -39,6 +39,26 @@ public sealed class Socks5ProxyTests
     }
 
     [Test]
+    public async Task ConnectAsync_ViaSocks5Scheme_StillSendsHostnameForProxyResolution()
+    {
+        await using FakeSocks5Proxy proxy = FakeSocks5Proxy.Start();
+        await using var connection = new KafkaConnection(
+            "broker-1.internal.example",
+            9092,
+            options: new ConnectionOptions
+            {
+                ConnectionTimeout = s_timeout,
+                Proxy = new ProxyConfig($"socks5://127.0.0.1:{proxy.Port}")
+            });
+
+        await connection.ConnectAsync();
+        FakeSocks5Proxy.Request request = await proxy.Completion.WaitAsync(s_timeout);
+
+        await Assert.That(request.AddressType).IsEqualTo((byte)0x03);
+        await Assert.That(request.Host).IsEqualTo("broker-1.internal.example");
+    }
+
+    [Test]
     public async Task ConnectAsync_ViaProxy_IpLiteralBroker_UsesIPv4AddressType()
     {
         await using FakeSocks5Proxy proxy = FakeSocks5Proxy.Start();

@@ -8220,6 +8220,11 @@ public sealed class AdminClientBuilder
     /// hostnames; TLS SNI and certificate validation still use the broker hostname. Use
     /// <see cref="ProxyConfig.FromEnvironment"/> to read <c>ALL_PROXY</c>.
     /// </summary>
+    /// <remarks>
+    /// Both <c>socks5://</c> and <c>socks5h://</c> send broker hostnames to the proxy unresolved, unlike
+    /// curl, where <c>socks5://</c> resolves on the client. Advertised broker hostnames often resolve only
+    /// on the proxy's side of the network.
+    /// </remarks>
     public AdminClientBuilder WithProxy(ProxyConfig proxy)
     {
         ThrowIfClientOwnedConnectionSettings();

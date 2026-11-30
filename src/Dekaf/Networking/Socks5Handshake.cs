@@ -10,6 +10,11 @@ namespace Dekaf.Networking;
 /// Client side of the SOCKS5 CONNECT handshake (RFC 1928) with optional username/password
 /// authentication (RFC 1929). Runs once per connection setup, never on the request path.
 /// </summary>
+/// <remarks>
+/// The handshake is identical for <c>socks5://</c> and <c>socks5h://</c>: broker hostnames are always
+/// sent as a domain name (ATYP 0x03) for the proxy to resolve, and only IP literals are sent as
+/// addresses. Clients never resolve broker names locally on this path.
+/// </remarks>
 internal static class Socks5Handshake
 {
     private const byte Version = 0x05;
