@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <Compile Include="..\Shared\ActivityListenerIsolation.cs" Link="ActivityListenerIsolation.cs" Condition="'$(PublishAot)' != 'true'" />
+    <Compile Include="..\Shared\AdaptiveParallelism.cs" Link="AdaptiveParallelism.cs" />
     <ProjectReference Include="..\..\src\Dekaf\Dekaf.csproj" />
     <ProjectReference Include="..\..\src\Dekaf.Aspire\Dekaf.Aspire.csproj" Condition="'$(PublishAot)' != 'true'" />
     <ProjectReference Include="..\..\src\Dekaf.Aspire.SchemaRegistry\Dekaf.Aspire.SchemaRegistry.csproj" Condition="'$(PublishAot)' != 'true'" />
