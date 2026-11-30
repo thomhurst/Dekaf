@@ -1715,7 +1715,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         IRebalanceListener listener = Substitute.For<IRebalanceListener>();
         listener.OnPartitionsLostAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => WaitForCancellationAsync(callInfo.Arg<CancellationToken>()));
-        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
+        // Disposal redelivers the interrupted lost callback, which this listener holds until the
+        // drain is cancelled after the API timeout; a short timeout keeps disposal from taking 60 s.
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener, defaultApiTimeoutMs: 10_000);
 
         script.Respond = (_, _) => Error(ErrorCode.FencedMemberEpoch);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
