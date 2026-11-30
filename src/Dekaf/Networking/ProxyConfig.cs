@@ -110,6 +110,11 @@ public sealed class ProxyConfig
     /// <summary>
     /// The proxy URI. Its scheme selects the protocol.
     /// </summary>
+    /// <remarks>
+    /// Preserves URI user info, including any password. Do not log this value when credentials
+    /// are embedded in the URI. Prefer supplying <see cref="Credentials"/> separately to keep
+    /// credentials out of the URI.
+    /// </remarks>
     public Uri Uri
     {
         get;
