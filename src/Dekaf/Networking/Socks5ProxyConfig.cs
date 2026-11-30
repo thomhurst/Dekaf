@@ -181,7 +181,7 @@ public sealed class Socks5ProxyConfig
             {
                 // DnsSafeHost strips the brackets from IPv6 literals.
                 Host = uri.DnsSafeHost,
-                Port = uri.Port > 0 ? uri.Port : 1080,
+                Port = uri.IsDefaultPort ? 1080 : uri.Port,
                 Username = string.IsNullOrEmpty(username) ? null : username,
                 Password = password
             };

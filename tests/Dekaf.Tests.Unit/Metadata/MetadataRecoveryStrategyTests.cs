@@ -885,6 +885,34 @@ public sealed class MetadataRecoveryStrategyTests
     }
 
     [Test]
+    public async Task ResolveBootstrapEndpointsAsync_ThroughSocks5Proxy_SkipsLocalDns()
+    {
+        var lookup = new RecordingDnsLookup(IPAddress.Parse("192.0.2.10"));
+        await using var pool = new ConnectionPool(
+            clientId: "test-client",
+            connectionOptions: new ConnectionOptions
+            {
+                Socks5Proxy = new Socks5ProxyConfig { Host = "proxy.example" }
+            },
+            connectionsPerBroker: 1,
+            connectionFactory: static (_, _, _, _, _) => throw new InvalidOperationException("unused"));
+        await using var manager = new MetadataManager(
+            pool,
+            ["kafka-a.internal:9092", "kafka-b.internal:9093", "kafka-a.internal:9092"],
+            new MetadataOptions { DnsResolver = new ClientDnsEndpointResolver(lookup) });
+
+        List<(string Host, int Port, IPAddress? Address)> endpoints =
+            await manager.ResolveBootstrapEndpointsAsync(CancellationToken.None);
+
+        await Assert.That(lookup.InvocationCount).IsEqualTo(0);
+        await Assert.That(endpoints).IsEquivalentTo(new List<(string Host, int Port, IPAddress? Address)>
+        {
+            ("kafka-a.internal", 9092, null),
+            ("kafka-b.internal", 9093, null)
+        });
+    }
+
+    [Test]
     public async Task ResolveBootstrapEndpointsAsync_PreservesPort()
     {
         MetadataManager manager = CreateTestManager(bootstrapServers: ["localhost:19092"]);

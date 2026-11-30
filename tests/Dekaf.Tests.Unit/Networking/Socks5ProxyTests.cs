@@ -209,9 +209,50 @@ public sealed class Socks5ProxyTests
     }
 
     [Test]
+    public async Task ConnectAsync_ViaProxy_FirstAddressDropsHandshake_UsesNextAddressAndPrefersIt()
+    {
+        if (!Socket.OSSupportsIPv6)
+        {
+            return;
+        }
+
+        await using FakeSocks5Proxy proxy = FakeSocks5Proxy.Start();
+        using var dropping = new TcpListener(IPAddress.IPv6Loopback, proxy.Port);
+        dropping.Start();
+        Task drop = Task.Run(async () =>
+        {
+            using Socket socket = await dropping.AcceptSocketAsync();
+        });
+
+        // The proxy name resolves to [::1] (accepts TCP, then hangs up) and 127.0.0.1 (healthy).
+        var resolver = new ClientDnsEndpointResolver(new FixedDnsLookup(IPAddress.IPv6Loopback, IPAddress.Loopback));
+        await using var connection = new KafkaConnection(
+            "broker.example",
+            9092,
+            options: new ConnectionOptions
+            {
+                ConnectionTimeout = s_timeout,
+                DnsResolver = resolver,
+                Socks5Proxy = new Socks5ProxyConfig { Host = "proxy.example", Port = proxy.Port }
+            });
+
+        await connection.ConnectAsync();
+        await drop.WaitAsync(s_timeout);
+        IReadOnlyList<ClientDnsEndpoint> next = await resolver.ResolveAsync(
+            "proxy.example",
+            proxy.Port,
+            ClientDnsLookup.UseAllDnsIps,
+            CancellationToken.None);
+
+        await Assert.That(connection.IsConnected).IsTrue();
+        await Assert.That(next[0].Address).IsEqualTo(IPAddress.Loopback);
+    }
+
+    [Test]
     [Arguments("http://proxy.example:3128")]
     [Arguments("socks4://proxy.example:1080")]
     [Arguments("socks5://")]
+    [Arguments("socks5://proxy.example:0")]
     public async Task Parse_RejectsNonSocks5Values(string value)
     {
         await Assert.That(() => Socks5ProxyConfig.Parse(value)).Throws<FormatException>();
@@ -232,6 +273,19 @@ public sealed class Socks5ProxyTests
     {
         FieldInfo field = typeof(KafkaConnection).GetField("_resolvedTargetHost", BindingFlags.NonPublic | BindingFlags.Instance)!;
         return (string?)field.GetValue(connection);
+    }
+
+    private sealed class FixedDnsLookup(params IPAddress[] addresses) : IDnsLookup
+    {
+        public ValueTask<IPAddress[]> GetHostAddressesAsync(string host, CancellationToken cancellationToken)
+        {
+            return ValueTask.FromResult(addresses);
+        }
+
+        public ValueTask<IPHostEntry> GetHostEntryAsync(string host, CancellationToken cancellationToken)
+        {
+            return ValueTask.FromResult(new IPHostEntry { HostName = host, AddressList = addresses });
+        }
     }
 
     /// <summary>

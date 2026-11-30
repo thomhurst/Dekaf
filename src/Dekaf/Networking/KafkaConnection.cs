@@ -741,14 +741,22 @@ public sealed partial class KafkaConnection :
                 continue;
             }
 
-            _options.DnsResolver.MarkSuccessful(proxy.Host, proxy.Port, _options.ClientDnsLookup, endpoint.Address);
-
-            // The proxy answered; a failed negotiation is the proxy's or broker's verdict, not a
-            // reason to try another proxy address.
+            // The proxy accepted TCP. Rejected credentials (AuthenticationException) and a CONNECT
+            // reply error (SocketException) are verdicts on our settings or the broker that every
+            // address of this proxy would repeat, so they surface. Transport and protocol failures
+            // (a dropped or non-SOCKS peer) are specific to this address, so try the next one, and
+            // only prefer an address once its handshake has succeeded.
             try
             {
                 await Socks5Handshake.ConnectAsync(socket, proxy, _host, _port, cancellationToken)
                     .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException
+                && !cancellationToken.IsCancellationRequested)
+            {
+                socket.Dispose();
+                lastException = ex;
+                continue;
             }
             catch
             {
@@ -756,6 +764,7 @@ public sealed partial class KafkaConnection :
                 throw;
             }
 
+            _options.DnsResolver.MarkSuccessful(proxy.Host, proxy.Port, _options.ClientDnsLookup, endpoint.Address);
             return (socket, _host);
         }
 
