@@ -167,10 +167,10 @@ public sealed class Socks5ProxyTests
         var config = new ProxyConfig($"socks5h://{username}:{password}@proxy.example");
         using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
 
-        ArgumentException? exception = await Assert.That(() => Socks5Handshake.ConnectAsync(socket, config, "broker.example", 9092, CancellationToken.None).AsTask())
-            .Throws<ArgumentException>();
+        AuthenticationException? exception = await Assert.That(() => Socks5Handshake.ConnectAsync(socket, config, "broker.example", 9092, CancellationToken.None).AsTask())
+            .Throws<AuthenticationException>();
 
-        await Assert.That(exception!.ParamName).IsEqualTo(nameof(ProxyConfig.Uri));
+        await Assert.That(((ArgumentException)exception!.InnerException!).ParamName).IsEqualTo(nameof(ProxyConfig.Uri));
     }
 
     [Test]
@@ -202,6 +202,35 @@ public sealed class Socks5ProxyTests
 
         await Assert.That(exception!.InnerException).IsTypeOf<ArgumentException>();
         await Assert.That(listener.Pending()).IsFalse();
+    }
+
+    [Test]
+    [Arguments("socks5h://@127.0.0.1")]
+    [Arguments("socks5h://:@127.0.0.1")]
+    [Arguments("socks5h://:secret@127.0.0.1")]
+    public async Task Handshake_EmptyUriUsername_RejectsInsteadOfOfferingNoAuthentication(string uri)
+    {
+        var config = new ProxyConfig(uri);
+        using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+
+        AuthenticationException? exception = await Assert.That(() => Socks5Handshake.ConnectAsync(socket, config, "broker.example", 9092, CancellationToken.None).AsTask())
+            .Throws<AuthenticationException>();
+
+        await Assert.That(config.Username).IsEqualTo(string.Empty);
+        await Assert.That(((ArgumentException)exception!.InnerException!).ParamName).IsEqualTo(nameof(ProxyConfig.Uri));
+    }
+
+    [Test]
+    [Arguments("socks5h://127.0.0.1")]
+    [Arguments("socks5h://127.0.0.1/path@x")]
+    [Arguments("socks5h://127.0.0.1?q=a@b")]
+    [Arguments("socks5h://127.0.0.1#a@b")]
+    public async Task ProxyConfig_NoUserInfo_OffersNoAuthentication(string uri)
+    {
+        var config = new ProxyConfig(uri);
+
+        await Assert.That(config.Username).IsNull();
+        await Assert.That(config.Password).IsNull();
     }
 
     [Test]
@@ -538,9 +567,35 @@ public sealed class Socks5ProxyTests
         }
 
         using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
-        ArgumentException? exception = await Assert.That(() => Socks5Handshake.ConnectAsync(socket, config, "broker.example", 9092, CancellationToken.None).AsTask())
-            .Throws<ArgumentException>();
-        await Assert.That(exception!.ParamName).IsEqualTo(nameof(ProxyConfig.Credentials));
+        AuthenticationException? exception = await Assert.That(() => Socks5Handshake.ConnectAsync(socket, config, "broker.example", 9092, CancellationToken.None).AsTask())
+            .Throws<AuthenticationException>();
+        await Assert.That(((ArgumentException)exception!.InnerException!).ParamName).IsEqualTo(nameof(ProxyConfig.Credentials));
+    }
+
+    [Test]
+    public async Task ConnectAsync_ViaProxy_CredentialsInvalidatedDuringSetup_ThrowsAuthenticationException()
+    {
+        // Preflight sees valid credentials. They become unsendable while the proxy host resolves,
+        // so only the handshake's revalidation can catch them.
+        await using var proxy = FakeSocks5Proxy.Start(requireCredentials: ("alice", "secret"));
+        var credentials = new NetworkCredential("alice", "secret");
+        var lookup = new MutatingDnsLookup(() => credentials.UserName = new string('u', 256), IPAddress.Loopback);
+        await using var connection = new KafkaConnection(
+            "broker.example",
+            9092,
+            options: new ConnectionOptions
+            {
+                ConnectionTimeout = s_timeout,
+                DnsResolver = new ClientDnsEndpointResolver(lookup),
+                Proxy = new ProxyConfig($"socks5h://proxy.example:{proxy.Port}") { Credentials = credentials }
+            });
+
+        AuthenticationException? exception = await Assert.That(() => connection.ConnectAsync().AsTask())
+            .Throws<AuthenticationException>();
+
+        await Assert.That(exception!.InnerException).IsTypeOf<ArgumentException>();
+        await Assert.That(lookup.InvocationCount).IsEqualTo(1);
+        await Assert.That(connection.IsConnected).IsFalse();
     }
 
     [Test]
@@ -558,6 +613,26 @@ public sealed class Socks5ProxyTests
     {
         FieldInfo field = typeof(KafkaConnection).GetField("_resolvedTargetHost", BindingFlags.NonPublic | BindingFlags.Instance)!;
         return (string?)field.GetValue(connection);
+    }
+
+    private sealed class MutatingDnsLookup(Action onLookup, params IPAddress[] addresses) : IDnsLookup
+    {
+        public int InvocationCount
+        {
+            get; private set;
+        }
+
+        public ValueTask<IPAddress[]> GetHostAddressesAsync(string host, CancellationToken cancellationToken)
+        {
+            InvocationCount++;
+            onLookup();
+            return ValueTask.FromResult(addresses);
+        }
+
+        public ValueTask<IPHostEntry> GetHostEntryAsync(string host, CancellationToken cancellationToken)
+        {
+            throw new InvalidOperationException("Canonical DNS was not requested.");
+        }
     }
 
     private sealed class FixedDnsLookup(params IPAddress[] addresses) : IDnsLookup

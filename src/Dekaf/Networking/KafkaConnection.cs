@@ -701,16 +701,9 @@ public sealed partial class KafkaConnection :
         ArgumentOutOfRangeException.ThrowIfNegative(_port);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(_port, IPEndPoint.MaxPort);
 
-        // Credentials that cannot be sent fail every attempt the same way. Surface them as a fatal
-        // authentication failure before contacting the proxy, not as a retriable setup error.
-        try
-        {
-            proxy.GetCredentials(out _, out _);
-        }
-        catch (ArgumentException ex)
-        {
-            throw new AuthenticationException($"SOCKS5 proxy credentials are invalid: {ex.Message}", ex);
-        }
+        // Fail unsendable credentials as authentication errors before contacting the proxy. The
+        // handshake revalidates them, since NetworkCredential can change during setup.
+        proxy.GetCredentials(out _, out _);
 
         IReadOnlyList<ClientDnsEndpoint> endpoints;
         try

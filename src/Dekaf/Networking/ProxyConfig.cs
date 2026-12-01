@@ -78,7 +78,7 @@ public sealed class ProxyConfig
         }
 
         string userInfo = uri.UserInfo;
-        if (userInfo.Length > 0)
+        if (userInfo.Length > 0 || HasEmptyUserInfo(uri))
         {
             int separator = userInfo.IndexOf(':');
             string username = Uri.UnescapeDataString(separator < 0 ? userInfo : userInfo[..separator]);
@@ -164,14 +164,26 @@ public sealed class ProxyConfig
     /// <summary>
     /// Captures and validates credentials once for a handshake. NetworkCredential is mutable, so
     /// initialization-time validation alone cannot protect the fixed-size authentication buffer.
+    /// Credentials the protocol cannot send fail every attempt the same way, so they surface as a
+    /// fatal authentication failure rather than a retriable setup error.
     /// </summary>
+    /// <exception cref="Errors.AuthenticationException">The credentials cannot be sent.</exception>
     internal void GetCredentials(out string? username, out string? password)
     {
         username = Username;
         password = Password;
-        if (username is not null)
+        if (username is null)
+        {
+            return;
+        }
+
+        try
         {
             ValidateSocksCredentials(username, password, _credentials is null ? nameof(Uri) : nameof(Credentials));
+        }
+        catch (ArgumentException ex)
+        {
+            throw new Errors.AuthenticationException($"SOCKS5 proxy credentials are invalid: {ex.Message}", ex);
         }
     }
 
@@ -221,6 +233,25 @@ public sealed class ProxyConfig
         }
 
         return parsed;
+    }
+
+    /// <summary>
+    /// True for a URI such as <c>socks5h://@proxy</c>, whose user info is present but empty.
+    /// <see cref="Uri.UserInfo"/> cannot distinguish that from no user info at all.
+    /// </summary>
+    private static bool HasEmptyUserInfo(Uri uri)
+    {
+        string original = uri.OriginalString;
+        int start = original.IndexOf("://", StringComparison.Ordinal);
+        if (start < 0)
+        {
+            return false;
+        }
+
+        start += 3;
+        int end = original.IndexOfAny(['/', '?', '#'], start);
+        int at = original.IndexOf('@', start);
+        return at >= 0 && (end < 0 || at < end);
     }
 
     private static void ValidateSocksCredentials(string? username, string? password, string parameterName)
