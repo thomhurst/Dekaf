@@ -144,6 +144,7 @@ public sealed class KafkaClientBuilder
     private int _metadataRecoveryRebootstrapTriggerMs = 300000;
     private ClientDnsLookup _clientDnsLookup = ClientDnsLookup.UseAllDnsIps;
     private int _bootstrapResolveTimeoutMs = 120000;
+    private ProxyConfig? _proxy;
     private ulong? _memoryBudgetBytes;
     private ILoggerFactory? _loggerFactory;
 
@@ -636,6 +637,23 @@ public sealed class KafkaClientBuilder
     }
 
     /// <summary>
+    /// Routes every broker connection through <paramref name="proxy"/>. The proxy resolves broker
+    /// hostnames; TLS SNI and certificate validation still use the broker hostname. Use
+    /// <see cref="ProxyConfig.FromEnvironment"/> to read <c>ALL_PROXY</c>.
+    /// </summary>
+    /// <remarks>
+    /// Both <c>socks5://</c> and <c>socks5h://</c> send broker hostnames to the proxy unresolved, unlike
+    /// curl, where <c>socks5://</c> resolves on the client. Advertised broker hostnames often resolve only
+    /// on the proxy's side of the network.
+    /// </remarks>
+    public KafkaClientBuilder WithProxy(ProxyConfig proxy)
+    {
+        ArgumentNullException.ThrowIfNull(proxy);
+        _proxy = proxy;
+        return this;
+    }
+
+    /// <summary>
     /// Sets the KIP-909 deadline for resolving an initial bootstrap server DNS name.
     /// </summary>
     public KafkaClientBuilder WithBootstrapResolveTimeout(TimeSpan timeout)
@@ -724,6 +742,7 @@ public sealed class KafkaClientBuilder
             EnableMetricsPush = _enableMetricsPush,
             MetadataRecoveryRebootstrapTriggerMs = _metadataRecoveryRebootstrapTriggerMs,
             ClientDnsLookup = _clientDnsLookup,
+            Proxy = _proxy,
             BootstrapResolveTimeoutMs = _bootstrapResolveTimeoutMs,
             MemoryBudgetBytes = _memoryBudgetBytes,
             LoggerFactory = _loggerFactory
@@ -920,6 +939,10 @@ internal sealed class KafkaClientOptions
     {
         get; init;
     }
+    public ProxyConfig? Proxy
+    {
+        get; init;
+    }
     public int BootstrapResolveTimeoutMs
     {
         get; init;
@@ -1081,6 +1104,7 @@ internal sealed class KafkaClientInfrastructure : IAsyncDisposable
             AllowAutoTopicCreation = options.AllowAutoCreateTopics,
             MetadataRecoveryRebootstrapTriggerMs = options.MetadataRecoveryRebootstrapTriggerMs,
             ClientDnsLookup = options.ClientDnsLookup,
+            ResolveDnsThroughProxy = options.Proxy is not null,
             BootstrapResolveTimeoutMs = options.BootstrapResolveTimeoutMs,
             RetryBackoffMs = options.RetryBackoffMs,
             RetryBackoffMaxMs = options.RetryBackoffMaxMs
@@ -1143,7 +1167,8 @@ internal sealed class KafkaClientInfrastructure : IAsyncDisposable
             SendBufferSize = options.SocketSendBufferBytes,
             ReceiveBufferSize = options.SocketReceiveBufferBytes,
             MaxInFlightRequestsPerConnection = options.MaxInFlightRequestsPerConnection ?? 5,
-            ClientDnsLookup = options.ClientDnsLookup
+            ClientDnsLookup = options.ClientDnsLookup,
+            Proxy = options.Proxy
         };
     }
 

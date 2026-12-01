@@ -774,6 +774,14 @@ public sealed class ConsumerOptions
     } = 120000;
 
     /// <summary>
+    /// Proxy used to reach brokers, or null to connect directly. See <see cref="ProxyConfig"/>.
+    /// </summary>
+    public ProxyConfig? Proxy
+    {
+        get; init;
+    }
+
+    /// <summary>
     /// DNS resolver used by connections. Internal for deterministic tests.
     /// </summary>
     internal ClientDnsEndpointResolver DnsResolver

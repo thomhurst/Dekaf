@@ -174,7 +174,8 @@ internal sealed class TestCertificateGenerator : IDisposable
         bool isServer,
         out string privateKeyPem,
         DateTimeOffset? notBefore = null,
-        DateTimeOffset? notAfter = null)
+        DateTimeOffset? notAfter = null,
+        IReadOnlyList<string>? serverDnsNames = null)
     {
         using var rsa = RSA.Create(2048);
         var request = new CertificateRequest(
@@ -204,12 +205,24 @@ internal sealed class TestCertificateGenerator : IDisposable
 
             // Add Subject Alternative Names for the server certificate
             var sanBuilder = new SubjectAlternativeNameBuilder();
-            sanBuilder.AddDnsName("localhost");
-            sanBuilder.AddDnsName("kafka");
-            sanBuilder.AddDnsName("broker");
-            sanBuilder.AddIpAddress(System.Net.IPAddress.Loopback);
-            // Add a wildcard for container networking
-            sanBuilder.AddDnsName("*.docker.internal");
+            if (serverDnsNames is not null)
+            {
+                // Only the given names, so a client that validates against any other host fails.
+                foreach (string dnsName in serverDnsNames)
+                {
+                    sanBuilder.AddDnsName(dnsName);
+                }
+            }
+            else
+            {
+                sanBuilder.AddDnsName("localhost");
+                sanBuilder.AddDnsName("kafka");
+                sanBuilder.AddDnsName("broker");
+                sanBuilder.AddIpAddress(System.Net.IPAddress.Loopback);
+                // Add a wildcard for container networking
+                sanBuilder.AddDnsName("*.docker.internal");
+            }
+
             request.CertificateExtensions.Add(sanBuilder.Build());
         }
         else
@@ -254,10 +267,15 @@ internal sealed class TestCertificateGenerator : IDisposable
     /// Generates another TLS server certificate signed by this generator's CA, or by
     /// <paramref name="issuer"/> when given.
     /// </summary>
+    /// <param name="dnsNames">
+    /// Subject alternative names for the certificate. When null, the default test names
+    /// (<c>localhost</c>, <c>kafka</c>, <c>broker</c>, 127.0.0.1, <c>*.docker.internal</c>) are used.
+    /// </param>
     public X509Certificate2 GenerateServerCertificate(
         DateTimeOffset? notBefore = null,
         DateTimeOffset? notAfter = null,
-        X509Certificate2? issuer = null)
+        X509Certificate2? issuer = null,
+        IReadOnlyList<string>? dnsNames = null)
     {
         return GenerateSignedCertificate(
             issuer ?? CaCertificate,
@@ -265,7 +283,8 @@ internal sealed class TestCertificateGenerator : IDisposable
             isServer: true,
             out _,
             notBefore,
-            notAfter);
+            notAfter,
+            dnsNames);
     }
 
     /// <summary>

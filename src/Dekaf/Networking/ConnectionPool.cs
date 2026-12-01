@@ -16,6 +16,7 @@ namespace Dekaf.Networking;
 /// </summary>
 public sealed partial class ConnectionPool :
     IConnectionPool,
+    IConnectionPoolDnsRouting,
     IConnectionPoolDiagnostics,
     IConnectionGroupIdentitySource,
     IConnectionRetirementPool,
@@ -210,6 +211,8 @@ public sealed partial class ConnectionPool :
 
     internal ConnectionOptions EffectiveConnectionOptions => _connectionOptions;
 
+    bool IConnectionPoolDnsRouting.ResolveDnsThroughProxy => _connectionOptions.Proxy is not null;
+
     internal long GetConnectionCreationTotal()
     {
         return Volatile.Read(ref _connectionCreationTotal);
@@ -352,6 +355,7 @@ public sealed partial class ConnectionPool :
             ConnectionsMaxIdleMs = options.ConnectionsMaxIdleMs,
             MaxInFlightRequestsPerConnection = options.MaxInFlightRequestsPerConnection,
             ClientDnsLookup = options.ClientDnsLookup,
+            Proxy = options.Proxy,
             DnsResolver = options.DnsResolver
         };
     }

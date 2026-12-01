@@ -628,6 +628,11 @@ public sealed partial class KafkaConnection :
 
     private async ValueTask<(Socket Socket, string TargetHost)> ConnectSocketAsync(CancellationToken cancellationToken)
     {
+        if (_options.Proxy is { } proxy)
+        {
+            return await ConnectViaProxyAsync(proxy, cancellationToken).ConfigureAwait(false);
+        }
+
         IReadOnlyList<ClientDnsEndpoint> endpoints;
         try
         {
@@ -672,6 +677,107 @@ public sealed partial class KafkaConnection :
                 socket.Dispose();
                 lastException = ex;
             }
+        }
+
+        if (lastException is not null)
+        {
+            ExceptionDispatchInfo.Capture(lastException).Throw();
+        }
+
+        throw new SocketException((int)SocketError.HostNotFound);
+    }
+
+    /// <summary>
+    /// Dials the SOCKS5 proxy and asks it to CONNECT to the broker by name, so broker DNS is
+    /// resolved by the proxy. Returns the broker hostname as the TLS target so SNI and certificate
+    /// validation see the broker, not the proxy; <see cref="TlsConfig.TargetHost"/> still wins.
+    /// </summary>
+    private async ValueTask<(Socket Socket, string TargetHost)> ConnectViaProxyAsync(
+        ProxyConfig proxy,
+        CancellationToken cancellationToken)
+    {
+        // The CONNECT request encodes the port as 16 bits. Reject what IPEndPoint would reject on the
+        // direct path instead of letting an unchecked cast wrap it to a different port.
+        ArgumentOutOfRangeException.ThrowIfNegative(_port);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(_port, IPEndPoint.MaxPort);
+
+        // Fail unsendable credentials as authentication errors before contacting the proxy. The
+        // handshake revalidates them, since NetworkCredential can change during setup.
+        proxy.GetCredentials(out _, out _);
+
+        IReadOnlyList<ClientDnsEndpoint> endpoints;
+        try
+        {
+            endpoints = await _options.DnsResolver
+                .ResolveAsync(proxy.Host, proxy.Port, _options.ClientDnsLookup, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // Proxy DNS is a transport failure, not an unresolved bootstrap broker.
+            throw new IOException($"DNS resolution failed for proxy '{proxy.Host}:{proxy.Port}'.", ex);
+        }
+
+        if (endpoints.Count == 0)
+        {
+            throw new IOException(
+                $"DNS resolution failed for proxy '{proxy.Host}:{proxy.Port}'.",
+                new SocketException((int)SocketError.HostNotFound));
+        }
+
+        Exception? lastException = null;
+        foreach (ClientDnsEndpoint endpoint in endpoints)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // CreateSocket keeps the configured buffer sizes, NoDelay and TCP keepalive on the
+            // proxy leg, which is the only socket this process owns for the broker connection.
+            Socket socket = CreateSocket(endpoint.Address.AddressFamily);
+            try
+            {
+                await socket.ConnectAsync(new IPEndPoint(endpoint.Address, endpoint.Port), cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                socket.Dispose();
+                throw;
+            }
+            catch (Exception ex)
+            {
+                socket.Dispose();
+                lastException = ex;
+                continue;
+            }
+
+            // Different proxy backends can have different connectivity to the broker. Transport,
+            // protocol and CONNECT reply failures can be specific to this address, so try the next
+            // one and only prefer an address once its handshake succeeds. Authentication failures
+            // remain terminal rather than retrying the same credentials against every backend.
+            try
+            {
+                await Socks5Handshake.ConnectAsync(socket, proxy, _host, _port, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException
+                && !cancellationToken.IsCancellationRequested)
+            {
+                socket.Dispose();
+                lastException = ex;
+                continue;
+            }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
+
+            _options.DnsResolver.MarkSuccessful(proxy.Host, proxy.Port, _options.ClientDnsLookup, endpoint.Address);
+            return (socket, _host);
         }
 
         if (lastException is not null)
@@ -5796,6 +5902,17 @@ public sealed class ConnectionOptions
     {
         get; init;
     } = ClientDnsLookup.UseAllDnsIps;
+
+    /// <summary>
+    /// Proxy used to reach brokers. When set, every broker connection dials the proxy, which opens
+    /// the tunnel to the broker hostname and port and resolves broker DNS, so
+    /// <see cref="ClientDnsLookup"/> applies only to the proxy host. TLS SNI and certificate
+    /// validation use the broker hostname unless <see cref="Security.TlsConfig.TargetHost"/> overrides it.
+    /// </summary>
+    public ProxyConfig? Proxy
+    {
+        get; init;
+    }
 
     /// <summary>
     /// DNS resolver used by connections. Internal for deterministic tests.

@@ -95,6 +95,7 @@ public sealed partial class AdminClient :
                 OAuthBearerTokenProvider = options.OAuthBearerTokenProvider,
                 OAuthBearerToken = options.OAuthBearerToken,
                 ClientDnsLookup = options.ClientDnsLookup,
+                Proxy = options.Proxy,
                 AwsMskIamConfig = options.AwsMskIamConfig
             },
             loggerFactory);
@@ -107,8 +108,10 @@ public sealed partial class AdminClient :
             RetryBackoffMaxMs = options.RetryBackoffMaxMs,
             MetadataRecoveryRebootstrapTriggerMs = options.MetadataRecoveryRebootstrapTriggerMs,
             ClientDnsLookup = options.ClientDnsLookup,
+            ResolveDnsThroughProxy = options.Proxy is not null,
             BootstrapResolveTimeoutMs = options.BootstrapResolveTimeoutMs
         };
+        metadataOptions = metadataOptions.WithProxyDnsResolution(options.Proxy is not null);
         _metadataManager = new MetadataManager(
             _connectionPool,
             options.BootstrapServers,
@@ -7704,6 +7707,14 @@ public sealed class AdminClientOptions
     } = ClientDnsLookup.UseAllDnsIps;
 
     /// <summary>
+    /// Proxy used to reach brokers, or null to connect directly. See <see cref="ProxyConfig"/>.
+    /// </summary>
+    public ProxyConfig? Proxy
+    {
+        get; init;
+    }
+
+    /// <summary>
     /// Maximum time in milliseconds spent retrying initial bootstrap DNS resolution.
     /// Corresponds to Kafka's <c>bootstrap.resolve.timeout.ms</c>, but defaults to 120000 (the original
     /// KIP-909 value) where Kafka 4.4 defaults to 0. Zero resolves once with no deadline.
@@ -7774,6 +7785,7 @@ public sealed class AdminClientBuilder
     private int _metadataRecoveryRebootstrapTriggerMs = 300000;
     private ClientDnsLookup _clientDnsLookup = ClientDnsLookup.UseAllDnsIps;
     private int _bootstrapResolveTimeoutMs = 120000;
+    private ProxyConfig? _proxy;
     private TimeSpan? _metadataMaxAge;
     private readonly Dictionary<string, ApplicationTelemetryMetric> _applicationMetrics = new(StringComparer.Ordinal);
     private bool _enableMetricsPush = true;
@@ -8206,6 +8218,24 @@ public sealed class AdminClientBuilder
     }
 
     /// <summary>
+    /// Routes every broker connection through <paramref name="proxy"/>. The proxy resolves broker
+    /// hostnames; TLS SNI and certificate validation still use the broker hostname. Use
+    /// <see cref="ProxyConfig.FromEnvironment"/> to read <c>ALL_PROXY</c>.
+    /// </summary>
+    /// <remarks>
+    /// Both <c>socks5://</c> and <c>socks5h://</c> send broker hostnames to the proxy unresolved, unlike
+    /// curl, where <c>socks5://</c> resolves on the client. Advertised broker hostnames often resolve only
+    /// on the proxy's side of the network.
+    /// </remarks>
+    public AdminClientBuilder WithProxy(ProxyConfig proxy)
+    {
+        ThrowIfClientOwnedConnectionSettings();
+        ArgumentNullException.ThrowIfNull(proxy);
+        _proxy = proxy;
+        return this;
+    }
+
+    /// <summary>
     /// Sets the KIP-909 deadline for resolving an initial bootstrap server DNS name.
     /// </summary>
     public AdminClientBuilder WithBootstrapResolveTimeout(TimeSpan timeout)
@@ -8479,6 +8509,7 @@ public sealed class AdminClientBuilder
             MetadataClusterCheckEnabled = _metadataClusterCheckEnabled,
             MetadataRecoveryRebootstrapTriggerMs = _metadataRecoveryRebootstrapTriggerMs,
             ClientDnsLookup = _clientDnsLookup,
+            Proxy = _proxy,
             BootstrapResolveTimeoutMs = _bootstrapResolveTimeoutMs,
             EnableMetricsPush = _enableMetricsPush,
             ApplicationMetrics = _applicationMetrics.Count > 0 ? _applicationMetrics.Values.ToArray() : []
@@ -8491,6 +8522,7 @@ public sealed class AdminClientBuilder
             MetadataClusterCheckEnabled = _metadataClusterCheckEnabled,
             MetadataRecoveryRebootstrapTriggerMs = _metadataRecoveryRebootstrapTriggerMs,
             ClientDnsLookup = _clientDnsLookup,
+            ResolveDnsThroughProxy = options.Proxy is not null,
             BootstrapResolveTimeoutMs = _bootstrapResolveTimeoutMs,
             RetryBackoffMs = _retryBackoffMs,
             RetryBackoffMaxMs = _retryBackoffMaxMs

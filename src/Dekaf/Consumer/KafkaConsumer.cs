@@ -2447,6 +2447,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 SendBufferSize = options.SocketSendBufferBytes,
                 ReceiveBufferSize = options.SocketReceiveBufferBytes,
                 ClientDnsLookup = options.ClientDnsLookup,
+                Proxy = options.Proxy,
                 DnsResolver = options.DnsResolver
             },
             loggerFactory,
@@ -2464,9 +2465,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             RetryBackoffMaxMs = options.RetryBackoffMaxMs,
             MetadataRecoveryRebootstrapTriggerMs = options.MetadataRecoveryRebootstrapTriggerMs,
             ClientDnsLookup = options.ClientDnsLookup,
+            ResolveDnsThroughProxy = options.Proxy is not null,
             BootstrapResolveTimeoutMs = options.BootstrapResolveTimeoutMs,
             DnsResolver = options.DnsResolver
         };
+        metadataOptions = metadataOptions.WithProxyDnsResolution(options.Proxy is not null);
         var metadataManager = new MetadataManager(
             connectionPool,
             options.BootstrapServers,

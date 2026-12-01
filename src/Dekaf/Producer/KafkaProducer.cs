@@ -628,6 +628,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 ReceiveBufferSize = options.SocketReceiveBufferBytes,
                 MaxInFlightRequestsPerConnection = options.MaxInFlightRequestsPerConnection,
                 ClientDnsLookup = options.ClientDnsLookup,
+                Proxy = options.Proxy,
                 DnsResolver = options.DnsResolver
             },
             loggerFactory,
@@ -645,10 +646,12 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             RetryBackoffMaxMs = options.RetryBackoffMaxMs,
             MetadataRecoveryRebootstrapTriggerMs = options.MetadataRecoveryRebootstrapTriggerMs,
             ClientDnsLookup = options.ClientDnsLookup,
+            ResolveDnsThroughProxy = options.Proxy is not null,
             BootstrapResolveTimeoutMs = options.BootstrapResolveTimeoutMs,
             DnsResolver = options.DnsResolver,
             InitTimeoutMs = options.MaxBlockMs
         };
+        metadataOptions = metadataOptions.WithProxyDnsResolution(options.Proxy is not null);
         var metadataManager = new MetadataManager(
             connectionPool,
             options.BootstrapServers,

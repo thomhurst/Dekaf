@@ -78,6 +78,7 @@ public sealed class ProducerBuilder<TKey, TValue>
     private int _metadataRecoveryRebootstrapTriggerMs = 300000;
     private ClientDnsLookup _clientDnsLookup = ClientDnsLookup.UseAllDnsIps;
     private int _bootstrapResolveTimeoutMs = 120000;
+    private ProxyConfig? _proxy;
     private ClientDnsEndpointResolver _dnsResolver = ClientDnsEndpointResolver.Default;
     private bool _enableIdempotence = true;
     private int _connectionsPerBroker = 1;
@@ -1006,6 +1007,24 @@ public sealed class ProducerBuilder<TKey, TValue>
     }
 
     /// <summary>
+    /// Routes every broker connection through <paramref name="proxy"/>. The proxy resolves broker
+    /// hostnames; TLS SNI and certificate validation still use the broker hostname. Use
+    /// <see cref="ProxyConfig.FromEnvironment"/> to read <c>ALL_PROXY</c>.
+    /// </summary>
+    /// <remarks>
+    /// Both <c>socks5://</c> and <c>socks5h://</c> send broker hostnames to the proxy unresolved, unlike
+    /// curl, where <c>socks5://</c> resolves on the client. Advertised broker hostnames often resolve only
+    /// on the proxy's side of the network.
+    /// </remarks>
+    public ProducerBuilder<TKey, TValue> WithProxy(ProxyConfig proxy)
+    {
+        ThrowIfClientOwnedConnectionSettings();
+        ArgumentNullException.ThrowIfNull(proxy);
+        _proxy = proxy;
+        return this;
+    }
+
+    /// <summary>
     /// Sets the KIP-909 deadline for resolving an initial bootstrap server DNS name.
     /// </summary>
     public ProducerBuilder<TKey, TValue> WithBootstrapResolveTimeout(TimeSpan timeout)
@@ -1633,6 +1652,7 @@ public sealed class ProducerBuilder<TKey, TValue>
             AllowAutoCreateTopics = _allowAutoCreateTopics,
             MetadataRecoveryRebootstrapTriggerMs = _metadataRecoveryRebootstrapTriggerMs,
             ClientDnsLookup = _clientDnsLookup,
+            Proxy = _proxy,
             BootstrapResolveTimeoutMs = _bootstrapResolveTimeoutMs,
             DnsResolver = _dnsResolver,
             SocketSendBufferBytes = _socketSendBufferBytes,
@@ -1658,6 +1678,7 @@ public sealed class ProducerBuilder<TKey, TValue>
             AllowAutoTopicCreation = _allowAutoCreateTopics,
             MetadataRecoveryRebootstrapTriggerMs = _metadataRecoveryRebootstrapTriggerMs,
             ClientDnsLookup = _clientDnsLookup,
+            ResolveDnsThroughProxy = options.Proxy is not null,
             BootstrapResolveTimeoutMs = _bootstrapResolveTimeoutMs,
             DnsResolver = _dnsResolver,
             RetryBackoffMs = _retryBackoffMs,
@@ -1858,6 +1879,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
     private int _metadataRecoveryRebootstrapTriggerMs = 300000;
     private ClientDnsLookup _clientDnsLookup = ClientDnsLookup.UseAllDnsIps;
     private int _bootstrapResolveTimeoutMs = 120000;
+    private ProxyConfig? _proxy;
     private ClientDnsEndpointResolver _dnsResolver = ClientDnsEndpointResolver.Default;
     private readonly List<string> _topicsToSubscribe = [];
     private string? _topicPatternToSubscribe;
@@ -3013,6 +3035,24 @@ public sealed class ConsumerBuilder<TKey, TValue>
     }
 
     /// <summary>
+    /// Routes every broker connection through <paramref name="proxy"/>. The proxy resolves broker
+    /// hostnames; TLS SNI and certificate validation still use the broker hostname. Use
+    /// <see cref="ProxyConfig.FromEnvironment"/> to read <c>ALL_PROXY</c>.
+    /// </summary>
+    /// <remarks>
+    /// Both <c>socks5://</c> and <c>socks5h://</c> send broker hostnames to the proxy unresolved, unlike
+    /// curl, where <c>socks5://</c> resolves on the client. Advertised broker hostnames often resolve only
+    /// on the proxy's side of the network.
+    /// </remarks>
+    public ConsumerBuilder<TKey, TValue> WithProxy(ProxyConfig proxy)
+    {
+        ThrowIfClientOwnedConnectionSettings();
+        ArgumentNullException.ThrowIfNull(proxy);
+        _proxy = proxy;
+        return this;
+    }
+
+    /// <summary>
     /// Sets the KIP-909 deadline for resolving an initial bootstrap server DNS name.
     /// </summary>
     public ConsumerBuilder<TKey, TValue> WithBootstrapResolveTimeout(TimeSpan timeout)
@@ -3645,6 +3685,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
             AllowAutoCreateTopics = _allowAutoCreateTopics,
             MetadataRecoveryRebootstrapTriggerMs = _metadataRecoveryRebootstrapTriggerMs,
             ClientDnsLookup = _clientDnsLookup,
+            Proxy = _proxy,
             BootstrapResolveTimeoutMs = _bootstrapResolveTimeoutMs,
             DnsResolver = _dnsResolver,
             Interceptors = _interceptors?.Count > 0 ? _interceptors.ToArray() : null,
@@ -3667,6 +3708,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
             AllowAutoTopicCreation = _allowAutoCreateTopics,
             MetadataRecoveryRebootstrapTriggerMs = _metadataRecoveryRebootstrapTriggerMs,
             ClientDnsLookup = _clientDnsLookup,
+            ResolveDnsThroughProxy = options.Proxy is not null,
             BootstrapResolveTimeoutMs = _bootstrapResolveTimeoutMs,
             DnsResolver = _dnsResolver,
             RetryBackoffMs = _retryBackoffMs,
@@ -3839,6 +3881,7 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
     private ClientDnsLookup _clientDnsLookup = ClientDnsLookup.UseAllDnsIps;
     private bool _metadataClusterCheckEnabled = true;
     private int _bootstrapResolveTimeoutMs = 120000;
+    private ProxyConfig? _proxy;
     private IRetryPolicy? _retryPolicy;
     private readonly List<string> _topicsToSubscribe = [];
     private readonly Dictionary<string, ApplicationTelemetryMetric> _applicationMetrics = new(StringComparer.Ordinal);
@@ -4467,6 +4510,24 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
     }
 
     /// <summary>
+    /// Routes every broker connection through <paramref name="proxy"/>. The proxy resolves broker
+    /// hostnames; TLS SNI and certificate validation still use the broker hostname. Use
+    /// <see cref="ProxyConfig.FromEnvironment"/> to read <c>ALL_PROXY</c>.
+    /// </summary>
+    /// <remarks>
+    /// Both <c>socks5://</c> and <c>socks5h://</c> send broker hostnames to the proxy unresolved, unlike
+    /// curl, where <c>socks5://</c> resolves on the client. Advertised broker hostnames often resolve only
+    /// on the proxy's side of the network.
+    /// </remarks>
+    public ShareConsumerBuilder<TKey, TValue> WithProxy(ProxyConfig proxy)
+    {
+        ThrowIfClientOwnedConnectionSettings();
+        ArgumentNullException.ThrowIfNull(proxy);
+        _proxy = proxy;
+        return this;
+    }
+
+    /// <summary>
     /// Controls KIP-1242 cluster and broker identity checks on new connections.
     /// </summary>
     public ShareConsumerBuilder<TKey, TValue> WithMetadataClusterCheck(bool enabled = true)
@@ -4648,6 +4709,7 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
             SocketReceiveBufferBytes = _socketReceiveBufferBytes,
             ConnectionsPerBroker = _connectionsPerBroker,
             ClientDnsLookup = _clientDnsLookup,
+            Proxy = _proxy,
             MetadataClusterCheckEnabled = _metadataClusterCheckEnabled,
             BootstrapResolveTimeoutMs = _bootstrapResolveTimeoutMs,
             RetryPolicy = _retryPolicy,

@@ -176,6 +176,11 @@ public sealed partial class MetadataManager : IAsyncDisposable
     {
         _connectionPool = connectionPool;
         _options = options ?? new MetadataOptions();
+        if (connectionPool is IConnectionPoolDnsRouting { ResolveDnsThroughProxy: true })
+        {
+            _options = _options.WithProxyDnsResolution(true);
+        }
+
         ConfigureMetadataClusterCheck(_connectionPool);
         ArgumentOutOfRangeException.ThrowIfNegative(_options.BootstrapResolveTimeoutMs);
         ExponentialRetryBackoff.Validate(_options.RetryBackoffMs, _options.RetryBackoffMaxMs);
@@ -1970,6 +1975,21 @@ public sealed partial class MetadataManager : IAsyncDisposable
         var seen = new HashSet<(string Host, int Port, IPAddress? Address)>();
         var resolved = new List<(string Host, int Port, IPAddress? Address)>();
 
+        // Through a proxy, the proxy resolves broker names, so a local lookup would only
+        // delay recovery on names this host may not resolve. Keep the hostnames as they are.
+        if (_options.ResolveDnsThroughProxy)
+        {
+            foreach ((string host, int port) in _bootstrapEndpoints)
+            {
+                if (seen.Add((host, port, null)))
+                {
+                    resolved.Add((host, port, null));
+                }
+            }
+
+            return resolved;
+        }
+
         foreach ((string host, int port) in _bootstrapEndpoints)
         {
             bool resolvedAddress = false;
@@ -2468,6 +2488,8 @@ public sealed partial class MetadataManager : IAsyncDisposable
 /// </summary>
 public sealed class MetadataOptions
 {
+    private bool _resolveDnsThroughProxy;
+
     /// <summary>
     /// Maximum time in milliseconds spent retrying initial bootstrap DNS resolution.
     /// This KIP-909 budget is independent of metadata initialization and request timeouts.
@@ -2544,6 +2566,21 @@ public sealed class MetadataOptions
     } = ClientDnsLookup.UseAllDnsIps;
 
     /// <summary>
+    /// Whether the connection transport resolves broker hostnames through a proxy.
+    /// </summary>
+    internal bool ResolveDnsThroughProxy
+    {
+        get
+        {
+            return _resolveDnsThroughProxy;
+        }
+        init
+        {
+            _resolveDnsThroughProxy = value;
+        }
+    }
+
+    /// <summary>
     /// DNS resolver used when re-resolving bootstrap endpoints. Internal for deterministic tests.
     /// </summary>
     internal ClientDnsEndpointResolver DnsResolver
@@ -2590,4 +2627,17 @@ public sealed class MetadataOptions
     {
         get; init;
     } = int.MaxValue;
+
+    /// <summary>Applies transport DNS routing without mutating caller-owned metadata options.</summary>
+    internal MetadataOptions WithProxyDnsResolution(bool resolveDnsThroughProxy)
+    {
+        if (_resolveDnsThroughProxy == resolveDnsThroughProxy)
+        {
+            return this;
+        }
+
+        var copy = (MetadataOptions)MemberwiseClone();
+        copy._resolveDnsThroughProxy = resolveDnsThroughProxy;
+        return copy;
+    }
 }

@@ -911,6 +911,14 @@ public sealed class ProducerOptions
         get; init;
     } = 120000;
 
+    /// <summary>
+    /// Proxy used to reach brokers, or null to connect directly. See <see cref="ProxyConfig"/>.
+    /// </summary>
+    public ProxyConfig? Proxy
+    {
+        get; init;
+    }
+
     internal ClientDnsEndpointResolver DnsResolver
     {
         get; init;

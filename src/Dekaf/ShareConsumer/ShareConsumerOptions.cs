@@ -453,6 +453,14 @@ public sealed class ShareConsumerOptions
     } = ClientDnsLookup.UseAllDnsIps;
 
     /// <summary>
+    /// Proxy used to reach brokers, or null to connect directly. See <see cref="ProxyConfig"/>.
+    /// </summary>
+    public ProxyConfig? Proxy
+    {
+        get; init;
+    }
+
+    /// <summary>
     /// Whether new broker connections verify the expected cluster and node identity (KIP-1242).
     /// Default is true.
     /// </summary>
