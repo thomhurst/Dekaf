@@ -28,6 +28,10 @@ namespace Dekaf.Tests.Unit.Performance;
 /// stochastic background-drainer lag. Those paths are per-batch or cold-path work and must gain a
 /// separately named, justified allowance before they are added to this gate.
 /// </remarks>
+// The measured paths rent from process-wide pools. Tests running alongside drain those pools,
+// so a measured rent misses and allocates (the fire-with-fields gate saw 664 bytes in 4 of 6
+// CI runs without this attribute).
+[NotInParallel]
 public class HotPathAllocationTests
 {
     private const string Topic = "allocation-gate";

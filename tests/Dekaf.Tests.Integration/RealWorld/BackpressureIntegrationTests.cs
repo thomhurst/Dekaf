@@ -373,13 +373,16 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
 
         string payload = new string('x', 200);
         var produceTasks = new List<Task<RecordMetadata>>(MessageCount);
+        long peakChargedBytes = 0;
         for (int i = 0; i < MessageCount; i++)
         {
             produceTasks.Add(producer.ProduceAsync(topic, $"key-{i}", payload).AsTask());
+            // Sample while appending: under load the 100 ms linger can pass, and batches can be
+            // delivered and their charge released, before a single read after the loop.
+            peakChargedBytes = Math.Max(peakChargedBytes, accumulator.ArenaChargedBytes);
         }
 
-        // Batches linger for 100 ms, so the arenas of the batches just opened are still charged.
-        await Assert.That(accumulator.ArenaChargedBytes).IsGreaterThan(0);
+        await Assert.That(peakChargedBytes).IsGreaterThan(0);
 
         RecordMetadata[] results = await Task.WhenAll(produceTasks).WaitAsync(TimeSpan.FromSeconds(90));
         await Assert.That(results).Count().IsEqualTo(MessageCount);

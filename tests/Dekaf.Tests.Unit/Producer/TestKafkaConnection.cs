@@ -219,8 +219,9 @@ internal sealed class TestKafkaConnection :
 
     public ValueTask DisposeAsync()
     {
-        DisposeStarted.TrySetResult();
+        // Count first: a test awaiting DisposeStarted reads DisposeCalls straight after.
         Interlocked.Increment(ref DisposeCalls);
+        DisposeStarted.TrySetResult();
         return ValueTask.CompletedTask;
     }
 
