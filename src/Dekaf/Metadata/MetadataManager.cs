@@ -2565,8 +2565,14 @@ public sealed class MetadataOptions
     /// </summary>
     internal bool ResolveDnsThroughProxy
     {
-        get => _resolveDnsThroughProxy;
-        init => _resolveDnsThroughProxy = value;
+        get
+        {
+            return _resolveDnsThroughProxy;
+        }
+        init
+        {
+            _resolveDnsThroughProxy = value;
+        }
     }
 
     /// <summary>

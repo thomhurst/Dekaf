@@ -17,7 +17,7 @@ public sealed class Socks5ProxyTests
     [Test]
     public async Task ConnectAsync_ViaProxy_SendsBrokerHostnameAndPreservesTargetHost()
     {
-        await using FakeSocks5Proxy proxy = FakeSocks5Proxy.Start();
+        await using var proxy = FakeSocks5Proxy.Start();
         await using var connection = new KafkaConnection(
             "broker-1.internal.example",
             9093,
@@ -41,7 +41,7 @@ public sealed class Socks5ProxyTests
     [Test]
     public async Task ConnectAsync_ViaSocks5Scheme_StillSendsHostnameForProxyResolution()
     {
-        await using FakeSocks5Proxy proxy = FakeSocks5Proxy.Start();
+        await using var proxy = FakeSocks5Proxy.Start();
         await using var connection = new KafkaConnection(
             "broker-1.internal.example",
             9092,
@@ -63,7 +63,7 @@ public sealed class Socks5ProxyTests
     [Arguments(-1)]
     public async Task ConnectAsync_ViaProxy_OutOfRangeBrokerPort_ThrowsBeforeContactingProxy(int port)
     {
-        await using FakeSocks5Proxy proxy = FakeSocks5Proxy.Start();
+        await using var proxy = FakeSocks5Proxy.Start();
         await using var connection = new KafkaConnection(
             "broker.example",
             port,
@@ -83,7 +83,7 @@ public sealed class Socks5ProxyTests
     [Arguments(65535)]
     public async Task ConnectAsync_ViaProxy_IpLiteralBroker_UsesIPv4AddressType(int port)
     {
-        await using FakeSocks5Proxy proxy = FakeSocks5Proxy.Start();
+        await using var proxy = FakeSocks5Proxy.Start();
         await using var connection = new KafkaConnection(
             "10.1.2.3",
             port,
@@ -105,7 +105,7 @@ public sealed class Socks5ProxyTests
     public async Task ConnectAsync_ViaProxy_WithCredentials_PerformsUsernamePasswordAuth()
     {
         var credentials = new NetworkCredential("alice", "s3cr\u00e9t");
-        await using FakeSocks5Proxy proxy = FakeSocks5Proxy.Start(
+        await using var proxy = FakeSocks5Proxy.Start(
             requireCredentials: ("alice", "s3cr\u00e9t"),
             onGreeting: () => credentials.Password = new string('p', 256));
         await using var connection = new KafkaConnection(
@@ -175,7 +175,7 @@ public sealed class Socks5ProxyTests
     [Test]
     public async Task ConnectAsync_ViaProxy_WrongCredentials_ThrowsAuthenticationException()
     {
-        await using FakeSocks5Proxy proxy = FakeSocks5Proxy.Start(requireCredentials: ("alice", "right"));
+        await using var proxy = FakeSocks5Proxy.Start(requireCredentials: ("alice", "right"));
         await using var connection = new KafkaConnection(
             "broker.example",
             9092,
@@ -195,7 +195,7 @@ public sealed class Socks5ProxyTests
     [Test]
     public async Task ConnectAsync_ViaProxy_ProxyRequiresAuthButNoneConfigured_ThrowsAuthenticationException()
     {
-        await using FakeSocks5Proxy proxy = FakeSocks5Proxy.Start(requireCredentials: ("alice", "pw"));
+        await using var proxy = FakeSocks5Proxy.Start(requireCredentials: ("alice", "pw"));
         await using var connection = new KafkaConnection(
             "broker.example",
             9092,
@@ -211,7 +211,7 @@ public sealed class Socks5ProxyTests
     [Test]
     public async Task ConnectAsync_ViaProxy_ConnectRefused_ThrowsRetriableSocketException()
     {
-        await using FakeSocks5Proxy proxy = FakeSocks5Proxy.Start(connectReply: 0x05);
+        await using var proxy = FakeSocks5Proxy.Start(connectReply: 0x05);
         await using var connection = new KafkaConnection(
             "broker.example",
             9092,
@@ -289,7 +289,7 @@ public sealed class Socks5ProxyTests
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         int port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        Task serve = Task.Run(async () =>
+        var serve = Task.Run(async () =>
         {
             using Socket socket = await listener.AcceptSocketAsync();
             byte[] greeting = new byte[3];
@@ -318,10 +318,10 @@ public sealed class Socks5ProxyTests
             return;
         }
 
-        await using FakeSocks5Proxy proxy = FakeSocks5Proxy.Start();
+        await using var proxy = FakeSocks5Proxy.Start();
         using var dropping = new TcpListener(IPAddress.IPv6Loopback, proxy.Port);
         dropping.Start();
-        Task drop = Task.Run(async () =>
+        var drop = Task.Run(async () =>
         {
             using Socket socket = await dropping.AcceptSocketAsync();
         });

@@ -72,30 +72,48 @@ public sealed class MetadataProxyTests
     internal sealed class PoolWrapper(IConnectionPool inner) : IConnectionPool
     {
         public ValueTask<IKafkaConnection> GetConnectionAsync(int brokerId, CancellationToken cancellationToken = default)
-            => inner.GetConnectionAsync(brokerId, cancellationToken);
+        {
+            return inner.GetConnectionAsync(brokerId, cancellationToken);
+        }
 
         public ValueTask<IKafkaConnection> GetConnectionByIndexAsync(int brokerId, int index, CancellationToken cancellationToken = default)
-            => inner.GetConnectionByIndexAsync(brokerId, index, cancellationToken);
+        {
+            return inner.GetConnectionByIndexAsync(brokerId, index, cancellationToken);
+        }
 
         public ValueTask<IKafkaConnection> GetConnectionAsync(string host, int port, CancellationToken cancellationToken = default)
-            => inner.GetConnectionAsync(host, port, cancellationToken);
+        {
+            return inner.GetConnectionAsync(host, port, cancellationToken);
+        }
 
         public void RegisterBroker(int brokerId, string host, int port)
-            => inner.RegisterBroker(brokerId, host, port);
+        {
+            inner.RegisterBroker(brokerId, host, port);
+        }
 
         public ValueTask<int> ScaleConnectionGroupAsync(int brokerId, int newCount, CancellationToken cancellationToken = default)
-            => inner.ScaleConnectionGroupAsync(brokerId, newCount, cancellationToken);
+        {
+            return inner.ScaleConnectionGroupAsync(brokerId, newCount, cancellationToken);
+        }
 
         public ValueTask<IKafkaConnection?> ShrinkConnectionGroupAsync(int brokerId, int newCount, CancellationToken cancellationToken = default)
-            => inner.ShrinkConnectionGroupAsync(brokerId, newCount, cancellationToken);
+        {
+            return inner.ShrinkConnectionGroupAsync(brokerId, newCount, cancellationToken);
+        }
 
         public ValueTask RemoveConnectionAsync(int brokerId)
-            => inner.RemoveConnectionAsync(brokerId);
+        {
+            return inner.RemoveConnectionAsync(brokerId);
+        }
 
         public ValueTask CloseAllAsync()
-            => inner.CloseAllAsync();
+        {
+            return inner.CloseAllAsync();
+        }
 
         public ValueTask DisposeAsync()
-            => inner.DisposeAsync();
+        {
+            return inner.DisposeAsync();
+        }
     }
 }

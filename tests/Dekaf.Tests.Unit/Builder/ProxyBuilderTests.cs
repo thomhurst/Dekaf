@@ -15,7 +15,7 @@ public sealed class ProxyBuilderTests
     {
         using var environment = new ProxyEnvironment(upper: "socks5://user:pw@proxy.example:1081");
 
-        ProxyConfig proxy = ProxyConfig.FromEnvironment();
+        var proxy = ProxyConfig.FromEnvironment();
 
         await Assert.That(proxy.Uri).IsEqualTo(new Uri("socks5://user:pw@proxy.example:1081"));
         await Assert.That(proxy.Host).IsEqualTo("proxy.example");
