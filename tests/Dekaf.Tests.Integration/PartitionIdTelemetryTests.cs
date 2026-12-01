@@ -11,7 +11,6 @@ namespace Dekaf.Tests.Integration;
 /// backends that type attributes can match Dekaf spans against other Kafka instrumentation.
 /// </summary>
 [Category("Producer")]
-[NotInParallel("DekafInstrumentation")]
 public sealed class PartitionIdTelemetryTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     [Test]

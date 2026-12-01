@@ -6,7 +6,6 @@ using Dekaf.Protocol;
 
 namespace Dekaf.Tests.Integration;
 
-[NotInParallel]
 [Category("Resilience")]
 public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {

@@ -3,7 +3,6 @@ using Dekaf.Producer;
 
 namespace Dekaf.Tests.Unit.Internal;
 
-[NotInParallel]
 public class PoolSizingTests
 {
     // --- ForProducer tests ---
@@ -414,7 +413,6 @@ public class PoolSizingTests
     }
 
     [Test]
-    [NotInParallel("ProducerContainerPools")]
     public async Task HeaderPool_RatchetBucketCapacity_GrowsMonotonically()
     {
         int target = ProducerContainerPools.CurrentHeaderArraysPerBucket + 16;
@@ -431,7 +429,6 @@ public class PoolSizingTests
     }
 
     [Test]
-    [NotInParallel("ProducerDataPool")]
     public async Task RatchetBucketCapacity_SameOrSmallerSize_DoesNotReplacePool()
     {
         // Ratchet up to 48 (3 brokers)

@@ -6,7 +6,6 @@ using Dekaf.Serialization;
 
 namespace Dekaf.Tests.Unit.SchemaRegistry;
 
-[NotInParallel("AvroSerialization")]
 public sealed class SchemaRegistryTombstoneDeserializerTests
 {
     [Test]

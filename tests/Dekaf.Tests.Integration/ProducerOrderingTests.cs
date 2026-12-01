@@ -954,7 +954,7 @@ public sealed class ProducerOrderingTests(KafkaTestContainer kafka) : KafkaInteg
     /// worker. A FireAsync or callback produce for the same partition that follows it must not
     /// reach the broker first (issue #3784).
     /// </summary>
-    [Test, NotInParallel]
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task BackpressuredProduceAsync_ThenSpanProduce_SamePartition_ConsumedInCallOrder(bool useCallback)

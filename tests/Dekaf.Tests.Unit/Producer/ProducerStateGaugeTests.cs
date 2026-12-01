@@ -5,7 +5,6 @@ using Dekaf.Serialization;
 
 namespace Dekaf.Tests.Unit.Producer;
 
-[NotInParallel("MeterListener")]
 public sealed class ProducerStateGaugeTests
 {
     private const ulong BufferMemoryBytes = 64UL * 1024 * 1024;

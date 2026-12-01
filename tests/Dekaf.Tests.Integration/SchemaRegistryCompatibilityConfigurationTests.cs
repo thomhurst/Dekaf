@@ -3,6 +3,8 @@ using Dekaf.SchemaRegistry;
 namespace Dekaf.Tests.Integration;
 
 [Category("Serialization")]
+// Changes the global compatibility level of the session-shared registry, which every other
+// test registering schemas on it would observe.
 [NotInParallel]
 [Timeout(120_000)]
 [ClassDataSource<KafkaWithSchemaRegistryContainer>(Shared = SharedType.PerTestSession)]

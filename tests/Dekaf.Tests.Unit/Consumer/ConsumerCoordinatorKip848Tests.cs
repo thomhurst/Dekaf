@@ -467,7 +467,6 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     }
 
     [Test]
-    [NotInParallel]
     public async Task ConsumerProtocol_SuccessfulSlowJoin_RefreshesPollDeadline()
     {
         SetupFindCoordinator();
@@ -600,7 +599,6 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     }
 
     [Test]
-    [NotInParallel]
     public async Task RecordPollAsync_ActiveForegroundPollActivity_DoesNotExpireMember()
     {
         SetupSuccessfulConsumerProtocolJoin();
@@ -677,7 +675,6 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
 
     [Test]
     [Timeout(30_000)]
-    [NotInParallel]
     public async Task ConsumerProtocol_SteadyHeartbeat_CrossesMaxPollWhileAwaitingResponse_DiscardsResponse(
         CancellationToken cancellationToken)
     {
@@ -805,7 +802,6 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     }
 
     [Test]
-    [NotInParallel]
     [Timeout(5_000)]
     public async Task ConsumerProtocol_StaticMaxPollExpiry_RejoinsWithEpochZeroAndSameMemberId(
         CancellationToken cancellationToken)

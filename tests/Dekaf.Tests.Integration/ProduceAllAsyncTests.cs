@@ -64,7 +64,6 @@ public class ProduceAllAsyncTests(KafkaTestContainer kafka) : KafkaIntegrationTe
     }
 
     [Test]
-    [NotInParallel("DekafInstrumentation")]
     public async Task ProduceAllAsync_WithTracingAndMetricsEnabled_AllDelivered()
     {
         // With tracing/metrics active, per-message awaits go through AwaitWithActivity /

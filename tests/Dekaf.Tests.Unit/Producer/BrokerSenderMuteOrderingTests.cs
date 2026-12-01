@@ -37,7 +37,6 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         BindingFlags.NonPublic)!;
 
     [Test]
-    [NotInParallel]
     [Timeout(30_000)]
     public async Task RequestTimeout_RetiresConnectionFromPool(CancellationToken ct)
     {
@@ -101,7 +100,6 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
     }
 
     [Test]
-    [NotInParallel]
     [Timeout(30_000)]
     public async Task RequestTimeout_SlotMovedToAnotherConnection_RetiresOnlyTheTimedOutConnection(
         CancellationToken ct)
@@ -192,7 +190,6 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
     }
 
     [Test]
-    [NotInParallel]
     [Timeout(30_000)]
     public async Task RequestTimeout_IdleLoopWithSpareInFlightCapacity_StillTimesOutTheRequest(
         CancellationToken ct)
@@ -656,7 +653,6 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
     }
 
     [Test]
-    [NotInParallel]
     [Timeout(30_000)]
     public async Task MetadataRerank_PinsPartitionUntilPendingRequestCompletes(CancellationToken ct)
     {
@@ -733,7 +729,6 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
     }
 
     [Test]
-    [NotInParallel]
     [Timeout(30_000)]
     public async Task MetadataRerank_OmittedInflightPartitionStaysFencedWhenItReturns(CancellationToken ct)
     {
@@ -781,7 +776,6 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
     }
 
     [Test]
-    [NotInParallel]
     [Timeout(30_000)]
     public async Task MetadataRerank_RequestTimeoutClearsMigrationFence(CancellationToken ct)
     {
@@ -971,7 +965,6 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
     // availability to publish the sender wakeup. Wait synchronously for the dedicated sender
     // thread to acknowledge both responses so full-suite ThreadPool starvation cannot delay the
     // test continuation past its timeout.
-    [NotInParallel]
     [Timeout(30_000)]
     public async Task NonIdempotentProducer_MultipleInFlight_PipelinesSamePartitionBatches(
         CancellationToken ct)
@@ -1081,7 +1074,6 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
     }
 
     [Test]
-    [NotInParallel]
     [Timeout(30_000)]
     public async Task NonIdempotentProducer_ScaleUp_PinsPartitionUntilPendingRequestCompletes(
         CancellationToken ct)
@@ -1910,7 +1902,6 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
     /// p1 succeeds → batch C (p1) proceeds immediately, batch D (p0) blocked.
     /// </summary>
     [Test]
-    [NotInParallel]
     [Timeout(30_000)]
     public async Task RetriableError_OnOnePartition_DoesNotBlockOtherPartitions(CancellationToken ct)
     {
@@ -2419,7 +2410,6 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
     /// next send includes A retry(p0) + C(p1) coalesced → both succeed.
     /// </summary>
     [Test]
-    [NotInParallel]
     [Timeout(30_000)]
     public async Task MutedPartitionHeldBack_UnmutedPartitionProceed(CancellationToken ct)
     {

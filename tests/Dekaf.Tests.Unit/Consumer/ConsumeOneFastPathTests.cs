@@ -978,7 +978,6 @@ public sealed partial class ConsumeOneFastPathTests
     }
 
     [Test]
-    [NotInParallel("MeterListener")]
     public async Task ConsumeOneAsync_EmitsFetchMetricsAsDeltas()
     {
         string topic = $"metrics-test-{Guid.NewGuid():N}";

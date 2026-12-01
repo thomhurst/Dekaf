@@ -73,9 +73,7 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
         }
     }
 
-    // This validates client-side multi-partition pipelining, not shared-broker saturation.
-    // Run alone so the test's 30-second broker retention does not trim early partitions.
-    [Test, NotInParallel]
+    [Test]
     public async Task MultiInflight_MultiPartition_PerPartitionOrderingPreserved()
     {
         const int PartitionCount = 8;
@@ -387,9 +385,7 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
         }
     }
 
-    // This validates cross-partition coalescing, not shared-broker saturation.
-    // Run alone so the test's 30-second broker retention does not trim early partitions.
-    [Test, NotInParallel]
+    [Test]
     public async Task MultiInflight_WithCoalescing_OrderingPreserved()
     {
         const int PartitionCount = 8;

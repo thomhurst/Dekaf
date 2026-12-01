@@ -13,7 +13,7 @@ namespace Dekaf.Tests.Integration.RealWorld;
 [Category("Backpressure")]
 public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
-    [Test, NotInParallel]
+    [Test]
     public async Task AwaitedProduce_BufferMemoryBackpressure_CompletesThroughBrokerAck()
     {
         const int BufferMemory = 65_536;
@@ -75,7 +75,7 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
         }
     }
 
-    [Test, NotInParallel]
+    [Test]
     public async Task BufferFull_ProduceBlocks_UntilBatchSent()
     {
         // Arrange - very small buffer to trigger backpressure quickly
@@ -343,7 +343,7 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
     /// sender delivers batches and frees their arenas; every record is delivered and the charge
     /// returns to zero.
     /// </summary>
-    [Test, NotInParallel]
+    [Test]
     public async Task LiveArenaBound_ChargesArenasToBufferMemory_AndDeliversEveryRecord()
     {
         const int PartitionCount = 6;

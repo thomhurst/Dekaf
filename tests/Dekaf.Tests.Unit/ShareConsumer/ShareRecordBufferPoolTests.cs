@@ -101,7 +101,6 @@ public sealed class ShareRecordBufferPoolTests
     }
 
     [Test]
-    [NotInParallel]
     public async Task WarmCache_ReusesMoreThanSharedPoolDepthWithoutAllocating()
     {
         using var pool = new ShareRecordBufferPool(1024 * 16);

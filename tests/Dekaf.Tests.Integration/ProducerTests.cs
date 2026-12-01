@@ -236,6 +236,7 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         await Assert.That(metadata.Offset).IsGreaterThanOrEqualTo(0);
     }
 
+    // Asserts the process-wide pipelined-response pool count, which every producer rents from.
     [Test, NotInParallel]
     [Timeout(60_000)]
     public async Task Producer_AcknowledgedResponses_ReleasePooledOwnership(

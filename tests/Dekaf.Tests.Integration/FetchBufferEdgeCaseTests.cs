@@ -234,7 +234,6 @@ public sealed class FetchBufferEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
     [Test]
     [Arguments(true)]
     [Arguments(false)]
-    [NotInParallel]
     public async Task SmallFetchMaxBytes_HotEarlyPartition_DoesNotStarveLaterPartitions(bool enableFetchSessions)
     {
         const int PartitionCount = 4;

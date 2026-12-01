@@ -9,7 +9,7 @@ using NSubstitute;
 
 namespace Dekaf.Tests.Unit.Outbox;
 
-[NotInParallel]
+[NotInParallel("ActivityListener")]
 public sealed class OutboxTraceContextTests
 {
     private const string HeaderName = "x-outbox-message-id";
@@ -231,6 +231,9 @@ public sealed class OutboxTraceContextTests
     [Arguments(ActivitySamplingResult.None, ActivitySamplingResult.AllDataAndRecorded, false)]
     [Arguments(ActivitySamplingResult.AllDataAndRecorded, ActivitySamplingResult.AllDataAndRecorded, false)]
     [Arguments(ActivitySamplingResult.AllDataAndRecorded, ActivitySamplingResult.AllDataAndRecorded, true)]
+    // ActivityListenerIsolation detaches TUnit's process-wide listener, changing sampling for
+    // every ActivitySource (including TUnit's per-test activities) while it is detached.
+    [NotInParallel]
     public async Task Publish_ReplacesStoredHeadersOnlyWhenSendActivityExists(
         ActivitySamplingResult relaySampling, ActivitySamplingResult sendSampling, bool removeListener)
     {

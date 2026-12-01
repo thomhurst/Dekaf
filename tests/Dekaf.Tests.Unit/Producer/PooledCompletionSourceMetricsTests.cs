@@ -7,7 +7,6 @@ using Dekaf.Protocol.Records;
 
 namespace Dekaf.Tests.Unit.Producer;
 
-[NotInParallel("MeterListener")]
 public sealed class PooledCompletionSourceMetricsTests
 {
     [Test]

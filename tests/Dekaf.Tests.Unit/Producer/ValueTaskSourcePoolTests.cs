@@ -428,7 +428,6 @@ public class ValueTaskSourcePoolTests
     }
 
     [Test]
-    [NotInParallel("ValueTaskSourcePoolDiagnostics")]
     public async Task ApproximateCount_TracksPoolSize_WhenDiagnosticsAreEnabledBeforeLoad()
     {
         // Lock the normal test assembly into the default-off mode before changing the process-wide

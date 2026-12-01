@@ -56,7 +56,8 @@ public sealed class ShareConsumeBatchTests
     }
 
     [Test]
-    [NotInParallel]
+    // RecordBatch.Begin/EndTrackingPoolReturnsForCurrentThread is a process-wide single-owner tracker.
+    [NotInParallel("RecordBatchPoolReturnTracking")]
     public async Task CancelledPreparation_ReturnsSourceEvenWhenPreparerIgnoresCancellation()
     {
         using var cancellation = new CancellationTokenSource();
@@ -85,7 +86,8 @@ public sealed class ShareConsumeBatchTests
     }
 
     [Test]
-    [NotInParallel]
+    // RecordBatch.Begin/EndTrackingPoolReturnsForCurrentThread is a process-wide single-owner tracker.
+    [NotInParallel("RecordBatchPoolReturnTracking")]
     public async Task Tracker_DisposingUnreadLeaseReturnsSourceExactlyOnce()
     {
         await using KafkaShareConsumer<int, int> consumer = CreateConsumer(ShareAcknowledgementMode.Explicit);

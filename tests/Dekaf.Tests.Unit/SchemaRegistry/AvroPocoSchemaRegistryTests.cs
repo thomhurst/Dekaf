@@ -1439,7 +1439,6 @@ public sealed class AvroPocoSchemaRegistryTests
     }
 
     [Test]
-    [NotInParallel]
     public async Task GeneratedCodec_SerializationAllocatesZeroAfterWarmup()
     {
         using var registry = new MockSchemaRegistryClient();
@@ -1541,7 +1540,6 @@ public sealed class AvroPocoSchemaRegistryTests
     }
 
     [Test]
-    [NotInParallel]
     public async Task GeneratedCodec_DirectPathAlternatingOversizedPayloadUsesBoundedSmallHint()
     {
         using var registry = new MockSchemaRegistryClient();
@@ -1791,7 +1789,6 @@ public sealed class AvroPocoSchemaRegistryTests
     }
 
     [Test]
-    [NotInParallel]
     public async Task GeneratedCodec_RulesPathAlternatingOversizedPayloadUsesSingleTraversal()
     {
         using var registry = new MockSchemaRegistryClient();
@@ -2008,10 +2005,7 @@ public sealed class AvroPocoSchemaRegistryTests
         await Assert.That(allocated).IsEqualTo(0);
     }
 
-    // The warmup returns a 2 MiB buffer to ArrayPool<byte>.Shared. Keep the allocation
-    // window exclusive so another test cannot rent that buffer before measurement.
     [Test]
-    [NotInParallel]
     public async Task GeneratedCodec_RulesPathIsolatesSizingStateAcrossSerializerInstances()
     {
         using var registry = new MockSchemaRegistryClient();
@@ -2056,7 +2050,6 @@ public sealed class AvroPocoSchemaRegistryTests
     }
 
     [Test]
-    [NotInParallel]
     [Arguments(SubjectNameStrategy.TopicRecordName, false)]
     [Arguments(SubjectNameStrategy.TopicRecordName, true)]
     [Arguments(SubjectNameStrategy.RecordName, true)]
@@ -2106,10 +2099,7 @@ public sealed class AvroPocoSchemaRegistryTests
         await Assert.That(allocated).IsEqualTo(0);
     }
 
-    // Keep unrelated TUnit work from delaying tier promotion into an exact per-thread
-    // allocation window. The test still creates its own concurrent worker pressure.
     [Test]
-    [NotInParallel]
     public async Task GeneratedCodec_RulesPathSubjectResolutionAllocatesZeroUnderParallelPressure()
     {
         using var registry = new MockSchemaRegistryClient();

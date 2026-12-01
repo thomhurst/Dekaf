@@ -8,6 +8,8 @@ using Dekaf.Serialization;
 namespace Dekaf.Tests.Integration;
 
 [Category("MessagingPatterns")]
+// Detaches TUnit's process-wide trace collector and asserts the producer is unsampled, so no
+// other test's Dekaf activity or ActivityListener may run concurrently.
 [NotInParallel]
 public sealed class OutboxTracePropagationTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {

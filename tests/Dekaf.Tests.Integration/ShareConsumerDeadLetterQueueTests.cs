@@ -13,7 +13,6 @@ namespace Dekaf.Tests.Integration;
 /// Broker-side share-group dead-letter queues (KIP-1191). Kafka 4.4 clusters finalize share.version=2 by default.
 /// </summary>
 [Category("ShareConsumer")]
-[NotInParallel("ShareConsumerKafka42")]
 public class ShareConsumerDeadLetterQueueTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     [Test]

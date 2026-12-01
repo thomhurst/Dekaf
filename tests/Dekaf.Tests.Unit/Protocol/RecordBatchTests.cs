@@ -1670,7 +1670,8 @@ public class RecordBatchTests
     }
 
     [Test]
-    [NotInParallel]
+    // RecordBatch's pool-return tracker is a single static slot; concurrent trackers throw.
+    [NotInParallel("RecordBatchPoolReturnTracking")]
     public async Task RecordBatch_Read_PendingFetchDisposal_ReturnsBatchAndStaleOwnerIsHarmless()
     {
         var buffer = new ArrayBufferWriter<byte>();

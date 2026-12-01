@@ -6,7 +6,6 @@ using NSubstitute;
 
 namespace Dekaf.Tests.Unit.Consumer;
 
-[NotInParallel]
 public sealed class ConsumerLagTests
 {
     private const int RetainedWatermarkLimit = 256;

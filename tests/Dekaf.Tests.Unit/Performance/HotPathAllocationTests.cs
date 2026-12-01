@@ -28,7 +28,6 @@ namespace Dekaf.Tests.Unit.Performance;
 /// stochastic background-drainer lag. Those paths are per-batch or cold-path work and must gain a
 /// separately named, justified allowance before they are added to this gate.
 /// </remarks>
-[NotInParallel]
 public class HotPathAllocationTests
 {
     private const string Topic = "allocation-gate";

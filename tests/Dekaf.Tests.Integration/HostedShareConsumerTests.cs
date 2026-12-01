@@ -14,7 +14,6 @@ namespace Dekaf.Tests.Integration;
 
 [Category("ShareConsumer")]
 [SupportsKafka(420)]
-[NotInParallel("ShareConsumerKafka42")]
 public class HostedShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     [Test]

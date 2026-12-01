@@ -9,8 +9,6 @@ using Microsoft.Extensions.Logging;
 
 namespace Dekaf.Tests.Unit.Consumer;
 
-// Full isolation: these tests assert timing-sensitive partition runtime scheduling.
-[NotInParallel]
 public sealed partial class PartitionedConsumerRuntimeTests
 {
     [Test]

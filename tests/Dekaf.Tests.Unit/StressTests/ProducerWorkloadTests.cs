@@ -173,8 +173,6 @@ public sealed class ProducerWorkloadTests
     [Arguments(true, 100)]
     [Arguments(false, 0)]
     [Arguments(true, 0)]
-    // Exercise the real drain deadline without unrelated suite-wide scheduling pressure.
-    [NotInParallel]
     public async Task DrainTimeout_ReturnsSerializableFailureWithRuntimeSamples(bool confluent, int drainTimeoutMs)
     {
         var time = new ManualTimeProvider();

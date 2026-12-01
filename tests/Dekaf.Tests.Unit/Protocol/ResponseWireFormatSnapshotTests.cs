@@ -11,7 +11,6 @@ using static Dekaf.Tests.Unit.Protocol.WireFormatSnapshotSupport;
 
 namespace Dekaf.Tests.Unit.Protocol;
 
-[NotInParallel("FetchResponsePool")]
 public class ResponseWireFormatSnapshotTests
 {
     private const string FixtureResourceSegment = ".Protocol.ResponseFixtures.";

@@ -2356,7 +2356,6 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
 
     [Test]
     [Timeout(30_000)]
-    [NotInParallel("MeterListener")]
     public async Task SendLoop_AckedBatch_EmitsSentCountersThroughRealSendPath(
         CancellationToken cancellationToken)
     {
@@ -3558,7 +3557,6 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
     }
 
     [Test]
-    [NotInParallel]
     [Timeout(120_000)]
     public async Task SendLoop_SequentialRequests_SecondSendsAfterFirstResponseCompletes(CancellationToken cancellationToken)
     {
@@ -3693,7 +3691,6 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
     }
 
     [Test]
-    [NotInParallel]
     [Timeout(120_000)]
     public async Task SendLoop_InFlightByteBudget_DoesNotBlockIdleConnection(
         CancellationToken cancellationToken)
@@ -4061,7 +4058,6 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
     }
 
     [Test]
-    [NotInParallel]
     [Timeout(30_000)]
     public async Task SendLoop_SendFailure_RefreshesMetadataAndReroutes(CancellationToken cancellationToken)
     {
@@ -4304,7 +4300,6 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
     }
 
     [Test]
-    [NotInParallel]
     [Timeout(30_000)]
     public async Task SendLoop_ParallelSendFailures_RefreshMetadataOncePerTopic(
         CancellationToken cancellationToken)

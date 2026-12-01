@@ -346,7 +346,8 @@ public sealed partial class ConsumerDirtyCommitTests
     }
 
     [Test]
-    [NotInParallel(OwnershipHook)]
+    // The two cases both subscribe to the static AfterActiveConsumedPositionReadForTest seam.
+    [NotInParallel("ActiveConsumedPositionSeam")]
     [Arguments(false)]
     [Arguments(true)]
     public async Task GroupConsumer_CommitFlushRacingRevokeAndReassign_DoesNotTagTheOldPositionWithTheNewOwnership(

@@ -18,6 +18,7 @@ public class BufferMemoryStressTests(KafkaTestContainer kafka) : KafkaIntegratio
     /// This test runs for 15 seconds (enough to detect multi-GB leaks) and ensures memory
     /// growth stays under reasonable bounds.
     /// </summary>
+    // Asserts process-wide managed heap growth (GC.GetTotalMemory), which any concurrent test perturbs.
     [Test]
     [NotInParallel]
     public async Task SustainedLoad_DoesNotCauseUnboundedMemoryGrowth()
@@ -127,7 +128,6 @@ public class BufferMemoryStressTests(KafkaTestContainer kafka) : KafkaIntegratio
     /// Sends messages and verifies they complete within a reasonable time.
     /// </summary>
     [Test]
-    [NotInParallel]
     public async Task BufferedBytes_StaysWithinReasonableBounds_UnderLoad()
     {
         // Arrange
@@ -203,7 +203,6 @@ public class BufferMemoryStressTests(KafkaTestContainer kafka) : KafkaIntegratio
     /// when metadata wasn't cached, creating a thundering herd that exhausted BufferMemory.
     /// </summary>
     [Test]
-    [NotInParallel]
     [Timeout(120_000)] // 2 minutes — bounded failure if FlushAsync hangs
     public async Task Send_TightLoopToNewTopic_DoesNotTimeout(CancellationToken testTimeout)
     {

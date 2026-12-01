@@ -3,7 +3,6 @@ using Dekaf.Diagnostics;
 
 namespace Dekaf.Tests.Unit.Diagnostics;
 
-[NotInParallel("MeterListener")]
 public sealed class DekafMetricInstrumentTests
 {
     [Test]

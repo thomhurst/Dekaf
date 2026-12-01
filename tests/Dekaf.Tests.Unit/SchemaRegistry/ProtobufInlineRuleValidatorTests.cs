@@ -13,6 +13,8 @@ using NSubstitute;
 
 namespace Dekaf.Tests.Unit.SchemaRegistry;
 
+// Exact allocation assertions hold several same-size ArrayPool<byte/int>.Shared rentals at once;
+// the extras live in shared per-core stacks that any concurrent test can drain.
 [NotInParallel]
 public sealed class ProtobufInlineRuleValidatorTests
 {

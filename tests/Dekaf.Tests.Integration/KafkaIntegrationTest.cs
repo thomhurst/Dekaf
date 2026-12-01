@@ -1,26 +1,6 @@
 using Dekaf.Consumer;
-using TUnit.Core.Interfaces;
 
 namespace Dekaf.Tests.Integration;
-
-/// <summary>
-/// Caps how many <see cref="KafkaIntegrationTest"/>-derived tests run at once against the shared
-/// <see cref="KafkaContainerDefault"/> broker.
-/// </summary>
-/// <remarks>
-/// A <c>[ParallelLimiter]</c> is keyed by this type, so the limit is per test process. That is the
-/// same as per broker here: every <see cref="KafkaIntegrationTest"/> shares the one
-/// <see cref="KafkaContainerDefault"/> instance of the test session, and a process runs a single
-/// broker version (<c>KAFKA_TEST_IMAGE_TAG</c>). Tests on other containers do not derive from
-/// <see cref="KafkaIntegrationTest"/> and are not limited by it.
-/// </remarks>
-public sealed class KafkaFixtureParallelLimit : IParallelLimit
-{
-    // Four coordinator-heavy tests per fixture is the proven-safe bound from #1638.
-    // Apply it to all shared-fixture traffic so unrelated clients cannot consume the
-    // broker capacity that transaction, group, and share coordinators need for progress.
-    public int Limit => 4;
-}
 
 /// <summary>
 /// Base class for integration tests that require a Kafka container.
@@ -29,11 +9,8 @@ public sealed class KafkaFixtureParallelLimit : IParallelLimit
 /// The broker version is selected via the <c>KAFKA_TEST_IMAGE_TAG</c> environment variable
 /// (see <see cref="KafkaContainerDefault"/>); the NuGet release gate sweeps all
 /// supported versions while PR CI runs the current release only.
-/// Derived classes inherit <see cref="KafkaFixtureParallelLimit"/>: a test over the limit waits in
-/// TUnit's scheduler, without holding a parallel slot and before its hooks run.
 /// </summary>
 [ClassDataSource<KafkaContainerDefault>(Shared = SharedType.PerTestSession)]
-[ParallelLimiter<KafkaFixtureParallelLimit>]
 public abstract class KafkaIntegrationTest(KafkaTestContainer kafkaTestContainer)
 {
     public KafkaTestContainer KafkaContainer

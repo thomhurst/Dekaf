@@ -1020,7 +1020,6 @@ public class ProducerPoolMemoryBoundTests
     }
 
     [Test]
-    [NotInParallel(nameof(BatchArena))]
     public async Task BatchArena_DisposingTheLargestRegistration_AdvancesTheReleaseEpoch()
     {
         // A registration larger than any real producer's is the effective limit while it lives,

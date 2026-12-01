@@ -2469,7 +2469,6 @@ public class RecordAccumulatorTests
     }
 
     [Test]
-    [NotInParallel]
     public async Task PartitionBatch_FirstSparseCallback_ClearsRentedPrefix()
     {
         int staleCallbackCount = 0;

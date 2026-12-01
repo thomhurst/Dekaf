@@ -25,7 +25,6 @@ namespace Dekaf.Tests.Unit.Producer;
 /// claim state or strand sealed batches.</description></item>
 /// </list>
 /// </summary>
-[NotInParallel]
 public sealed class ProducerLeakEdgeCaseTests
 {
     private const string Topic = "leak-edge";

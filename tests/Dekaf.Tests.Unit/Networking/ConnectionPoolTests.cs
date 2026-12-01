@@ -610,7 +610,6 @@ public sealed class ConnectionPoolTests
     }
 
     [Test]
-    [NotInParallel]
     [Timeout(5_000)]
     public async Task RegisterBroker_EndpointChange_DoesNotRetireFreshReplacement(
         CancellationToken cancellationToken)
@@ -871,7 +870,6 @@ public sealed class ConnectionPoolTests
     }
 
     [Test]
-    [NotInParallel]
     [Timeout(10_000)]
     public async Task GetConnectionAsync_SetupPublishesInsideRegistrationWindow_RetiresItself(
         CancellationToken cancellationToken)
@@ -1010,7 +1008,6 @@ public sealed class ConnectionPoolTests
     }
 
     [Test]
-    [NotInParallel]
     [Timeout(5_000)]
     public async Task RegisterBroker_EndpointChange_RetiresMixedConnectionGroup(
         CancellationToken cancellationToken)
@@ -1360,6 +1357,9 @@ public sealed class ConnectionPoolTests
     }
 
     [Test]
+    // PipeMemoryPoolTests floods the process-wide PipeMemoryPool.Create cache, which would
+    // evict this configuration between the two pool constructions.
+    [NotInParallel("PipeMemoryPoolCache")]
     public async Task ConnectionPools_WithSameConfiguration_SharePipeMemoryPool()
     {
         var first = new ConnectionPool("first-client");
@@ -2014,7 +2014,6 @@ public sealed class ConnectionPoolTests
     }
 
     [Test]
-    [NotInParallel]
     public async Task GetConnectionByIndexAsync_AfterAdaptiveScaleUp_UsesScaledGroup()
     {
         const int ScaledCount = 3;
@@ -2061,7 +2060,6 @@ public sealed class ConnectionPoolTests
     }
 
     [Test]
-    [NotInParallel]
     public async Task CreateConnectionGroup_AfterConnectionFailure_WaitsForReconnectBackoff()
     {
         const int ConnectionsPerBroker = 2;
@@ -2254,7 +2252,6 @@ public sealed class ConnectionPoolTests
     }
 
     [Test]
-    [NotInParallel]
     [Timeout(5_000)]
     public async Task ConnectionSetupTimeout_GroupRoundBoundsReconnectGateWait(
         CancellationToken cancellationToken)
@@ -2322,7 +2319,6 @@ public sealed class ConnectionPoolTests
     }
 
     [Test]
-    [NotInParallel]
     [Timeout(5_000)]
     public async Task ConnectionSetupTimeout_CancelsStalledAttemptAtEffectiveDeadline(
         CancellationToken cancellationToken)
@@ -2905,7 +2901,6 @@ public sealed class ConnectionPoolTests
     }
 
     [Test]
-    [NotInParallel]
     public async Task ConnectionSetupTimeout_GroupBackoffLongerThanRoundStillAttempts()
     {
         const int ConnectionsPerBroker = 2;
@@ -2942,7 +2937,6 @@ public sealed class ConnectionPoolTests
     }
 
     [Test]
-    [NotInParallel]
     public async Task ConnectionSetupTimeout_ScaleBackoffLongerThanRoundStillAttempts()
     {
         const int InitialConnections = 2;
@@ -3155,7 +3149,6 @@ public sealed class ConnectionPoolTests
     }
 
     [Test]
-    [NotInParallel]
     public async Task ReplaceConnectionInGroup_DisconnectedReplacementPreservesSetupBackoff()
     {
         const int ConnectionsPerBroker = 2;
@@ -3214,7 +3207,6 @@ public sealed class ConnectionPoolTests
     }
 
     [Test]
-    [NotInParallel]
     public async Task ReplaceConnectionInGroup_ReconnectBackoffRespectsOverallDeadline()
     {
         const int ConnectionsPerBroker = 2;
@@ -3267,7 +3259,6 @@ public sealed class ConnectionPoolTests
     }
 
     [Test]
-    [NotInParallel]
     public async Task ReplaceConnectionInGroup_ScaleLockWaitIsBoundedAndDisposesReplacement()
     {
         var created = new List<IKafkaConnection>();
@@ -3320,7 +3311,6 @@ public sealed class ConnectionPoolTests
     }
 
     [Test]
-    [NotInParallel]
     public async Task GetConnectionAsync_AfterReconnectBackoffReset_DisposesAttemptGate()
     {
         int attempts = 0;
@@ -3360,7 +3350,6 @@ public sealed class ConnectionPoolTests
     }
 
     [Test]
-    [NotInParallel]
     public async Task CloseAllAsync_DisposesReconnectBackoffAttemptGates()
     {
         var pool = new ConnectionPool(
