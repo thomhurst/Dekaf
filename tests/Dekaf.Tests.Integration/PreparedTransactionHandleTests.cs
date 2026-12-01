@@ -10,7 +10,7 @@ namespace Dekaf.Tests.Integration;
 /// <c>InitTransactionsAsync</c> refuses two-phase commit and the tests skip.
 /// </summary>
 [Category("Transaction")]
-public class PreparedTransactionHandleTests(KafkaTestContainer kafka) : TransactionalKafkaIntegrationTest(kafka)
+public class PreparedTransactionHandleTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     [Test]
     public async Task CompletedThroughProducer_StaleHandleDisposal_LeavesTheNextTransactionOpen()

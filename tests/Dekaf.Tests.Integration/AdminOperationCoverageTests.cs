@@ -7,7 +7,7 @@ using Testcontainers.Kafka;
 namespace Dekaf.Tests.Integration;
 
 [Category("Admin")]
-public sealed class TransactionListingIntegrationTests(KafkaTestContainer kafka) : TransactionalKafkaIntegrationTest(kafka)
+public sealed class TransactionListingIntegrationTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     [Test]
     public async Task ListTransactions_FindsOngoingTransactionAndItsCompletedState(CancellationToken cancellationToken)

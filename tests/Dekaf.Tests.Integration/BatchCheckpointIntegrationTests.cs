@@ -6,7 +6,7 @@ using Dekaf.Protocol.Messages;
 namespace Dekaf.Tests.Integration;
 
 [Category("Transaction")]
-public sealed class BatchCheckpointIntegrationTests(KafkaTestContainer kafka) : TransactionalKafkaIntegrationTest(kafka)
+public sealed class BatchCheckpointIntegrationTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     [Test]
     [Arguments(false, false)]

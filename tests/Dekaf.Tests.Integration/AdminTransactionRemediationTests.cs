@@ -8,7 +8,7 @@ using Dekaf.Protocol.Messages;
 namespace Dekaf.Tests.Integration;
 
 [Category("Transaction")]
-public sealed class AdminTransactionRemediationTests(KafkaTestContainer kafka) : TransactionalKafkaIntegrationTest(kafka)
+public sealed class AdminTransactionRemediationTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     [Test]
     public async Task DescribeTransactionsAsync_V0Broker_ReturnsDescriptionWithoutLastUpdateTimestamp()

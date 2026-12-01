@@ -107,7 +107,7 @@ public sealed class ProducerPurgeIntegrationTests(ProducerHealthKafkaContainer k
 }
 
 [Category("Transaction")]
-public sealed class TransactionalPurgeIntegrationTests(KafkaTestContainer kafka) : TransactionalKafkaIntegrationTest(kafka)
+public sealed class TransactionalPurgeIntegrationTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     [Test]
     [Arguments(PurgeOptions.Queue)]
