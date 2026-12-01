@@ -16,10 +16,11 @@ namespace Dekaf.Tests.Integration;
 /// </remarks>
 public sealed class KafkaFixtureParallelLimit : IParallelLimit
 {
-    // Four coordinator-heavy tests per fixture is the proven-safe bound from #1638.
-    // Apply it to all shared-fixture traffic so unrelated clients cannot consume the
-    // broker capacity that transaction, group, and share coordinators need for progress.
-    public int Limit => 4;
+    // Bounds shared-fixture traffic so unrelated clients cannot consume the broker capacity
+    // that transaction, group, and share coordinators need for progress (#1638). CI runners
+    // run 8 tests at once, so 8 does not hold them back; the cap matters on machines with
+    // more cores, where the session limit is higher.
+    public int Limit => 8;
 }
 
 /// <summary>

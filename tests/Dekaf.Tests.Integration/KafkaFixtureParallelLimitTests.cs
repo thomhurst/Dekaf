@@ -6,12 +6,12 @@ namespace Dekaf.Tests.Integration;
 public sealed class KafkaFixtureParallelLimitTests
 {
     [Test]
-    public async Task KafkaIntegrationTest_LimitsSharedFixtureTestsToFour()
+    public async Task KafkaIntegrationTest_LimitsSharedFixtureTestsToEight()
     {
         ParallelLimiterAttribute<KafkaFixtureParallelLimit>? limiter =
             typeof(KafkaIntegrationTest).GetCustomAttribute<ParallelLimiterAttribute<KafkaFixtureParallelLimit>>();
 
         await Assert.That(limiter).IsNotNull();
-        await Assert.That(new KafkaFixtureParallelLimit().Limit).IsEqualTo(4);
+        await Assert.That(new KafkaFixtureParallelLimit().Limit).IsEqualTo(8);
     }
 }
