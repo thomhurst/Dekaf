@@ -1,22 +1,25 @@
-using System.Runtime.CompilerServices;
 using Dekaf.Consumer;
+using TUnit.Core.Interfaces;
 
 namespace Dekaf.Tests.Integration;
 
-internal static class KafkaFixtureConcurrencyGate
+/// <summary>
+/// Caps how many <see cref="KafkaIntegrationTest"/>-derived tests run at once against the shared
+/// <see cref="KafkaContainerDefault"/> broker.
+/// </summary>
+/// <remarks>
+/// A <c>[ParallelLimiter]</c> is keyed by this type, so the limit is per test process. That is the
+/// same as per broker here: every <see cref="KafkaIntegrationTest"/> shares the one
+/// <see cref="KafkaContainerDefault"/> instance of the test session, and a process runs a single
+/// broker version (<c>KAFKA_TEST_IMAGE_TAG</c>). Tests on other containers do not derive from
+/// <see cref="KafkaIntegrationTest"/> and are not limited by it.
+/// </remarks>
+public sealed class KafkaFixtureParallelLimit : IParallelLimit
 {
     // Four coordinator-heavy tests per fixture is the proven-safe bound from #1638.
     // Apply it to all shared-fixture traffic so unrelated clients cannot consume the
     // broker capacity that transaction, group, and share coordinators need for progress.
-    internal const int MaximumConcurrencyPerFixture = 4;
-
-    private static readonly ConditionalWeakTable<KafkaTestContainer, SemaphoreSlim> s_gates = new();
-
-    internal static SemaphoreSlim Get(KafkaTestContainer kafka)
-    {
-        return s_gates.GetValue(kafka, static _ =>
-            new SemaphoreSlim(MaximumConcurrencyPerFixture, MaximumConcurrencyPerFixture));
-    }
+    public int Limit => 4;
 }
 
 /// <summary>
@@ -26,37 +29,17 @@ internal static class KafkaFixtureConcurrencyGate
 /// The broker version is selected via the <c>KAFKA_TEST_IMAGE_TAG</c> environment variable
 /// (see <see cref="KafkaContainerDefault"/>); the NuGet release gate sweeps all
 /// supported versions while PR CI runs the current release only.
+/// Derived classes inherit <see cref="KafkaFixtureParallelLimit"/>: a test over the limit waits in
+/// TUnit's scheduler, without holding a parallel slot and before its hooks run.
 /// </summary>
 [ClassDataSource<KafkaContainerDefault>(Shared = SharedType.PerTestSession)]
+[ParallelLimiter<KafkaFixtureParallelLimit>]
 public abstract class KafkaIntegrationTest(KafkaTestContainer kafkaTestContainer)
 {
-    private readonly SemaphoreSlim _fixtureConcurrencyGate =
-        KafkaFixtureConcurrencyGate.Get(kafkaTestContainer);
-    private bool _fixtureGateEntered;
-
     public KafkaTestContainer KafkaContainer
     {
         get;
     } = kafkaTestContainer;
-
-    [Before(Test)]
-    public async Task EnterKafkaFixtureConcurrencyGate(CancellationToken cancellationToken)
-    {
-        await _fixtureConcurrencyGate.WaitAsync(cancellationToken);
-        _fixtureGateEntered = true;
-    }
-
-    [After(Test)]
-    public void ExitKafkaFixtureConcurrencyGate()
-    {
-        if (!_fixtureGateEntered)
-        {
-            return;
-        }
-
-        _fixtureGateEntered = false;
-        _fixtureConcurrencyGate.Release();
-    }
 
     /// <summary>
     /// Polls until a condition is true, replacing fixed <c>Task.Delay</c> waits.

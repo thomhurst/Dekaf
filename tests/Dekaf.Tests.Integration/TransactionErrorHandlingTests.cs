@@ -18,7 +18,7 @@ namespace Dekaf.Tests.Integration;
 /// <c>BrokerSenderSendLoopTests</c> and classification in <c>TransactionErrorClassifierTests</c>).
 /// </remarks>
 [Category("Transaction")]
-public class TransactionErrorHandlingTests(KafkaTestContainer kafka) : TransactionalKafkaIntegrationTest(kafka)
+public class TransactionErrorHandlingTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     [Test]
     public async Task Transaction_FencedByNewerProducer_AllOperationsFailFatalAndWritesStayInvisible()
