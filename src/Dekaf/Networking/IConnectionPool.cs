@@ -64,6 +64,17 @@ public interface IConnectionPool : IAsyncDisposable
     ValueTask CloseAllAsync();
 }
 
+/// <summary>
+/// Reports whether broker hostname resolution is delegated to the connection transport's proxy.
+/// </summary>
+internal interface IConnectionPoolDnsRouting
+{
+    bool ResolveDnsThroughProxy
+    {
+        get;
+    }
+}
+
 internal interface IConnectionPoolDiagnostics
 {
     IReadOnlyList<ConnectionReapDiagnostic> GetConnectionReapDiagnosticsSnapshot();

@@ -175,7 +175,10 @@ public sealed partial class MetadataManager : IAsyncDisposable
         ILogger<MetadataManager>? logger = null)
     {
         _connectionPool = connectionPool;
-        _options = options ?? new MetadataOptions();
+        _options = options ?? new MetadataOptions
+        {
+            ResolveDnsThroughProxy = connectionPool is IConnectionPoolDnsRouting { ResolveDnsThroughProxy: true }
+        };
         ConfigureMetadataClusterCheck(_connectionPool);
         ArgumentOutOfRangeException.ThrowIfNegative(_options.BootstrapResolveTimeoutMs);
         ExponentialRetryBackoff.Validate(_options.RetryBackoffMs, _options.RetryBackoffMaxMs);

@@ -8,6 +8,57 @@ namespace Dekaf.Tests.Unit.Metadata;
 public sealed class MetadataProxyTests
 {
     [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task ResolveBootstrapEndpointsAsync_OmittedOptions_InheritsPoolDnsRouting(bool useProxy, bool wrapPool)
+    {
+        await using var pool = new ConnectionPool(
+            connectionOptions: new ConnectionOptions
+            {
+                Proxy = useProxy ? new ProxyConfig("socks5h://proxy.example") : null
+            });
+        IConnectionPool transport = wrapPool ? new PoolWrapper(pool) : pool;
+
+        // A literal makes the local-resolution path deterministic: it produces an address,
+        // while proxy routing must preserve the original endpoint with no resolved address.
+        await using var manager = new MetadataManager(transport, ["127.0.0.1:9092"]);
+
+        List<(string Host, int Port, IPAddress? Address)> endpoints =
+            await manager.ResolveBootstrapEndpointsAsync(CancellationToken.None);
+
+        await Assert.That(endpoints.Count).IsEqualTo(1);
+        await Assert.That(endpoints[0].Host).IsEqualTo("127.0.0.1");
+        await Assert.That(endpoints[0].Port).IsEqualTo(9092);
+        if (useProxy)
+        {
+            await Assert.That(endpoints[0].Address).IsNull();
+        }
+        else
+        {
+            await Assert.That(endpoints[0].Address).IsEqualTo(IPAddress.Loopback);
+        }
+    }
+
+    [Test]
+    public async Task ResolveBootstrapEndpointsAsync_ExplicitOptions_PreserveDnsRouting()
+    {
+        var lookup = new FailingProxyDnsLookup(emptyAddresses: true);
+        await using var pool = new ConnectionPool(
+            connectionOptions: new ConnectionOptions { Proxy = new ProxyConfig("socks5h://proxy.example") });
+        await using var manager = new MetadataManager(
+            pool,
+            ["broker.internal:9092"],
+            new MetadataOptions { DnsResolver = new ClientDnsEndpointResolver(lookup) });
+
+        await manager.ResolveBootstrapEndpointsAsync(CancellationToken.None);
+
+        await Assert.That(lookup.InvocationCount).IsEqualTo(1);
+        await Assert.That(lookup.LastHost).IsEqualTo("broker.internal");
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task InitializeAsync_ProxyDnsFailure_DoesNotRetryAsBootstrapDns(bool emptyAddresses)
@@ -69,8 +120,10 @@ public sealed class MetadataProxyTests
         }
     }
 
-    internal sealed class PoolWrapper(IConnectionPool inner) : IConnectionPool
+    internal sealed class PoolWrapper(IConnectionPool inner) : IConnectionPool, IConnectionPoolDnsRouting
     {
+        public bool ResolveDnsThroughProxy => inner is IConnectionPoolDnsRouting { ResolveDnsThroughProxy: true };
+
         public ValueTask<IKafkaConnection> GetConnectionAsync(int brokerId, CancellationToken cancellationToken = default)
         {
             return inner.GetConnectionAsync(brokerId, cancellationToken);
