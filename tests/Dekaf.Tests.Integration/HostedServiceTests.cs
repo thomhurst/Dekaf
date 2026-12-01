@@ -333,7 +333,7 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
         }
     }
 
-    [Test, NotInParallel]
+    [Test]
     public async Task RetryTopicMessages_NotDue_ResumeAndProcessAcrossPartitions()
     {
         string sourceTopic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);

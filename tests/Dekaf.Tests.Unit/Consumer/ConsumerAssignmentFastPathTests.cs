@@ -14,9 +14,6 @@ using NSubstitute;
 
 namespace Dekaf.Tests.Unit.Consumer;
 
-// These tests coordinate background consumer work with Task continuations. Running thousands of
-// test cases concurrently can starve those continuations long enough to create false timeouts.
-[NotInParallel]
 public sealed partial class ConsumerAssignmentFastPathTests
 {
     private static readonly Guid s_testTopicId = Guid.Parse("00000000-0000-0000-0000-000000000001");

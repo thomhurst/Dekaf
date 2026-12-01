@@ -8,6 +8,7 @@ namespace Dekaf.Tests.Unit.ShareConsumer;
 public sealed class ShareRecordBatchOwnerTests
 {
     [Test]
+    // Exact zero-allocation assertion depends on the process-wide RecordBatch pool never missing.
     [NotInParallel]
     public async Task WarmOwnerReuse_DoesNotAllocateAcrossManyPolls()
     {

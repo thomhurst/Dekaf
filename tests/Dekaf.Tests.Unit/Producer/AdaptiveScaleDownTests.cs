@@ -1654,7 +1654,6 @@ public sealed class AdaptiveScaleDownTests
     }
 
     [Test]
-    [NotInParallel]
     [Timeout(10_000)]
     public async Task DisposeAsync_CompletedShrinkResult_WaitsForLeasedConnection(
         CancellationToken cancellationToken)
@@ -1681,7 +1680,6 @@ public sealed class AdaptiveScaleDownTests
     }
 
     [Test]
-    [NotInParallel]
     [Arguments("_drainingConnection")]
     [Arguments("_retiringConnection")]
     [Timeout(10_000)]
@@ -1711,7 +1709,6 @@ public sealed class AdaptiveScaleDownTests
     }
 
     [Test]
-    [NotInParallel]
     [Timeout(10_000)]
     public async Task DisposeAsync_InFlightRetirementDrain_WaitsForLeasedConnection(
         CancellationToken cancellationToken)
@@ -1743,7 +1740,6 @@ public sealed class AdaptiveScaleDownTests
     }
 
     [Test]
-    [NotInParallel]
     [Timeout(15_000)]
     public async Task DisposeAsync_SharedDrainTimeout_ContinuesWaitingForLease(
         CancellationToken cancellationToken)
@@ -1786,7 +1782,6 @@ public sealed class AdaptiveScaleDownTests
     }
 
     [Test]
-    [NotInParallel]
     [Timeout(15_000)]
     public async Task DisposeAsync_OwnedDrain_WaitsForLeaseWithoutTimeout(
         CancellationToken cancellationToken)

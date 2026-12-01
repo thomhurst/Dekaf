@@ -13,7 +13,7 @@ namespace Dekaf.Tests.Integration.RealWorld;
 [Category("Backpressure")]
 public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
-    [Test, NotInParallel]
+    [Test]
     public async Task AwaitedProduce_BufferMemoryBackpressure_CompletesThroughBrokerAck()
     {
         const int BufferMemory = 65_536;
@@ -75,7 +75,7 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
         }
     }
 
-    [Test, NotInParallel]
+    [Test]
     public async Task BufferFull_ProduceBlocks_UntilBatchSent()
     {
         // Arrange - very small buffer to trigger backpressure quickly
@@ -343,7 +343,7 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
     /// sender delivers batches and frees their arenas; every record is delivered and the charge
     /// returns to zero.
     /// </summary>
-    [Test, NotInParallel]
+    [Test]
     public async Task LiveArenaBound_ChargesArenasToBufferMemory_AndDeliversEveryRecord()
     {
         const int PartitionCount = 6;
@@ -373,13 +373,16 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
 
         string payload = new string('x', 200);
         var produceTasks = new List<Task<RecordMetadata>>(MessageCount);
+        long peakChargedBytes = 0;
         for (int i = 0; i < MessageCount; i++)
         {
             produceTasks.Add(producer.ProduceAsync(topic, $"key-{i}", payload).AsTask());
+            // Sample while appending: under load the 100 ms linger can pass, and batches can be
+            // delivered and their charge released, before a single read after the loop.
+            peakChargedBytes = Math.Max(peakChargedBytes, accumulator.ArenaChargedBytes);
         }
 
-        // Batches linger for 100 ms, so the arenas of the batches just opened are still charged.
-        await Assert.That(accumulator.ArenaChargedBytes).IsGreaterThan(0);
+        await Assert.That(peakChargedBytes).IsGreaterThan(0);
 
         RecordMetadata[] results = await Task.WhenAll(produceTasks).WaitAsync(TimeSpan.FromSeconds(90));
         await Assert.That(results).Count().IsEqualTo(MessageCount);

@@ -14,7 +14,6 @@ namespace Dekaf.Tests.Integration;
 /// that depends on how the rounds of different pods interleave.
 /// </remarks>
 [Category("MessagingPatterns")]
-[NotInParallel("OutboxDynamoDbCluster")]
 [ClassDataSource<DynamoDbLocalContainer>(Shared = SharedType.PerTestSession)]
 public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
 {

@@ -14,7 +14,6 @@ namespace Dekaf.Tests.Integration;
 /// </summary>
 [Category("ShareConsumer")]
 [SupportsKafka(420)]
-[NotInParallel("ShareConsumerKafka42")]
 public class ShareConsumerTransactionalTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     private static readonly string[] s_firstValues = ["a", "b", "c", "d"];

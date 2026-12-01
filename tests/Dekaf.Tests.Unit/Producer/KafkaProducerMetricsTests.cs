@@ -9,7 +9,6 @@ namespace Dekaf.Tests.Unit.Producer;
 public sealed class KafkaProducerMetricsTests
 {
     [Test]
-    [NotInParallel("MeterListener")]
     public async Task AwaitWithMetrics_MeterOnlyListener_RecordsDurationOnly()
     {
         // Sent counters are per-batch (see ReadyBatchDeliveryMetricsTests); the awaited
@@ -83,7 +82,6 @@ public sealed class KafkaProducerMetricsTests
     }
 
     [Test]
-    [NotInParallel("MeterListener")]
     public async Task AwaitWithMetrics_Failure_RecordsErrorTypeOnErrorCountAndDuration()
     {
         string topic = $"orders-{Guid.NewGuid():N}";

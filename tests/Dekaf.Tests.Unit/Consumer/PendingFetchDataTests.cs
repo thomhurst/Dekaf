@@ -121,7 +121,6 @@ public class PendingFetchDataTests
     }
 
     [Test]
-    [NotInParallel]
     public async Task RatchetPoolSize_IncreasesMaxPoolSize()
     {
         int before = PendingFetchData.MaxPoolSizeValue;
@@ -156,7 +155,6 @@ public class PendingFetchDataTests
     }
 
     [Test]
-    [NotInParallel]
     public async Task RatchetPoolSize_DoesNotDecrease()
     {
         // Ratchet to a known high value first to avoid ordering dependency with other tests

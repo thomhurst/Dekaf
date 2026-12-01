@@ -17,7 +17,6 @@ namespace Dekaf.Tests.Unit.Security;
 /// whose root is not in the OS trust store, so these tests pass that flag and a handshake chain shaped the
 /// way SslStream hands it to the callback.
 /// </summary>
-[NotInParallel("CertificateGeneration")]
 public class CustomCaServerCertificateValidationTests
 {
     private const string ServerAuthOid = "1.3.6.1.5.5.7.3.1";

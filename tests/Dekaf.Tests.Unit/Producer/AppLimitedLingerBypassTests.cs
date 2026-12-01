@@ -163,10 +163,8 @@ public class AppLimitedLingerBypassTests
     /// produce at LingerMs=5 must seal at append on every cycle — including cycles where the
     /// previous batch was delivered and retired the way BrokerSender does. On failure the
     /// message dumps every gate input so the blocking condition is visible.
-    /// Not parallel: full-producer tests emit thread-pool continuations that can land on
-    /// the allocation gate's measuring thread (see TransactionalProduceAllocationTests).
     /// </summary>
-    [Test, NotInParallel]
+    [Test]
     public async Task TransactionalSerialProduce_AppLimited_SealsAtAppend()
     {
         await using var producer = new KafkaProducer<string, string>(

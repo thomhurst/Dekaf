@@ -13,7 +13,6 @@ namespace Dekaf.Tests.Integration;
 /// Broker-side share-group dead-letter queues (KIP-1191). Kafka 4.4 clusters finalize share.version=2 by default.
 /// </summary>
 [Category("ShareConsumer")]
-[NotInParallel("ShareConsumerKafka42")]
 public class ShareConsumerDeadLetterQueueTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     [Test]
@@ -95,7 +94,20 @@ public class ShareConsumerDeadLetterQueueTests(KafkaTestContainer kafka) : Kafka
         await using IKafkaShareConsumer<string, string> consumer = await builder.BuildAsync(timeout.Token);
         await using IAdminClient admin = Kafka.CreateAdminClient().WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
         var resource = new ConfigResource { Type = ConfigResourceType.Group, Name = group };
-        IReadOnlyList<ConfigEntry> configs = (await admin.DescribeConfigsAsync([resource], cancellationToken: timeout.Token))[resource];
+        // The broker applies group configs asynchronously, so a describe straight after the consumer
+        // joins can still return the defaults. Poll until the configured value is visible.
+        IReadOnlyList<ConfigEntry> configs;
+        while (true)
+        {
+            configs = (await admin.DescribeConfigsAsync([resource], cancellationToken: timeout.Token))[resource];
+            if (configs.Single(config => config.Name == "errors.deadletterqueue.topic.name").Value == "dlq.config")
+            {
+                break;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(100), timeout.Token);
+        }
+
         await Assert.That(configs.Single(config => config.Name == "errors.deadletterqueue.topic.name").Value).IsEqualTo("dlq.config");
         await Assert.That(configs.Single(config => config.Name == "errors.deadletterqueue.copy.record.enable").Value).IsEqualTo("true");
     }

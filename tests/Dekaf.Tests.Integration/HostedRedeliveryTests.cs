@@ -335,7 +335,6 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
     [Timeout(90_000)]
     [Category("ShareConsumer")]
     [SupportsKafka(420)]
-    [NotInParallel("ShareConsumerKafka42")]
     public async Task ShareConsumer_DefaultDisposition_ReleasesAndReprocessesWithoutStopping(CancellationToken cancellationToken)
     {
         string topic = await KafkaContainer.CreateTestTopicAsync();

@@ -7,7 +7,6 @@ using Testcontainers.Kafka;
 namespace Dekaf.Tests.Integration;
 
 [Category("Serialization")]
-[NotInParallel("SchemaStoreReadiness")]
 public sealed class SchemaStoreReadinessTests
 {
     [Test]

@@ -13,7 +13,6 @@ namespace Dekaf.Tests.Unit.Producer;
 public sealed class FireAndForgetDeliveryErrorMetricTests
 {
     [Test]
-    [NotInParallel("MeterListener")]
     public async Task Fail_FireAndForgetRecords_CountsProduceErrors()
     {
         string topic = $"fnf-errors-{Guid.NewGuid():N}";
@@ -43,7 +42,6 @@ public sealed class FireAndForgetDeliveryErrorMetricTests
     }
 
     [Test]
-    [NotInParallel("MeterListener")]
     public async Task Fail_MixedBatch_CountsOnlyRecordsWithoutCompletionSources()
     {
         string topic = $"fnf-errors-{Guid.NewGuid():N}";

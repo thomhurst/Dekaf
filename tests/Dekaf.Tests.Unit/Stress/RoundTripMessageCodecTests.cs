@@ -432,8 +432,6 @@ public class RoundTripMessageCodecTests
     }
 
     [Test]
-    // The real sampler cancellation must finish within the existing two-second bound.
-    [NotInParallel]
     public async Task StartSampler_WhenOperationThrows_StopsSamplerAndRethrows()
     {
         var throughput = new ThroughputTracker();
@@ -459,7 +457,6 @@ public class RoundTripMessageCodecTests
     // completion tracker + CRC validation instead, so there is no handler left to test.
 
     [Test]
-    [NotInParallel("MeterListener")]
     public async Task DekafDeliveryMetricFailure_CountsAsRoundTripDeliveryError()
     {
         var throughput = new ThroughputTracker();

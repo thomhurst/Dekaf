@@ -3,7 +3,6 @@ using Dekaf.Protocol.Records;
 
 namespace Dekaf.Tests.Unit.Protocol;
 
-[NotInParallel]
 public sealed class DetachableBufferWriterTests
 {
     [Test]

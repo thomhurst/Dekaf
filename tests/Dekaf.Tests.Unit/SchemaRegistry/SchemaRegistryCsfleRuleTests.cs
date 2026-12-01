@@ -612,6 +612,8 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     }
 
     [Test]
+    // Asserts a returned >1 MiB ArrayPool<byte>.Shared buffer stays cleared; any concurrent test
+    // renting a buffer of that size can reuse and overwrite it.
     [NotInParallel]
     public async Task AvroTaggedEncryption_ReturnsOversizedFieldBufferAfterWalkerCopiesIt()
     {

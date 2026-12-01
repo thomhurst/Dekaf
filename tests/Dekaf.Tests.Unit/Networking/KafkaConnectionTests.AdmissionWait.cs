@@ -156,6 +156,8 @@ public sealed partial class KafkaConnectionTests
     [Arguments(true, false, "cancel")]
     [Arguments(false, false, "silent")]
     [Arguments(true, false, "silent")]
+    // The pipelined case rents from the static ApiVersions pipelined-response pool whose count other tests assert.
+    [NotInParallel("PipelinedApiVersionsPool")]
     [Timeout(20_000)]
     public async Task FetchAdmissionWait_QueuedControlResponse_SurvivesRequestTimeout(
         bool pipelined, bool sendBeforeWait, string outcome, CancellationToken cancellationToken)

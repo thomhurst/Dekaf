@@ -168,8 +168,9 @@ internal static class AccumulatorTestHelpers
 
     /// <summary>
     /// Starts a <see cref="MeterListener"/> subscribed to the named Dekaf instruments only.
-    /// Callers own disposal. Tests using this must be <c>[NotInParallel("MeterListener")]</c>:
-    /// listeners are process-wide, so a concurrent test's measurements would leak in.
+    /// Callers own disposal. Listeners are process-wide, so concurrent tests' measurements reach
+    /// the callbacks: filter them by an instance-unique tag (topic, client id). A test that asserts
+    /// exact values of an instrument without such a filter must be <c>[NotInParallel("MeterListener")]</c>.
     /// </summary>
     public static MeterListener StartMeterListener(
         string[] instrumentNames,

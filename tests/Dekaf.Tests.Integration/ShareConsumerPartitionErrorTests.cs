@@ -203,7 +203,6 @@ public sealed class ShareConsumerLeadershipTests(RackAwareKafkaContainer kafka)
 
 [Category("ShareConsumer")]
 [SupportsKafka(420)]
-[NotInParallel("ShareConsumerKafka42")]
 public sealed class ShareConsumerTopicDeletionTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     [Test]

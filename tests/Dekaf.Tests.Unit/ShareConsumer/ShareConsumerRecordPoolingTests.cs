@@ -111,7 +111,6 @@ public sealed class ShareConsumerRecordPoolingTests
     }
 
     [Test]
-    [NotInParallel]
     public async Task ParsePartitionRecords_TwoBatches_PreservesBorrowedValuesAndHeaders()
     {
         KafkaShareConsumer<string, ReadOnlyMemory<byte>> consumer = CreateBorrowedConsumer(out MetadataManager metadata);
@@ -131,7 +130,6 @@ public sealed class ShareConsumerRecordPoolingTests
     [Arguments(true, 3)]
     [Arguments(false, 70)]
     [Arguments(true, 70)]
-    [NotInParallel]
     public async Task ParsePartitionRecords_FetchTruncatedLastBatch_DeliversCompleteBatches(
         bool prepared, int retainedTailBytes)
     {
@@ -259,7 +257,6 @@ public sealed class ShareConsumerRecordPoolingTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
-    [NotInParallel]
     public async Task RenewedReplay_TerminalAcknowledgement_KeepsPayloadUntilNextPoll(bool exhaustGeneration)
     {
         KafkaShareConsumer<string, ReadOnlyMemory<byte>> consumer = CreateBorrowedConsumer(out MetadataManager metadata);
@@ -333,7 +330,6 @@ public sealed class ShareConsumerRecordPoolingTests
     }
 
     [Test]
-    [NotInParallel]
     public async Task RenewAfterNextPollStarts_ThrowsWithoutQueueingAcknowledgement()
     {
         KafkaShareConsumer<string, ReadOnlyMemory<byte>> consumer = CreateBorrowedConsumer(out MetadataManager metadata);
@@ -457,7 +453,8 @@ public sealed class ShareConsumerRecordPoolingTests
     [Test]
     [Arguments(0)]
     [Arguments(1)]
-    [NotInParallel]
+    // RecordBatch.Begin/EndTrackingPoolReturnsForCurrentThread is a process-wide single-owner tracker.
+    [NotInParallel("RecordBatchPoolReturnTracking")]
     public async Task ParsePartitionRecords_DeserializerThrows_ReturnsBatchToPool(int successfulRecords)
     {
         var buffer = new ArrayBufferWriter<byte>();
@@ -536,7 +533,8 @@ public sealed class ShareConsumerRecordPoolingTests
     }
 
     [Test]
-    [NotInParallel]
+    // RecordBatch.Begin/EndTrackingPoolReturnsForCurrentThread is a process-wide single-owner tracker.
+    [NotInParallel("RecordBatchPoolReturnTracking")]
     public async Task ParsePartitionRecords_LaterBatchFails_ReleasesUndisclosedOwnersOnly()
     {
         IDeserializer<ReadOnlyMemory<byte>> valueDeserializer = Substitute.For<IDeserializer<ReadOnlyMemory<byte>>>();
@@ -581,7 +579,6 @@ public sealed class ShareConsumerRecordPoolingTests
     }
 
     [Test]
-    [NotInParallel]
     [Arguments(false)]
     [Arguments(true)]
     public async Task ParsePartitionRecords_RecordHeaderDecoratorsShareOneMaterialization(bool borrowed)
@@ -641,7 +638,6 @@ public sealed class ShareConsumerRecordPoolingTests
     }
 
     [Test]
-    [NotInParallel]
     [Arguments(false, false)]
     [Arguments(false, true)]
     [Arguments(true, false)]
@@ -744,7 +740,8 @@ public sealed class ShareConsumerRecordPoolingTests
     }
 
     [Test]
-    [NotInParallel]
+    // RecordBatch.Begin/EndTrackingPoolReturnsForCurrentThread is a process-wide single-owner tracker.
+    [NotInParallel("RecordBatchPoolReturnTracking")]
     [Arguments(false)]
     [Arguments(true)]
     public async Task ParsePartitionRecords_ColdHeaderPreparers_ParseEachBatchOnce(bool borrowed)

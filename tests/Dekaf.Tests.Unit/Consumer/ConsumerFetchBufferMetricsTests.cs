@@ -6,7 +6,6 @@ using Dekaf.Serialization;
 
 namespace Dekaf.Tests.Unit.Consumer;
 
-[NotInParallel("MeterListener")]
 public sealed class ConsumerFetchBufferMetricsTests
 {
     private sealed record Sample(string Name, long Value, string? ClientId);

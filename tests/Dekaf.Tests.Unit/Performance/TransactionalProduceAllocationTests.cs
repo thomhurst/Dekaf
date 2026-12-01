@@ -21,7 +21,6 @@ namespace Dekaf.Tests.Unit.Performance;
 /// and the EndTxn commit path. Those are pooled per-request paths measured by the stress lane's
 /// Memory &amp; GC table and by <c>TransactionalProduceAllocationBenchmarks</c>.</para>
 /// </remarks>
-[NotInParallel]
 public class TransactionalProduceAllocationTests
 {
     private const string Topic = "txn-allocation-gate";

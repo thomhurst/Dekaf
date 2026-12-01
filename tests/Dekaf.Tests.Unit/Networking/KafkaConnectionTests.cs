@@ -385,6 +385,8 @@ public sealed partial class KafkaConnectionTests
     }
 
     [Test]
+    // Rents from the static ApiVersions pipelined-response pool whose count other tests assert.
+    [NotInParallel("PipelinedApiVersionsPool")]
     [Timeout(10_000)]
     public async Task SendPipelinedWithCallerTimeoutAsync_ResponseCancellation_ThrowsTimeoutException(CancellationToken cancellationToken)
     {
@@ -424,7 +426,8 @@ public sealed partial class KafkaConnectionTests
     [Test]
     [Arguments(true)]
     [Arguments(false)]
-    [NotInParallel]
+    // Asserts the static ApiVersions pipelined-response pool count.
+    [NotInParallel("PipelinedApiVersionsPool")]
     [Timeout(10_000)]
     public async Task PipelinedResponse_AbandonRace_ReturnsOperationToPool(
         bool abandonBeforeCompletion,
@@ -546,6 +549,8 @@ public sealed partial class KafkaConnectionTests
     }
 
     [Test]
+    // Rents from the static ApiVersions pipelined-response pool whose count other tests assert.
+    [NotInParallel("PipelinedApiVersionsPool")]
     [Timeout(10_000)]
     public async Task PipelinedResponse_ContinuationRunsInlineInReceiveDispatch(
         CancellationToken cancellationToken)
@@ -606,7 +611,8 @@ public sealed partial class KafkaConnectionTests
     }
 
     [Test]
-    [NotInParallel]
+    // Asserts the static ApiVersions pipelined-response pool count.
+    [NotInParallel("PipelinedApiVersionsPool")]
     [Timeout(10_000)]
     public async Task PipelinedResponse_ParsesAndReturnsOperationToPool(
         CancellationToken cancellationToken)
@@ -656,7 +662,8 @@ public sealed partial class KafkaConnectionTests
     }
 
     [Test]
-    [NotInParallel]
+    // Asserts the static ApiVersions pipelined-response pool count.
+    [NotInParallel("PipelinedApiVersionsPool")]
     [Timeout(10_000)]
     public async Task PipelinedResponse_ExternalOwner_DelaysPoolReturn(
         CancellationToken cancellationToken)
@@ -840,6 +847,8 @@ public sealed partial class KafkaConnectionTests
     }
 
     [Test]
+    // Rents from the static ApiVersions pipelined-response pool whose count other tests assert.
+    [NotInParallel("PipelinedApiVersionsPool")]
     [Timeout(10_000)]
     public async Task SendPipelinedWithWriteObservation_Success_InvokesCallbackOnce(
         CancellationToken cancellationToken)
@@ -886,6 +895,8 @@ public sealed partial class KafkaConnectionTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
+    // The pipelined case rents from the static ApiVersions pipelined-response pool whose count other tests assert.
+    [NotInParallel("PipelinedApiVersionsPool")]
     [Timeout(10_000)]
     public async Task WriteObservation_CancellationWhileWaitingForWriteLock_DoesNotSignalWriteStart(
         bool pipelined,

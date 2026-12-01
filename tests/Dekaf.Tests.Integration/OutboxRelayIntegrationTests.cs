@@ -19,7 +19,6 @@ namespace Dekaf.Tests.Integration;
 /// a real broker by the relay and removed once acknowledged.
 /// </summary>
 [Category("MessagingPatterns")]
-[NotInParallel("MeterListener")]
 public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     private const int BucketCount = 4;
@@ -530,7 +529,10 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
         }
     }
 
+    // Both cases relay under the same MetricsName and assert an exact acknowledged count on the
+    // process-wide outbox meter, so they must not overlap each other.
     [Test]
+    [NotInParallel("MeterListener")]
     [Arguments(false)]
     [Arguments(true)]
     public async Task Relay_PublishesEnqueuedRowsInOrder_AndEmptiesTable(bool holdForRenewal)

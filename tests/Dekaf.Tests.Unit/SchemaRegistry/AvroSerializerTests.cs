@@ -15,9 +15,8 @@ using RegistrySchema = Dekaf.SchemaRegistry.Schema;
 
 namespace Dekaf.Tests.Unit.SchemaRegistry;
 
-// Apache.Avro's Schema.Parse and PreresolvingDatumReader have thread-safety issues
-// when multiple tests parse the same schema concurrently. Serialize Avro tests.
-[NotInParallel("AvroSerialization")]
+// Tests that call Avro.Util.LogicalTypeFactory.Instance.Register mutate a process-global,
+// non-thread-safe dictionary, so they share the "AvroLogicalTypeFactory" key.
 public sealed class AvroSerializerTests
 {
     private static readonly int[] s_customLogicalValueTypeValues = [1, 2];
@@ -740,6 +739,7 @@ public sealed class AvroSerializerTests
     }
 
     [Test]
+    [NotInParallel("AvroLogicalTypeFactory")]
     public async Task Serializer_GenericRecord_SelectedCustomLogicalBranch_IsRejected()
     {
         Avro.Util.LogicalTypeFactory.Instance.Register(new StringBytesLogicalType());
@@ -776,6 +776,7 @@ public sealed class AvroSerializerTests
     }
 
     [Test]
+    [NotInParallel("AvroLogicalTypeFactory")]
     public async Task Serializer_GenericRecord_SelectedMultipleCustomLogicalBranches_AreRejected()
     {
         Avro.Util.LogicalTypeFactory.Instance.Register(new StringBytesLogicalType());
@@ -812,6 +813,7 @@ public sealed class AvroSerializerTests
     }
 
     [Test]
+    [NotInParallel("AvroLogicalTypeFactory")]
     public async Task Serializer_GenericRecord_CustomLogicalValueTypeUnionArray_IsRejected()
     {
         Avro.Util.LogicalTypeFactory.Instance.Register(new IntBytesLogicalType());
@@ -850,6 +852,7 @@ public sealed class AvroSerializerTests
     [Arguments(0)]
     [Arguments(1)]
     [Arguments(2)]
+    [NotInParallel("AvroLogicalTypeFactory")]
     public async Task Serializer_GenericRecord_CustomLogicalValueTypeList_IsRejected(int collectionKind)
     {
         Avro.Util.LogicalTypeFactory.Instance.Register(new IntBytesLogicalType());
@@ -889,6 +892,7 @@ public sealed class AvroSerializerTests
     }
 
     [Test]
+    [NotInParallel("AvroLogicalTypeFactory")]
     public async Task Serializer_GenericRecord_CustomLogicalUnionNonGenericValueTypeList_IsRejected()
     {
         Avro.Util.LogicalTypeFactory.Instance.Register(new IntBytesLogicalType());
@@ -924,6 +928,7 @@ public sealed class AvroSerializerTests
     }
 
     [Test]
+    [NotInParallel("AvroLogicalTypeFactory")]
     public async Task Serializer_GenericRecord_CustomStructUnionList_IsRejectedBeforeIndexing()
     {
         Avro.Util.LogicalTypeFactory.Instance.Register(new CustomStructBytesLogicalType());
@@ -959,6 +964,7 @@ public sealed class AvroSerializerTests
     }
 
     [Test]
+    [NotInParallel("AvroLogicalTypeFactory")]
     public async Task Serializer_GenericRecord_CustomStructInterfaceUnionList_IsRejectedBeforeIndexing()
     {
         Avro.Util.LogicalTypeFactory.Instance.Register(new CustomStructInterfaceBytesLogicalType());
@@ -998,6 +1004,7 @@ public sealed class AvroSerializerTests
     [Arguments(0, true)]
     [Arguments(1, false)]
     [Arguments(1, true)]
+    [NotInParallel("AvroLogicalTypeFactory")]
     public async Task Serializer_GenericRecord_CustomStructUnionReferenceList_Serializes(
         int collectionKind,
         bool includeValue)
@@ -1037,6 +1044,7 @@ public sealed class AvroSerializerTests
     }
 
     [Test]
+    [NotInParallel("AvroLogicalTypeFactory")]
     public async Task Serializer_GenericRecord_CustomStructUnionGenericRecordList_Serializes()
     {
         Avro.Util.LogicalTypeFactory.Instance.Register(new CustomStructBytesLogicalType());
@@ -1077,6 +1085,7 @@ public sealed class AvroSerializerTests
     [Arguments(1, true)]
     [Arguments(2, false)]
     [Arguments(2, true)]
+    [NotInParallel("AvroLogicalTypeFactory")]
     public async Task Serializer_GenericRecord_ConditionalNullableUnionCollection_AcceptsEmptyOrNulls(
         int collectionKind,
         bool includeNull)
@@ -1120,6 +1129,7 @@ public sealed class AvroSerializerTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
+    [NotInParallel("AvroLogicalTypeFactory")]
     public async Task Serializer_GenericRecord_AssignableCustomLogicalBranches_AreRejected(
         bool arrayFirst)
     {
@@ -1151,6 +1161,7 @@ public sealed class AvroSerializerTests
     }
 
     [Test]
+    [NotInParallel("AvroLogicalTypeFactory")]
     public async Task Serializer_GenericRecord_SelectedAssignableCustomLogicalBranch_IsRejected()
     {
         Avro.Util.LogicalTypeFactory.Instance.Register(new IntListBytesLogicalType());
@@ -1183,6 +1194,7 @@ public sealed class AvroSerializerTests
     }
 
     [Test]
+    [NotInParallel("AvroLogicalTypeFactory")]
     public async Task Serializer_GenericRecord_AssignableLogicalValueTypeArray_IsRejected()
     {
         Avro.Util.LogicalTypeFactory.Instance.Register(new ComparableBytesLogicalType());
@@ -1222,6 +1234,7 @@ public sealed class AvroSerializerTests
     [Arguments(false, true)]
     [Arguments(true, false)]
     [Arguments(true, true)]
+    [NotInParallel("AvroLogicalTypeFactory")]
     public async Task Serializer_GenericRecord_AssignableLogicalReferenceCollection_IsRejected(
         bool useList,
         bool empty)
@@ -1263,6 +1276,7 @@ public sealed class AvroSerializerTests
     [Arguments(false, "plain-value")]
     [Arguments(false, "logical-value")]
     [Arguments(true, "logical-value")]
+    [NotInParallel("AvroLogicalTypeFactory")]
     public async Task Serializer_GenericRecord_AssignableLogicalAndPrimitiveBranches_AreRejected(
         bool stringFirst,
         string value)
@@ -1293,6 +1307,7 @@ public sealed class AvroSerializerTests
     }
 
     [Test]
+    [NotInParallel("AvroLogicalTypeFactory")]
     public async Task Serializer_GenericRecord_SelectedExactAndAssignableLogicalBranch_IsRejected()
     {
         Avro.Util.LogicalTypeFactory.Instance.Register(new IntListBytesLogicalType());

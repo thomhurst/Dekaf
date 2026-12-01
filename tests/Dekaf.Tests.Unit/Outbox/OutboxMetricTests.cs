@@ -4,6 +4,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Dekaf.Tests.Unit.Outbox;
 
+// Covers every partial of this class (OutboxMetricOutcome/Sampling/CoordinatedMetricsTests): their
+// MeterListener captures enable all Dekaf.Outbox instruments process-wide (flipping the relay's
+// PublishEnabled/PendingEnabled paths) and filter only by outbox.name values shared between tests.
 [NotInParallel("MeterListener")]
 public partial class OutboxMetricTests
 {

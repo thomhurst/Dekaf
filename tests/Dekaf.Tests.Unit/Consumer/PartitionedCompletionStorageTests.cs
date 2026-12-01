@@ -509,7 +509,6 @@ public class PartitionedCompletionStorageTests
     }
 
     [Test]
-    [NotInParallel]
     [Arguments(0)]
     [Arguments(1)]
     [Arguments(1024)]
@@ -587,7 +586,6 @@ public class PartitionedCompletionStorageTests
     }
 
     [Test]
-    [NotInParallel]
     public async Task ConcurrentPublicationAcrossChunks_ReservesBeforeFragmentedCompletion()
     {
         const int Count = 4098;

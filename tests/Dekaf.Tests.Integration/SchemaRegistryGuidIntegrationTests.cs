@@ -3,7 +3,6 @@ using Dekaf.SchemaRegistry;
 namespace Dekaf.Tests.Integration;
 
 [Category("Serialization")]
-[NotInParallel]
 [Timeout(120_000)]
 [ClassDataSource<KafkaWithAssociationSchemaRegistryContainer>(Shared = SharedType.PerTestSession)]
 public sealed class SchemaRegistryGuidIntegrationTests(KafkaWithAssociationSchemaRegistryContainer testInfra)

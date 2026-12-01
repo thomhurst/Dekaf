@@ -9,7 +9,6 @@ using ConfluentKafka = Confluent.Kafka;
 namespace Dekaf.Tests.Integration;
 
 [Category("Consumer")]
-[NotInParallel("DekafInstrumentation")]
 public sealed class MalformedTraceContextConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     [Test]

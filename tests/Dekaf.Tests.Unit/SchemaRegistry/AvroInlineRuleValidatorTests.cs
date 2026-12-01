@@ -1604,10 +1604,7 @@ public partial class AvroInlineRuleValidatorTests
         await Task.CompletedTask;
     }
 
-    // The warmup seeds ArrayPool<byte>.Shared for the pooled map index. Keep the
-    // allocation window exclusive so another test cannot rent that buffer.
     [Test]
-    [NotInParallel]
     public async Task Validate_EqualMapsUsePooledIndexWithoutAllocating()
     {
         const string SchemaText = """

@@ -6,7 +6,9 @@ namespace Dekaf.Tests;
 /// <summary>
 /// Temporarily detaches TUnit's HTML trace collector, which otherwise requests at least
 /// PropagationData from every source and prevents testing ActivitySamplingResult.None.
-/// Only use in [NotInParallel] tests. Restore the same listener to preserve report collection.
+/// Only use in keyless [NotInParallel] tests: while detached, every ActivitySource in the process
+/// (including TUnit's per-test activities) loses that listener, and overlapping isolations would
+/// re-add it twice. Restore the same listener to preserve report collection.
 /// </summary>
 internal sealed class ActivityListenerIsolation : IDisposable
 {

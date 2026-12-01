@@ -2,10 +2,12 @@ using Dekaf.Networking;
 
 namespace Dekaf.Tests.Unit.Networking;
 
-[NotInParallel]
 public class PipeMemoryPoolTests
 {
     [Test]
+    // The process-wide Create cache evicts FIFO; any ConnectionPool construction can insert a
+    // configuration and evict this one between the two Create calls.
+    [NotInParallel]
     public async Task Create_SharesPoolsByConfiguration()
     {
         var first = PipeMemoryPool.Create(maxArrayLength: 1024 * 1024, maxArraysPerBucket: 17);
@@ -17,6 +19,8 @@ public class PipeMemoryPoolTests
     }
 
     [Test]
+    // Floods the process-wide Create cache, evicting configurations other cache-sharing tests rely on.
+    [NotInParallel("PipeMemoryPoolCache")]
     public async Task Create_BoundsSharedConfigurationCache()
     {
         for (int i = 1; i <= 32; i++)

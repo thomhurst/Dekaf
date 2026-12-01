@@ -8,7 +8,6 @@ namespace Dekaf.Tests.Unit.Security;
 /// These tests verify the certificate chain validation behavior by creating
 /// test certificates and validating them against custom trust stores.
 /// </summary>
-[NotInParallel("CertificateGeneration")]
 public class CertificateValidationTests
 {
     [Test]

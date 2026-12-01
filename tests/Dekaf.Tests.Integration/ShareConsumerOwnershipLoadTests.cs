@@ -9,7 +9,6 @@ namespace Dekaf.Tests.Integration;
 
 [Category("ShareConsumer")]
 [SupportsKafka(430)]
-[NotInParallel("ShareConsumerKafka42")]
 public class ShareConsumerOwnershipLoadTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     [Test]

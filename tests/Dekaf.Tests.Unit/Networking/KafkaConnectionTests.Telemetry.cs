@@ -13,6 +13,8 @@ public sealed partial class KafkaConnectionTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
+    // The pipelined case rents from the static ApiVersions pipelined-response pool whose count other tests assert.
+    [NotInParallel("PipelinedApiVersionsPool")]
     [Timeout(10_000)]
     public async Task SharedControlObservation_KeepsCollectorsUntilTheirResponsesComplete(
         bool pipelined, CancellationToken cancellationToken)
@@ -77,6 +79,8 @@ public sealed partial class KafkaConnectionTests
     [Arguments("write lock", true)]
     [Arguments("pending slot", true)]
     [Arguments("broker throttle", true)]
+    // The pipelined case rents from the static ApiVersions pipelined-response pool whose count other tests assert.
+    [NotInParallel("PipelinedApiVersionsPool")]
     [Timeout(10_000)]
     public async Task SharedControlObservation_PreWriteCancellationPreservesCallbacksAndPendingSlots(
         string wait, bool pipelined, CancellationToken cancellationToken)

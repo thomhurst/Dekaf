@@ -91,7 +91,6 @@ public sealed class AspireClientIntegrationTests(KafkaTestContainer kafka) : Kaf
 /// <summary>Share consumer workers registered through the Dekaf Aspire integration.</summary>
 [Category("ShareConsumer")]
 [SupportsKafka(420)]
-[NotInParallel("ShareConsumerKafka42")]
 public sealed class AspireShareConsumerIntegrationTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     [Test]

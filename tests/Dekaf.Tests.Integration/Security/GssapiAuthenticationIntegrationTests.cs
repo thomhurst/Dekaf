@@ -11,7 +11,6 @@ using Testcontainers.Kafka;
 namespace Dekaf.Tests.Integration.Security;
 
 [Category("Authentication")]
-[NotInParallel("KerberosEnvironment")]
 public sealed class GssapiAuthenticationIntegrationTests
 {
     [Test]

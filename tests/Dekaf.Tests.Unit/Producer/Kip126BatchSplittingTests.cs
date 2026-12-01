@@ -207,7 +207,6 @@ public sealed class Kip126BatchSplittingTests
     }
 
     [Test]
-    [NotInParallel]
     public async Task FirstLateCallback_GrowsArrayToRecordIndex()
     {
         int staleCallbackCount = 0;

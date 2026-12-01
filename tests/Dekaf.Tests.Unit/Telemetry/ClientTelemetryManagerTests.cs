@@ -12,7 +12,6 @@ using Dekaf.Telemetry;
 
 namespace Dekaf.Tests.Unit.Telemetry;
 
-[NotInParallel]
 public sealed partial class ClientTelemetryManagerTests
 {
     [Test]

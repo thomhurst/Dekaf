@@ -9,7 +9,6 @@ namespace Dekaf.Tests.Integration;
 
 [Category("ShareConsumer")]
 [SupportsKafka(420)]
-[NotInParallel("ShareConsumerKafka42")]
 public sealed class ShareConsumerEmptyBrokerMetadataTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     // #4039: a graceful broker shutdown can answer Metadata with zero brokers. The share

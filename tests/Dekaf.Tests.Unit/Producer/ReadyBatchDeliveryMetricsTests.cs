@@ -18,7 +18,6 @@ public sealed class ReadyBatchDeliveryMetricsTests
         ["messaging.client.sent.messages", "dekaf.producer.sent.bytes"];
 
     [Test]
-    [NotInParallel("MeterListener")]
     public async Task CompleteSend_EmitsRecordCountAndEncodedBytes_OncePerBatch()
     {
         string topic = $"delivery-metrics-{Guid.NewGuid():N}";
@@ -37,7 +36,6 @@ public sealed class ReadyBatchDeliveryMetricsTests
     }
 
     [Test]
-    [NotInParallel("MeterListener")]
     public async Task CompleteSend_FireAndForgetBatch_NoCompletionSources_StillEmits()
     {
         string topic = $"delivery-metrics-fnf-{Guid.NewGuid():N}";
@@ -63,7 +61,6 @@ public sealed class ReadyBatchDeliveryMetricsTests
     }
 
     [Test]
-    [NotInParallel("MeterListener")]
     public async Task CompleteSend_ThrowingMetricsListener_StillCompletesAwaiters()
     {
         // A listener callback is user (or exporter) code running inline inside Counter.Add,
@@ -85,7 +82,6 @@ public sealed class ReadyBatchDeliveryMetricsTests
     }
 
     [Test]
-    [NotInParallel("MeterListener")]
     public async Task Fail_ThrowingMetricsListener_StillFaultsAwaiters()
     {
         // Same hazard on the failure path: the unobserved-error counter is emitted after the

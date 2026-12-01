@@ -18,7 +18,6 @@ namespace Dekaf.Tests.Integration;
 [Category("ShareConsumer")]
 [Category("ShareConsumerCore")]
 [SupportsKafka(420)]
-[NotInParallel("ShareConsumerKafka42")]
 public class ShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     [Test]
@@ -673,7 +672,6 @@ public class ShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest
 /// </summary>
 [Category("ShareConsumerAdmin")]
 [SupportsKafka(420)]
-[NotInParallel("ShareConsumerKafka42")]
 public class ShareConsumerAdminTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     [Test]

@@ -99,7 +99,6 @@ public sealed class BrokerSenderTests
     }
 
     [Test]
-    [NotInParallel]
     public async Task Disposal_AfterChannelComplete_NoDeadlock()
     {
         IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
