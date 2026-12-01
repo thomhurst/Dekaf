@@ -73,8 +73,9 @@ later events matter. Existing convenience methods retain their existing exceptio
 and completion behavior.
 
 `DeleteTopicsDetailedAsync` returns the per-topic broker outcomes without refreshing this
-client's metadata cache. An immediate `ListTopicsAsync` or `DescribeTopicsAsync` on the same
-client can therefore still report a deleted topic until metadata refreshes. The existing
+client's metadata cache. The client's `Metadata` snapshot can therefore still report a deleted
+topic until metadata refreshes; `ListTopicsAsync` and `DescribeTopicsAsync` ask the cluster on
+each call. The existing
 `DeleteTopicsAsync` convenience methods explicitly refresh that cache after deletion. The
 detailed methods omit that extra request so a refresh failure or cancellation cannot replace
 the mutation results, including partial successes, with an operation-level exception.

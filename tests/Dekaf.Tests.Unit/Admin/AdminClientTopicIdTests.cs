@@ -178,9 +178,9 @@ public sealed class AdminClientTopicIdTests
     public async Task ListTopicsAsync_ListInternalFalseOrNullOptions_ExcludesInternalTopics(bool passOptions)
     {
         await using var context = new AdminTestContext();
-        context.SetMetadata(
+        context.EnqueueMetadataResponse(MetadataResponseFor(
             Topic("orders", s_topicId, ErrorCode.None),
-            Topic("__consumer_offsets", s_otherTopicId, ErrorCode.None, isInternal: true));
+            Topic("__consumer_offsets", s_otherTopicId, ErrorCode.None, isInternal: true)));
 
         IReadOnlyList<TopicListing> topics = await context.Client.ListTopicsAsync(passOptions ? new ListTopicsOptions() : null);
 
@@ -190,12 +190,45 @@ public sealed class AdminClientTopicIdTests
     }
 
     [Test]
-    public async Task ListTopicsAsync_ListInternalTrue_IncludesInternalTopics()
+    public async Task ListTopicsAsync_RequestsAllTopicsInsteadOfServingTheCachedSnapshot()
     {
         await using var context = new AdminTestContext();
         context.SetMetadata(
+            Topic("deleted-elsewhere", s_otherTopicId, ErrorCode.None));
+        context.EnqueueMetadataResponse(MetadataResponseFor(
+            Topic("created-elsewhere", s_topicId, ErrorCode.None)));
+
+        IReadOnlyList<TopicListing> topics = await context.Client.ListTopicsAsync();
+
+        await Assert.That(topics.Select(topic => topic.Name)).IsEquivalentTo(["created-elsewhere"]);
+        await Assert.That(context.MetadataRequests.Count).IsEqualTo(1);
+        await Assert.That(context.MetadataRequests[0].Topics).IsNull();
+    }
+
+    [Test]
+    public async Task ListTopicsAsync_TransientMetadataFailure_RetriesAndReturnsTheList()
+    {
+        await using var context = new AdminTestContext();
+
+        // The first refresh fails on its broker and on the rebootstrap that follows, so only the
+        // admin-level retry can recover it.
+        context.FailingMetadataRequests = 2;
+        context.EnqueueMetadataResponse(MetadataResponseFor(
+            Topic("orders", s_topicId, ErrorCode.None)));
+
+        IReadOnlyList<TopicListing> topics = await context.Client.ListTopicsAsync();
+
+        await Assert.That(topics.Select(topic => topic.Name)).IsEquivalentTo(["orders"]);
+        await Assert.That(context.MetadataRequests.Count).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task ListTopicsAsync_ListInternalTrue_IncludesInternalTopics()
+    {
+        await using var context = new AdminTestContext();
+        context.EnqueueMetadataResponse(MetadataResponseFor(
             Topic("orders", s_topicId, ErrorCode.None),
-            Topic("__consumer_offsets", s_otherTopicId, ErrorCode.None, isInternal: true));
+            Topic("__consumer_offsets", s_otherTopicId, ErrorCode.None, isInternal: true)));
 
         IReadOnlyList<TopicListing> topics = await context.Client.ListTopicsAsync(new ListTopicsOptions { ListInternal = true });
 
@@ -505,6 +538,12 @@ public sealed class AdminClientTopicIdTests
                 {
                     MetadataRequests.Add(callInfo.ArgAt<MetadataRequest>(0));
                     MetadataVersions.Add(callInfo.ArgAt<short>(1));
+                    if (FailingMetadataRequests > 0)
+                    {
+                        FailingMetadataRequests--;
+                        throw new System.IO.IOException("Simulated connection reset.");
+                    }
+
                     return ValueTask.FromResult(_metadataResponses.Count > 0
                         ? _metadataResponses.Dequeue()
                         : MetadataResponseFor());
@@ -569,6 +608,10 @@ public sealed class AdminClientTopicIdTests
         {
             get;
         } = [];
+        public int FailingMetadataRequests
+        {
+            get; set;
+        }
         public List<DeleteTopicsRequest> DeleteRequests
         {
             get;

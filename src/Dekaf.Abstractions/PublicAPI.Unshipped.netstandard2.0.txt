@@ -355,3 +355,9 @@ Dekaf.Serialization.IAsyncDeserializerPreparer<T>.PrepareAsync(System.ReadOnlyMe
 Dekaf.Serialization.IAsyncDeserializerPreparationRequirement
 Dekaf.Serialization.IAsyncDeserializerPreparationRequirement.RequiresPreparation.get -> bool
 Dekaf.Serialization.Headers.RemoveAll<TState>(System.Func<Dekaf.Serialization.Header, TState, bool>! predicate, TState state) -> Dekaf.Serialization.Headers!
+Dekaf.Consumer.IConsumerConfigurationInfo
+Dekaf.Consumer.IConsumerConfigurationInfo.BootstrapServers.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Dekaf.Consumer.IConsumerConfigurationInfo.ClientId.get -> string?
+Dekaf.Consumer.IConsumerConfigurationInfo.GroupId.get -> string?
+Dekaf.Consumer.IConsumerConfigurationInfo.HasInterceptors.get -> bool
+Dekaf.Consumer.IConsumerConfigurationInfo.HasRecordFilter.get -> bool

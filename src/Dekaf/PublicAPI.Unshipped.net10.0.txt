@@ -994,3 +994,16 @@ Dekaf.ShareConsumer.ShareConsumerOptions.Proxy.get -> Dekaf.Networking.ProxyConf
 Dekaf.ShareConsumer.ShareConsumerOptions.Proxy.init -> void
 Dekaf.ShareConsumerBuilder<TKey, TValue>.WithProxy(Dekaf.Networking.ProxyConfig! proxy) -> Dekaf.ShareConsumerBuilder<TKey, TValue>!
 static Dekaf.Networking.ProxyConfig.FromEnvironment() -> Dekaf.Networking.ProxyConfig!
+Dekaf.Admin.AdminClientBuilder.WithAllowAutoTopicCreation(bool allow = true) -> Dekaf.Admin.AdminClientBuilder!
+Dekaf.Admin.AdminClientBuilder.WithRequestTimeout(System.TimeSpan timeout) -> Dekaf.Admin.AdminClientBuilder!
+Dekaf.Admin.IAdminClientConfigurationInfo
+Dekaf.Admin.IAdminClientConfigurationInfo.AllowAutoTopicCreation.get -> bool
+Dekaf.Admin.IAdminClientConfigurationInfo.BootstrapControllers.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Dekaf.Admin.IAdminClientConfigurationInfo.BootstrapServers.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Dekaf.Admin.IAdminClientConfigurationInfo.ClientId.get -> string?
+Dekaf.Consumer.IConsumerConfigurationInfo (forwarded, contained in Dekaf.Abstractions)
+Dekaf.Consumer.IConsumerConfigurationInfo.BootstrapServers.get -> System.Collections.Generic.IReadOnlyList<string!>! (forwarded, contained in Dekaf.Abstractions)
+Dekaf.Consumer.IConsumerConfigurationInfo.ClientId.get -> string? (forwarded, contained in Dekaf.Abstractions)
+Dekaf.Consumer.IConsumerConfigurationInfo.GroupId.get -> string? (forwarded, contained in Dekaf.Abstractions)
+Dekaf.Consumer.IConsumerConfigurationInfo.HasInterceptors.get -> bool (forwarded, contained in Dekaf.Abstractions)
+Dekaf.Consumer.IConsumerConfigurationInfo.HasRecordFilter.get -> bool (forwarded, contained in Dekaf.Abstractions)
