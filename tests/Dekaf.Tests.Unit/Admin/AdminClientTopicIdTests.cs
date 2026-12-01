@@ -206,6 +206,23 @@ public sealed class AdminClientTopicIdTests
     }
 
     [Test]
+    public async Task ListTopicsAsync_TransientMetadataFailure_RetriesAndReturnsTheList()
+    {
+        await using var context = new AdminTestContext();
+
+        // The first refresh fails on its broker and on the rebootstrap that follows, so only the
+        // admin-level retry can recover it.
+        context.FailingMetadataRequests = 2;
+        context.EnqueueMetadataResponse(MetadataResponseFor(
+            Topic("orders", s_topicId, ErrorCode.None)));
+
+        IReadOnlyList<TopicListing> topics = await context.Client.ListTopicsAsync();
+
+        await Assert.That(topics.Select(topic => topic.Name)).IsEquivalentTo(["orders"]);
+        await Assert.That(context.MetadataRequests.Count).IsEqualTo(3);
+    }
+
+    [Test]
     public async Task ListTopicsAsync_ListInternalTrue_IncludesInternalTopics()
     {
         await using var context = new AdminTestContext();
@@ -521,6 +538,12 @@ public sealed class AdminClientTopicIdTests
                 {
                     MetadataRequests.Add(callInfo.ArgAt<MetadataRequest>(0));
                     MetadataVersions.Add(callInfo.ArgAt<short>(1));
+                    if (FailingMetadataRequests > 0)
+                    {
+                        FailingMetadataRequests--;
+                        throw new System.IO.IOException("Simulated connection reset.");
+                    }
+
                     return ValueTask.FromResult(_metadataResponses.Count > 0
                         ? _metadataResponses.Dequeue()
                         : MetadataResponseFor());
@@ -585,6 +608,10 @@ public sealed class AdminClientTopicIdTests
         {
             get;
         } = [];
+        public int FailingMetadataRequests
+        {
+            get; set;
+        }
         public List<DeleteTopicsRequest> DeleteRequests
         {
             get;

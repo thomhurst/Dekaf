@@ -73,6 +73,17 @@ public class ClientConfigurationInfoTests
     }
 
     [Test]
+    public async Task KafkaClient_CreatedClients_ReportTheSharedClientId()
+    {
+        await using KafkaClient client = Kafka.Connect("localhost:9092", builder => builder.WithClientId("shared-root"));
+        await using IAdminClient admin = client.CreateAdminClient().Build();
+        await using IKafkaConsumer<string, string> consumer = client.CreateConsumer<string, string>().Build();
+
+        await Assert.That(((IAdminClientConfigurationInfo)admin).ClientId).IsEqualTo("shared-root");
+        await Assert.That(((IConsumerConfigurationInfo)consumer).ClientId).IsEqualTo("shared-root");
+    }
+
+    [Test]
     public async Task Consumer_WithoutGroupInterceptorsOrFilter_ReportsNone()
     {
         await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()

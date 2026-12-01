@@ -3021,7 +3021,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     IReadOnlyList<string> IConsumerConfigurationInfo.BootstrapServers => _options.BootstrapServers;
 
-    string? IConsumerConfigurationInfo.ClientId => _options.ClientId;
+    // A consumer from a shared KafkaClient sends the root client's id on the shared connections.
+    string? IConsumerConfigurationInfo.ClientId => _connectionPool is ConnectionPool pool ? pool.ClientId : _options.ClientId;
 
     string? IConsumerConfigurationInfo.GroupId => string.IsNullOrEmpty(_options.GroupId) ? null : _options.GroupId;
 

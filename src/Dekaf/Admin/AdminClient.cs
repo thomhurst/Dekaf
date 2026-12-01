@@ -185,7 +185,8 @@ public sealed partial class AdminClient :
 
     IReadOnlyList<string> IAdminClientConfigurationInfo.BootstrapControllers => _options.BootstrapControllers;
 
-    string? IAdminClientConfigurationInfo.ClientId => _options.ClientId;
+    // An admin client from a shared KafkaClient sends the root client's id on the shared connections.
+    string? IAdminClientConfigurationInfo.ClientId => _connectionPool is ConnectionPool pool ? pool.ClientId : _options.ClientId;
 
     bool IAdminClientConfigurationInfo.AllowAutoTopicCreation => _metadataManager.Options.AllowAutoTopicCreation;
 
@@ -999,13 +1000,17 @@ public sealed partial class AdminClient :
         // Like Java's listTopics, ask the cluster every call instead of serving the cached snapshot,
         // which only refreshes in the background: topics another client created or deleted would
         // otherwise stay hidden or listed until then. A first call's initialization already ran a
-        // full-cluster refresh, so it is not repeated.
-        bool wasInitialized = _metadataManager.Metadata.LastRefreshed != default;
-        await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
-        if (wasInitialized)
+        // full-cluster refresh, so it is not repeated. The round trip retries transient failures
+        // within the API timeout, like the other admin requests.
+        await WithRetryAsync(async attemptToken =>
         {
-            await _metadataManager.RefreshMetadataAsync(cancellationToken).ConfigureAwait(false);
-        }
+            bool wasInitialized = _metadataManager.Metadata.LastRefreshed != default;
+            await EnsureInitializedAsync(attemptToken, nameof(ListTopicsAsync)).ConfigureAwait(false);
+            if (wasInitialized)
+            {
+                await _metadataManager.RefreshMetadataAsync(attemptToken).ConfigureAwait(false);
+            }
+        }, cancellationToken).ConfigureAwait(false);
 
         IReadOnlyList<TopicInfo> topics = _metadataManager.Metadata.GetTopics();
         bool listInternal = options?.ListInternal ?? false;

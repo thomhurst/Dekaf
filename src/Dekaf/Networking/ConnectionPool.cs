@@ -30,6 +30,9 @@ public sealed partial class ConnectionPool :
     private static readonly Func<double> s_sharedRandomDouble = static () => Random.Shared.NextDouble();
     private readonly string? _clientId;
     private readonly ConnectionOptions _connectionOptions;
+
+    // The client id every connection in this pool sends; clients sharing the pool report it.
+    internal string? ClientId => _clientId;
     private readonly ILoggerFactory? _loggerFactory;
     private readonly ILogger _logger;
     private readonly int _connectionsPerBroker;
