@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Reflection;
 using Dekaf.Metadata;
 using Dekaf.Networking;
 
@@ -42,20 +43,52 @@ public sealed class MetadataProxyTests
     }
 
     [Test]
-    public async Task ResolveBootstrapEndpointsAsync_ExplicitOptions_PreserveDnsRouting()
+    [Arguments(false, false, false)]
+    [Arguments(false, true, false)]
+    [Arguments(true, false, false)]
+    [Arguments(true, true, false)]
+    [Arguments(false, false, true)]
+    [Arguments(false, true, true)]
+    [Arguments(true, false, true)]
+    [Arguments(true, true, true)]
+    public async Task ResolveBootstrapEndpointsAsync_ExplicitOptions_InheritsProxyRoutingAndPreservesSettings(
+        bool useProxy, bool wrapPool, bool suppliedProxyRouting)
     {
         var lookup = new FailingProxyDnsLookup(emptyAddresses: true);
+        var suppliedOptions = new MetadataOptions
+        {
+            DnsResolver = new ClientDnsEndpointResolver(lookup),
+            ResolveDnsThroughProxy = suppliedProxyRouting,
+            EnableBackgroundRefresh = false,
+            InitTimeoutMs = 1234,
+            MaxInitRetries = 2
+        };
         await using var pool = new ConnectionPool(
-            connectionOptions: new ConnectionOptions { Proxy = new ProxyConfig("socks5h://proxy.example") });
-        await using var manager = new MetadataManager(
-            pool,
-            ["broker.internal:9092"],
-            new MetadataOptions { DnsResolver = new ClientDnsEndpointResolver(lookup) });
+            connectionOptions: new ConnectionOptions
+            {
+                Proxy = useProxy ? new ProxyConfig("socks5h://proxy.example") : null
+            });
+        IConnectionPool transport = wrapPool ? new PoolWrapper(pool) : pool;
+        await using var manager = new MetadataManager(transport, ["broker.internal:9092"], suppliedOptions);
 
-        await manager.ResolveBootstrapEndpointsAsync(CancellationToken.None);
+        List<(string Host, int Port, IPAddress? Address)> endpoints =
+            await manager.ResolveBootstrapEndpointsAsync(CancellationToken.None);
+        var effective = (MetadataOptions)typeof(MetadataManager)
+            .GetField("_options", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(manager)!;
+        bool expectedProxyRouting = useProxy || suppliedProxyRouting;
 
-        await Assert.That(lookup.InvocationCount).IsEqualTo(1);
-        await Assert.That(lookup.LastHost).IsEqualTo("broker.internal");
+        await Assert.That(lookup.InvocationCount).IsEqualTo(expectedProxyRouting ? 0 : 1);
+        await Assert.That(endpoints.Count).IsEqualTo(1);
+        await Assert.That(endpoints[0].Host).IsEqualTo("broker.internal");
+        await Assert.That(endpoints[0].Port).IsEqualTo(9092);
+        await Assert.That(endpoints[0].Address).IsNull();
+        await Assert.That(effective.ResolveDnsThroughProxy).IsEqualTo(expectedProxyRouting);
+        await Assert.That(effective.EnableBackgroundRefresh).IsFalse();
+        await Assert.That(effective.InitTimeoutMs).IsEqualTo(1234);
+        await Assert.That(effective.MaxInitRetries).IsEqualTo(2);
+        await Assert.That(effective.DnsResolver).IsSameReferenceAs(suppliedOptions.DnsResolver);
+        await Assert.That(ReferenceEquals(effective, suppliedOptions)).IsEqualTo(!useProxy || suppliedProxyRouting);
+        await Assert.That(suppliedOptions.ResolveDnsThroughProxy).IsEqualTo(suppliedProxyRouting);
     }
 
     [Test]
