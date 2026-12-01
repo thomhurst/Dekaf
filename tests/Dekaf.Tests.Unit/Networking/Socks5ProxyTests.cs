@@ -351,6 +351,105 @@ public sealed class Socks5ProxyTests
     }
 
     [Test]
+    [Arguments((byte)0x03)]
+    [Arguments((byte)0x04)]
+    [Arguments((byte)0x05)]
+    public async Task ConnectAsync_ViaProxy_FirstAddressRejectsConnect_UsesNextAddressAndPrefersIt(byte reply)
+    {
+        if (!Socket.OSSupportsIPv6)
+        {
+            return;
+        }
+
+        await using var healthy = FakeSocks5Proxy.Start();
+        await using var rejecting = FakeSocks5Proxy.Start(
+            connectReply: reply, bindAddress: IPAddress.IPv6Loopback, port: healthy.Port);
+        var resolver = new ClientDnsEndpointResolver(new FixedDnsLookup(IPAddress.IPv6Loopback, IPAddress.Loopback));
+        await using var connection = new KafkaConnection(
+            "broker.example", 9092, options: new ConnectionOptions
+            {
+                ConnectionTimeout = s_timeout,
+                DnsResolver = resolver,
+                Proxy = new ProxyConfig($"socks5h://proxy.example:{healthy.Port}")
+            });
+
+        await connection.ConnectAsync();
+        FakeSocks5Proxy.Request rejected = await rejecting.Completion.WaitAsync(s_timeout);
+        FakeSocks5Proxy.Request accepted = await healthy.Completion.WaitAsync(s_timeout);
+        IReadOnlyList<ClientDnsEndpoint> next = await resolver.ResolveAsync(
+            "proxy.example", healthy.Port, ClientDnsLookup.UseAllDnsIps, CancellationToken.None);
+
+        await Assert.That(rejected.Host).IsEqualTo("broker.example");
+        await Assert.That(accepted.Host).IsEqualTo("broker.example");
+        await Assert.That(connection.IsConnected).IsTrue();
+        await Assert.That(next[0].Address).IsEqualTo(IPAddress.Loopback);
+    }
+
+    [Test]
+    public async Task ConnectAsync_ViaProxy_AllAddressesRejectConnect_ThrowsLastReplyError()
+    {
+        if (!Socket.OSSupportsIPv6)
+        {
+            return;
+        }
+
+        await using var last = FakeSocks5Proxy.Start(connectReply: 0x05);
+        await using var first = FakeSocks5Proxy.Start(
+            connectReply: 0x04, bindAddress: IPAddress.IPv6Loopback, port: last.Port);
+        var resolver = new ClientDnsEndpointResolver(new FixedDnsLookup(IPAddress.IPv6Loopback, IPAddress.Loopback));
+        await using var connection = new KafkaConnection(
+            "broker.example", 9092, options: new ConnectionOptions
+            {
+                ConnectionTimeout = s_timeout,
+                DnsResolver = resolver,
+                Proxy = new ProxyConfig($"socks5h://proxy.example:{last.Port}")
+            });
+
+        SocketException? exception = await Assert.That(() => connection.ConnectAsync().AsTask()).Throws<SocketException>();
+        await first.Completion.WaitAsync(s_timeout);
+        await last.Completion.WaitAsync(s_timeout);
+        IReadOnlyList<ClientDnsEndpoint> next = await resolver.ResolveAsync(
+            "proxy.example", last.Port, ClientDnsLookup.UseAllDnsIps, CancellationToken.None);
+
+        await Assert.That(exception!.SocketErrorCode).IsEqualTo(SocketError.ConnectionRefused);
+        await Assert.That(connection.IsConnected).IsFalse();
+        await Assert.That(next[0].Address).IsEqualTo(IPAddress.IPv6Loopback);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ConnectAsync_ViaProxy_FirstAddressRejectsAuthentication_DoesNotTryNextAddress(bool supplyCredentials)
+    {
+        if (!Socket.OSSupportsIPv6)
+        {
+            return;
+        }
+
+        int laterGreetings = 0;
+        await using var healthy = FakeSocks5Proxy.Start(onGreeting: () => Interlocked.Increment(ref laterGreetings));
+        await using var rejecting = FakeSocks5Proxy.Start(
+            requireCredentials: ("alice", "correct"), bindAddress: IPAddress.IPv6Loopback, port: healthy.Port);
+        var resolver = new ClientDnsEndpointResolver(new FixedDnsLookup(IPAddress.IPv6Loopback, IPAddress.Loopback));
+        await using var connection = new KafkaConnection(
+            "broker.example", 9092, options: new ConnectionOptions
+            {
+                ConnectionTimeout = s_timeout,
+                DnsResolver = resolver,
+                Proxy = new ProxyConfig($"socks5h://proxy.example:{healthy.Port}")
+                {
+                    Credentials = supplyCredentials ? new NetworkCredential("alice", "wrong") : null
+                }
+            });
+
+        await Assert.That(() => connection.ConnectAsync().AsTask()).Throws<AuthenticationException>();
+        await rejecting.Completion.WaitAsync(s_timeout);
+
+        await Assert.That(connection.IsConnected).IsFalse();
+        await Assert.That(laterGreetings).IsEqualTo(0);
+    }
+
+    [Test]
     [Arguments("socks5://proxy.example:1081", "proxy.example", 1081, null, null)]
     [Arguments("socks5h://proxy.example", "proxy.example", 1080, null, null)]
     [Arguments("SOCKS5://user:p%40ss@10.0.0.1:9050", "10.0.0.1", 9050, "user", "p@ss")]
@@ -458,13 +557,14 @@ public sealed class Socks5ProxyTests
         private readonly Task _serveTask;
         private Socket? _socket;
 
-        private FakeSocks5Proxy((string, string)? credentials, byte connectReply, Action? onGreeting, Action? onConnect)
+        private FakeSocks5Proxy((string, string)? credentials, byte connectReply, Action? onGreeting, Action? onConnect,
+            IPAddress? bindAddress, int port)
         {
             _credentials = credentials;
             _connectReply = connectReply;
             _onGreeting = onGreeting;
             _onConnect = onConnect;
-            _listener = new TcpListener(IPAddress.Loopback, 0);
+            _listener = new TcpListener(bindAddress ?? IPAddress.Loopback, port);
             _listener.Start();
             _serveTask = ServeAsync();
         }
@@ -473,9 +573,10 @@ public sealed class Socks5ProxyTests
 
         public Task<Request> Completion => _completion.Task;
 
-        public static FakeSocks5Proxy Start((string, string)? requireCredentials = null, byte connectReply = 0x00, Action? onGreeting = null, Action? onConnect = null)
+        public static FakeSocks5Proxy Start((string, string)? requireCredentials = null, byte connectReply = 0x00,
+            Action? onGreeting = null, Action? onConnect = null, IPAddress? bindAddress = null, int port = 0)
         {
-            return new FakeSocks5Proxy(requireCredentials, connectReply, onGreeting, onConnect);
+            return new FakeSocks5Proxy(requireCredentials, connectReply, onGreeting, onConnect, bindAddress, port);
         }
 
         private async Task ServeAsync()

@@ -750,17 +750,16 @@ public sealed partial class KafkaConnection :
                 continue;
             }
 
-            // The proxy accepted TCP. Rejected credentials (AuthenticationException) and a CONNECT
-            // reply error (SocketException) are verdicts on our settings or the broker that every
-            // address of this proxy would repeat, so they surface. Transport and protocol failures
-            // (a dropped or non-SOCKS peer) are specific to this address, so try the next one, and
-            // only prefer an address once its handshake has succeeded.
+            // Different proxy backends can have different connectivity to the broker. Transport,
+            // protocol and CONNECT reply failures can be specific to this address, so try the next
+            // one and only prefer an address once its handshake succeeds. Authentication failures
+            // remain terminal rather than retrying the same credentials against every backend.
             try
             {
                 await Socks5Handshake.ConnectAsync(socket, proxy, _host, _port, cancellationToken)
                     .ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException
                 && !cancellationToken.IsCancellationRequested)
             {
                 socket.Dispose();
