@@ -27,6 +27,7 @@ public sealed partial class AdminClient :
     INodeFeatureAdminClient,
     ITopicIdAdminClient,
     ITopicDescriptionAdminClient,
+    IAdminClientConfigurationInfo,
     ITopicReadinessAdminClient,
     IStreamsGroupManagementAdminClient,
     IStreamsGroupDescriptionAdminClient,
@@ -179,6 +180,14 @@ public sealed partial class AdminClient :
             enabled: options.EnableMetricsPush);
         _ownsResources = ownsResources;
     }
+
+    IReadOnlyList<string> IAdminClientConfigurationInfo.BootstrapServers => _options.BootstrapServers;
+
+    IReadOnlyList<string> IAdminClientConfigurationInfo.BootstrapControllers => _options.BootstrapControllers;
+
+    string? IAdminClientConfigurationInfo.ClientId => _options.ClientId;
+
+    bool IAdminClientConfigurationInfo.AllowAutoTopicCreation => _metadataManager.Options.AllowAutoTopicCreation;
 
     public ClusterMetadata Metadata => _metadataManager.Metadata;
 
@@ -987,7 +996,16 @@ public sealed partial class AdminClient :
         ListTopicsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
+        // Like Java's listTopics, ask the cluster every call instead of serving the cached snapshot,
+        // which only refreshes in the background: topics another client created or deleted would
+        // otherwise stay hidden or listed until then. A first call's initialization already ran a
+        // full-cluster refresh, so it is not repeated.
+        bool wasInitialized = _metadataManager.Metadata.LastRefreshed != default;
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
+        if (wasInitialized)
+        {
+            await _metadataManager.RefreshMetadataAsync(cancellationToken).ConfigureAwait(false);
+        }
 
         IReadOnlyList<TopicInfo> topics = _metadataManager.Metadata.GetTopics();
         bool listInternal = options?.ListInternal ?? false;
@@ -7787,6 +7805,7 @@ public sealed class AdminClientBuilder
     private int _bootstrapResolveTimeoutMs = 120000;
     private ProxyConfig? _proxy;
     private TimeSpan? _metadataMaxAge;
+    private bool _allowAutoTopicCreation = true;
     private readonly Dictionary<string, ApplicationTelemetryMetric> _applicationMetrics = new(StringComparer.Ordinal);
     private bool _enableMetricsPush = true;
 
@@ -8268,8 +8287,16 @@ public sealed class AdminClientBuilder
         return this;
     }
 
-    internal AdminClientBuilder WithRequestTimeout(TimeSpan timeout)
+    /// <summary>
+    /// Sets how long the client waits for a broker to answer one request before failing it.
+    /// Equivalent to Kafka's <c>request.timeout.ms</c>. Default is 30 seconds.
+    /// </summary>
+    /// <param name="timeout">The request timeout. Must be positive and at most <see cref="int.MaxValue"/> milliseconds.</param>
+    /// <returns>The builder instance for method chaining.</returns>
+    /// <exception cref="InvalidOperationException">The builder was created from a <see cref="KafkaClient"/>, which owns connection settings.</exception>
+    public AdminClientBuilder WithRequestTimeout(TimeSpan timeout)
     {
+        ThrowIfClientOwnedConnectionSettings();
         if (timeout <= TimeSpan.Zero)
         {
             throw new ArgumentOutOfRangeException(nameof(timeout), "Request timeout must be positive");
@@ -8278,6 +8305,22 @@ public sealed class AdminClientBuilder
         ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout.TotalMilliseconds, int.MaxValue, nameof(timeout));
 
         _requestTimeoutMs = (int)timeout.TotalMilliseconds;
+        return this;
+    }
+
+    /// <summary>
+    /// Sets whether topic metadata lookups that do not state their own preference may ask the broker
+    /// to auto-create missing topics, such as <see cref="IAdminClient.DescribeTopicsAsync(IEnumerable{string}, CancellationToken)"/>.
+    /// The broker creates a topic only when its <c>auto.create.topics.enable</c> is also true.
+    /// Default is <see langword="true"/>. Equivalent to <see cref="MetadataOptions.AllowAutoTopicCreation"/>.
+    /// </summary>
+    /// <param name="allow">Whether metadata lookups may auto-create missing topics.</param>
+    /// <returns>The builder instance for method chaining.</returns>
+    /// <exception cref="InvalidOperationException">The builder was created from a <see cref="KafkaClient"/>, which owns metadata settings.</exception>
+    public AdminClientBuilder WithAllowAutoTopicCreation(bool allow = true)
+    {
+        ThrowIfClientOwnedConnectionSettings();
+        _allowAutoTopicCreation = allow;
         return this;
     }
 
@@ -8518,6 +8561,7 @@ public sealed class AdminClientBuilder
         var metadataOptions = new MetadataOptions
         {
             MetadataRefreshInterval = _metadataMaxAge ?? TimeSpan.FromMinutes(15),
+            AllowAutoTopicCreation = _allowAutoTopicCreation,
             MetadataRecoveryStrategy = _metadataRecoveryStrategy,
             MetadataClusterCheckEnabled = _metadataClusterCheckEnabled,
             MetadataRecoveryRebootstrapTriggerMs = _metadataRecoveryRebootstrapTriggerMs,

@@ -168,6 +168,8 @@ public sealed partial class MetadataManager : IAsyncDisposable
         }
     }
 
+    internal MetadataOptions Options => _options;
+
     public MetadataManager(
         IConnectionPool connectionPool,
         IEnumerable<string> bootstrapServers,

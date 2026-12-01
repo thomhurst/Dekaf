@@ -359,6 +359,47 @@ public interface IConsumerCommitConfiguration
 }
 
 /// <summary>
+/// Optional capability exposing the non-secret settings a consumer was built with.
+/// </summary>
+/// <remarks>
+/// Dekaf's built-in consumers implement this interface. Use it to check a consumer built by
+/// someone else's builder callbacks, for example <c>consumer is IConsumerConfigurationInfo info</c>.
+/// Credentials and authentication settings are deliberately not exposed.
+/// </remarks>
+public interface IConsumerConfigurationInfo
+{
+    /// <summary>Gets the bootstrap servers the consumer connects through.</summary>
+    IReadOnlyList<string> BootstrapServers
+    {
+        get;
+    }
+
+    /// <summary>Gets the client id sent to brokers, or <see langword="null"/> when none was set.</summary>
+    string? ClientId
+    {
+        get;
+    }
+
+    /// <summary>Gets the consumer group id, or <see langword="null"/> when the consumer has no group.</summary>
+    string? GroupId
+    {
+        get;
+    }
+
+    /// <summary>Gets whether any consumer interceptors were configured.</summary>
+    bool HasInterceptors
+    {
+        get;
+    }
+
+    /// <summary>Gets whether a record filter was configured.</summary>
+    bool HasRecordFilter
+    {
+        get;
+    }
+}
+
+/// <summary>
 /// Optional capability exposing when a consumer stages offsets for automatic commit.
 /// </summary>
 /// <remarks>

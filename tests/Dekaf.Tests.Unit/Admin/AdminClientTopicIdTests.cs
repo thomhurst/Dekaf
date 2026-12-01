@@ -178,9 +178,9 @@ public sealed class AdminClientTopicIdTests
     public async Task ListTopicsAsync_ListInternalFalseOrNullOptions_ExcludesInternalTopics(bool passOptions)
     {
         await using var context = new AdminTestContext();
-        context.SetMetadata(
+        context.EnqueueMetadataResponse(MetadataResponseFor(
             Topic("orders", s_topicId, ErrorCode.None),
-            Topic("__consumer_offsets", s_otherTopicId, ErrorCode.None, isInternal: true));
+            Topic("__consumer_offsets", s_otherTopicId, ErrorCode.None, isInternal: true)));
 
         IReadOnlyList<TopicListing> topics = await context.Client.ListTopicsAsync(passOptions ? new ListTopicsOptions() : null);
 
@@ -190,12 +190,28 @@ public sealed class AdminClientTopicIdTests
     }
 
     [Test]
-    public async Task ListTopicsAsync_ListInternalTrue_IncludesInternalTopics()
+    public async Task ListTopicsAsync_RequestsAllTopicsInsteadOfServingTheCachedSnapshot()
     {
         await using var context = new AdminTestContext();
         context.SetMetadata(
+            Topic("deleted-elsewhere", s_otherTopicId, ErrorCode.None));
+        context.EnqueueMetadataResponse(MetadataResponseFor(
+            Topic("created-elsewhere", s_topicId, ErrorCode.None)));
+
+        IReadOnlyList<TopicListing> topics = await context.Client.ListTopicsAsync();
+
+        await Assert.That(topics.Select(topic => topic.Name)).IsEquivalentTo(["created-elsewhere"]);
+        await Assert.That(context.MetadataRequests.Count).IsEqualTo(1);
+        await Assert.That(context.MetadataRequests[0].Topics).IsNull();
+    }
+
+    [Test]
+    public async Task ListTopicsAsync_ListInternalTrue_IncludesInternalTopics()
+    {
+        await using var context = new AdminTestContext();
+        context.EnqueueMetadataResponse(MetadataResponseFor(
             Topic("orders", s_topicId, ErrorCode.None),
-            Topic("__consumer_offsets", s_otherTopicId, ErrorCode.None, isInternal: true));
+            Topic("__consumer_offsets", s_otherTopicId, ErrorCode.None, isInternal: true)));
 
         IReadOnlyList<TopicListing> topics = await context.Client.ListTopicsAsync(new ListTopicsOptions { ListInternal = true });
 

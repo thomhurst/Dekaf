@@ -50,6 +50,12 @@ foreach (var (name, description) in descriptions)
 `true` asks the broker to create missing topics; the broker still creates one only when its
 `auto.create.topics.enable` is also true.
 
+To change the client's metadata setting, call `WithAllowAutoTopicCreation(false)` on
+`AdminClientBuilder`. Every name-based describe that does not pass its own preference then
+leaves missing topics alone. `IAdminClientConfigurationInfo.AllowAutoTopicCreation` reports the
+setting a built client uses. A builder from `KafkaClient.CreateAdminClient()` shares the
+`KafkaClient`'s metadata, so it rejects this override.
+
 The built-in and in-memory admin clients expose this overload through `ITopicDescriptionAdminClient`.
 The `IAdminClient` extension method keeps the normal call shape. A custom admin client must implement
 the capability interface, or the extension throws `NotSupportedException`. With

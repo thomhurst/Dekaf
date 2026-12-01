@@ -365,6 +365,25 @@ IReadOnlySet<TopicPartition> partitions = consumer.Partitions.Assignment;
 string? memberId = consumer.MemberId;
 ```
 
+## Inspecting a Built Consumer's Configuration
+
+When builder callbacks you do not control configure a consumer, for example a host framework's,
+check what they set through `IConsumerConfigurationInfo`. Dekaf's consumers implement it. It
+exposes non-secret settings only: credentials and authentication settings are not available.
+
+```csharp
+var info = (IConsumerConfigurationInfo)consumer;
+if (info.GroupId is not null || info.HasInterceptors || info.HasRecordFilter)
+{
+    throw new InvalidOperationException("Expected a group-less consumer without interceptors or filters.");
+}
+
+IReadOnlyList<string> bootstrapServers = info.BootstrapServers;
+```
+
+`IAdminClientConfigurationInfo` does the same for an admin client: bootstrap servers or
+controllers, client id, and whether metadata lookups may auto-create topics.
+
 ## Complete Example
 
 This example processes orders with strict at-least-once semantics: automatic offset storage is

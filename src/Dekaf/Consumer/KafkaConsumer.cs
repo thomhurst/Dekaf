@@ -1659,6 +1659,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     IConsumerRecordOwnership<TKey, TValue>,
     IConsumerLoggerFactorySource,
     IConsumerOffsetStoreTimingConfiguration,
+    IConsumerConfigurationInfo,
     IConsumerBatchOffsetStore,
     DeadLetter.IRawRecordAccessor,
     IBudgetedInstance
@@ -3017,6 +3018,16 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     bool IConsumerCommitConfiguration.EnableAutoOffsetStore => _options.EnableAutoOffsetStore;
 
     bool IConsumerCommitConfiguration.HasConsumerGroup => !string.IsNullOrEmpty(_options.GroupId);
+
+    IReadOnlyList<string> IConsumerConfigurationInfo.BootstrapServers => _options.BootstrapServers;
+
+    string? IConsumerConfigurationInfo.ClientId => _options.ClientId;
+
+    string? IConsumerConfigurationInfo.GroupId => string.IsNullOrEmpty(_options.GroupId) ? null : _options.GroupId;
+
+    bool IConsumerConfigurationInfo.HasInterceptors => _options.Interceptors is { Count: > 0 };
+
+    bool IConsumerConfigurationInfo.HasRecordFilter => _options.RecordFilter is not null;
 
     bool IConsumerOffsetStoreTimingConfiguration.StoresOffsetsOnDelivery =>
         _options.EnableAutoOffsetStore &&
