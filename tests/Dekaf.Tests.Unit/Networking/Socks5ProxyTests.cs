@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using System.Reflection;
 using System.Text;
 using Dekaf.Errors;
+using Dekaf.Metadata;
 using Dekaf.Networking;
 using Dekaf.Protocol;
 
@@ -170,6 +171,37 @@ public sealed class Socks5ProxyTests
             .Throws<ArgumentException>();
 
         await Assert.That(exception!.ParamName).IsEqualTo(nameof(ProxyConfig.Uri));
+    }
+
+    [Test]
+    [Arguments(0, 6)]
+    [Arguments(256, 6)]
+    [Arguments(5, 256)]
+    public async Task InitializeAsync_ViaProxy_InvalidUriCredentials_FailsFatallyWithoutContactingProxy(
+        int usernameLength, int passwordLength)
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        string username = new('u', usernameLength);
+        string password = new('p', passwordLength);
+        await using var pool = new ConnectionPool(connectionOptions: new ConnectionOptions
+        {
+            ConnectionTimeout = s_timeout,
+            Proxy = new ProxyConfig($"socks5h://{username}:{password}@127.0.0.1:{port}")
+        });
+        await using var manager = new MetadataManager(pool, ["broker.example:9092"], new MetadataOptions
+        {
+            EnableBackgroundRefresh = false,
+            InitTimeoutMs = (int)s_timeout.TotalMilliseconds
+        });
+
+        // A setup error would be retried until InitTimeoutMs. A fatal authentication failure surfaces at once.
+        AuthenticationException? exception = await Assert.That(() => manager.InitializeAsync().AsTask().WaitAsync(s_timeout))
+            .Throws<AuthenticationException>();
+
+        await Assert.That(exception!.InnerException).IsTypeOf<ArgumentException>();
+        await Assert.That(listener.Pending()).IsFalse();
     }
 
     [Test]
