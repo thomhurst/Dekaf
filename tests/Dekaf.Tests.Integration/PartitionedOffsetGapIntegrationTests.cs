@@ -6,7 +6,7 @@ namespace Dekaf.Tests.Integration;
 
 [Category("ConsumerGroup")]
 public sealed class PartitionedOffsetGapIntegrationTests(KafkaTestContainer kafka)
-    : TransactionalKafkaIntegrationTest(kafka)
+    : KafkaIntegrationTest(kafka)
 {
     [Test]
     public async Task HiddenTransactionalOffsets_CommitCompletedPrefixAndRestartWithoutReplay()

@@ -4,7 +4,7 @@ using Dekaf.Errors;
 namespace Dekaf.Tests.Integration;
 
 [Category("Transaction")]
-public sealed class ConsumerGroupOffsetQueryTests(KafkaTestContainer kafka) : TransactionalKafkaIntegrationTest(kafka)
+public sealed class ConsumerGroupOffsetQueryTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     [Test]
     public async Task CompleteOffsets_RoundTripMetadataEpochAndAbsentCommit(CancellationToken cancellationToken)

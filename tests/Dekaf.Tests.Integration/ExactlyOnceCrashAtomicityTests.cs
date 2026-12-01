@@ -6,7 +6,7 @@ using Dekaf.Protocol.Messages;
 namespace Dekaf.Tests.Integration;
 
 [Category("Transaction")]
-public sealed class ExactlyOnceCrashAtomicityTests(KafkaTestContainer kafka) : TransactionalKafkaIntegrationTest(kafka)
+public sealed class ExactlyOnceCrashAtomicityTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     private const int MessageCount = 4;
 

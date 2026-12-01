@@ -6,7 +6,7 @@ namespace Dekaf.Tests.Integration;
 
 [Category("ConsumerGroup")]
 public sealed class PartitionedTransactionalCommitIntegrationTests(KafkaTestContainer kafka)
-    : TransactionalKafkaIntegrationTest(kafka)
+    : KafkaIntegrationTest(kafka)
 {
     private const int RecordsPerPartition = 20;
 

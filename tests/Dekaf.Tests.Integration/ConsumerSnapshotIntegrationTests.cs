@@ -9,7 +9,7 @@ namespace Dekaf.Tests.Integration;
 
 [Category("Consumer")]
 public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
-    : TransactionalKafkaIntegrationTest(kafka)
+    : KafkaIntegrationTest(kafka)
 {
     [Test]
     public async Task ConsumeSnapshotAsync_EmptyPartitionCompletesWithoutWaiting()
