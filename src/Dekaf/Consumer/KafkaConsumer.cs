@@ -11116,11 +11116,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     }
 
     /// <summary>
-    /// A clear's drain drops a partition error the application was never shown: its claim goes,
-    /// and so does its partition's backoff, which only spaced out the errors it would have seen.
-    /// A new-epoch error can be published between a clear's invalidation and its drain; without
-    /// this, its backoff would outlive it and the partition would fetch nothing for up to
-    /// <c>RetryBackoffMs</c>. The next fetch fails again if the error still holds. Control path only.
+    /// A clear's drain, or the cleanup of a response whose handling failed, drops a partition
+    /// error the application was never shown: its claim goes, and so does its partition's
+    /// backoff, which only spaced out the errors it would have seen. A new-epoch error can be
+    /// published between a clear's invalidation and its drain; without this, its backoff would
+    /// outlive it and the partition would fetch nothing for up to <c>RetryBackoffMs</c>. The
+    /// next fetch fails again if the error still holds. Control path only.
     /// </summary>
     private void ReleaseDroppedFetchError(PendingFetchData pending)
     {
@@ -14286,7 +14287,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 #endif
     }
 
-    internal static void DisposeCompletedFetchResults(
+    internal void DisposeCompletedFetchResults(
         Task<List<PendingFetchData>?>[] fetchTasks,
         int taskCount)
     {
@@ -15480,10 +15481,16 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
     }
 
-    private static void DisposePendingFetches(List<PendingFetchData> pendingItems)
+    /// <summary>
+    /// Disposes fetch results that will never be published, such as those of a response whose
+    /// handling failed. A partition error among them takes its backoff with it, as when a clear
+    /// drops one (<see cref="ReleaseDroppedFetchError"/>).
+    /// </summary>
+    private void DisposePendingFetches(List<PendingFetchData> pendingItems)
     {
         for (int i = 0; i < pendingItems.Count; i++)
         {
+            ReleaseDroppedFetchError(pendingItems[i]);
             pendingItems[i].Dispose();
         }
 

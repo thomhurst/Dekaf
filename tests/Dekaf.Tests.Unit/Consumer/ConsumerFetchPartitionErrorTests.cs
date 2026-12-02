@@ -263,6 +263,30 @@ public sealed class ConsumerFetchPartitionErrorTests
     }
 
     [Test]
+    public async Task UnpublishedErrorOfAFailedFetch_EndsItsBackoff()
+    {
+        using var harness = new Harness(ErrorCode.TopicAuthorizationFailed);
+        await using MetadataManager metadataManager = harness.CreateMetadataManager();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer(metadataManager);
+
+        // A response created the error, then its handling failed before publication.
+        var error = (PendingFetchData)typeof(KafkaConsumer<string, string>)
+            .GetMethod("CreateFetchPartitionError", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .Invoke(consumer, [s_partition0, 1, GetFetchBufferEpoch(consumer), KafkaException.FromErrorCode(ErrorCode.TopicAuthorizationFailed, "fetch failed")])!;
+        Dictionary<int, List<TopicPartition>> grouped = await InvokeGroupPartitionsByBrokerAsync(consumer);
+        await Assert.That(grouped[1]).IsEquivalentTo([s_partition1]);
+
+        consumer.DisposeCompletedFetchResults([Task.FromResult<List<PendingFetchData>?>([error])], 1);
+
+        // The application never saw the error, so the partition must not sit out the backoff.
+        await AssertBothPartitionsGrouped(consumer);
+
+        await harness.MetadataRefreshRequested.Task;
+        harness.FailMetadataRefresh();
+        await WaitForLeaderRefreshToDrainAsync(consumer);
+    }
+
+    [Test]
     public async Task SeekAfterPartitionError_EndsTheBackoffAtOnce()
     {
         using var harness = new Harness(ErrorCode.TopicAuthorizationFailed);

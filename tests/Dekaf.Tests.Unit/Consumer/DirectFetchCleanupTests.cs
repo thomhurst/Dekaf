@@ -1,6 +1,7 @@
 using Dekaf.Consumer;
 using Dekaf.Protocol;
 using Dekaf.Protocol.Records;
+using Dekaf.Serialization;
 
 namespace Dekaf.Tests.Unit.Consumer;
 
@@ -18,7 +19,11 @@ public sealed class DirectFetchCleanupTests
         Task<List<PendingFetchData>?> completed = Task.FromResult<List<PendingFetchData>?>([pending]);
         Task<List<PendingFetchData>?> faulted = Task.FromException<List<PendingFetchData>?>(new InvalidOperationException("fatal"));
 
-        KafkaConsumer<string, string>.DisposeCompletedFetchResults([completed, faulted], 2);
+        await using var consumer = new KafkaConsumer<string, string>(
+            new ConsumerOptions { BootstrapServers = ["localhost:9092"] },
+            Serializers.String,
+            Serializers.String);
+        consumer.DisposeCompletedFetchResults([completed, faulted], 2);
 
         await Assert.That(memory.DisposeCount).IsEqualTo(1);
         // The direct-fetch caller observes faults through Task.WhenAll; observe this one here.
