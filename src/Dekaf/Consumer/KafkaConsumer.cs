@@ -350,15 +350,6 @@ internal sealed class PendingFetchData : IDisposable
         get; set;
     }
 
-    /// <summary>
-    /// The expiry of the fetch backoff this error installed, so dropping the error ends that
-    /// backoff and not a newer one; 0 when it installed none.
-    /// </summary>
-    internal long FetchBackoffExpiresAt
-    {
-        get; set;
-    }
-
     /// <summary>No fetch position was claimed for this item's error.</summary>
     internal const long NoErrorClaim = long.MinValue;
 
@@ -1360,7 +1351,6 @@ internal sealed class PendingFetchData : IDisposable
         _yieldExhausted = false;
         _error = null;
         ClaimsFetchPosition = false;
-        FetchBackoffExpiresAt = 0;
         ClaimedErrorPosition = NoErrorClaim;
         unchecked
         {
@@ -11125,41 +11115,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
     }
 
-    /// <summary>
-    /// A clear's drain, or the cleanup of a response whose handling failed, drops a partition
-    /// error the application was never shown: its claim goes, and so does its partition's
-    /// backoff, which only spaced out the errors it would have seen. A new-epoch error can be
-    /// published between a clear's invalidation and its drain; without this, its backoff would
-    /// outlive it and the partition would fetch nothing for up to <c>RetryBackoffMs</c>. The
-    /// next fetch fails again if the error still holds. Control path only.
-    /// </summary>
-    private void ReleaseDroppedFetchError(PendingFetchData pending)
-    {
-        if (!pending.ClaimsFetchPosition)
-        {
-            return;
-        }
-
-        ReleaseFetchErrorClaim(pending);
-        if (pending.FetchBackoffExpiresAt == 0)
-        {
-            return;
-        }
-
-        lock (_partitionCacheLock)
-        {
-            // Only the backoff this error installed: a newer response's backoff stays.
-            if (_partitionFetchBackoffs.TryGetValue(pending.TopicPartition, out long expiresAt)
-                && expiresAt == pending.FetchBackoffExpiresAt)
-            {
-                _partitionFetchBackoffs.Remove(pending.TopicPartition);
-                // As in BackOffPartitionFetch: the version and the grouping change together.
-                Interlocked.Increment(ref _assignmentVersion);
-                _cachedPartitionsByBroker = null;
-            }
-        }
-    }
-
     private void DisposeQueuedFetch(PendingFetchData pending)
     {
         ReleaseFetchErrorClaim(pending);
@@ -11553,7 +11508,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         while (_prefetchBuffer.TryRead(out PendingFetchData? prefetched))
         {
             TrackPrefetchedBytes(prefetched, release: true);
-            ReleaseDroppedFetchError(prefetched);
+            ReleaseFetchErrorClaim(prefetched);
             prefetched.Dispose();
         }
 
@@ -12325,7 +12280,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             TrackPrefetchedBytes(prefetched, release: true);
             if (partitionsToRemove.Contains(prefetched.TopicPartition))
             {
-                ReleaseDroppedFetchError(prefetched);
+                ReleaseFetchErrorClaim(prefetched);
                 prefetched.Dispose();
             }
             else
@@ -14305,7 +14260,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 #endif
     }
 
-    internal void DisposeCompletedFetchResults(
+    internal static void DisposeCompletedFetchResults(
         Task<List<PendingFetchData>?>[] fetchTasks,
         int taskCount)
     {
@@ -15499,16 +15454,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
     }
 
-    /// <summary>
-    /// Disposes fetch results that will never be published, such as those of a response whose
-    /// handling failed. A partition error among them takes its backoff with it, as when a clear
-    /// drops one (<see cref="ReleaseDroppedFetchError"/>).
-    /// </summary>
-    private void DisposePendingFetches(List<PendingFetchData> pendingItems)
+    private static void DisposePendingFetches(List<PendingFetchData> pendingItems)
     {
         for (int i = 0; i < pendingItems.Count; i++)
         {
-            ReleaseDroppedFetchError(pendingItems[i]);
             pendingItems[i].Dispose();
         }
 
@@ -16490,7 +16439,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         int fetchBufferEpoch,
         KafkaException error)
     {
-        long backoffExpiresAt;
+        bool backedOff;
         // Seek invalidates the fetch epoch and ends the backoff under this lock, so the backoff
         // is either installed before it, and ended by it, or not installed at all.
         lock (_coordinatorRevokedPartitionsPendingFetchClearLock)
@@ -16500,17 +16449,16 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 return null;
             }
 
-            backoffExpiresAt = TrySetPartitionFetchBackoff(partition, brokerId);
+            backedOff = TrySetPartitionFetchBackoff(partition, brokerId);
         }
 
-        if (backoffExpiresAt != 0)
+        if (backedOff)
         {
             ScheduleLeaderRefresh(partition.Topic);
         }
 
         PendingFetchData item = PendingFetchData.CreateError(partition.Topic, partition.Partition, error);
         item.ClaimsFetchPosition = true;
-        item.FetchBackoffExpiresAt = backoffExpiresAt;
         return item;
     }
 
@@ -16525,7 +16473,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// </summary>
     private void BackOffPartitionFetch(TopicPartition partition, int brokerId)
     {
-        if (TrySetPartitionFetchBackoff(partition, brokerId) != 0)
+        if (TrySetPartitionFetchBackoff(partition, brokerId))
         {
             ScheduleLeaderRefresh(partition.Topic);
         }
@@ -16533,15 +16481,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     /// <summary>
     /// The backoff write of <see cref="BackOffPartitionFetch"/>, without the metadata refresh it
-    /// schedules. Returns the backoff's expiry, which identifies it, or 0 when the partition was
-    /// not backed off.
+    /// schedules. Returns whether the partition was backed off.
     /// </summary>
-    private long TrySetPartitionFetchBackoff(TopicPartition partition, int brokerId)
+    private bool TrySetPartitionFetchBackoff(TopicPartition partition, int brokerId)
     {
         BrokerNode? leader = _metadataManager.TryGetCachedPartitionLeader(partition.Topic, partition.Partition);
         if (leader is not null && leader.NodeId != brokerId)
         {
-            return 0;
+            return false;
         }
 
         long expiresAtTimestamp = Stopwatch.GetTimestamp()
@@ -16557,7 +16504,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             _cachedPartitionsByBroker = null;
         }
 
-        return expiresAtTimestamp;
+        return true;
     }
 
     /// <summary>
