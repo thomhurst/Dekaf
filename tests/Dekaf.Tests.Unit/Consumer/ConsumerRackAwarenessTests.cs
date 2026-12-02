@@ -345,6 +345,14 @@ public sealed partial class ConsumerRackAwarenessTests
         int brokerId,
         List<TopicPartition> partitions)
     {
+        DisposeAndReturn(await InvokeFetchFromBrokerForItemsAsync(consumer, brokerId, partitions).ConfigureAwait(false));
+    }
+
+    private static async ValueTask<List<PendingFetchData>?> InvokeFetchFromBrokerForItemsAsync(
+        KafkaConsumer<string, string> consumer,
+        int brokerId,
+        List<TopicPartition> partitions)
+    {
         MethodInfo method = typeof(KafkaConsumer<string, string>)
             .GetMethod("FetchFromBrokerAsync", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("FetchFromBrokerAsync method not found");
@@ -362,8 +370,7 @@ public sealed partial class ConsumerRackAwarenessTests
             throw new InvalidOperationException("FetchFromBrokerAsync returned unexpected type");
         }
 
-        List<PendingFetchData>? pendingItems = await valueTask.ConfigureAwait(false);
-        DisposeAndReturn(pendingItems);
+        return await valueTask.ConfigureAwait(false);
     }
 
     private static async ValueTask InvokeFetchFromBrokerWithErrorHandlingAsync(

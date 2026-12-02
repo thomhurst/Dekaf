@@ -693,17 +693,63 @@ public sealed partial class ConsumerRackAwarenessTests
         await Assert.That(metadata.TryUpdatePartitionLeader(Topic, 0, 2, 6)).IsTrue();
     }
 
-    private static ValueTask InvokeReplicaFetchAsync(KafkaConsumer<string, string> consumer, int brokerId, bool prefetch)
+    /// <summary>
+    /// Fetches from <paramref name="brokerId"/>, then throws the partition error the fetch queued,
+    /// if any, as the consume call that reaches it would: with auto.offset.reset 'none', an
+    /// out-of-range position becomes a queued error of the partition, not an exception of the fetch.
+    /// </summary>
+    private static async ValueTask InvokeReplicaFetchAsync(KafkaConsumer<string, string> consumer, int brokerId, bool prefetch)
     {
         if (!prefetch)
         {
-            return InvokeFetchFromBrokerAsync(consumer, brokerId, [s_partition]);
+            List<PendingFetchData>? fetched = await InvokeFetchFromBrokerForItemsAsync(consumer, brokerId, [s_partition]);
+            try
+            {
+                ThrowQueuedPartitionError(fetched ?? []);
+            }
+            finally
+            {
+                DisposeAndReturn(fetched);
+            }
+
+            return;
         }
 
         MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "PrefetchFromBrokerAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        return (ValueTask)method.Invoke(consumer,
+        await (ValueTask)method.Invoke(consumer,
             [brokerId, new List<TopicPartition> { s_partition }, 0, 1, 0, GetFetchBufferEpoch(consumer), CancellationToken.None])!;
+
+        var buffer = (MpscFetchBuffer)typeof(KafkaConsumer<string, string>)
+            .GetField("_prefetchBuffer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(consumer)!;
+        var prefetched = new List<PendingFetchData>();
+        while (buffer.TryRead(out PendingFetchData? item))
+        {
+            prefetched.Add(item);
+        }
+
+        try
+        {
+            ThrowQueuedPartitionError(prefetched);
+        }
+        finally
+        {
+            foreach (PendingFetchData item in prefetched)
+            {
+                item.Dispose();
+            }
+        }
+    }
+
+    private static void ThrowQueuedPartitionError(List<PendingFetchData> fetched)
+    {
+        foreach (PendingFetchData pending in fetched)
+        {
+            if (pending.IsError)
+            {
+                pending.EagerParseAll();
+            }
+        }
     }
 
     private static void SetInitialFetchPosition(KafkaConsumer<string, string> consumer, long offset)

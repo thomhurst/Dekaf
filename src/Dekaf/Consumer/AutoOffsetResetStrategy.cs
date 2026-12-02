@@ -43,6 +43,18 @@ internal static class AutoOffsetResetStrategy
         };
     }
 
+    /// <summary>
+    /// The error for a fetch position the broker reports out of range when
+    /// auto.offset.reset is 'none'. Unlike a missing committed offset, a seek to a valid
+    /// offset recovers the partition.
+    /// </summary>
+    public static KafkaException CreateOutOfRangeException(TopicPartition partition, long fetchPosition)
+    {
+        return new KafkaException(
+            ErrorCode.OffsetOutOfRange,
+            $"Fetch position {fetchPosition} is out of range for {partition.Topic}-{partition.Partition} and auto.offset.reset is 'none'");
+    }
+
     public static long GetByDurationTimestamp(TimeSpan? duration, DateTimeOffset now)
     {
         if (duration is null)
