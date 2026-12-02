@@ -7,7 +7,14 @@ description: "Describe Kafka topics by name without creating missing topics."
 
 `DescribeTopicsAsync(IEnumerable<string>)` refreshes metadata for the named topics. That metadata
 request follows the client's `AllowAutoTopicCreation` metadata setting, which defaults to `true`.
-On a broker with `auto.create.topics.enable=true`, describing a missing topic can therefore create it.
+
+:::warning
+On a broker with `auto.create.topics.enable=true`, Apache Kafka's default, and a principal allowed
+to create topics, describing a missing topic creates it, with the broker's default partition count.
+A startup check of configured topics then hides a missing topic instead of reporting it, and a
+mistyped name becomes a new topic. Pass `AllowAutoTopicCreation = false`, as below, or build the
+client with `WithAllowAutoTopicCreation(false)`.
+:::
 
 Pass `DescribeTopicsOptions` to choose per call. With `AllowAutoTopicCreation = false`, the broker
 reports each problem topic in `TopicDescription.ErrorCode` and creates nothing, so a
