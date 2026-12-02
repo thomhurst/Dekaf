@@ -287,6 +287,38 @@ public sealed class ConsumerFetchPartitionErrorTests
     }
 
     [Test]
+    public async Task DroppingAnOlderError_KeepsANewerResponsesBackoff()
+    {
+        using var harness = new Harness(ErrorCode.TopicAuthorizationFailed);
+        await using MetadataManager metadataManager = harness.CreateMetadataManager();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer(metadataManager);
+
+        var older = (PendingFetchData)typeof(KafkaConsumer<string, string>)
+            .GetMethod("CreateFetchPartitionError", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .Invoke(consumer, [s_partition0, 1, GetFetchBufferEpoch(consumer), KafkaException.FromErrorCode(ErrorCode.TopicAuthorizationFailed, "fetch failed")])!;
+
+        // An overlapping, newer response backed the partition off again before the older error
+        // was discarded.
+        Type type = typeof(KafkaConsumer<string, string>);
+        var backoffs = (Dictionary<TopicPartition, long>)type
+            .GetField("_partitionFetchBackoffs", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(consumer)!;
+        lock (type.GetField("_partitionCacheLock", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(consumer)!)
+        {
+            backoffs[s_partition0] = older.FetchBackoffExpiresAt + 1;
+        }
+
+        consumer.DisposeCompletedFetchResults([Task.FromResult<List<PendingFetchData>?>([older])], 1);
+
+        await Assert.That(backoffs.ContainsKey(s_partition0)).IsTrue();
+        Dictionary<int, List<TopicPartition>> grouped = await InvokeGroupPartitionsByBrokerAsync(consumer);
+        await Assert.That(grouped[1]).IsEquivalentTo([s_partition1]);
+
+        await harness.MetadataRefreshRequested.Task;
+        harness.FailMetadataRefresh();
+        await WaitForLeaderRefreshToDrainAsync(consumer);
+    }
+
+    [Test]
     public async Task SeekAfterPartitionError_EndsTheBackoffAtOnce()
     {
         using var harness = new Harness(ErrorCode.TopicAuthorizationFailed);

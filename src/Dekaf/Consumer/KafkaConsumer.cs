@@ -350,6 +350,15 @@ internal sealed class PendingFetchData : IDisposable
         get; set;
     }
 
+    /// <summary>
+    /// The expiry of the fetch backoff this error installed, so dropping the error ends that
+    /// backoff and not a newer one; 0 when it installed none.
+    /// </summary>
+    internal long FetchBackoffExpiresAt
+    {
+        get; set;
+    }
+
     /// <summary>No fetch position was claimed for this item's error.</summary>
     internal const long NoErrorClaim = long.MinValue;
 
@@ -1351,6 +1360,7 @@ internal sealed class PendingFetchData : IDisposable
         _yieldExhausted = false;
         _error = null;
         ClaimsFetchPosition = false;
+        FetchBackoffExpiresAt = 0;
         ClaimedErrorPosition = NoErrorClaim;
         unchecked
         {
@@ -11131,10 +11141,18 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
 
         ReleaseFetchErrorClaim(pending);
+        if (pending.FetchBackoffExpiresAt == 0)
+        {
+            return;
+        }
+
         lock (_partitionCacheLock)
         {
-            if (_partitionFetchBackoffs.Remove(pending.TopicPartition))
+            // Only the backoff this error installed: a newer response's backoff stays.
+            if (_partitionFetchBackoffs.TryGetValue(pending.TopicPartition, out long expiresAt)
+                && expiresAt == pending.FetchBackoffExpiresAt)
             {
+                _partitionFetchBackoffs.Remove(pending.TopicPartition);
                 // As in BackOffPartitionFetch: the version and the grouping change together.
                 Interlocked.Increment(ref _assignmentVersion);
                 _cachedPartitionsByBroker = null;
@@ -16472,7 +16490,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         int fetchBufferEpoch,
         KafkaException error)
     {
-        bool backedOff;
+        long backoffExpiresAt;
         // Seek invalidates the fetch epoch and ends the backoff under this lock, so the backoff
         // is either installed before it, and ended by it, or not installed at all.
         lock (_coordinatorRevokedPartitionsPendingFetchClearLock)
@@ -16482,16 +16500,17 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 return null;
             }
 
-            backedOff = TrySetPartitionFetchBackoff(partition, brokerId);
+            backoffExpiresAt = TrySetPartitionFetchBackoff(partition, brokerId);
         }
 
-        if (backedOff)
+        if (backoffExpiresAt != 0)
         {
             ScheduleLeaderRefresh(partition.Topic);
         }
 
         PendingFetchData item = PendingFetchData.CreateError(partition.Topic, partition.Partition, error);
         item.ClaimsFetchPosition = true;
+        item.FetchBackoffExpiresAt = backoffExpiresAt;
         return item;
     }
 
@@ -16506,7 +16525,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// </summary>
     private void BackOffPartitionFetch(TopicPartition partition, int brokerId)
     {
-        if (TrySetPartitionFetchBackoff(partition, brokerId))
+        if (TrySetPartitionFetchBackoff(partition, brokerId) != 0)
         {
             ScheduleLeaderRefresh(partition.Topic);
         }
@@ -16514,14 +16533,15 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     /// <summary>
     /// The backoff write of <see cref="BackOffPartitionFetch"/>, without the metadata refresh it
-    /// schedules. Returns whether the partition was backed off.
+    /// schedules. Returns the backoff's expiry, which identifies it, or 0 when the partition was
+    /// not backed off.
     /// </summary>
-    private bool TrySetPartitionFetchBackoff(TopicPartition partition, int brokerId)
+    private long TrySetPartitionFetchBackoff(TopicPartition partition, int brokerId)
     {
         BrokerNode? leader = _metadataManager.TryGetCachedPartitionLeader(partition.Topic, partition.Partition);
         if (leader is not null && leader.NodeId != brokerId)
         {
-            return false;
+            return 0;
         }
 
         long expiresAtTimestamp = Stopwatch.GetTimestamp()
@@ -16537,7 +16557,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             _cachedPartitionsByBroker = null;
         }
 
-        return true;
+        return expiresAtTimestamp;
     }
 
     /// <summary>
