@@ -8209,7 +8209,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 {
                     // A delivered fetch error releases its claim here, so the partition's next
                     // failure at that position can be queued.
-                    DisposeQueuedFetch(_pendingFetches.Dequeue());
+                    DisposeQueuedFetch(DequeuePendingFetch());
                 }
             }
 
@@ -11115,6 +11115,32 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
     }
 
+    /// <summary>
+    /// A clear's drain drops a partition error the application was never shown: its claim goes,
+    /// and so does its partition's backoff, which only spaced out the errors it would have seen.
+    /// A new-epoch error can be published between a clear's invalidation and its drain; without
+    /// this, its backoff would outlive it and the partition would fetch nothing for up to
+    /// <c>RetryBackoffMs</c>. The next fetch fails again if the error still holds. Control path only.
+    /// </summary>
+    private void ReleaseDroppedFetchError(PendingFetchData pending)
+    {
+        if (!pending.ClaimsFetchPosition)
+        {
+            return;
+        }
+
+        ReleaseFetchErrorClaim(pending);
+        lock (_partitionCacheLock)
+        {
+            if (_partitionFetchBackoffs.Remove(pending.TopicPartition))
+            {
+                // As in BackOffPartitionFetch: the version and the grouping change together.
+                Interlocked.Increment(ref _assignmentVersion);
+                _cachedPartitionsByBroker = null;
+            }
+        }
+    }
+
     private void DisposeQueuedFetch(PendingFetchData pending)
     {
         ReleaseFetchErrorClaim(pending);
@@ -11508,7 +11534,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         while (_prefetchBuffer.TryRead(out PendingFetchData? prefetched))
         {
             TrackPrefetchedBytes(prefetched, release: true);
-            ReleaseFetchErrorClaim(prefetched);
+            ReleaseDroppedFetchError(prefetched);
             prefetched.Dispose();
         }
 
@@ -12280,7 +12306,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             TrackPrefetchedBytes(prefetched, release: true);
             if (partitionsToRemove.Contains(prefetched.TopicPartition))
             {
-                ReleaseFetchErrorClaim(prefetched);
+                ReleaseDroppedFetchError(prefetched);
                 prefetched.Dispose();
             }
             else

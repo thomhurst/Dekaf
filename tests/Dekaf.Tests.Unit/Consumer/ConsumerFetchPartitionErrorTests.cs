@@ -221,6 +221,48 @@ public sealed class ConsumerFetchPartitionErrorTests
     }
 
     [Test]
+    public async Task ClearDrainingAnUndeliveredError_EndsItsBackoff()
+    {
+        using var harness = new Harness(ErrorCode.TopicAuthorizationFailed);
+        await using MetadataManager metadataManager = harness.CreateMetadataManager();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer(metadataManager);
+
+        // A current error backs its partition off and waits in the prefetch buffer.
+        int epoch = GetFetchBufferEpoch(consumer);
+        var error = (PendingFetchData)typeof(KafkaConsumer<string, string>)
+            .GetMethod("CreateFetchPartitionError", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .Invoke(consumer, [s_partition0, 1, epoch, KafkaException.FromErrorCode(ErrorCode.TopicAuthorizationFailed, "fetch failed")])!;
+        await PublishPrefetchedAsync(consumer, error, epoch);
+        Dictionary<int, List<TopicPartition>> grouped = await InvokeGroupPartitionsByBrokerAsync(consumer);
+        await Assert.That(grouped[1]).IsEquivalentTo([s_partition1]);
+
+        // A clear's drain drops it undelivered: the backoff must not outlive it.
+        typeof(KafkaConsumer<string, string>)
+            .GetMethod("DrainPrefetchBufferForPartitionsCore", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .Invoke(consumer, [new HashSet<TopicPartition> { s_partition0 }]);
+        await AssertBothPartitionsGrouped(consumer);
+
+        // Its claim went with it: the partition's next failure is published.
+        await PublishPrefetchedAsync(consumer, CreatePartition0Error(), epoch);
+        List<PendingFetchData> buffered = DrainPrefetchBuffer(consumer);
+        try
+        {
+            await Assert.That(buffered.Count).IsEqualTo(1);
+        }
+        finally
+        {
+            foreach (PendingFetchData pending in buffered)
+            {
+                pending.Dispose();
+            }
+        }
+
+        await harness.MetadataRefreshRequested.Task;
+        harness.FailMetadataRefresh();
+        await WaitForLeaderRefreshToDrainAsync(consumer);
+    }
+
+    [Test]
     public async Task SeekAfterPartitionError_EndsTheBackoffAtOnce()
     {
         using var harness = new Harness(ErrorCode.TopicAuthorizationFailed);
