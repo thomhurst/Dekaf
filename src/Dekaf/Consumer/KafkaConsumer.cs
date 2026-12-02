@@ -340,6 +340,16 @@ internal sealed class PendingFetchData : IDisposable
     internal bool IsSnapshotEnd => SnapshotEndOffset >= 0;
     internal bool IsError => Volatile.Read(ref _error) is not null;
 
+    /// <summary>
+    /// The error is one the partition backs off for, so prefetch publishes one per fetch
+    /// position. A record-parse error has no backoff, and its repeats stay throttled by the
+    /// bounded buffer instead.
+    /// </summary>
+    internal bool ClaimsFetchPosition
+    {
+        get; set;
+    }
+
     /// <summary>No fetch position was claimed for this item's error.</summary>
     internal const long NoErrorClaim = long.MinValue;
 
@@ -1340,6 +1350,7 @@ internal sealed class PendingFetchData : IDisposable
         _yieldBuffered = false;
         _yieldExhausted = false;
         _error = null;
+        ClaimsFetchPosition = false;
         ClaimedErrorPosition = NoErrorClaim;
         unchecked
         {
@@ -2018,9 +2029,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     // Per partition: the fetch position of a published fetch error not yet delivered. Prefetch
     // queues no second error for the same position, so a partition that keeps failing holds at
-    // most one error in the buffer. Written at publication under the invalidation lock; removed
-    // by the delivered error that holds the claim (PendingFetchData.ClaimedErrorPosition), and by
-    // every fetch-buffer clear, which drops the queued error with it.
+    // most one error in the buffer. Written at publication under the invalidation lock; released
+    // by the item that holds it (PendingFetchData.ClaimedErrorPosition) as it leaves the queues,
+    // delivered or dropped (ReleaseFetchErrorClaim), so a claim lives exactly as long as its error.
     private readonly ConcurrentDictionary<TopicPartition, long> _queuedFetchErrorPositions = new();
 
     // Pending fetch responses for lazy record iteration
@@ -8196,14 +8207,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 }
                 else
                 {
-                    // A delivered fetch error releases its own claim, not a later position's, so
-                    // the partition's next failure at that position can be queued.
-                    if (pending.ClaimedErrorPosition != PendingFetchData.NoErrorClaim)
-                    {
-                        _queuedFetchErrorPositions.TryRemove(
-                            new KeyValuePair<TopicPartition, long>(pending.TopicPartition, pending.ClaimedErrorPosition));
-                    }
-
+                    // A delivered fetch error releases its claim here, so the partition's next
+                    // failure at that position can be queued.
                     DisposeQueuedFetch(_pendingFetches.Dequeue());
                 }
             }
@@ -11097,8 +11102,22 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// disposal instead of reading disposed pooled buffers. All disposal of queued fetches
     /// must go through this method.
     /// </summary>
+    /// <summary>
+    /// Releases the fetch-position claim an error item holds, if any, as the item leaves the
+    /// queues, delivered or dropped; a later position's claim stays. One field read per fetch.
+    /// </summary>
+    private void ReleaseFetchErrorClaim(PendingFetchData pending)
+    {
+        if (pending.ClaimedErrorPosition != PendingFetchData.NoErrorClaim)
+        {
+            _queuedFetchErrorPositions.TryRemove(
+                new KeyValuePair<TopicPartition, long>(pending.TopicPartition, pending.ClaimedErrorPosition));
+        }
+    }
+
     private void DisposeQueuedFetch(PendingFetchData pending)
     {
+        ReleaseFetchErrorClaim(pending);
         Interlocked.Increment(ref _pendingFetchesVersion);
         if (ReferenceEquals(pending, _activeConsumeOneFetch))
         {
@@ -11442,6 +11461,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             InvalidateAllFetchesLocked();
             _pendingDivergingEpochResets.Clear();
+            // With the epochs: a backoff installed after this lock belongs to the new epoch and
+            // stays. Error claims are released by the items that hold them, as they are drained.
+            ClearFetchBackoffs(partitions: null);
         }
 
         // A group membership being ended in this call: what the discarded fetches hold for the
@@ -11486,11 +11508,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         while (_prefetchBuffer.TryRead(out PendingFetchData? prefetched))
         {
             TrackPrefetchedBytes(prefetched, release: true);
+            ReleaseFetchErrorClaim(prefetched);
             prefetched.Dispose();
         }
 
-        _queuedFetchErrorPositions.Clear();
-        ClearFetchBackoffs(partitions: null);
         // Clear pending EOF events as they are stale after buffer clear
         _pendingEofEvents.Clear();
         // Flag first: a bound written concurrently either survives with the flag set again, or
@@ -11538,6 +11559,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 InvalidateFetchesForPartitionSetLocked(removeSet);
             }
+
+            // With the epochs, as in ClearFetchBuffer: a backoff from after this lock belongs to
+            // the new epoch and stays. Error claims are released by the items that hold them.
+            ClearFetchBackoffs(removeSet);
 
             if (!preserveDivergingEpochResets)
             {
@@ -11621,15 +11646,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // causing data for partitions no longer owned by this consumer to be yielded.
         DrainPrefetchBufferForPartitionsCore(removeSet);
 
-        if (!_queuedFetchErrorPositions.IsEmpty)
-        {
-            foreach (TopicPartition partition in removeSet)
-            {
-                _queuedFetchErrorPositions.TryRemove(partition, out _);
-            }
-        }
-
-        ClearFetchBackoffs(removeSet);
         ClearPendingEofEventsForPartitions(removeSet);
     }
 
@@ -12195,9 +12211,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         // Claimed under this lock, before the write: overlapping responses can each
                         // carry an error for the same position, and the reader may deliver the
                         // error, and remove the claim, as soon as it is written.
-                        bool isError = pending.IsError;
+                        bool claimsPosition = pending.ClaimsFetchPosition;
                         long errorPosition = PendingFetchData.NoErrorClaim;
-                        if (isError)
+                        if (claimsPosition)
                         {
                             errorPosition = _fetchPositions.GetValueOrDefault(partition, -1);
                             if (_queuedFetchErrorPositions.TryGetValue(partition, out long queuedAt)
@@ -12222,7 +12238,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             break;
                         }
 
-                        if (isError)
+                        if (claimsPosition)
                         {
                             _queuedFetchErrorPositions.TryRemove(
                                 new KeyValuePair<TopicPartition, long>(partition, errorPosition));
@@ -12264,6 +12280,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             TrackPrefetchedBytes(prefetched, release: true);
             if (partitionsToRemove.Contains(prefetched.TopicPartition))
             {
+                ReleaseFetchErrorClaim(prefetched);
                 prefetched.Dispose();
             }
             else
@@ -16440,7 +16457,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             ScheduleLeaderRefresh(partition.Topic);
         }
 
-        return PendingFetchData.CreateError(partition.Topic, partition.Partition, error);
+        PendingFetchData item = PendingFetchData.CreateError(partition.Topic, partition.Partition, error);
+        item.ClaimsFetchPosition = true;
+        return item;
     }
 
     /// <summary>

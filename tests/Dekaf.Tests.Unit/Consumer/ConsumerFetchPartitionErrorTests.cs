@@ -139,6 +139,33 @@ public sealed class ConsumerFetchPartitionErrorTests
     }
 
     [Test]
+    public async Task RecordParseErrors_AreNotDeduplicated()
+    {
+        using var harness = new Harness(ErrorCode.TopicAuthorizationFailed);
+        await using MetadataManager metadataManager = harness.CreateMetadataManager();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer(metadataManager);
+
+        // A parse error has no backoff: the bounded buffer, not a position claim, throttles its
+        // refetches, so every repeat is published.
+        int epoch = GetFetchBufferEpoch(consumer);
+        await PublishPrefetchedAsync(consumer, CreatePartition0ParseError(), epoch);
+        await PublishPrefetchedAsync(consumer, CreatePartition0ParseError(), epoch);
+
+        List<PendingFetchData> buffered = DrainPrefetchBuffer(consumer);
+        try
+        {
+            await Assert.That(buffered.Count(static p => p.TopicPartition == s_partition0 && p.IsError)).IsEqualTo(2);
+        }
+        finally
+        {
+            foreach (PendingFetchData pending in buffered)
+            {
+                pending.Dispose();
+            }
+        }
+    }
+
+    [Test]
     public async Task DeliveredError_ReleasesOnlyItsOwnPositionClaim()
     {
         using var harness = new Harness(ErrorCode.TopicAuthorizationFailed);
@@ -631,12 +658,20 @@ public sealed class ConsumerFetchPartitionErrorTests
         }
     }
 
+    /// <summary>A partition error as <c>CreateFetchPartitionError</c> creates it: backed off, so it claims its position.</summary>
     private static PendingFetchData CreatePartition0Error()
     {
-        return PendingFetchData.CreateError(
+        PendingFetchData error = PendingFetchData.CreateError(
             Topic,
             0,
             KafkaException.FromErrorCode(ErrorCode.TopicAuthorizationFailed, "fetch failed"));
+        error.ClaimsFetchPosition = true;
+        return error;
+    }
+
+    private static PendingFetchData CreatePartition0ParseError()
+    {
+        return PendingFetchData.CreateError(Topic, 0, new ConsumeException("Failed to parse record batch for test-topic-0"));
     }
 
     private static async Task PublishPrefetchedAsync(
