@@ -2029,9 +2029,16 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     // Per partition: the fetch position of a published fetch error not yet delivered. Prefetch
     // queues no second error for the same position, so a partition that keeps failing holds at
-    // most one error in the buffer. Written at publication under the invalidation lock; released
-    // by the item that holds it (PendingFetchData.ClaimedErrorPosition) as it leaves the queues,
-    // delivered or dropped (ReleaseFetchErrorClaim), so a claim lives exactly as long as its error.
+    // most one error in the buffer.
+    // The claim rule: only the queued item that took a claim releases it, as it leaves the
+    // queues. A claim (P, v) exists only while an item for P whose
+    // PendingFetchData.ClaimedErrorPosition is v waits in the prefetch buffer or a consumer
+    // queue. That item takes it at publication, under the invalidation lock, and gives it back
+    // if the write fails; once written, it releases it through ReleaseFetchErrorClaim, delivered
+    // or dropped: DisposeQueuedFetch, ClearFetchBuffer's drain and
+    // DrainPrefetchBufferForPartitionsCore. A release removes only its own value, so a later
+    // position's claim stays. Unlike a backoff, a claim has no expiry: a leaked one would hide
+    // the partition's errors at that position, with no data either, until a seek.
     private readonly ConcurrentDictionary<TopicPartition, long> _queuedFetchErrorPositions = new();
 
     // Pending fetch responses for lazy record iteration
@@ -2216,10 +2223,17 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     // Access to _cachedPartitionsByBroker must be synchronized via _partitionCacheLock
     private PartitionBrokerCacheEntry? _cachedPartitionsByBroker;
     private readonly object _partitionCacheLock = new();
-    // Partitions whose last fetch returned a retriable partition error without a dedicated
-    // recovery path, mapped to the Stopwatch timestamp until which they are left out of fetch
-    // requests. Guarded by _partitionCacheLock; written on the error path and read only when
-    // the broker grouping is rebuilt, so the cached fetch path never touches it.
+    // Partitions whose last fetch returned a partition error without a dedicated recovery path,
+    // retriable or queued for the application (CreateFetchPartitionError), mapped to the
+    // Stopwatch timestamp until which they are left out of fetch requests. Guarded by
+    // _partitionCacheLock; written on the error path and read only when the broker grouping is
+    // rebuilt, so the cached fetch path never touches it.
+    // The backoff rule: a backoff is a timer that no queued item owns. It ends at its expiry, or
+    // early when the application replaces the partition's position (ClearFetchBackoffs, under
+    // the invalidation lock). A backoff that outlives the error it was installed for, such as
+    // one whose error a clear dropped undelivered, delays the partition by at most
+    // RetryBackoffMs; the partition then refetches and either delivers data or raises the error
+    // again, as after a retriable error.
     private readonly Dictionary<TopicPartition, long> _partitionFetchBackoffs = [];
     private int _assignmentVersion;
 
@@ -11096,15 +11110,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     }
 
     /// <summary>
-    /// Disposes a fetch that was (or may still be) queued in _pendingFetches. Any queued
-    /// fetch can be the one an in-flight ConsumeAsync iteration holds (the iterator Peeks
-    /// and leaves it queued), so the version bump is what lets the iterator detect the
-    /// disposal instead of reading disposed pooled buffers. All disposal of queued fetches
-    /// must go through this method.
-    /// </summary>
-    /// <summary>
     /// Releases the fetch-position claim an error item holds, if any, as the item leaves the
-    /// queues, delivered or dropped; a later position's claim stays. One field read per fetch.
+    /// queues, delivered or dropped; a later position's claim stays (the claim rule is on
+    /// <c>_queuedFetchErrorPositions</c>). The item forgets its claim, so a second release is a
+    /// no-op. One field read per fetch.
     /// </summary>
     private void ReleaseFetchErrorClaim(PendingFetchData pending)
     {
@@ -11112,9 +11121,17 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             _queuedFetchErrorPositions.TryRemove(
                 new KeyValuePair<TopicPartition, long>(pending.TopicPartition, pending.ClaimedErrorPosition));
+            pending.ClaimedErrorPosition = PendingFetchData.NoErrorClaim;
         }
     }
 
+    /// <summary>
+    /// Disposes a fetch that was (or may still be) queued in _pendingFetches. Any queued
+    /// fetch can be the one an in-flight ConsumeAsync iteration holds (the iterator Peeks
+    /// and leaves it queued), so the version bump is what lets the iterator detect the
+    /// disposal instead of reading disposed pooled buffers. All disposal of queued fetches
+    /// must go through this method.
+    /// </summary>
     private void DisposeQueuedFetch(PendingFetchData pending)
     {
         ReleaseFetchErrorClaim(pending);
@@ -16426,9 +16443,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// Creates the item that carries, in the partition's fetch order, an error that refetching
     /// cannot fix: a fatal fetch partition error, or an out-of-range position with
     /// auto.offset.reset 'none'. The consume call that reaches it throws it; the consumer and
-    /// its other partitions go on, and a seek or an unassignment of the partition drops it and
-    /// ends its backoff. Until then the partition backs off as for a retriable error and is
-    /// refetched, so the error recurs, as from the Java consumer's <c>poll()</c>. Prefetch
+    /// its other partitions go on, and a seek, an assignment or an unassignment of the partition
+    /// drops it and ends its backoff. Until then the partition backs off as for a retriable error
+    /// and is refetched, so the error recurs, as from the Java consumer's <c>poll()</c>. The
+    /// item does not own the backoff (the backoff rule is on <c>_partitionFetchBackoffs</c>). Prefetch
     /// publishes no second error while one waits undelivered at the same fetch position
     /// (<see cref="WritePrefetchedItemsAsync"/>). Returns null, and backs nothing off, when a
     /// seek or a revocation has replaced the position the response was fetched for. Error path only.
@@ -16457,7 +16475,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             ScheduleLeaderRefresh(partition.Topic);
         }
 
-        PendingFetchData item = PendingFetchData.CreateError(partition.Topic, partition.Partition, error);
+        var item = PendingFetchData.CreateError(partition.Topic, partition.Partition, error);
         item.ClaimsFetchPosition = true;
         return item;
     }
@@ -16511,7 +16529,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// Ends the fetch backoff of partitions whose fetch position was replaced, all of them when
     /// <paramref name="partitions"/> is null. The backoff belonged to the old position, such as
     /// a partition error the application has just recovered from with a seek, which must not
-    /// wait out <c>RetryBackoffMs</c>. Control path only; with no backoff it is one count read.
+    /// wait out <c>RetryBackoffMs</c>. Every fetch-buffer clear runs it, so it also ends a
+    /// retriable error's backoff on a rewind, a skipped-batch release, a snapshot reset, a
+    /// rebalance seek, a topic re-creation and an assignment: at most one early fetch for each
+    /// replaced position. Control path only; with no backoff it is one count read.
     /// </summary>
     private void ClearFetchBackoffs(HashSet<TopicPartition>? partitions)
     {

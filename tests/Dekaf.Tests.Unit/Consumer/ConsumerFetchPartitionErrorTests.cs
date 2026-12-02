@@ -48,8 +48,11 @@ public sealed class ConsumerFetchPartitionErrorTests
     [Arguments(ErrorCode.ClusterAuthorizationFailed)]
     [Arguments(ErrorCode.UnsupportedCompressionType)]
     [Arguments(ErrorCode.UnsupportedVersion)]
-    public async Task FatalFetchPartitionError_EndsTheConsumeStream(ErrorCode errorCode)
+    public async Task NonRetriableExceptionEscapingThePrefetchLoop_StopsPrefetch(ErrorCode errorCode)
     {
+        // A fetch partition error with one of these codes is queued for its partition and never
+        // escapes the prefetch loop; the same exception thrown from anywhere else in the loop
+        // still ends it.
         var exception = KafkaException.FromErrorCode(errorCode, "fetch failed");
 
         await Assert.That(KafkaConsumer<string, string>.IsFatalPrefetchError(exception)).IsTrue();
@@ -247,6 +250,101 @@ public sealed class ConsumerFetchPartitionErrorTests
             {
                 pending.Dispose();
             }
+        }
+    }
+
+    /// <summary>
+    /// The claim rule after every step of seeded random sequences of what publishes, delivers and
+    /// drops partition errors: every claim is held by a queued error with its value, no two
+    /// queued errors share a partition and a position, and an error at a position no queued error
+    /// holds is published unless its fetch is stale. A claim has no expiry, so a leaked one would
+    /// silence its partition until a seek.
+    /// </summary>
+    [Test]
+    public async Task ClaimRule_HoldsAfterEveryStepOfRandomSequences()
+    {
+        Type type = typeof(KafkaConsumer<string, string>);
+        MethodInfo isStale = type.GetMethod("ShouldDropStaleFetchPartition", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        MethodInfo drain = type.GetMethod("DrainPrefetchBufferForPartitionsCore", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        MethodInfo clear = type.GetMethod("ClearFetchBuffer", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        MethodInfo deliver = type.GetMethod("EagerParsePendingOrRemove", BindingFlags.NonPublic | BindingFlags.Instance, [typeof(PendingFetchData)])!;
+        FieldInfo pendingFetches = type.GetField("_pendingFetches", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        TopicPartition[] partitions = [s_partition0, s_partition1];
+
+        for (int seed = 0; seed < 25; seed++)
+        {
+            var random = new Random(seed);
+            using var harness = new Harness(ErrorCode.TopicAuthorizationFailed);
+            await using MetadataManager metadataManager = harness.CreateMetadataManager();
+            await using KafkaConsumer<string, string> consumer = harness.CreateConsumer(metadataManager);
+            var consumerQueue = (Queue<PendingFetchData>)pendingFetches.GetValue(consumer)!;
+            int epochBeforeLastClear = GetFetchBufferEpoch(consumer);
+
+            for (int step = 0; step < 200; step++)
+            {
+                TopicPartition partition = partitions[random.Next(partitions.Length)];
+                int operation = random.Next(7);
+                string? violation = null;
+                switch (operation)
+                {
+                    case 0:
+                        // A response's error, fetched now or before the last clear.
+                        List<PendingFetchData> before = SnapshotQueuedFetches(consumer);
+                        if (before.Count < 8)
+                        {
+                            int epoch = random.Next(2) == 0 ? GetFetchBufferEpoch(consumer) : epochBeforeLastClear;
+                            long position = GetFetchPositions(consumer).GetValueOrDefault(partition, -1);
+                            bool published = !(bool)isStale.Invoke(consumer, [partition, epoch])!
+                                && !before.Exists(p => p.TopicPartition == partition && p.ClaimedErrorPosition == position);
+                            await PublishPrefetchedAsync(consumer, CreatePartitionError(partition), epoch);
+                            if (SnapshotQueuedFetches(consumer).Count != before.Count + (published ? 1 : 0))
+                            {
+                                violation = published ? "an error at an unclaimed position was dropped" : "a duplicate or stale error was published";
+                            }
+                        }
+
+                        break;
+                    case 1:
+                        // A response with records advanced the fetch position.
+                        GetFetchPositions(consumer)[partition] += 1;
+                        break;
+                    case 2:
+                        // The consumer takes the prefetched items.
+                        drain.Invoke(consumer, [new HashSet<TopicPartition>()]);
+                        break;
+                    case 3:
+                        if (consumerQueue.TryPeek(out PendingFetchData? head))
+                        {
+                            try
+                            {
+                                deliver.Invoke(consumer, [head]);
+                                violation = "a queued error was not thrown";
+                            }
+                            catch (TargetInvocationException ex) when (ex.InnerException is KafkaException)
+                            {
+                            }
+                        }
+
+                        break;
+                    case 4:
+                        epochBeforeLastClear = GetFetchBufferEpoch(consumer);
+                        consumer.Seek(new TopicPartitionOffset(partition.Topic, partition.Partition, random.Next(3)));
+                        break;
+                    case 5:
+                        epochBeforeLastClear = GetFetchBufferEpoch(consumer);
+                        clear.Invoke(consumer, null);
+                        break;
+                    default:
+                        // A rebalance drops the partition's prefetched items.
+                        drain.Invoke(consumer, [new HashSet<TopicPartition> { partition }]);
+                        break;
+                }
+
+                violation ??= FindClaimRuleViolation(consumer, SnapshotQueuedFetches(consumer));
+                await Assert.That(violation is null ? null : $"seed {seed}, step {step}, operation {operation} on {partition}: {violation}").IsNull();
+            }
+
+            clear.Invoke(consumer, null);
         }
     }
 
@@ -688,15 +786,64 @@ public sealed class ConsumerFetchPartitionErrorTests
         }
     }
 
-    /// <summary>A partition error as <c>CreateFetchPartitionError</c> creates it: backed off, so it claims its position.</summary>
     private static PendingFetchData CreatePartition0Error()
     {
-        PendingFetchData error = PendingFetchData.CreateError(
-            Topic,
-            0,
+        return CreatePartitionError(s_partition0);
+    }
+
+    /// <summary>A partition error as <c>CreateFetchPartitionError</c> creates it: backed off, so it claims its position.</summary>
+    private static PendingFetchData CreatePartitionError(TopicPartition partition)
+    {
+        var error = PendingFetchData.CreateError(
+            partition.Topic,
+            partition.Partition,
             KafkaException.FromErrorCode(ErrorCode.TopicAuthorizationFailed, "fetch failed"));
         error.ClaimsFetchPosition = true;
         return error;
+    }
+
+    /// <summary>
+    /// The items in the prefetch buffer, read and written back in order, then those in the
+    /// consumer's queue. Single-threaded tests only.
+    /// </summary>
+    private static List<PendingFetchData> SnapshotQueuedFetches(KafkaConsumer<string, string> consumer)
+    {
+        Type type = typeof(KafkaConsumer<string, string>);
+        var buffer = (MpscFetchBuffer)type.GetField("_prefetchBuffer", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(consumer)!;
+        List<PendingFetchData> items = DrainPrefetchBuffer(consumer);
+        foreach (PendingFetchData item in items)
+        {
+            buffer.TryWrite(item);
+        }
+
+        items.AddRange((Queue<PendingFetchData>)type.GetField("_pendingFetches", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(consumer)!);
+        return items;
+    }
+
+    /// <summary>The claim rule of <c>_queuedFetchErrorPositions</c>; null when it holds.</summary>
+    private static string? FindClaimRuleViolation(KafkaConsumer<string, string> consumer, List<PendingFetchData> queued)
+    {
+        var claims = (ConcurrentDictionary<TopicPartition, long>)typeof(KafkaConsumer<string, string>)
+            .GetField("_queuedFetchErrorPositions", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(consumer)!;
+        foreach (KeyValuePair<TopicPartition, long> claim in claims)
+        {
+            if (!queued.Exists(p => p.TopicPartition == claim.Key && p.ClaimedErrorPosition == claim.Value))
+            {
+                return $"the claim {claim.Key}@{claim.Value} is held by no queued error";
+            }
+        }
+
+        var positions = new HashSet<(TopicPartition, long)>();
+        foreach (PendingFetchData pending in queued)
+        {
+            if (pending.ClaimedErrorPosition != PendingFetchData.NoErrorClaim
+                && !positions.Add((pending.TopicPartition, pending.ClaimedErrorPosition)))
+            {
+                return $"two queued errors at {pending.TopicPartition}@{pending.ClaimedErrorPosition}";
+            }
+        }
+
+        return null;
     }
 
     private static PendingFetchData CreatePartition0ParseError()
