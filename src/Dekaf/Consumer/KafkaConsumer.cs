@@ -5544,28 +5544,52 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     }
 
     /// <summary>
+    /// Prefetch reports EOF at its fetch position, which runs ahead of the consumer position
+    /// while the partition's fetched records wait in the prefetch buffer. Such an EOF is held
+    /// until the consumer position reaches it, so it follows the partition's last record.
+    /// Per delivered EOF: one lock-free position lookup.
+    /// </summary>
+    private bool IsEofAheadOfPosition(TopicPartition partition, long offset)
+    {
+        return _positions.TryGetValue(partition, out long position)
+            && position >= 0
+            && position < offset;
+    }
+
+    /// <summary>
     /// Dequeues the next partition EOF for the record-at-a-time APIs, skipping any superseded
-    /// while queued. The batch APIs use <see cref="TryDequeueDeliverableEof"/>, which also
-    /// holds an EOF behind its partition's queued fetches.
+    /// while queued and putting back any still ahead of its partition's records. The batch APIs
+    /// use <see cref="TryDequeueDeliverableEof"/>, which also holds an EOF behind its
+    /// partition's queued fetches.
     /// </summary>
     private bool TryDequeueCurrentEof(out (TopicPartition Partition, long Offset) eofEvent)
     {
-        while (_pendingEofEvents.TryDequeue(out eofEvent))
+        // Bounded by the events queued at the start, so a held EOF is checked once per call.
+        int remaining = _pendingEofEvents.Count;
+        while (remaining-- > 0 && _pendingEofEvents.TryDequeue(out eofEvent))
         {
-            if (!IsSupersededEof(eofEvent.Partition, eofEvent.Offset))
+            if (IsSupersededEof(eofEvent.Partition, eofEvent.Offset))
+            {
+                continue;
+            }
+
+            if (!IsEofAheadOfPosition(eofEvent.Partition, eofEvent.Offset))
             {
                 return true;
             }
+
+            _pendingEofEvents.Enqueue(eofEvent);
         }
 
+        eofEvent = default;
         return false;
     }
 
     /// <summary>
     /// Dequeues the next partition EOF the batch APIs may deliver. An EOF for a partition that
-    /// still had a queued fetch when the drain started is put back until those records are
-    /// delivered. Released partitions already had their EOF dropped and re-derive it after
-    /// the refetch.
+    /// still had a queued fetch when the drain started, or that is still ahead of the
+    /// partition's records, is put back until those records are delivered. Released
+    /// partitions already had their EOF dropped and re-derive it after the refetch.
     /// </summary>
     private bool TryDequeueDeliverableEof(out (TopicPartition Partition, long Offset) eofEvent)
     {
@@ -5579,7 +5603,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     continue;
                 }
 
-                return true;
+                if (!IsEofAheadOfPosition(eofEvent.Partition, eofEvent.Offset))
+                {
+                    return true;
+                }
             }
 
             _pendingEofEvents.Enqueue(eofEvent);
