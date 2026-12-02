@@ -139,6 +139,61 @@ public sealed class ConsumerFetchPartitionErrorTests
     }
 
     [Test]
+    public async Task DeliveredError_ReleasesOnlyItsOwnPositionClaim()
+    {
+        using var harness = new Harness(ErrorCode.TopicAuthorizationFailed);
+        await using MetadataManager metadataManager = harness.CreateMetadataManager();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer(metadataManager);
+
+        // An error at position 0 waits while another response advances the fetch position to 5,
+        // where a second error claims that position.
+        int epoch = GetFetchBufferEpoch(consumer);
+        await PublishPrefetchedAsync(consumer, CreatePartition0Error(), epoch);
+        GetFetchPositions(consumer)[s_partition0] = 5;
+        await PublishPrefetchedAsync(consumer, CreatePartition0Error(), epoch);
+        List<PendingFetchData> buffered = DrainPrefetchBuffer(consumer);
+        try
+        {
+            await Assert.That(buffered.Count).IsEqualTo(2);
+
+            // Delivering the error at 0 must leave the claim at 5 in place. Delivery disposes it.
+            PendingFetchData first = buffered[0];
+            buffered.RemoveAt(0);
+            DeliverQueuedError(consumer, first);
+            await PublishPrefetchedAsync(consumer, CreatePartition0Error(), epoch);
+            List<PendingFetchData> republished = DrainPrefetchBuffer(consumer);
+            buffered.AddRange(republished);
+            await Assert.That(republished).IsEmpty();
+        }
+        finally
+        {
+            foreach (PendingFetchData pending in buffered)
+            {
+                pending.Dispose();
+            }
+        }
+    }
+
+    [Test]
+    public async Task ErrorForAPositionReplacedBySeek_IsDroppedAndBacksNothingOff()
+    {
+        using var harness = new Harness(ErrorCode.TopicAuthorizationFailed);
+        await using MetadataManager metadataManager = harness.CreateMetadataManager();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer(metadataManager);
+        await AssertBothPartitionsGrouped(consumer);
+
+        // The response was fetched before the seek; its error arrives after it.
+        int epochBeforeSeek = GetFetchBufferEpoch(consumer);
+        consumer.Seek(new TopicPartitionOffset(Topic, 0, 0));
+        object? error = typeof(KafkaConsumer<string, string>)
+            .GetMethod("CreateFetchPartitionError", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .Invoke(consumer, [s_partition0, 1, epochBeforeSeek, KafkaException.FromErrorCode(ErrorCode.TopicAuthorizationFailed, "fetch failed")]);
+
+        await Assert.That(error).IsNull();
+        await AssertBothPartitionsGrouped(consumer);
+    }
+
+    [Test]
     public async Task SeekAfterPartitionError_EndsTheBackoffAtOnce()
     {
         using var harness = new Harness(ErrorCode.TopicAuthorizationFailed);
@@ -548,6 +603,32 @@ public sealed class ConsumerFetchPartitionErrorTests
         await Assert.That(healthy.GetBatches().Count).IsEqualTo(1);
 
         return await Assert.That(() => error.EagerParseAll()).Throws<TException>();
+    }
+
+    /// <summary>
+    /// Delivers a queued error as a consume call does: at the head of the pending queue, the
+    /// parse throws it and removes the item.
+    /// </summary>
+    private static void DeliverQueuedError(KafkaConsumer<string, string> consumer, PendingFetchData error)
+    {
+        Type type = typeof(KafkaConsumer<string, string>);
+        var pendingFetches = (Queue<PendingFetchData>)type
+            .GetField("_pendingFetches", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(consumer)!;
+        pendingFetches.Enqueue(error);
+        type.GetField("_pendingFetchDepth", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(consumer, 1);
+
+        MethodInfo parse = type.GetMethod(
+            "EagerParsePendingOrRemove",
+            BindingFlags.NonPublic | BindingFlags.Instance,
+            [typeof(PendingFetchData)])!;
+        try
+        {
+            parse.Invoke(consumer, [error]);
+            throw new InvalidOperationException("The queued error was not thrown.");
+        }
+        catch (TargetInvocationException ex) when (ex.InnerException is KafkaException)
+        {
+        }
     }
 
     private static PendingFetchData CreatePartition0Error()
