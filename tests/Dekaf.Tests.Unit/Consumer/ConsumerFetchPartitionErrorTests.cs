@@ -112,6 +112,53 @@ public sealed class ConsumerFetchPartitionErrorTests
     }
 
     [Test]
+    public async Task OverlappingResponses_ErrorsCreatedBeforeEitherIsPublished_PublishOne()
+    {
+        using var harness = new Harness(ErrorCode.TopicAuthorizationFailed);
+        await using MetadataManager metadataManager = harness.CreateMetadataManager();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer(metadataManager);
+
+        // Two responses each carry an error for partition 0 at the same position; the claim
+        // is taken at publication, so the second is dropped there.
+        int epoch = GetFetchBufferEpoch(consumer);
+        await PublishPrefetchedAsync(consumer, CreatePartition0Error(), epoch);
+        await PublishPrefetchedAsync(consumer, CreatePartition0Error(), epoch);
+
+        List<PendingFetchData> buffered = DrainPrefetchBuffer(consumer);
+        try
+        {
+            await Assert.That(buffered.Count(static p => p.TopicPartition == s_partition0 && p.IsError)).IsEqualTo(1);
+        }
+        finally
+        {
+            foreach (PendingFetchData pending in buffered)
+            {
+                pending.Dispose();
+            }
+        }
+    }
+
+    [Test]
+    public async Task SeekAfterPartitionError_EndsTheBackoffAtOnce()
+    {
+        using var harness = new Harness(ErrorCode.TopicAuthorizationFailed);
+        await using MetadataManager metadataManager = harness.CreateMetadataManager();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer(metadataManager);
+
+        DisposeAndReturn(await InvokeFetchFromBrokerAsync(consumer));
+        Dictionary<int, List<TopicPartition>> grouped = await InvokeGroupPartitionsByBrokerAsync(consumer);
+        await Assert.That(grouped[1]).IsEquivalentTo([s_partition1]);
+
+        // The recovery the error asks for must not wait out RetryBackoffMs (60 s here).
+        consumer.Seek(new TopicPartitionOffset(Topic, 0, 0));
+        await AssertBothPartitionsGrouped(consumer);
+
+        await harness.MetadataRefreshRequested.Task;
+        harness.FailMetadataRefresh();
+        await WaitForLeaderRefreshToDrainAsync(consumer);
+    }
+
+    [Test]
     public async Task PrefetchFromBroker_TopicAuthorizationFailed_QueuesOneErrorPerFetchPosition()
     {
         using var harness = new Harness(ErrorCode.TopicAuthorizationFailed);
@@ -501,6 +548,26 @@ public sealed class ConsumerFetchPartitionErrorTests
         await Assert.That(healthy.GetBatches().Count).IsEqualTo(1);
 
         return await Assert.That(() => error.EagerParseAll()).Throws<TException>();
+    }
+
+    private static PendingFetchData CreatePartition0Error()
+    {
+        return PendingFetchData.CreateError(
+            Topic,
+            0,
+            KafkaException.FromErrorCode(ErrorCode.TopicAuthorizationFailed, "fetch failed"));
+    }
+
+    private static async Task PublishPrefetchedAsync(
+        KafkaConsumer<string, string> consumer,
+        PendingFetchData pending,
+        int fetchBufferEpoch)
+    {
+        var write = (ValueTask)(typeof(KafkaConsumer<string, string>)
+            .GetMethod("WritePrefetchedItemsAsync", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException("WritePrefetchedItemsAsync method not found"))
+            .Invoke(consumer, [new List<PendingFetchData> { pending }, fetchBufferEpoch, CancellationToken.None])!;
+        await write;
     }
 
     private static List<PendingFetchData> DrainPrefetchBuffer(KafkaConsumer<string, string> consumer)
