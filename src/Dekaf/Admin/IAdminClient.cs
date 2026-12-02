@@ -55,15 +55,18 @@ public interface IAdminClient : IAsyncDisposable
     /// Describes topics.
     /// </summary>
     /// <remarks>
-    /// The metadata request for the named topics follows the client's auto-creation setting, which
-    /// is <see langword="true"/> unless <see cref="AdminClientBuilder.WithAllowAutoTopicCreation(bool)"/>
-    /// changed it. So on a broker with <c>auto.create.topics.enable</c> set, Apache Kafka's default,
-    /// and a principal allowed to create topics, describing a missing topic creates it with the
-    /// broker's default partition count and replication factor. To describe without creating, pass
-    /// <see cref="DescribeTopicsOptions"/> with <see cref="DescribeTopicsOptions.AllowAutoTopicCreation"/>
+    /// The metadata request for the named topics follows the client's auto-creation setting
+    /// (<see cref="IAdminClientConfigurationInfo.AllowAutoTopicCreation"/>), which is
+    /// <see langword="true"/> unless <see cref="AdminClientBuilder.WithAllowAutoTopicCreation(bool)"/>
+    /// changed it, or, for an admin client from <see cref="KafkaClient.CreateAdminClient"/>, the root
+    /// client's <see cref="KafkaClientBuilder.WithAllowAutoCreateTopics(bool)"/>. So when the setting
+    /// is <see langword="true"/>, on a broker with <c>auto.create.topics.enable</c> set, Apache Kafka's
+    /// default, and a principal allowed to create topics, describing a missing topic creates it with
+    /// the broker's default partition count and replication factor. To describe without creating,
+    /// pass <see cref="DescribeTopicsOptions"/> with <see cref="DescribeTopicsOptions.AllowAutoTopicCreation"/>
     /// set to <see langword="false"/>, through
     /// <see cref="AdminClientTopicDescriptionExtensions.DescribeTopicsAsync(IAdminClient, IEnumerable{string}, DescribeTopicsOptions, CancellationToken)"/>,
-    /// or build the client with <c>WithAllowAutoTopicCreation(false)</c>.
+    /// or turn the setting off on the builder that owns it.
     /// </remarks>
     ValueTask<IReadOnlyDictionary<string, TopicDescription>> DescribeTopicsAsync(IEnumerable<string> topicNames, CancellationToken cancellationToken = default);
 

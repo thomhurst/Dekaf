@@ -12,8 +12,10 @@ request follows the client's `AllowAutoTopicCreation` metadata setting, which de
 On a broker with `auto.create.topics.enable=true`, Apache Kafka's default, and a principal allowed
 to create topics, describing a missing topic creates it, with the broker's default partition count.
 A startup check of configured topics then hides a missing topic instead of reporting it, and a
-mistyped name becomes a new topic. Pass `AllowAutoTopicCreation = false`, as below, or build the
-client with `WithAllowAutoTopicCreation(false)`.
+mistyped name becomes a new topic. Pass `AllowAutoTopicCreation = false`, as below, or turn the
+setting off where it is owned: `WithAllowAutoTopicCreation(false)` on `AdminClientBuilder`, or, for
+an admin client from `KafkaClient.CreateAdminClient()`, `WithAllowAutoCreateTopics(false)` on the
+`KafkaClientBuilder`.
 :::
 
 Pass `DescribeTopicsOptions` to choose per call. With `AllowAutoTopicCreation = false`, the broker
