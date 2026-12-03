@@ -484,6 +484,47 @@ public class ConsumerBuilderValidationTests
     }
 
     [Test]
+    [Arguments(1)]
+    [Arguments(int.MaxValue)]
+    public async Task WithMaxPollIntervalAndRebalanceTimeout_ValidBoundary_SetOptions(int milliseconds)
+    {
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers("localhost:9092")
+            .WithMaxPollInterval(TimeSpan.FromMilliseconds(milliseconds))
+            .WithRebalanceTimeout(TimeSpan.FromMilliseconds(milliseconds))
+            .Build();
+
+        ConsumerOptions options = GetConsumerOptions(consumer);
+        await Assert.That(options.MaxPollIntervalMs).IsEqualTo(milliseconds);
+        await Assert.That(options.RebalanceTimeoutMs).IsEqualTo(milliseconds);
+    }
+
+    [Test]
+    public async Task WithoutMaxPollIntervalOrRebalanceTimeout_KeepsTheDefaults()
+    {
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers("localhost:9092")
+            .Build();
+
+        ConsumerOptions options = GetConsumerOptions(consumer);
+        await Assert.That(options.MaxPollIntervalMs).IsEqualTo(300_000);
+        await Assert.That(options.RebalanceTimeoutMs).IsEqualTo(60_000);
+    }
+
+    [Test]
+    public async Task WithMaxPollIntervalAndRebalanceTimeout_OutsideMillisecondRange_ThrowArgumentOutOfRangeException()
+    {
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+
+        TimeSpan[] outOfRange = [TimeSpan.Zero, TimeSpan.FromMilliseconds(-1), TimeSpan.FromTicks(1), TimeSpan.FromMilliseconds((double)int.MaxValue + 1)];
+        foreach (TimeSpan value in outOfRange)
+        {
+            await Assert.That(() => builder.WithMaxPollInterval(value)).Throws<ArgumentOutOfRangeException>();
+            await Assert.That(() => builder.WithRebalanceTimeout(value)).Throws<ArgumentOutOfRangeException>();
+        }
+    }
+
+    [Test]
     public async Task WithDefaultApiTimeout_SetsOptions()
     {
         await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()

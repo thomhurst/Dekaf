@@ -3452,11 +3452,23 @@ public sealed class ConsumerBuilder<TKey, TValue>
         return this;
     }
 
-    internal ConsumerBuilder<TKey, TValue> WithMaxPollInterval(TimeSpan interval)
+    /// <summary>
+    /// Sets the maximum time between polls, Kafka's <c>max.poll.interval.ms</c>. Default is 5 minutes.
+    /// A member that does not poll within this interval leaves the group and gives up its
+    /// partitions, and another member then takes them over.
+    /// </summary>
+    /// <remarks>
+    /// The client enforces this limit, and does not send it to the broker. With the KIP-848
+    /// consumer protocol, the broker-visible window is the rebalance timeout
+    /// (<see cref="WithRebalanceTimeout"/>). The Java consumer sends its <c>max.poll.interval.ms</c>
+    /// as that timeout; Dekaf sends the rebalance timeout, which is set separately.
+    /// </remarks>
+    /// <param name="interval">The maximum time between polls. Must be at least one millisecond.</param>
+    public ConsumerBuilder<TKey, TValue> WithMaxPollInterval(TimeSpan interval)
     {
-        if (interval <= TimeSpan.Zero)
+        if (interval < TimeSpan.FromMilliseconds(1))
         {
-            throw new ArgumentOutOfRangeException(nameof(interval), "Max poll interval must be positive");
+            throw new ArgumentOutOfRangeException(nameof(interval), "Max poll interval must be at least one millisecond");
         }
 
         ArgumentOutOfRangeException.ThrowIfGreaterThan(interval.TotalMilliseconds, int.MaxValue, nameof(interval));
@@ -3465,11 +3477,23 @@ public sealed class ConsumerBuilder<TKey, TValue>
         return this;
     }
 
-    internal ConsumerBuilder<TKey, TValue> WithRebalanceTimeout(TimeSpan timeout)
+    /// <summary>
+    /// Sets the rebalance timeout. Default is 60 seconds.
+    /// </summary>
+    /// <remarks>
+    /// Dekaf uses the KIP-848 consumer protocol and sends this value as the rebalance timeout of
+    /// its <c>ConsumerGroupHeartbeat</c> requests, the join among them: the time the member has to
+    /// give up the partitions a rebalance moves away from it. It also bounds how long a join is retried and the
+    /// automatic commit of revoked partitions' offsets. The Java consumer sends its
+    /// <c>max.poll.interval.ms</c> (5 minutes by default) in this field; see
+    /// <see cref="WithMaxPollInterval"/>.
+    /// </remarks>
+    /// <param name="timeout">The rebalance timeout. Must be at least one millisecond.</param>
+    public ConsumerBuilder<TKey, TValue> WithRebalanceTimeout(TimeSpan timeout)
     {
-        if (timeout <= TimeSpan.Zero)
+        if (timeout < TimeSpan.FromMilliseconds(1))
         {
-            throw new ArgumentOutOfRangeException(nameof(timeout), "Rebalance timeout must be positive");
+            throw new ArgumentOutOfRangeException(nameof(timeout), "Rebalance timeout must be at least one millisecond");
         }
 
         ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout.TotalMilliseconds, int.MaxValue, nameof(timeout));

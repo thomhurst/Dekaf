@@ -161,8 +161,9 @@ so revoke work should still complete within `RebalanceTimeoutMs`; exceeding the
 broker window can cause the member to lose its assignment.
 
 `MaxPollIntervalMs` is separate: it limits time between foreground polls and is not
-sent as the rebalance timeout. Configuration-bound consumers can set the window with
-the `RebalanceTimeoutMs` key.
+sent as the rebalance timeout. Set the window with `WithRebalanceTimeout`, or with the
+`RebalanceTimeoutMs` key of a configuration-bound consumer, and the poll limit with
+`WithMaxPollInterval` or the `MaxPollIntervalMs` key.
 
 Use `IConsumerAwareRebalanceListener` when a callback must operate on the consumer
 without capturing its unrestricted instance:
