@@ -190,6 +190,75 @@ public sealed class AdminClientTopicIdTests
     }
 
     [Test]
+    public async Task StandaloneAdmin_BackgroundRefreshDiscoversOnlyBrokers()
+    {
+        var periodicRequest = new TaskCompletionSource<MetadataRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int requestCount = 0;
+        await using var context = new AdminTestContext(initialized: false, refreshInterval: TimeSpan.FromMilliseconds(25));
+        context.OnMetadataRequest = request =>
+        {
+            if (Interlocked.Increment(ref requestCount) == 2)
+            {
+                periodicRequest.SetResult(request);
+            }
+        };
+
+        await context.Client.DescribeClusterAsync();
+        MetadataRequest refresh = await periodicRequest.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await Assert.That(refresh.Topics!).IsEmpty();
+        await Assert.That(refresh.AllowAutoTopicCreation).IsFalse();
+    }
+
+    [Test]
+    public async Task ListTopicsAsync_FirstCallDiscoversBrokersThenListsAllTopicsOnEveryCall()
+    {
+        await using var context = new AdminTestContext(initialized: false);
+        context.EnqueueMetadataResponse(MetadataResponseFor());
+        context.EnqueueMetadataResponse(MetadataResponseFor(Topic("first", s_topicId, ErrorCode.None)));
+        context.EnqueueMetadataResponse(MetadataResponseFor(Topic("second", s_otherTopicId, ErrorCode.None)));
+
+        IReadOnlyList<TopicListing> first = await context.Client.ListTopicsAsync();
+        IReadOnlyList<TopicListing> second = await context.Client.ListTopicsAsync();
+
+        await Assert.That(first.Single().Name).IsEqualTo("first");
+        await Assert.That(second.Single().Name).IsEqualTo("second");
+        await Assert.That(context.MetadataRequests.Count).IsEqualTo(3);
+        await Assert.That(context.MetadataRequests[0].Topics!).IsEmpty();
+        await Assert.That(context.MetadataRequests[1].Topics).IsNull();
+        await Assert.That(context.MetadataRequests[2].Topics).IsNull();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task DeleteTopicsAsync_RetryDiscoversBrokersAndRefreshesOnlyTheDeletedName(bool byId)
+    {
+        await using var context = new AdminTestContext();
+        context.SetMetadata(Topic("orders", s_topicId, ErrorCode.None), Topic("other", s_otherTopicId, ErrorCode.None));
+        context.EnqueueDeleteResponse(DeleteResponse(DeleteResult("orders", s_topicId, ErrorCode.NotController)));
+        context.EnqueueDeleteResponse(DeleteResponse(DeleteResult("orders", s_topicId, ErrorCode.None)));
+        context.EnqueueMetadataResponse(MetadataResponseFor());
+        context.EnqueueMetadataResponse(MetadataResponseFor(Topic("orders", Guid.Empty, ErrorCode.UnknownTopicOrPartition)));
+
+        if (byId)
+        {
+            await context.Client.DeleteTopicsAsync([s_topicId]);
+        }
+        else
+        {
+            await context.Client.DeleteTopicsAsync(["orders"]);
+        }
+
+        await Assert.That(context.MetadataRequests.Count).IsEqualTo(2);
+        await Assert.That(context.MetadataRequests[0].Topics!).IsEmpty();
+        MetadataRequest afterDelete = context.MetadataRequests[1];
+        await Assert.That(afterDelete.Topics!.Single().Name).IsEqualTo("orders");
+        await Assert.That(afterDelete.AllowAutoTopicCreation).IsFalse();
+        await Assert.That(context.Client.Metadata.GetTopic(s_topicId)).IsNull();
+        await Assert.That(context.Client.Metadata.GetTopic(s_otherTopicId)).IsNotNull();
+    }
+
+    [Test]
     public async Task ListTopicsAsync_RequestsAllTopicsInsteadOfServingTheCachedSnapshot()
     {
         await using var context = new AdminTestContext();
@@ -523,7 +592,8 @@ public sealed class AdminClientTopicIdTests
         private readonly Queue<MetadataResponse> _metadataResponses = new();
         private readonly Queue<DeleteTopicsResponse> _deleteResponses = new();
 
-        public AdminTestContext(short metadataMaxVersion = 13, short deleteMaxVersion = 6)
+        public AdminTestContext(short metadataMaxVersion = 13, short deleteMaxVersion = 6, bool initialized = true,
+            TimeSpan? refreshInterval = null)
         {
             _connection = Substitute.For<IKafkaConnection>();
             _connection.BrokerId.Returns(1);
@@ -536,7 +606,9 @@ public sealed class AdminClientTopicIdTests
                     Arg.Any<CancellationToken>())
                 .Returns(callInfo =>
                 {
-                    MetadataRequests.Add(callInfo.ArgAt<MetadataRequest>(0));
+                    MetadataRequest request = callInfo.ArgAt<MetadataRequest>(0);
+                    MetadataRequests.Add(request);
+                    OnMetadataRequest?.Invoke(request);
                     MetadataVersions.Add(callInfo.ArgAt<short>(1));
                     if (FailingMetadataRequests > 0)
                     {
@@ -585,10 +657,17 @@ public sealed class AdminClientTopicIdTests
             _pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
                 .Returns(ValueTask.FromResult(_connection));
 
-            _metadataManager = new MetadataManager(_pool, ["localhost:9092"]);
+            _metadataManager = new MetadataManager(_pool, ["localhost:9092"],
+                new MetadataOptions { MetadataRefreshInterval = refreshInterval ?? TimeSpan.FromMinutes(15) })
+            {
+                RefreshBrokersOnly = true
+            };
             _metadataManager.SetApiVersion(ApiKey.Metadata, 5, metadataMaxVersion);
             _metadataManager.SetApiVersion(ApiKey.DeleteTopics, 4, deleteMaxVersion);
-            _metadataManager.Metadata.Update(MetadataResponseFor());
+            if (initialized)
+            {
+                _metadataManager.Metadata.Update(MetadataResponseFor());
+            }
 
             Client = new AdminClient(
                 new AdminClientOptions { BootstrapServers = ["localhost:9092"] },
@@ -608,6 +687,10 @@ public sealed class AdminClientTopicIdTests
         {
             get;
         } = [];
+        public Action<MetadataRequest>? OnMetadataRequest
+        {
+            get; set;
+        }
         public int FailingMetadataRequests
         {
             get; set;
