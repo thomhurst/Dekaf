@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using Dekaf.Metadata;
 using Dekaf.Retry;
 using Microsoft.Extensions.Logging;
 
@@ -26,7 +25,7 @@ internal sealed partial class UnresolvedAssignmentMetadataRefresher
     /// </summary>
     internal const int MaxIntervalMs = 30_000;
 
-    private readonly MetadataManager _metadataManager;
+    private readonly Func<CancellationToken, ValueTask> _refreshMetadata;
     private readonly ILogger _logger;
     private readonly int _initialBackoffMs;
     private readonly int _maxBackoffMs;
@@ -52,12 +51,12 @@ internal sealed partial class UnresolvedAssignmentMetadataRefresher
     private long _notBefore;
 
     public UnresolvedAssignmentMetadataRefresher(
-        MetadataManager metadataManager,
+        Func<CancellationToken, ValueTask> refreshMetadata,
         ILogger logger,
         int retryBackoffMs,
         int retryBackoffMaxMs)
     {
-        _metadataManager = metadataManager;
+        _refreshMetadata = refreshMetadata;
         _logger = logger;
         _initialBackoffMs = Math.Max(retryBackoffMs, 1);
         _maxBackoffMs = Math.Max(retryBackoffMaxMs, MaxIntervalMs);
@@ -154,7 +153,7 @@ internal sealed partial class UnresolvedAssignmentMetadataRefresher
         CancellationToken cancellationToken = _cts.Token;
         try
         {
-            await _metadataManager.RefreshMetadataAsync(cancellationToken).ConfigureAwait(false);
+            await _refreshMetadata(cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

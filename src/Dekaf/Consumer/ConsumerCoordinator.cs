@@ -354,7 +354,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         _isDisposed = () => Volatile.Read(ref _disposed) != 0;
         _heartbeatIntervalMs = options.HeartbeatIntervalMs;
         _unresolvedRefresher = new UnresolvedAssignmentMetadataRefresher(
-            metadataManager, _logger, options.RetryBackoffMs, options.RetryBackoffMaxMs);
+            RefreshAssignmentMetadataAsync, _logger, options.RetryBackoffMs, options.RetryBackoffMaxMs);
         _maxPollIntervalStopwatchTicks = options.MaxPollIntervalMs * Stopwatch.Frequency / 1000;
         _lastPollTimestamp = Stopwatch.GetTimestamp();
     }
@@ -2323,7 +2323,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                     topicOffsets.Add(new OffsetCommitRequestTopic
                     {
                         Name = kvp.Key,
-                        TopicId = topicIdMap?.AddTopic(kvp.Key, "OffsetCommit") ?? Guid.Empty,
+                        TopicId = topicIdMap?.AddTopic(kvp.Key, "OffsetCommit", _commitTopicGroups.Keys) ?? Guid.Empty,
                         Partitions = kvp.Value
                     });
                 }
@@ -2576,7 +2576,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                                 topicPartitions.Add(new OffsetFetchRequestTopic
                                 {
                                     Name = kvp.Key,
-                                    TopicId = topicIdMap?.AddTopic(kvp.Key, "OffsetFetch") ?? Guid.Empty,
+                                    TopicId = topicIdMap?.AddTopic(kvp.Key, "OffsetFetch", _fetchTopicGroups.Keys) ?? Guid.Empty,
                                     PartitionIndexes = kvp.Value
                                 });
                             }
@@ -3724,6 +3724,37 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         }
 
         return ownedTopicPartitions;
+    }
+
+    internal IEnumerable<string> GetRegexMetadataTopics()
+    {
+        HashSet<TopicPartition> assignment;
+        ConsumerGroupHeartbeatAssignment? pending;
+        lock (_assignmentStateLock)
+        {
+            assignment = _assignedPartitions;
+            pending = _unresolvedAssignment;
+        }
+
+        IEnumerable<string> assignedTopics = MetadataManager.GetConsumerTopics([], assignment);
+        return pending is null
+            ? assignedTopics
+            : PendingAssignmentTopics.IncludeResolvedNames(assignedTopics, _metadataManager.Metadata.CaptureSnapshot(),
+                pending.AssignedTopicPartitions.Select(static topic => topic.TopicId));
+    }
+
+    private ValueTask RefreshAssignmentMetadataAsync(CancellationToken cancellationToken)
+    {
+        ConsumerGroupHeartbeatAssignment? pending = _unresolvedAssignment;
+        if (pending is null)
+        {
+            // A deferred offset lookup needs fresh metadata for the current subscription and assignment.
+            return _metadataManager.RefreshMetadataAsync(cancellationToken);
+        }
+
+        // A broker-side regex subscription learns names only after resolving the assigned IDs.
+        Guid[] topicIds = pending.AssignedTopicPartitions.Select(static topic => topic.TopicId).ToArray();
+        return _metadataManager.RefreshAssignmentMetadataAsync(topicIds, cancellationToken);
     }
 
     /// <summary>

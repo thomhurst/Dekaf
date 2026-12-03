@@ -45,11 +45,45 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             [new TopicPartition("test-topic", 0), new TopicPartition("late-topic", 0)]);
         await Assert.That(coordinator.HasUnresolvedAssignment).IsFalse();
 
+        MetadataRequest request = _connection.ReceivedCalls()
+            .SelectMany(static call => call.GetArguments()).OfType<MetadataRequest>().Single();
+        await Assert.That(request.Topics!.Select(static topic => topic.TopicId.GetValueOrDefault()))
+            .IsEquivalentTo([s_testTopicId, s_lateTopicId]);
+        await Assert.That(request.Topics!.All(static topic => topic.Name is null)).IsTrue();
+
         // Resolved: steady heartbeats no longer refresh metadata.
         await InvokeSteadyConsumerGroupHeartbeatAsync(coordinator);
         await coordinator.UnresolvedAssignmentRefreshTask.WaitAsync(TimeSpan.FromSeconds(30));
         await Assert.That(metadataRequests()).IsEqualTo(1);
         await Assert.That(heartbeats()).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task ConsumerProtocol_RegexRefreshBeforeNextHeartbeat_RetainsNewlyResolvedAssignedTopic()
+    {
+        SetupUnresolvedTopicCluster(
+            count => LateTopicBeat(count == 1 ? CreateLateAssignment() : null),
+            _ => ValueTask.FromResult(CreateLateTopicMetadata(includeLateTopic: true)),
+            out _, heartbeatVersion: 1);
+        _metadataManager.SetApiVersion(ApiKey.ConsumerGroupHeartbeat, 0, 1);
+        await using var coordinator = new ConsumerCoordinator(
+            CreateConsumerProtocolOptions(heartbeatIntervalMs: 60_000), _connectionPool, _metadataManager);
+        _metadataManager.SetConsumerTopicProvider(coordinator.GetRegexMetadataTopics);
+        await coordinator.EnsureActiveGroupAsync(new HashSet<string>(), ".*-topic", CancellationToken.None);
+        await coordinator.StopHeartbeatAsync();
+        await coordinator.UnresolvedAssignmentRefreshTask.WaitAsync(TimeSpan.FromSeconds(30));
+        await Assert.That(coordinator.HasUnresolvedAssignment).IsTrue();
+
+        // The ID lookup resolved late-topic, but the heartbeat has not published its name yet.
+        await _metadataManager.RefreshMetadataAsync();
+        MetadataRequest request = _connection.ReceivedCalls()
+            .SelectMany(static call => call.GetArguments()).OfType<MetadataRequest>().Last();
+        await Assert.That(request.Topics!.Select(static topic => topic.Name!))
+            .IsEquivalentTo(["test-topic", "late-topic"]);
+
+        await InvokeSteadyConsumerGroupHeartbeatAsync(coordinator);
+        await Assert.That(coordinator.Assignment).IsEquivalentTo(
+            [new TopicPartition("test-topic", 0), new TopicPartition("late-topic", 0)]);
     }
 
     // Metadata can resolve one assigned topic while losing another, leaving the number of unknown
@@ -330,7 +364,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     private Func<int> SetupUnresolvedTopicCluster(
         Func<int, ValueTask<ConsumerGroupHeartbeatResponse>> heartbeat,
         Func<int, ValueTask<MetadataResponse>> metadata,
-        out Func<int> metadataRequests)
+        out Func<int> metadataRequests,
+        short heartbeatVersion = 0)
     {
         SetupFindCoordinator();
         int heartbeatCount = 0;
@@ -350,7 +385,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 [
                     new ApiVersion(ApiKey.Metadata, 12, 12),
                     new ApiVersion(ApiKey.FindCoordinator, 4, 5),
-                    new ApiVersion(ApiKey.ConsumerGroupHeartbeat, 0, 0)
+                    new ApiVersion(ApiKey.ConsumerGroupHeartbeat, 0, heartbeatVersion)
                 ]
             }));
         metadataRequests = () => Volatile.Read(ref metadataCount);

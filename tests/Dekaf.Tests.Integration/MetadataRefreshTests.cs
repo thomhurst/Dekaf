@@ -1,16 +1,55 @@
+using Dekaf.Consumer;
 using Dekaf.Metadata;
 using Dekaf.Producer;
+using Dekaf.ShareConsumer;
+using Microsoft.Extensions.Logging;
 
 namespace Dekaf.Tests.Integration;
 
 /// <summary>
-/// Integration tests for producer metadata refresh and recovery behavior.
+/// Integration tests for consumer metadata scope and producer metadata refresh and recovery.
 /// Verifies that producers correctly refresh metadata after max age expiry,
 /// discover new topics, handle partition expansion, and recover via rebootstrap.
 /// </summary>
 [Category("Admin")]
 public sealed class MetadataRefreshTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ConsumerBootstrap_RequestsOnlySubscribedTopic(bool shareConsumer, CancellationToken cancellationToken)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        await KafkaContainer.CreateTestTopicAsync();
+        using var logs = new CapturingLoggerProvider();
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder =>
+            builder.SetMinimumLevel(LogLevel.Debug).AddProvider(logs));
+
+        if (shareConsumer)
+        {
+            await using IKafkaShareConsumer<string, string> consumer = await Kafka.CreateShareConsumer<string, string>()
+                .WithBootstrapServers(KafkaContainer.BootstrapServers)
+                .WithGroupId($"scope-{Guid.NewGuid():N}")
+                .WithLoggerFactory(loggerFactory)
+                .SubscribeTo(topic)
+                .BuildAsync(cancellationToken);
+        }
+        else
+        {
+            await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+                .WithBootstrapServers(KafkaContainer.BootstrapServers)
+                .WithGroupId($"scope-{Guid.NewGuid():N}")
+                .WithLoggerFactory(loggerFactory)
+                .SubscribeTo(topic)
+                .BuildAsync(cancellationToken);
+        }
+
+        CapturedLogEntry refresh = logs.Entries.First(entry =>
+            entry.CategoryName == typeof(MetadataManager).FullName && entry.TryGetProperty<int>("TopicCount", out _));
+        await Assert.That(refresh.TryGetProperty("TopicCount", out int count)).IsTrue();
+        await Assert.That(count).IsEqualTo(1);
+    }
+
     [Test]
     public async Task MetadataRefreshes_AfterMaxAge_StillProducesSuccessfully()
     {

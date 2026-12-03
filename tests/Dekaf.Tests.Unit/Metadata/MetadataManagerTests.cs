@@ -1085,6 +1085,70 @@ public class MetadataManagerTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ConsumerRefresh_ReplacesScopeAndMergesAssignedIds(bool rebootstrap, CancellationToken cancellationToken)
+    {
+        const string Host = "127.0.0.1";
+        Guid assignedId = Guid.NewGuid();
+        Guid missingId = Guid.NewGuid();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = CreateSuccessfulMetadataConnection(Host, 9092);
+        pool.GetConnectionAsync(Host, 9092, Arg.Any<CancellationToken>()).Returns(connection);
+        pool.GetConnectionAsync(1, Arg.Any<CancellationToken>()).Returns(connection);
+        var requests = new List<MetadataRequest>();
+        connection.SendAsync<MetadataRequest, MetadataResponse>(
+                Arg.Any<MetadataRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var request = call.Arg<MetadataRequest>();
+                requests.Add(request);
+                return ValueTask.FromResult(new MetadataResponse
+                {
+                    Brokers = [new BrokerMetadata { NodeId = 1, Host = Host, Port = 9092 }],
+                    Topics = request.Topics!.Select(topic => new TopicMetadata
+                    {
+                        Name = topic.Name ?? (topic.TopicId == assignedId ? "assigned" : string.Empty),
+                        TopicId = topic.TopicId ?? Guid.Empty,
+                        ErrorCode = topic.TopicId == missingId ? ErrorCode.UnknownTopicId : ErrorCode.None,
+                        Partitions = []
+                    }).ToArray()
+                });
+            });
+        await using var manager = new MetadataManager(pool, [$"{Host}:9092"], new MetadataOptions
+        {
+            EnableBackgroundRefresh = false,
+            AllowAutoTopicCreation = false
+        });
+        string[] subscription = ["initial"];
+        manager.SetConsumerTopicProvider(() => subscription);
+
+        await manager.InitializeAsync(cancellationToken);
+        await manager.RefreshAssignmentMetadataAsync([assignedId, missingId], cancellationToken);
+
+        await Assert.That(requests[0].Topics!.Select(static topic => topic.Name!)).IsEquivalentTo(["initial"]);
+        await Assert.That(requests[0].AllowAutoTopicCreation).IsFalse();
+        await Assert.That(requests[1].Topics!.Select(static topic => topic.TopicId!.Value)).IsEquivalentTo([assignedId, missingId]);
+        await Assert.That(requests[1].AllowAutoTopicCreation).IsFalse();
+        await Assert.That(manager.Metadata.CaptureSnapshot().Topics.Keys).IsEquivalentTo(["initial", "assigned"]);
+        await Assert.That(manager.Metadata.CaptureSnapshot().TopicsById.ContainsKey(missingId)).IsFalse();
+
+        subscription = ["replacement"];
+        if (rebootstrap)
+        {
+            await Assert.That(await manager.TryRebootstrapImmediateAsync(null, cancellationToken)).IsTrue();
+        }
+        else
+        {
+            await Dekaf.Retry.RetryHelper.RefreshMetadataForRetryAsync(manager, cancellationToken);
+        }
+
+        await Assert.That(requests[2].Topics!.Select(static topic => topic.Name!)).IsEquivalentTo(["replacement"]);
+        await Assert.That(manager.Metadata.CaptureSnapshot().Topics.Keys).IsEquivalentTo(["replacement"]);
+        await Assert.That(manager.Metadata.CaptureSnapshot().TopicsById).IsEmpty();
+    }
+
+    [Test]
     public async Task MetadataOptions_AllowAutoTopicCreation_DefaultsToTrue()
     {
         await Assert.That(new MetadataOptions().AllowAutoTopicCreation).IsTrue();
@@ -2430,7 +2494,7 @@ public class MetadataManagerTests
                 DnsResolver = resolver
             });
 
-        bool rebootstrapped = await manager.TryRebootstrapImmediateAsync(topics: null, cancellationToken);
+        bool rebootstrapped = await manager.TryRebootstrapImmediateAsync(lookup: null, cancellationToken);
 
         IReadOnlyList<ClientDnsEndpoint> preferred = await resolver.ResolveAsync(
             "kafka.example", 9092, ClientDnsLookup.UseAllDnsIps, cancellationToken);
@@ -2487,7 +2551,7 @@ public class MetadataManagerTests
                 DnsResolver = resolver
             });
 
-        bool rebootstrapped = await manager.TryRebootstrapImmediateAsync(topics: null, cancellationToken);
+        bool rebootstrapped = await manager.TryRebootstrapImmediateAsync(lookup: null, cancellationToken);
 
         await Assert.That(rebootstrapped).IsTrue();
         await Assert.That(connectedAddresses).Contains("10.0.0.1");

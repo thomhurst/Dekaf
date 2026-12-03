@@ -26,7 +26,7 @@ public sealed class AdminClientTopicIdTests
     }
 
     [Test]
-    public async Task DescribeTopicsAsync_DeduplicatesIdsAndUsesMetadataV10()
+    public async Task DescribeTopicsAsync_DeduplicatesIdsAndUsesNegotiatedMetadataVersion()
     {
         await using var context = new AdminTestContext();
         context.EnqueueMetadataResponse(MetadataResponseFor(
@@ -143,9 +143,9 @@ public sealed class AdminClientTopicIdTests
     }
 
     [Test]
-    public async Task DescribeTopicsAsync_BrokerBeforeMetadataV10_ThrowsBrokerVersionException()
+    public async Task DescribeTopicsAsync_BrokerBeforeMetadataV12_ThrowsBrokerVersionException()
     {
-        await using var context = new AdminTestContext(metadataMaxVersion: 9);
+        await using var context = new AdminTestContext(metadataMaxVersion: 11);
 
         async Task Act()
         {

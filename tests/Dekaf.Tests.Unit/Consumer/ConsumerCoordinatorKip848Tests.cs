@@ -3040,6 +3040,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Test]
     public async Task CommitOffsetsAsync_V10_MissingTopicId_RefreshesBeforeSend()
     {
+        // Explicit commits can name a topic outside a consumer's current subscription.
+        _metadataManager.SetConsumerTopicProvider(static () => ["other-topic"]);
         SetupFindCoordinator();
         _metadataManager.SetApiVersion(ApiKey.OffsetCommit, 10, 10);
         _metadataManager.Metadata.Update(new MetadataResponse
@@ -3147,6 +3149,10 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             CancellationToken.None);
 
         await Assert.That(metadataRequestCount).IsEqualTo(1);
+        MetadataRequest lookup = _connection.ReceivedCalls()
+            .SelectMany(static call => call.GetArguments()).OfType<MetadataRequest>().Single();
+        await Assert.That(lookup.Topics!.Select(static topic => topic.Name!)).IsEquivalentTo(["test-topic"]);
+        await Assert.That(lookup.AllowAutoTopicCreation).IsFalse();
         await Assert.That(capturedRequest).IsNotNull();
         await Assert.That(capturedRequest!.Topics[0].TopicId).IsEqualTo(s_testTopicId);
     }

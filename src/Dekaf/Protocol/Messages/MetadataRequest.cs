@@ -6,6 +6,9 @@ namespace Dekaf.Protocol.Messages;
 /// </summary>
 public sealed class MetadataRequest : IKafkaRequest<MetadataResponse>
 {
+    // Metadata v10 introduced the wire field. Broker lookups by ID require v12.
+    internal const short MinTopicIdLookupVersion = 12;
+
     public static ApiKey ApiKey => ApiKey.Metadata;
     public static short LowestSupportedVersion => 5;
     public static short HighestSupportedVersion => 13;
@@ -131,6 +134,17 @@ public sealed class MetadataRequest : IKafkaRequest<MetadataResponse>
     public static MetadataRequest ForTopics(IEnumerable<string> topicNames)
     {
         return ForTopics(topicNames, allowAutoTopicCreation: true);
+    }
+
+    internal static MetadataRequest ForTopicIds(IReadOnlyList<Guid> topicIds)
+    {
+        var topics = new MetadataRequestTopic[topicIds.Count];
+        for (int i = 0; i < topics.Length; i++)
+        {
+            topics[i] = new MetadataRequestTopic { TopicId = topicIds[i] };
+        }
+
+        return new MetadataRequest { Topics = topics, AllowAutoTopicCreation = false };
     }
 
     internal static MetadataRequest ForTopics(

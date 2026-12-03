@@ -97,7 +97,7 @@ internal static class RetryHelper
                 if (ex is not KafkaException kafkaException ||
                     shouldRefreshMetadata?.Invoke(kafkaException) != false)
                 {
-                    await RefreshMetadataForRetryAsync(metadataManager, cancellationToken).ConfigureAwait(false);
+                    await RefreshMetadataForRetryAsync(metadataManager, cancellationToken, ex).ConfigureAwait(false);
                 }
 
                 if (onRetry is not null)
@@ -163,7 +163,7 @@ internal static class RetryHelper
                 if (ex is not KafkaException kafkaException ||
                     shouldRefreshMetadata?.Invoke(kafkaException) != false)
                 {
-                    await RefreshMetadataForRetryAsync(metadataManager, cancellationToken).ConfigureAwait(false);
+                    await RefreshMetadataForRetryAsync(metadataManager, cancellationToken, ex).ConfigureAwait(false);
                 }
 
                 if (onRetry is not null)
@@ -406,7 +406,7 @@ internal static class RetryHelper
             if (failure is not KafkaException kafkaException ||
                 shouldRefreshMetadata?.Invoke(kafkaException) != false)
             {
-                await RefreshMetadataForRetryAsync(metadataManager, cancellationToken).ConfigureAwait(false);
+                await RefreshMetadataForRetryAsync(metadataManager, cancellationToken, failure).ConfigureAwait(false);
             }
 
             if (onRetry is not null)
@@ -479,11 +479,20 @@ internal static class RetryHelper
     /// </summary>
     internal static async ValueTask RefreshMetadataForRetryAsync(
         MetadataManager metadataManager,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Exception? failure = null)
     {
         try
         {
-            await metadataManager.RefreshMetadataAsync(cancellationToken).ConfigureAwait(false);
+            if (failure is MissingOffsetTopicIdsException missing)
+            {
+                await metadataManager.RefreshTopicMetadataAsync(missing.Topics, allowAutoTopicCreation: false, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            else
+            {
+                await metadataManager.RefreshMetadataAsync(cancellationToken).ConfigureAwait(false);
+            }
         }
         catch (InvalidOperationException ex) when (ex is not ObjectDisposedException)
         {

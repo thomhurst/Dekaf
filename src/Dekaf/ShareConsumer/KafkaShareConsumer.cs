@@ -222,6 +222,11 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             _metadataManager,
             loggerFactory?.CreateLogger<ShareConsumerCoordinator>(),
             telemetryMetrics: _telemetryMetricCollector.ShareConsumerMetrics);
+
+        if (ownsInfrastructure)
+        {
+            _metadataManager.SetConsumerTopicProvider(_coordinator.GetMetadataTopics);
+        }
     }
 
     private ShareConsumerTelemetryMetrics? ShareMetrics => _telemetryMetricCollector.ShareConsumerMetrics;
