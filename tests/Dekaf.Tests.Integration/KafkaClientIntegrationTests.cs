@@ -3,6 +3,7 @@ using Dekaf.Admin;
 using Dekaf.Consumer;
 using Dekaf.Metadata;
 using Dekaf.Producer;
+using TUnit.Assertions.Enums;
 
 namespace Dekaf.Tests.Integration;
 
@@ -48,7 +49,7 @@ public sealed class KafkaClientIntegrationTests(KafkaTestContainer kafka) : Kafk
         await Assert.That(manager.Metadata.GetTopics().Select(t => t.Name)).IsEquivalentTo([kept]);
         await producer.ProduceAsync(kept, "key", "third", cancellationToken);
         List<ConsumeResult<string, string>> records = await ConsumeMessagesAsync(consumer, 3);
-        await Assert.That(records.Select(record => record.Value)).IsEquivalentTo(["first", "second", "third"]);
+        await Assert.That(records.Select(record => record.Value)).IsEquivalentTo(["first", "second", "third"], CollectionOrdering.Matching);
     }
 
     [Test]

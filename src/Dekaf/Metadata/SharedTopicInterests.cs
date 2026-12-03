@@ -25,7 +25,7 @@ internal sealed class SharedTopicInterests
         }
     }
 
-    // Keep the scope stable until the admin operation finishes consuming its metadata.
+    // Keep these topics available while the caller consumes their routing metadata.
     internal IDisposable Retain(IReadOnlyCollection<string>? names)
     {
         return Register(() => names);

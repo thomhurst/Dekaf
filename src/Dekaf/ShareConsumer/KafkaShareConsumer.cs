@@ -1127,9 +1127,10 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         // Observe every existing request before another acknowledgement can use the
         // same broker session. Successful outcomes remain in tasks for normal handling.
         await Task.WhenAll(tasks).ConfigureAwait(false);
+        ClusterMetadataSnapshot snapshot;
         try
         {
-            await PrepareAcknowledgementRetryAsync(0, unresolved, cancellationToken, waitingForLeader: true).ConfigureAwait(false);
+            snapshot = await RecoverAcknowledgementRoutesAsync(unresolved, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception error)
         {
@@ -1143,7 +1144,6 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             return await Task.WhenAll(tasks).ConfigureAwait(false);
         }
 
-        ClusterMetadataSnapshot snapshot = _metadataManager.Metadata.CaptureSnapshot();
         if (pendingAcks is MixedAcquisitionAcknowledgements mixed)
         {
             SelectCurrentAcquisitions(mixed, snapshot, unresolved);
@@ -1447,8 +1447,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         Dictionary<TopicPartition, List<AcknowledgementBatchData>> unresolved,
         MixedAcquisitionAcknowledgements? mixed)
     {
-        await PrepareAcknowledgementRetryAsync(0, unresolved, CancellationToken.None, waitingForLeader: true).ConfigureAwait(false);
-        ClusterMetadataSnapshot refreshed = _metadataManager.Metadata.CaptureSnapshot();
+        ClusterMetadataSnapshot refreshed = await RecoverAcknowledgementRoutesAsync(unresolved, CancellationToken.None).ConfigureAwait(false);
 
         mixed?.SelectCurrent(refreshed, unresolved, LogStaleRelease);
 
@@ -2001,7 +2000,8 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                 if (retriableAcknowledgements is not null && attempt < RetryHelper.MaxRetries)
                 {
                     pendingAcknowledgements = retriableAcknowledgements;
-                    await PrepareAcknowledgementRetryAsync(attempt, pendingAcknowledgements, cancellationToken).ConfigureAwait(false);
+                    await PrepareRequestRetryAsync(attempt, cancellationToken, topicsToRefresh: GetAcknowledgementTopics(pendingAcknowledgements))
+                        .ConfigureAwait(false);
                     continue;
                 }
 
@@ -2072,7 +2072,8 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             {
                 try
                 {
-                    await PrepareAcknowledgementRetryAsync(attempt, pendingAcknowledgements, cancellationToken).ConfigureAwait(false);
+                    await PrepareRequestRetryAsync(attempt, cancellationToken, topicsToRefresh: GetAcknowledgementTopics(pendingAcknowledgements))
+                        .ConfigureAwait(false);
                 }
                 catch (OperationCanceledException cancellationException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -2102,11 +2103,20 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         }
     }
 
-    private ValueTask PrepareAcknowledgementRetryAsync(
-        int zeroBasedAttempt,
-        Dictionary<TopicPartition, List<AcknowledgementBatchData>> acknowledgements,
-        CancellationToken cancellationToken,
-        bool waitingForLeader = false)
+    private async ValueTask<ClusterMetadataSnapshot> RecoverAcknowledgementRoutesAsync(
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> unresolved,
+        CancellationToken cancellationToken)
+    {
+        HashSet<string> topics = GetAcknowledgementTopics(unresolved);
+        // A sibling refresh can replace the cache as soon as the lookup completes.
+        // Hold the recovered topics until routing has its own immutable snapshot.
+        using IDisposable? interest = _metadataManager.SharedTopics?.Retain(topics);
+        await PrepareRequestRetryAsync(0, cancellationToken, unresolved.Keys, topics).ConfigureAwait(false);
+        return _metadataManager.Metadata.CaptureSnapshot();
+    }
+
+    private static HashSet<string> GetAcknowledgementTopics(
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> acknowledgements)
     {
         // Acknowledgements can outlive the subscription that delivered them.
         var topics = new HashSet<string>(StringComparer.Ordinal);
@@ -2115,8 +2125,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             topics.Add(partition.Topic);
         }
 
-        return PrepareRequestRetryAsync(zeroBasedAttempt, cancellationToken,
-            waitingForLeader ? acknowledgements.Keys : null, topics);
+        return topics;
     }
 
     private async ValueTask PrepareRequestRetryAsync(
