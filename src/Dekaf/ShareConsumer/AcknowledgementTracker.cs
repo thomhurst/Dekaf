@@ -1,3 +1,4 @@
+using Dekaf.Metadata;
 using System.Runtime.CompilerServices;
 
 #if !NET9_0_OR_GREATER
@@ -52,6 +53,7 @@ internal sealed class AcknowledgementTracker
 
         foreach (List<AcknowledgementBatchData> list in batches!.Values)
         {
+            ((AcquisitionBatches)list).AcquisitionTopic = null;
             list.Clear();
             pool.Spare.Add(list);
         }
@@ -63,17 +65,17 @@ internal sealed class AcknowledgementTracker
     /// <summary>
     /// Tracks delivered records awaiting implicit acceptance by the next poll or commit.
     /// </summary>
-    internal void TrackDeliveredRecords(TopicPartition tp, long firstOffset, long lastOffset)
+    internal void TrackDeliveredRecords(TopicPartition tp, long firstOffset, long lastOffset, TopicInfo? acquisitionTopic = null)
     {
-        GetOrAddPartition(tp).TrackRange(firstOffset, lastOffset, ImplicitDelivery);
+        GetOrAddPartition(tp, acquisitionTopic).TrackRange(firstOffset, lastOffset, ImplicitDelivery);
     }
 
     // Subscription changes can relinquish whole acquired ranges without allocating one
     // explicit acknowledgement per undisclosed record. Explicit caller outcomes take priority.
     // Gaps keep their outcome: releasing one would only make the broker acquire it again.
-    internal void ReleaseUndeliveredRecords(TopicPartition tp, long firstOffset, long lastOffset)
+    internal void ReleaseUndeliveredRecords(TopicPartition tp, long firstOffset, long lastOffset, TopicInfo? acquisitionTopic = null)
     {
-        GetOrAddPartition(tp).TrackRangeAroundGaps(firstOffset, lastOffset, AcknowledgeType.Release);
+        GetOrAddPartition(tp, acquisitionTopic).TrackRangeAroundGaps(firstOffset, lastOffset, AcknowledgeType.Release);
     }
 
     /// <summary>
@@ -81,9 +83,9 @@ internal sealed class AcknowledgementTracker
     /// offsets). They are acknowledged as <see cref="AcknowledgeType.Gap"/> at the next
     /// acknowledgement boundary in every acknowledgement mode.
     /// </summary>
-    internal void TrackGapRecords(TopicPartition tp, long firstOffset, long lastOffset)
+    internal void TrackGapRecords(TopicPartition tp, long firstOffset, long lastOffset, TopicInfo? acquisitionTopic = null)
     {
-        GetOrAddPartition(tp).TrackRange(firstOffset, lastOffset, AcknowledgeType.Gap);
+        GetOrAddPartition(tp, acquisitionTopic).TrackRange(firstOffset, lastOffset, AcknowledgeType.Gap);
     }
 
     /// <summary>
@@ -91,7 +93,7 @@ internal sealed class AcknowledgementTracker
     /// Throws if the record was not delivered by the current poll unless requireTracked is false.
     /// </summary>
     /// <returns>Whether the acknowledgement started tracking a partition that had nothing pending.</returns>
-    internal bool Acknowledge(TopicPartition tp, long offset, AcknowledgeType type, bool requireTracked = true)
+    internal bool Acknowledge(TopicPartition tp, long offset, AcknowledgeType type, bool requireTracked = true, TopicInfo? acquisitionTopic = null)
     {
         bool added = false;
         if (!_pendingAcks.TryGetValue(tp, out PartitionAcknowledgements? partitionAcks))
@@ -112,6 +114,7 @@ internal sealed class AcknowledgementTracker
                 $"Cannot acknowledge offset {offset} for {tp} — record was not delivered by the current poll.");
         }
 
+        partitionAcks.ObserveTopic(acquisitionTopic);
         partitionAcks.SetExplicit(offset, type);
         return added;
     }
@@ -281,7 +284,7 @@ internal sealed class AcknowledgementTracker
     {
         foreach ((TopicPartition tp, List<AcknowledgementBatchData>? batches) in acks)
         {
-            PartitionAcknowledgements partitionAcks = GetOrAddPartition(tp);
+            PartitionAcknowledgements partitionAcks = GetOrAddPartition(tp, (batches as AcquisitionBatches)?.AcquisitionTopic);
 
             foreach (AcknowledgementBatchData batch in batches)
             {
@@ -350,21 +353,20 @@ internal sealed class AcknowledgementTracker
         }
     }
 
-    private PartitionAcknowledgements GetOrAddPartition(TopicPartition tp)
+    private PartitionAcknowledgements GetOrAddPartition(TopicPartition tp, TopicInfo? acquisitionTopic)
     {
 #if NET6_0_OR_GREATER
-        ref PartitionAcknowledgements? partitionAcks = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(_pendingAcks, tp, out _);
-        return partitionAcks ??= RentPartition();
+        ref PartitionAcknowledgements? entry = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(_pendingAcks, tp, out _);
+        PartitionAcknowledgements partition = entry ??= RentPartition();
 #else
-        if (_pendingAcks.TryGetValue(tp, out PartitionAcknowledgements partitionAcks))
+        if (!_pendingAcks.TryGetValue(tp, out PartitionAcknowledgements partition))
         {
-            return partitionAcks;
+            partition = RentPartition();
+            _pendingAcks[tp] = partition;
         }
-
-        partitionAcks = RentPartition();
-        _pendingAcks[tp] = partitionAcks;
-        return partitionAcks;
 #endif
+        partition.ObserveTopic(acquisitionTopic);
+        return partition;
     }
 
     private PartitionAcknowledgements RentPartition()
@@ -390,9 +392,16 @@ internal sealed class AcknowledgementTracker
         private List<AckRange>? _gaps;
         private Dictionary<long, AcknowledgeType>? _explicitAcks;
         internal PartitionAcknowledgements? Next;
+        private AcquisitionIdentity _identity;
+
+        internal void ObserveTopic(TopicInfo? topic)
+        {
+            _identity.Observe(topic);
+        }
 
         internal void Reset()
         {
+            _identity = default;
             _ranges.Clear();
             _gaps?.Clear();
             // Explicit dictionaries can be large and need not follow a pooled state to
@@ -680,7 +689,14 @@ internal sealed class AcknowledgementTracker
 
         internal List<AcknowledgementBatchData> BuildBatches(AcknowledgeType implicitDisposition, List<AcknowledgementBatchData>? scratch = null)
         {
-            List<AcknowledgementBatchData> batches = scratch ?? new List<AcknowledgementBatchData>(_ranges.Count + (_gaps?.Count ?? 0));
+            int capacity = _ranges.Count + (_gaps?.Count ?? 0);
+            if (capacity == 0 && _explicitAcks?.Count == 1)
+            {
+                capacity = 1;
+            }
+
+            AcquisitionBatches batches = (AcquisitionBatches?)scratch ?? new AcquisitionBatches(capacity);
+            batches.AcquisitionTopic = _identity.Topic;
 
             // Explicit outcomes are sorted once. Each range then reads only the outcomes
             // inside it, so a flush is O((N + R + G) log N) rather than O(N x (R + G)) when
@@ -926,5 +942,37 @@ internal readonly record struct AcknowledgementBatchData(long FirstOffset, long 
         {
             AcknowledgeTypes.AsSpan().CopyTo(destination);
         }
+    }
+}
+
+// A partition can contain outstanding offsets from two incarnations of the same name.
+// In that case no single topic ID proves ownership of all its dispositions.
+internal struct AcquisitionIdentity
+{
+    private static readonly TopicInfo s_mixed = new() { Name = string.Empty, Partitions = [] };
+    private static readonly TopicInfo s_unknown = new() { Name = string.Empty, Partitions = [] };
+    private TopicInfo? _observed;
+
+    internal readonly TopicInfo? Topic => ReferenceEquals(_observed, s_unknown) ? null : _observed;
+
+    internal void Observe(TopicInfo? topic)
+    {
+        TopicInfo next = topic ?? s_unknown;
+        if (_observed is null)
+        {
+            _observed = next;
+        }
+        else if (!ReferenceEquals(_observed, next) && _observed.TopicId != next.TopicId)
+        {
+            _observed = s_mixed;
+        }
+    }
+}
+
+internal sealed class AcquisitionBatches(int capacity = 0) : List<AcknowledgementBatchData>(capacity)
+{
+    internal TopicInfo? AcquisitionTopic
+    {
+        get; set;
     }
 }

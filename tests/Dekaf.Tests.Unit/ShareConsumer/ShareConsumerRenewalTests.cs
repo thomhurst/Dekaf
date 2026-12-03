@@ -1228,22 +1228,42 @@ public sealed partial class ShareConsumerRenewalTests
     }
 
     [Test]
-    [Arguments(AcknowledgeType.Accept)]
-    [Arguments(AcknowledgeType.Reject)]
-    public async Task Unsubscribe_RemovedTopic_RecoversDispositionAndClosesOriginalSessions(AcknowledgeType type)
+    [Arguments(AcknowledgeType.Accept, false, false)]
+    [Arguments(AcknowledgeType.Reject, false, true)]
+    [Arguments(AcknowledgeType.Accept, true, false)]
+    [Arguments(AcknowledgeType.Reject, true, true)]
+    public async Task Unsubscribe_RemovedTopic_RecoversOnlyOriginalAcquisition(AcknowledgeType type, bool recreated, bool batchPoll, CancellationToken cancellationToken)
     {
         var refreshed = new TaskCompletionSource<MetadataResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var connection = new CapturingConnection(ApiKey.ShareAcknowledge, 2)
+        var connection = new CapturingConnection(ApiKey.ShareFetch, 2, includeShareAcknowledge: true)
         {
+            ShareFetchResponse = CreateFetchResponse(0, 42),
             MetadataHandler = _ => new(refreshed.Task)
         };
         var otherBroker = new CapturingConnection(ApiKey.ShareAcknowledge, 2);
         await using Fixture fixture = CreateFixture(connection, secondConnection: otherBroker);
         PrepareForPoll(fixture.Consumer);
         EstablishSessions(fixture.Consumer, 1, 2);
-        ShareConsumeResult<string, string> record = CreateRecord();
+        fixture.Consumer.Subscribe("topic");
+        if (batchPoll)
+        {
+            await using var poll = fixture.Consumer.PollBatchesAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
+            await Assert.That(await poll.MoveNextAsync()).IsTrue();
+            ShareConsumeBatch<string, string> batch = poll.Current;
+            foreach (ShareBatchRecord<string, string> record in batch)
+            {
+                batch.Acknowledge(record, type);
+            }
+        }
+        else
+        {
+            await using var poll = fixture.Consumer.PollAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
+            await Assert.That(await poll.MoveNextAsync()).IsTrue();
+            fixture.Consumer.Acknowledge(poll.Current, type);
+        }
+
         fixture.Consumer.Subscribe("replacement");
-        MetadataResponse recovered = BufferedLeaderMetadata(1);
+        MetadataResponse recovered = BufferedLeaderMetadata(1, recreated ? Guid.NewGuid() : s_topicId);
         Guid replacementId = Guid.NewGuid();
         fixture.MetadataManager.Metadata.Update(new MetadataResponse
         {
@@ -1256,8 +1276,10 @@ public sealed partial class ShareConsumerRenewalTests
                 ErrorCode = ErrorCode.None
             }]
         });
-        fixture.Consumer.Acknowledge(record, type);
-        fixture.Consumer.Acknowledge(CreateRecord(topic: "replacement"), AcknowledgeType.Accept);
+        if (!batchPoll)
+        {
+            fixture.Consumer.Acknowledge(CreateRecord(topic: "replacement"), AcknowledgeType.Accept);
+        }
 
         fixture.Consumer.Unsubscribe();
         // A routine refresh evicts the other routed topic while the explicit lookup is in flight.
@@ -1266,15 +1288,26 @@ public sealed partial class ShareConsumerRenewalTests
         await fixture.Consumer.DisposeAsync();
 
         MetadataRequest lookup = connection.MetadataRequests.Single();
-        await Assert.That(lookup.Topics!.Single().Name).IsEqualTo(record.Topic);
+        await Assert.That(lookup.Topics!.Single().Name).IsEqualTo("topic");
         await Assert.That(lookup.AllowAutoTopicCreation).IsFalse();
         ShareAcknowledgeRequest final = connection.ShareAcknowledgeRequests.Single();
         await Assert.That(final.ShareSessionEpoch).IsEqualTo(ShareSessionManager.CloseEpoch);
-        await Assert.That(final.Topics.Select(static topic => topic.TopicId)).IsEquivalentTo([s_topicId, replacementId]);
-        ShareAcknowledgeTopic topic = final.Topics.Single(topic => topic.TopicId == s_topicId);
-        ShareAcknowledgeBatch batch = topic.Partitions.Single().AcknowledgementBatches.Single();
-        await Assert.That(batch.FirstOffset).IsEqualTo(record.Offset);
-        await Assert.That(batch.AcknowledgeTypes.Single()).IsEqualTo((byte)type);
+        var expectedIds = new List<Guid>();
+        if (!batchPoll)
+        {
+            expectedIds.Add(replacementId);
+        }
+
+        if (!recreated)
+        {
+            expectedIds.Add(s_topicId);
+            ShareAcknowledgeTopic topic = final.Topics.Single(topic => topic.TopicId == s_topicId);
+            ShareAcknowledgeBatch disposition = topic.Partitions.Single().AcknowledgementBatches.Single();
+            await Assert.That(disposition.FirstOffset).IsEqualTo(42);
+            await Assert.That(disposition.AcknowledgeTypes.Single()).IsEqualTo((byte)type);
+        }
+
+        await Assert.That(final.Topics.Select(static topic => topic.TopicId)).IsEquivalentTo(expectedIds);
         await Assert.That(otherBroker.ShareAcknowledgeRequests.Single().ShareSessionEpoch).IsEqualTo(ShareSessionManager.CloseEpoch);
     }
 

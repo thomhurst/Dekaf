@@ -214,7 +214,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             {
                 // Acquired offsets without record bytes have no data record to deliver.
                 int rangeIndex = 0;
-                TrackAcquiredGaps(new TopicPartition(topicInfo.Name, partition.PartitionIndex),
+                TrackAcquiredGaps(new TopicPartition(topicInfo.Name, partition.PartitionIndex), topicInfo,
                     partition.AcquiredRecords, ref rangeIndex, partition.AcquiredRecords[0].FirstOffset,
                     partition.AcquiredRecords[partition.AcquiredRecords.Count - 1].LastOffset);
             }
@@ -685,7 +685,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                             firstOffset = Math.Max(firstOffset, _pendingPartitionLastParsedOffset + 1);
                         }
 
-                        _ackTracker.ReleaseUndeliveredRecords(tp, firstOffset, range.LastOffset);
+                        _ackTracker.ReleaseUndeliveredRecords(tp, firstOffset, range.LastOffset, topicInfo);
                         released = true;
                     }
                 }
@@ -700,7 +700,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         for (int recordIndex = firstRecord; recordIndex < partition.Records.Count; recordIndex++)
         {
             ShareConsumeResult<TKey, TValue> record = partition.Records[recordIndex];
-            _ackTracker.ReleaseUndeliveredRecords(new(record.Topic, record.Partition), record.Offset, record.Offset);
+            _ackTracker.ReleaseUndeliveredRecords(new(record.Topic, record.Partition), record.Offset, record.Offset, record.AcquisitionTopic);
         }
     }
 

@@ -295,7 +295,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                             {
                                 if (batch.Count != 0)
                                 {
-                                    nextGapOffset = TrackBatchGaps(topicPartition, partition.AcquiredRecords,
+                                    nextGapOffset = TrackBatchGaps(topicPartition, topicInfo, partition.AcquiredRecords,
                                         ref gapRangeIndex, batch.Storage, nextGapOffset);
                                 }
                                 // Offsets past a record cut short may hold data records, so no
@@ -306,7 +306,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                                 {
                                     if (batch.Count == 0 && nextGapOffset < batch.Storage.BaseOffset)
                                     {
-                                        TrackAcquiredGaps(topicPartition, partition.AcquiredRecords,
+                                        TrackAcquiredGaps(topicPartition, topicInfo, partition.AcquiredRecords,
                                             ref gapRangeIndex, nextGapOffset, batch.Storage.BaseOffset - 1);
                                     }
 
@@ -318,7 +318,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                                     continue;
                                 }
 
-                                acknowledgements.Register(batch);
+                                acknowledgements.Register(batch, topicInfo);
                                 _activeShareBatch = batch;
                                 yield return batch;
                             }
@@ -341,7 +341,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                             partition.AcquiredRecords[partition.AcquiredRecords.Count - 1].LastOffset);
                         if (nextGapOffset <= lastGap)
                         {
-                            TrackAcquiredGaps(topicPartition, partition.AcquiredRecords, ref gapRangeIndex, nextGapOffset, lastGap);
+                            TrackAcquiredGaps(topicPartition, topicInfo, partition.AcquiredRecords, ref gapRangeIndex, nextGapOffset, lastGap);
                         }
                     }
                 }
@@ -351,7 +351,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
 
     // Storage entries are the delivered records of one source batch, in offset order.
     // A contiguous batch needs no per-entry scan.
-    private long TrackBatchGaps(TopicPartition partition, IReadOnlyList<ShareFetchAcquiredRecords> acquiredRecords,
+    private long TrackBatchGaps(TopicPartition partition, Metadata.TopicInfo topicInfo, IReadOnlyList<ShareFetchAcquiredRecords> acquiredRecords,
         ref int rangeIndex, ShareBatchStorage<TKey, TValue> storage, long nextGapOffset)
     {
         int count = storage.Count;
@@ -367,7 +367,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         {
             if (first != nextGapOffset)
             {
-                TrackAcquiredGaps(partition, acquiredRecords, ref rangeIndex, nextGapOffset, first - 1);
+                TrackAcquiredGaps(partition, topicInfo, acquiredRecords, ref rangeIndex, nextGapOffset, first - 1);
             }
 
             return last + 1;
@@ -383,7 +383,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
 
             if (offset != nextGapOffset)
             {
-                TrackAcquiredGaps(partition, acquiredRecords, ref rangeIndex, nextGapOffset, offset - 1);
+                TrackAcquiredGaps(partition, topicInfo, acquiredRecords, ref rangeIndex, nextGapOffset, offset - 1);
             }
 
             nextGapOffset = offset + 1;

@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Runtime.CompilerServices;
+using Dekaf.Metadata;
 using Dekaf.Protocol.Records;
 
 namespace Dekaf.ShareConsumer;
@@ -28,6 +29,7 @@ internal sealed class ShareRecordBatchOwner
     }
 
     // Metadata never changes: results retained past their payload lifetime still expose it.
+    internal TopicInfo? AcquisitionTopic => _pool.AcquisitionTopic;
     internal string Topic
     {
         get;
@@ -161,13 +163,17 @@ internal sealed class ShareRecordBatchOwner
     }
 
     // Consumer operations already serialize owner references and pool access.
-    internal sealed class Pool(TopicPartition partition)
+    internal sealed class Pool(TopicPartition partition, TopicInfo? acquisitionTopic = null)
     {
         private ShareRecordBatchOwner?[] _available = new ShareRecordBatchOwner?[128];
         private int _availableCount;
         private int _ownerCount;
         private long _misses;
 
+        internal TopicInfo? AcquisitionTopic
+        {
+            get;
+        } = acquisitionTopic;
         internal int MaxPoolSize => _available.Length;
         internal long Misses => _misses;
 

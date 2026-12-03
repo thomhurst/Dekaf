@@ -3,6 +3,7 @@ using Dekaf.Consumer;
 using Dekaf.Errors;
 using Dekaf.Producer;
 using Dekaf.Protocol;
+using Dekaf.ShareConsumer;
 
 namespace Dekaf.Tests.Integration;
 
@@ -10,6 +11,59 @@ namespace Dekaf.Tests.Integration;
 public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     private static readonly TimeSpan s_metadataMaxAge = TimeSpan.FromSeconds(1);
+
+    [Test]
+    [SupportsKafka(420)]
+    [Timeout(120_000)]
+    public async Task ShareUnsubscribe_HeldRecordCannotAcceptRecreatedTopic(CancellationToken cancellationToken)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string group = $"share-recreated-{Guid.NewGuid():N}";
+        await using IAdminClient admin = CreateAdminClient();
+        await using IKafkaProducer<string, string> initialProducer = await CreateProducerAsync(cancellationToken);
+        await ProduceAsync(initialProducer, topic, 0, "original", cancellationToken);
+        await using IKafkaShareConsumer<string, string> consumer = await CreateShareConsumerAsync();
+        ShareConsumeResult<string, string> original = await ReadOneAsync(consumer);
+        await Assert.That(original.Value).IsEqualTo("original");
+
+        consumer.Unsubscribe();
+        Guid oldId = await GetTopicIdAsync(admin, topic, cancellationToken);
+        await RecreateTopicAsync(admin, topic, oldId, 1, cancellationToken);
+        await using IKafkaProducer<string, string> newProducer = await CreateProducerAsync(cancellationToken);
+        await ProduceAsync(newProducer, topic, 0, "replacement", cancellationToken);
+        consumer.Subscribe(topic);
+        ShareConsumeResult<string, string> replacement = await ReadOneAsync(consumer);
+        await Assert.That(replacement.Value).IsEqualTo("replacement");
+        await Assert.That(replacement.Offset).IsEqualTo(original.Offset);
+
+        consumer.Acknowledge(original, AcknowledgeType.Accept);
+        consumer.Unsubscribe();
+        await consumer.CloseAsync(cancellationToken);
+
+        await using IKafkaShareConsumer<string, string> nextMember = await CreateShareConsumerAsync();
+        ShareConsumeResult<string, string> redelivered = await ReadOneAsync(nextMember);
+        await Assert.That(redelivered.Value).IsEqualTo("replacement");
+        await Assert.That(redelivered.Offset).IsEqualTo(replacement.Offset);
+        await Assert.That(redelivered.DeliveryCount).IsGreaterThan(replacement.DeliveryCount);
+
+        ValueTask<IKafkaShareConsumer<string, string>> CreateShareConsumerAsync()
+        {
+            return Kafka.CreateShareConsumer<string, string>()
+                .WithBootstrapServers(KafkaContainer.BootstrapServers)
+                .WithGroupId(group)
+                .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+                .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit)
+                .SubscribeTo(topic).BuildAsync(cancellationToken);
+        }
+
+        async Task<ShareConsumeResult<string, string>> ReadOneAsync(IKafkaShareConsumer<string, string> member)
+        {
+            await using IAsyncEnumerator<ShareConsumeResult<string, string>> records =
+                member.PollAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
+            await Assert.That(await records.MoveNextAsync()).IsTrue();
+            return records.Current;
+        }
+    }
 
     [Test]
     [Timeout(120_000)]
