@@ -42,6 +42,12 @@ public class ProducerProduceAsyncHotPathBenchmarks
         get; set;
     }
 
+    [Params(1, 2)]
+    public int TopicCount
+    {
+        get; set;
+    }
+
     [Params(false, true)]
     public bool Transactional
     {
@@ -71,7 +77,8 @@ public class ProducerProduceAsyncHotPathBenchmarks
             Serializers.String);
 
         await _producer.StopSenderLoopsForTestingAsync().ConfigureAwait(false);
-        SeedMetadata(_producer, PartitionCount);
+        string[] topics = Enumerable.Range(0, TopicCount).Select(i => $"{Topic}-{i}").ToArray();
+        SeedMetadata(_producer, PartitionCount, topics);
         SetInstanceField(_producer, "_initialized", true);
         if (Transactional)
         {
@@ -86,7 +93,7 @@ public class ProducerProduceAsyncHotPathBenchmarks
         {
             _messages[i] = new ProducerMessage<string, string>
             {
-                Topic = Topic,
+                Topic = topics[i % topics.Length],
                 Key = s_keys[i],
                 Value = value
             };
@@ -149,7 +156,7 @@ public class ProducerProduceAsyncHotPathBenchmarks
         }
     }
 
-    private static void SeedMetadata(KafkaProducer<string, string> producer, int partitionCount)
+    private static void SeedMetadata(KafkaProducer<string, string> producer, int partitionCount, string[] topics)
     {
         var partitions = new PartitionMetadata[partitionCount];
         for (int partition = 0; partition < partitionCount; partition++)
@@ -173,15 +180,12 @@ public class ProducerProduceAsyncHotPathBenchmarks
             ],
             ClusterId = "producer-produce-hot-path",
             ControllerId = 0,
-            Topics =
-            [
-                new TopicMetadata
-                {
-                    ErrorCode = ErrorCode.None,
-                    Name = Topic,
-                    Partitions = partitions,
-                },
-            ],
+            Topics = topics.Select(name => new TopicMetadata
+            {
+                ErrorCode = ErrorCode.None,
+                Name = name,
+                Partitions = partitions,
+            }).ToArray(),
         });
         typeof(MetadataManager)
             .GetMethod(

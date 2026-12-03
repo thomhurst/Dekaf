@@ -855,6 +855,17 @@ public sealed class ProducerOptions
         get; init;
     } = 0;
 
+    internal const int DefaultMetadataMaxIdleMs = 300_000;
+
+    /// <summary>
+    /// How long a standalone producer can leave a topic unused before a metadata refresh
+    /// forgets it. Pending deliveries retain their routes. Defaults to five minutes.
+    /// </summary>
+    public int MetadataMaxIdleMs
+    {
+        get; init;
+    } = DefaultMetadataMaxIdleMs;
+
     /// <summary>
     /// Strategy for recovering cluster metadata when all known brokers become unavailable.
     /// <see cref="MetadataRecoveryStrategy.Rebootstrap"/> re-resolves bootstrap server DNS

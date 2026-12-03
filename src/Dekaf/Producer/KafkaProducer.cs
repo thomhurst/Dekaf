@@ -586,6 +586,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // hands the caller nothing to dispose, so the pool's timers would keep running.
         ExponentialRetryBackoff.Validate(options.RetryBackoffMs, options.RetryBackoffMaxMs);
         ProducerOptions.ValidateRetries(options.EnableIdempotence, options.Retries);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MetadataMaxIdleMs);
 
         if (options.TransactionalId is not null)
         {
@@ -665,7 +666,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             options: metadataOptions,
             logger: loggerFactory?.CreateLogger<MetadataManager>())
         {
-            RefreshKnownTopicsOnly = true
+            ProducerTopicIdleMs = options.MetadataMaxIdleMs
         };
 
         return (connectionPool, metadataManager, telemetryMetricCollector);
@@ -843,6 +844,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             ResolveLeaderIdForUnackedBudget);
         try
         {
+            if (_metadataManager.ProducerTopicIdleMs.HasValue)
+            {
+                _metadataManager.HasPendingDelivery = _accumulator.HasPendingDelivery;
+            }
+
             if (options.TransactionalId is not null)
             {
                 _accumulator.OnTransactionalBatchFailed = OnTransactionalBatchFailed;
@@ -2292,7 +2298,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         if (cache.CachedMetadataManager == _metadataManager &&
             cache.CachedTopicName == topic &&
             cache.CachedTopicInfo is not null &&
-            (cache.CachedTopicValidUntilTicks - currentTicks) > 0)
+            (cache.CachedTopicValidUntilTicks - currentTicks) > 0 &&
+            (cache.CachedTopicInfo.ProducerActivity is null || cache.CachedTopicInfo.ProducerActivity.TryUse(currentTicks)))
         {
             topicInfo = cache.CachedTopicInfo;
             return true;
@@ -5745,6 +5752,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
             // Allocate collections once and reuse across iterations to avoid per-iteration allocations
             var readyNodes = new HashSet<int>();
+            HashSet<string>? missingLeaderTopics = _metadataManager.ProducerTopicIdleMs.HasValue
+                ? new(StringComparer.Ordinal)
+                : null;
             var drainResult = new Dictionary<int, List<ReadyBatch>>();
             var batchListPool = new Stack<List<ReadyBatch>>();
 
@@ -5762,7 +5772,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 // 1. Check which brokers have sendable data
                 readyNodes.Clear();
                 (int nextCheckDelayMs, bool unknownLeadersExist) = _accumulator.Ready(
-                    _metadataManager, readyNodes);
+                    _metadataManager, readyNodes, missingLeaderTopics);
 
                 if (readyNodes.Count > 0)
                 {
@@ -5837,12 +5847,24 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 {
                     try
                     {
-                        await _metadataManager.RefreshMetadataAsync(cancellationToken).ConfigureAwait(false);
+                        // A long-running serializer can append after its topic expired. Include
+                        // the batch's actual topic even if it left the metadata snapshot.
+                        if (missingLeaderTopics is { Count: > 0 })
+                        {
+                            await _metadataManager.RefreshTopicMetadataAsync(missingLeaderTopics,
+                                allowAutoTopicCreation: false, cancellationToken).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            await _metadataManager.RefreshMetadataAsync(cancellationToken).ConfigureAwait(false);
+                        }
                     }
                     catch (Exception) when (!cancellationToken.IsCancellationRequested)
                     {
                         // Metadata refresh failed — will retry on next iteration
                     }
+
+                    missingLeaderTopics?.Clear();
                 }
 
                 // 5. Exit after close when all work is done.

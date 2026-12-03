@@ -86,6 +86,7 @@ public sealed class ProducerBuilder<TKey, TValue>
     private int _socketReceiveBufferBytes;
     private List<IProducerInterceptor<TKey, TValue>>? _interceptors;
     private TimeSpan? _metadataMaxAge;
+    private int _metadataMaxIdleMs = ProducerOptions.DefaultMetadataMaxIdleMs;
     private int? _deliveryTimeoutMs;
     private int? _requestTimeoutMs;
     private int _reconnectBackoffMs = 50;
@@ -1072,6 +1073,19 @@ public sealed class ProducerBuilder<TKey, TValue>
     }
 
     /// <summary>
+    /// Sets how long a standalone producer retains metadata for an unused topic.
+    /// Refreshes expire idle topics after this interval. Defaults to five minutes.
+    /// </summary>
+    public ProducerBuilder<TKey, TValue> WithMetadataMaxIdle(TimeSpan interval)
+    {
+        ThrowIfClientOwnedConnectionSettings();
+        ArgumentOutOfRangeException.ThrowIfLessThan(interval.TotalMilliseconds, 1, nameof(interval));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(interval.TotalMilliseconds, int.MaxValue, nameof(interval));
+        _metadataMaxIdleMs = (int)interval.TotalMilliseconds;
+        return this;
+    }
+
+    /// <summary>
     /// Configures the producer for high throughput scenarios.
     /// </summary>
     /// <remarks>
@@ -1655,6 +1669,7 @@ public sealed class ProducerBuilder<TKey, TValue>
             OAuthBearerConfig = _oauthConfig,
             OAuthBearerTokenProvider = _oauthTokenProvider,
             AwsMskIamConfig = _awsMskIamConfig,
+            MetadataMaxIdleMs = _metadataMaxIdleMs,
             MetadataRecoveryStrategy = _metadataRecoveryStrategy,
             MetadataClusterCheckEnabled = _metadataClusterCheckEnabled,
             AllowAutoCreateTopics = _allowAutoCreateTopics,

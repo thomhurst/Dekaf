@@ -2,6 +2,8 @@ using System.Buffers;
 using Dekaf.Admin;
 using Dekaf.Consumer;
 using Dekaf.Errors;
+using Dekaf.Internal;
+using Dekaf.Metadata;
 using Dekaf.Networking;
 using Dekaf.Producer;
 using Dekaf.Protocol.Messages;
@@ -75,6 +77,108 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         {
             RecordMetadata delivery = await producer.ProduceAsync(topic, "key", "second", cancellationToken);
             await Assert.That(delivery.Offset).IsEqualTo(1);
+        }
+    }
+
+    [Test]
+    public async Task IdleMetadata_PendingBatchRetainsRouteAndConcurrentSendsRediscoverIt(CancellationToken cancellationToken)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string[] servers = KafkaContainer.BootstrapServers.Split(',');
+        await using var pool = new ConnectionPool("idle-producer", new ConnectionOptions());
+        await using var metadata = new MetadataManager(pool, servers, new MetadataOptions { EnableBackgroundRefresh = false })
+        {
+            ProducerTopicIdleMs = 10
+        };
+        await using var producer = new KafkaProducer<string, string>(new ProducerOptions
+        {
+            BootstrapServers = servers,
+            LingerMs = 0
+        }, Serializers.String, Serializers.String, pool, metadata, DekafMemoryBudget.Global);
+        await producer.InitializeAsync(cancellationToken);
+        await producer.GetPartitionsForAsync(topic, cancellationToken);
+        var partition = new TopicPartition(topic, 0);
+        producer.RecordAccumulator.MutePartition(partition);
+        try
+        {
+            await producer.FireAsync(topic, "key", "pending");
+            // Cross the idle interval with one undelivered record. Only this test drives refreshes.
+            await Task.Delay(50, cancellationToken);
+            await metadata.RefreshMetadataAsync(cancellationToken);
+            await Assert.That(metadata.Metadata.GetTopic(topic)).IsNotNull();
+        }
+        finally
+        {
+            producer.RecordAccumulator.UnmutePartition(partition);
+        }
+
+        await producer.FlushAsync(cancellationToken);
+        await Task.Delay(50, cancellationToken);
+        await metadata.RefreshMetadataAsync(cancellationToken);
+        await Assert.That(metadata.Metadata.GetTopic(topic)).IsNull();
+
+        Task<RecordMetadata>[] sends = Enumerable.Range(0, 8)
+            .Select(i => producer.ProduceAsync(topic, "key", i.ToString(), cancellationToken).AsTask())
+            .ToArray();
+        RecordMetadata[] deliveries = await Task.WhenAll(sends);
+        await Assert.That(deliveries.Select(static delivery => delivery.Offset)).IsEquivalentTo(
+            Enumerable.Range(1, sends.Length).Select(static i => (long)i));
+    }
+
+    [Test]
+    public async Task IdleMetadata_SendFinishesWhenTopicExpiresDuringSerialization(CancellationToken cancellationToken)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        var serializer = new PausedSerializer();
+        var expired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var logs = new CapturingLoggerProvider(entry =>
+        {
+            if (serializer.Entered.Task.IsCompleted && entry.CategoryName == typeof(MetadataManager).FullName
+                && entry.TryGetProperty("TopicCount", out int count) && count == 0)
+            {
+                expired.TrySetResult();
+            }
+        });
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder =>
+            builder.SetMinimumLevel(LogLevel.Debug).AddProvider(logs));
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithMetadataMaxAge(TimeSpan.FromMilliseconds(100))
+            .WithMetadataMaxIdle(TimeSpan.FromMilliseconds(30))
+            .WithValueSerializer(serializer)
+            .WithLoggerFactory(loggerFactory)
+            .BuildAsync(cancellationToken);
+        Task<RecordMetadata> send = producer.ProduceAsync(topic, "key", "value", cancellationToken).AsTask();
+        try
+        {
+            await serializer.Entered.Task.WaitAsync(cancellationToken);
+            await expired.Task.WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
+        }
+        finally
+        {
+            serializer.Release.TrySetResult();
+        }
+
+        await Assert.That((await send).Offset).IsEqualTo(0);
+    }
+
+    private sealed class PausedSerializer : IAsyncSerializer<string>
+    {
+        public TaskCompletionSource Entered
+        {
+            get;
+        } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release
+        {
+            get;
+        } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async ValueTask SerializeAsync(string value, IBufferWriter<byte> destination,
+            SerializationContext context, CancellationToken cancellationToken = default)
+        {
+            Entered.TrySetResult();
+            await Release.Task.WaitAsync(cancellationToken);
+            Serializers.String.Serialize(value, ref destination, context);
         }
     }
 
