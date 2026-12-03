@@ -1,13 +1,9 @@
 #!/usr/bin/env bash
 # Review-posting helper for the Claude Code Review workflow.
 #
-# That workflow runs on pull_request_target so it can review pull requests from
-# forks, which means the diff it analyses is untrusted while the job holds real
-# `pull-requests: write`. This script is the only write path exposed to the
-# model: the pull request number comes from the environment rather than an
-# argument, so an injected instruction cannot retarget another PR, and the body
-# is passed directly rather than read from a path, so no file on the runner can
-# be turned into a public comment.
+# The publishing job supplies the verified target and passes the review text
+# as a literal argument. The Python helper validates the verdict and records
+# the URL returned by GitHub.
 #
 # Usage:
 #   pr-review-comment.sh "<markdown body>"
