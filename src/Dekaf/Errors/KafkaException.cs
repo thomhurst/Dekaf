@@ -70,6 +70,12 @@ public class KafkaException : Exception
         get;
     }
 
+    // Stable names from an offset request that may include topics outside the subscription.
+    internal string[]? OffsetRequestTopics
+    {
+        get; init;
+    }
+
     /// <summary>
     /// Whether this exception is retriable.
     /// </summary>

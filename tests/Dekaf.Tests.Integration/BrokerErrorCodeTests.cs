@@ -77,11 +77,12 @@ public sealed class BrokerErrorCodeTests(KafkaTestContainer kafka) : KafkaIntegr
             .Build();
 
         IReadOnlyDictionary<string, TopicDescription> result = await adminClient.DescribeTopicsAsync(
-            [missingTopic, InvalidTopic],
+            [missingTopic, InvalidTopic, string.Empty],
             new DescribeTopicsOptions { AllowAutoTopicCreation = false });
 
         await Assert.That(result[missingTopic].ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
         await Assert.That(result[InvalidTopic].ErrorCode).IsEqualTo(ErrorCode.InvalidTopicException);
+        await Assert.That(result[string.Empty].ErrorCode).IsEqualTo(ErrorCode.InvalidTopicException);
         await Assert.That(await TopicExistsAsync(missingTopic)).IsFalse();
     }
 

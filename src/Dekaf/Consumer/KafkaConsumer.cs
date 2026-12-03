@@ -2709,6 +2709,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         _connectionPool = infrastructure.Pool;
         _metadataManager = infrastructure.Metadata;
         _ownsInfrastructure = ownsInfrastructure;
+        if (ownsInfrastructure)
+        {
+            _metadataManager.SetConsumerTopicProvider(GetMetadataTopics);
+        }
+
         _memoryBudget = memoryBudget;
         _telemetryMetricCollector = infrastructure.TelemetryMetricCollector;
         if (!ownsInfrastructure && _connectionPool is ConnectionPool sharedPool)
@@ -14462,6 +14467,21 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         Volatile.Write(ref _lastCoordinatorAssignmentVersion, -1);
         Volatile.Write(ref _observedTopicIdentityMarker, assignmentSnapshot);
+    }
+
+    private IEnumerable<string>? GetMetadataTopics()
+    {
+        // A client-side predicate must discover topics created since its previous poll.
+        if (_topicFilter is not null)
+        {
+            return null;
+        }
+
+        // The broker assigns a regex subscription by ID. Keep its resolved names between
+        // heartbeats, even before the poll loop has synchronized the new assignment.
+        return _topicPattern is not null && _coordinator is { } coordinator
+            ? coordinator.GetRegexMetadataTopics()
+            : MetadataManager.GetConsumerTopics(_subscriptionSnapshot, _assignmentSnapshot);
     }
 
     /// <summary>

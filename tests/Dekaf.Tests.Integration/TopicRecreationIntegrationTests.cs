@@ -3,6 +3,7 @@ using Dekaf.Consumer;
 using Dekaf.Errors;
 using Dekaf.Producer;
 using Dekaf.Protocol;
+using Dekaf.ShareConsumer;
 
 namespace Dekaf.Tests.Integration;
 
@@ -10,6 +11,92 @@ namespace Dekaf.Tests.Integration;
 public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     private static readonly TimeSpan s_metadataMaxAge = TimeSpan.FromSeconds(1);
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [SupportsKafka(420)]
+    [Timeout(120_000)]
+    public async Task ShareAcknowledgement_HeldRecordCannotAcceptRecreatedTopic(bool commit, CancellationToken cancellationToken)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string group = $"share-recreated-{Guid.NewGuid():N}";
+        await using IAdminClient admin = CreateAdminClient();
+        await using IKafkaProducer<string, string> initialProducer = await CreateProducerAsync(cancellationToken);
+        await ProduceAsync(initialProducer, topic, 0, "original", cancellationToken);
+        await using IKafkaShareConsumer<string, string> consumer = await CreateShareConsumerAsync();
+        ShareConsumeResult<string, string> original = await ReadOneAsync(consumer);
+        await Assert.That(original.Value).IsEqualTo("original");
+
+        consumer.Unsubscribe();
+        Guid oldId = await GetTopicIdAsync(admin, topic, cancellationToken);
+        await RecreateTopicAsync(admin, topic, oldId, 1, cancellationToken);
+        await using IKafkaProducer<string, string> newProducer = await CreateProducerAsync(cancellationToken);
+        await ProduceAsync(newProducer, topic, 0, "replacement", cancellationToken);
+        consumer.Subscribe(topic);
+        ShareConsumeResult<string, string> replacement = await ReadOneAsync(consumer);
+        await Assert.That(replacement.Value).IsEqualTo("replacement");
+        await Assert.That(replacement.Offset).IsEqualTo(original.Offset);
+
+        consumer.Acknowledge(original, AcknowledgeType.Accept);
+        if (commit)
+        {
+            KafkaException? error = await Assert.That(async () => await consumer.CommitAsync(cancellationToken)).Throws<KafkaException>();
+            await Assert.That(error!.ErrorCode).IsEqualTo(ErrorCode.InvalidRecordState);
+        }
+
+        consumer.Unsubscribe();
+        await consumer.CloseAsync(cancellationToken);
+
+        await using IKafkaShareConsumer<string, string> nextMember = await CreateShareConsumerAsync();
+        ShareConsumeResult<string, string> redelivered = await ReadOneAsync(nextMember);
+        await Assert.That(redelivered.Value).IsEqualTo("replacement");
+        await Assert.That(redelivered.Offset).IsEqualTo(replacement.Offset);
+        await Assert.That(redelivered.DeliveryCount).IsGreaterThan(replacement.DeliveryCount);
+
+        ValueTask<IKafkaShareConsumer<string, string>> CreateShareConsumerAsync()
+        {
+            return Kafka.CreateShareConsumer<string, string>()
+                .WithBootstrapServers(KafkaContainer.BootstrapServers)
+                .WithGroupId(group)
+                .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+                .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit)
+                .SubscribeTo(topic).BuildAsync(cancellationToken);
+        }
+
+        async Task<ShareConsumeResult<string, string>> ReadOneAsync(IKafkaShareConsumer<string, string> member)
+        {
+            await using IAsyncEnumerator<ShareConsumeResult<string, string>> records =
+                member.PollAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
+            await Assert.That(await records.MoveNextAsync()).IsTrue();
+            return records.Current;
+        }
+    }
+
+    [Test]
+    [Timeout(120_000)]
+    public async Task ExplicitCommit_UnsubscribedTopicRecreated_UsesReplacementId(CancellationToken cancellationToken)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string subscription = await KafkaContainer.CreateTestTopicAsync();
+        await using IAdminClient admin = CreateAdminClient();
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId($"recreated-offset-{Guid.NewGuid():N}")
+            .WithOffsetCommitMode(OffsetCommitMode.Manual)
+            .WithMetadataMaxAge(TimeSpan.FromHours(1))
+            .SubscribeTo(subscription)
+            .BuildAsync(cancellationToken);
+
+        await consumer.CommitAsync([new TopicPartitionOffset(topic, 0, 1)], cancellationToken);
+        Guid oldId = await GetTopicIdAsync(admin, topic, cancellationToken);
+        await RecreateTopicAsync(admin, topic, oldId, partitions: 1, cancellationToken);
+
+        await consumer.CommitAsync([new TopicPartitionOffset(topic, 0, 2)], cancellationToken);
+        var partition = new TopicPartition(topic, 0);
+        var offsets = await consumer.GetCommittedOffsetsAsync([partition], cancellationToken);
+        await Assert.That(offsets[partition].Offset).IsEqualTo(2);
+    }
 
     [Test]
     [Timeout(120_000)]

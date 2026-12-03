@@ -111,7 +111,7 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
             : () => GetCoordinationConnectionIndex(options.ConnectionsPerBroker);
         _heartbeatIntervalMs = options.HeartbeatIntervalMs;
         _unresolvedRefresher = new UnresolvedAssignmentMetadataRefresher(
-            metadataManager, _logger, options.RetryBackoffMs, options.RetryBackoffMaxMs);
+            RefreshAssignmentMetadataAsync, _logger, options.RetryBackoffMs, options.RetryBackoffMaxMs);
     }
 
     // A push samples membership without taking the coordination lock. Suppress identities
@@ -609,6 +609,29 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
         }
 
         return pending;
+    }
+
+    internal IEnumerable<string> GetMetadataTopics()
+    {
+        IReadOnlyCollection<string>? subscription = _subscribedTopics;
+        IEnumerable<string> topics = MetadataManager.GetConsumerTopics(subscription ?? [], _assignedPartitions);
+        ShareGroupHeartbeatAssignment? pending = _unresolvedAssignment;
+        return pending is null
+            ? topics
+            : PendingAssignmentTopics.IncludeResolvedNames(topics, _metadataManager.Metadata.CaptureSnapshot(),
+                pending.TopicPartitions.Select(static topic => topic.TopicId));
+    }
+
+    private ValueTask RefreshAssignmentMetadataAsync(CancellationToken cancellationToken)
+    {
+        ShareGroupHeartbeatAssignment? pending = _unresolvedAssignment;
+        if (pending is null)
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        Guid[] topicIds = pending.TopicPartitions.Select(static topic => topic.TopicId).ToArray();
+        return _metadataManager.RefreshAssignmentMetadataAsync(topicIds, cancellationToken);
     }
 
     /// <summary>

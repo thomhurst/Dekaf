@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Linq.Expressions;
 using System.Reflection;
 using BenchmarkDotNet.Attributes;
@@ -5,6 +6,7 @@ using Dekaf.Metadata;
 using Dekaf.Networking;
 using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
+using Dekaf.Protocol.Records;
 using Dekaf.Serialization;
 using Dekaf.ShareConsumer;
 using Dekaf.Telemetry;
@@ -56,14 +58,6 @@ public class HostedShareRequestBenchmarks
         {
             var partition = new TopicPartition("topic", index);
             _partitions.Add(partition);
-            _records.Add(new ShareConsumeResult<string, string>
-            {
-                Topic = "topic",
-                Partition = index,
-                Offset = 42,
-                Value = "value",
-                DeliveryCount = 1
-            });
             _acknowledgements.Add(partition,
                 [new AcknowledgementBatchData(42, 42, [(byte)AcknowledgeType.Accept])]);
             metadataPartitions[index] = new PartitionMetadata
@@ -149,8 +143,7 @@ public class HostedShareRequestBenchmarks
             .CreateDelegate<Func<int, List<TopicPartition>, Dictionary<TopicPartition, List<AcknowledgementBatchData>>, CancellationToken, Task>>(_consumer);
         _close = typeof(KafkaShareConsumer<string, string>).GetMethod("CloseSessionForBrokerAsync", Flags)!
             .CreateDelegate<Func<int, List<TopicPartition>, CancellationToken, Task>>(_consumer);
-        // Older products have four parameters; later revisions add optional trailing flags.
-        // Bind the same direct-call adapter on every revision outside measurement.
+        // Bind the direct-call adapter outside measurement for both snapshot-aware and older signatures.
         MethodInfo acknowledge = typeof(KafkaShareConsumer<string, string>).GetMethod("SendAcknowledgeAsync", Flags)!;
         ParameterExpression broker = Expression.Parameter(typeof(int));
         ParameterExpression acknowledgements = Expression.Parameter(typeof(Dictionary<TopicPartition, List<AcknowledgementBatchData>>));
@@ -161,15 +154,48 @@ public class HostedShareRequestBenchmarks
         arguments[0] = broker;
         arguments[1] = acknowledgements;
         arguments[2] = retry;
-        arguments[3] = cancellation;
-        for (int index = 4; index < parameters.Length; index++)
+        for (int index = 3; index < parameters.Length; index++)
         {
-            arguments[index] = Expression.Constant(parameters[index].DefaultValue, parameters[index].ParameterType);
+            ParameterInfo parameter = parameters[index];
+            if (parameter.ParameterType == typeof(CancellationToken))
+            {
+                arguments[index] = cancellation;
+                continue;
+            }
+
+            object? value = parameter.ParameterType == typeof(IReadOnlyDictionary<string, TopicInfo>)
+                ? _metadata.Metadata.CaptureSnapshot().Topics
+                : parameter.DefaultValue;
+            arguments[index] = Expression.Constant(value, parameter.ParameterType);
         }
 
         _acknowledge = Expression.Lambda<Func<int, Dictionary<TopicPartition, List<AcknowledgementBatchData>>, bool, CancellationToken, Task>>(
             Expression.Call(Expression.Constant(_consumer), acknowledge, arguments),
             broker, acknowledgements, retry, cancellation).Compile();
+        // Commit measures dispositions from delivered records, including the acquisition
+        // identity supplied by the parser. Build the records once outside measurement.
+        var bytes = new ArrayBufferWriter<byte>();
+        using var source = new RecordBatch
+        {
+            BaseOffset = 42,
+            Records = [new Record { IsKeyNull = true, Value = "value"u8.ToArray() }]
+        };
+        source.Write(bytes);
+        Func<TopicInfo, ShareFetchResponsePartition, int, List<ShareConsumeResult<string, string>>> parse = typeof(KafkaShareConsumer<string, string>).GetMethod("ParsePartitionRecords", Flags)!
+            .CreateDelegate<Func<TopicInfo, ShareFetchResponsePartition, int, List<ShareConsumeResult<string, string>>>>(_consumer);
+        TopicInfo topic = _metadata.Metadata.GetTopic(topicId)!;
+        foreach (TopicPartition partition in _partitions)
+        {
+            var response = new ShareFetchResponsePartition
+            {
+                PartitionIndex = partition.Partition,
+                CurrentLeader = new(),
+                AcquiredRecords = [new() { FirstOffset = 42, LastOffset = 42, DeliveryCount = 1 }],
+                RecordBytes = bytes.WrittenMemory
+            };
+            _records.Add(parse(topic, response, 1).Single());
+        }
+
         await ShareFetch();
         await ShareAcknowledge();
         var sessions = (ShareSessionManager)typeof(KafkaShareConsumer<string, string>)

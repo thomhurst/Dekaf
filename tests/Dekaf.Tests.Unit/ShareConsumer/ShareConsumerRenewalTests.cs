@@ -79,7 +79,7 @@ public sealed partial class ShareConsumerRenewalTests
         };
         await using Fixture fixture = CreateFixture(connection);
 
-        await InvokeShareAcknowledgeAsync(fixture.Consumer, RenewalAcknowledgements());
+        await InvokeShareAcknowledgeAsync(fixture, RenewalAcknowledgements());
 
         await Assert.That(connection.LastApiVersion).IsEqualTo((short)2);
         await Assert.That(connection.ShareAcknowledgeRequest!.IsRenewAck).IsTrue();
@@ -93,7 +93,7 @@ public sealed partial class ShareConsumerRenewalTests
         var connection = new CapturingConnection(ApiKey.ShareAcknowledge, 1);
         await using Fixture fixture = CreateFixture(connection);
 
-        await InvokeShareAcknowledgeAsync(fixture.Consumer, RenewalAcknowledgements());
+        await InvokeShareAcknowledgeAsync(fixture, RenewalAcknowledgements());
 
         await Assert.That(connection.SendCount).IsEqualTo(0);
     }
@@ -826,6 +826,59 @@ public sealed partial class ShareConsumerRenewalTests
     }
 
     [Test]
+    public async Task Commit_RemovedTopic_RefreshesPendingAcknowledgementsByName()
+    {
+        var connection = new CapturingConnection(ApiKey.ShareAcknowledge, 2)
+        {
+            ShareAcknowledgeResponses = new Queue<ShareAcknowledgeResponse>(
+            [
+                CreateAcknowledgeResponse((0, ErrorCode.RequestTimedOut)),
+                CreateAcknowledgeResponse((0, ErrorCode.None))
+            ])
+        };
+        await using Fixture fixture = CreateFixture(connection);
+        PrepareForPoll(fixture.Consumer);
+        fixture.Consumer.Acknowledge(CreateRecord());
+        fixture.MetadataManager.SetConsumerTopicProvider(static () => ["new-topic"]);
+        var scopedMetadata = new MetadataResponse
+        {
+            Brokers = [new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 }],
+            Topics = []
+        };
+        fixture.MetadataManager.Metadata.Update(scopedMetadata);
+
+        // Evict the old topic as soon as retry metadata is published, before the next request.
+        using IDisposable registration = fixture.MetadataManager.AddBrokerCountDiscoveredCallback(_ =>
+        {
+            if (connection.ShareAcknowledgeRequests.Count == 1)
+            {
+                fixture.MetadataManager.Metadata.Update(scopedMetadata);
+            }
+        });
+
+        await fixture.Consumer.CommitAsync();
+
+        await Assert.That(connection.MetadataRequests).Count().IsEqualTo(2);
+        foreach (MetadataRequest request in connection.MetadataRequests)
+        {
+            await Assert.That(request.Topics!.Select(static topic => topic.Name!)).IsEquivalentTo(["topic"]);
+            await Assert.That(request.AllowAutoTopicCreation).IsFalse();
+        }
+
+        await Assert.That(connection.ShareAcknowledgeRequests).Count().IsEqualTo(2);
+        foreach (ShareAcknowledgeRequest request in connection.ShareAcknowledgeRequests)
+        {
+            ShareAcknowledgeTopic topic = request.Topics.Single();
+            await Assert.That(topic.TopicId).IsEqualTo(s_topicId);
+            ShareAcknowledgePartition partition = topic.Partitions.Single();
+            await Assert.That(partition.PartitionIndex).IsEqualTo(0);
+            await Assert.That(partition.AcknowledgementBatches.Single().FirstOffset).IsEqualTo(42);
+        }
+
+        await Assert.That(HasPendingAcknowledgements(fixture.Consumer)).IsFalse();
+    }
+
+    [Test]
     public async Task Commit_UnresolvedLeader_RequeuesAndReportsPartitionFailure()
     {
         ShareAcknowledgementCommitResult[]? outcomes = null;
@@ -1172,6 +1225,90 @@ public sealed partial class ShareConsumerRenewalTests
 
         ShareAcknowledgeBatch acknowledgement = connection.ShareAcknowledgeRequest!.Topics[0].Partitions[0].AcknowledgementBatches[0];
         await Assert.That(acknowledgement.AcknowledgeTypes[0]).IsEqualTo((byte)type);
+    }
+
+    [Test]
+    [Arguments(AcknowledgeType.Accept, false, false)]
+    [Arguments(AcknowledgeType.Reject, false, true)]
+    [Arguments(AcknowledgeType.Accept, true, false)]
+    [Arguments(AcknowledgeType.Reject, true, true)]
+    public async Task Unsubscribe_RemovedTopic_RecoversOnlyOriginalAcquisition(AcknowledgeType type, bool recreated, bool batchPoll, CancellationToken cancellationToken)
+    {
+        var refreshed = new TaskCompletionSource<MetadataResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var connection = new CapturingConnection(ApiKey.ShareFetch, 2, includeShareAcknowledge: true)
+        {
+            ShareFetchResponse = CreateFetchResponse(0, 42),
+            MetadataHandler = _ => new(refreshed.Task)
+        };
+        var otherBroker = new CapturingConnection(ApiKey.ShareAcknowledge, 2);
+        await using Fixture fixture = CreateFixture(connection, secondConnection: otherBroker);
+        PrepareForPoll(fixture.Consumer);
+        EstablishSessions(fixture.Consumer, 1, 2);
+        fixture.Consumer.Subscribe("topic");
+        if (batchPoll)
+        {
+            await using var poll = fixture.Consumer.PollBatchesAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
+            await Assert.That(await poll.MoveNextAsync()).IsTrue();
+            ShareConsumeBatch<string, string> batch = poll.Current;
+            foreach (ShareBatchRecord<string, string> record in batch)
+            {
+                batch.Acknowledge(record, type);
+            }
+        }
+        else
+        {
+            await using var poll = fixture.Consumer.PollAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
+            await Assert.That(await poll.MoveNextAsync()).IsTrue();
+            fixture.Consumer.Acknowledge(poll.Current, type);
+        }
+
+        fixture.Consumer.Subscribe("replacement");
+        MetadataResponse recovered = BufferedLeaderMetadata(1, recreated ? Guid.NewGuid() : s_topicId);
+        Guid replacementId = Guid.NewGuid();
+        fixture.MetadataManager.Metadata.Update(new MetadataResponse
+        {
+            Brokers = recovered.Brokers,
+            Topics = [new TopicMetadata
+            {
+                Name = "replacement",
+                TopicId = replacementId,
+                Partitions = recovered.Topics[0].Partitions,
+                ErrorCode = ErrorCode.None
+            }]
+        });
+        if (!batchPoll)
+        {
+            fixture.Consumer.Acknowledge(CreateRecord(topic: "replacement"), AcknowledgeType.Accept);
+        }
+
+        fixture.Consumer.Unsubscribe();
+        // A routine refresh evicts the other routed topic while the explicit lookup is in flight.
+        fixture.MetadataManager.Metadata.Update(new MetadataResponse { Brokers = recovered.Brokers, Topics = [] });
+        refreshed.SetResult(recovered);
+        await fixture.Consumer.DisposeAsync();
+
+        MetadataRequest lookup = connection.MetadataRequests.Single();
+        await Assert.That(lookup.Topics!.Single().Name).IsEqualTo("topic");
+        await Assert.That(lookup.AllowAutoTopicCreation).IsFalse();
+        ShareAcknowledgeRequest final = connection.ShareAcknowledgeRequests.Single();
+        await Assert.That(final.ShareSessionEpoch).IsEqualTo(ShareSessionManager.CloseEpoch);
+        var expectedIds = new List<Guid>();
+        if (!batchPoll)
+        {
+            expectedIds.Add(replacementId);
+        }
+
+        if (!recreated)
+        {
+            expectedIds.Add(s_topicId);
+            ShareAcknowledgeTopic topic = final.Topics.Single(topic => topic.TopicId == s_topicId);
+            ShareAcknowledgeBatch disposition = topic.Partitions.Single().AcknowledgementBatches.Single();
+            await Assert.That(disposition.FirstOffset).IsEqualTo(42);
+            await Assert.That(disposition.AcknowledgeTypes.Single()).IsEqualTo((byte)type);
+        }
+
+        await Assert.That(final.Topics.Select(static topic => topic.TopicId)).IsEquivalentTo(expectedIds);
+        await Assert.That(otherBroker.ShareAcknowledgeRequests.Single().ShareSessionEpoch).IsEqualTo(ShareSessionManager.CloseEpoch);
     }
 
     [Test]
@@ -1782,16 +1919,18 @@ public sealed partial class ShareConsumerRenewalTests
     }
 
     private static Task InvokeShareAcknowledgeAsync(
-        KafkaShareConsumer<string, string> consumer,
-        Dictionary<TopicPartition, List<AcknowledgementBatchData>> acknowledgements)
+        Fixture fixture,
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> acknowledgements,
+        CancellationToken cancellationToken = default)
     {
         return (Task)InvokePrivate(
-            consumer,
+            fixture.Consumer,
             "SendAcknowledgeAsync",
             1,
             acknowledgements,
             false,
-            CancellationToken.None,
+            fixture.MetadataManager.Metadata.CaptureSnapshot().Topics,
+            cancellationToken,
             false)!;
     }
 
@@ -2006,6 +2145,10 @@ public sealed partial class ShareConsumerRenewalTests
         {
             get; private set;
         }
+        internal List<MetadataRequest> MetadataRequests
+        {
+            get;
+        } = [];
         internal MetadataResponse? MetadataResponse
         {
             get; init;
@@ -2134,6 +2277,11 @@ public sealed partial class ShareConsumerRenewalTests
         {
             SendCount++;
             LastApiVersion = apiVersion;
+            if (request is MetadataRequest metadataRequest)
+            {
+                MetadataRequests.Add(metadataRequest);
+            }
+
             if (request is MetadataRequest && MetadataHandler is not null)
             {
                 OnSend?.Invoke();

@@ -43,6 +43,8 @@ public sealed partial class ShareConsumerCoordinatorTests
         refreshResponse.SetResult(CreateClusterMetadata(includeLateTopic: true));
         await coordinator.UnresolvedAssignmentRefreshTask.WaitAsync(cancellationToken);
         await Assert.That(cluster.MetadataRequests).IsEqualTo(1);
+        await Assert.That(cluster.LastMetadataRequest!.Topics!.Select(static topic => topic.TopicId!.Value))
+            .IsEquivalentTo([s_knownTopicId, s_lateTopicId]);
 
         await SendHeartbeatAsync(coordinator, cancellationToken);
 
@@ -452,7 +454,11 @@ public sealed partial class ShareConsumerCoordinatorTests
                 .Returns(_ => Heartbeat(Interlocked.Increment(ref _heartbeatRequests)));
             connection.SendAsync<MetadataRequest, MetadataResponse>(
                     Arg.Any<MetadataRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
-                .Returns(_ => Metadata(Interlocked.Increment(ref _metadataRequests)));
+                .Returns(call =>
+                {
+                    LastMetadataRequest = call.Arg<MetadataRequest>();
+                    return Metadata(Interlocked.Increment(ref _metadataRequests));
+                });
             connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
                     Arg.Any<ApiVersionsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
                 .Returns(ValueTask.FromResult(new ApiVersionsResponse
@@ -496,6 +502,11 @@ public sealed partial class ShareConsumerCoordinatorTests
             static _ => throw new InvalidOperationException("No metadata response scripted.");
 
         public int HeartbeatRequests => Volatile.Read(ref _heartbeatRequests);
+
+        public MetadataRequest? LastMetadataRequest
+        {
+            get; private set;
+        }
 
         public int MetadataRequests => Volatile.Read(ref _metadataRequests);
 

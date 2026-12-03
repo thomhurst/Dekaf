@@ -201,7 +201,7 @@ public sealed partial class ShareConsumerRenewalTests
         }
     }
 
-    private static MetadataResponse BufferedLeaderMetadata(int leader)
+    private static MetadataResponse BufferedLeaderMetadata(int leader, Guid? topicId = null)
     {
         return new()
         {
@@ -210,7 +210,7 @@ public sealed partial class ShareConsumerRenewalTests
             {
                 ErrorCode = ErrorCode.None,
                 Name = "topic",
-                TopicId = s_topicId,
+                TopicId = topicId ?? s_topicId,
                 Partitions =
                 [
                     new PartitionMetadata

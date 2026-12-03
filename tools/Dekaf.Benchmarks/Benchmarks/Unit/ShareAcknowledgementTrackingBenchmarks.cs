@@ -43,6 +43,16 @@ public class ShareAcknowledgementTrackingBenchmarks
     }
 
     [Benchmark]
+    public int RequeuePollAcknowledgements()
+    {
+        _flushTracker.TrackDeliveredRecords(_partition, 0, 0);
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> batches = _flushTracker.FlushForPoll();
+        _flushTracker.RequeueAcks(batches);
+        _flushTracker.ReturnPollBatches(batches);
+        return _flushTracker.Flush().Count;
+    }
+
+    [Benchmark]
     public int FlushBatch()
     {
         var tracker = new AcknowledgementTracker();

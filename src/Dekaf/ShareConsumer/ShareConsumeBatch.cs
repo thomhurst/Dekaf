@@ -276,18 +276,31 @@ internal sealed class ShareBatchStorage<TKey, TValue>
     private int _references = 1;
     internal readonly ShareBatchEntry<TKey, TValue>[] Entries;
 
+    private object _topic;
+    private readonly int _partition;
+
     internal ShareBatchStorage(TopicPartition partition, RecordBatch source, int capacity, ShareAcknowledgementMode mode)
     {
-        TopicPartition = partition;
+        _topic = partition.Topic;
+        _partition = partition.Partition;
         _source = source;
         _modeAndReplayStart = mode == ShareAcknowledgementMode.Explicit ? int.MinValue : 0;
         Entries = ArrayPool<ShareBatchEntry<TKey, TValue>>.Shared.Rent(Math.Max(1, capacity));
     }
 
-    internal TopicPartition TopicPartition
+    internal Metadata.TopicInfo? AcquisitionTopic
     {
-        get;
+        get
+        {
+            return _topic as Metadata.TopicInfo;
+        }
+        set
+        {
+            _topic = value ?? _topic;
+        }
     }
+
+    internal TopicPartition TopicPartition => new(_topic is Metadata.TopicInfo topic ? topic.Name : (string)_topic, _partition);
     internal long BaseOffset => _source.BaseOffset;
     internal long BaseTimestamp => _source.BaseTimestamp;
     internal long GetRecordTimestamp(long timestampDelta)

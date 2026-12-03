@@ -51,6 +51,56 @@ public sealed class ConsumerPatternSubscriptionRefreshTests
     }
 
     [Test]
+    public async Task RoutineMetadataRefresh_TracksSubscriptionAndManualAssignmentChanges()
+    {
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = CreateMetadataConnection();
+        pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(connection));
+        pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(connection));
+        await using MetadataManager metadata = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadata);
+
+        await AssertRequestedTopicsAsync([]);
+        consumer.Subscribe("orders", "payments");
+        await AssertRequestedTopicsAsync(["orders", "payments"]);
+        consumer.Subscribe(static topic => topic.StartsWith("orders", StringComparison.Ordinal));
+        await AssertRequestedTopicsAsync(null);
+        consumer.Subscribe("shipments");
+        await AssertRequestedTopicsAsync(["shipments"]);
+        consumer.Assign(new TopicPartition("sales", 0), new TopicPartition("sales", 1));
+        await AssertRequestedTopicsAsync(["sales"]);
+        consumer.IncrementalAssign([new TopicPartitionOffset("invoices", 0, 10)]);
+        await AssertRequestedTopicsAsync(["sales", "invoices"]);
+        consumer.IncrementalUnassign([new TopicPartition("sales", 0)]);
+        await AssertRequestedTopicsAsync(["sales", "invoices"]);
+        consumer.IncrementalUnassign([new TopicPartition("sales", 1)]);
+        await AssertRequestedTopicsAsync(["invoices"]);
+        consumer.Unassign();
+        await AssertRequestedTopicsAsync([]);
+        consumer.Subscribe("orders");
+        consumer.Unsubscribe();
+        await AssertRequestedTopicsAsync([]);
+
+        async Task AssertRequestedTopicsAsync(string[]? expected)
+        {
+            connection.ClearReceivedCalls();
+            await metadata.RefreshMetadataAsync();
+            MetadataRequest request = connection.ReceivedCalls()
+                .SelectMany(static call => call.GetArguments()).OfType<MetadataRequest>().Single();
+            if (expected is null)
+            {
+                await Assert.That(request.Topics).IsNull();
+                return;
+            }
+
+            await Assert.That(request.Topics).IsNotNull();
+            await Assert.That(request.Topics!.Select(static topic => topic.Name!)).IsEquivalentTo(expected);
+        }
+    }
+
+    [Test]
     public async Task FilterRefresh_AuthenticationFailure_Propagates()
     {
         IConnectionPool pool = Substitute.For<IConnectionPool>();

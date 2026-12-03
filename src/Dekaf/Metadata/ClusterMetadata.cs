@@ -314,6 +314,24 @@ public sealed class ClusterMetadata
     private volatile ClusterMetadataSnapshot _snapshot = ClusterMetadataSnapshot.Empty;
     private readonly object _writeLock = new(); // Only needed for concurrent writes (rare)
 
+    private List<IReadOnlyCollection<string>>? _inFlightOffsetTopics;
+
+    internal void RetainOffsetTopics(IReadOnlyCollection<string> topics)
+    {
+        lock (_writeLock)
+        {
+            (_inFlightOffsetTopics ??= []).Add(topics);
+        }
+    }
+
+    internal void ReleaseOffsetTopics(IReadOnlyCollection<string> topics)
+    {
+        lock (_writeLock)
+        {
+            _inFlightOffsetTopics!.Remove(topics);
+        }
+    }
+
     // Cold recovery paths can couple leader validation to dependent state updates.
     // Never await or call consumer code from a metadata writer while holding this lock.
     internal object UpdateLock => _writeLock;
@@ -478,7 +496,11 @@ public sealed class ClusterMetadata
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public BrokerNode? GetPartitionLeader(string topicName, int partition)
     {
-        ClusterMetadataSnapshot snapshot = _snapshot;
+        return GetPartitionLeader(_snapshot, topicName, partition);
+    }
+
+    internal static BrokerNode? GetPartitionLeader(ClusterMetadataSnapshot snapshot, string topicName, int partition)
+    {
         PartitionInfo? partitionInfo = GetPartitionInfo(snapshot, topicName, partition);
 
         if (partitionInfo is null)
@@ -627,6 +649,11 @@ public sealed class ClusterMetadata
     /// </param>
     public void Update(MetadataResponse response, bool mergeTopics = false)
     {
+        Update(response, mergeTopics, scope: null);
+    }
+
+    internal void Update(MetadataResponse response, bool mergeTopics, IReadOnlyList<MetadataRequestTopic>? scope)
+    {
         // Build broker dictionary outside the lock (pure transformation, no shared state)
         var brokers = new Dictionary<int, BrokerNode>(response.Brokers.Count);
         foreach (BrokerMetadata broker in response.Brokers)
@@ -681,6 +708,7 @@ public sealed class ClusterMetadata
                 var topics = new Dictionary<string, TopicInfo>(response.Topics.Count);
                 var topicsById = new Dictionary<Guid, TopicInfo>();
 
+                CopyInFlightOffsetTopics(scope, existing, topics, topicsById);
                 AddResponseTopics(response, topics, topicsById, existing, brokers);
 
                 _snapshot = new ClusterMetadataSnapshot(
@@ -690,6 +718,42 @@ public sealed class ClusterMetadata
                     brokers,
                     topics,
                     topicsById);
+            }
+        }
+    }
+
+    private void CopyInFlightOffsetTopics(
+        IReadOnlyList<MetadataRequestTopic>? scope,
+        ClusterMetadataSnapshot existing,
+        Dictionary<string, TopicInfo> topics,
+        Dictionary<Guid, TopicInfo> topicsById)
+    {
+        if (scope is null || _inFlightOffsetTopics is not { Count: > 0 })
+        {
+            return;
+        }
+
+        // Check at publication time: an offset request may have started after the refresh was sent.
+        foreach (IReadOnlyCollection<string> group in _inFlightOffsetTopics)
+        {
+            foreach (string name in group)
+            {
+                if (existing.Topics.TryGetValue(name, out TopicInfo? retained)
+                    && existing.TopicsById.TryGetValue(retained.TopicId, out TopicInfo? byId)
+                    && byId.Name == name)
+                {
+                    topics[name] = retained;
+                    topicsById[retained.TopicId] = retained;
+                }
+            }
+        }
+
+        // The broker's response is authoritative for every requested name, even an omitted one.
+        foreach (MetadataRequestTopic requested in scope)
+        {
+            if (requested.Name is { } name && topics.Remove(name, out TopicInfo? retained))
+            {
+                topicsById.Remove(retained.TopicId);
             }
         }
     }
@@ -706,6 +770,12 @@ public sealed class ClusterMetadata
     {
         foreach (TopicMetadata topic in response.Topics)
         {
+            // A lookup by ID returns a null name (decoded as empty) for an unknown ID.
+            if (topic.Name.Length == 0 && topic.TopicId != Guid.Empty)
+            {
+                continue;
+            }
+
             bool topicIdentityUnchanged = existing.Topics.TryGetValue(topic.Name, out TopicInfo? existingTopic)
                 && existingTopic.TopicId == topic.TopicId;
             if (topics.TryGetValue(topic.Name, out TopicInfo? replacedTopic)

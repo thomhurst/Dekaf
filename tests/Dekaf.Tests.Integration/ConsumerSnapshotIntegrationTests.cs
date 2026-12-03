@@ -355,6 +355,11 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
             .BuildAsync().ConfigureAwait(false);
         firstConsumer.Subscribe(topic);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        // The first heartbeat can join the group before the broker assigns its partitions.
+        ConsumeResult<string, string>? firstResult = await firstConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token)
+            .ConfigureAwait(false);
+        await Assert.That(firstResult).IsNotNull();
+
         await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = firstConsumer.ConsumeSnapshotAsync(timeout.Token).GetAsyncEnumerator();
         await Assert.That(await snapshot.MoveNextAsync()).IsTrue();
 

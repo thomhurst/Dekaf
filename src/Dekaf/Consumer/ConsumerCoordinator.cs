@@ -354,7 +354,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         _isDisposed = () => Volatile.Read(ref _disposed) != 0;
         _heartbeatIntervalMs = options.HeartbeatIntervalMs;
         _unresolvedRefresher = new UnresolvedAssignmentMetadataRefresher(
-            metadataManager, _logger, options.RetryBackoffMs, options.RetryBackoffMaxMs);
+            RefreshAssignmentMetadataAsync, _logger, options.RetryBackoffMs, options.RetryBackoffMaxMs);
         _maxPollIntervalStopwatchTicks = options.MaxPollIntervalMs * Stopwatch.Frequency / 1000;
         _lastPollTimestamp = Stopwatch.GetTimestamp();
     }
@@ -2251,6 +2251,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         // only while the coordinator is unreachable, when every other commit would fail too; each
         // waiter is bounded by its own token, and the holder finishes within one backoff step of
         // the coordinator coming back.
+        string[]? retainedTopics = null;
         await _commitLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -2315,7 +2316,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 RemoveEmptyTopicGroups(_commitTopicGroups);
 
                 OffsetTopicIdRequestMap? topicIdMap = offsetCommitVersion >= OffsetCommitRequest.TopicIdVersion
-                    ? new OffsetTopicIdRequestMap(_metadataManager.Metadata, _commitTopicGroups.Count)
+                    ? _metadataManager.CreateConsumerOffsetTopicIdMap(_commitTopicGroups.Keys, ref retainedTopics)
                     : null;
                 var topicOffsets = new List<OffsetCommitRequestTopic>(_commitTopicGroups.Count);
                 foreach (KeyValuePair<string, List<OffsetCommitRequestPartition>> kvp in _commitTopicGroups)
@@ -2323,7 +2324,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                     topicOffsets.Add(new OffsetCommitRequestTopic
                     {
                         Name = kvp.Key,
-                        TopicId = topicIdMap?.AddTopic(kvp.Key, "OffsetCommit") ?? Guid.Empty,
+                        TopicId = topicIdMap?.AddTopic(kvp.Key, "OffsetCommit", _commitTopicGroups.Keys) ?? Guid.Empty,
                         Partitions = kvp.Value
                     });
                 }
@@ -2407,7 +2408,8 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                                     : string.Empty),
                                 isRetriable: staleMemberEpoch || partition.ErrorCode.IsRetriable())
                             {
-                                GroupId = _options.GroupId
+                                GroupId = _options.GroupId,
+                                OffsetRequestTopics = retainedTopics
                             };
                         }
                     }
@@ -2425,6 +2427,11 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         }
         finally
         {
+            if (retainedTopics is not null)
+            {
+                _metadataManager.Metadata.ReleaseOffsetTopics(retainedTopics);
+            }
+
             _commitLock.Release();
         }
     }
@@ -2508,6 +2515,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             // membership recovery, retry delay, and every network request to one aggregate deadline.
             await _fetchLock.WaitAsync(operationToken).ConfigureAwait(false);
             bool fetchLockHeld = true;
+            string[]? retainedTopics = null;
             try
             {
                 for (int unstableAttempts = 1; ; unstableAttempts++)
@@ -2568,7 +2576,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                             RemoveEmptyTopicGroups(_fetchTopicGroups);
 
                             OffsetTopicIdRequestMap? topicIdMap = offsetFetchVersion >= OffsetFetchRequest.TopicIdVersion
-                                ? new OffsetTopicIdRequestMap(_metadataManager.Metadata, _fetchTopicGroups.Count)
+                                ? _metadataManager.CreateConsumerOffsetTopicIdMap(_fetchTopicGroups.Keys, ref retainedTopics)
                                 : null;
                             var topicPartitions = new List<OffsetFetchRequestTopic>(_fetchTopicGroups.Count);
                             foreach (KeyValuePair<string, List<int>> kvp in _fetchTopicGroups)
@@ -2576,7 +2584,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                                 topicPartitions.Add(new OffsetFetchRequestTopic
                                 {
                                     Name = kvp.Key,
-                                    TopicId = topicIdMap?.AddTopic(kvp.Key, "OffsetFetch") ?? Guid.Empty,
+                                    TopicId = topicIdMap?.AddTopic(kvp.Key, "OffsetFetch", _fetchTopicGroups.Keys) ?? Guid.Empty,
                                     PartitionIndexes = kvp.Value
                                 });
                             }
@@ -2655,7 +2663,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                                                 continue;
                                             }
 
-                                            throw CreatePartitionFetchException(topic.Name, partition);
+                                            throw CreatePartitionFetchException(topic.Name, partition, null);
                                         }
 
                                         if (partition.CommittedOffset >= 0)
@@ -2690,7 +2698,8 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                                             $"OffsetFetch failed for group: {group.ErrorCode}",
                                             isRetriable)
                                         {
-                                            GroupId = _options.GroupId
+                                            GroupId = _options.GroupId,
+                                            OffsetRequestTopics = retainedTopics
                                         };
                                     }
 
@@ -2712,7 +2721,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                                                     continue;
                                                 }
 
-                                                throw CreatePartitionFetchException(topicName, partition);
+                                                throw CreatePartitionFetchException(topicName, partition, retainedTopics);
                                             }
 
                                             if (partition.CommittedOffset >= 0)
@@ -2814,6 +2823,11 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             }
             finally
             {
+                if (retainedTopics is not null)
+                {
+                    _metadataManager.Metadata.ReleaseOffsetTopics(retainedTopics);
+                }
+
                 if (fetchLockHeld)
                 {
                     _fetchLock.Release();
@@ -2847,13 +2861,14 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
     // UNSTABLE_OFFSET_COMMIT is waited out by FetchOffsetsAsync until its deadline, so the
     // request retry (bounded, and rediscovering the coordinator) must not consume it.
-    private GroupException CreatePartitionFetchException(string topic, OffsetFetchResponsePartition partition)
+    private GroupException CreatePartitionFetchException(string topic, OffsetFetchResponsePartition partition, string[]? requestedTopics)
     {
         return new(partition.ErrorCode,
             $"OffsetFetch failed for {topic}-{partition.PartitionIndex}: {partition.ErrorCode}",
             isRetriable: partition.ErrorCode != ErrorCode.UnstableOffsetCommit && partition.ErrorCode.IsRetriable())
         {
-            GroupId = _options.GroupId
+            GroupId = _options.GroupId,
+            OffsetRequestTopics = requestedTopics
         };
     }
 
@@ -3724,6 +3739,37 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         }
 
         return ownedTopicPartitions;
+    }
+
+    internal IEnumerable<string> GetRegexMetadataTopics()
+    {
+        HashSet<TopicPartition> assignment;
+        ConsumerGroupHeartbeatAssignment? pending;
+        lock (_assignmentStateLock)
+        {
+            assignment = _assignedPartitions;
+            pending = _unresolvedAssignment;
+        }
+
+        IEnumerable<string> assignedTopics = MetadataManager.GetConsumerTopics([], assignment);
+        return pending is null
+            ? assignedTopics
+            : PendingAssignmentTopics.IncludeResolvedNames(assignedTopics, _metadataManager.Metadata.CaptureSnapshot(),
+                pending.AssignedTopicPartitions.Select(static topic => topic.TopicId));
+    }
+
+    private ValueTask RefreshAssignmentMetadataAsync(CancellationToken cancellationToken)
+    {
+        ConsumerGroupHeartbeatAssignment? pending = _unresolvedAssignment;
+        if (pending is null)
+        {
+            // A deferred offset lookup needs fresh metadata for the current subscription and assignment.
+            return _metadataManager.RefreshMetadataAsync(cancellationToken);
+        }
+
+        // A broker-side regex subscription learns names only after resolving the assigned IDs.
+        Guid[] topicIds = pending.AssignedTopicPartitions.Select(static topic => topic.TopicId).ToArray();
+        return _metadataManager.RefreshAssignmentMetadataAsync(topicIds, cancellationToken);
     }
 
     /// <summary>

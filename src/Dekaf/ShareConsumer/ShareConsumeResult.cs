@@ -1,3 +1,4 @@
+using Dekaf.Metadata;
 using Dekaf.Serialization;
 
 namespace Dekaf.ShareConsumer;
@@ -20,6 +21,18 @@ public sealed class ShareConsumeResult<TKey, TValue>
     private object _topicOrBatchOwner = null!;
     private byte _acknowledgement = (byte)AcknowledgeType.Accept;
     private int _partitionOrGeneration;
+
+    internal TopicInfo? AcquisitionTopic
+    {
+        get
+        {
+            return _topicOrBatchOwner is ShareRecordBatchOwner owner ? owner.AcquisitionTopic : _topicOrBatchOwner as TopicInfo;
+        }
+        init
+        {
+            _topicOrBatchOwner = value ?? _topicOrBatchOwner;
+        }
+    }
 
     internal ShareRecordBatchOwner? BatchOwner
     {
@@ -79,7 +92,12 @@ public sealed class ShareConsumeResult<TKey, TValue>
     {
         get
         {
-            return _topicOrBatchOwner is ShareRecordBatchOwner owner ? owner.Topic : (string)_topicOrBatchOwner;
+            return _topicOrBatchOwner switch
+            {
+                ShareRecordBatchOwner owner => owner.Topic,
+                TopicInfo topic => topic.Name,
+                _ => (string)_topicOrBatchOwner
+            };
         }
         init
         {

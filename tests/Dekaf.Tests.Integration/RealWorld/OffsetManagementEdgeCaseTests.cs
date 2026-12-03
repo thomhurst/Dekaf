@@ -640,9 +640,8 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
     }
 
     [Test]
-    public async Task SeekToEnd_ConsumesOnlyNewMessages()
+    public async Task AutoOffsetResetLatest_ConsumesOnlyNewMessages()
     {
-        // Arrange
         string topic = await KafkaContainer.CreateTestTopicAsync();
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
@@ -651,8 +650,8 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        // Produce initial messages that should NOT be seen by a Latest consumer
-        for (int i = 0; i < 5; i++)
+        const int ExistingRecordCount = 5;
+        for (int i = 0; i < ExistingRecordCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -662,46 +661,35 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
             }, CancellationToken.None);
         }
 
-        // Consumer with AutoOffsetReset.Latest — skips existing messages
         await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-seek-end")
             .WithGroupId($"test-group-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Latest)
+            .WithPartitionEof()
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
 
         consumer.Subscribe(topic);
 
-        // Start consuming in background — this triggers group join and waits for new messages
-        ConsumeResult<string, string>? received = null;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using IAsyncEnumerator<ConsumeResult<string, string>> records = consumer.ConsumeAsync(cts.Token).GetAsyncEnumerator();
 
-        var consumeTask = Task.Run(async () =>
-        {
-            await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token).ConfigureAwait(false))
-            {
-                received = msg;
-                return;
-            }
-        });
+        await Assert.That(await records.MoveNextAsync()).IsTrue();
+        await Assert.That(records.Current.IsPartitionEof).IsTrue();
+        await Assert.That(records.Current.Offset).IsEqualTo(ExistingRecordCount);
 
-        // Give consumer time to join the group and be assigned partitions at Latest offset
-        await Task.Delay(5000).ConfigureAwait(false);
-
-        // Produce a new message after consumer has joined at Latest
         await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "key-new",
             Value = "value-new"
-        }, CancellationToken.None);
+        }, cts.Token);
 
-        // Wait for the consumer to receive the message
-        await consumeTask.ConfigureAwait(false);
-
-        // Assert - should only see the new message (old messages were before consumer joined)
-        await Assert.That(received).IsNotNull();
-        await Assert.That(received!.Value.Key).IsEqualTo("key-new");
-        await Assert.That(received.Value.Value).IsEqualTo("value-new");
+        await Assert.That(await records.MoveNextAsync()).IsTrue();
+        ConsumeResult<string, string> received = records.Current;
+        await Assert.That(received.IsPartitionEof).IsFalse();
+        await Assert.That(received.Offset).IsEqualTo(ExistingRecordCount);
+        await Assert.That(received.Key).IsEqualTo("key-new");
+        await Assert.That(received.Value).IsEqualTo("value-new");
     }
 }

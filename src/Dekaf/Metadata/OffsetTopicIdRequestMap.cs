@@ -15,17 +15,20 @@ internal sealed class OffsetTopicIdRequestMap
     public OffsetTopicIdRequestMap(ClusterMetadata metadata, int topicCount)
     {
         _metadata = metadata;
-        _requestSnapshot = metadata.CaptureSnapshot();
         _unmatchedTopics = new Dictionary<Guid, string>(topicCount);
+        _requestSnapshot = metadata.CaptureSnapshot();
     }
 
-    public Guid AddTopic(string topicName, string operation)
+    public Guid AddTopic(string topicName, string operation, IEnumerable<string>? requestedTopics = null)
     {
         if (!_requestSnapshot.Topics.TryGetValue(topicName, out TopicInfo? topic)
             || topic.TopicId == Guid.Empty)
         {
-            throw CreateUnknownTopicIdException(
-                $"{operation} requires a topic ID for '{topicName}', but metadata has no current mapping");
+            string message = $"{operation} requires a topic ID for '{topicName}', but metadata has no current mapping";
+            throw new KafkaException(ErrorCode.UnknownTopicId, message)
+            {
+                OffsetRequestTopics = requestedTopics?.ToArray()
+            };
         }
 
         if (!_unmatchedTopics.TryAdd(topic.TopicId, topicName))

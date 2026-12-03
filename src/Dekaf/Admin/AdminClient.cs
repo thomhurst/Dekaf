@@ -1114,30 +1114,21 @@ public sealed partial class AdminClient :
             return new Dictionary<Guid, TopicDescription>();
         }
 
-        var topics = new MetadataRequestTopic[ids.Count];
-        for (int i = 0; i < ids.Count; i++)
-        {
-            topics[i] = new MetadataRequestTopic { TopicId = ids[i] };
-        }
+        var request = MetadataRequest.ForTopicIds(ids);
 
         return await WithRetryAsync(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
             using KafkaConnectionLease connectionLease = await LeaseAnyBrokerConnectionAsync(attemptToken).ConfigureAwait(false);
             IKafkaConnection connection = connectionLease.Connection;
-            const short MinimumTopicIdVersion = 10;
             short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 connection,
                 Protocol.ApiKey.Metadata,
-                MinimumTopicIdVersion,
+                MetadataRequest.MinTopicIdLookupVersion,
                 MetadataRequest.HighestSupportedVersion);
 
             MetadataResponse response = await connection.SendAsync<MetadataRequest, MetadataResponse>(
-                new MetadataRequest
-                {
-                    Topics = topics,
-                    AllowAutoTopicCreation = false
-                },
+                request,
                 apiVersion,
                 attemptToken).ConfigureAwait(false);
 

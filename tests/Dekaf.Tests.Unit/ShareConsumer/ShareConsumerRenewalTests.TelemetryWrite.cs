@@ -56,7 +56,7 @@ public sealed partial class ShareConsumerRenewalTests
         }
 
         using var requestCancellation = new CancellationTokenSource();
-        Task request = InvokeTelemetryRequest(fixture.Consumer, kind, requestCancellation.Token);
+        Task request = InvokeTelemetryRequest(fixture, kind, requestCancellation.Token);
         bool canceled = false;
         try
         {
@@ -101,7 +101,7 @@ public sealed partial class ShareConsumerRenewalTests
         await Assert.That(ShareMetricValue(metrics, "acknowledgements.error.total")).IsEqualTo(afterWrite ? acknowledgements : 0d);
 
         // The same broker state must reset after either canceled attempt.
-        await InvokeTelemetryRequest(fixture.Consumer, kind, cancellationToken);
+        await InvokeTelemetryRequest(fixture, kind, cancellationToken);
         await Assert.That(ShareMetricValue(metrics, "fetch.total")).IsEqualTo(fetches * (afterWrite ? 2 : 1));
         await Assert.That(ShareMetricValue(metrics, "acknowledgements.send.total")).IsEqualTo(acknowledgements * (afterWrite ? 2 : 1));
         await Assert.That(ShareMetricValue(metrics, "acknowledgements.error.total")).IsEqualTo(afterWrite ? acknowledgements : 0d);
@@ -163,7 +163,7 @@ public sealed partial class ShareConsumerRenewalTests
     }
 
     private static Task InvokeTelemetryRequest(
-        KafkaShareConsumer<string, string> consumer, TelemetryRequestKind kind, CancellationToken cancellationToken)
+        Fixture fixture, TelemetryRequestKind kind, CancellationToken cancellationToken)
     {
         var partition = new TopicPartition("topic", 0);
         var acknowledgements = new Dictionary<TopicPartition, List<AcknowledgementBatchData>>();
@@ -175,11 +175,11 @@ public sealed partial class ShareConsumerRenewalTests
 
         return kind switch
         {
-            TelemetryRequestKind.StandaloneAcknowledgements => (Task)InvokePrivate(
-                consumer, "SendAcknowledgeAsync", 1, acknowledgements, false, cancellationToken, false)!,
+            TelemetryRequestKind.StandaloneAcknowledgements => InvokeShareAcknowledgeAsync(
+                fixture, acknowledgements, cancellationToken),
             TelemetryRequestKind.SessionClose => (Task)InvokePrivate(
-                consumer, "CloseSessionForBrokerAsync", 1, new List<TopicPartition> { partition }, cancellationToken)!,
-            _ => (Task)InvokePrivate(consumer, "SendShareFetchForPartitionsAsync", 1,
+                fixture.Consumer, "CloseSessionForBrokerAsync", 1, new List<TopicPartition> { partition }, cancellationToken)!,
+            _ => (Task)InvokePrivate(fixture.Consumer, "SendShareFetchForPartitionsAsync", 1,
                 new List<TopicPartition> { partition }, acknowledgements, cancellationToken)!
         };
     }

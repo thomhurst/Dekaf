@@ -9,6 +9,30 @@ namespace Dekaf.Tests.Integration;
 public class PatternSubscriptionTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     [Test]
+    [SupportsKafka(410)]
+    public async Task ServerPatternSubscription_ResolvesAssignedTopicAfterBootstrap(CancellationToken cancellationToken)
+    {
+        string prefix = $"server-pattern-{Guid.NewGuid():N}";
+        await using Consumer.IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId(prefix)
+            .WithAutoOffsetReset(Consumer.AutoOffsetReset.Earliest)
+            .SubscribeToPattern(prefix + "-.*")
+            .BuildAsync(cancellationToken);
+
+        string topic = prefix + "-orders";
+        await KafkaContainer.CreateTopicAsync(topic);
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .BuildAsync(cancellationToken);
+        await producer.ProduceAsync(topic, "key", "value", cancellationToken);
+
+        Consumer.ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
+        await Assert.That(record).IsNotNull();
+        await Assert.That(record!.Value.Topic).IsEqualTo(topic);
+    }
+
+    [Test]
     public async Task PatternSubscription_MatchesExistingTopics()
     {
         string prefix = $"pattern-test-{Guid.NewGuid():N}";

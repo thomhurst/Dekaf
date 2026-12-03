@@ -42,6 +42,23 @@ internal static class PendingAssignmentTopics
         return false;
     }
 
+    // An ID lookup can finish between heartbeats. Include any newly resolved names in a
+    // routine refresh before it replaces the snapshot the next heartbeat needs.
+    internal static IEnumerable<string> IncludeResolvedNames(
+        IEnumerable<string> topics, ClusterMetadataSnapshot snapshot, IEnumerable<Guid> assignmentIds)
+    {
+        var names = new HashSet<string>(topics, StringComparer.Ordinal);
+        foreach (Guid id in assignmentIds)
+        {
+            if (snapshot.TopicsById.TryGetValue(id, out TopicInfo? topic))
+            {
+                names.Add(topic.Name);
+            }
+        }
+
+        return names;
+    }
+
     // An error entry (UNKNOWN_TOPIC_OR_PARTITION on a refresh) keeps the name with an empty ID;
     // only a non-empty different ID proves the topic was recreated.
     private static bool NamesAnotherTopic(ClusterMetadataSnapshot snapshot, string name, Guid topicId)

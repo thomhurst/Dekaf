@@ -27,6 +27,6 @@ await admin.DeleteTopicsAsync(
 
 `DescribeTopicsAsync(IEnumerable<Guid>)` returns descriptions keyed by topic ID. Each `TopicDescription` preserves both the broker-provided name and ID, including per-topic errors such as `UnknownTopicId`. Duplicate IDs are sent once. An empty sequence returns immediately.
 
-Topic-ID description requires Metadata API v10 or later. Topic-ID deletion requires DeleteTopics API v6. Dekaf throws `BrokerVersionException` before sending the operation when the connected broker does not support the required protocol version.
+Topic-ID description requires Metadata API v12 or later. Topic-ID deletion requires DeleteTopics API v6. Dekaf throws `BrokerVersionException` before sending the operation when the connected broker does not support the required protocol version.
 
 The built-in and in-memory admin clients expose these overloads through `ITopicIdAdminClient`. The `IAdminClient` extension methods preserve the normal call shape; custom admin-client implementations must implement the capability interface to support topic-ID operations. Cancellation is honored before and during network operations. Delete timeout behavior uses the existing `DeleteTopicsOptions.TimeoutMs` setting.

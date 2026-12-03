@@ -21,6 +21,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
     private IConnectionPool? _additionalBrokerRegistrationTarget;
     private readonly MetadataOptions _options;
     private readonly ILogger _logger;
+    private Func<IEnumerable<string>?>? _getConsumerTopics;
     private readonly ClusterMetadata _metadata = new();
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
     private readonly List<(string Host, int Port)> _bootstrapEndpoints;
@@ -166,6 +167,41 @@ public sealed partial class MetadataManager : IAsyncDisposable
                 _callback = null;
             }
         }
+    }
+
+    internal void SetConsumerTopicProvider(Func<IEnumerable<string>?> getTopics)
+    {
+        _getConsumerTopics = getTopics;
+    }
+
+    internal OffsetTopicIdRequestMap CreateConsumerOffsetTopicIdMap(IReadOnlyCollection<string> topics, ref string[]? retainedTopics)
+    {
+        if (_getConsumerTopics is not null && retainedTopics is null)
+        {
+            // Fetch recovery releases its lock and another operation can reuse the pooled groups.
+            // Keep the names stable through backoff while each attempt captures fresh identities.
+            retainedTopics = topics.ToArray();
+            _metadata.RetainOffsetTopics(retainedTopics);
+        }
+
+        return new OffsetTopicIdRequestMap(_metadata, topics.Count);
+    }
+
+    internal static IEnumerable<string> GetConsumerTopics(
+        IReadOnlyCollection<string> subscription, IReadOnlyCollection<TopicPartition> assignment)
+    {
+        if (assignment.Count == 0)
+        {
+            return subscription;
+        }
+
+        var topics = new HashSet<string>(subscription, StringComparer.Ordinal);
+        foreach (TopicPartition partition in assignment)
+        {
+            topics.Add(partition.Topic);
+        }
+
+        return topics;
     }
 
     internal MetadataOptions Options => _options;
@@ -1345,6 +1381,17 @@ public sealed partial class MetadataManager : IAsyncDisposable
             cancellationToken);
     }
 
+    internal ValueTask RefreshAssignmentMetadataAsync(Guid[] topicIds, CancellationToken cancellationToken)
+    {
+        return RefreshMetadataAsyncCore(
+            topics: null,
+            forceRefresh: true,
+            BootstrapResolutionFailureMode.PublicException,
+            allowAutoTopicCreation: false,
+            cancellationToken,
+            MetadataRequest.ForTopicIds(topicIds));
+    }
+
     private ValueTask RefreshRoutineMetadataAsync(
         BootstrapResolutionFailureMode bootstrapResolutionFailureMode,
         CancellationToken cancellationToken)
@@ -1362,7 +1409,8 @@ public sealed partial class MetadataManager : IAsyncDisposable
         bool forceRefresh,
         BootstrapResolutionFailureMode bootstrapResolutionFailureMode,
         bool allowAutoTopicCreation,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        MetadataRequest? assignmentLookup = null)
     {
         if (Volatile.Read(ref _disposed) != 0)
         {
@@ -1376,8 +1424,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
         {
             // Re-check cache after acquiring lock — another thread may have refreshed
             // the metadata we need while we were waiting for the lock, avoiding a
-            // redundant network request. Routine refreshes must always fetch broker metadata,
-            // even when the producer has not looked up any topics yet.
+            // redundant network request. Routine refreshes always fetch current broker metadata.
             if (!forceRefresh && topics is not null && AllTopicsCached(topics))
             {
                 LogMetadataRefreshSkippedCacheHit();
@@ -1386,7 +1433,10 @@ public sealed partial class MetadataManager : IAsyncDisposable
 
             try
             {
-                await RefreshMetadataInternalAsync(topics, allowAutoTopicCreation, cancellationToken)
+                MetadataRequest? lookup = topics is null
+                    ? assignmentLookup
+                    : MetadataRequest.ForTopics(topics, allowAutoTopicCreation);
+                await RefreshMetadataInternalAsync(lookup, cancellationToken)
                     .ConfigureAwait(false);
             }
             catch (BootstrapResolutionPendingException ex) when (bootstrapResolutionFailureMode != BootstrapResolutionFailureMode.Pending)
@@ -1422,18 +1472,25 @@ public sealed partial class MetadataManager : IAsyncDisposable
         return true;
     }
 
-    private MetadataRequest CreateMetadataRequest(IEnumerable<string>? topics, bool allowAutoTopicCreation)
+    private MetadataRequest CreateRefreshRequest(MetadataRequest? lookup, short version)
     {
-        if (topics is not null)
+        // Metadata v10 and v11 carry the ID field, but brokers first support lookup by ID in v12.
+        // During a rolling upgrade, an older broker can still resolve subscribed names.
+        if (lookup is not null &&
+            (version >= MetadataRequest.MinTopicIdLookupVersion || lookup.Topics is not [{ TopicId: not null }, ..]))
         {
-            return MetadataRequest.ForTopics(topics, allowAutoTopicCreation);
+            return lookup;
         }
 
-        // Use the latest snapshot so the request includes completed lookups.
-        // Maintenance must not recreate a deleted topic or create a name used only for inspection.
-        return ProducerTopicIdleMs.HasValue
-            ? MetadataRequest.ForTopics(GetActiveProducerTopics(), allowAutoTopicCreation: false)
-            : MetadataRequest.ForAllTopics();
+        if (ProducerTopicIdleMs.HasValue)
+        {
+            return MetadataRequest.ForTopics(GetActiveProducerTopics(), allowAutoTopicCreation: false);
+        }
+
+        IEnumerable<string>? topics = _getConsumerTopics?.Invoke();
+        return topics is null
+            ? MetadataRequest.ForAllTopics()
+            : MetadataRequest.ForTopics(topics, allowAutoTopicCreation: lookup is null && _options.AllowAutoTopicCreation);
     }
 
     private IEnumerable<string> GetActiveProducerTopics()
@@ -1449,8 +1506,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
     }
 
     private async ValueTask RefreshMetadataInternalAsync(
-        IEnumerable<string>? topics,
-        bool allowAutoTopicCreation,
+        MetadataRequest? lookup,
         CancellationToken cancellationToken)
     {
         Exception? lastException = null;
@@ -1461,7 +1517,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
         if (_options.MetadataRecoveryStrategy == MetadataRecoveryStrategy.Rebootstrap
             && TryConsumeMetadataRebootstrapRequest())
         {
-            if (await ExecuteRebootstrapAsync(topics, allowAutoTopicCreation, cancellationToken).ConfigureAwait(false))
+            if (await ExecuteRebootstrapAsync(lookup, cancellationToken).ConfigureAwait(false))
             {
                 _hasSuccessfulRefresh = true;
                 return;
@@ -1510,7 +1566,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                         MetadataRequest.HighestSupportedVersion)
                     : _metadataApiVersion;
 
-                MetadataRequest request = CreateMetadataRequest(topics, allowAutoTopicCreation);
+                MetadataRequest request = CreateRefreshRequest(lookup, metadataApiVersion);
 
                 MetadataResponse response = await connection.SendAsync<MetadataRequest, MetadataResponse>(
                     request,
@@ -1531,9 +1587,8 @@ public sealed partial class MetadataManager : IAsyncDisposable
                         && !retryRequestedRebootstrap)
                     {
                         bool rebootstrapped = await TryRebootstrapImmediateAsync(
-                            topics,
-                            cancellationToken,
-                            allowAutoTopicCreation).ConfigureAwait(false);
+                            lookup,
+                            cancellationToken).ConfigureAwait(false);
                         if (rebootstrapped)
                         {
                             ResetAllBrokersUnavailableTimestamp();
@@ -1572,9 +1627,8 @@ public sealed partial class MetadataManager : IAsyncDisposable
                     RegisterBroker(broker.NodeId, broker.Host, broker.Port);
                 }
 
-                // A lookup merges its topics. A routine refresh covers the whole working set
-                // and replaces it, including when that set is empty.
-                _metadata.Update(response, mergeTopics: topics is not null);
+                // Explicit lookups merge. Routine refreshes replace the entire working set.
+                _metadata.Update(response, mergeTopics: lookup is not null, scope: request.Topics);
 
                 UpdateMetadataClusterId(response.ClusterId);
                 PublishBrokerStatusSnapshot(response.Brokers);
@@ -1632,9 +1686,8 @@ public sealed partial class MetadataManager : IAsyncDisposable
             else
             {
                 bool rebootstrapped = await TryRebootstrapAsync(
-                    topics,
-                    cancellationToken,
-                    allowAutoTopicCreation).ConfigureAwait(false);
+                    lookup,
+                    cancellationToken).ConfigureAwait(false);
                 if (rebootstrapped)
                 {
                     _hasSuccessfulRefresh = true;
@@ -1754,9 +1807,8 @@ public sealed partial class MetadataManager : IAsyncDisposable
     /// Only triggers after the configured delay has elapsed since all brokers became unavailable.
     /// </summary>
     internal async ValueTask<bool> TryRebootstrapAsync(
-        IEnumerable<string>? topics,
-        CancellationToken cancellationToken,
-        bool? allowAutoTopicCreation = null)
+        MetadataRequest? lookup,
+        CancellationToken cancellationToken)
     {
         long now = Dekaf.MonotonicClock.GetMilliseconds();
 
@@ -1774,10 +1826,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
         }
 
         LogRebootstrapTriggered(elapsedMs);
-        return await ExecuteRebootstrapAsync(
-            topics,
-            allowAutoTopicCreation ?? _options.AllowAutoTopicCreation,
-            cancellationToken).ConfigureAwait(false);
+        return await ExecuteRebootstrapAsync(lookup, cancellationToken).ConfigureAwait(false);
     }
 
     // Atomically set the timestamp only if it hasn't been set yet (compare-and-set from 0).
@@ -1797,15 +1846,11 @@ public sealed partial class MetadataManager : IAsyncDisposable
     /// Called when a broker returns <see cref="ErrorCode.RebootstrapRequired"/> in a MetadataResponse.
     /// </summary>
     internal async ValueTask<bool> TryRebootstrapImmediateAsync(
-        IEnumerable<string>? topics,
-        CancellationToken cancellationToken,
-        bool? allowAutoTopicCreation = null)
+        MetadataRequest? lookup,
+        CancellationToken cancellationToken)
     {
         LogBrokerInitiatedRebootstrap();
-        return await ExecuteRebootstrapAsync(
-            topics,
-            allowAutoTopicCreation ?? _options.AllowAutoTopicCreation,
-            cancellationToken).ConfigureAwait(false);
+        return await ExecuteRebootstrapAsync(lookup, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1814,8 +1859,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
     /// advances to the next endpoint without recursively triggering another rebootstrap.
     /// </summary>
     private async ValueTask<bool> ExecuteRebootstrapAsync(
-        IEnumerable<string>? topics,
-        bool allowAutoTopicCreation,
+        MetadataRequest? lookup,
         CancellationToken cancellationToken)
     {
         // Re-resolve DNS for each original bootstrap server
@@ -1877,7 +1921,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                         MetadataRequest.HighestSupportedVersion)
                     : _metadataApiVersion;
 
-                MetadataRequest request = CreateMetadataRequest(topics, allowAutoTopicCreation);
+                MetadataRequest request = CreateRefreshRequest(lookup, metadataApiVersion);
 
                 MetadataResponse response = await connection.SendAsync<MetadataRequest, MetadataResponse>(
                     request,
@@ -1915,7 +1959,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                     RegisterBroker(broker.NodeId, broker.Host, broker.Port);
                 }
 
-                _metadata.Update(response, mergeTopics: topics is not null);
+                _metadata.Update(response, mergeTopics: lookup is not null, scope: request.Topics);
                 UpdateMetadataClusterId(response.ClusterId);
                 PublishBrokerStatusSnapshot(response.Brokers);
 

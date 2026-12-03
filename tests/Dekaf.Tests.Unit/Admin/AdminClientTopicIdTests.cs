@@ -26,7 +26,7 @@ public sealed class AdminClientTopicIdTests
     }
 
     [Test]
-    public async Task DescribeTopicsAsync_DeduplicatesIdsAndUsesMetadataV10()
+    public async Task DescribeTopicsAsync_DeduplicatesIdsAndUsesNegotiatedMetadataVersion()
     {
         await using var context = new AdminTestContext();
         context.EnqueueMetadataResponse(MetadataResponseFor(
@@ -111,20 +111,22 @@ public sealed class AdminClientTopicIdTests
         await using var context = new AdminTestContext();
         context.EnqueueMetadataResponse(MetadataResponseFor(
             Topic("missing", Guid.Empty, ErrorCode.UnknownTopicOrPartition),
-            Topic("bad name", Guid.Empty, ErrorCode.InvalidTopicException)));
+            Topic("bad name", Guid.Empty, ErrorCode.InvalidTopicException),
+            Topic(string.Empty, Guid.Empty, ErrorCode.InvalidTopicException)));
         IAdminClient admin = context.Client;
 
         IReadOnlyDictionary<string, TopicDescription> result = await admin.DescribeTopicsAsync(
-            ["missing", "bad name"],
+            ["missing", "bad name", string.Empty],
             new DescribeTopicsOptions { AllowAutoTopicCreation = false });
 
         MetadataRequest request = context.MetadataRequests.Single();
         await Assert.That(request.AllowAutoTopicCreation).IsFalse();
-        await Assert.That(request.Topics!.Count).IsEqualTo(2);
+        await Assert.That(request.Topics!.Count).IsEqualTo(3);
         await Assert.That(request.Topics[0].Name).IsEqualTo("missing");
         await Assert.That(request.Topics[1].Name).IsEqualTo("bad name");
         await Assert.That(result["missing"].ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
         await Assert.That(result["bad name"].ErrorCode).IsEqualTo(ErrorCode.InvalidTopicException);
+        await Assert.That(result[string.Empty].ErrorCode).IsEqualTo(ErrorCode.InvalidTopicException);
     }
 
     [Test]
@@ -167,9 +169,9 @@ public sealed class AdminClientTopicIdTests
     }
 
     [Test]
-    public async Task DescribeTopicsAsync_BrokerBeforeMetadataV10_ThrowsBrokerVersionException()
+    public async Task DescribeTopicsAsync_BrokerBeforeMetadataV12_ThrowsBrokerVersionException()
     {
-        await using var context = new AdminTestContext(metadataMaxVersion: 9);
+        await using var context = new AdminTestContext(metadataMaxVersion: 11);
 
         async Task Act()
         {
