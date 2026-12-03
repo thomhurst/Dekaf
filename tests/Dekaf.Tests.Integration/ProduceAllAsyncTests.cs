@@ -128,6 +128,9 @@ public class ProduceAllAsyncTests(KafkaTestContainer kafka) : KafkaIntegrationTe
             .AddInterceptor(interceptor)
             .BuildAsync())
         {
+            // Exercise cancellation after the first appends. A cold topic lookup is
+            // cancellable before append and would legitimately prevent those deliveries.
+            await producer.GetPartitionsForAsync(topic);
             var messages = Enumerable.Range(0, 6)
                 .Select(i => ((string?)$"key-{i}", $"value-{i}"))
                 .ToList();

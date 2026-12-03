@@ -45,6 +45,42 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     }
 
     [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    public async Task ProduceAsync_DuringFirstLookup_KeepsOrderAcrossCancellation(
+        int cancelledIndex, CancellationToken cancellationToken)
+    {
+        string topic = $"cold-produce-{Guid.NewGuid():N}";
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithAllowAutoCreateTopics(false)
+            .BuildAsync(cancellationToken);
+
+        // Hold discovery open until every send has started and one caller has left.
+        using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var sends = new Task<RecordMetadata>[32];
+        for (int i = 0; i < sends.Length; i++)
+        {
+            sends[i] = producer.ProduceAsync(topic, "key", "value",
+                i == cancelledIndex ? cancelled.Token : cancellationToken).AsTask();
+        }
+
+        await cancelled.CancelAsync();
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await sends[cancelledIndex]);
+        await KafkaContainer.CreateTopicAsync(topic, partitions: 1);
+
+        long expectedOffset = 0;
+        for (int i = 0; i < sends.Length; i++)
+        {
+            if (i != cancelledIndex)
+            {
+                RecordMetadata delivery = await sends[i];
+                await Assert.That(delivery.Offset).IsEqualTo(expectedOffset++);
+            }
+        }
+    }
+
+    [Test]
     public async Task GetPartitionsForAsync_ReturnsBrokerMetadata()
     {
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
