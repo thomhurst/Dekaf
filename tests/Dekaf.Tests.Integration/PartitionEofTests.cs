@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Reflection;
 using Dekaf.Admin;
 using Dekaf.Consumer;
 using Dekaf.Producer;
@@ -598,6 +600,7 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         long[] delivered = new long[Partitions];
         long[] deliveredAtEof = [-1, -1, -1];
         long[] eofOffsets = [-1, -1, -1];
+        bool prefetchLeads = false;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         if (rawBatches)
         {
@@ -614,7 +617,7 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
                         delivered[batch.Partition]++;
                     }
 
-                    await Task.Delay(5, cts.Token);
+                    await WaitForPrefetchLeadOnceAsync();
                 }
 
                 if (deliveredAtEof.All(static d => d >= 0))
@@ -631,9 +634,10 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
                 {
                     RecordEof(result.Partition, result.Offset);
                 }
-                else if (++delivered[result.Partition] % 200 == 0)
+                else
                 {
-                    await Task.Delay(5, cts.Token);
+                    delivered[result.Partition]++;
+                    await WaitForPrefetchLeadOnceAsync();
                 }
 
                 if (deliveredAtEof.All(static d => d >= 0))
@@ -654,6 +658,27 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
                 deliveredAtEof[partition] = delivered[partition];
                 eofOffsets[partition] = offset;
             }
+        }
+
+        // After the first delivery, wait until prefetch has reported every partition's EOF. The
+        // consumer has taken only its first records, so each EOF is queued ahead of buffered
+        // records: the case this test guards, established rather than left to timing.
+        async Task WaitForPrefetchLeadOnceAsync()
+        {
+            if (prefetchLeads)
+            {
+                return;
+            }
+
+            var queuedEofs = (ConcurrentQueue<(TopicPartition Partition, long Offset)>)typeof(KafkaConsumer<byte[], byte[]>)
+                .GetField("_pendingEofEvents", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(consumer)!;
+            while (queuedEofs.Select(static e => e.Partition.Partition).Distinct().Count() < Partitions)
+            {
+                await Task.Delay(10, cts.Token);
+            }
+
+            prefetchLeads = true;
         }
     }
 
