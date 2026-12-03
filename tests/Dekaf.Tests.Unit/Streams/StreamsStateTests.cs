@@ -66,6 +66,60 @@ public sealed class StreamsStateTests
     }
 
     [Test]
+    public async Task CloseTasks_UnlocksEveryDirectoryAndOnlyCheckpointsSuccessfulTasks()
+    {
+        using var root = new TemporaryDirectory();
+        var directory = new StateDirectory(root.Path, "app");
+        var builder = new StreamsBuilder("app");
+        builder.Table("numbers", "counts", Serializers.Int64, Serializers.Int64);
+        Topology topology = builder.Build();
+        var failure = new IOException("Failed to dispose the first store");
+        IKeyValueBytesStore failingStore = Substitute.For<IKeyValueBytesStore>();
+        failingStore.When(static store => store.Dispose()).Do(_ => throw failure);
+        IStateStoreEngine engine = Substitute.For<IStateStoreEngine>();
+        engine.CreateKeyValueStore(Arg.Any<StateStoreContext>()).Returns(failingStore, Substitute.For<IKeyValueBytesStore>());
+        var tasks = new List<ActiveTask>();
+        var ends = new Dictionary<TopicPartition, long>();
+
+        try
+        {
+            for (int partition = 0; partition < 2; partition++)
+            {
+                var id = new TaskId(0, partition);
+                TaskDirectory opened = await directory.OpenAsync(id, CancellationToken.None);
+                var task = new StreamTask(topology, 0, partition, new RecordingCollector(), engine, opened.Path);
+                tasks.Add(new ActiveTask(id, task, opened));
+                ends[new TopicPartition("numbers", partition)] = 42;
+            }
+
+            IOException? thrown = await Assert.That(() => StreamThread.CloseTasks(tasks, ends)).Throws<IOException>();
+            await Assert.That(thrown).IsSameReferenceAs(failure);
+            await Assert.That(File.Exists(Path.Combine(tasks[0].Directory!.Path, TaskDirectory.CheckpointFile))).IsFalse();
+
+            // A cancelled token makes the first lock conflict fail immediately.
+            foreach (ActiveTask task in tasks)
+            {
+                TaskDirectory reopened = await directory.OpenAsync(task.Id, new CancellationToken(canceled: true));
+                try
+                {
+                    await Assert.That(reopened.CheckpointOf("numbers")).IsEqualTo(task.Id.Partition == 0 ? -1L : 42L);
+                }
+                finally
+                {
+                    reopened.Close(offsets: null);
+                }
+            }
+        }
+        finally
+        {
+            foreach (ActiveTask task in tasks)
+            {
+                task.Directory!.Close(offsets: null);
+            }
+        }
+    }
+
+    [Test]
     public async Task ZoneTreeKeyValueStore_KeepsItsDataAcrossAReopen()
     {
         using var root = new TemporaryDirectory();

@@ -165,6 +165,44 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     }
 
     [Test]
+    public async Task Stop_CheckpointFailureReleasesBothTaskDirectoriesAndReportsTheFailure()
+    {
+        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string applicationId = $"streams-checkpoint-{Guid.NewGuid():N}";
+        string root = Path.Combine(Path.GetTempPath(), applicationId);
+        var builder = new StreamsBuilder(applicationId);
+        builder.Stream(input, Serializers.String, Serializers.String)
+            .GroupByKey().Count("counts").ToStream().ToTopic(output, Serializers.String, Serializers.Int64);
+
+        try
+        {
+            await using RunningApp app = Start(builder.Build(), b => b.UseZoneTreeState(root));
+            await ProduceAsync(input, ("key", "value"));
+            await ReadLatestAsync(output, static latest => latest.GetValueOrDefault("key") == 1);
+
+            string failed = Path.Combine(root, applicationId, "0_0");
+            string healthy = Path.Combine(root, applicationId, "0_1");
+            // Hold the temporary file so only the first task's checkpoint write fails.
+            using FileStream blocked = File.Open(Path.Combine(failed, ".checkpoint.tmp"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+            await Assert.That(async () => await app.StopAsync()).Throws<IOException>();
+            await Assert.That(app.Streams.State).IsEqualTo(KafkaStreamsState.Failed);
+            await Assert.That(File.Exists(Path.Combine(failed, ".checkpoint"))).IsFalse();
+            await Assert.That(File.Exists(Path.Combine(healthy, ".checkpoint"))).IsTrue();
+
+            using FileStream first = File.Open(Path.Combine(failed, ".lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            using FileStream second = File.Open(Path.Combine(healthy, ".lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Test]
     public async Task TwoInstances_ShareTasksAndTheSurvivorTakesOver()
     {
         string input = await KafkaContainer.CreateTestTopicAsync(partitions: 4);

@@ -1,4 +1,3 @@
-using System.Runtime.ExceptionServices;
 using Dekaf.Serialization;
 
 namespace Dekaf.Streams.Internal;
@@ -332,22 +331,7 @@ internal sealed class StreamTask : IDisposable
 
         stores.Clear();
 
-        if (failures is null)
-        {
-            return;
-        }
-
-        if (initializationFailure is not null)
-        {
-            failures.Insert(0, initializationFailure);
-        }
-
-        if (failures.Count == 1)
-        {
-            ExceptionDispatchInfo.Throw(failures[0]);
-        }
-
-        throw new AggregateException(failures);
+        CleanupFailures.ThrowIfAny(failures, initializationFailure);
     }
 
     private void HandleError(Exception exception, string topic, in RawRecord record)
