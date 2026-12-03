@@ -492,7 +492,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
         {
             if (result.Exception is not { } exception)
             {
-                if (IsRenewing(result.TopicPartition))
+                if (IsRenewing(result))
                 {
                     _renewalConfirmed = true;
                 }
@@ -503,7 +503,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
             if (IsStaleAcquisitionFailure(exception))
             {
                 // Rejected acquisitions are redelivered by the broker, so at-least-once still holds.
-                if (IsRenewing(result.TopicPartition))
+                if (IsRenewing(result))
                 {
                     _acquisitionLost = true;
                 }
@@ -523,10 +523,10 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
         }
     }
 
-    private bool IsRenewing(TopicPartition topicPartition)
+    private bool IsRenewing(ShareAcknowledgementCommitResult result)
     {
-        return _renewingRecord is { } renewing && renewing.Partition == topicPartition.Partition &&
-        string.Equals(renewing.Topic, topicPartition.Topic, StringComparison.Ordinal);
+        return _renewingRecord is { } renewing && renewing.Partition == result.TopicPartition.Partition &&
+            renewing.TopicId == result.TopicId && string.Equals(renewing.Topic, result.TopicPartition.Topic, StringComparison.Ordinal);
     }
 
     private bool IsAcquisitionLockExpired()
@@ -542,7 +542,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
         // acknowledgements for the partition, so send none. The broker redelivers the record.
         if (_consumer is IHostedShareConsumer hostedConsumer)
         {
-            hostedConsumer.AbandonAcquisition(record.Topic, record.Partition, record.Offset);
+            hostedConsumer.AbandonAcquisition(new(record.Topic, record.Partition), record.Offset, record.AcquisitionTopic);
         }
         else if (_acquisitionRenewed)
         {

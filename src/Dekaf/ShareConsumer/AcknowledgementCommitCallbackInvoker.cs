@@ -9,7 +9,9 @@ internal static class AcknowledgementCommitCallbackInvoker
         Dictionary<TopicPartition, List<AcknowledgementBatchData>> acknowledgements,
         Dictionary<TopicPartition, Exception>? errors)
     {
-        ShareAcknowledgementCommitResult[] results = ArrayPool<ShareAcknowledgementCommitResult>.Shared.Rent(acknowledgements.Count);
+        List<ShareAcknowledgementCommitResult>? additional = (acknowledgements as MixedAcquisitionAcknowledgements)?.Outcomes;
+        int count = acknowledgements.Count + (additional?.Count ?? 0);
+        ShareAcknowledgementCommitResult[] results = ArrayPool<ShareAcknowledgementCommitResult>.Shared.Rent(count);
         try
         {
             int index = 0;
@@ -17,14 +19,12 @@ internal static class AcknowledgementCommitCallbackInvoker
             {
                 Exception? exception = null;
                 errors?.TryGetValue(topicPartition, out exception);
-                results[index++] = new ShareAcknowledgementCommitResult(
-                    topicPartition,
-                    new ShareAcknowledgedOffsets(batches),
-                    exception);
+                results[index++] = ShareAcknowledgementCommitResult.FromBatches(topicPartition, batches, exception);
             }
 
-            System.Array.Sort(results, 0, acknowledgements.Count, ResultComparer.Instance);
-            callback(results.AsSpan(0, acknowledgements.Count));
+            additional?.CopyTo(results, index);
+            System.Array.Sort(results, 0, count, ResultComparer.Instance);
+            callback(results.AsSpan(0, count));
         }
         finally
         {
@@ -43,9 +43,13 @@ internal static class AcknowledgementCommitCallbackInvoker
             int topicComparison = string.CompareOrdinal(
                 left.TopicPartition.Topic,
                 right.TopicPartition.Topic);
-            return topicComparison != 0
-                ? topicComparison
-                : left.TopicPartition.Partition.CompareTo(right.TopicPartition.Partition);
+            if (topicComparison != 0)
+            {
+                return topicComparison;
+            }
+
+            int partitionComparison = left.TopicPartition.Partition.CompareTo(right.TopicPartition.Partition);
+            return partitionComparison != 0 ? partitionComparison : left.TopicId.CompareTo(right.TopicId);
         }
     }
 }

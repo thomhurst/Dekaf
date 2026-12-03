@@ -357,7 +357,7 @@ await using var consumer = await Kafka.CreateShareConsumer<string, string>()
     .BuildAsync();
 ```
 
-One `ShareAcknowledgementCommitResult` is reported per topic-partition. `Offsets` are ascending, `Succeeded` is true when `Exception` is null, and results are ordered by topic (ordinal) then partition.
+Each `ShareAcknowledgementCommitResult` identifies the acquired `TopicId` and `TopicPartition`. If a topic is deleted and recreated, match the result to the record or batch by topic ID and partition, even when both records have the same offset. Dekaf reports the stale acquisition with `InvalidRecordState` and sends the replacement's disposition to Kafka. Results are ordered by topic name (ordinal), partition and topic ID. Within each result, `Offsets` are ascending and `Succeeded` is true when `Exception` is null.
 
 The result span is valid only while the callback runs. Copy individual result values when they must be retained. Each result's `Offsets` is an allocation-free view that supports indexed access, `foreach`, and `CopyTo`.
 

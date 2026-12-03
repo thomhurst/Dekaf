@@ -22,6 +22,8 @@ public sealed class ShareConsumeResult<TKey, TValue>
     private byte _acknowledgement = (byte)AcknowledgeType.Accept;
     private int _partitionOrGeneration;
 
+    internal AcquiredPartition AcquiredPartition => new(new TopicPartition(Topic, Partition), AcquisitionTopic);
+
     internal TopicInfo? AcquisitionTopic
     {
         get
@@ -84,6 +86,9 @@ public sealed class ShareConsumeResult<TKey, TValue>
         _partitionOrGeneration = ~unchecked((int)generation);
         return owner;
     }
+
+    /// <summary>Gets the acquired topic ID, or <see cref="Guid.Empty"/> when unavailable.</summary>
+    public Guid TopicId => AcquisitionTopic?.TopicId ?? Guid.Empty;
 
     /// <summary>
     /// The topic this record was consumed from.

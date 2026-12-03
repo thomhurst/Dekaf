@@ -643,7 +643,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                     {
                         // A previous handler can finish another record from this replay snapshot.
                         if (_renewedRecords is null || !_renewedRecords.TryGetValue(
-                                new RenewedRecordKey(renewedRecord.Topic, renewedRecord.Partition, renewedRecord.Offset),
+                                new RenewedRecordKey(renewedRecord.AcquiredPartition, renewedRecord.Offset),
                                 out RenewedRecordState? state) || !state.Active)
                         {
                             continue;
@@ -675,7 +675,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
 
                 if (!reservedRenewalBudget && _renewedRecords is not null)
                 {
-                    RemoveRenewedRecord(record.Topic, record.Partition, record.Offset);
+                    RemoveRenewedRecord(record.AcquiredPartition, record.Offset);
                 }
 
                 if (_options.AcknowledgementMode == ShareAcknowledgementMode.Implicit)
@@ -708,6 +708,13 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         {
             pendingAcks = _batchAcknowledgements is null && _acknowledgementCommitCallback is null
                 ? _ackTracker.FlushForPoll() : FlushAcknowledgements();
+        }
+
+        if (pendingAcks is MixedAcquisitionAcknowledgements mixed)
+        {
+            SelectCurrentAcquisitions(mixed, _metadataManager.Metadata.CaptureSnapshot(), mixed);
+            // A fetch cannot route additional incarnations while its topic ID is missing.
+            RequeueUnresolvedAcquisitions(mixed, null);
         }
 
         // Group assigned partitions by leader broker
@@ -980,6 +987,11 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
 
         // Route and identify these acquisitions from the same snapshot, including on broker retries.
         ClusterMetadataSnapshot snapshot = _metadataManager.Metadata.CaptureSnapshot();
+        if (pendingAcks is MixedAcquisitionAcknowledgements mixed)
+        {
+            SelectCurrentAcquisitions(mixed, snapshot, pendingAcks);
+        }
+
         Dictionary<int, Dictionary<TopicPartition, List<AcknowledgementBatchData>>> acksByBroker = GroupAcksByLeader(pendingAcks, snapshot, out Dictionary<TopicPartition, List<AcknowledgementBatchData>>? unresolvedAcknowledgements, out Dictionary<TopicPartition, List<AcknowledgementBatchData>>? stale);
 
         // Send to all brokers in parallel, collecting per-broker results
@@ -1076,6 +1088,15 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             _hasBufferedAcquisitionReleases = false;
         }
 
+        if (pendingAcks is MixedAcquisitionAcknowledgements completed)
+        {
+            RequeueUnresolvedAcquisitions(completed, acknowledgementErrors);
+            if (!reportPartitionErrors)
+            {
+                firstError ??= completed.FirstError;
+            }
+        }
+
         InvokeAcknowledgementCommitCallback(pendingAcks, acknowledgementErrors);
 
         if (firstError is not null)
@@ -1118,6 +1139,11 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         }
 
         ClusterMetadataSnapshot snapshot = _metadataManager.Metadata.CaptureSnapshot();
+        if (pendingAcks is MixedAcquisitionAcknowledgements mixed)
+        {
+            SelectCurrentAcquisitions(mixed, snapshot, unresolved);
+        }
+
         Dictionary<int, Dictionary<TopicPartition, List<AcknowledgementBatchData>>> resolved = GroupAcksByLeader(unresolved, snapshot, out Dictionary<TopicPartition, List<AcknowledgementBatchData>>? remaining, out Dictionary<TopicPartition, List<AcknowledgementBatchData>>? stale);
         if (stale is not null)
         {
@@ -1324,6 +1350,8 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
 
         // Best-effort send — fire and forget since Unsubscribe is synchronous
         ClusterMetadataSnapshot snapshot = _metadataManager.Metadata.CaptureSnapshot();
+        var mixed = released as MixedAcquisitionAcknowledgements;
+        mixed?.SelectCurrent(snapshot, released, LogStaleRelease);
         Dictionary<int, Dictionary<TopicPartition, List<AcknowledgementBatchData>>> acksByBroker = GroupAcksByLeader(released, snapshot, out Dictionary<TopicPartition, List<AcknowledgementBatchData>>? unresolved, out Dictionary<TopicPartition, List<AcknowledgementBatchData>>? stale);
         if (stale is not null)
         {
@@ -1368,7 +1396,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             {
                 try
                 {
-                    topicsByName = await RecoverReleaseRoutesAsync(acksByBroker, snapshot, unresolved).ConfigureAwait(false);
+                    topicsByName = await RecoverReleaseRoutesAsync(acksByBroker, snapshot, unresolved, mixed).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
@@ -1401,13 +1429,21 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         }
     }
 
+    private void LogStaleRelease(TopicPartition partition, AcquisitionBatches batches)
+    {
+        LogUnresolvedReleasePartition(partition.Topic, partition.Partition);
+    }
+
     private async Task<IReadOnlyDictionary<string, TopicInfo>> RecoverReleaseRoutesAsync(
         Dictionary<int, Dictionary<TopicPartition, List<AcknowledgementBatchData>>> acksByBroker,
         ClusterMetadataSnapshot original,
-        Dictionary<TopicPartition, List<AcknowledgementBatchData>> unresolved)
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> unresolved,
+        MixedAcquisitionAcknowledgements? mixed)
     {
         await PrepareAcknowledgementRetryAsync(0, unresolved, CancellationToken.None, waitingForLeader: true).ConfigureAwait(false);
         ClusterMetadataSnapshot refreshed = _metadataManager.Metadata.CaptureSnapshot();
+
+        mixed?.SelectCurrent(refreshed, unresolved, LogStaleRelease);
 
         // The refresh can evict a previously routed topic. Keep its ID for the final request,
         // which must include all outcomes for a broker before closing its session.
@@ -3301,6 +3337,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
 
         foreach ((TopicPartition topicPartition, List<AcknowledgementBatchData>? batches) in acknowledgements)
         {
+            var acquired = new AcquiredPartition(topicPartition, (batches as AcquisitionBatches)?.AcquisitionTopic);
             foreach (AcknowledgementBatchData batch in batches)
             {
                 if (batch.IsGapOnly)
@@ -3312,7 +3349,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                 {
                     if (batch.GetAcknowledgeType(i) == (byte)AcknowledgeType.Renew)
                     {
-                        ReleaseRenewedRecord(new RenewedRecordKey(topicPartition.Topic, topicPartition.Partition, batch.FirstOffset + i));
+                        ReleaseRenewedRecord(new RenewedRecordKey(acquired, batch.FirstOffset + i));
                     }
                 }
             }
@@ -3388,6 +3425,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             return;
         }
 
+        var acquired = new AcquiredPartition(topicPartition, (batches as AcquisitionBatches)?.AcquisitionTopic);
         foreach (AcknowledgementBatchData batch in batches)
         {
             // A gap range can cover a large compacted hole and holds no delivered record.
@@ -3400,7 +3438,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             {
                 if (batch.GetAcknowledgeType(i) != (byte)AcknowledgeType.Gap)
                 {
-                    ReleaseRenewedRecord(new RenewedRecordKey(topicPartition.Topic, topicPartition.Partition, batch.FirstOffset + i));
+                    ReleaseRenewedRecord(new RenewedRecordKey(acquired, batch.FirstOffset + i));
                 }
             }
         }
@@ -3695,7 +3733,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         Dictionary<TopicPartition, Exception>? errors)
     {
         ShareAcknowledgementCommitCallback? callback = _acknowledgementCommitCallback;
-        if (callback is null || acknowledgements is null || acknowledgements.Count == 0)
+        if (callback is null || acknowledgements is null || (acknowledgements.Count == 0 && acknowledgements is not MixedAcquisitionAcknowledgements { Outcomes.Count: > 0 }))
         {
             return;
         }
@@ -3720,13 +3758,13 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             // stop local replay immediately; the ack tracker still retains broker submission.
             if (_hostedProcessing)
             {
-                RemoveRenewedRecord(record.Topic, record.Partition, record.Offset);
+                RemoveRenewedRecord(record.AcquiredPartition, record.Offset);
             }
 
             return;
         }
 
-        var key = new RenewedRecordKey(record.Topic, record.Partition, record.Offset);
+        var key = new RenewedRecordKey(record.AcquiredPartition, record.Offset);
         if (_renewedRecords is not null && _renewedRecords.TryGetValue(key, out RenewedRecordState? state))
         {
             state.Record = record;
@@ -3759,6 +3797,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
 
         foreach ((TopicPartition topicPartition, List<AcknowledgementBatchData>? batches) in acknowledgements)
         {
+            var acquired = new AcquiredPartition(topicPartition, (batches as AcquisitionBatches)?.AcquisitionTopic);
             foreach (AcknowledgementBatchData batch in batches)
             {
                 // Gap offsets never had a delivered record, so they hold no renewal state.
@@ -3770,10 +3809,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
 
                 for (int i = 0; i < batch.OffsetCount; i++)
                 {
-                    var key = new RenewedRecordKey(
-                        topicPartition.Topic,
-                        topicPartition.Partition,
-                        batch.FirstOffset + i);
+                    var key = new RenewedRecordKey(acquired, batch.FirstOffset + i);
                     var type = (AcknowledgeType)batch.GetAcknowledgeType(i);
                     if (type == AcknowledgeType.Renew)
                     {
@@ -3813,13 +3849,13 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         // dictionary mutation remain after Task.WhenAll. Retried partitions keep distinct times.
         foreach ((TopicPartition partition, List<AcknowledgementBatchData>? batches) in acknowledgements)
         {
+            var acquired = new AcquiredPartition(partition, (batches as AcquisitionBatches)?.AcquisitionTopic);
             foreach (AcknowledgementBatchData batch in batches)
             {
                 for (int index = 0; index < batch.AcknowledgeTypes.Length; index++)
                 {
                     if (batch.AcknowledgeTypes[index] == (byte)AcknowledgeType.Renew
-                        && _renewedRecords.TryGetValue(new RenewedRecordKey(
-                            partition.Topic, partition.Partition, batch.FirstOffset + index), out RenewedRecordState? state))
+                        && _renewedRecords.TryGetValue(new RenewedRecordKey(acquired, batch.FirstOffset + index), out RenewedRecordState? state))
                     {
                         state.ReceiptTimestamp = -receivedTimestamp;
                     }
@@ -3842,7 +3878,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         foreach ((RenewedRecordKey key, RenewedRecordState? state) in _renewedRecords)
         {
             if (!state.Active
-                || !assignment.Contains(new TopicPartition(key.Topic, key.Partition)))
+                || !assignment.Contains(key.Acquisition.Partition))
             {
                 continue;
             }
@@ -3878,14 +3914,14 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         return records;
     }
 
-    private void RemoveRenewedRecord(string topic, int partition, long offset)
+    private void RemoveRenewedRecord(AcquiredPartition acquired, long offset)
     {
         if (_renewedRecords is null)
         {
             return;
         }
 
-        ReleaseRenewedRecord(new RenewedRecordKey(topic, partition, offset));
+        ReleaseRenewedRecord(new RenewedRecordKey(acquired, offset));
         if (_renewedRecords.Count == 0)
         {
             _renewedRecords = null;
@@ -3899,10 +3935,23 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             return;
         }
 
+        // Topic recreation preserves the name-based assignment but ends the old
+        // renewal. Check metadata once per run of records from the same acquisition.
+        ClusterMetadataSnapshot snapshot = _metadataManager.Metadata.CaptureSnapshot();
+        TopicInfo? previous = null;
+        bool stale = false;
         List<RenewedRecordKey>? removed = null;
         foreach (RenewedRecordKey key in _renewedRecords.Keys)
         {
-            if (assignment.Contains(new TopicPartition(key.Topic, key.Partition)))
+            TopicInfo? acquired = key.Acquisition.Topic;
+            if (!ReferenceEquals(acquired, previous))
+            {
+                previous = acquired;
+                stale = acquired is not null && snapshot.Topics.TryGetValue(acquired.Name, out TopicInfo? current)
+                    && current.TopicId != Guid.Empty && current.TopicId != acquired.TopicId;
+            }
+
+            if (!stale && assignment.Contains(key.Acquisition.Partition))
             {
                 continue;
             }
@@ -4016,6 +4065,46 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                 }
             }
         }
+    }
+
+    private void SelectCurrentAcquisitions(MixedAcquisitionAcknowledgements mixed, ClusterMetadataSnapshot snapshot,
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> routes)
+    {
+        mixed.SelectCurrent(snapshot, routes, Discard);
+
+        void Discard(TopicPartition partition, AcquisitionBatches batches)
+        {
+            var error = new StaleShareTopicException(partition);
+            mixed.FirstError ??= error;
+            if (_acknowledgementCommitCallback is not null)
+            {
+                mixed.Outcomes.Add(ShareAcknowledgementCommitResult.FromBatches(partition, batches, error));
+            }
+
+            if (_batchAcknowledgements is { } batchTracker)
+            {
+                batchTracker.DiscardStale(partition, batches);
+            }
+            else
+            {
+                ReleaseStaleRenewals(partition, batches);
+            }
+        }
+    }
+
+    private void RequeueUnresolvedAcquisitions(MixedAcquisitionAcknowledgements mixed,
+        Dictionary<TopicPartition, Exception>? errors)
+    {
+        foreach ((TopicPartition partition, AcquisitionBatches batches) in mixed.Additional)
+        {
+            RequeueAcknowledgements(new Dictionary<TopicPartition, List<AcknowledgementBatchData>> { [partition] = batches });
+            if (errors is not null && errors.TryGetValue(partition, out Exception? error))
+            {
+                mixed.Outcomes.Add(ShareAcknowledgementCommitResult.FromBatches(partition, batches, error));
+            }
+        }
+
+        mixed.Additional.Clear();
     }
 
     private sealed class StaleShareTopicException(TopicPartition partition)
@@ -4317,7 +4406,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         }
     }
 
-    private readonly record struct RenewedRecordKey(string Topic, int Partition, long Offset);
+    private readonly record struct RenewedRecordKey(AcquiredPartition Acquisition, long Offset);
 
     private sealed class RenewedRecordState
     {

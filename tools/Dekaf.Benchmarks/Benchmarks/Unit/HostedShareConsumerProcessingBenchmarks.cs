@@ -229,6 +229,10 @@ public class HostedShareConsumerProcessingBenchmarks
         {
             throw new InvalidOperationException("The success fixture never lets an acquisition lapse.");
         }
+        public void AbandonAcquisition(TopicPartition partition, long offset, Metadata.TopicInfo? acquisitionTopic)
+        {
+            AbandonAcquisition(partition.Topic, partition.Partition, offset);
+        }
         public void EnableRawRecordTracking()
         {
         }

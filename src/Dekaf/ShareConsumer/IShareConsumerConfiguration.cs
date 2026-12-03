@@ -33,5 +33,5 @@ internal interface IHostedShareConsumer
         CancellationToken requestCancellationToken);
     // Forgets a record whose acquisition lock expired without queueing an acknowledgement:
     // the broker already redelivers it and rejects any acknowledgement for it.
-    void AbandonAcquisition(string topic, int partition, long offset);
+    void AbandonAcquisition(TopicPartition partition, long offset, Dekaf.Metadata.TopicInfo? acquisitionTopic);
 }

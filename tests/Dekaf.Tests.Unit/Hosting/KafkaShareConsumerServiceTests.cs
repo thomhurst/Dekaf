@@ -1334,7 +1334,7 @@ public sealed class KafkaShareConsumerServiceTests
                 Renewed.TrySetResult();
             }
         }
-        public void AbandonAcquisition(string topic, int partition, long offset)
+        public void AbandonAcquisition(TopicPartition partition, long offset, Dekaf.Metadata.TopicInfo? acquisitionTopic)
         {
             Abandoned.Add(offset);
         }

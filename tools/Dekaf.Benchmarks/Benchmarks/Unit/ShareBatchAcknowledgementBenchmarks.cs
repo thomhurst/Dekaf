@@ -17,6 +17,7 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 public class ShareBatchAcknowledgementBenchmarks
 {
     private readonly TopicPartition _partition = new("share-benchmark", 0);
+    private readonly Metadata.TopicInfo _topic = new() { Name = "share-benchmark", TopicId = Guid.NewGuid(), Partitions = [] };
     private KafkaShareConsumer<int, int> _consumer = null!;
     private ReadOnlyMemory<byte> _bytes;
     private ShareFetchAcquiredRecords[] _acquired = null!;
@@ -93,7 +94,8 @@ public class ShareBatchAcknowledgementBenchmarks
     {
         using var tracker = new ShareBatchAcknowledgements<int, int>();
         using ShareConsumeBatch<int, int> batch = await ParseAsync();
-        tracker.Register(batch);
+        tracker.Register(batch, _topic);
+        tracker.AddGap(_partition, RecordCount, RecordCount, _topic);
         int delivered = Acknowledge(batch);
         Dictionary<TopicPartition, List<AcknowledgementBatchData>> wire = tracker.Flush();
         tracker.ApplySuccessfulAcknowledgements(wire);

@@ -1,4 +1,3 @@
-using System.Reflection;
 using BenchmarkDotNet.Attributes;
 using Dekaf.ShareConsumer;
 
@@ -13,7 +12,7 @@ public class ShareAcknowledgementReleaseBenchmarks
 {
     private AcknowledgementTracker _tracker = null!;
     private TopicPartition[] _partitions = null!;
-    private Action<TopicPartition, long, long> _release = null!;
+    private readonly Metadata.TopicInfo _topic = new() { Name = "topic", TopicId = Guid.NewGuid(), Partitions = [] };
 
     [Params(1, 64)]
     public int PartitionCount
@@ -43,12 +42,6 @@ public class ShareAcknowledgementReleaseBenchmarks
             _partitions[index] = new TopicPartition("topic", index);
         }
 
-        // Older revisions can express the same release through provisional ranges and
-        // Flush(releaseImplicit: true). Bind either direct method outside measurement.
-        const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        MethodInfo track = typeof(AcknowledgementTracker).GetMethod("ReleaseUndeliveredRecords", Flags)
-            ?? typeof(AcknowledgementTracker).GetMethod("TrackDeliveredRecords", Flags)!;
-        _release = track.CreateDelegate<Action<TopicPartition, long, long>>(_tracker);
         var result = (Dictionary<TopicPartition, List<AcknowledgementBatchData>>)ReleaseAndFlush();
         if (result.Count != PartitionCount || _tracker.HasPending)
         {
@@ -81,11 +74,11 @@ public class ShareAcknowledgementReleaseBenchmarks
     {
         foreach (TopicPartition partition in _partitions)
         {
-            _release(partition, 0, RecordCount - 1);
+            _tracker.ReleaseUndeliveredRecords(partition, 0, RecordCount - 1, _topic);
             if (ExplicitOverrides)
             {
-                _tracker.Acknowledge(partition, 0, AcknowledgeType.Accept);
-                _tracker.Acknowledge(partition, RecordCount - 1, AcknowledgeType.Reject);
+                _tracker.Acknowledge(partition, 0, AcknowledgeType.Accept, acquisitionTopic: _topic);
+                _tracker.Acknowledge(partition, RecordCount - 1, AcknowledgeType.Reject, acquisitionTopic: _topic);
             }
         }
 
