@@ -308,6 +308,40 @@ public sealed class ConnectionBuilderOptionsTests
     }
 
     [Test]
+    [Arguments(-1L)]
+    [Arguments((long)int.MaxValue * TimeSpan.TicksPerMillisecond + 1)]
+    public async Task Builders_WithMetadataRecoveryRebootstrapTrigger_RejectOutOfRangeTicks(long ticks)
+    {
+        var trigger = TimeSpan.FromTicks(ticks);
+
+        await Assert.That(() => Kafka.CreateProducer<string, string>().WithMetadataRecoveryRebootstrapTrigger(trigger))
+            .Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => Kafka.CreateConsumer<string, string>().WithMetadataRecoveryRebootstrapTrigger(trigger))
+            .Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => Kafka.CreateAdminClient().WithMetadataRecoveryRebootstrapTrigger(trigger))
+            .Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => new KafkaClientBuilder().WithMetadataRecoveryRebootstrapTrigger(trigger))
+            .Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(int.MaxValue)]
+    public async Task Builders_WithMetadataRecoveryRebootstrapTrigger_AcceptRangeEndpoints(int milliseconds)
+    {
+        var trigger = TimeSpan.FromMilliseconds(milliseconds);
+        ProducerBuilder<string, string> producer = Kafka.CreateProducer<string, string>();
+        ConsumerBuilder<string, string> consumer = Kafka.CreateConsumer<string, string>();
+        AdminClientBuilder admin = Kafka.CreateAdminClient();
+        var client = new KafkaClientBuilder();
+
+        await Assert.That(producer.WithMetadataRecoveryRebootstrapTrigger(trigger)).IsSameReferenceAs(producer);
+        await Assert.That(consumer.WithMetadataRecoveryRebootstrapTrigger(trigger)).IsSameReferenceAs(consumer);
+        await Assert.That(admin.WithMetadataRecoveryRebootstrapTrigger(trigger)).IsSameReferenceAs(admin);
+        await Assert.That(client.WithMetadataRecoveryRebootstrapTrigger(trigger)).IsSameReferenceAs(client);
+    }
+
+    [Test]
     public async Task Builders_WithBootstrapResolveTimeout_PreserveCommonSetting()
     {
         var timeout = TimeSpan.FromSeconds(7);

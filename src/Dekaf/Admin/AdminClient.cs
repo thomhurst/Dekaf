@@ -8250,7 +8250,10 @@ public sealed class AdminClientBuilder
     public AdminClientBuilder WithMetadataRecoveryRebootstrapTrigger(TimeSpan trigger)
     {
         ThrowIfClientOwnedConnectionSettings();
-        _metadataRecoveryRebootstrapTriggerMs = (int)trigger.TotalMilliseconds;
+        _metadataRecoveryRebootstrapTriggerMs = ConnectionOptionValidation.ToNonNegativeMilliseconds(
+            trigger,
+            nameof(trigger),
+            "Metadata recovery rebootstrap trigger cannot be negative");
         return this;
     }
 

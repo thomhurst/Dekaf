@@ -996,8 +996,10 @@ public sealed class ProducerBuilder<TKey, TValue>
     public ProducerBuilder<TKey, TValue> WithMetadataRecoveryRebootstrapTrigger(TimeSpan trigger)
     {
         ThrowIfClientOwnedConnectionSettings();
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(trigger.TotalMilliseconds, int.MaxValue, nameof(trigger));
-        _metadataRecoveryRebootstrapTriggerMs = (int)trigger.TotalMilliseconds;
+        _metadataRecoveryRebootstrapTriggerMs = ConnectionOptionValidation.ToNonNegativeMilliseconds(
+            trigger,
+            nameof(trigger),
+            "Metadata recovery rebootstrap trigger cannot be negative");
         return this;
     }
 
@@ -3025,8 +3027,10 @@ public sealed class ConsumerBuilder<TKey, TValue>
     public ConsumerBuilder<TKey, TValue> WithMetadataRecoveryRebootstrapTrigger(TimeSpan trigger)
     {
         ThrowIfClientOwnedConnectionSettings();
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(trigger.TotalMilliseconds, int.MaxValue, nameof(trigger));
-        _metadataRecoveryRebootstrapTriggerMs = (int)trigger.TotalMilliseconds;
+        _metadataRecoveryRebootstrapTriggerMs = ConnectionOptionValidation.ToNonNegativeMilliseconds(
+            trigger,
+            nameof(trigger),
+            "Metadata recovery rebootstrap trigger cannot be negative");
         return this;
     }
 
