@@ -1384,6 +1384,46 @@ public sealed class ConsumeBatchSkipTests
         await Assert.That(GetEofEvents(consumer)).IsEmpty();
     }
 
+    /// <summary>
+    /// A snapshot whose captured end lies past the partition's last record, such as after a
+    /// compacted-away suffix, completes on its end marker. The marker follows the partition's
+    /// records, and the EOF hold must not keep it back while the consumed position is below
+    /// the end it carries.
+    /// </summary>
+    [Test]
+    public async Task SnapshotEndMarkerPastARecordlessTail_IsDeliveredAfterTheRecords()
+    {
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
+            500, null, prefetch: true, unknownPosition: null, enablePartitionEof: false,
+            CreatePendingFetch(s_partition0, 10, 2));
+        GetPendingFetches(consumer).Enqueue(PendingFetchData.CreateSnapshotEnd(s_partition0.Topic, s_partition0.Partition, 20));
+        GetField("_pendingFetchDepth").SetValue(consumer, 2);
+
+        var offsets = new List<long>();
+        long? eofOffset = null;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        try
+        {
+            await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token))
+            {
+                if (result.IsPartitionEof)
+                {
+                    eofOffset = result.Offset;
+                    break;
+                }
+
+                offsets.Add(result.Offset);
+            }
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+        }
+
+        await Assert.That(offsets.SequenceEqual([10L, 11L])).IsTrue();
+        await Assert.That(eofOffset).IsEqualTo(20L);
+        await Assert.That(GetDictionary(consumer, "_positions")[s_partition0]).IsEqualTo(20L);
+    }
+
     private sealed class TypedEnumerator(IAsyncEnumerator<ConsumeBatch<string, string>> inner)
         : IAsyncEnumerator<BatchView>
     {

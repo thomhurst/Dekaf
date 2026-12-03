@@ -4369,6 +4369,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                     if (pending.IsSnapshotEnd)
                     {
+                        AdvancePositionToSnapshotEnd(pending);
                         _pendingEofEvents.Enqueue((pending.TopicPartition, pending.SnapshotEndOffset));
                         DequeuePendingFetch().Dispose();
                         continue;
@@ -4884,7 +4885,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
 
             // Yield any pending EOF events (thread-safe with ConcurrentQueue)
-            while (TryDequeueCurrentEof(out (TopicPartition Partition, long Offset) eofEvent))
+            int eofDrainRemaining = CountPendingEofs();
+            while (TryDequeueCurrentEof(ref eofDrainRemaining, out (TopicPartition Partition, long Offset) eofEvent))
             {
                 yield return ConsumeResult<TKey, TValue>.CreatePartitionEof(
                     eofEvent.Partition.Topic,
@@ -5557,15 +5559,44 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     }
 
     /// <summary>
+    /// The number of queued EOF events one record-at-a-time drain may check, read once when the
+    /// drain starts, as <see cref="PrepareEofDelivery"/> does for the batch APIs, so a held EOF
+    /// is checked once per drain. On the normal path the queue is empty and this is one read.
+    /// </summary>
+    private int CountPendingEofs()
+    {
+        return _pendingEofEvents.IsEmpty ? 0 : _pendingEofEvents.Count;
+    }
+
+    /// <summary>
+    /// A snapshot's end marker follows its partition's earlier fetches, so every record below
+    /// the captured end has been delivered when it is reached. A recordless tail, such as a
+    /// compacted-away suffix, leaves the consumed position below that end, and the EOF hold
+    /// (<see cref="IsEofAheadOfPosition"/>) would keep the completion marker back for good:
+    /// the position moves to the end first. Once per snapshot partition.
+    /// </summary>
+    private void AdvancePositionToSnapshotEnd(PendingFetchData marker)
+    {
+        if (_positions.TryGetValue(marker.TopicPartition, out long position)
+            && position >= 0
+            && position < marker.SnapshotEndOffset)
+        {
+            _positions[marker.TopicPartition] = marker.SnapshotEndOffset;
+        }
+    }
+
+    /// <summary>
     /// Dequeues the next partition EOF for the record-at-a-time APIs, skipping any superseded
     /// while queued and putting back any still ahead of its partition's records. The batch APIs
     /// use <see cref="TryDequeueDeliverableEof"/>, which also holds an EOF behind its
     /// partition's queued fetches.
     /// </summary>
-    private bool TryDequeueCurrentEof(out (TopicPartition Partition, long Offset) eofEvent)
+    /// <param name="remaining">
+    /// The drain's budget from <see cref="CountPendingEofs"/>, so a held EOF is checked once per drain.
+    /// </param>
+    /// <param name="eofEvent">The EOF to deliver.</param>
+    private bool TryDequeueCurrentEof(ref int remaining, out (TopicPartition Partition, long Offset) eofEvent)
     {
-        // Bounded by the events queued at the start, so a held EOF is checked once per call.
-        int remaining = _pendingEofEvents.Count;
         while (remaining-- > 0 && _pendingEofEvents.TryDequeue(out eofEvent))
         {
             if (IsSupersededEof(eofEvent.Partition, eofEvent.Offset))
@@ -8162,9 +8193,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         return null;
     }
 
+    /// <summary>One drain per call: ConsumeOne returns at most one EOF.</summary>
     private bool TryDequeuePendingEofResult(out ConsumeResult<TKey, TValue> result)
     {
-        if (TryDequeueCurrentEof(out (TopicPartition Partition, long Offset) eofEvent))
+        int remaining = CountPendingEofs();
+        if (TryDequeueCurrentEof(ref remaining, out (TopicPartition Partition, long Offset) eofEvent))
         {
             result = ConsumeResult<TKey, TValue>.CreatePartitionEof(
                 eofEvent.Partition.Topic,
