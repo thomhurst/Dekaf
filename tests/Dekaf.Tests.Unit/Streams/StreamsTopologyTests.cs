@@ -444,15 +444,35 @@ public sealed class StreamsTopologyTests
     }
 
     [Test]
+    public async Task WithGrace_RejectsNegativeTicksAndAcceptsZeroAndOneMillisecond()
+    {
+        var windows = TimeWindows.Tumbling(TimeSpan.FromSeconds(1));
+        var oneMillisecond = TimeSpan.FromMilliseconds(1);
+
+        await Assert.That(() => windows.WithGrace(TimeSpan.FromTicks(-1))).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(windows.WithGrace(TimeSpan.Zero).Grace).IsEqualTo(TimeSpan.Zero);
+        await Assert.That(windows.WithGrace(oneMillisecond).Grace).IsEqualTo(oneMillisecond);
+    }
+
+    [Test]
+    [Arguments(-1L)]
+    [Arguments(0L)]
+    [Arguments(TimeSpan.TicksPerMillisecond - 1)]
+    public async Task WindowedSerde_RejectsSizesBelowOneMillisecond(long ticks)
+    {
+        await Assert.That(() => WindowedSerde.Create(s_text, TimeSpan.FromTicks(ticks))).Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
     public async Task WindowedSerde_WritesTheKeyThenTheBigEndianWindowStart()
     {
-        ISerde<Windowed<string>> serde = WindowedSerde.Create(s_text, TimeSpan.FromSeconds(10));
+        ISerde<Windowed<string>> serde = WindowedSerde.Create(s_text, TimeSpan.FromMilliseconds(1));
         var buffer = new System.Buffers.ArrayBufferWriter<byte>();
         var context = new SerializationContext { Topic = "t", Component = SerializationComponent.Key };
-        serde.Serialize(new Windowed<string>("ab", 258, 10_258), ref buffer, context);
+        serde.Serialize(new Windowed<string>("ab", 258, 259), ref buffer, context);
 
         await Assert.That(buffer.WrittenSpan.ToArray()).IsEquivalentTo(new byte[] { (byte)'a', (byte)'b', 0, 0, 0, 0, 0, 0, 1, 2 });
-        await Assert.That(serde.Deserialize(buffer.WrittenMemory, context)).IsEqualTo(new Windowed<string>("ab", 258, 10_258));
+        await Assert.That(serde.Deserialize(buffer.WrittenMemory, context)).IsEqualTo(new Windowed<string>("ab", 258, 259));
         await Assert.That(() => serde.Deserialize(new byte[3], context)).Throws<StreamsException>();
     }
 
