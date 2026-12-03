@@ -195,6 +195,7 @@ public class DependencyInjectionTests
         await Assert.That(producerOptions.ClientId).IsEqualTo(settings.ProducerClientId);
         await Assert.That(consumerOptions.BootstrapServers[0]).IsEqualTo(settings.BootstrapServers);
         await Assert.That(consumerOptions.GroupId).IsEqualTo(settings.ConsumerGroupId);
+        await Assert.That(consumerOptions.RecordFilter).IsNull();
         await Assert.That(adminOptions.BootstrapServers[0]).IsEqualTo(settings.BootstrapServers);
         await Assert.That(adminOptions.ClientId).IsEqualTo(settings.AdminClientId);
     }
@@ -1706,12 +1707,14 @@ public class DependencyInjectionTests
         var services = new ServiceCollection();
         Func<CancellationToken, ValueTask<SaslCredentials>> credentialProvider =
             _ => ValueTask.FromResult(new SaslCredentials("rotated-user", "rotated-password"));
+        var filter = new RejectAllRecords();
         var options = new ConsumerOptions
         {
             BootstrapServers = ["broker1:9092"],
             ClientId = "typed-consumer",
             GroupId = "typed-group",
             OffsetStoreTiming = OffsetStoreTiming.OnDelivery,
+            RecordFilter = filter,
             FetchMinBytes = 4096,
             DefaultApiTimeoutMs = 12_345,
             EnableAdaptiveConnections = false,
@@ -1728,7 +1731,7 @@ public class DependencyInjectionTests
 
         services.AddDekaf(builder => builder.AddConsumer<string, string>(options, consumer => consumer.WithGroupId("override-group")));
 
-        ServiceProvider provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
         IKafkaConsumer<string, string> consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
         ConsumerOptions boundOptions = GetConsumerOptions(consumer);
 
@@ -1736,6 +1739,7 @@ public class DependencyInjectionTests
         await Assert.That(boundOptions.ClientId).IsEqualTo("typed-consumer");
         await Assert.That(boundOptions.GroupId).IsEqualTo("override-group");
         await Assert.That(boundOptions.OffsetStoreTiming).IsEqualTo(OffsetStoreTiming.OnDelivery);
+        await Assert.That(boundOptions.RecordFilter).IsSameReferenceAs(filter);
         await Assert.That(boundOptions.FetchMinBytes).IsEqualTo(4096);
         await Assert.That(boundOptions.DefaultApiTimeoutMs).IsEqualTo(12_345);
         await Assert.That(boundOptions.EnableAdaptiveConnections).IsFalse();
@@ -2795,6 +2799,14 @@ public class DependencyInjectionTests
         System.Reflection.FieldInfo field = admin.GetType().GetField("_options", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
             ?? throw new InvalidOperationException("Could not find _options field");
         return (AdminClientOptions)field.GetValue(admin)!;
+    }
+
+    private sealed class RejectAllRecords : IConsumerRecordFilter
+    {
+        public bool ShouldDeserialize(scoped in ConsumerRecordFilterContext context)
+        {
+            return false;
+        }
     }
 
     private sealed record RegistrationSettings(

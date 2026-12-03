@@ -1352,6 +1352,11 @@ internal static partial class DekafOptionsBinding
             builder.WithRebalanceListener(options.RebalanceListener);
         }
 
+        if (options.RecordFilter is not null)
+        {
+            builder.WithRecordFilter(options.RecordFilter);
+        }
+
         builder.WithPartitionEof(options.EnablePartitionEof);
         builder.WithSocketSendBufferBytes(options.SocketSendBufferBytes);
         builder.WithSocketReceiveBufferBytes(options.SocketReceiveBufferBytes);
