@@ -120,6 +120,12 @@ public static class WindowedSerde
 
             int keyLength = data.Length - sizeof(long);
             long start = BinaryPrimitives.ReadInt64BigEndian(data.Span[keyLength..]);
+
+            if (sizeMs > 0 && start > long.MaxValue - sizeMs)
+            {
+                throw new StreamsException("The window end exceeds the maximum 64-bit timestamp.");
+            }
+
             return new Windowed<TKey>(inner.Deserialize(data[..keyLength], context), start, start + sizeMs);
         }
     }

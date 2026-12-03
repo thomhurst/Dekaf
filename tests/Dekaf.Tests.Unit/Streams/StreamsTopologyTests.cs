@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using Dekaf.Serialization;
 using Dekaf.Streams;
 using Dekaf.Streams.Testing;
@@ -293,7 +294,12 @@ public sealed class StreamsTopologyTests
         await Assert.That(closed[0].Timestamp).IsEqualTo(9_999);
 
         // Four updates, the record of how far windows are closed, and a tombstone per closed entry.
-        IReadOnlyList<Record<Windowed<string>, long>> changelog = driver.CreateOutputTopic("app-final-counts-changelog", serde, s_long).ReadAll();
+        IReadOnlyList<Record<ReadOnlyMemory<byte>, long>> changelog =
+            driver.CreateOutputTopic("app-final-counts-changelog", Serializers.RawBytes, s_long).ReadAll();
+        byte[] closedThroughKey = new byte[sizeof(long)];
+        BinaryPrimitives.WriteInt64BigEndian(closedThroughKey, long.MaxValue);
+
+        await Assert.That(changelog.Count(record => record.Key.Span.SequenceEqual(closedThroughKey))).IsEqualTo(1);
         await Assert.That(changelog.Count).IsEqualTo(7);
         await Assert.That(changelog.Count(static record => record.IsValueNull)).IsEqualTo(2);
     }
@@ -522,6 +528,28 @@ public sealed class StreamsTopologyTests
         await Assert.That(buffer.WrittenSpan.ToArray()).IsEquivalentTo(new byte[] { (byte)'a', (byte)'b', 0, 0, 0, 0, 0, 0, 1, 2 });
         await Assert.That(serde.Deserialize(buffer.WrittenMemory, context)).IsEqualTo(new Windowed<string>("ab", 258, 259));
         await Assert.That(() => serde.Deserialize(new byte[3], context)).Throws<StreamsException>();
+    }
+
+    [Test]
+    public async Task WindowedSerde_DeserializesTheLargestRepresentableWindowEnd()
+    {
+        ISerde<Windowed<string>> serde = WindowedSerde.Create(s_text, TimeSpan.FromMilliseconds(1));
+        byte[] bytes = new byte[sizeof(long)];
+        BinaryPrimitives.WriteInt64BigEndian(bytes, long.MaxValue - 1);
+
+        Windowed<string> window = serde.Deserialize(bytes, default);
+
+        await Assert.That(window).IsEqualTo(new Windowed<string>(string.Empty, long.MaxValue - 1, long.MaxValue));
+    }
+
+    [Test]
+    public async Task WindowedSerde_RejectsAnUnrepresentableWindowEnd()
+    {
+        ISerde<Windowed<string>> serde = WindowedSerde.Create(s_text, TimeSpan.FromMilliseconds(1));
+        byte[] bytes = new byte[sizeof(long)];
+        BinaryPrimitives.WriteInt64BigEndian(bytes, long.MaxValue);
+
+        await Assert.That(() => serde.Deserialize(bytes, default)).Throws<StreamsException>();
     }
 
     [Test]
