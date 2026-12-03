@@ -489,6 +489,14 @@ internal sealed class StressTestResults
     {
         get; init;
     }
+    public string? HostCpuModel
+    {
+        get; init;
+    }
+    public string? HostL3CacheSize
+    {
+        get; init;
+    }
     public string? PairedClientOrder
     {
         get; init;

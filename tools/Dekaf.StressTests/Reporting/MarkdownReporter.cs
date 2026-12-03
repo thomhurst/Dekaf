@@ -16,6 +16,11 @@ internal static class MarkdownReporter
         sb.AppendLine();
         sb.AppendLine($"**Run Date:** {results.RunStartedAtUtc:yyyy-MM-dd HH:mm:ss} UTC");
         sb.AppendLine($"**Machine:** {results.MachineName} ({results.ProcessorCount} processors)");
+        if (results.HostCpuModel is not null)
+        {
+            sb.AppendLine($"**Host CPU:** {results.HostCpuModel} (L3 {results.HostL3CacheSize ?? "unknown"})");
+        }
+
         sb.AppendLine($"**Total Duration:** {(results.RunCompletedAtUtc - results.RunStartedAtUtc).TotalMinutes:F1} minutes");
         sb.AppendLine();
 

@@ -11636,7 +11636,8 @@
           "steadyStatePeakRatio": 0.9424910011608584,
           "steadyStatePeakRatioTrend": "stable",
           "slopePercentPerMinute": 0.0046250211366884245,
-          "slopePercentPerMinuteTrend": "stable"
+          "slopePercentPerMinuteTrend": "stable",
+          "environmentShiftSuspected": true
         },
         {
           "scenario": "producer",
@@ -11994,7 +11995,8 @@
           "steadyStatePeakRatio": 0.9811899036399164,
           "steadyStatePeakRatioTrend": "stable",
           "slopePercentPerMinute": 0.05899671597264,
-          "slopePercentPerMinuteTrend": "stable"
+          "slopePercentPerMinuteTrend": "stable",
+          "environmentShiftSuspected": true
         },
         {
           "scenario": "producer-roundtrip-steady",
@@ -12234,7 +12236,8 @@
           "steadyStatePeakRatio": 0.8894823218127365,
           "steadyStatePeakRatioTrend": "stable",
           "slopePercentPerMinute": -0.7071701318489639,
-          "slopePercentPerMinuteTrend": "stable"
+          "slopePercentPerMinuteTrend": "stable",
+          "environmentShiftSuspected": true
         },
         {
           "scenario": "producer",
@@ -12469,7 +12472,93 @@
           "slopePercentPerMinute": -0.06721186939706819,
           "slopePercentPerMinuteTrend": "stable"
         }
-      ]
+      ],
+      "controlLanes": {
+        "pairedLanes": [
+          [
+            "consumer",
+            1,
+            15,
+            1000,
+            16384,
+            null,
+            null
+          ],
+          [
+            "producer",
+            1,
+            15,
+            1000,
+            null,
+            null,
+            null
+          ],
+          [
+            "producer",
+            3,
+            15,
+            1000,
+            null,
+            null,
+            null
+          ],
+          [
+            "producer-acks-all",
+            1,
+            15,
+            1000,
+            null,
+            null,
+            null
+          ],
+          [
+            "producer-acks-all",
+            3,
+            15,
+            1000,
+            null,
+            null,
+            null
+          ],
+          [
+            "producer-idempotent",
+            1,
+            15,
+            1000,
+            null,
+            null,
+            null
+          ],
+          [
+            "producer-idempotent",
+            3,
+            15,
+            1000,
+            null,
+            null,
+            null
+          ],
+          [
+            "producer-roundtrip-steady",
+            1,
+            15,
+            128,
+            null,
+            null,
+            60
+          ],
+          [
+            "producer-transactional",
+            3,
+            15,
+            1000,
+            null,
+            null,
+            null
+          ]
+        ],
+        "regressed": 6
+      }
     }
   ]
 }

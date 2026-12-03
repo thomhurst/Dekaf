@@ -67,6 +67,9 @@ def results_with_run_metadata(data):
         'pairedClientOrder',
         'pairedSampleIndex',
         'pairedSampleCount',
+        # Each lane runs on its own VM, so the host travels with every result.
+        'hostCpuModel',
+        'hostL3CacheSize',
     )
     results = []
     for raw_result in raw_results:
