@@ -496,7 +496,11 @@ public sealed class ClusterMetadata
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public BrokerNode? GetPartitionLeader(string topicName, int partition)
     {
-        ClusterMetadataSnapshot snapshot = _snapshot;
+        return GetPartitionLeader(_snapshot, topicName, partition);
+    }
+
+    internal static BrokerNode? GetPartitionLeader(ClusterMetadataSnapshot snapshot, string topicName, int partition)
+    {
         PartitionInfo? partitionInfo = GetPartitionInfo(snapshot, topicName, partition);
 
         if (partitionInfo is null)

@@ -79,7 +79,7 @@ public sealed partial class ShareConsumerRenewalTests
         };
         await using Fixture fixture = CreateFixture(connection);
 
-        await InvokeShareAcknowledgeAsync(fixture.Consumer, RenewalAcknowledgements());
+        await InvokeShareAcknowledgeAsync(fixture, RenewalAcknowledgements());
 
         await Assert.That(connection.LastApiVersion).IsEqualTo((short)2);
         await Assert.That(connection.ShareAcknowledgeRequest!.IsRenewAck).IsTrue();
@@ -93,7 +93,7 @@ public sealed partial class ShareConsumerRenewalTests
         var connection = new CapturingConnection(ApiKey.ShareAcknowledge, 1);
         await using Fixture fixture = CreateFixture(connection);
 
-        await InvokeShareAcknowledgeAsync(fixture.Consumer, RenewalAcknowledgements());
+        await InvokeShareAcknowledgeAsync(fixture, RenewalAcknowledgements());
 
         await Assert.That(connection.SendCount).IsEqualTo(0);
     }
@@ -840,10 +840,20 @@ public sealed partial class ShareConsumerRenewalTests
         PrepareForPoll(fixture.Consumer);
         fixture.Consumer.Acknowledge(CreateRecord());
         fixture.MetadataManager.SetConsumerTopicProvider(static () => ["new-topic"]);
-        fixture.MetadataManager.Metadata.Update(new MetadataResponse
+        var scopedMetadata = new MetadataResponse
         {
             Brokers = [new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 }],
             Topics = []
+        };
+        fixture.MetadataManager.Metadata.Update(scopedMetadata);
+
+        // Evict the old topic as soon as retry metadata is published, before the next request.
+        using IDisposable registration = fixture.MetadataManager.AddBrokerCountDiscoveredCallback(_ =>
+        {
+            if (connection.ShareAcknowledgeRequests.Count == 1)
+            {
+                fixture.MetadataManager.Metadata.Update(scopedMetadata);
+            }
         });
 
         await fixture.Consumer.CommitAsync();
@@ -856,7 +866,15 @@ public sealed partial class ShareConsumerRenewalTests
         }
 
         await Assert.That(connection.ShareAcknowledgeRequests).Count().IsEqualTo(2);
-        await Assert.That(connection.ShareAcknowledgeRequests[0].Topics[0].TopicId).IsEqualTo(s_topicId);
+        foreach (ShareAcknowledgeRequest request in connection.ShareAcknowledgeRequests)
+        {
+            ShareAcknowledgeTopic topic = request.Topics.Single();
+            await Assert.That(topic.TopicId).IsEqualTo(s_topicId);
+            ShareAcknowledgePartition partition = topic.Partitions.Single();
+            await Assert.That(partition.PartitionIndex).IsEqualTo(0);
+            await Assert.That(partition.AcknowledgementBatches.Single().FirstOffset).IsEqualTo(42);
+        }
+
         await Assert.That(HasPendingAcknowledgements(fixture.Consumer)).IsFalse();
     }
 
@@ -1817,16 +1835,18 @@ public sealed partial class ShareConsumerRenewalTests
     }
 
     private static Task InvokeShareAcknowledgeAsync(
-        KafkaShareConsumer<string, string> consumer,
-        Dictionary<TopicPartition, List<AcknowledgementBatchData>> acknowledgements)
+        Fixture fixture,
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> acknowledgements,
+        CancellationToken cancellationToken = default)
     {
         return (Task)InvokePrivate(
-            consumer,
+            fixture.Consumer,
             "SendAcknowledgeAsync",
             1,
             acknowledgements,
             false,
-            CancellationToken.None,
+            fixture.MetadataManager.Metadata.CaptureSnapshot(),
+            cancellationToken,
             false)!;
     }
 

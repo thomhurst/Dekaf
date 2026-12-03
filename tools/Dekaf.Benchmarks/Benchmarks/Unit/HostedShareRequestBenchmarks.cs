@@ -149,8 +149,7 @@ public class HostedShareRequestBenchmarks
             .CreateDelegate<Func<int, List<TopicPartition>, Dictionary<TopicPartition, List<AcknowledgementBatchData>>, CancellationToken, Task>>(_consumer);
         _close = typeof(KafkaShareConsumer<string, string>).GetMethod("CloseSessionForBrokerAsync", Flags)!
             .CreateDelegate<Func<int, List<TopicPartition>, CancellationToken, Task>>(_consumer);
-        // Older products have four parameters; later revisions add optional trailing flags.
-        // Bind the same direct-call adapter on every revision outside measurement.
+        // Bind the direct-call adapter outside measurement for both snapshot-aware and older signatures.
         MethodInfo acknowledge = typeof(KafkaShareConsumer<string, string>).GetMethod("SendAcknowledgeAsync", Flags)!;
         ParameterExpression broker = Expression.Parameter(typeof(int));
         ParameterExpression acknowledgements = Expression.Parameter(typeof(Dictionary<TopicPartition, List<AcknowledgementBatchData>>));
@@ -161,10 +160,19 @@ public class HostedShareRequestBenchmarks
         arguments[0] = broker;
         arguments[1] = acknowledgements;
         arguments[2] = retry;
-        arguments[3] = cancellation;
-        for (int index = 4; index < parameters.Length; index++)
+        for (int index = 3; index < parameters.Length; index++)
         {
-            arguments[index] = Expression.Constant(parameters[index].DefaultValue, parameters[index].ParameterType);
+            ParameterInfo parameter = parameters[index];
+            if (parameter.ParameterType == typeof(CancellationToken))
+            {
+                arguments[index] = cancellation;
+                continue;
+            }
+
+            object? value = parameter.ParameterType == typeof(ClusterMetadataSnapshot)
+                ? _metadata.Metadata.CaptureSnapshot()
+                : parameter.DefaultValue;
+            arguments[index] = Expression.Constant(value, parameter.ParameterType);
         }
 
         _acknowledge = Expression.Lambda<Func<int, Dictionary<TopicPartition, List<AcknowledgementBatchData>>, bool, CancellationToken, Task>>(

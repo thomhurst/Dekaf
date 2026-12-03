@@ -151,7 +151,7 @@ public sealed partial class ShareConsumerRenewalTests
             [new TopicPartition("topic", 0)] =
             [new AcknowledgementBatchData(42, 44, [(byte)AcknowledgeType.Accept, (byte)AcknowledgeType.Gap, (byte)AcknowledgeType.Release])]
         };
-        await InvokeShareAcknowledgeAsync(fixture.Consumer, acknowledgements);
+        await InvokeShareAcknowledgeAsync(fixture, acknowledgements);
         await Assert.That(ShareMetricValue(metrics, "acknowledgements.send.total")).IsEqualTo(2d);
         await Assert.That(ShareMetricValue(metrics, "acknowledgements.error.total")).IsEqualTo(failed ? 2d : 0d);
     }

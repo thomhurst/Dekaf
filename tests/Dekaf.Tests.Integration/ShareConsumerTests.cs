@@ -325,9 +325,12 @@ public class ShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest
     }
 
     [Test]
-    public async Task ShareConsumer_CommitAsync_ReportsBrokerAcknowledgementOutcome()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ShareConsumer_CommitAsync_ReportsBrokerAcknowledgementOutcome(bool replaceSubscription)
     {
         string topic = await KafkaContainer.CreateTestTopicAsync();
+        string? replacement = replaceSubscription ? await KafkaContainer.CreateTestTopicAsync() : null;
         string groupId = $"share-group-{Guid.NewGuid():N}";
         ShareAcknowledgementCommitResult[]? outcomes = null;
 
@@ -348,6 +351,11 @@ public class ShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest
         await ShareConsumerTestHelper.ProduceAsync(producer, topic, count: 1);
         ShareConsumeResult<string, string> message = await ConsumeOneAsync(consumer);
         consumer.Acknowledge(message, AcknowledgeType.Accept);
+
+        if (replacement is not null)
+        {
+            consumer.Subscribe(replacement);
+        }
 
         await consumer.CommitAsync(CancellationToken.None);
 
