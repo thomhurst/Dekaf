@@ -755,13 +755,13 @@ internal sealed class WindowAggregateNode<TKey, TValue, TAggregate> : OperatorNo
 
 internal sealed class ProcessorNode<TKeyIn, TValueIn, TKeyOut, TValueOut> : OperatorNode<TKeyIn, TValueIn, TKeyOut, TValueOut>
 {
-    private readonly Func<IProcessor<TKeyIn, TValueIn, TKeyOut, TValueOut>> _factory;
+    private readonly Func<TaskContext, IProcessor<TKeyIn, TValueIn, TKeyOut, TValueOut>> _factory;
     private readonly StoreDefinition[] _definitions;
 
     public ProcessorNode(
         string name,
         string applicationId,
-        Func<IProcessor<TKeyIn, TValueIn, TKeyOut, TValueOut>> factory,
+        Func<TaskContext, IProcessor<TKeyIn, TValueIn, TKeyOut, TValueOut>> factory,
         StoreDefinition[] definitions)
         : base(name)
     {
@@ -783,7 +783,7 @@ internal sealed class ProcessorNode<TKeyIn, TValueIn, TKeyOut, TValueOut> : Oper
 
     protected override Receiver<TKeyIn, TValueIn> Create(TaskBuilder builder, Emitter<TKeyOut, TValueOut> output)
     {
-        IProcessor<TKeyIn, TValueIn, TKeyOut, TValueOut> processor = _factory()
+        IProcessor<TKeyIn, TValueIn, TKeyOut, TValueOut> processor = _factory(builder.Context)
             ?? throw new StreamsException($"The factory of processor '{Name}' returned null.");
         processor.Init(new Context(this, builder, output));
         return new Adapter(processor);
@@ -829,6 +829,7 @@ internal sealed class ProcessorNode<TKeyIn, TValueIn, TKeyOut, TValueOut> : Oper
 /// <summary>Adapts a <see cref="StatefulHandler{TKey, TValue, TState, TKeyOut, TValueOut}"/> to a processor.</summary>
 internal sealed class StatefulProcessor<TKey, TValue, TState, TKeyOut, TValueOut>(
     string storeName,
+    TaskContext taskContext,
     StatefulHandler<TKey, TValue, TState, TKeyOut, TValueOut> handler)
     : IProcessor<TKey, TValue, TKeyOut, TValueOut>, IValueState<TState>
 {
@@ -847,6 +848,7 @@ internal sealed class StatefulProcessor<TKey, TValue, TState, TKeyOut, TValueOut
         // State is kept per key, so a record without a key has nowhere to keep it.
         if (record.IsKeyNull)
         {
+            taskContext.DroppedRecords++;
             return;
         }
 
