@@ -739,4 +739,92 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
             await transaction.AbortAsync();
         }
     }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Consumer_ReadCommitted_FiresEofAfterACommitMarkerThatFollowsTheLastRecord(bool rawBatches)
+    {
+        // Arrange - a committed transaction ends the partition: its commit marker sits at offset
+        // 3, after the last record, so the end is 4. The consumer reaches 4 only by passing the
+        // marker, and its EOF is held until it does.
+        const int RecordCount = 3;
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+
+        await using IKafkaProducer<string, string> transactionalProducer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithTransactionalId($"eof-commit-tail-{Guid.NewGuid():N}")
+            .WithAcks(Acks.All)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+        await transactionalProducer.InitTransactionsAsync();
+        await using (ITransaction<string, string> transaction = transactionalProducer.BeginTransaction())
+        {
+            for (int i = 0; i < RecordCount; i++)
+            {
+                await transaction.ProduceAsync(new ProducerMessage<string, string>
+                {
+                    Topic = topic,
+                    Partition = 0,
+                    Key = $"key-{i}",
+                    Value = $"value-{i}"
+                }, CancellationToken.None);
+            }
+
+            await transaction.CommitAsync();
+        }
+
+        // Act
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithClientId("test-consumer")
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithIsolationLevel(IsolationLevel.ReadCommitted)
+            .WithPartitionEof(true)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
+        consumer.Assign(new TopicPartition(topic, 0));
+
+        var offsets = new List<long>();
+        long? eofOffset = null;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        try
+        {
+            if (rawBatches)
+            {
+                await foreach (ConsumeRawBatch batch in consumer.ConsumeRawBatchAsync(cts.Token))
+                {
+                    if (batch.IsPartitionEof)
+                    {
+                        eofOffset = batch.PartitionEofOffset;
+                        break;
+                    }
+
+                    foreach (ConsumeRawRecord record in batch)
+                    {
+                        offsets.Add(record.Offset);
+                    }
+                }
+            }
+            else
+            {
+                await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token))
+                {
+                    if (result.IsPartitionEof)
+                    {
+                        eofOffset = result.Offset;
+                        break;
+                    }
+
+                    offsets.Add(result.Offset);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+        }
+
+        // Assert - every record, then the EOF past the commit marker, not a hang
+        await Assert.That(offsets).IsEquivalentTo([0L, 1L, 2L]);
+        await Assert.That(eofOffset).IsEqualTo(RecordCount + 1L);
+    }
 }

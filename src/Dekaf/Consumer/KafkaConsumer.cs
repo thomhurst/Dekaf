@@ -5559,6 +5559,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// Prefetch reports EOF at its fetch position, which runs ahead of the consumer position
     /// while the partition's fetched records wait in the prefetch buffer. Such an EOF is held
     /// until the consumer position reaches it, so it follows the partition's last record.
+    /// A fetch that the record loop drops after a protocol-data error moves the position only
+    /// past the last record it yielded, so an EOF behind such a skip at a partition's tail
+    /// waits for the partition's next records.
     /// Per delivered EOF: one lock-free position lookup.
     /// </summary>
     private bool IsEofAheadOfPosition(TopicPartition partition, long offset)
