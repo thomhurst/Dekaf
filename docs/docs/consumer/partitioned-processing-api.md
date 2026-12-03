@@ -394,6 +394,29 @@ call `CommitProcessedAsync`. Consumers of the output topics must read with
 `IsolationLevel.ReadCommitted` to skip aborted output. The run owns the producer's
 transactions while it is active, so do not begin transactions on it yourself.
 
+To count committed output, increment a pending counter in the handler after each
+successful produce. Handlers can run concurrently, so use `Interlocked.Increment`.
+Set `PartitionedProcessingOptions.OnTransactionCompleted` to settle the counter
+before the next transaction starts, including when a partition loss aborts a
+transaction before an offset commit. The following callback publishes the count
+only after the producer confirms the commit.
+
+```csharp
+OnTransactionCompleted = outcome =>
+{
+    long count = Interlocked.Exchange(ref pending, 0);
+    if (outcome == PartitionedTransactionOutcome.Committed)
+    {
+        committedRecords.Add(count);
+    }
+}
+```
+
+The callback runs once per transaction, including empty transactions at shutdown.
+`Aborted` confirms the producer aborted it. `Unknown` means the producer could
+not confirm the outcome. Keep the callback short because it runs inline.
+Dekaf logs callback exceptions and continues handling the transaction outcome.
+
 ## Assignment Lifecycle
 
 When partitions are assigned, Dekaf creates partition state, starts exactly one

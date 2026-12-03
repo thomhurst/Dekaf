@@ -839,6 +839,21 @@ public sealed class PartitionedProcessingOptions
         get; init;
     }
 
+    /// <summary>
+    /// Gets an optional callback invoked once for each transaction the run owns under
+    /// <see cref="PartitionCommitPolicy.CommitCompletedInTransaction"/>, including empty transactions
+    /// and transactions aborted before an offset commit.
+    /// </summary>
+    /// <remarks>
+    /// The callback runs inline before the next transaction begins or the run returns. Keep it
+    /// short. Callback exceptions are logged and processing continues. Other commit policies
+    /// own no transactions and never invoke the callback.
+    /// </remarks>
+    public Action<PartitionedTransactionOutcome>? OnTransactionCompleted
+    {
+        get; init;
+    }
+
     // Runs on the runtime loop after a seek marks a lane to discard its queued records and before
     // the lane stops, so tests can release an in-flight handler at a deterministic point.
     internal Action<TopicPartition>? SeekDiscardingLaneForTest
@@ -1072,6 +1087,19 @@ public enum PartitionCommitPolicy
     CommitCompletedInTransaction
 }
 
+/// <summary>The outcome of a transaction owned by a partitioned consumer run.</summary>
+public enum PartitionedTransactionOutcome
+{
+    /// <summary>The producer could not confirm the outcome because the abort failed or timed out.</summary>
+    Unknown,
+
+    /// <summary>The producer committed the output and offsets.</summary>
+    Committed,
+
+    /// <summary>The producer aborted the transaction.</summary>
+    Aborted
+}
+
 internal enum PartitionStopReason
 {
     Revoke,
@@ -1130,6 +1158,9 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
     private IPartitionedTransaction? _transaction;
     // A transaction whose commit was sent but did not succeed; it still needs an abort.
     private IPartitionedTransaction? _uncommittedTransaction;
+    // Recovery aborts while cancelled handlers wind down. Report the outcome after the lane
+    // stops have been observed, before the next transaction begins or the run returns.
+    private PartitionedTransactionOutcome? _transactionOutcome;
     private const int TransactionWaitPollMilliseconds = 100;
 
     public PartitionedConsumerRuntime(
@@ -1331,8 +1362,9 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
             }
             finally
             {
-                // A run that ends before its final commit leaves nothing of the transaction visible.
+                // Abort any transaction left open when the run ends.
                 await AbortOpenTransactionAsync(Timeout.InfiniteTimeSpan).ConfigureAwait(false);
+                NotifyTransactionCompleted();
                 _readGate?.Dispose();
                 await StopScheduledRestartsAsync().ConfigureAwait(false);
                 _options.Control?.Detach(this);
@@ -3197,6 +3229,7 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
             commitSent = true;
             await CommitRuntimeOffsetsAsync(offsets, newlyCompleted, reason, commitToken).ConfigureAwait(false);
             _uncommittedTransaction = null;
+            _transactionOutcome = PartitionedTransactionOutcome.Committed;
 
             foreach ((PartitionLane<TKey, TValue>? lane, TopicPartitionOffset offset, long completedRecords) in pending)
             {
@@ -3366,8 +3399,27 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
         StartLane(partition);
     }
 
+    private void NotifyTransactionCompleted()
+    {
+        if (_transactionOutcome is not { } outcome)
+        {
+            return;
+        }
+
+        _transactionOutcome = null;
+        try
+        {
+            _options.OnTransactionCompleted?.Invoke(outcome);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(exception, "Partitioned consumer transaction completion callback threw.");
+        }
+    }
+
     private void BeginNextTransaction()
     {
+        NotifyTransactionCompleted();
         _transaction = _transactionalProducer!.BeginTransaction();
     }
 
@@ -3385,10 +3437,12 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
             return;
         }
 
+        _transactionOutcome = PartitionedTransactionOutcome.Unknown;
         using CancellationTokenSource? abortCancellation = timeout == Timeout.InfiniteTimeSpan ? null : new CancellationTokenSource(timeout);
         try
         {
             await transaction.AbortAsync(abortCancellation?.Token ?? CancellationToken.None).ConfigureAwait(false);
+            _transactionOutcome = PartitionedTransactionOutcome.Aborted;
         }
         catch (OperationCanceledException) when (abortCancellation?.IsCancellationRequested == true)
         {
