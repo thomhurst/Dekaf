@@ -640,7 +640,9 @@ public class KafkaProducerFastPathTests
     }
 
     [Test]
-    public async Task ProduceAsync_Tracing_SendParentContext_OverridesCallerSpan()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ProduceAsync_Tracing_SendParentContext_OverridesCallerSpan(bool preserveTraceHeaders)
     {
         // TUnit's own listener keeps the Dekaf source live in parallel tests, so count only
         // this producer's spans. A ProduceAsync send span stops when delivery completes, before
@@ -688,7 +690,15 @@ public class KafkaProducerFastPathTests
         using Activity? callerSpan = callerSource.StartActivity("caller");
         var stored = new ActivityContext(
             ActivityTraceId.CreateRandom(), ActivitySpanId.CreateRandom(), ActivityTraceFlags.Recorded, isRemote: true);
-        var message = new ProducerMessage<string, string> { Topic = Topic, Key = "key", Value = "value" };
+        const string OriginalTraceparent = "00-1234567890abcdef1234567890abcdef-0123456789abcdef-01";
+        var message = new ProducerMessage<string, string>
+        {
+            Topic = Topic,
+            Key = "key",
+            Value = "value",
+            Headers = new Headers().Add("traceparent", OriginalTraceparent),
+            PreserveTraceHeaders = preserveTraceHeaders
+        };
 
         DekafDiagnostics.SendParentContext.Value = stored;
         ValueTask<RecordMetadata> produce;
@@ -703,10 +713,15 @@ public class KafkaProducerFastPathTests
 
         await Assert.That(Activity.Current).IsSameReferenceAs(callerSpan);
         ReadyBatch readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
+        Dekaf.Protocol.Records.Record record = readyBatch.RecordBatch.Records[0];
+        int headerCount = record.HeaderCount;
+        string traceparent = GetNamedHeaderValueString(record, "traceparent");
         readyBatch.CompleteSend(baseOffset: 0, DateTimeOffset.UtcNow);
         _ = await produce;
 
+        await Assert.That(headerCount).IsEqualTo(1);
         await Assert.That(sendSpans.Count).IsEqualTo(1);
+        await Assert.That(traceparent).IsEqualTo(preserveTraceHeaders ? OriginalTraceparent : sendSpans[0].Id);
         await Assert.That(sendSpans[0].TraceId).IsEqualTo(stored.TraceId);
         await Assert.That(sendSpans[0].ParentSpanId).IsEqualTo(stored.SpanId);
     }

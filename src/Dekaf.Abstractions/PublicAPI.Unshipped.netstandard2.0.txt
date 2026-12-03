@@ -361,3 +361,5 @@ Dekaf.Consumer.IConsumerConfigurationInfo.ClientId.get -> string?
 Dekaf.Consumer.IConsumerConfigurationInfo.GroupId.get -> string?
 Dekaf.Consumer.IConsumerConfigurationInfo.HasInterceptors.get -> bool
 Dekaf.Consumer.IConsumerConfigurationInfo.HasRecordFilter.get -> bool
+Dekaf.Producer.ProducerMessage<TKey, TValue>.PreserveTraceHeaders.get -> bool
+Dekaf.Producer.ProducerMessage<TKey, TValue>.PreserveTraceHeaders.init -> void

@@ -2618,6 +2618,12 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             {
                 activity.SetTag(Diagnostics.DekafDiagnostics.MessagingKafkaTombstone, Diagnostics.DekafDiagnostics.BoxedTrue);
             }
+
+            if (message.PreserveTraceHeaders)
+            {
+                return activity;
+            }
+
             // The outbox keeps its stored headers as a fallback when sampling declines
             // this send, or its listener disappears. Only remove them once a replacement
             // activity exists. Ordinary caller headers retain their existing append behavior.
