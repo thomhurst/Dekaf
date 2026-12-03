@@ -1205,6 +1205,12 @@ internal static partial class DekafOptionsBinding
         builder.WithAllowAutoCreateTopics(options.AllowAutoCreateTopics);
         builder.WithMetadataRecoveryRebootstrapTrigger(TimeSpan.FromMilliseconds(options.MetadataRecoveryRebootstrapTriggerMs));
         builder.WithClientDnsLookup(options.ClientDnsLookup);
+
+        if (options.Proxy is not null)
+        {
+            builder.WithProxy(options.Proxy);
+        }
+
         builder.WithBootstrapResolveTimeout(TimeSpan.FromMilliseconds(options.BootstrapResolveTimeoutMs));
         if (options.EnableAdaptiveConnections)
         {
@@ -1363,6 +1369,12 @@ internal static partial class DekafOptionsBinding
         builder.WithAllowAutoCreateTopics(options.AllowAutoCreateTopics);
         builder.WithMetadataRecoveryRebootstrapTrigger(TimeSpan.FromMilliseconds(options.MetadataRecoveryRebootstrapTriggerMs));
         builder.WithClientDnsLookup(options.ClientDnsLookup);
+
+        if (options.Proxy is not null)
+        {
+            builder.WithProxy(options.Proxy);
+        }
+
         builder.WithBootstrapResolveTimeout(TimeSpan.FromMilliseconds(options.BootstrapResolveTimeoutMs));
         builder.WithPrefetchPipelineDepth(options.PrefetchPipelineDepth);
         builder.WithConnectionsPerBroker(options.ConnectionsPerBroker);
@@ -1472,6 +1484,12 @@ internal static partial class DekafOptionsBinding
         builder.WithMetadataClusterCheck(options.MetadataClusterCheckEnabled);
         builder.WithMetadataRecoveryRebootstrapTrigger(TimeSpan.FromMilliseconds(options.MetadataRecoveryRebootstrapTriggerMs));
         builder.WithClientDnsLookup(options.ClientDnsLookup);
+
+        if (options.Proxy is not null)
+        {
+            builder.WithProxy(options.Proxy);
+        }
+
         builder.WithBootstrapResolveTimeout(TimeSpan.FromMilliseconds(options.BootstrapResolveTimeoutMs));
         builder.WithMetricsPush(options.EnableMetricsPush);
         foreach (ApplicationTelemetryMetric metric in options.ApplicationMetrics)

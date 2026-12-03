@@ -1,8 +1,10 @@
 using Dekaf.Admin;
 using Dekaf.Consumer;
 using Dekaf.Errors;
+using Dekaf.Extensions.DependencyInjection;
 using Dekaf.Networking;
 using Dekaf.Producer;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Dekaf.Tests.Integration;
 
@@ -55,6 +57,25 @@ public class Socks5ProxyTests(Socks5ProxyKafkaContainer kafka)
         await Assert.That(first.Offset).IsEqualTo(0);
         await Assert.That(second.Offset).IsEqualTo(1);
         await Assert.That(values).IsEquivalentTo(["value-0", "value-1"]);
+    }
+
+    [Test]
+    public async Task AdminClient_TypedRegistration_DescribesClusterThroughAuthenticatedProxy()
+    {
+        var services = new ServiceCollection();
+        services.AddDekaf(builder => builder.AddAdminClient(new AdminClientOptions
+        {
+            BootstrapServers = [Socks5ProxyKafkaContainer.BootstrapServers],
+            Proxy = kafka.CreateProxyConfig()
+        }));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var admin = provider.GetRequiredService<IAdminClient>();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        ClusterDescription cluster = await admin.DescribeClusterAsync(timeout.Token);
+
+        await Assert.That(cluster.Nodes).Count().IsEqualTo(1);
+        await Assert.That(cluster.Nodes[0].Host).IsEqualTo(Socks5ProxyKafkaContainer.KafkaAlias);
     }
 
     [Test]
