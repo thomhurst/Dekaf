@@ -109,6 +109,11 @@ public sealed class ProducerBuilder<TKey, TValue>
     private readonly Dictionary<string, ApplicationTelemetryMetric> _applicationMetrics = new(StringComparer.Ordinal);
     private bool _enableMetricsPush = true;
 
+    internal Func<string, bool>? HashEmptyKeysForTopic
+    {
+        get; set;
+    }
+
     public ProducerBuilder()
     {
     }
@@ -1626,6 +1631,7 @@ public sealed class ProducerBuilder<TKey, TValue>
             CompressionType = _compressionType,
             CompressionLevel = _compressionLevel,
             Partitioner = _partitionerType,
+            HashEmptyKeysForTopic = HashEmptyKeysForTopic,
             CustomPartitioner = _customPartitioner,
             EnableAdaptivePartitioning = _enableAdaptivePartitioning,
             PartitionerAvailabilityTimeoutMs = _partitionerAvailabilityTimeoutMs,
