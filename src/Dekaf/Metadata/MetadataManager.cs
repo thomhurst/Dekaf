@@ -176,9 +176,21 @@ public sealed partial class MetadataManager : IAsyncDisposable
         get; init;
     }
 
-    internal bool RefreshKnownTopicsOnly
+    internal int? ProducerTopicIdleMs
     {
-        get; init;
+        get
+        {
+            return _metadata.ProducerTopicIdleMs;
+        }
+        init
+        {
+            _metadata.ProducerTopicIdleMs = value;
+        }
+    }
+
+    internal Func<TopicInfo, bool>? HasPendingDelivery
+    {
+        get; set;
     }
 
     public MetadataManager(
@@ -808,7 +820,8 @@ public sealed partial class MetadataManager : IAsyncDisposable
         topic = _metadata.GetTopic(topicName);
         return topic is not null
             && topic.PartitionCount > 0
-            && topic.ErrorCode == ErrorCode.None;
+            && topic.ErrorCode == ErrorCode.None
+            && (topic.ProducerActivity is null || topic.ProducerActivity.TryUse(MonotonicClock.GetMilliseconds()));
     }
 
     /// <summary>
@@ -1169,16 +1182,14 @@ public sealed partial class MetadataManager : IAsyncDisposable
                     continue;
                 }
 
-                topic = _metadata.GetTopic(topicName);
-
-                if (topic is not null && topic.PartitionCount > 0 && topic.ErrorCode == ErrorCode.None)
+                if (TryGetCachedTopicMetadata(topicName, out topic))
                 {
                     return topic;
                 }
 
                 // Retry for transient states: topic not yet in response (null), being created,
                 // or leader election in progress. These are all expected during topic creation.
-                if (topic is null
+                if (topic is null || topic.ProducerActivity?.IsExpired == true
                     || topic.ErrorCode is ErrorCode.LeaderNotAvailable or ErrorCode.UnknownTopicOrPartition)
                 {
                     await Task.Delay(NextRetryDelayMs(), cancellationToken).ConfigureAwait(false);
@@ -1420,9 +1431,21 @@ public sealed partial class MetadataManager : IAsyncDisposable
 
         // Use the latest snapshot so the request includes completed lookups.
         // Maintenance must not recreate a deleted topic or create a name used only for inspection.
-        return RefreshKnownTopicsOnly
-            ? MetadataRequest.ForTopics(_metadata.CaptureSnapshot().Topics.Keys, allowAutoTopicCreation: false)
+        return ProducerTopicIdleMs.HasValue
+            ? MetadataRequest.ForTopics(GetActiveProducerTopics(), allowAutoTopicCreation: false)
             : MetadataRequest.ForAllTopics();
+    }
+
+    private IEnumerable<string> GetActiveProducerTopics()
+    {
+        long now = MonotonicClock.GetMilliseconds();
+        foreach (TopicInfo topic in _metadata.CaptureSnapshot().Topics.Values)
+        {
+            if (topic.ProducerActivity?.TryExpire(now, HasPendingDelivery, topic) != true)
+            {
+                yield return topic.Name;
+            }
+        }
     }
 
     private async ValueTask RefreshMetadataInternalAsync(
@@ -2334,6 +2357,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
             }
         }
 
+        HasPendingDelivery = null;
         _backgroundRefreshCts?.Dispose();
         _disposalCts.Dispose();
         _initializeLock.Dispose();

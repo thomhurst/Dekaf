@@ -403,10 +403,12 @@ public class MetadataManagerTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    [Arguments(true, true)]
     public async Task KnownTopicsRefresh_RequestsOnlyCachedNamesWithoutCreatingTopics(
-        bool rebootstrap, CancellationToken cancellationToken)
+        bool rebootstrap, bool expireIdle, CancellationToken cancellationToken)
     {
         const string Host = "127.0.0.1";
         IConnectionPool pool = Substitute.For<IConnectionPool>();
@@ -436,11 +438,17 @@ public class MetadataManagerTests
         await using var manager = new MetadataManager(pool, [Host + ":9092"],
             new MetadataOptions { EnableBackgroundRefresh = false })
         {
-            RefreshKnownTopicsOnly = true
+            ProducerTopicIdleMs = expireIdle ? 10 : 300_000,
+            HasPendingDelivery = static topic => topic.Name == "payments"
         };
         await manager.InitializeAsync(cancellationToken);
         await manager.RefreshMetadataAsync(["orders"], forceRefresh: true, cancellationToken);
         await manager.RefreshMetadataAsync(["payments"], forceRefresh: true, cancellationToken);
+
+        if (expireIdle)
+        {
+            await Task.Delay(50, cancellationToken);
+        }
 
         if (rebootstrap)
         {
@@ -456,9 +464,29 @@ public class MetadataManagerTests
         await Assert.That(requests[0].Topics).IsNotNull();
         await Assert.That(requests[0].Topics!).IsEmpty();
         await Assert.That(requests[1].AllowAutoTopicCreation).IsTrue();
-        await Assert.That(requests[3].Topics!.Select(static topic => topic.Name!))
-            .IsEquivalentTo(["orders", "payments"]);
+        string[] expectedTopics = expireIdle ? ["payments"] : ["orders", "payments"];
+        await Assert.That(requests[3].Topics!.Select(static topic => topic.Name!)).IsEquivalentTo(expectedTopics);
+        await Assert.That(manager.Metadata.GetTopic("orders") is null).IsEqualTo(expireIdle);
         await Assert.That(requests[3].AllowAutoTopicCreation).IsFalse();
+    }
+
+    [Test]
+    public async Task ProducerTopicActivity_ExpiresOnlyIdleGeneration()
+    {
+        var topic = new TopicInfo { Name = "orders", Partitions = [] };
+        var activity = new ProducerTopicActivity(1000, 0);
+        await Assert.That(activity.TryUse(950)).IsTrue();
+        await Assert.That(activity.TryExpire(1100, null, topic)).IsFalse();
+        await Assert.That(activity.TryExpire(2100, static _ => true, topic)).IsFalse();
+
+        // A sender renews the topic between the maintenance scan and the retirement CAS.
+        await Assert.That(activity.TryExpire(2100, _ =>
+        {
+            activity.TryUse(2100);
+            return false;
+        }, topic)).IsFalse();
+        await Assert.That(activity.TryExpire(3300, null, topic)).IsTrue();
+        await Assert.That(activity.TryUse(3301)).IsFalse();
     }
 
     [Test]

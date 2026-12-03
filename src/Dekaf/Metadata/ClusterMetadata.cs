@@ -306,6 +306,11 @@ internal sealed class ClusterMetadataSnapshot
 /// </summary>
 public sealed class ClusterMetadata
 {
+    internal int? ProducerTopicIdleMs
+    {
+        get; set;
+    }
+
     private volatile ClusterMetadataSnapshot _snapshot = ClusterMetadataSnapshot.Empty;
     private readonly object _writeLock = new(); // Only needed for concurrent writes (rare)
 
@@ -567,6 +572,7 @@ public sealed class ClusterMetadata
             var topicsById = existing.TopicsById.ToDictionary(static kvp => kvp.Key, static kvp => kvp.Value);
             var updatedTopic = new TopicInfo
             {
+                ProducerActivity = topic.ProducerActivity,
                 Name = topic.Name,
                 TopicId = topic.TopicId,
                 ErrorCode = topic.ErrorCode,
@@ -691,7 +697,7 @@ public sealed class ClusterMetadata
     /// <summary>
     /// Adds topics from a MetadataResponse into the given dictionaries.
     /// </summary>
-    private static void AddResponseTopics(
+    private void AddResponseTopics(
         MetadataResponse response,
         Dictionary<string, TopicInfo> topics,
         Dictionary<Guid, TopicInfo> topicsById,
@@ -740,8 +746,15 @@ public sealed class ClusterMetadata
                 });
             }
 
+            ProducerTopicActivity? activity = existingTopic?.ProducerActivity;
+            if (ProducerTopicIdleMs is int idleMs && (activity is null || activity.IsExpired))
+            {
+                activity = new ProducerTopicActivity(idleMs, MonotonicClock.GetMilliseconds());
+            }
+
             var topicInfo = new TopicInfo
             {
+                ProducerActivity = activity,
                 Name = topic.Name,
                 TopicId = topic.TopicId,
                 ErrorCode = topic.ErrorCode,
@@ -820,6 +833,11 @@ public sealed class BrokerNode
 /// </summary>
 public sealed class TopicInfo
 {
+    internal ProducerTopicActivity? ProducerActivity
+    {
+        get; init;
+    }
+
     public required string Name
     {
         get; init;

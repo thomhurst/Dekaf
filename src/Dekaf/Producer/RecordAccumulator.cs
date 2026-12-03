@@ -2710,7 +2710,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// that had a batch sealed or reenqueued are in the notification queue.
     /// </summary>
     internal (int NextCheckDelayMs, bool UnknownLeadersExist) Ready(
-        MetadataManager metadataManager, HashSet<int> readyNodes)
+        MetadataManager metadataManager, HashSet<int> readyNodes, HashSet<string>? missingLeaderTopics = null)
     {
         bool unknownLeadersExist = false;
         long nowTimestamp = Stopwatch.GetTimestamp();
@@ -2785,6 +2785,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 // Signal the sender to trigger a metadata refresh, matching Java's
                 // RecordAccumulator.ready() unknownLeadersExist behavior.
                 unknownLeadersExist = true;
+                if (missingLeaderTopics is not null && metadataManager.Metadata.GetTopic(tp.Topic) is null)
+                {
+                    missingLeaderTopics.Add(tp.Topic);
+                }
 
                 // Re-enqueue so the sender loop retries after metadata refresh.
                 _readyPartitions.Enqueue(tp);
@@ -4029,6 +4033,26 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         return _partitionDeques.TryGetValue(new TopicPartition(topic, partition), out PartitionDeque? pd)
             ? Math.Max(0, Volatile.Read(ref pd.QueueBytes))
             : 0;
+    }
+
+    // Called only when a standalone metadata refresh would otherwise expire this topic.
+    internal bool HasPendingDelivery(TopicInfo topic)
+    {
+        foreach (PartitionInfo partition in topic.Partitions)
+        {
+            if (_partitionDeques.TryGetValue(new TopicPartition(topic.Name, partition.PartitionIndex), out PartitionDeque? deque))
+            {
+                using var guard = new SpinLockGuard(ref deque.Lock);
+                if (deque.CurrentBatch is not null || deque.RotationInProgress || deque.Count != 0
+                    || Volatile.Read(ref deque.QueueBytes) != 0 || Volatile.Read(ref deque.SlowPathAppendCount) != 0
+                    || Volatile.Read(ref deque.AppendWorkerItemCount) != 0)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     internal void SetPartitionQueueBytesForTest(string topic, int partition, long bytes)
