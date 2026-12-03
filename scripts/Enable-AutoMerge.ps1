@@ -13,8 +13,8 @@
 # GitHub then merges once the `Main` ruleset's required checks (`CI Passed`,
 # `Micro A1/B/A2 screen`, `Dependency Review`) pass on that head. Draft runs never report the
 # required `CI Passed` or `Micro A1/B/A2 screen` names, so arming right after `gh pr ready`
-# waits for the ready runs. A later push
-# disarms auto-merge (the `disarm-auto-merge` job in ci.yml), so each new head needs its own
+# waits for the ready runs. CI enforces disarming on a later push (the default-branch
+# disarm-fork-auto-merge.yml handles the write for forks), so each new head needs its own
 # review cycle and a new call to this script.
 #
 # The caller must read and dispose of every review body, inline finding and issue comment,

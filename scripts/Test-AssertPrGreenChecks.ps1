@@ -86,4 +86,25 @@ $needs = @(([regex]::Match($aggregator, '(?m)^    needs: \[(.*)\]').Groups[1].Va
 $missing = @($jobs | Where-Object { $needs -notcontains $_ })
 Assert-Equal $missing @() 'ci-passed must need every ci.yml job, or the required check misses its failure'
 
+# An armed synchronize must run exactly the job its token can support. Pin the full
+# routing conditions, including the title that wakes the default-branch fork handler.
+$armedPush = "github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.event.pull_request.auto_merge != null"
+$sameRepo = 'github.event.pull_request.head.repo.id == github.event.repository.id'
+$fork = 'github.event.pull_request.head.repo.id != github.event.repository.id'
+foreach ($case in @(
+    @{ Job = 'disarm-auto-merge'; Guard = "$armedPush && github.actor != 'dependabot[bot]' && $sameRepo" }
+    @{ Job = 'verify-fork-auto-merge'; Guard = "$armedPush && $fork" }
+)) {
+    $block = [regex]::Match($ci, "(?ms)^  $($case.Job):\r?\n(.*?)(?=^  \S|\z)").Groups[1].Value
+    $guard = [regex]::Match($block, '(?m)^    if: >-\r?\n((?:      [^\r\n]+\r?\n)+)').Groups[1].Value.Trim() -replace '\s+', ' '
+    Assert-Equal $guard $case.Guard "Armed-push routing for $($case.Job)"
+    if ($case.Job -eq 'verify-fork-auto-merge' -and ($block -match ': write' -or $block -notmatch 'fork_auto_merge.py verify')) {
+        throw 'The fork CI job must verify disarming with read-only permissions'
+    }
+}
+$title = [regex]::Match($ci, '(?ms)^run-name: >-\r?\n(.*?)(?=^\S)').Groups[1].Value -replace '\s+', ' '
+if (-not $title.Contains("github.event.action == 'synchronize' && github.event.pull_request.auto_merge != null && $fork && format('Disarm fork PR #{0}', github.event.pull_request.number)")) {
+    throw 'An armed push to a fork must signal the trusted disarm workflow'
+}
+
 Write-Host 'Assert-PrGreen check gate tests passed.'

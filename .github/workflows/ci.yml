@@ -1,4 +1,11 @@
 name: CI
+# The default-branch workflow uses this title as a lookup hint and verifies the fork and head.
+run-name: >-
+  ${{ github.event.action == 'synchronize' && github.event.pull_request.auto_merge != null
+      && github.event.pull_request.head.repo.id != github.event.repository.id
+      && format('Disarm fork PR #{0}', github.event.pull_request.number)
+      || (github.event.pull_request && format('PR #{0} {1}', github.event.pull_request.number, github.event.pull_request.title))
+      || '' }}
 
 on:
   pull_request:
@@ -31,14 +38,14 @@ concurrency:
 jobs:
   # Auto-merge armed on an earlier head must not carry over to a new push: GitHub would merge
   # as soon as the required checks pass, before anyone reviews the new head. Every push to a PR
-  # with auto-merge armed disarms it; scripts/Enable-AutoMerge.ps1 re-arms after the new head's
-  # review. `CI Passed` needs this job, so a failed disarm blocks the merge. Dependabot pushes
-  # get a read-only token and are exempt.
+  # from the base repository disarms here, except read-only Dependabot pushes. Forks use the
+  # default-branch workflow for the write and verify the outcome here before CI can pass.
   disarm-auto-merge:
     name: Disarm auto-merge
     if: >-
       github.event_name == 'pull_request' && github.event.action == 'synchronize'
       && github.event.pull_request.auto_merge != null && github.actor != 'dependabot[bot]'
+      && github.event.pull_request.head.repo.id == github.event.repository.id
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -53,6 +60,29 @@ jobs:
         run: |
           gh pr merge "$PR" --disable-auto
           echo "::notice::Auto-merge disarmed by a push; re-arm with scripts/Enable-AutoMerge.ps1 after this head's review."
+
+  verify-fork-auto-merge:
+    name: Verify fork auto-merge
+    if: >-
+      github.event_name == 'pull_request' && github.event.action == 'synchronize'
+      && github.event.pull_request.auto_merge != null
+      && github.event.pull_request.head.repo.id != github.event.repository.id
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Verify the previous auto-merge request has been cleared
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 .github/scripts/fork_auto_merge.py verify
 
   # Docs-only changes skip the expensive jobs entirely. Everything downstream
   # gates on the `code` output; `ci-passed` (the single required check) treats
@@ -1226,7 +1256,7 @@ jobs:
     # required check (a skipped check counts as passing). Auto-merge armed right after a PR
     # leaves draft therefore waits for the ready run.
     name: ${{ needs.changes.result == 'success' && 'CI Passed' || 'CI Passed (incomplete)' }}
-    needs: [disarm-auto-merge, changes, doc-snippets, build, gssapi-packages, unit-net11, unit-net10, aspire-hosting, leak-gates-debug, integration, eventhubs-integration, redpanda-integration, aot-smoke, aot-integration-publish, aot-integration-smoke, release-matrix, release-matrix-aot, publish, code-quality, performance-tooling, review-helper]
+    needs: [disarm-auto-merge, verify-fork-auto-merge, changes, doc-snippets, build, gssapi-packages, unit-net11, unit-net10, aspire-hosting, leak-gates-debug, integration, eventhubs-integration, redpanda-integration, aot-smoke, aot-integration-publish, aot-integration-smoke, release-matrix, release-matrix-aot, publish, code-quality, performance-tooling, review-helper]
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     timeout-minutes: 5
