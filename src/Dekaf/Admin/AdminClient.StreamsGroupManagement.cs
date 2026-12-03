@@ -206,6 +206,7 @@ public sealed partial class AdminClient
                             coordinatorId,
                             cancellationToken).ConfigureAwait(false);
                         IKafkaConnection connection = connectionLease.Connection;
+                        // Fetch-all needs topic names in the response because its topics are unknown before the request.
                         short highestVersion = coordinatorGroups.Any(groupId => requests[groupId] is null)
                             ? (short)(OffsetFetchRequest.TopicIdVersion - 1)
                             : OffsetFetchRequest.HighestSupportedVersion;
@@ -330,7 +331,7 @@ public sealed partial class AdminClient
         if (apiVersion >= OffsetFetchRequest.TopicIdVersion)
         {
             await RefreshRoutingMetadataAsync(
-                groupIds.SelectMany(groupId => requests[groupId]!).Select(static tp => tp.Topic),
+                groupIds.SelectMany(groupId => requests[groupId] ?? []).Select(static tp => tp.Topic),
                 cancellationToken).ConfigureAwait(false);
         }
 

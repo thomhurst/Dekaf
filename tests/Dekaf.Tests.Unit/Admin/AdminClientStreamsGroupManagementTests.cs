@@ -266,9 +266,9 @@ public sealed class AdminClientStreamsGroupManagementTests
     }
 
     [Test]
-    public async Task ListStreamsGroupOffsetsAsync_FetchAllNegotiatesV9()
+    public async Task ListStreamsGroupOffsetsAsync_FetchAllUsesV9NamesForMixedBatchWithEmptyTopicCache()
     {
-        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        (AdminClient admin, IKafkaConnection connection, _) = CreateAdminWithPool(refreshBrokersOnly: true);
         SetupFindCoordinator(connection);
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(),
@@ -282,20 +282,34 @@ public sealed class AdminClientStreamsGroupManagementTests
                     {
                         GroupId = FirstGroup,
                         ErrorCode = ErrorCode.None,
-                        Topics = []
+                        Topics = [new OffsetFetchResponseTopic { Name = Topic, Partitions = [Offset(1, 42, ErrorCode.None)] }]
+                    },
+                    new OffsetFetchResponseGroup
+                    {
+                        GroupId = SecondGroup,
+                        ErrorCode = ErrorCode.None,
+                        Topics = [new OffsetFetchResponseTopic { Name = Topic, Partitions = [Offset(0, 17, ErrorCode.None)] }]
                     }
                 ]
             }));
 
-        await admin.ListStreamsGroupOffsetsAsync(new Dictionary<string, ListStreamsGroupOffsetsSpec>
-        {
-            [FirstGroup] = new()
-        });
+        IReadOnlyDictionary<string, StreamsGroupOffsetsResult> results = await admin.ListStreamsGroupOffsetsAsync(
+            new Dictionary<string, ListStreamsGroupOffsetsSpec>
+            {
+                [FirstGroup] = new(),
+                [SecondGroup] = new() { TopicPartitions = [new TopicPartition(Topic, 0)] }
+            });
 
+        await Assert.That(results[FirstGroup].Offsets[new TopicPartition(Topic, 1)].Offset).IsEqualTo(42);
+        await Assert.That(results[SecondGroup].Offsets[new TopicPartition(Topic, 0)].Offset).IsEqualTo(17);
         await connection.Received(1).SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
-            Arg.Any<OffsetFetchRequest>(),
+            Arg.Is<OffsetFetchRequest>(request => request.Groups!.Count == 2 &&
+                request.Groups.Any(group => group.GroupId == FirstGroup && group.Topics == null) &&
+                request.Groups.Any(group => group.GroupId == SecondGroup && group.Topics![0].Name == Topic)),
             9,
             Arg.Any<CancellationToken>());
+        await connection.DidNotReceive().SendAsync<MetadataRequest, MetadataResponse>(
+            Arg.Any<MetadataRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>());
     }
 
     [Test]
@@ -1829,7 +1843,8 @@ public sealed class AdminClientStreamsGroupManagementTests
 
     internal static (AdminClient Admin, IKafkaConnection Connection, IConnectionPool Pool) CreateAdminWithPool(
         short offsetFetchMaxVersion = 10,
-        bool ownsResources = false)
+        bool ownsResources = false,
+        bool refreshBrokersOnly = false)
     {
         IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.BrokerId.Returns(1);
@@ -1860,8 +1875,8 @@ public sealed class AdminClientStreamsGroupManagementTests
                 ]
             }));
 
-        var metadataManager = new MetadataManager(pool, ["localhost:9092"]);
-        metadataManager.Metadata.Update(MetadataResponseFor((Topic, s_topicId)));
+        var metadataManager = new MetadataManager(pool, ["localhost:9092"]) { RefreshBrokersOnly = refreshBrokersOnly };
+        metadataManager.Metadata.Update(refreshBrokersOnly ? MetadataResponseFor() : MetadataResponseFor((Topic, s_topicId)));
         metadataManager.SetApiVersion(ApiKey.FindCoordinator, 4, 6);
         metadataManager.SetApiVersion(ApiKey.Metadata, 9, 13);
         metadataManager.SetApiVersion(ApiKey.OffsetFetch, 6, offsetFetchMaxVersion);
