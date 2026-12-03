@@ -191,7 +191,9 @@ public sealed partial class AdminClient :
     // An admin client from a shared KafkaClient sends the root client's id on the shared connections.
     string? IAdminClientConfigurationInfo.ClientId => _connectionPool is ConnectionPool pool ? pool.ClientId : _options.ClientId;
 
-    bool IAdminClientConfigurationInfo.AllowAutoTopicCreation => _metadataManager.Options.AllowAutoTopicCreation;
+    private bool AllowAutoTopicCreation => _metadataManager.Options.ConfiguredAllowAutoTopicCreation ?? false;
+
+    bool IAdminClientConfigurationInfo.AllowAutoTopicCreation => AllowAutoTopicCreation;
 
     public ClusterMetadata Metadata => _metadataManager.Metadata;
 
@@ -1068,15 +1070,8 @@ public sealed partial class AdminClient :
     {
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
 
-        // Refresh metadata for specific topics
-        if (allowAutoTopicCreation is { } allow)
-        {
-            await _metadataManager.RefreshTopicMetadataAsync(topicNames, allow, cancellationToken).ConfigureAwait(false);
-        }
-        else
-        {
-            await _metadataManager.RefreshMetadataAsync(topicNames, forceRefresh: true, cancellationToken: cancellationToken).ConfigureAwait(false);
-        }
+        await _metadataManager.RefreshTopicMetadataAsync(
+            topicNames, allowAutoTopicCreation ?? AllowAutoTopicCreation, cancellationToken).ConfigureAwait(false);
 
         var result = new Dictionary<string, TopicDescription>();
 
@@ -7833,7 +7828,7 @@ public sealed class AdminClientBuilder
     private int _bootstrapResolveTimeoutMs = 120000;
     private ProxyConfig? _proxy;
     private TimeSpan? _metadataMaxAge;
-    private bool _allowAutoTopicCreation = true;
+    private bool _allowAutoTopicCreation;
     private readonly Dictionary<string, ApplicationTelemetryMetric> _applicationMetrics = new(StringComparer.Ordinal);
     private bool _enableMetricsPush = true;
 
@@ -8343,7 +8338,7 @@ public sealed class AdminClientBuilder
     /// Sets whether topic metadata lookups that do not state their own preference may ask the broker
     /// to auto-create missing topics, such as <see cref="IAdminClient.DescribeTopicsAsync(IEnumerable{string}, CancellationToken)"/>.
     /// The broker creates a topic only when its <c>auto.create.topics.enable</c> is also true.
-    /// Default is <see langword="true"/>. Equivalent to <see cref="MetadataOptions.AllowAutoTopicCreation"/>.
+    /// Default is <see langword="false"/>.
     /// </summary>
     /// <param name="allow">Whether metadata lookups may auto-create missing topics.</param>
     /// <returns>The builder instance for method chaining.</returns>

@@ -198,7 +198,7 @@ public sealed partial class InMemoryAdminClient :
         IEnumerable<string> topicNames,
         CancellationToken cancellationToken = default)
     {
-        return DescribeTopicsCoreAsync(topicNames, allowAutoCreate: true, cancellationToken);
+        return DescribeTopicsCoreAsync(topicNames, allowAutoCreate: false, cancellationToken);
     }
 
     /// <remarks>
@@ -211,7 +211,7 @@ public sealed partial class InMemoryAdminClient :
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
-        return DescribeTopicsCoreAsync(topicNames, options.AllowAutoTopicCreation ?? true, cancellationToken);
+        return DescribeTopicsCoreAsync(topicNames, options.AllowAutoTopicCreation ?? false, cancellationToken);
     }
 
     private async ValueTask<IReadOnlyDictionary<string, TopicDescription>> DescribeTopicsCoreAsync(

@@ -185,32 +185,34 @@ public sealed class InMemoryTopicMutationTests
     }
 
     [Test]
-    public async Task DescribeTopics_AutoCreationDisabled_DoesNotCreateMissingTopic()
+    public async Task DescribeTopics_ByDefault_ReportsMissingTopicAndDescribesExistingTopic()
     {
         var cluster = new InMemoryKafkaCluster();
+        cluster.CreateTopic("orders");
         await using var admin = new InMemoryAdminClient(cluster);
 
-        async Task Describe()
-        {
-            await admin.DescribeTopicsAsync(
-                ["orders"],
-                new DescribeTopicsOptions { AllowAutoTopicCreation = false });
-        }
+        IReadOnlyDictionary<string, TopicDescription> result = await admin.DescribeTopicsAsync(["missing", "orders"]);
 
-        await Assert.That(Describe).Throws<InvalidOperationException>();
-        await Assert.That(await admin.ListTopicsAsync()).IsEmpty();
+        await Assert.That(result["missing"].ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
+        await Assert.That(result["orders"].ErrorCode).IsEqualTo(ErrorCode.None);
+        await Assert.That((await admin.ListTopicsAsync()).Single().Name).IsEqualTo("orders");
     }
 
     [Test]
-    public async Task DescribeTopics_AutoCreationUnset_UsesClusterSetting()
+    [Arguments(null, true, false)]
+    [Arguments(false, true, false)]
+    [Arguments(true, true, true)]
+    [Arguments(true, false, false)]
+    public async Task DescribeTopics_WithOptions_CreatesOnlyWhenClientAndClusterAllow(bool? allow, bool clusterAllows, bool created)
     {
-        var cluster = new InMemoryKafkaCluster();
+        var cluster = new InMemoryKafkaCluster(new InMemoryKafkaClusterOptions { AutoCreateTopics = clusterAllows });
         await using var admin = new InMemoryAdminClient(cluster);
 
-        IReadOnlyDictionary<string, TopicDescription> result = await admin.DescribeTopicsAsync(["orders"], new DescribeTopicsOptions());
+        IReadOnlyDictionary<string, TopicDescription> result = await admin.DescribeTopicsAsync(
+            ["orders"], new DescribeTopicsOptions { AllowAutoTopicCreation = allow });
 
-        await Assert.That(result["orders"].Partitions.Count).IsEqualTo(1);
-        await Assert.That((await admin.ListTopicsAsync()).Single().Name).IsEqualTo("orders");
+        await Assert.That(result["orders"].ErrorCode).IsEqualTo(created ? ErrorCode.None : ErrorCode.UnknownTopicOrPartition);
+        await Assert.That((await admin.ListTopicsAsync()).Any(topic => topic.Name == "orders")).IsEqualTo(created);
     }
 
     [Test]

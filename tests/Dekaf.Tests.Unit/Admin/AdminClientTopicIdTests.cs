@@ -71,7 +71,7 @@ public sealed class AdminClientTopicIdTests
     }
 
     [Test]
-    public async Task DescribeTopicsAsync_ByNameWithoutOptions_AllowsAutoTopicCreation()
+    public async Task DescribeTopicsAsync_ByNameWithoutOptions_DisablesAutoTopicCreation()
     {
         await using var context = new AdminTestContext();
         context.EnqueueMetadataResponse(MetadataResponseFor(Topic("orders", s_topicId, ErrorCode.None)));
@@ -79,7 +79,7 @@ public sealed class AdminClientTopicIdTests
         await context.Client.DescribeTopicsAsync(["orders"]);
 
         MetadataRequest request = context.MetadataRequests.Single();
-        await Assert.That(request.AllowAutoTopicCreation).IsTrue();
+        await Assert.That(request.AllowAutoTopicCreation).IsFalse();
         await Assert.That(request.Topics!.Single().Name).IsEqualTo("orders");
     }
 
@@ -106,13 +106,15 @@ public sealed class AdminClientTopicIdTests
     }
 
     [Test]
-    public async Task DescribeTopicsAsync_ByNameAutoCreationUnset_UsesClientSetting()
+    [Arguments(null, false)]
+    [Arguments(true, true)]
+    public async Task DescribeTopicsAsync_ByName_UsesPerCallPreference(bool? allow, bool expected)
     {
         await using var context = new AdminTestContext();
 
-        await context.Client.DescribeTopicsAsync(["orders"], new DescribeTopicsOptions());
+        await context.Client.DescribeTopicsAsync(["orders"], new DescribeTopicsOptions { AllowAutoTopicCreation = allow });
 
-        await Assert.That(context.MetadataRequests.Single().AllowAutoTopicCreation).IsTrue();
+        await Assert.That(context.MetadataRequests.Single().AllowAutoTopicCreation).IsEqualTo(expected);
     }
 
     [Test]

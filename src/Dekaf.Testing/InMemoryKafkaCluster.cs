@@ -227,7 +227,7 @@ public sealed partial class InMemoryKafkaCluster
 
         lock (_gate)
         {
-            TopicState state = GetTopicForRead(topic);
+            TopicState state = GetOrAutoCreateTopic(topic);
             return Enumerable.Range(0, state.Partitions.Count)
                 .Select(partition => new TopicPartition(topic, partition))
                 .ToArray();
@@ -442,7 +442,7 @@ public sealed partial class InMemoryKafkaCluster
 
         lock (_gate)
         {
-            TopicState state = GetTopicForRead(topic);
+            TopicState state = GetOrAutoCreateTopic(topic);
             PartitionState partitionState = GetPartitionForRead(state, partition);
             var visible = new List<InMemoryRecord>(partitionState.Records.Count);
             foreach (InMemoryRecord record in partitionState.Records)
@@ -1822,7 +1822,7 @@ public sealed partial class InMemoryKafkaCluster
 
         lock (_gate)
         {
-            TopicState topic = GetTopicForRead(topicName);
+            TopicState topic = GetOrAutoCreateTopic(topicName);
             if (newPartitionCount <= topic.Partitions.Count)
             {
                 return;
@@ -1883,14 +1883,29 @@ public sealed partial class InMemoryKafkaCluster
 
     internal IReadOnlyDictionary<string, TopicDescription> DescribeTopics(
         IEnumerable<string> topicNames,
-        bool allowAutoCreate = true)
+        bool allowAutoCreate = false)
     {
         lock (_gate)
         {
             var result = new Dictionary<string, TopicDescription>(StringComparer.Ordinal);
             foreach (string name in topicNames)
             {
-                TopicState topic = GetTopicForRead(name, allowAutoCreate);
+                if (!_topics.TryGetValue(name, out TopicState? topic))
+                {
+                    if (!allowAutoCreate || !_options.AutoCreateTopics)
+                    {
+                        result[name] = new TopicDescription
+                        {
+                            Name = name,
+                            Partitions = [],
+                            ErrorCode = ErrorCode.UnknownTopicOrPartition
+                        };
+                        continue;
+                    }
+
+                    topic = EnsureTopic(name, _options.DefaultPartitionCount, configs: null);
+                }
+
                 result[name] = DescribeTopic(topic);
             }
 
@@ -2324,21 +2339,6 @@ public sealed partial class InMemoryKafkaCluster
         {
             get; set;
         }
-    }
-
-    private TopicState GetTopicForRead(string name, bool allowAutoCreate = true)
-    {
-        if (_topics.TryGetValue(name, out TopicState? state))
-        {
-            return state;
-        }
-
-        if (!allowAutoCreate || !_options.AutoCreateTopics)
-        {
-            throw new InvalidOperationException($"Topic '{name}' does not exist.");
-        }
-
-        return EnsureTopic(name, _options.DefaultPartitionCount, configs: null);
     }
 
     private TopicState EnsureTopic(string name, int partitionCount, IReadOnlyDictionary<string, string>? configs)

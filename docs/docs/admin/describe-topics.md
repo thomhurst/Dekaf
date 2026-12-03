@@ -5,24 +5,9 @@ description: "Describe Kafka topics by name without creating missing topics."
 
 # Describing topics by name
 
-`DescribeTopicsAsync(IEnumerable<string>)` refreshes metadata for the named topics. That metadata
-request follows the client's `AllowAutoTopicCreation` metadata setting, which defaults to `true`.
-
-:::warning
-On a broker with `auto.create.topics.enable=true`, Apache Kafka's default, and a principal allowed
-to create topics, describing a missing topic creates it, with the broker's default partition count.
-The broker creates it in the background, so a describe can still report the topic as
-`UnknownTopicOrPartition` until creation finishes. Once it has, every check finds the topic: a
-startup check of configured topics hides the missing topic, and a mistyped name becomes a new
-topic. Pass
-`AllowAutoTopicCreation = false`, as below, or turn the setting off where it is owned:
-`WithAllowAutoTopicCreation(false)` on `AdminClientBuilder`, or, for an admin client from
-`KafkaClient.CreateAdminClient()`, `WithAllowAutoCreateTopics(false)` on the `KafkaClientBuilder`.
-:::
-
-Pass `DescribeTopicsOptions` to choose per call. With `AllowAutoTopicCreation = false`, the broker
-reports each problem topic in `TopicDescription.ErrorCode` and creates nothing, so a
-describe-only principal can check topic declarations:
+`DescribeTopicsAsync(IEnumerable<string>)` looks up named topics without creating them by default.
+For a missing name, the result dictionary contains a `TopicDescription` with
+`ErrorCode.UnknownTopicOrPartition`. Other topics in the same request keep their own results.
 
 ```csharp
 using Dekaf;
@@ -33,9 +18,7 @@ await using IAdminClient admin = Kafka.CreateAdminClient()
     .WithBootstrapServers("localhost:9092")
     .Build();
 
-var descriptions = await admin.DescribeTopicsAsync(
-    ["orders", "payments"],
-    new DescribeTopicsOptions { AllowAutoTopicCreation = false });
+var descriptions = await admin.DescribeTopicsAsync(["orders", "payments"]);
 
 foreach (var (name, description) in descriptions)
 {
@@ -57,19 +40,15 @@ foreach (var (name, description) in descriptions)
 }
 ```
 
-`AllowAutoTopicCreation = null`, the default, uses the client's metadata setting. Setting it to
-`true` asks the broker to create missing topics; the broker still creates one only when its
-`auto.create.topics.enable` is also true.
+To opt into auto-creation for one call, pass `new DescribeTopicsOptions { AllowAutoTopicCreation = true }`.
+The broker can create a missing topic when `auto.create.topics.enable=true` and the principal has
+permission. The first response can still report an error while the broker creates the topic.
 
-To change the client's metadata setting, call `WithAllowAutoTopicCreation(false)` on
-`AdminClientBuilder`. Every name-based describe that does not pass its own preference then
-leaves missing topics alone. `IAdminClientConfigurationInfo.AllowAutoTopicCreation` reports the
-setting a built client uses. A builder from `KafkaClient.CreateAdminClient()` shares the
-`KafkaClient`'s metadata, so it rejects this override.
+To opt in for every describe, call `WithAllowAutoTopicCreation(true)` on `AdminClientBuilder`.
+For an admin client from `KafkaClient.CreateAdminClient()`, configure the shared root with
+`KafkaClientBuilder.WithAllowAutoCreateTopics(true)`. The root setting also applies to producer
+and consumer metadata lookups. Per-call options override the client setting. A null
+`AllowAutoTopicCreation` uses the default reported by `IAdminClientConfigurationInfo.AllowAutoTopicCreation`.
 
-The built-in and in-memory admin clients expose this overload through `ITopicDescriptionAdminClient`.
-The `IAdminClient` extension method keeps the normal call shape. A custom admin client must implement
-the capability interface, or the extension throws `NotSupportedException`. With
-`AllowAutoTopicCreation = false`, `InMemoryAdminClient` throws `InvalidOperationException` for a
-missing topic even when `InMemoryKafkaClusterOptions.AutoCreateTopics` is enabled, as it does for a
-cluster with auto-creation turned off.
+The built-in and in-memory admin clients support per-call options through `ITopicDescriptionAdminClient`.
+Custom admin clients must implement this interface to use the options overload.

@@ -139,7 +139,7 @@ public sealed class KafkaClientBuilder
     private TimeSpan? _metadataMaxAge;
     private MetadataRecoveryStrategy _metadataRecoveryStrategy = MetadataRecoveryStrategy.Rebootstrap;
     private bool _metadataClusterCheckEnabled = true;
-    private bool _allowAutoCreateTopics = true;
+    private bool? _allowAutoCreateTopics;
     private bool _enableMetricsPush = true;
     private int _metadataRecoveryRebootstrapTriggerMs = 300000;
     private ClientDnsLookup _clientDnsLookup = ClientDnsLookup.UseAllDnsIps;
@@ -599,8 +599,8 @@ public sealed class KafkaClientBuilder
     }
 
     /// <summary>
-    /// Controls whether topic metadata lookups from this client's producers and consumers ask the
-    /// broker to auto-create missing topics (Java's <c>allow.auto.create.topics</c>). Default is true.
+    /// Controls whether topic metadata lookups ask the broker to auto-create missing topics.
+    /// Producers and consumers default to true. Admin topic descriptions default to false.
     /// The broker creates a topic only when its <c>auto.create.topics.enable</c> is also true.
     /// </summary>
     public KafkaClientBuilder WithAllowAutoCreateTopics(bool allow = true)
@@ -925,10 +925,10 @@ internal sealed class KafkaClientOptions
     {
         get; init;
     } = true;
-    public bool AllowAutoCreateTopics
+    public bool? AllowAutoCreateTopics
     {
         get; init;
-    } = true;
+    }
     public bool EnableMetricsPush
     {
         get; init;
@@ -1103,7 +1103,7 @@ internal sealed class KafkaClientInfrastructure : IAsyncDisposable
             MetadataRefreshInterval = options.MetadataMaxAge ?? TimeSpan.FromMinutes(15),
             MetadataRecoveryStrategy = options.MetadataRecoveryStrategy,
             MetadataClusterCheckEnabled = options.MetadataClusterCheckEnabled,
-            AllowAutoTopicCreation = options.AllowAutoCreateTopics,
+            ConfiguredAllowAutoTopicCreation = options.AllowAutoCreateTopics,
             MetadataRecoveryRebootstrapTriggerMs = options.MetadataRecoveryRebootstrapTriggerMs,
             ClientDnsLookup = options.ClientDnsLookup,
             ResolveDnsThroughProxy = options.Proxy is not null,
