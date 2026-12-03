@@ -871,7 +871,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
 
             HandlePartitionFetchErrors(brokerId, response);
 
-            AcknowledgementFailures? acknowledgementFailures = GetAcknowledgementFailures(response, sentAcks, fetchResult.SentTopics, fetchResult.OmittedStaleAcks);
+            AcknowledgementFailures? acknowledgementFailures = GetAcknowledgementFailures(response, sentAcks, fetchResult.SentTopics, fetchResult.OmittedAcks);
             if (acknowledgementFailures is not null)
             {
                 SplitAcknowledgements(
@@ -1556,11 +1556,11 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                     return new ShareFetchBrokerResult(brokerId, 0, null, brokerAcks, null, CreateNoShareSessionException(brokerId));
                 }
 
-                List<ShareFetchRequestTopic> topics = BuildShareFetchTopics(partitions, brokerAcks, version, out Dictionary<string, (Guid TopicId, List<ShareFetchRequestPartition> Partitions)> sentTopics, out bool omittedStaleAcks);
-                bool sendRenewAck = isRenewAck && (!omittedStaleAcks || ContainsRequestedRenewal(brokerAcks!, sentTopics));
+                List<ShareFetchRequestTopic> topics = BuildShareFetchTopics(partitions, brokerAcks, version, out Dictionary<string, (Guid TopicId, List<ShareFetchRequestPartition> Partitions)> sentTopics, out bool omittedAcks);
+                bool sendRenewAck = isRenewAck && (!omittedAcks || ContainsRequestedRenewal(brokerAcks!, sentTopics));
                 int maxRecords = !sendRenewAck && version >= 1 ? _options.MaxPollRecords : 0;
                 bool sessionChanged = PrepareSessionPartitionsUpdate(
-                    brokerId, sessionEpoch, sessionPartitions, sentTopics,
+                    brokerId, sessionEpoch, sessionPartitions, sentTopics, brokerAcks,
                     out List<ShareFetchForgottenTopic>? forgottenTopics, out List<TopicPartition>? forgottenPartitions);
                 var request = new ShareFetchRequest
                 {
@@ -1628,7 +1628,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                 {
                     ReceivedTimestamp = receivedTimestamp,
                     SentTopics = sentTopics,
-                    OmittedStaleAcks = omittedStaleAcks
+                    OmittedAcks = omittedAcks
                 };
             }
             catch (OperationCanceledException) when (_hostedRequestCancellationToken.CanBeCanceled
@@ -2850,10 +2850,11 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         Dictionary<TopicPartition, List<AcknowledgementBatchData>>? pendingAcks,
         short version,
         out Dictionary<string, (Guid TopicId, List<ShareFetchRequestPartition> Partitions)> topicMap,
-        out bool omittedStaleAcks)
+        out bool omittedAcks)
     {
         topicMap = new Dictionary<string, (Guid TopicId, List<ShareFetchRequestPartition> Partitions)>();
-        omittedStaleAcks = false;
+        omittedAcks = false;
+        ClusterMetadataSnapshot metadata = _metadataManager.Metadata.CaptureSnapshot();
         Guid currentTopicId = default;
         string? currentTopic = null;
         List<ShareFetchRequestPartition>? currentPartitions = null;
@@ -2866,9 +2867,14 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             {
                 if (!topicMap.TryGetValue(tp.Topic, out (Guid TopicId, List<ShareFetchRequestPartition> Partitions) entry))
                 {
-                    TopicInfo? topicInfo = _metadataManager.Metadata.GetTopic(tp.Topic);
-                    if (topicInfo is null)
+                    if (!metadata.Topics.TryGetValue(tp.Topic, out TopicInfo? topicInfo) || topicInfo.TopicId == Guid.Empty)
                     {
+                        if (pendingAcks?.ContainsKey(tp) == true)
+                        {
+                            omittedAcks = true;
+                            _partitionMetadataRefreshRequested = true;
+                        }
+
                         continue;
                     }
 
@@ -2886,7 +2892,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             if (AcquisitionBatches.IsStale(ackBatches, currentTopicId))
             {
                 ackBatches = null;
-                omittedStaleAcks = true;
+                omittedAcks = true;
             }
 
             var fetchPartition = new ShareFetchRequestPartition
@@ -2924,6 +2930,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         int sessionEpoch,
         Dictionary<TopicPartition, Guid> session,
         Dictionary<string, (Guid TopicId, List<ShareFetchRequestPartition> Partitions)> sentTopics,
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>>? pendingAcks,
         out List<ShareFetchForgottenTopic>? forgottenTopics,
         out List<TopicPartition>? forgottenPartitions)
     {
@@ -2961,11 +2968,16 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         foreach ((TopicPartition topicPartition, Guid topicId) in session)
         {
             // Sent partitions and partitions skipped while they back off stay in the session.
-            if (_assignmentSnapshot.Contains(topicPartition)
-                && metadata.GetTopic(topicPartition.Topic)?.TopicId == topicId
-                && metadata.GetPartitionLeader(topicPartition.Topic, topicPartition.Partition)?.NodeId == brokerId)
+            if (_assignmentSnapshot.Contains(topicPartition))
             {
-                continue;
+                TopicInfo? current = metadata.GetTopic(topicPartition.Topic);
+                // Forgetting releases acquisitions. Keep a partition with pending dispositions
+                // through a temporary metadata gap until its identity can be checked.
+                if ((current is null || current.TopicId == Guid.Empty) && pendingAcks?.ContainsKey(topicPartition) == true
+                    || (current?.TopicId == topicId && metadata.GetPartitionLeader(topicPartition.Topic, topicPartition.Partition)?.NodeId == brokerId))
+                {
+                    continue;
+                }
             }
 
             // Metadata can change while the request waits for its connection, so a partition
@@ -3416,7 +3428,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         ShareFetchResponse response,
         Dictionary<TopicPartition, List<AcknowledgementBatchData>>? acknowledgements,
         Dictionary<string, (Guid TopicId, List<ShareFetchRequestPartition> Partitions)>? sentTopics,
-        bool omittedStaleAcks)
+        bool omittedAcks)
     {
         if (acknowledgements is null || acknowledgements.Count == 0 || sentTopics is null)
         {
@@ -3424,12 +3436,16 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         }
 
         Dictionary<TopicPartition, KafkaException>? errors = null;
-        if (omittedStaleAcks)
+        if (omittedAcks)
         {
             foreach ((TopicPartition partition, List<AcknowledgementBatchData> batches) in acknowledgements)
             {
-                if (sentTopics.TryGetValue(partition.Topic, out (Guid TopicId, List<ShareFetchRequestPartition> Partitions) requested)
-                    && AcquisitionBatches.IsStale(batches, requested.TopicId))
+                if (!sentTopics.TryGetValue(partition.Topic, out (Guid TopicId, List<ShareFetchRequestPartition> Partitions) requested))
+                {
+                    (errors ??= [])[partition] = KafkaException.FromErrorCode(ErrorCode.LeaderNotAvailable,
+                        $"Inline ShareFetch acknowledgement could not resolve the topic ID for {partition}.");
+                }
+                else if (AcquisitionBatches.IsStale(batches, requested.TopicId))
                 {
                     (errors ??= [])[partition] = new StaleShareTopicException(partition);
                 }
@@ -3457,7 +3473,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                 }
 
                 var topicPartition = new TopicPartition(topicName, partition.PartitionIndex);
-                if (!acknowledgements.ContainsKey(topicPartition) || (omittedStaleAcks && errors?.ContainsKey(topicPartition) == true))
+                if (!acknowledgements.ContainsKey(topicPartition) || (omittedAcks && errors?.ContainsKey(topicPartition) == true))
                 {
                     continue;
                 }
@@ -4045,10 +4061,19 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                     snapshot.Topics.TryGetValue(topicName, out current);
                 }
 
-                if (current is not null && !ReferenceEquals(current, acquired) && current.TopicId != acquired.TopicId)
+                if (!ReferenceEquals(current, acquired))
                 {
-                    (stale ??= [])[tp] = batches;
-                    continue;
+                    if (current is null || current.TopicId == Guid.Empty)
+                    {
+                        (unresolvedAcknowledgements ??= [])[tp] = batches;
+                        continue;
+                    }
+
+                    if (current.TopicId != acquired.TopicId)
+                    {
+                        (stale ??= [])[tp] = batches;
+                        continue;
+                    }
                 }
             }
 
@@ -4477,7 +4502,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
 
         // Fits in the padding following Version. Only rejected dispositions need a second
         // walk of the immutable request map to report their errors to the caller.
-        internal bool OmittedStaleAcks
+        internal bool OmittedAcks
         {
             get; init;
         }
@@ -4501,7 +4526,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             {
                 ReceivedTimestamp = ReceivedTimestamp,
                 SentTopics = SentTopics,
-                OmittedStaleAcks = OmittedStaleAcks
+                OmittedAcks = OmittedAcks
             };
         }
 

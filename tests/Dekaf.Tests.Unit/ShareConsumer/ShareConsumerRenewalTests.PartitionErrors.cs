@@ -430,6 +430,52 @@ public sealed partial class ShareConsumerRenewalTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(10_000)]
+    public async Task MissingTopicId_RetainsAcknowledgementUntilOriginalIdResolves(bool inline, CancellationToken cancellationToken)
+    {
+        var connection = new CapturingConnection(ApiKey.ShareFetch, 2, includeShareAcknowledge: true)
+        {
+            ShareFetchResponses = new([CreateFetchResponse(0, 42), new ShareFetchResponse
+            {
+                ErrorCode = ErrorCode.None,
+                Responses = [],
+                NodeEndpoints = []
+            }, CreateFetchResponse(0, 43)]),
+            MetadataHandler = _ => new(BufferedLeaderMetadata(1))
+        };
+        await using Fixture fixture = CreateFixture(connection);
+        fixture.Consumer.Subscribe("topic");
+        PrepareForPoll(fixture.Consumer);
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> poll = fixture.Consumer.PollAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
+        await Assert.That(await poll.MoveNextAsync()).IsTrue();
+        fixture.Consumer.Acknowledge(poll.Current, AcknowledgeType.Reject);
+        fixture.MetadataManager.Metadata.Update(BufferedLeaderMetadata(inline ? 1 : -1, Guid.Empty));
+        if (inline)
+        {
+            await Assert.That(await poll.MoveNextAsync()).IsTrue();
+            await Assert.That(poll.Current.Offset).IsEqualTo(43);
+            List<ShareFetchRequest> requests = connection.ShareFetchRequests;
+            await Assert.That(requests[1].Topics).IsEmpty();
+            await Assert.That(ForgottenPartitions(requests[1])).IsEmpty();
+            ShareFetchRequestPartition partition = requests[^1].Topics.Single().Partitions.Single();
+            await Assert.That(partition.AcknowledgementBatches!.Single().AcknowledgeTypes)
+                .IsEquivalentTo([(byte)AcknowledgeType.Reject]);
+        }
+        else
+        {
+            await fixture.Consumer.CommitAsync(cancellationToken);
+            ShareAcknowledgeTopic topic = connection.ShareAcknowledgeRequests.Single().Topics.Single();
+            await Assert.That(topic.TopicId).IsEqualTo(s_topicId);
+            await Assert.That(topic.Partitions.Single().AcknowledgementBatches.Single().AcknowledgeTypes)
+                .IsEquivalentTo([(byte)AcknowledgeType.Reject]);
+        }
+
+        await Assert.That(connection.MetadataRequests).HasSingleItem();
+    }
+
+    [Test]
     [Arguments(true, false, AcknowledgeType.Accept)]
     [Arguments(false, false, AcknowledgeType.Accept)]
     [Arguments(true, true, AcknowledgeType.Accept)]
