@@ -98,6 +98,13 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     private readonly Task _lingerTask;
     private readonly ConcurrentDictionary<Task, byte> _partitionEnrollmentTasks = new();
 
+    // Overlapping ProduceAsync calls for a cold topic must reach the accumulator in submission
+    // order, including calls made after discovery publishes metadata but before earlier sends append.
+    private readonly ConcurrentDictionary<string, LinkedList<TaskCompletionSource>> _metadataAdmissions =
+        new(concurrencyLevel: 1, capacity: 1, StringComparer.Ordinal);
+    private readonly System.Threading.Lock _metadataAdmissionLock = new();
+    private volatile bool _hasMetadataAdmissions;
+
     // Per-broker sender threads: each broker gets a dedicated BrokerSender with its own
     // channel and send loop. The per-broker in-flight semaphore enables pipelining across
     // different partitions. Ordering relies on broker idempotent producer support.
@@ -656,7 +663,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             connectionPool,
             options.BootstrapServers,
             options: metadataOptions,
-            logger: loggerFactory?.CreateLogger<MetadataManager>());
+            logger: loggerFactory?.CreateLogger<MetadataManager>())
+        {
+            RefreshKnownTopicsOnly = true
+        };
 
         return (connectionPool, metadataManager, telemetryMetricCollector);
     }
@@ -1755,10 +1765,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     {
         completion = null;
 
-        // Check if metadata is initialized (sync check).
-        // Callers ensure initialization via InitializeAsync, so this only
-        // returns false on the very first call before init completes.
-        if (_metadataManager.Metadata.LastRefreshed == default)
+        // A published snapshot can precede the appends of callers that waited for it.
+        // Join those callers even if the topic is already visible in the cache.
+        if (_metadataManager.Metadata.LastRefreshed == default ||
+            (_hasMetadataAdmissions && _metadataAdmissions.ContainsKey(topic)))
         {
             return false;
         }
@@ -1852,15 +1862,15 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         // Topic cache miss — fetch topic metadata inline and produce
         PooledValueTaskSource<RecordMetadata> completion = RentCompletion(runContinuationsAsynchronously);
+        LinkedListNode<TaskCompletionSource> admission = RegisterMetadataAdmission(message.Topic);
         try
         {
-            await ProduceInternalAsync(
-                message,
-                headers,
-                completion,
-                preparationLease,
-                transactionalGeneration,
-                cancellationToken).ConfigureAwait(false);
+            TopicInfo topicInfo = await GetTopicForProduceAsync(
+                message.Topic, cancellationToken, admission.Value.Task).ConfigureAwait(false);
+            UpdateCachedTopicInfo(message.Topic, topicInfo);
+            TryProduceSyncCore(
+                message.Topic, message.Key, message.Value, headers, message.Partition, message.Timestamp,
+                topicInfo, completion, preparationLease, transactionalGeneration, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -1872,9 +1882,49 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             headers?.RemoveDeferredTraceContext(activity);
             completion.TrySetException(ex);
         }
+        finally
+        {
+            ReleaseMetadataAdmission(message.Topic, admission);
+        }
 
         return await AwaitProduceCompletionAsync(
             completion, activity, metricsEnabled, message.Topic, cancellationToken).ConfigureAwait(false);
+    }
+
+    private LinkedListNode<TaskCompletionSource> RegisterMetadataAdmission(string topic)
+    {
+        lock (_metadataAdmissionLock)
+        {
+            LinkedList<TaskCompletionSource> queue = _metadataAdmissions.GetOrAdd(topic, static _ => new());
+            LinkedListNode<TaskCompletionSource> entry = queue.AddLast(
+                new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+            if (entry.Previous is null)
+            {
+                entry.Value.SetResult();
+            }
+
+            _hasMetadataAdmissions = true;
+            return entry;
+        }
+    }
+
+    private void ReleaseMetadataAdmission(string topic, LinkedListNode<TaskCompletionSource> entry)
+    {
+        lock (_metadataAdmissionLock)
+        {
+            LinkedList<TaskCompletionSource> queue = entry.List!;
+            bool first = entry.Previous is null;
+            queue.Remove(entry);
+            if (queue.First is null)
+            {
+                _metadataAdmissions.TryRemove(topic, out _);
+                _hasMetadataAdmissions = !_metadataAdmissions.IsEmpty;
+            }
+            else if (first)
+            {
+                queue.First.Value.SetResult();
+            }
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -2445,6 +2495,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 RentAndFillHeaders(headers, out pooledHeaderArray, out headerCount);
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
+
             // Append to accumulator synchronously (non-blocking memory reservation).
             // Returns false when buffer is full OR accumulator is disposed.
             if (!_accumulator.TryAppendFromSpansWithCompletion(
@@ -2920,6 +2972,38 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             deliveryHandler, preparationLease, transactionalGeneration);
     }
 
+    private async ValueTask<TopicInfo> GetTopicForProduceAsync(
+        string topic, CancellationToken cancellationToken, Task? metadataAdmission = null)
+    {
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(_options.MaxBlockMs);
+        try
+        {
+            TopicInfo? topicInfo = await _metadataManager.GetTopicMetadataAsync(topic, timeoutCts.Token)
+                .ConfigureAwait(false);
+            if (topicInfo is null)
+            {
+                throw new ProduceException($"Topic '{topic}' not found") { Topic = topic };
+            }
+
+            if (topicInfo.PartitionCount == 0)
+            {
+                throw NoUsablePartitionsException(topic, topicInfo);
+            }
+
+            if (metadataAdmission is { IsCompleted: false })
+            {
+                await metadataAdmission.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
+            }
+
+            return topicInfo;
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw CreateMetadataTimeoutProduceException(topic, ex);
+        }
+    }
+
     private async ValueTask ProduceInternalAsync(
         ProducerMessage<TKey, TValue> message,
         Headers? headers,
@@ -2928,38 +3012,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         int transactionalGeneration,
         CancellationToken cancellationToken)
     {
-        // Fast path: thread-local topic cache (three reference compares), then the metadata
-        // manager's cache; async fetch only on a true miss. The thread-local hit matters for
-        // the async-serialization path (issue #2309), which routes every message through here.
-        TopicInfo? topicInfo;
-        if (!TryGetCachedTopicInfo(message.Topic, out topicInfo) &&
-            !_metadataManager.TryGetCachedTopicMetadata(message.Topic, out topicInfo))
-        {
-            // Slow path: cache miss, need async refresh with MaxBlockMs timeout
-            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeoutCts.CancelAfter(_options.MaxBlockMs);
-
-            try
-            {
-                topicInfo = await _metadataManager.GetTopicMetadataAsync(message.Topic, timeoutCts.Token)
-                    .ConfigureAwait(false);
-            }
-            catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
-            {
-                throw CreateMetadataTimeoutProduceException(message.Topic, ex);
-            }
-        }
-
-        if (topicInfo is null)
-        {
-            throw new ProduceException($"Topic '{message.Topic}' not found") { Topic = message.Topic };
-        }
-
-        if (topicInfo.PartitionCount == 0)
-        {
-            throw NoUsablePartitionsException(message.Topic, topicInfo);
-        }
-
+        TopicInfo topicInfo = TryGetCachedTopicInfo(message.Topic, out TopicInfo? cached) ||
+            _metadataManager.TryGetCachedTopicMetadata(message.Topic, out cached)
+            ? cached!
+            : await GetTopicForProduceAsync(message.Topic, cancellationToken).ConfigureAwait(false);
         UpdateCachedTopicInfo(message.Topic, topicInfo);
 
         // Serialize key and value to pooled memory (returned to pool when batch completes).

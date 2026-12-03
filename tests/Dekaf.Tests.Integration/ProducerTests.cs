@@ -1,3 +1,4 @@
+using System.Buffers;
 using Dekaf.Admin;
 using Dekaf.Consumer;
 using Dekaf.Errors;
@@ -5,6 +6,7 @@ using Dekaf.Networking;
 using Dekaf.Producer;
 using Dekaf.Protocol.Messages;
 using Dekaf.Serialization;
+using Microsoft.Extensions.Logging;
 
 namespace Dekaf.Tests.Integration;
 
@@ -14,6 +16,109 @@ namespace Dekaf.Tests.Integration;
 [Category("Producer")]
 public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
+    [Test]
+    public async Task StandaloneProducer_DiscoversTopicsOnFirstProduce(CancellationToken cancellationToken)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        var refreshedTopicCounts = new System.Collections.Concurrent.ConcurrentQueue<int>();
+        using var logs = new CapturingLoggerProvider(entry =>
+        {
+            if (entry.CategoryName == typeof(Dekaf.Metadata.MetadataManager).FullName
+                && entry.TryGetProperty("TopicCount", out int count))
+            {
+                refreshedTopicCounts.Enqueue(count);
+            }
+        });
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder =>
+            builder.SetMinimumLevel(LogLevel.Debug).AddProvider(logs));
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithLoggerFactory(loggerFactory)
+            .BuildAsync(cancellationToken);
+
+        await Assert.That(refreshedTopicCounts.ToArray()).IsEquivalentTo([0]);
+
+        RecordMetadata delivered = await producer.ProduceAsync(topic, "key", "value", cancellationToken);
+
+        await Assert.That(delivered.Topic).IsEqualTo(topic);
+        await Assert.That(delivered.Offset).IsGreaterThanOrEqualTo(0);
+        await Assert.That(refreshedTopicCounts.ToArray()).Contains(1);
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    public async Task ProduceAsync_DuringFirstLookup_KeepsOrderAcrossCancellation(
+        int cancelledIndex, CancellationToken cancellationToken)
+    {
+        string topic = $"cold-produce-{Guid.NewGuid():N}";
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithAllowAutoCreateTopics(false)
+            .BuildAsync(cancellationToken);
+
+        // Hold discovery open until every send has started and one caller has left.
+        using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var sends = new Task<RecordMetadata>[32];
+        for (int i = 0; i < sends.Length; i++)
+        {
+            sends[i] = producer.ProduceAsync(topic, "key", "value",
+                i == cancelledIndex ? cancelled.Token : cancellationToken).AsTask();
+        }
+
+        await cancelled.CancelAsync();
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await sends[cancelledIndex]);
+        await KafkaContainer.CreateTopicAsync(topic, partitions: 1);
+
+        long expectedOffset = 0;
+        for (int i = 0; i < sends.Length; i++)
+        {
+            if (i != cancelledIndex)
+            {
+                RecordMetadata delivery = await sends[i];
+                await Assert.That(delivery.Offset).IsEqualTo(expectedOffset++);
+            }
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ProduceAsync_CancelDuringSerialization_DoesNotAppend(
+        bool warmTopic, CancellationToken cancellationToken)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithValueSerializer(new CancellingSerializer(cancelled))
+            .BuildAsync(cancellationToken);
+
+        if (warmTopic)
+        {
+            await producer.GetPartitionsForAsync(topic, cancellationToken);
+        }
+
+        await Assert.ThrowsAsync<OperationCanceledException>(
+            async () => await producer.ProduceAsync(topic, "key", "cancel", cancelled.Token));
+        RecordMetadata delivered = await producer.ProduceAsync(topic, "key", "survivor", cancellationToken);
+
+        await Assert.That(delivered.Offset).IsEqualTo(0);
+    }
+
+    private sealed class CancellingSerializer(CancellationTokenSource cancellation) : ISerializer<string>
+    {
+        public void Serialize<TWriter>(string value, ref TWriter destination, SerializationContext context)
+            where TWriter : IBufferWriter<byte>, allows ref struct
+        {
+            Serializers.String.Serialize(value, ref destination, context);
+            if (value == "cancel")
+            {
+                cancellation.Cancel();
+            }
+        }
+    }
+
     [Test]
     public async Task GetPartitionsForAsync_ReturnsBrokerMetadata()
     {
