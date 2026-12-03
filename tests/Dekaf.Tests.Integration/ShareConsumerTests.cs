@@ -884,15 +884,22 @@ internal static class ShareConsumerTestHelper
 
         try
         {
-            await WaitForShareAssignmentAsync(consumer, TimeSpan.FromSeconds(15));
-            await Task.Delay(TimeSpan.FromMilliseconds(500));
+            // The first ShareFetch response confirms that the broker initialized the start offset.
+            while (consumer.AcquisitionLockTimeoutMs is null && !pollTask.IsCompleted)
+            {
+                await Task.Delay(50);
+            }
         }
         finally
         {
             await pollCts.CancelAsync();
+            await pollTask;
         }
 
-        await pollTask;
+        if (consumer.AcquisitionLockTimeoutMs is null)
+        {
+            throw new TimeoutException("Share consumer did not receive its first ShareFetch response.");
+        }
     }
 
     internal static async Task ProduceAsync(
@@ -923,22 +930,5 @@ internal static class ShareConsumerTestHelper
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
         }
-    }
-
-    private static async Task WaitForShareAssignmentAsync<TKey, TValue>(
-        IKafkaShareConsumer<TKey, TValue> consumer, TimeSpan timeout)
-    {
-        long startedAt = Stopwatch.GetTimestamp();
-        while (Stopwatch.GetElapsedTime(startedAt) < timeout)
-        {
-            if (consumer.MemberId is not null && consumer.Assignment.Count > 0)
-            {
-                return;
-            }
-
-            await Task.Delay(100);
-        }
-
-        throw new TimeoutException("Share consumer did not receive a partition assignment.");
     }
 }
