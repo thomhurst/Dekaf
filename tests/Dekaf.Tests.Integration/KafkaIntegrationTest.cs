@@ -1,4 +1,6 @@
+using Dekaf.Admin;
 using Dekaf.Consumer;
+using Dekaf.Errors;
 
 namespace Dekaf.Tests.Integration;
 
@@ -55,6 +57,48 @@ public abstract class KafkaIntegrationTest(KafkaTestContainer kafkaTestContainer
         {
             long? committed = await consumer.GetCommittedOffsetAsync(new TopicPartition(offset.Topic, offset.Partition));
             await Assert.That(committed).IsEqualTo(offset.Offset);
+        }
+    }
+
+    protected static async Task WaitForGroupCoordinatorAsync(
+        IAdminClient admin, string group, CancellationToken cancellationToken)
+    {
+        // Topic creation only establishes topic readiness. A new group's offsets
+        // partition can still be loading when the first group operation starts.
+        using var readiness = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        readiness.CancelAfter(TimeSpan.FromSeconds(30));
+        KafkaException? lastFailure = null;
+        try
+        {
+            while (true)
+            {
+                try
+                {
+                    IReadOnlyDictionary<string, GroupDescription> groups = await admin.DescribeConsumerGroupsAsync([group], readiness.Token);
+                    if (!groups.ContainsKey(group))
+                    {
+                        throw new InvalidOperationException($"Coordinator description omitted group '{group}'.");
+                    }
+
+                    return;
+                }
+                catch (GroupException exception) when (exception.ErrorCode == Protocol.ErrorCode.GroupIdNotFound)
+                {
+                    // A missing fresh group is expected once its coordinator is ready.
+                    return;
+                }
+                catch (KafkaException exception) when (exception.IsRetriable && exception.ErrorCode is
+                    Protocol.ErrorCode.CoordinatorNotAvailable or Protocol.ErrorCode.CoordinatorLoadInProgress or Protocol.ErrorCode.NotCoordinator)
+                {
+                    lastFailure = exception;
+                }
+
+                await Task.Delay(100, readiness.Token);
+            }
+        }
+        catch (OperationCanceledException) when (readiness.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"Group coordinator for '{group}' did not become ready within 30 seconds.", lastFailure);
         }
     }
 
