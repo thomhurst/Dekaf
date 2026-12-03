@@ -170,6 +170,12 @@ public sealed partial class MetadataManager : IAsyncDisposable
 
     internal MetadataOptions Options => _options;
 
+    // A standalone admin client looks up topic metadata in the operation that needs it.
+    internal bool RefreshBrokersOnly
+    {
+        get; init;
+    }
+
     public MetadataManager(
         IConnectionPool connectionPool,
         IEnumerable<string> bootstrapServers,
@@ -655,7 +661,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                     {
                         if (bootstrapResolutionCompleted)
                         {
-                            await RefreshMetadataAfterBootstrapResolutionAsync(initializationToken)
+                            await RefreshRoutineMetadataAsync(BootstrapResolutionFailureMode.MetadataFailure, initializationToken)
                                 .ConfigureAwait(false);
                         }
                         else
@@ -1285,9 +1291,9 @@ public sealed partial class MetadataManager : IAsyncDisposable
     /// <summary>
     /// Forces a metadata refresh.
     /// </summary>
-    public async ValueTask RefreshMetadataAsync(CancellationToken cancellationToken = default)
+    public ValueTask RefreshMetadataAsync(CancellationToken cancellationToken = default)
     {
-        await RefreshMetadataAsync(topics: null, cancellationToken: cancellationToken).ConfigureAwait(false);
+        return RefreshRoutineMetadataAsync(BootstrapResolutionFailureMode.PublicException, cancellationToken);
     }
 
     /// <summary>
@@ -1323,23 +1329,15 @@ public sealed partial class MetadataManager : IAsyncDisposable
             cancellationToken);
     }
 
-    private ValueTask RefreshMetadataForInitializationAsync(CancellationToken cancellationToken)
+    private ValueTask RefreshRoutineMetadataAsync(
+        BootstrapResolutionFailureMode bootstrapResolutionFailureMode,
+        CancellationToken cancellationToken)
     {
         return RefreshMetadataAsyncCore(
-            topics: null,
-            forceRefresh: false,
-            BootstrapResolutionFailureMode.Pending,
-            allowAutoTopicCreation: _options.AllowAutoTopicCreation,
-            cancellationToken);
-    }
-
-    private ValueTask RefreshMetadataAfterBootstrapResolutionAsync(CancellationToken cancellationToken)
-    {
-        return RefreshMetadataAsyncCore(
-            topics: null,
-            forceRefresh: false,
-            BootstrapResolutionFailureMode.MetadataFailure,
-            allowAutoTopicCreation: _options.AllowAutoTopicCreation,
+            topics: RefreshBrokersOnly ? Array.Empty<string>() : null,
+            forceRefresh: true,
+            bootstrapResolutionFailureMode,
+            allowAutoTopicCreation: false,
             cancellationToken);
     }
 
@@ -1621,7 +1619,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         using var deadlineCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        ValueTask refresh = RefreshMetadataForInitializationAsync(deadlineCts.Token);
+        ValueTask refresh = RefreshRoutineMetadataAsync(BootstrapResolutionFailureMode.Pending, deadlineCts.Token);
         // Java parity: zero (bootstrap.resolve.timeout.ms default) resolves once with no
         // artificial deadline, so only a real DNS failure fails initialization. A positive
         // budget that is spent still gets one bounded probe, so an immediate DNS failure keeps

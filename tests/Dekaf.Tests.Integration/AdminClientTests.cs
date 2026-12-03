@@ -639,6 +639,31 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     #region ListOffsets Tests
 
     [Test]
+    public async Task StandaloneAdmin_RoutesConcurrentOffsetQueriesWithoutListingUnrelatedTopics()
+    {
+        string first = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string second = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        await using IAdminClient admin = CreateAdminClient();
+
+        await admin.DescribeClusterAsync();
+        await Assert.That(admin.Metadata.GetTopics()).IsEmpty();
+
+        await Task.WhenAll(CheckOffsetAsync(first), CheckOffsetAsync(second));
+        await Assert.That(admin.Metadata.GetTopics().Select(topic => topic.Name)).IsEquivalentTo([first, second]);
+
+        async Task CheckOffsetAsync(string name)
+        {
+            var partition = new TopicPartition(name, 0);
+            var offsets = await admin.ListOffsetsAsync([new TopicPartitionOffsetSpec
+            {
+                TopicPartition = partition,
+                Spec = OffsetSpec.Latest
+            }]);
+            await Assert.That(offsets[partition].Offset).IsEqualTo(0);
+        }
+    }
+
+    [Test]
     public async Task ListOffsetsAsync_Earliest_ReturnsZeroForEmptyTopic()
     {
         // Arrange
@@ -1173,6 +1198,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
         string groupId = $"missing-member-removal-{Guid.NewGuid():N}";
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await using IAdminClient admin = CreateAdminClient();
+        await WaitForGroupCoordinatorAsync(admin, groupId, deadline.Token);
         GroupException? exception = await Assert.That(async () => await admin.RemoveMembersFromConsumerGroupAsync(groupId,
             new ConsumerGroupMemberRemovalOptions { RemoveAll = true }, deadline.Token)).Throws<GroupException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
