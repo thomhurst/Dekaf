@@ -4369,9 +4369,19 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                     if (pending.IsSnapshotEnd)
                     {
-                        AdvancePositionToSnapshotEnd(pending);
-                        _pendingEofEvents.Enqueue((pending.TopicPartition, pending.SnapshotEndOffset));
+                        // A snapshot's end marker follows its partition's earlier fetches, so
+                        // its EOF is delivered here, in fetch order. The EOF queue's hold waits
+                        // for the consumed position, which a recordless tail (a compacted-away
+                        // suffix) leaves below the captured end for good. ConsumeSnapshotAsync
+                        // validates the snapshot as it completes the partition.
+                        TopicPartition snapshotPartition = pending.TopicPartition;
+                        long snapshotEndOffset = pending.SnapshotEndOffset;
                         DequeuePendingFetch().Dispose();
+                        yield return ConsumeResult<TKey, TValue>.CreatePartitionEof(
+                            snapshotPartition.Topic,
+                            snapshotPartition.Partition,
+                            snapshotEndOffset);
+                        await RecordPollAsync(cancellationToken).ConfigureAwait(false);
                         continue;
                     }
 
@@ -5566,23 +5576,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private int CountPendingEofs()
     {
         return _pendingEofEvents.IsEmpty ? 0 : _pendingEofEvents.Count;
-    }
-
-    /// <summary>
-    /// A snapshot's end marker follows its partition's earlier fetches, so every record below
-    /// the captured end has been delivered when it is reached. A recordless tail, such as a
-    /// compacted-away suffix, leaves the consumed position below that end, and the EOF hold
-    /// (<see cref="IsEofAheadOfPosition"/>) would keep the completion marker back for good:
-    /// the position moves to the end first. Once per snapshot partition.
-    /// </summary>
-    private void AdvancePositionToSnapshotEnd(PendingFetchData marker)
-    {
-        if (_positions.TryGetValue(marker.TopicPartition, out long position)
-            && position >= 0
-            && position < marker.SnapshotEndOffset)
-        {
-            _positions[marker.TopicPartition] = marker.SnapshotEndOffset;
-        }
     }
 
     /// <summary>
