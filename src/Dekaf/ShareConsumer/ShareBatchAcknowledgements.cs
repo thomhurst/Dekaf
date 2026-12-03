@@ -71,6 +71,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             _partitions.Add(storage.TopicPartition, partition);
         }
 
+        storage.AcquisitionTopic = acquisitionTopic;
         partition.ObserveStorageTopic(acquisitionTopic);
         storage.Retain();
         storage.PartitionIndex = partition;
@@ -128,6 +129,17 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
         bool dropRenewals = false)
     {
         Complete(acknowledgements, successful: false, dropRenewals);
+    }
+
+    internal void DiscardStale(TopicPartition partition, List<AcknowledgementBatchData> batches)
+    {
+        if (_partitions.TryGetValue(partition, out PartitionIndex? index))
+        {
+            foreach (AcknowledgementBatchData batch in batches)
+            {
+                index.DiscardStale(batch);
+            }
+        }
     }
 
     private void Complete(
@@ -575,6 +587,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
 
             AcquisitionBatches? batches = null;
             int index = LowerBound(_firstPending);
+            AcquisitionIdentity identity = _storageIdentity.IsMixed ? PendingIdentity(index) : _storageIdentity;
             long lastOffset = _lastPending;
             while (index < _count && _records[index].Offset <= lastOffset)
             {
@@ -621,10 +634,10 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
 
             if (batches is not null)
             {
-                batches.AcquisitionTopic = _storageIdentity.Topic;
+                batches.AcquisitionTopic = identity.Topic;
             }
 
-            return TakeGaps(batches, _storageIdentity);
+            return TakeGaps(batches, identity);
         }
 
         internal void Complete(AcknowledgementBatchData batch, bool successful, bool dropRenewals = false, Metadata.TopicInfo? acquisitionTopic = null)
@@ -660,6 +673,43 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                 {
                     record.Storage.Complete(record.Index, type, batch.AcknowledgeTypes, successful, dropRenewals);
                     PruneRecord(position);
+                }
+            }
+
+            AdvanceStart();
+        }
+
+        private AcquisitionIdentity PendingIdentity(int index)
+        {
+            AcquisitionIdentity identity = default;
+            while (index < _count && _records[index].Offset <= _lastPending)
+            {
+                if (Pending(index) != 0)
+                {
+                    identity.Observe(_records[index].Storage!.AcquisitionTopic);
+                }
+
+                index++;
+            }
+
+            return identity;
+        }
+
+        internal void DiscardStale(AcknowledgementBatchData batch)
+        {
+            if (batch.IsGapOnly)
+            {
+                return;
+            }
+
+            for (int index = LowerBound(batch.FirstOffset); index < _count && _records[index].Offset <= batch.LastOffset; index++)
+            {
+                IndexedRecord record = _records[index];
+                if (record.Storage is { } storage
+                    && ReferenceEquals(storage.Entries[record.Index].SubmittedAcknowledgements, batch.AcknowledgeTypes))
+                {
+                    storage.Supersede(record.Index);
+                    PruneRecord(index);
                 }
             }
 

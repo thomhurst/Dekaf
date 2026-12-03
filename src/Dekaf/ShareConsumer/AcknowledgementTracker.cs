@@ -953,6 +953,7 @@ internal struct AcquisitionIdentity
     private static readonly TopicInfo s_unknown = new() { Name = string.Empty, Partitions = [] };
     private TopicInfo? _observed;
 
+    internal readonly bool IsMixed => ReferenceEquals(_observed, s_mixed);
     internal readonly TopicInfo? Topic => ReferenceEquals(_observed, s_unknown) ? null : _observed;
 
     internal void Observe(TopicInfo? topic)
@@ -971,6 +972,11 @@ internal struct AcquisitionIdentity
 
 internal sealed class AcquisitionBatches(int capacity = 0) : List<AcknowledgementBatchData>(capacity)
 {
+    internal static bool IsStale(List<AcknowledgementBatchData>? batches, Guid requestedTopicId)
+    {
+        return batches is AcquisitionBatches { AcquisitionTopic: { } acquired } && acquired.TopicId != requestedTopicId;
+    }
+
     internal TopicInfo? AcquisitionTopic
     {
         get; set;

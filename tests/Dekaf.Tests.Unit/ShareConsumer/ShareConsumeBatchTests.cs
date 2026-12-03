@@ -1,4 +1,5 @@
 using System.Buffers;
+using Dekaf.Metadata;
 using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
 using Dekaf.Protocol.Records;
@@ -179,19 +180,22 @@ public sealed class ShareConsumeBatchTests
         using var tracker = new ShareBatchAcknowledgements<int, int>();
         using ShareConsumeBatch<int, int> first = await consumer.ParseRecordBatchAsync(
             new TopicPartition("batch", 0), CreateSource(3), Acquired(100, 102), 3, default);
-        tracker.Register(first);
+        tracker.Register(first, new TopicInfo { Name = "batch", TopicId = Guid.NewGuid(), Partitions = [] });
         ShareConsumeBatch<int, int>.Enumerator firstRecords = first.GetEnumerator();
         _ = firstRecords.MoveNext();
         ShareBatchRecord<int, int> old = firstRecords.Current;
         first.Acknowledge(old, AcknowledgeType.Reject);
         using ShareConsumeBatch<int, int> second = await consumer.ParseRecordBatchAsync(
             new TopicPartition("batch", 0), CreateSource(3), Acquired(100, 102), 3, default);
-        tracker.Register(second);
+        var replacement = new TopicInfo { Name = "batch", TopicId = Guid.NewGuid(), Partitions = [] };
+        tracker.Register(second, replacement);
         await Assert.That(() => first.Acknowledge(old)).Throws<InvalidOperationException>();
         ShareConsumeBatch<int, int>.Enumerator secondRecords = second.GetEnumerator();
         _ = secondRecords.MoveNext();
         second.Acknowledge(secondRecords.Current, AcknowledgeType.Release);
         Dictionary<TopicPartition, List<AcknowledgementBatchData>> wire = tracker.Flush();
+        var dispositions = (AcquisitionBatches)wire[second.TopicPartition];
+        await Assert.That(dispositions.AcquisitionTopic?.TopicId).IsEqualTo(replacement.TopicId);
         await Assert.That(wire[new TopicPartition("batch", 0)][0].AcknowledgeTypes)
             .IsEquivalentTo(new byte[] { 2 });
         await Assert.That(tracker.RetainedBatchCount).IsEqualTo(1);

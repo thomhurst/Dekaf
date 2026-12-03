@@ -430,6 +430,63 @@ public sealed partial class ShareConsumerRenewalTests
     }
 
     [Test]
+    [Arguments(true, false, AcknowledgeType.Accept)]
+    [Arguments(false, false, AcknowledgeType.Accept)]
+    [Arguments(true, true, AcknowledgeType.Accept)]
+    [Arguments(false, true, AcknowledgeType.Accept)]
+    [Arguments(true, false, AcknowledgeType.Renew)]
+    public async Task RecreatedTopic_ReportsStaleAcknowledgementWithoutSendingIt(bool inline, bool batchPoll, AcknowledgeType type, CancellationToken cancellationToken)
+    {
+        var replacement = Guid.NewGuid();
+        ShareAcknowledgementCommitResult[]? outcomes = null;
+        var connection = new CapturingConnection(ApiKey.ShareFetch, 2, includeShareAcknowledge: true)
+        {
+            ShareFetchResponses = new([CreateFetchResponse(0, 42), CreateFetchResponse(0, 42, topicId: replacement)])
+        };
+        await using Fixture fixture = CreateFixture(connection, acknowledgementCommitCallback: results => outcomes = results.ToArray());
+        fixture.Consumer.Subscribe("topic");
+        PrepareForPoll(fixture.Consumer);
+
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> records = fixture.Consumer.PollAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
+        await using IAsyncEnumerator<ShareConsumeBatch<string, string>> batches = fixture.Consumer.PollBatchesAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
+        if (batchPoll)
+        {
+            await Assert.That(await batches.MoveNextAsync()).IsTrue();
+            foreach (ShareBatchRecord<string, string> record in batches.Current)
+            {
+                batches.Current.Acknowledge(record, type);
+            }
+        }
+        else
+        {
+            await Assert.That(await records.MoveNextAsync()).IsTrue();
+            fixture.Consumer.Acknowledge(records.Current, type);
+        }
+
+        fixture.MetadataManager.Metadata.Update(BufferedLeaderMetadata(1, replacement));
+        if (inline)
+        {
+            await Assert.That(batchPoll ? await batches.MoveNextAsync() : await records.MoveNextAsync()).IsTrue();
+            ShareFetchRequest fetch = connection.ShareFetchRequests[^1];
+            await Assert.That(fetch.Topics.Single().TopicId).IsEqualTo(replacement);
+            await Assert.That(AcknowledgedPartitions(fetch)).IsEmpty();
+            await Assert.That(fetch.IsRenewAck).IsFalse();
+            await Assert.That(fetch.MaxBytes).IsGreaterThan(0);
+            await Assert.That(fetch.MaxRecords).IsGreaterThan(0);
+            await Assert.That(fetch.BatchSize).IsEqualTo(fetch.MaxRecords);
+        }
+        else
+        {
+            await Assert.That(async () => await fixture.Consumer.CommitAsync(cancellationToken)).Throws<KafkaException>();
+            await Assert.That(connection.ShareAcknowledgeRequests).IsEmpty();
+            await fixture.Consumer.CommitAsync(cancellationToken);
+        }
+
+        await Assert.That(outcomes!).HasSingleItem();
+        await Assert.That(((KafkaException)outcomes![0].Exception!).ErrorCode).IsEqualTo(ErrorCode.InvalidRecordState);
+    }
+
+    [Test]
     public async Task Commit_AcknowledgementErrorForRecreatedTopic_IsReported()
     {
         // The topic is deleted and recreated while the acknowledgement is in flight. Metadata names

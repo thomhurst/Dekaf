@@ -13,9 +13,11 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
     private static readonly TimeSpan s_metadataMaxAge = TimeSpan.FromSeconds(1);
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     [SupportsKafka(420)]
     [Timeout(120_000)]
-    public async Task ShareUnsubscribe_HeldRecordCannotAcceptRecreatedTopic(CancellationToken cancellationToken)
+    public async Task ShareAcknowledgement_HeldRecordCannotAcceptRecreatedTopic(bool commit, CancellationToken cancellationToken)
     {
         string topic = await KafkaContainer.CreateTestTopicAsync();
         string group = $"share-recreated-{Guid.NewGuid():N}";
@@ -37,6 +39,12 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
         await Assert.That(replacement.Offset).IsEqualTo(original.Offset);
 
         consumer.Acknowledge(original, AcknowledgeType.Accept);
+        if (commit)
+        {
+            KafkaException? error = await Assert.That(async () => await consumer.CommitAsync(cancellationToken)).Throws<KafkaException>();
+            await Assert.That(error!.ErrorCode).IsEqualTo(ErrorCode.InvalidRecordState);
+        }
+
         consumer.Unsubscribe();
         await consumer.CloseAsync(cancellationToken);
 
