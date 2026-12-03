@@ -269,7 +269,7 @@ public sealed class ShareConsumerRecordPoolingTests
         }
         // Consuming a single record disposes its iterator before acknowledging it.
         consumer.Acknowledge(record, AcknowledgeType.Renew);
-        ApplyAcknowledgement(consumer, AcknowledgeType.Renew);
+        ApplyPendingAcknowledgements(consumer);
 
         MethodInfo getActive = consumer.GetType().GetMethod("GetActiveRenewedRecords",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -292,7 +292,7 @@ public sealed class ShareConsumerRecordPoolingTests
             await Assert.That(record.BatchOwner).IsNotNull();
             await Assert.That(System.Text.Encoding.UTF8.GetString(record.Value.Span)).IsEqualTo("first");
             consumer.Acknowledge(record, AcknowledgeType.Renew);
-            ApplyAcknowledgement(consumer, AcknowledgeType.Renew);
+            ApplyPendingAcknowledgements(consumer);
         }
 
         KafkaShareConsumer<string, ReadOnlyMemory<byte>>.RecordBatchScope replayScope = consumer.BeginRecordBatchScope();
@@ -308,7 +308,8 @@ public sealed class ShareConsumerRecordPoolingTests
             await Assert.That(replay[0]).IsSameReferenceAs(record);
             try
             {
-                ApplyAcknowledgement(consumer, AcknowledgeType.Accept);
+                consumer.Acknowledge(replay[0], AcknowledgeType.Accept);
+                ApplyPendingAcknowledgements(consumer);
                 payload = System.Text.Encoding.UTF8.GetString(replay[0].Value.Span);
             }
             finally
@@ -350,16 +351,13 @@ public sealed class ShareConsumerRecordPoolingTests
         await Assert.That(tracker.HasPending).IsFalse();
     }
 
-    private static void ApplyAcknowledgement(
-        KafkaShareConsumer<string, ReadOnlyMemory<byte>> consumer, AcknowledgeType type)
+    private static void ApplyPendingAcknowledgements(KafkaShareConsumer<string, ReadOnlyMemory<byte>> consumer)
     {
         MethodInfo method = consumer.GetType().GetMethod("ApplySuccessfulAcknowledgements",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
-        Dictionary<TopicPartition, List<AcknowledgementBatchData>> acknowledgements = new()
-        {
-            [new TopicPartition("topic", 0)] = [new AcknowledgementBatchData(0, 0, [(byte)type])]
-        };
-        method.Invoke(consumer, [acknowledgements, 0L]);
+        var tracker = (AcknowledgementTracker)consumer.GetType()
+            .GetField("_ackTracker", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(consumer)!;
+        method.Invoke(consumer, [tracker.Flush(), 0L]);
     }
 
     private static KafkaShareConsumer<string, ReadOnlyMemory<byte>> CreateBorrowedConsumer(
