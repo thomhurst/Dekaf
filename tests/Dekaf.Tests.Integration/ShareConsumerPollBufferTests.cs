@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Dekaf.Consumer;
 using Dekaf.Producer;
 using Dekaf.Serialization;
 using Dekaf.ShareConsumer;
@@ -25,8 +26,27 @@ public class ShareConsumerPollBufferTests(KafkaTestContainer kafka) : KafkaInteg
         await using IKafkaProducer<int, byte[]> producer = await Kafka.CreateProducer<int, byte[]>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLinger(TimeSpan.FromMinutes(1)).WithBatchSize(1024 * 1024).BuildAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        for (int index = 0; index < messageCount; index++)
+        {
+            byte[] payload = new byte[32];
+            payload.AsSpan().Fill((byte)index);
+            BinaryPrimitives.WriteInt32LittleEndian(payload, index);
+            await producer.FireAsync(new ProducerMessage<int, byte[]>
+            {
+                Topic = topic,
+                Partition = index % 2,
+                Key = index,
+                Value = payload,
+                Headers = Headers.Create("identity", payload)
+            });
+        }
+        // Flush the accumulated batches explicitly; no timer determines their size.
+        await producer.FlushAsync(timeout.Token);
+
         ShareConsumerBuilder<int, ReadOnlyMemory<byte>> consumerBuilder = Kafka.CreateShareConsumer<int, ReadOnlyMemory<byte>>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(groupId)
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithValueDeserializer(prepared ? new ReadyBorrowedDeserializer() : Serializers.RawBytes)
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit);
         if (!useDefaultPollLimit)
@@ -34,85 +54,46 @@ public class ShareConsumerPollBufferTests(KafkaTestContainer kafka) : KafkaInteg
             consumerBuilder.WithMaxPollRecords(2);
         }
 
-        await using IKafkaShareConsumer<int, ReadOnlyMemory<byte>> consumer = await consumerBuilder.BuildAsync();
+        await using IKafkaShareConsumer<int, ReadOnlyMemory<byte>> consumer = await consumerBuilder.BuildAsync(timeout.Token);
         consumer.Subscribe(topic);
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var received = new HashSet<int>();
         await using (IAsyncEnumerator<ShareConsumeResult<int, ReadOnlyMemory<byte>>> poll = consumer.PollAsync(timeout.Token).GetAsyncEnumerator())
         {
-            Task<bool> firstMove = poll.MoveNextAsync().AsTask();
-            try
+            await Assert.That(await poll.MoveNextAsync()).IsTrue();
+            timeout.CancelAfter(TimeSpan.FromSeconds(15));
+            ShareConsumeResult<int, ReadOnlyMemory<byte>> firstRecord = poll.Current;
+            await ValidateRecordAsync(poll.Current, received);
+            consumer.Acknowledge(poll.Current);
+            if (restartEnumeration)
             {
-                // Keep the first poll active while the group initializes its start offsets.
-                // Cancelling an empty priming fetch can leave an acquisition in flight (#3245).
-                await WaitForConditionAsync(
-                    () => consumer.Assignment.Count == 2 && consumer.AcquisitionLockTimeoutMs is > 0,
-                    TimeSpan.FromSeconds(15), description: "both partitions assigned and the first ShareFetch response received");
-
-                for (int index = 0; index < messageCount; index++)
+                await poll.DisposeAsync();
+                for (int index = 1; index < messageCount; index++)
                 {
-                    byte[] payload = new byte[32];
-                    payload.AsSpan().Fill((byte)index);
-                    BinaryPrimitives.WriteInt32LittleEndian(payload, index);
-                    await producer.FireAsync(new ProducerMessage<int, byte[]>
+                    await using IAsyncEnumerator<ShareConsumeResult<int, ReadOnlyMemory<byte>>> next = consumer.PollAsync(timeout.Token).GetAsyncEnumerator();
+                    await Assert.That(await next.MoveNextAsync()).IsTrue();
+                    if (index == 1 && !useDefaultPollLimit)
                     {
-                        Topic = topic,
-                        Partition = index % 2,
-                        Key = index,
-                        Value = payload,
-                        Headers = Headers.Create("identity", payload)
-                    });
-                }
-                // Flush the accumulated batches explicitly; no timer determines their size.
-                await producer.FlushAsync(timeout.Token);
-                timeout.CancelAfter(TimeSpan.FromSeconds(15));
-                await Assert.That(await firstMove).IsTrue();
-                ShareConsumeResult<int, ReadOnlyMemory<byte>> firstRecord = poll.Current;
-                await ValidateRecordAsync(poll.Current, received);
-                consumer.Acknowledge(poll.Current);
-                if (restartEnumeration)
-                {
-                    await poll.DisposeAsync();
-                    for (int index = 1; index < messageCount; index++)
-                    {
-                        await using IAsyncEnumerator<ShareConsumeResult<int, ReadOnlyMemory<byte>>> next = consumer.PollAsync(timeout.Token).GetAsyncEnumerator();
-                        await Assert.That(await next.MoveNextAsync()).IsTrue();
-                        if (index == 1 && !useDefaultPollLimit)
-                        {
-                            await Assert.That(() => consumer.Acknowledge(firstRecord, AcknowledgeType.Renew))
-                                .Throws<InvalidOperationException>();
-                        }
-
-                        await ValidateRecordAsync(next.Current, received);
-                        consumer.Acknowledge(next.Current);
+                        await Assert.That(() => consumer.Acknowledge(firstRecord, AcknowledgeType.Renew))
+                            .Throws<InvalidOperationException>();
                     }
-                }
-                else
-                {
-                    for (int index = 1; index < messageCount; index++)
-                    {
-                        await Assert.That(await poll.MoveNextAsync()).IsTrue();
-                        if (index == 2 && !useDefaultPollLimit)
-                        {
-                            await Assert.That(() => consumer.Acknowledge(firstRecord, AcknowledgeType.Renew))
-                                .Throws<InvalidOperationException>();
-                        }
 
-                        await ValidateRecordAsync(poll.Current, received);
-                        consumer.Acknowledge(poll.Current);
-                    }
+                    await ValidateRecordAsync(next.Current, received);
+                    consumer.Acknowledge(next.Current);
                 }
             }
-            finally
+            else
             {
-                if (!firstMove.IsCompleted)
+                for (int index = 1; index < messageCount; index++)
                 {
-                    await timeout.CancelAsync();
-                    try
+                    await Assert.That(await poll.MoveNextAsync()).IsTrue();
+                    if (index == 2 && !useDefaultPollLimit)
                     {
-                        await firstMove;
+                        await Assert.That(() => consumer.Acknowledge(firstRecord, AcknowledgeType.Renew))
+                            .Throws<InvalidOperationException>();
                     }
-                    catch (OperationCanceledException) when (timeout.IsCancellationRequested) { }
+
+                    await ValidateRecordAsync(poll.Current, received);
+                    consumer.Acknowledge(poll.Current);
                 }
             }
         }
