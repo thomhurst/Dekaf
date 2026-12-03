@@ -1,5 +1,6 @@
 using Dekaf.Consumer;
 using Dekaf.Producer;
+using Dekaf.Protocol;
 using Microsoft.Extensions.Logging;
 
 namespace Dekaf.Tests.Integration;
@@ -502,7 +503,6 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
         string groupId = $"static-unreleased-{Guid.NewGuid():N}";
         string instanceId = $"static-instance-{Guid.NewGuid():N}";
-        const string RefusedAtDebug = "Retriable coordinator error UnreleasedInstanceId, will re-discover coordinator";
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -533,7 +533,8 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
         using var logs = new CapturingLoggerProvider(entry =>
         {
             if (entry.LogLevel == LogLevel.Debug
-                && entry.Message == RefusedAtDebug
+                && entry.TryGetProperty("ErrorCode", out ErrorCode code)
+                && code == ErrorCode.UnreleasedInstanceId
                 && Interlocked.Increment(ref debugRefusals) == 2)
             {
                 refusedThreeTimes.TrySetResult();
@@ -567,13 +568,10 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
         {
         }
 
-        string[] warnings = [.. logs.Entries
-            .Where(static e => e.LogLevel == LogLevel.Warning && e.Message.Contains("group.instance.id", StringComparison.Ordinal))
-            .Select(static e => e.Message)];
-        await Assert.That(warnings).IsEquivalentTo(
-        [
-            $"Another live member of group {groupId} holds group.instance.id {instanceId}; retrying the join until the id is released or the rebalance timeout"
-        ]);
+        int warnings = logs.Entries.Count(e => e.LogLevel == LogLevel.Warning
+            && e.TryGetProperty("GroupId", out string? group) && group == groupId
+            && e.TryGetProperty("GroupInstanceId", out string? instance) && instance == instanceId);
+        await Assert.That(warnings).IsEqualTo(1);
     }
 
     [Test]
