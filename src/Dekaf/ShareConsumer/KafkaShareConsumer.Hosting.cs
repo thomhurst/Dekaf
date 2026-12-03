@@ -34,11 +34,11 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         };
     }
 
-    void IHostedShareConsumer.AbandonAcquisition(string topic, int partition, long offset)
+    void IHostedShareConsumer.AbandonAcquisition(TopicPartition partition, long offset, Dekaf.Metadata.TopicInfo? acquisitionTopic)
     {
         ThrowIfDisposed();
         // Explicit mode tracks only acknowledged records, so stopping renewal replay is enough.
-        RemoveRenewedRecord(topic, partition, offset);
+        RemoveRenewedRecord(new AcquiredPartition(partition, acquisitionTopic), offset);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

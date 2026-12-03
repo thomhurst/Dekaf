@@ -95,9 +95,9 @@ public class HostedShareConsumerPollRetryTests(KafkaTestContainer kafka) : Kafka
         {
             ((IHostedShareConsumer)inner).ObserveAcknowledgements(observer, requestCancellationToken);
         }
-        public void AbandonAcquisition(string topic, int partition, long offset)
+        public void AbandonAcquisition(TopicPartition partition, long offset, Dekaf.Metadata.TopicInfo? acquisitionTopic)
         {
-            ((IHostedShareConsumer)inner).AbandonAcquisition(topic, partition, offset);
+            ((IHostedShareConsumer)inner).AbandonAcquisition(partition, offset, acquisitionTopic);
         }
         public ShareAcknowledgementMode AcknowledgementMode => ShareAcknowledgementMode.Explicit;
         public StringSet Subscription => inner.Subscription;

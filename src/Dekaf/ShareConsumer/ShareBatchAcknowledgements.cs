@@ -1,4 +1,5 @@
 using System.Buffers;
+using Dekaf.Metadata;
 #if !NET9_0_OR_GREATER
 using TopicPartitionSet = System.Collections.Generic.IReadOnlyCollection<Dekaf.TopicPartition>;
 #else
@@ -107,11 +108,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
         var result = new Dictionary<TopicPartition, List<AcknowledgementBatchData>>();
         foreach ((TopicPartition partition, PartitionIndex? index) in _partitions)
         {
-            List<AcknowledgementBatchData>? batches = index.Flush(releaseImplicit);
-            if (batches is not null)
-            {
-                result.Add(partition, batches);
-            }
+            index.Flush(releaseImplicit, partition, ref result);
         }
 
         return result;
@@ -352,8 +349,8 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
         private long _firstPending = long.MaxValue;
         private long _lastPending = long.MinValue;
         // Gaps have no batch entry. They are sent once and re-queued only when that send fails.
-        private List<AcknowledgementBatchData>? _gaps;
-        private AcquisitionIdentity _gapIdentity;
+        private BatchGroups _gaps;
+        private AcquisitionBatches? _spareGaps;
         private AcquisitionIdentity _storageIdentity;
 
         internal void ObserveStorageTopic(Metadata.TopicInfo? topic)
@@ -375,13 +372,19 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
 
         internal void AddGap(long firstOffset, long lastOffset, Metadata.TopicInfo? acquisitionTopic)
         {
-            _gapIdentity.Observe(acquisitionTopic);
-            List<AcknowledgementBatchData> gaps = _gaps ??= new AcquisitionBatches();
-            if (gaps.Count == 0)
+            if (_gaps.First is null)
             {
                 Owner._gapPartitionCount++;
+                if (_spareGaps is { } spare)
+                {
+                    spare.AcquisitionTopic = acquisitionTopic;
+                    _gaps.First = spare;
+                    _spareGaps = null;
+                }
             }
-            else if (firstOffset <= gaps[^1].LastOffset + 1)
+
+            AcquisitionBatches gaps = _gaps.ForTopic(acquisitionTopic);
+            if (gaps.Count > 0 && firstOffset <= gaps[^1].LastOffset + 1)
             {
                 MergeGap(gaps, firstOffset, lastOffset);
                 return;
@@ -419,35 +422,66 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             gaps.Insert(start, new AcknowledgementBatchData(firstOffset, lastOffset, AcknowledgementBatchData.GapTypes));
         }
 
-        private List<AcknowledgementBatchData>? TakeGaps(AcquisitionBatches? batches, AcquisitionIdentity identity)
+        // The usual window owns one list. Allocate the other lists only when topic
+        // recreation leaves dispositions for the same partition in a single flush.
+        private struct BatchGroups
         {
-            if (_gaps is not { Count: > 0 } gaps)
+            internal AcquisitionBatches? First;
+            internal List<AcquisitionBatches>? Others;
+
+            internal AcquisitionBatches ForTopic(TopicInfo? topic, int capacity = 0)
             {
-                return batches;
+                if (First is null)
+                {
+                    return First = new AcquisitionBatches(capacity) { AcquisitionTopic = topic };
+                }
+
+                if (AcquisitionBatches.SameTopic(First.AcquisitionTopic, topic))
+                {
+                    return First;
+                }
+
+                if (Others is not null)
+                {
+                    foreach (AcquisitionBatches batches in Others)
+                    {
+                        if (AcquisitionBatches.SameTopic(batches.AcquisitionTopic, topic))
+                        {
+                            return batches;
+                        }
+                    }
+                }
+
+                var additional = new AcquisitionBatches(capacity) { AcquisitionTopic = topic };
+                (Others ??= []).Add(additional);
+                return additional;
             }
 
-            Owner._gapPartitionCount--;
-            if (batches is null)
+            internal void WriteTo(TopicPartition partition, ref Dictionary<TopicPartition, List<AcknowledgementBatchData>> result)
             {
-                // The request owns the list from here; a failed send re-queues its gaps.
-                _gaps = null;
-                batches = (AcquisitionBatches)gaps;
-            }
-            else
-            {
-                batches.AddRange(gaps);
-                gaps.Clear();
+                if (First is not null)
+                {
+                    MixedAcquisitionAcknowledgements.Add(ref result, partition, First);
+                }
+
+                if (Others is not null)
+                {
+                    foreach (AcquisitionBatches other in Others)
+                    {
+                        MixedAcquisitionAcknowledgements.Add(ref result, partition, other);
+                    }
+                }
             }
 
-            identity.Observe(_gapIdentity.Topic);
-            batches.AcquisitionTopic = identity.Topic;
-            _gapIdentity = default;
-            if (batches.Count > 1)
+            internal void MergeGaps(AcquisitionBatches gaps)
             {
-                batches.Sort(static (left, right) => left.FirstOffset.CompareTo(right.FirstOffset));
+                AcquisitionBatches target = ForTopic(gaps.AcquisitionTopic, gaps.Count);
+                target.AddRange(gaps);
+                if (target.Count > 1)
+                {
+                    target.Sort(static (left, right) => left.FirstOffset.CompareTo(right.FirstOffset));
+                }
             }
-
-            return batches;
         }
 
         internal void AddPending(long offset)
@@ -578,16 +612,47 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             }
         }
 
-        internal List<AcknowledgementBatchData>? Flush(bool releaseImplicit)
+        internal void Flush(bool releaseImplicit, TopicPartition partition,
+            ref Dictionary<TopicPartition, List<AcknowledgementBatchData>> result)
         {
-            if (_pendingCount == 0)
+            BatchGroups records = default;
+            if (_pendingCount != 0)
             {
-                return TakeGaps(null, default);
+                FlushRecords(releaseImplicit, ref records);
             }
 
-            AcquisitionBatches? batches = null;
+            if (_gaps.First is { } gaps)
+            {
+                Owner._gapPartitionCount--;
+                if (records.First is null)
+                {
+                    records = _gaps;
+                }
+                else
+                {
+                    records.MergeGaps(gaps);
+                    gaps.Clear();
+                    gaps.AcquisitionTopic = null;
+                    _spareGaps = gaps;
+                    if (_gaps.Others is not null)
+                    {
+                        foreach (AcquisitionBatches other in _gaps.Others)
+                        {
+                            records.MergeGaps(other);
+                        }
+                    }
+                }
+
+                _gaps = default;
+            }
+
+            records.WriteTo(partition, ref result);
+        }
+
+        private void FlushRecords(bool releaseImplicit, ref BatchGroups records)
+        {
             int index = LowerBound(_firstPending);
-            AcquisitionIdentity identity = _storageIdentity.IsMixed ? PendingIdentity(index) : _storageIdentity;
+            bool mixed = _storageIdentity.IsMixed;
             long lastOffset = _lastPending;
             while (index < _count && _records[index].Offset <= lastOffset)
             {
@@ -602,12 +667,14 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                 }
 
                 int first = index;
+                TopicInfo? topic = mixed ? _records[first].Storage!.AcquisitionTopic : _storageIdentity.Topic;
                 // A zero type is GAP on the wire, which archives the record. End the run at
                 // the first entry without a pending disposition instead of spanning it.
                 while (index + 1 < _count && _records[index].Offset != long.MaxValue
                     && _records[index + 1].Offset <= lastOffset
                     && _records[index + 1].Offset == _records[index].Offset + 1
-                    && Pending(index + 1) != 0)
+                    && Pending(index + 1) != 0
+                    && (!mixed || AcquisitionBatches.SameTopic(topic, _records[index + 1].Storage!.AcquisitionTopic)))
                 {
                     index++;
                 }
@@ -627,17 +694,10 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                     record.Storage!.Submit(record.Index, type, types);
                 }
 
-                (batches ??= new AcquisitionBatches(index + 1 == _count || _records[index + 1].Offset > lastOffset ? 1 : 4)).Add(new AcknowledgementBatchData(
+                records.ForTopic(topic, index + 1 == _count || _records[index + 1].Offset > lastOffset ? 1 : 4).Add(new AcknowledgementBatchData(
                     _records[first].Offset, _records[lastPending].Offset, types));
                 index++;
             }
-
-            if (batches is not null)
-            {
-                batches.AcquisitionTopic = identity.Topic;
-            }
-
-            return TakeGaps(batches, identity);
         }
 
         internal void Complete(AcknowledgementBatchData batch, bool successful, bool dropRenewals = false, Metadata.TopicInfo? acquisitionTopic = null)
@@ -677,22 +737,6 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             }
 
             AdvanceStart();
-        }
-
-        private AcquisitionIdentity PendingIdentity(int index)
-        {
-            AcquisitionIdentity identity = default;
-            while (index < _count && _records[index].Offset <= _lastPending)
-            {
-                if (Pending(index) != 0)
-                {
-                    identity.Observe(_records[index].Storage!.AcquisitionTopic);
-                }
-
-                index++;
-            }
-
-            return identity;
         }
 
         internal void DiscardStale(AcknowledgementBatchData batch)
@@ -880,14 +924,14 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             _pendingCount = 0;
             _firstPending = long.MaxValue;
             _lastPending = long.MinValue;
-            if (_gaps is { Count: > 0 })
+            if (_gaps.First is not null)
             {
                 Owner._gapPartitionCount--;
             }
 
-            _gaps = null;
-            _gapIdentity = default;
+            _gaps = default;
             _storageIdentity = default;
+            _spareGaps = null;
             Owner = null!;
             s_pool.Return(this);
         }

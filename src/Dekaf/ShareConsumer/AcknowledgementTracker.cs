@@ -24,7 +24,7 @@ internal sealed class AcknowledgementTracker
     // retain their actual type, so close cannot undo an already submitted Accept.
     private const AcknowledgeType ImplicitDelivery = (AcknowledgeType)byte.MaxValue;
 
-    private Dictionary<TopicPartition, PartitionAcknowledgements> _pendingAcks = new();
+    private Dictionary<AcquiredPartition, PartitionAcknowledgements> _pendingAcks = new();
     private PartitionAcknowledgements? _freePartitions;
     private int _peakPendingPartitions;
     private PollBatchPool? _pollBatchPool;
@@ -95,8 +95,9 @@ internal sealed class AcknowledgementTracker
     /// <returns>Whether the acknowledgement started tracking a partition that had nothing pending.</returns>
     internal bool Acknowledge(TopicPartition tp, long offset, AcknowledgeType type, bool requireTracked = true, TopicInfo? acquisitionTopic = null)
     {
+        var key = new AcquiredPartition(tp, acquisitionTopic);
         bool added = false;
-        if (!_pendingAcks.TryGetValue(tp, out PartitionAcknowledgements? partitionAcks))
+        if (!_pendingAcks.TryGetValue(key, out PartitionAcknowledgements? partitionAcks))
         {
             if (requireTracked)
             {
@@ -105,7 +106,7 @@ internal sealed class AcknowledgementTracker
             }
 
             partitionAcks = RentPartition();
-            _pendingAcks[tp] = partitionAcks;
+            _pendingAcks[key] = partitionAcks;
             added = true;
         }
         else if (requireTracked && !partitionAcks.ContainsOffset(offset))
@@ -114,7 +115,6 @@ internal sealed class AcknowledgementTracker
                 $"Cannot acknowledge offset {offset} for {tp} — record was not delivered by the current poll.");
         }
 
-        partitionAcks.ObserveTopic(acquisitionTopic);
         partitionAcks.SetExplicit(offset, type);
         return added;
     }
@@ -127,9 +127,9 @@ internal sealed class AcknowledgementTracker
     // Called after discarded acquisitions or assignment changes, not on ordinary poll windows.
     internal bool HasPendingOutsideAssignment(TopicPartitionSet assignment)
     {
-        foreach (KeyValuePair<TopicPartition, PartitionAcknowledgements> partition in _pendingAcks)
+        foreach (KeyValuePair<AcquiredPartition, PartitionAcknowledgements> partition in _pendingAcks)
         {
-            if (!assignment.Contains(partition.Key))
+            if (!assignment.Contains(partition.Key.Partition))
             {
                 return true;
             }
@@ -147,14 +147,14 @@ internal sealed class AcknowledgementTracker
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal Dictionary<TopicPartition, List<AcknowledgementBatchData>> Flush(bool releaseImplicit = false)
     {
-        Dictionary<TopicPartition, PartitionAcknowledgements> pending = _pendingAcks;
+        Dictionary<AcquiredPartition, PartitionAcknowledgements> pending = _pendingAcks;
         int count = pending.Count;
         bool reusePending = count >= _peakPendingPartitions / 4;
         if (!reusePending)
         {
             // A smaller assignment must not keep clearing the old peak dictionary
             // capacity on every poll. Drop idle scratch at the same boundary.
-            _pendingAcks = new Dictionary<TopicPartition, PartitionAcknowledgements>();
+            _pendingAcks = new Dictionary<AcquiredPartition, PartitionAcknowledgements>();
             _freePartitions = null;
             _peakPendingPartitions = count;
             if (_pollBatchPool is not { InUse: true })
@@ -170,12 +170,13 @@ internal sealed class AcknowledgementTracker
         try
         {
             var result = new Dictionary<TopicPartition, List<AcknowledgementBatchData>>(count);
-            foreach ((TopicPartition tp, PartitionAcknowledgements? partitionAcks) in pending)
+            foreach ((AcquiredPartition key, PartitionAcknowledgements? partitionAcks) in pending)
             {
-                List<AcknowledgementBatchData> batches = partitionAcks.BuildBatches(releaseImplicit ? AcknowledgeType.Release : AcknowledgeType.Accept);
+                AcquisitionBatches batches = partitionAcks.BuildBatches(releaseImplicit ? AcknowledgeType.Release : AcknowledgeType.Accept);
                 if (batches.Count > 0)
                 {
-                    result[tp] = batches;
+                    batches.AcquisitionTopic = key.Topic;
+                    MixedAcquisitionAcknowledgements.Add(ref result, key.Partition, batches);
                 }
 
                 partitionAcks.Reset();
@@ -198,14 +199,14 @@ internal sealed class AcknowledgementTracker
 
     private Dictionary<TopicPartition, List<AcknowledgementBatchData>> FlushCore(bool releaseImplicit, bool reuseForPoll)
     {
-        Dictionary<TopicPartition, PartitionAcknowledgements> pending = _pendingAcks;
+        Dictionary<AcquiredPartition, PartitionAcknowledgements> pending = _pendingAcks;
         int count = pending.Count;
         bool reusePending = count >= _peakPendingPartitions / 4;
         if (!reusePending)
         {
             // A smaller assignment must not keep clearing the old peak dictionary
             // capacity on every poll. Drop idle scratch at the same boundary.
-            _pendingAcks = new Dictionary<TopicPartition, PartitionAcknowledgements>();
+            _pendingAcks = new Dictionary<AcquiredPartition, PartitionAcknowledgements>();
             _freePartitions = null;
             _peakPendingPartitions = count;
             if (_pollBatchPool is not { InUse: true })
@@ -229,7 +230,7 @@ internal sealed class AcknowledgementTracker
             }
 
             Dictionary<TopicPartition, List<AcknowledgementBatchData>> result = pool?.Batches ?? new Dictionary<TopicPartition, List<AcknowledgementBatchData>>(count);
-            foreach ((TopicPartition tp, PartitionAcknowledgements? partitionAcks) in pending)
+            foreach ((AcquiredPartition key, PartitionAcknowledgements? partitionAcks) in pending)
             {
                 List<AcknowledgementBatchData>? scratch = null;
                 if (pool is not null && pool.Spare.Count != 0)
@@ -239,15 +240,23 @@ internal sealed class AcknowledgementTracker
                     pool.Spare.RemoveAt(last);
                 }
 
-                List<AcknowledgementBatchData> batches = partitionAcks.BuildBatches(releaseImplicit ? AcknowledgeType.Release : AcknowledgeType.Accept, scratch);
+                AcquisitionBatches batches = partitionAcks.BuildBatches(releaseImplicit ? AcknowledgeType.Release : AcknowledgeType.Accept, scratch);
                 if (batches.Count > 0)
                 {
-                    result[tp] = batches;
+                    batches.AcquisitionTopic = key.Topic;
+                    MixedAcquisitionAcknowledgements.Add(ref result, key.Partition, batches);
                 }
 
                 partitionAcks.Reset();
                 partitionAcks.Next = _freePartitions;
                 _freePartitions = partitionAcks;
+            }
+
+            if (pool is not null && !ReferenceEquals(result, pool.Batches))
+            {
+                // The mixed window now owns these lists, including callback offset views.
+                pool.Batches.Clear();
+                pool.InUse = false;
             }
 
             return result;
@@ -355,17 +364,17 @@ internal sealed class AcknowledgementTracker
 
     private PartitionAcknowledgements GetOrAddPartition(TopicPartition tp, TopicInfo? acquisitionTopic)
     {
+        var key = new AcquiredPartition(tp, acquisitionTopic);
 #if NET6_0_OR_GREATER
-        ref PartitionAcknowledgements? entry = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(_pendingAcks, tp, out _);
+        ref PartitionAcknowledgements? entry = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(_pendingAcks, key, out _);
         PartitionAcknowledgements partition = entry ??= RentPartition();
 #else
-        if (!_pendingAcks.TryGetValue(tp, out PartitionAcknowledgements partition))
+        if (!_pendingAcks.TryGetValue(key, out PartitionAcknowledgements partition))
         {
             partition = RentPartition();
-            _pendingAcks[tp] = partition;
+            _pendingAcks[key] = partition;
         }
 #endif
-        partition.ObserveTopic(acquisitionTopic);
         return partition;
     }
 
@@ -392,16 +401,9 @@ internal sealed class AcknowledgementTracker
         private List<AckRange>? _gaps;
         private Dictionary<long, AcknowledgeType>? _explicitAcks;
         internal PartitionAcknowledgements? Next;
-        private AcquisitionIdentity _identity;
-
-        internal void ObserveTopic(TopicInfo? topic)
-        {
-            _identity.Observe(topic);
-        }
 
         internal void Reset()
         {
-            _identity = default;
             _ranges.Clear();
             _gaps?.Clear();
             // Explicit dictionaries can be large and need not follow a pooled state to
@@ -687,7 +689,7 @@ internal sealed class AcknowledgementTracker
             _explicitAcks[offset] = type;
         }
 
-        internal List<AcknowledgementBatchData> BuildBatches(AcknowledgeType implicitDisposition, List<AcknowledgementBatchData>? scratch = null)
+        internal AcquisitionBatches BuildBatches(AcknowledgeType implicitDisposition, List<AcknowledgementBatchData>? scratch = null)
         {
             int capacity = _ranges.Count + (_gaps?.Count ?? 0);
             if (capacity == 0 && _explicitAcks?.Count == 1)
@@ -696,7 +698,6 @@ internal sealed class AcknowledgementTracker
             }
 
             AcquisitionBatches batches = (AcquisitionBatches?)scratch ?? new AcquisitionBatches(capacity);
-            batches.AcquisitionTopic = _identity.Topic;
 
             // Explicit outcomes are sorted once. Each range then reads only the outcomes
             // inside it, so a flush is O((N + R + G) log N) rather than O(N x (R + G)) when
@@ -845,7 +846,7 @@ internal sealed class AcknowledgementTracker
         // Joins touching batches into one wire batch. A multi-offset gap batch absorbs
         // touching gaps and is never expanded into per-offset storage, so a large hole
         // costs one byte. Other runs are copied once.
-        private static List<AcknowledgementBatchData> MergeConsecutiveBatches(List<AcknowledgementBatchData> batches)
+        private static AcquisitionBatches MergeConsecutiveBatches(AcquisitionBatches batches)
         {
             int writeIndex = 0;
             int index = 0;
@@ -972,6 +973,11 @@ internal struct AcquisitionIdentity
 
 internal sealed class AcquisitionBatches(int capacity = 0) : List<AcknowledgementBatchData>(capacity)
 {
+    internal static bool SameTopic(TopicInfo? left, TopicInfo? right)
+    {
+        return ReferenceEquals(left, right) || (left is not null && right is not null && left.TopicId == right.TopicId);
+    }
+
     internal static bool IsStale(List<AcknowledgementBatchData>? batches, Guid requestedTopicId)
     {
         return batches is AcquisitionBatches { AcquisitionTopic: { } acquired } && acquired.TopicId != requestedTopicId;

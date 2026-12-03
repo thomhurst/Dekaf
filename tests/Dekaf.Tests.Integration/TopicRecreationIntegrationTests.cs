@@ -13,13 +13,15 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
     private static readonly TimeSpan s_metadataMaxAge = TimeSpan.FromSeconds(1);
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
     [SupportsKafka(420)]
     [Timeout(120_000)]
-    public async Task ShareAcknowledgement_HeldRecordCannotAcceptRecreatedTopic(bool commit, CancellationToken cancellationToken)
+    public async Task ShareAcknowledgement_HeldRecordCannotAcceptRecreatedTopic(bool commit, bool acknowledgeReplacement, CancellationToken cancellationToken)
     {
         string topic = await KafkaContainer.CreateTestTopicAsync();
+        ShareAcknowledgementCommitResult[]? outcomes = null;
         string group = $"share-recreated-{Guid.NewGuid():N}";
         await using IAdminClient admin = CreateAdminClient();
         await using IKafkaProducer<string, string> initialProducer = await CreateProducerAsync(cancellationToken);
@@ -30,13 +32,18 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
 
         consumer.Unsubscribe();
         Guid oldId = await GetTopicIdAsync(admin, topic, cancellationToken);
-        await RecreateTopicAsync(admin, topic, oldId, 1, cancellationToken);
+        Guid replacementId = await RecreateTopicAsync(admin, topic, oldId, 1, cancellationToken);
         await using IKafkaProducer<string, string> newProducer = await CreateProducerAsync(cancellationToken);
         await ProduceAsync(newProducer, topic, 0, "replacement", cancellationToken);
         consumer.Subscribe(topic);
         ShareConsumeResult<string, string> replacement = await ReadOneAsync(consumer);
         await Assert.That(replacement.Value).IsEqualTo("replacement");
         await Assert.That(replacement.Offset).IsEqualTo(original.Offset);
+
+        if (acknowledgeReplacement)
+        {
+            consumer.Acknowledge(replacement);
+        }
 
         consumer.Acknowledge(original, AcknowledgeType.Accept);
         if (commit)
@@ -45,11 +52,26 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
             await Assert.That(error!.ErrorCode).IsEqualTo(ErrorCode.InvalidRecordState);
         }
 
+        if (acknowledgeReplacement)
+        {
+            await Assert.That(outcomes!).Count().IsEqualTo(2);
+            await Assert.That(outcomes!.Single(result => result.TopicId == replacementId).Succeeded).IsTrue();
+            await Assert.That(((KafkaException)outcomes!.Single(result => result.TopicId == oldId).Exception!).ErrorCode)
+                .IsEqualTo(ErrorCode.InvalidRecordState);
+            await ProduceAsync(newProducer, topic, 0, "next", cancellationToken);
+        }
+
         consumer.Unsubscribe();
         await consumer.CloseAsync(cancellationToken);
 
         await using IKafkaShareConsumer<string, string> nextMember = await CreateShareConsumerAsync();
         ShareConsumeResult<string, string> redelivered = await ReadOneAsync(nextMember);
+        if (acknowledgeReplacement)
+        {
+            await Assert.That(redelivered.Value).IsEqualTo("next");
+            return;
+        }
+
         await Assert.That(redelivered.Value).IsEqualTo("replacement");
         await Assert.That(redelivered.Offset).IsEqualTo(replacement.Offset);
         await Assert.That(redelivered.DeliveryCount).IsGreaterThan(replacement.DeliveryCount);
@@ -61,6 +83,7 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
                 .WithGroupId(group)
                 .WithAutoOffsetReset(AutoOffsetReset.Earliest)
                 .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit)
+                .WithAcknowledgementCommitCallback(results => outcomes = results.ToArray())
                 .SubscribeTo(topic).BuildAsync(cancellationToken);
         }
 

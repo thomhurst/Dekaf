@@ -1014,3 +1014,6 @@ Dekaf.Producer.ProducerMessage<TKey, TValue>.PreserveTraceHeaders.init -> void (
 Dekaf.Producer.ProducerOptions.MetadataMaxIdleMs.get -> int
 Dekaf.Producer.ProducerOptions.MetadataMaxIdleMs.init -> void
 Dekaf.ProducerBuilder<TKey, TValue>.WithMetadataMaxIdle(System.TimeSpan interval) -> Dekaf.ProducerBuilder<TKey, TValue>!
+Dekaf.ShareConsumer.ShareConsumeResult<TKey, TValue>.TopicId.get -> System.Guid
+Dekaf.ShareConsumer.ShareConsumeBatch<TKey, TValue>.TopicId.get -> System.Guid
+Dekaf.ShareConsumer.ShareAcknowledgementCommitResult.TopicId.get -> System.Guid

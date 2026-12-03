@@ -1,17 +1,24 @@
 namespace Dekaf.ShareConsumer;
 
 /// <summary>
-/// Reports the broker outcome for one topic-partition in a completed share-consumer
+/// Reports the broker outcome for one acquired topic ID and partition in a completed share-consumer
 /// acknowledgement commit.
 /// </summary>
 public readonly struct ShareAcknowledgementCommitResult
 {
+    internal static ShareAcknowledgementCommitResult FromBatches(TopicPartition partition, List<AcknowledgementBatchData> batches, Exception? exception)
+    {
+        Guid topicId = (batches as AcquisitionBatches)?.AcquisitionTopic?.TopicId ?? Guid.Empty;
+        return new ShareAcknowledgementCommitResult(partition, new ShareAcknowledgedOffsets(batches), exception, topicId);
+    }
+
     internal ShareAcknowledgementCommitResult(
         TopicPartition topicPartition,
         ShareAcknowledgedOffsets offsets,
-        Exception? exception)
+        Exception? exception, Guid topicId = default)
     {
         TopicPartition = topicPartition;
+        TopicId = topicId;
         Offsets = offsets;
         Exception = exception;
     }
@@ -20,6 +27,12 @@ public readonly struct ShareAcknowledgementCommitResult
     /// Gets the topic-partition whose acknowledgements completed.
     /// </summary>
     public TopicPartition TopicPartition
+    {
+        get;
+    }
+
+    /// <summary>Gets the acquired topic ID, or <see cref="Guid.Empty"/> when unavailable.</summary>
+    public Guid TopicId
     {
         get;
     }
@@ -34,7 +47,7 @@ public readonly struct ShareAcknowledgementCommitResult
 
     /// <summary>
     /// Gets the final exception after broker retries, or <see langword="null"/> when all
-    /// acknowledgements for this topic-partition succeeded.
+    /// acknowledgements for this acquisition topic ID and partition succeeded.
     /// </summary>
     public Exception? Exception
     {
@@ -42,7 +55,7 @@ public readonly struct ShareAcknowledgementCommitResult
     }
 
     /// <summary>
-    /// Gets whether all acknowledgements for this topic-partition succeeded.
+    /// Gets whether all acknowledgements for this acquisition topic ID and partition succeeded.
     /// </summary>
     public bool Succeeded => Exception is null;
 }

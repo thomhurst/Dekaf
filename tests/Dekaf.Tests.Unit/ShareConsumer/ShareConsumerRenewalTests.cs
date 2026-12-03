@@ -201,9 +201,9 @@ public sealed partial class ShareConsumerRenewalTests
         fixture.Consumer.Subscribe("topic");
         if (bufferRecords)
         {
-            fixture.Consumer.Acknowledge(CreateRecord(), AcknowledgeType.Renew);
-            FlushPendingAcknowledgements(fixture.Consumer);
-            ApplySuccessfulAcknowledgements(fixture.Consumer, RenewalAcknowledgements());
+            ShareConsumeResult<string, string> renewed = CreateRecord(acquisitionTopic: fixture.MetadataManager.Metadata.GetTopic("topic"));
+            fixture.Consumer.Acknowledge(renewed, AcknowledgeType.Renew);
+            ApplySuccessfulAcknowledgements(fixture.Consumer, FlushPendingAcknowledgements(fixture.Consumer));
         }
 
         await using IAsyncEnumerator<ShareConsumeResult<string, string>> poll = fixture.Consumer.PollAsync().GetAsyncEnumerator();
@@ -1119,7 +1119,7 @@ public sealed partial class ShareConsumerRenewalTests
 
         fixture.Consumer.Acknowledge(CreateRecord(), AcknowledgeType.Renew);
         ApplySuccessfulAcknowledgements(fixture.Consumer, RenewalAcknowledgements());
-        InvokePrivate(fixture.Consumer, "RemoveRenewedRecord", "topic", 0, 42L);
+        InvokePrivate(fixture.Consumer, "RemoveRenewedRecord", new AcquiredPartition(new TopicPartition("topic", 0), null), 42L);
         await Assert.That(GetActiveRenewedRecords(fixture.Consumer, assignment)).IsEmpty();
 
         fixture.Consumer.Acknowledge(CreateRecord(), AcknowledgeType.Renew);
@@ -1892,11 +1892,13 @@ public sealed partial class ShareConsumerRenewalTests
     private static ShareConsumeResult<string, string> CreateRecord(
         int partition = 0,
         long offset = 42,
-        string topic = "topic")
+        string topic = "topic",
+        Dekaf.Metadata.TopicInfo? acquisitionTopic = null)
     {
         return new()
         {
             Topic = topic,
+            AcquisitionTopic = acquisitionTopic,
             Partition = partition,
             Offset = offset,
             Value = "value",

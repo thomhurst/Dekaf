@@ -155,6 +155,9 @@ public sealed class ShareConsumeBatch<TKey, TValue> : IDisposable
     }
     /// <summary>Gets the topic and partition shared by all records in this batch.</summary>
     public TopicPartition TopicPartition => _storage.TopicPartition;
+
+    /// <summary>Gets the acquired topic ID, or <see cref="Guid.Empty"/> when unavailable.</summary>
+    public Guid TopicId => _storage.AcquisitionTopic?.TopicId ?? Guid.Empty;
     internal long BaseOffset => _storage.BaseOffset;
     internal long GetRecordTimestamp(long timestampDelta)
     {

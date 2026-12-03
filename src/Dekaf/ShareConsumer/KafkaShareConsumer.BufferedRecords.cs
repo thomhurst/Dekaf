@@ -462,7 +462,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             for (int recordIndex = firstRecord; recordIndex < partition.Records.Count && remaining > 0; recordIndex++)
             {
                 ShareConsumeResult<TKey, TValue> record = partition.Records[recordIndex];
-                RemoveRenewedRecord(record.Topic, record.Partition, record.Offset);
+                RemoveRenewedRecord(record.AcquiredPartition, record.Offset);
                 remaining--;
             }
         }
