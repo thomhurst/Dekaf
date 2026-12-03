@@ -17,7 +17,7 @@ Dekaf includes serializers for common types that are automatically used when you
 | `int` | `Serializers.Int32` | Big-endian 32-bit |
 | `long` | `Serializers.Int64` | Big-endian 64-bit |
 | `Guid` | `Serializers.Guid` | 16 bytes |
-| `Ignore` | `Serializers.Ignore` | Null/empty (for null keys) |
+| `Ignore` | `Serializers.Ignore` | Writes zero bytes when serializing and ignores input bytes when deserializing |
 
 ## Automatic Selection
 
@@ -120,18 +120,24 @@ await producer.ProduceAsync("topic", Guid.NewGuid(), "value");
 
 ## Ignore Type
 
-For topics where you don't need keys:
+Use `Ignore` as the consumer's key type to discard the key bytes. On a producer,
+`default(Ignore)` sends a non-null key of length zero.
+
+To send a record with a null Kafka key, pass `null` for a reference-type key.
 
 ```csharp
 using Dekaf;
 
-var producer = await Kafka.CreateProducer<Ignore, string>()
+await using var producer = await Kafka.CreateProducer<string, string>()
     .WithBootstrapServers("localhost:9092")
     .BuildAsync();
 
-// Key is always null
-await producer.ProduceAsync("topic", default, "value");
+await producer.ProduceAsync("topic", null, "value");
 ```
+
+When you read this record with `ConsumeRawBatchAsync`, `IsKeyNull` is `true`.
+For a record produced with `default(Ignore)`, `IsKeyNull` is `false`. Both keys have
+`Key.Length == 0`.
 
 ## Using Serializers Explicitly
 
