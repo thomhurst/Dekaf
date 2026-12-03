@@ -1820,6 +1820,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private readonly Diagnostics.ConsumerFetchBufferStateSource _fetchBufferMetricSource;
     private readonly IDekafMemoryBudget _memoryBudget;
     private readonly bool _ownsInfrastructure;
+    private readonly IDisposable? _sharedTopicRegistration;
     private readonly ConsumerCoordinator? _coordinator;
     private readonly Func<bool> _tryRecordPollFast;
     private readonly CompressionCodecRegistry _compressionCodecs;
@@ -2798,6 +2799,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // The callback is invoked only during metric collection (~every 5-60s), not on the hot path.
         Diagnostics.DekafMetrics.RegisterConsumerLagCallback(ObserveConsumerLag);
         Diagnostics.DekafMetrics.RegisterConsumerFetchBufferState(_fetchBufferMetricSource);
+        _sharedTopicRegistration = _metadataManager.SharedTopics?.Register(GetMetadataTopics);
     }
 
     private ValueTask BeginConnectionRoutingTransitionAsync(
@@ -18216,6 +18218,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return;
         }
 
+        using IDisposable? topicRegistration = _sharedTopicRegistration;
         if (_options.IsAutoTuned)
         {
             _memoryBudget.UnregisterConsumer(this);

@@ -33,6 +33,7 @@ public class ProducerProduceAsyncHotPathBenchmarks
 
     private readonly ValueTask<RecordMetadata>[] _pending = new ValueTask<RecordMetadata>[ProducesPerInvoke];
     private KafkaProducer<string, string> _producer = null!;
+    private KafkaClient? _client;
     private RecordAccumulator _accumulator = null!;
     private ProducerMessage<string, string>[] _messages = null!;
 
@@ -54,27 +55,41 @@ public class ProducerProduceAsyncHotPathBenchmarks
         get; set;
     }
 
+    [Params(false, true)]
+    public bool SharedClient
+    {
+        get; set;
+    }
+
     [GlobalSetup]
     public async Task Setup()
     {
-        _producer = new KafkaProducer<string, string>(
-            new ProducerOptions
-            {
-                BootstrapServers = ["localhost:9092"],
-                ClientId = "producer-produce-hot-path",
-                BufferMemory = (ulong)FixtureCapacityBytes,
-                BatchSize = 1_048_576,
-                LingerMs = 0,
-                RequestTimeoutMs = 500,
-                DeliveryTimeoutMs = 1_000,
-                CloseTimeoutMs = 1_000,
-                EnableIdempotence = false,
-                DeliveryLatencyTargetMs = 0,
-                UnackedByteBudgetCapOverride = FixtureCapacityBytes,
-                TransactionalId = Transactional ? "producer-produce-hot-path" : null,
-            },
-            Serializers.String,
-            Serializers.String);
+        var options = new ProducerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            ClientId = "producer-produce-hot-path",
+            BufferMemory = (ulong)FixtureCapacityBytes,
+            BatchSize = 1_048_576,
+            LingerMs = 0,
+            RequestTimeoutMs = 500,
+            DeliveryTimeoutMs = 1_000,
+            CloseTimeoutMs = 1_000,
+            EnableIdempotence = false,
+            DeliveryLatencyTargetMs = 0,
+            UnackedByteBudgetCapOverride = FixtureCapacityBytes,
+            TransactionalId = Transactional ? "producer-produce-hot-path" : null,
+        };
+        if (SharedClient)
+        {
+            _client = Kafka.Connect(options.BootstrapServers[0]);
+            KafkaClientInfrastructure shared = GetInstanceField<KafkaClientInfrastructure>(_client, "_infrastructure");
+            _producer = new KafkaProducer<string, string>(options, Serializers.String, Serializers.String,
+                shared.ConnectionPool, shared.MetadataManager, shared.MemoryBudget);
+        }
+        else
+        {
+            _producer = new KafkaProducer<string, string>(options, Serializers.String, Serializers.String);
+        }
 
         await _producer.StopSenderLoopsForTestingAsync().ConfigureAwait(false);
         string[] topics = Enumerable.Range(0, TopicCount).Select(i => $"{Topic}-{i}").ToArray();
@@ -109,6 +124,10 @@ public class ProducerProduceAsyncHotPathBenchmarks
     public async Task Cleanup()
     {
         await _producer.DisposeAsync().ConfigureAwait(false);
+        if (_client is not null)
+        {
+            await _client.DisposeAsync().ConfigureAwait(false);
+        }
     }
 
     [Benchmark(OperationsPerInvoke = ProducesPerInvoke)]

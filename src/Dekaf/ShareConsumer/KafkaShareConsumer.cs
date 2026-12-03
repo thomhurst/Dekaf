@@ -67,6 +67,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
     private int _closed;
     private int _disposed;
     private readonly bool _ownsInfrastructure;
+    private readonly IDisposable? _sharedTopicRegistration;
     private volatile Task? _pendingReleaseTask;
     private Dictionary<RenewedRecordKey, RenewedRecordState>? _renewedRecords;
     // Acknowledgements a pre-v2 broker could not take because they include Renew. Request
@@ -228,6 +229,10 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         if (ownsInfrastructure)
         {
             _metadataManager.SetConsumerTopicProvider(_coordinator.GetMetadataTopics);
+        }
+        else
+        {
+            _sharedTopicRegistration = _metadataManager.SharedTopics?.Register(_coordinator.GetMetadataTopics);
         }
     }
 
@@ -1281,6 +1286,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             return;
         }
 
+        using IDisposable? topicRegistration = _sharedTopicRegistration;
         _coordinator.NotifyAssignmentChange();
 
         _recordBatchOwnerPools?.Clear();
@@ -1330,6 +1336,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
 
         if (_ownsInfrastructure)
         {
+            await _metadataManager.DisposeAsync().ConfigureAwait(false);
             await _connectionPool.DisposeAsync().ConfigureAwait(false);
         }
 

@@ -25,7 +25,7 @@ internal sealed class ProducerTopicActivity(int idleMs, long now)
             || Interlocked.CompareExchange(ref _lastUse, nowMs, lastUse) != Expired;
     }
 
-    internal bool TryExpire(long nowMs, Func<TopicInfo, bool>? hasPendingDelivery, TopicInfo topic)
+    internal bool TryExpire(long nowMs, Func<TopicInfo, bool>? hasPendingDelivery, TopicInfo? topic)
     {
         long lastUse = Volatile.Read(ref _lastUse);
         if (lastUse == Expired)
@@ -35,7 +35,7 @@ internal sealed class ProducerTopicActivity(int idleMs, long now)
 
         // The last actual send can be up to one sample newer than the recorded timestamp.
         return nowMs - lastUse > (long)idleMs + _sampleMs
-            && hasPendingDelivery?.Invoke(topic) != true
+            && (topic is null || hasPendingDelivery?.Invoke(topic) != true)
             && Interlocked.CompareExchange(ref _lastUse, Expired, lastUse) == lastUse;
     }
 }

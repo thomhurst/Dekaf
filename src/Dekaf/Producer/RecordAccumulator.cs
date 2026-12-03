@@ -4035,7 +4035,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             : 0;
     }
 
-    // Called only when a standalone metadata refresh would otherwise expire this topic.
+    // Called only when a metadata refresh would otherwise expire this producer's interest in the topic.
     internal bool HasPendingDelivery(TopicInfo topic)
     {
         foreach (PartitionInfo partition in topic.Partitions)

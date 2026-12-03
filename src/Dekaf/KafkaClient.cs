@@ -1116,7 +1116,10 @@ internal sealed class KafkaClientInfrastructure : IAsyncDisposable
             connectionPool,
             options.BootstrapServers,
             options: metadataOptions,
-            logger: options.LoggerFactory?.CreateLogger<MetadataManager>());
+            logger: options.LoggerFactory?.CreateLogger<MetadataManager>())
+        {
+            SharedTopics = new SharedTopicInterests()
+        };
         metadataManager.SetAdditionalBrokerRegistrationTarget(consumerConnectionPool);
 
         return new KafkaClientInfrastructure(

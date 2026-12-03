@@ -328,12 +328,10 @@ public sealed partial class AdminClient
         bool deferUnstableOffsets,
         CancellationToken cancellationToken)
     {
-        if (apiVersion >= OffsetFetchRequest.TopicIdVersion)
-        {
-            await RefreshRoutingMetadataAsync(
-                groupIds.SelectMany(groupId => requests[groupId] ?? []).Select(static tp => tp.Topic),
-                cancellationToken).ConfigureAwait(false);
-        }
+        using IDisposable? interest = apiVersion >= OffsetFetchRequest.TopicIdVersion
+            ? await RefreshRoutingMetadataAsync(groupIds.SelectMany(groupId => requests[groupId] ?? []).Select(static tp => tp.Topic),
+                cancellationToken).ConfigureAwait(false)
+            : null;
 
         var topicMaps = new Dictionary<string, OffsetTopicIdRequestMap?>(groupIds.Count, StringComparer.Ordinal);
         var mappingErrorsByGroup = new Dictionary<string, Dictionary<TopicPartition, Protocol.ErrorCode>?>(
@@ -698,10 +696,9 @@ public sealed partial class AdminClient
                 TopicPartitionOffset[] pendingOffsets = offsets
                     .Where(offset => !results.ContainsKey(new TopicPartition(offset.Topic, offset.Partition)))
                     .ToArray();
-                if (apiVersion >= OffsetCommitRequest.TopicIdVersion)
-                {
-                    await RefreshRoutingMetadataAsync(pendingOffsets.Select(static offset => offset.Topic), cancellationToken).ConfigureAwait(false);
-                }
+                using IDisposable? interest = apiVersion >= OffsetCommitRequest.TopicIdVersion
+                    ? await RefreshRoutingMetadataAsync(pendingOffsets.Select(static offset => offset.Topic), cancellationToken).ConfigureAwait(false)
+                    : null;
 
                 IReadOnlyList<OffsetCommitRequestTopic> topics = BuildOffsetCommitTopics(
                     pendingOffsets,

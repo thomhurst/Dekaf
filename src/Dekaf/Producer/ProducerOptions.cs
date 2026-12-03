@@ -858,8 +858,7 @@ public sealed class ProducerOptions
     internal const int DefaultMetadataMaxIdleMs = 300_000;
 
     /// <summary>
-    /// How long a standalone producer can leave a topic unused before a metadata refresh
-    /// forgets it. Pending deliveries retain their routes. Defaults to five minutes.
+    /// How long this producer retains its interest in an unused topic. Pending deliveries retain their routes. Defaults to five minutes.
     /// </summary>
     public int MetadataMaxIdleMs
     {

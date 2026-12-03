@@ -22,7 +22,7 @@ public sealed partial class AdminClient
         CancellationToken cancellationToken,
         Func<CancellationToken, ValueTask<KafkaConnectionLease>>? leaseConnection = null,
         CancellationTokenSource? sharedDeadline = null,
-        Func<List<TItem>, short, CancellationToken, ValueTask>? prepareRequest = null)
+        Func<List<TItem>, short, CancellationToken, ValueTask<IDisposable?>>? prepareRequest = null)
         where TKey : notnull
         where TRequest : IKafkaRequest<TResponse>
         where TResponse : IKafkaResponse
@@ -89,10 +89,9 @@ public sealed partial class AdminClient
                 using KafkaConnectionLease lease = acquiredLease;
                 short version = _metadataManager.GetNegotiatedApiVersion(
                     lease.Connection, protocol.ApiKey, protocol.MinimumVersion, protocol.MaximumVersion);
-                if (prepareRequest is not null)
-                {
-                    await prepareRequest(pending, version, token).ConfigureAwait(false);
-                }
+                using IDisposable? interest = prepareRequest is not null
+                    ? await prepareRequest(pending, version, token).ConfigureAwait(false)
+                    : null;
 
                 // Builders can record per-entity preflight failures and remove those
                 // items. Only the remaining entities cross the ambiguous send boundary.

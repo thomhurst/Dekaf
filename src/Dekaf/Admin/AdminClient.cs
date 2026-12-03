@@ -516,6 +516,7 @@ public sealed partial class AdminClient :
     {
         // The controller has acknowledged the create. Give metadata propagation the remaining
         // API budget without spending another mutation retry or sending another create.
+        using IDisposable? interest = _metadataManager.SharedTopics?.Retain(topicNames);
         KafkaException? notReady = null;
         try
         {
@@ -562,6 +563,7 @@ public sealed partial class AdminClient :
             return;
         }
 
+        using IDisposable? interest = _metadataManager.SharedTopics?.Retain(names);
         var budget = TimeSpan.FromMilliseconds(timeoutMs);
         if (timeoutMs == 0)
         {
@@ -707,24 +709,37 @@ public sealed partial class AdminClient :
         return null;
     }
 
-    private ValueTask RefreshRoutingMetadataAsync(IEnumerable<string> names, CancellationToken cancellationToken)
+    private async ValueTask<IDisposable?> RefreshRoutingMetadataAsync(IEnumerable<string> names, CancellationToken cancellationToken)
     {
-        // Shared clients refresh their routing metadata through the owning KafkaClient.
-        if (!_metadataManager.RefreshBrokersOnly)
+        if (!_metadataManager.HasScopedAdminRouting)
         {
-            return ValueTask.CompletedTask;
+            return null;
         }
 
-        HashSet<string> topics = names.ToHashSet(StringComparer.Ordinal);
-        return topics.Count == 0
-            ? ValueTask.CompletedTask
-            : _metadataManager.RefreshTopicMetadataAsync(topics, allowAutoTopicCreation: false, cancellationToken);
+        var topics = names.ToHashSet(StringComparer.Ordinal);
+        if (topics.Count == 0)
+        {
+            return null;
+        }
+
+        IDisposable? interest = _metadataManager.SharedTopics?.Retain(topics);
+        try
+        {
+            await _metadataManager.RefreshTopicMetadataAsync(topics, allowAutoTopicCreation: false, cancellationToken).ConfigureAwait(false);
+            return interest;
+        }
+        catch
+        {
+            interest?.Dispose();
+            throw;
+        }
     }
 
     private async ValueTask<bool> TopicMatchesPartitionExpansionAsync(
         CreatePartitionsTopic requested,
         CancellationToken cancellationToken)
     {
+        using IDisposable? interest = _metadataManager.SharedTopics?.Retain([requested.Name]);
         await _metadataManager.RefreshTopicMetadataAsync(
             [requested.Name],
             allowAutoTopicCreation: false,
@@ -1008,20 +1023,20 @@ public sealed partial class AdminClient :
         ListTopicsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        // Broker discovery on a fresh standalone client returns no topic metadata.
-        // Ask for the complete list even when this operation initialized the client.
-        await WithRetryAsync(async attemptToken =>
+        IReadOnlyList<TopicInfo> topics = await WithRetryAsync<IReadOnlyList<TopicInfo>>(async attemptToken =>
         {
-            bool needsListing = _metadataManager.RefreshBrokersOnly || Metadata.LastRefreshed != default;
+            bool needsListing = _metadataManager.HasScopedAdminRouting || Metadata.LastRefreshed != default;
             await EnsureInitializedAsync(attemptToken, nameof(ListTopicsAsync)).ConfigureAwait(false);
+            using IDisposable? interest = _metadataManager.SharedTopics?.Retain(null);
             if (needsListing)
             {
                 await _metadataManager.RefreshMetadataAsync(topics: null, forceRefresh: true, cancellationToken: attemptToken)
                     .ConfigureAwait(false);
             }
+
+            return Metadata.GetTopics();
         }, cancellationToken).ConfigureAwait(false);
 
-        IReadOnlyList<TopicInfo> topics = _metadataManager.Metadata.GetTopics();
         bool listInternal = options?.ListInternal ?? false;
 
         // The cache also keeps entries for names a describe or readiness wait asked about that do
@@ -1063,6 +1078,7 @@ public sealed partial class AdminClient :
 
         cancellationToken.ThrowIfCancellationRequested();
         string[] names = topicNames as string[] ?? topicNames.ToArray();
+        using IDisposable? interest = _metadataManager.SharedTopics?.Retain(names);
         await _metadataManager.RefreshTopicMetadataAsync(
             names, allowAutoTopicCreation ?? AllowAutoTopicCreation, cancellationToken).ConfigureAwait(false);
 
@@ -2019,7 +2035,7 @@ public sealed partial class AdminClient :
         return await WithRetryAsync<IReadOnlyDictionary<TopicPartition, DescribeProducersResultInfo>>(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            await RefreshRoutingMetadataAsync(partitionList.Select(static tp => tp.Topic), attemptToken).ConfigureAwait(false);
+            using IDisposable? interest = await RefreshRoutingMetadataAsync(partitionList.Select(static tp => tp.Topic), attemptToken).ConfigureAwait(false);
             var partitionsByLeader = new Dictionary<int, List<DescribeProducersRequestTopic>>();
 
             foreach (TopicPartition topicPartition in partitionList)
@@ -2322,7 +2338,7 @@ public sealed partial class AdminClient :
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
             TopicPartition topicPartition = transaction.TopicPartition;
-            await RefreshRoutingMetadataAsync([topicPartition.Topic], attemptToken).ConfigureAwait(false);
+            using IDisposable? interest = await RefreshRoutingMetadataAsync([topicPartition.Topic], attemptToken).ConfigureAwait(false);
             BrokerNode? leaderNode = _metadataManager.Metadata.GetPartitionLeader(topicPartition.Topic, topicPartition.Partition);
             if (leaderNode is null)
             {
@@ -2757,10 +2773,12 @@ public sealed partial class AdminClient :
                 OffsetCommitRequest.HighestSupportedVersion);
 
             OffsetTopicIdRequestMap? topicIdMap = null;
+            using IDisposable? interest = apiVersion >= OffsetCommitRequest.TopicIdVersion
+                ? await RefreshRoutingMetadataAsync(topicOffsets.Select(static topic => topic.Name), attemptToken).ConfigureAwait(false)
+                : null;
             IReadOnlyList<OffsetCommitRequestTopic> requestTopics = topicOffsets;
             if (apiVersion >= OffsetCommitRequest.TopicIdVersion)
             {
-                await RefreshRoutingMetadataAsync(topicOffsets.Select(static topic => topic.Name), attemptToken).ConfigureAwait(false);
                 topicIdMap = new OffsetTopicIdRequestMap(_metadataManager.Metadata, topicOffsets.Count);
                 var topicIdOffsets = new List<OffsetCommitRequestTopic>(topicOffsets.Count);
                 foreach (OffsetCommitRequestTopic topic in topicOffsets)
@@ -2820,7 +2838,7 @@ public sealed partial class AdminClient :
         return await WithRetryAsync<IReadOnlyDictionary<TopicPartition, long>>(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            await RefreshRoutingMetadataAsync(offsets.Keys.Select(static tp => tp.Topic), attemptToken).ConfigureAwait(false);
+            using IDisposable? interest = await RefreshRoutingMetadataAsync(offsets.Keys.Select(static tp => tp.Topic), attemptToken).ConfigureAwait(false);
 
             // Group offsets by partition leader
             var partitionsByLeader = new Dictionary<int, List<(TopicPartition Tp, long Offset)>>();
@@ -4806,7 +4824,7 @@ public sealed partial class AdminClient :
         return await WithRetryAsync(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken, nameof(ListOffsetsAsync)).ConfigureAwait(false);
-            await RefreshRoutingMetadataAsync(specList.Select(static spec => spec.TopicPartition.Topic), attemptToken).ConfigureAwait(false);
+            using IDisposable? interest = await RefreshRoutingMetadataAsync(specList.Select(static spec => spec.TopicPartition.Topic), attemptToken).ConfigureAwait(false);
 
             // Get partition leaders from metadata and group specs by leader
             var requestsByLeader = new Dictionary<int, ListOffsetsLeaderRequest>();

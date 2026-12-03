@@ -91,6 +91,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     private readonly ILogger _logger;
     private readonly IDekafMemoryBudget _memoryBudget;
     private readonly bool _ownsInfrastructure;
+    private readonly SharedProducerTopics? _sharedTopics;
+    private readonly IDisposable? _sharedTopicRegistration;
+    // An identity token keeps a thread cache from retaining this producer after disposal.
+    private readonly object _topicCacheIdentity = new();
 
     private readonly CancellationTokenSource _senderCts;
     private readonly CancellationTokenSource _appendWorkerCts;
@@ -473,7 +477,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         public string? CachedTopicName;
         public TopicInfo? CachedTopicInfo;
         public long CachedTopicValidUntilTicks;
-        public MetadataManager? CachedMetadataManager;
+        public object? TopicCacheIdentity;
+        public ProducerTopicActivity? TopicActivity;
 
         // Reusable serialization buffers to avoid PooledBufferWriter creation per message.
         // These buffers grow as needed and are reused across messages on the same thread.
@@ -849,6 +854,12 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 _metadataManager.HasPendingDelivery = _accumulator.HasPendingDelivery;
             }
 
+            if (_metadataManager.SharedTopics is { } shared)
+            {
+                _sharedTopics = new SharedProducerTopics(options.MetadataMaxIdleMs, _metadataManager.Metadata, _accumulator.HasPendingDelivery);
+                _sharedTopicRegistration = shared.Register(_sharedTopics.GetActiveTopics);
+            }
+
             if (options.TransactionalId is not null)
             {
                 _accumulator.OnTransactionalBatchFailed = OnTransactionalBatchFailed;
@@ -900,6 +911,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             // The caller never receives this producer, so nothing will dispose the accumulator;
             // release its process-wide arena pool registration so the failed producer's limits
             // do not outlive it.
+            _sharedTopicRegistration?.Dispose();
             _accumulator.ReleaseArenaPoolRegistration();
             throw;
         }
@@ -2295,11 +2307,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // Check if cache is for this metadata manager, topic, and still valid
         // Use signed comparison to handle TickCount64 wraparound (every ~292 million years)
         long currentTicks = Dekaf.MonotonicClock.GetMilliseconds();
-        if (cache.CachedMetadataManager == _metadataManager &&
+        if (cache.TopicCacheIdentity == _topicCacheIdentity &&
             cache.CachedTopicName == topic &&
             cache.CachedTopicInfo is not null &&
             (cache.CachedTopicValidUntilTicks - currentTicks) > 0 &&
-            (cache.CachedTopicInfo.ProducerActivity is null || cache.CachedTopicInfo.ProducerActivity.TryUse(currentTicks)))
+            (cache.TopicActivity is null || cache.TopicActivity.TryUse(currentTicks)))
         {
             topicInfo = cache.CachedTopicInfo;
             return true;
@@ -2325,12 +2337,14 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         TopicInfo topicInfo,
         ProducerThreadCache cache)
     {
-        cache.CachedMetadataManager = _metadataManager;
+        long now = MonotonicClock.GetMilliseconds();
+        cache.TopicActivity = _sharedTopics?.RecordUse(topic, now) ?? topicInfo.ProducerActivity;
+        cache.TopicCacheIdentity = _topicCacheIdentity;
         cache.CachedTopicName = topic;
         cache.CachedTopicInfo = topicInfo;
         // Cache valid for ~1 second (1000 ticks) - enough for high-throughput bursts
         // while still detecting stale metadata reasonably quickly
-        cache.CachedTopicValidUntilTicks = Dekaf.MonotonicClock.GetMilliseconds() + 1000;
+        cache.CachedTopicValidUntilTicks = now + 1000;
     }
 
     /// <summary>
@@ -5752,7 +5766,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
             // Allocate collections once and reuse across iterations to avoid per-iteration allocations
             var readyNodes = new HashSet<int>();
-            HashSet<string>? missingLeaderTopics = _metadataManager.ProducerTopicIdleMs.HasValue
+            HashSet<string>? missingLeaderTopics = _metadataManager.ProducerTopicIdleMs.HasValue || _sharedTopics is not null
                 ? new(StringComparer.Ordinal)
                 : null;
             var drainResult = new Dictionary<int, List<ReadyBatch>>();
@@ -8537,6 +8551,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             return;
         }
 
+        // Keep routes through the final drain and release them even if teardown fails.
+        using IDisposable? topicRegistration = _sharedTopicRegistration;
         DekafMetrics.UnregisterProducerState(_stateSource);
 
         if (_options.IsAutoTuned)
