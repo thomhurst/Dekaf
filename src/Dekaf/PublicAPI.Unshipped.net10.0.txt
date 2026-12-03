@@ -1007,3 +1007,5 @@ Dekaf.Consumer.IConsumerConfigurationInfo.ClientId.get -> string? (forwarded, co
 Dekaf.Consumer.IConsumerConfigurationInfo.GroupId.get -> string? (forwarded, contained in Dekaf.Abstractions)
 Dekaf.Consumer.IConsumerConfigurationInfo.HasInterceptors.get -> bool (forwarded, contained in Dekaf.Abstractions)
 Dekaf.Consumer.IConsumerConfigurationInfo.HasRecordFilter.get -> bool (forwarded, contained in Dekaf.Abstractions)
+Dekaf.Producer.ProducerMessage<TKey, TValue>.PreserveTraceHeaders.get -> bool (forwarded, contained in Dekaf.Abstractions)
+Dekaf.Producer.ProducerMessage<TKey, TValue>.PreserveTraceHeaders.init -> void (forwarded, contained in Dekaf.Abstractions)

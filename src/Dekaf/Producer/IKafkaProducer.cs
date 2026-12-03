@@ -766,6 +766,10 @@ public enum PurgeOptions
 /// <typeparam name="TValue">Value type.</typeparam>
 public sealed record ProducerMessage<TKey, TValue>
 {
+    // Store partition presence separately so the trace flag fits in the same space as int?.
+    private readonly int _partition;
+    private readonly bool _hasPartition;
+
     /// <summary>
     /// The topic to produce to.
     /// </summary>
@@ -799,11 +803,29 @@ public sealed record ProducerMessage<TKey, TValue>
     }
 
     /// <summary>
+    /// When true, the producer records its send span without injecting or replacing
+    /// <c>traceparent</c> or <c>tracestate</c> headers. Missing headers stay absent.
+    /// The default is false.
+    /// </summary>
+    public bool PreserveTraceHeaders
+    {
+        get; init;
+    }
+
+    /// <summary>
     /// Optional partition. If not set, partitioner will choose.
     /// </summary>
     public int? Partition
     {
-        get; init;
+        get
+        {
+            return _hasPartition ? _partition : null;
+        }
+        init
+        {
+            _partition = value.GetValueOrDefault();
+            _hasPartition = value.HasValue;
+        }
     }
 
     /// <summary>
