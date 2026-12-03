@@ -6750,6 +6750,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         long orphanSweepIntervalTicks = (long)(5.0 * Stopwatch.Frequency);
         long lastOrphanSweepTicks = Stopwatch.GetTimestamp();
 
+        long dequeSweepIntervalTicks = 60 * Stopwatch.Frequency;
+        long lastDequeSweepTicks = lastOrphanSweepTicks;
+
         _accumulator.RegisterLingerWakeupShutdownToken(cancellationToken);
 
         while (!cancellationToken.IsCancellationRequested)
@@ -6785,6 +6788,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 {
                     lastOrphanSweepTicks = now;
                     _accumulator.SweepExpiredInFlightBatches();
+                    if (now - lastDequeSweepTicks >= dequeSweepIntervalTicks)
+                    {
+                        lastDequeSweepTicks = now;
+                        await _accumulator.SweepIdlePartitionDequesAsync(cancellationToken).ConfigureAwait(false);
+                    }
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

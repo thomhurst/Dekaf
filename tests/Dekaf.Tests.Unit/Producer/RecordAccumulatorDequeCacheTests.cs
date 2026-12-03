@@ -102,6 +102,103 @@ public class RecordAccumulatorDequeCacheTests
         await Assert.That(first).IsNotSameReferenceAs(second);
     }
 
+    [Test]
+    public async Task IdleSweep_RetiresDrainedPartitionsAndInvalidatesBothCaches()
+    {
+        await using RecordAccumulator accumulator = CreateAccumulator();
+        object first = GetOrCreateDeque(accumulator, "orders", 0);
+        object colliding = GetOrCreateDeque(accumulator, "payments", 16);
+
+        await accumulator.SweepIdlePartitionDequesAsync(CancellationToken.None);
+        await Assert.That(GetOrCreateDeque(accumulator, "orders", 0)).IsSameReferenceAs(first);
+        await accumulator.SweepIdlePartitionDequesAsync(CancellationToken.None);
+
+        await Assert.That(GetOrCreateDeque(accumulator, "orders", 0)).IsNotSameReferenceAs(first);
+        await Assert.That(GetOrCreateDeque(accumulator, "payments", 16)).IsNotSameReferenceAs(colliding);
+    }
+
+    [Test]
+    public async Task IdleSweep_PreservesInFlightRetryMuteAndPendingAppendOwners()
+    {
+        await using RecordAccumulator accumulator = CreateAccumulator();
+        const string Topic = "orders";
+        var partition = new TopicPartition(Topic, 0);
+        object original = GetOrCreateDeque(accumulator, Topic, 0);
+        await AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, Topic);
+        await AccumulatorTestHelpers.SealAllAsync(accumulator);
+        await Assert.That(accumulator.TryDrainBatch(partition, out ReadyBatch? batch)).IsTrue();
+
+        await accumulator.SweepIdlePartitionDequesAsync(CancellationToken.None);
+        await accumulator.SweepIdlePartitionDequesAsync(CancellationToken.None);
+        await Assert.That(GetOrCreateDeque(accumulator, Topic, 0)).IsSameReferenceAs(original);
+        accumulator.Reenqueue(batch!, 0);
+        await Assert.That(accumulator.TryDrainBatch(partition, out ReadyBatch? retry)).IsTrue();
+        await Assert.That(retry).IsSameReferenceAs(batch);
+        accumulator.MutePartition(partition);
+        batch!.CompleteSend(0, DateTimeOffset.UtcNow);
+        accumulator.OnBatchExitsPipeline(batch);
+        accumulator.ReleaseBatchMemory(batch);
+        accumulator.ReturnReadyBatch(batch);
+
+        await accumulator.SweepIdlePartitionDequesAsync(CancellationToken.None);
+        await accumulator.SweepIdlePartitionDequesAsync(CancellationToken.None);
+        await Assert.That(accumulator.IsMuted(partition)).IsTrue();
+        accumulator.IncrementSlowPathAppendCount(Topic, 0);
+        accumulator.UnmutePartition(partition);
+        await accumulator.SweepIdlePartitionDequesAsync(CancellationToken.None);
+        await accumulator.SweepIdlePartitionDequesAsync(CancellationToken.None);
+        await Assert.That(GetOrCreateDeque(accumulator, Topic, 0)).IsSameReferenceAs(original);
+        accumulator.DecrementSlowPathAppendCount(Topic, 0);
+
+        await accumulator.SweepIdlePartitionDequesAsync(CancellationToken.None);
+        await accumulator.SweepIdlePartitionDequesAsync(CancellationToken.None);
+        await Assert.That(GetOrCreateDeque(accumulator, Topic, 0)).IsNotSameReferenceAs(original);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(30_000)]
+    public async Task IdleSweep_AppendHoldingRetiredDequePublishesToReplacement(
+        bool fromSpans, CancellationToken cancellationToken)
+    {
+        await using RecordAccumulator accumulator = CreateAccumulator();
+        const string Topic = "orders";
+        var rented = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var resume = new ManualResetEventSlim();
+        accumulator.AfterRentBatchForTest = () =>
+        {
+            rented.TrySetResult();
+            resume.Wait(cancellationToken);
+        };
+
+        Task<bool> append = Task.Run(async () => fromSpans
+            ? await accumulator.AppendFromSpansAsync(Topic, 0, 0, default, true, default, true,
+                null, 0, null, cancellationToken)
+            : await AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, Topic), cancellationToken);
+        try
+        {
+            // With broker admission disabled the appender holds a rented batch and a deque
+            // reference, but has not installed the batch or taken a partition admission slot.
+            await rented.Task.WaitAsync(cancellationToken);
+            await accumulator.SweepIdlePartitionDequesAsync(cancellationToken);
+            await accumulator.SweepIdlePartitionDequesAsync(cancellationToken);
+            await Assert.That(accumulator.PartitionDequeCountForTest).IsZero();
+        }
+        finally
+        {
+            resume.Set();
+        }
+
+        await Assert.That(await append).IsTrue();
+        await AccumulatorTestHelpers.SealAllAsync(accumulator);
+        await Assert.That(accumulator.TryDrainBatch(new TopicPartition(Topic, 0), out ReadyBatch? batch)).IsTrue();
+        batch!.CompleteSend(0, DateTimeOffset.UtcNow);
+        accumulator.OnBatchExitsPipeline(batch);
+        accumulator.ReleaseBatchMemory(batch);
+        accumulator.ReturnReadyBatch(batch);
+    }
+
     private static RecordAccumulator CreateAccumulator()
     {
         return new(new ProducerOptions

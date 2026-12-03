@@ -1552,8 +1552,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     private readonly int _admissionLeaseQuantumBytes;
 
     /// <summary>
-    /// Serializes the read-modify-write of <see cref="PartitionDeque.MuteCount"/>. Readers
-    /// (Ready, Drain, and the append seal decision) never take it.
+    /// Serializes mute reference acquisition and release with partition retirement.
+    /// Never acquire a deque lock while holding this lock.
     /// </summary>
     private readonly System.Threading.Lock _partitionMuteLock = new();
 
@@ -2397,6 +2397,11 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         /// </summary>
         public int MuteCount;
 
+        // Fences new cache hits and slow-path registrations while retirement checks for
+        // a racing reference. Once removed from the dictionary a deque stays retired.
+        public int Retired;
+        public bool IdleAtLastSweep;
+
         /// <summary>Per-partition lock for deque access (matches Java's synchronized(deque)).
         /// SpinLock avoids kernel transitions for the brief critical sections in append/drain paths.</summary>
         public SpinLock Lock = new(enableThreadOwnerTracking: false);
@@ -2618,6 +2623,75 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
             _items = newItems;
             _head = 0;
+        }
+    }
+
+    // Only the linger maintenance loop runs this sweep. Two empty observations keep
+    // recently used deques warm without reading a clock on the append path.
+    internal async ValueTask SweepIdlePartitionDequesAsync(CancellationToken cancellationToken)
+    {
+        if (!_lingerPartitions.IsEmpty)
+        {
+            // Normal expiry skips this queue while idle or before the next deadline.
+            // Drain stale topic names, requeueing live batches under the usual linger rules.
+            await SealBatchesAsync(sealAll: false, cancellationToken).ConfigureAwait(false);
+        }
+
+        foreach (KeyValuePair<TopicPartition, PartitionDeque> entry in _partitionDeques)
+        {
+            PartitionDeque pd = entry.Value;
+            using var guard = new SpinLockGuard(ref pd.Lock);
+            if (pd.CurrentBatch is not null || pd.Count != 0 || pd.RotationInProgress || pd.AppendInProgress
+                || Volatile.Read(ref pd.QueueBytes) != 0 || Volatile.Read(ref pd.AdmissionInProgress) != 0
+                || Volatile.Read(ref pd.LingerQueued) != 0)
+            {
+                pd.IdleAtLastSweep = false;
+                continue;
+            }
+
+            lock (_partitionMuteLock)
+            {
+                if (IsMuted(pd) || Volatile.Read(ref pd.SlowPathAppendCount) != 0
+                    || Volatile.Read(ref pd.AppendWorkerItemCount) != 0)
+                {
+                    pd.IdleAtLastSweep = false;
+                    continue;
+                }
+
+                if (!pd.IdleAtLastSweep)
+                {
+                    pd.IdleAtLastSweep = true;
+                    continue;
+                }
+
+                // Pair this full fence with the registering worker's increment-then-check.
+                // Either its reference is visible here or it observes retirement and retries.
+                Interlocked.Exchange(ref pd.Retired, 1);
+                if (Volatile.Read(ref pd.SlowPathAppendCount) != 0 || Volatile.Read(ref pd.AppendWorkerItemCount) != 0)
+                {
+                    Volatile.Write(ref pd.Retired, 0);
+                    pd.IdleAtLastSweep = false;
+                    continue;
+                }
+
+                _partitionDeques.TryRemove(entry);
+                Interlocked.CompareExchange(ref _partitionDequeCache[pd.Partition & DequeCacheMask], null, pd);
+            }
+        }
+    }
+
+    private SpinLockGuard EnterLiveDequeLock(ref PartitionDeque pd)
+    {
+        while (true)
+        {
+            var guard = new SpinLockGuard(ref pd.Lock);
+            if (pd.Retired == 0)
+            {
+                return guard;
+            }
+
+            guard.Dispose();
+            pd = GetOrCreateDeque(pd.Topic, pd.Partition);
         }
     }
 
@@ -3076,7 +3150,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         batch.Reenqueued(nowMs);
         PartitionDeque pd = GetOrCreateDeque(batch.TopicPartition);
         {
-            using var guard = new SpinLockGuard(ref pd.Lock);
+            using SpinLockGuard guard = EnterLiveDequeLock(ref pd);
             if (ProducerId >= 0)
             {
                 pd.InsertInSequenceOrder(batch);
@@ -3244,7 +3318,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         Interlocked.Add(ref _bufferedBytes, splitBytes);
 
         PartitionDeque pd = GetOrCreateDeque(splitBatches[0].TopicPartition);
-        using (var guard = new SpinLockGuard(ref pd.Lock))
+        using (SpinLockGuard guard = EnterLiveDequeLock(ref pd))
         {
             for (int i = splitBatches.Count - 1; i >= 0; i--)
             {
@@ -3312,9 +3386,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
     internal void MutePartition(TopicPartition tp)
     {
-        PartitionDeque pd = GetOrCreateDeque(tp);
         lock (_partitionMuteLock)
         {
+            PartitionDeque pd = GetOrCreateDeque(tp);
             Volatile.Write(ref pd.MuteCount, pd.MuteCount + 1);
         }
     }
@@ -3947,6 +4021,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     {
         _lingerWakeupSignal.RegisterShutdownToken(cancellationToken);
     }
+
+    internal int PartitionDequeCountForTest => _partitionDeques.Count;
 
     internal long GetPartitionQueueBytes(string topic, int partition)
     {
@@ -4708,9 +4784,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             transactionalGeneration ?? NoTransactionalGeneration, Volatile.Read(ref _queuePurgeEpoch),
             cancellationToken);
 
-        PartitionDeque pd = GetOrCreateDeque(topic, partition);
-        Interlocked.Increment(ref pd.SlowPathAppendCount);
+        PartitionDeque pd = AcquireAppendReference(topic, partition, incrementWorkerCount: false);
         Interlocked.Increment(ref pd.AppendWorkerItemCount);
+
         // Counted before the write: a flush that reads this sequence after this call returned
         // then waits for this item (see WaitForAppendWorkerCheckpointAsync).
         Interlocked.Increment(ref _appendWorkerQueuedSequences[workerIndex * AppendWorkerSequenceStride]);
@@ -5058,8 +5134,6 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     [ThreadStatic]
     private static WeakReference<PartitionDeque>?[]? s_threadPartitionDequeCache;
 
-    // IMPORTANT: These caches are only valid because _partitionDeques never removes entries.
-    // If partition eviction is ever added, both cache layers must be invalidated.
     private readonly PartitionDeque?[] _partitionDequeCache = new PartitionDeque?[DequeCacheSize];
 
     /// <summary>
@@ -5147,7 +5221,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         int partition)
     {
         return cached.Partition == partition
-            && string.Equals(cached.Topic, topic, StringComparison.Ordinal);
+            && string.Equals(cached.Topic, topic, StringComparison.Ordinal)
+            && Volatile.Read(ref cached.Retired) == 0;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -5201,14 +5276,19 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         WeakReference<PartitionDeque>?[]? threadCache)
     {
         var tp = new TopicPartition(topic, partition);
-        PartitionDeque deque = _partitionDeques.GetOrAdd(
-            tp,
-            static (key, owner) => new PartitionDeque(key, owner),
-            this);
-        Volatile.Write(ref _partitionDequeCache[cacheIndex], deque);
-        CacheDequeForCurrentThread(threadCache, cacheIndex, deque);
+        while (true)
+        {
+            PartitionDeque deque = GetOrCreateDeque(tp);
+            Interlocked.Exchange(ref _partitionDequeCache[cacheIndex], deque);
+            if (Volatile.Read(ref deque.Retired) == 0)
+            {
+                CacheDequeForCurrentThread(threadCache, cacheIndex, deque);
+                return deque;
+            }
 
-        return deque;
+            // Retirement may have cleared this slot between dictionary lookup and publication.
+            Interlocked.CompareExchange(ref _partitionDequeCache[cacheIndex], null, deque);
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -5464,7 +5544,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 bool arenaUnavailable = false;
 
                 {
-                    using var guard = new SpinLockGuard(ref pd.Lock);
+                    using SpinLockGuard guard = EnterLiveDequeLock(ref pd);
 
                     // A queued produce admitted before an abort that has since started (or even
                     // finished and reopened appends) carries a stale generation and is rejected
@@ -5771,7 +5851,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         CancellationToken cancellationToken,
         int partitionCount = 0,
         int transactionalGeneration = NoTransactionalGeneration,
-        bool behindAppendWorker = false)
+        bool checkAppendWorker = false)
     {
         if (Volatile.Read(ref _disposed) != 0)
         {
@@ -5812,7 +5892,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
         bool wasQueueEmpty = false;
         bool enqueueRejected;
-        if (behindAppendWorker)
+        if (checkAppendWorker && Volatile.Read(ref GetOrCreateDeque(topic, partition).AppendWorkerItemCount) != 0)
         {
             // An append worker still holds earlier records for this partition. Queue this one
             // behind them in the same worker channel, which moves it into the pending queue only
@@ -5878,7 +5958,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         int workerIndex = (int)((uint)partition % (uint)_appendWorkerCount);
         var workItem = new AppendWorkItem(topic, partition, op, generation,
             Volatile.Read(ref _queuePurgeEpoch));
-        Interlocked.Increment(ref GetOrCreateDeque(topic, partition).AppendWorkerItemCount);
+        AcquireAppendReference(topic, partition, incrementWorkerCount: true);
         Interlocked.Increment(ref _appendWorkerQueuedSequences[workerIndex * AppendWorkerSequenceStride]);
         if (_appendWorkerChannels[workerIndex].Writer.TryWrite(workItem))
         {
@@ -6167,7 +6247,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 bool arenaUnavailable = false;
 
                 {
-                    using var guard = new SpinLockGuard(ref pd.Lock);
+                    using SpinLockGuard guard = EnterLiveDequeLock(ref pd);
 
                     if (Volatile.Read(ref _disposed) != 0
                         || Volatile.Read(ref _transactionalAppendsClosed) != 0
@@ -6614,7 +6694,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         return AppendSlowPathPooled(topic, partition, timestamp, keyPooled, valuePooled,
             headers, headerCount, completionSource: null, callback, recordSize, cancellationToken,
             partitionCount, transactionalGeneration,
-            behindAppendWorker: Volatile.Read(ref pd.AppendWorkerItemCount) != 0);
+            checkAppendWorker: true);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -8578,6 +8658,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             Volatile.Write(ref batch.UnackedBudgetPipelineTracked, 1);
         }
 
+        pd.IdleAtLastSweep = false;
         AddPartitionQueueBytes(pd, batch.DataSize);
 
         if (_options.EnableDeliveryDiagnostics)
@@ -8944,6 +9025,14 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             using (var guard = new SpinLockGuard(ref partitionDeque.Lock))
             {
+                // The lookup may predate retirement. Acquiring the admission slot only
+                // pins a live deque once it has been validated under its lock.
+                if (partitionDeque.Retired != 0)
+                {
+                    Volatile.Write(ref partitionDeque.AdmissionInProgress, 0);
+                    return false;
+                }
+
                 PartitionBatch? currentBatch = partitionDeque.CurrentBatch;
                 BrokerUnackedByteBudget? budget = GetCachedAdmissionBudget(partitionDeque, topic, partition);
                 if (NeedsAdmissionLease(currentBatch, budget, recordSize))
@@ -9160,7 +9249,23 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
     internal void IncrementSlowPathAppendCount(string topic, int partition)
     {
-        Interlocked.Increment(ref GetOrCreateDeque(topic, partition).SlowPathAppendCount);
+        AcquireAppendReference(topic, partition, incrementWorkerCount: false);
+    }
+
+    private PartitionDeque AcquireAppendReference(string topic, int partition, bool incrementWorkerCount)
+    {
+        while (true)
+        {
+            PartitionDeque pd = GetOrCreateDeque(topic, partition);
+            ref int count = ref (incrementWorkerCount ? ref pd.AppendWorkerItemCount : ref pd.SlowPathAppendCount);
+            Interlocked.Increment(ref count);
+            if (Volatile.Read(ref pd.Retired) == 0)
+            {
+                return pd;
+            }
+
+            Interlocked.Decrement(ref count);
+        }
     }
 
     internal void DecrementSlowPathAppendCount(string topic, int partition)

@@ -46,6 +46,39 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     }
 
     [Test]
+    public async Task ProduceAsync_ReusesRetiredPartitionsInOrder(CancellationToken cancellationToken)
+    {
+        string[] topics =
+        [
+            await KafkaContainer.CreateTestTopicAsync(partitions: 1),
+            await KafkaContainer.CreateTestTopicAsync(partitions: 1),
+        ];
+        await using var producer = (KafkaProducer<string, string>)await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .BuildAsync(cancellationToken);
+        foreach (string topic in topics)
+        {
+            RecordMetadata delivery = await producer.ProduceAsync(topic, "key", "first", cancellationToken);
+            await Assert.That(delivery.Offset).IsEqualTo(0);
+        }
+
+        await producer.FlushAsync(cancellationToken);
+        RecordAccumulator accumulator = producer.RecordAccumulator;
+        // Delivery may resume the caller before the sender releases its final mute.
+        await WaitForConditionAsync(async () =>
+        {
+            await accumulator.SweepIdlePartitionDequesAsync(cancellationToken);
+            return accumulator.PartitionDequeCountForTest;
+        }, count => count == 0, initialDelayMs: 10, description: "drained partition queues to retire");
+
+        foreach (string topic in topics)
+        {
+            RecordMetadata delivery = await producer.ProduceAsync(topic, "key", "second", cancellationToken);
+            await Assert.That(delivery.Offset).IsEqualTo(1);
+        }
+    }
+
+    [Test]
     [Arguments(0)]
     [Arguments(1)]
     public async Task ProduceAsync_DuringFirstLookup_KeepsOrderAcrossCancellation(
