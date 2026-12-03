@@ -10,6 +10,30 @@ public sealed class StreamsTopologyTests
     private static readonly ISerde<long> s_long = Serializers.Int64;
 
     [Test]
+    [Arguments(true, false, false)]
+    [Arguments(false, true, false)]
+    [Arguments(true, true, true)]
+    public async Task InputTopic_PipesSerializerHeadersWithTheRecord(bool writeKeyHeader, bool writeValueHeader, bool supplyHeaders)
+    {
+        var builder = new StreamsBuilder("app");
+        builder.Stream("in", s_text, s_text).ToTopic("out", s_text, s_text);
+        using var driver = new TopologyTestDriver(builder.Build());
+        TestInputTopic<string, string> input = driver.CreateInputTopic<string, string>(
+            "in",
+            writeKeyHeader ? new HeaderWritingSerializer("key") : s_text,
+            writeValueHeader ? new HeaderWritingSerializer("value") : s_text);
+        Headers? headers = supplyHeaders ? Headers.Create("original", "caller") : null;
+
+        input.Pipe("k", "v", headers: headers);
+
+        Record<string, string> record = driver.CreateOutputTopic("out", s_text, s_text).ReadAll().Single();
+        await Assert.That(record.Headers?.GetFirstAsString("key")).IsEqualTo(writeKeyHeader ? "k" : null);
+        await Assert.That(record.Headers?.GetFirstAsString("value")).IsEqualTo(writeValueHeader ? "v" : null);
+        await Assert.That(record.Headers?.GetFirstAsString("original")).IsEqualTo(supplyHeaders ? "caller" : null);
+        await Assert.That(headers?.Count ?? 0).IsEqualTo(supplyHeaders ? 1 : 0);
+    }
+
+    [Test]
     public async Task StatelessOperators_TransformAndRouteRecords()
     {
         var builder = new StreamsBuilder("app");
@@ -559,6 +583,18 @@ public sealed class StreamsTopologyTests
 
         await Assert.That(() => stream.Merge(foreignStream)).Throws<TopologyException>();
         await Assert.That(() => stream.Join(foreignTable, static (left, right) => left + right)).Throws<TopologyException>();
+    }
+
+    private sealed class HeaderWritingSerializer(string headerName) : ISerializer<string>, IRecordHeaderSerializer
+    {
+        public bool ProducesRecordHeaders => true;
+
+        public void Serialize<TWriter>(string value, ref TWriter destination, SerializationContext context)
+            where TWriter : System.Buffers.IBufferWriter<byte>, allows ref struct
+        {
+            (context.Headers ?? throw new InvalidOperationException("Missing input headers.")).Add(headerName, value);
+            s_text.Serialize(value, ref destination, context);
+        }
     }
 
     private sealed class RecordingSerde : ISerde<string>

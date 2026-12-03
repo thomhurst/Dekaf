@@ -186,6 +186,12 @@ public sealed class TestInputTopic<TKey, TValue>
     /// <param name="timestamp">The event timestamp in Unix milliseconds.</param>
     public void Pipe(TKey key, TValue value, long timestamp = 0, Headers? headers = null)
     {
+        if (key is not null && _keySerializer is IRecordHeaderSerializer { ProducesRecordHeaders: true }
+            || value is not null && _valueSerializer is IRecordHeaderSerializer { ProducesRecordHeaders: true })
+        {
+            headers = headers is null ? new Headers() : new Headers(headers);
+        }
+
         _driver.Pipe(_topic, new CapturedRecord(
             Serialize(_keySerializer, key, SerializationComponent.Key, headers),
             Serialize(_valueSerializer, value, SerializationComponent.Value, headers),
