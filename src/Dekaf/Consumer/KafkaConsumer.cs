@@ -128,7 +128,7 @@ internal sealed class PendingFetchData : IDisposable
     // Only CreateError assigns this; instances carrying an error never parse, so
     // EagerParseAll may check _eagerParsed before draining it. A second writer would
     // break that ordering — keep the invariant if one is ever added.
-    private ConsumeException? _error;
+    private KafkaException? _error;
 
     public string Topic
     {
@@ -338,6 +338,30 @@ internal sealed class PendingFetchData : IDisposable
         }
     }
     internal bool IsSnapshotEnd => SnapshotEndOffset >= 0;
+    internal bool IsError => Volatile.Read(ref _error) is not null;
+
+    /// <summary>
+    /// The error is one the partition backs off for, so prefetch publishes one per fetch
+    /// position. A record-parse error has no backoff, and its repeats stay throttled by the
+    /// bounded buffer instead.
+    /// </summary>
+    internal bool ClaimsFetchPosition
+    {
+        get; set;
+    }
+
+    /// <summary>No fetch position was claimed for this item's error.</summary>
+    internal const long NoErrorClaim = long.MinValue;
+
+    /// <summary>
+    /// The fetch position prefetch claimed for this item's error at publication, so its delivery
+    /// releases that claim and no later one. <see cref="NoErrorClaim"/> otherwise.
+    /// </summary>
+    internal long ClaimedErrorPosition
+    {
+        get; set;
+    } = NoErrorClaim;
+
     internal bool IsPartitionEof => _partitionEofOffset >= 0;
     internal long? PartitionEofOffset => IsPartitionEof ? _partitionEofOffset : null;
 
@@ -559,7 +583,7 @@ internal sealed class PendingFetchData : IDisposable
         Debug.Assert(offset == totalRecordCount, "Slab slices must exactly cover the range ReleaseReference clears.");
     }
 
-    public static PendingFetchData CreateError(string topic, int partitionIndex, ConsumeException error)
+    public static PendingFetchData CreateError(string topic, int partitionIndex, KafkaException error)
     {
         PendingFetchData instance = Rent();
         instance.Topic = topic;
@@ -1326,6 +1350,8 @@ internal sealed class PendingFetchData : IDisposable
         _yieldBuffered = false;
         _yieldExhausted = false;
         _error = null;
+        ClaimsFetchPosition = false;
+        ClaimedErrorPosition = NoErrorClaim;
         unchecked
         {
             _headerGeneration++;
@@ -2001,6 +2027,20 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private readonly ConcurrentDictionary<TopicPartition, byte> _eofEmitted = new(); // Partitions where EOF has been emitted (lock-free)
     private readonly ConcurrentQueue<(TopicPartition Partition, long Offset)> _pendingEofEvents = new(); // Pending EOF events to yield (thread-safe for prefetch thread)
 
+    // Per partition: the fetch position of a published fetch error not yet delivered. Prefetch
+    // queues no second error for the same position, so a partition that keeps failing holds at
+    // most one error in the buffer.
+    // The claim rule: only the queued item that took a claim releases it, as it leaves the
+    // queues. A claim (P, v) exists only while an item for P whose
+    // PendingFetchData.ClaimedErrorPosition is v waits in the prefetch buffer or a consumer
+    // queue. That item takes it at publication, under the invalidation lock, and gives it back
+    // if the write fails; once written, it releases it through ReleaseFetchErrorClaim, delivered
+    // or dropped: DisposeQueuedFetch, ClearFetchBuffer's drain and
+    // DrainPrefetchBufferForPartitionsCore. A release removes only its own value, so a later
+    // position's claim stays. Unlike a backoff, a claim has no expiry: a leaked one would hide
+    // the partition's errors at that position, with no data either, until a seek.
+    private readonly ConcurrentDictionary<TopicPartition, long> _queuedFetchErrorPositions = new();
+
     // Pending fetch responses for lazy record iteration
     private readonly Queue<PendingFetchData> _pendingFetches = new();
     // Foreground-owned holding queue for already-fetched paused partitions. Moving a fetch
@@ -2183,10 +2223,17 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     // Access to _cachedPartitionsByBroker must be synchronized via _partitionCacheLock
     private PartitionBrokerCacheEntry? _cachedPartitionsByBroker;
     private readonly object _partitionCacheLock = new();
-    // Partitions whose last fetch returned a retriable partition error without a dedicated
-    // recovery path, mapped to the Stopwatch timestamp until which they are left out of fetch
-    // requests. Guarded by _partitionCacheLock; written on the error path and read only when
-    // the broker grouping is rebuilt, so the cached fetch path never touches it.
+    // Partitions whose last fetch returned a partition error without a dedicated recovery path,
+    // retriable or queued for the application (CreateFetchPartitionError), mapped to the
+    // Stopwatch timestamp until which they are left out of fetch requests. Guarded by
+    // _partitionCacheLock; written on the error path and read only when the broker grouping is
+    // rebuilt, so the cached fetch path never touches it.
+    // The backoff rule: a backoff is a timer that no queued item owns. It ends at its expiry, or
+    // early when the application replaces the partition's position (ClearFetchBackoffs, under
+    // the invalidation lock). A backoff that outlives the error it was installed for, such as
+    // one whose error a clear dropped undelivered, delays the partition by at most
+    // RetryBackoffMs; the partition then refetches and either delivers data or raises the error
+    // again, as after a retriable error.
     private readonly Dictionary<TopicPartition, long> _partitionFetchBackoffs = [];
     private int _assignmentVersion;
 
@@ -6375,10 +6422,19 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         if (partitionResponse.ErrorCode != ErrorCode.None)
                         {
                             _stuckFetchPositionTracker.Reset(tp);
+                            PendingFetchData? partitionError = null;
                             if (partitionResponse.ErrorCode == ErrorCode.OffsetOutOfRange)
                             {
-                                await HandleFetchOffsetOutOfRangeAsync(
-                                    tp, brokerId, requestMetadataSnapshot, fetchBufferEpoch, cancellationToken).ConfigureAwait(false);
+                                try
+                                {
+                                    await HandleFetchOffsetOutOfRangeAsync(
+                                        tp, brokerId, requestMetadataSnapshot, fetchBufferEpoch, cancellationToken).ConfigureAwait(false);
+                                }
+                                catch (KafkaException ex) when (ex.ErrorCode == ErrorCode.OffsetOutOfRange)
+                                {
+                                    // auto.offset.reset is 'none': the error is this partition's alone.
+                                    partitionError = CreateFetchPartitionError(tp, brokerId, fetchBufferEpoch, ex);
+                                }
                             }
                             else if (IsLeaderEpochRefreshError(partitionResponse.ErrorCode))
                             {
@@ -6395,11 +6451,23 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                     topicResponse.TopicId,
                                     tp);
                             }
+                            else if (IsFatalFetchPartitionError(partitionResponse.ErrorCode))
+                            {
+                                partitionError = CreateFetchPartitionError(
+                                    tp,
+                                    brokerId,
+                                    fetchBufferEpoch,
+                                    CreateFatalFetchPartitionException(tp, partitionResponse.ErrorCode));
+                            }
                             else
                             {
-                                ThrowIfFatalFetchPartitionError(tp, partitionResponse.ErrorCode);
                                 LogPrefetchError(topic, partitionResponse.PartitionIndex, partitionResponse.ErrorCode);
                                 BackOffPartitionFetch(tp, brokerId);
+                            }
+
+                            if (partitionError is not null)
+                            {
+                                pendingItems.Add(partitionError);
                             }
 
                             continue;
@@ -8153,7 +8221,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 }
                 else
                 {
-                    DisposeQueuedFetch(_pendingFetches.Dequeue());
+                    // A delivered fetch error releases its claim here, so the partition's next
+                    // failure at that position can be queued.
+                    DisposeQueuedFetch(DequeuePendingFetch());
                 }
             }
 
@@ -11040,6 +11110,22 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     }
 
     /// <summary>
+    /// Releases the fetch-position claim an error item holds, if any, as the item leaves the
+    /// queues, delivered or dropped; a later position's claim stays (the claim rule is on
+    /// <c>_queuedFetchErrorPositions</c>). The item forgets its claim, so a second release is a
+    /// no-op. One field read per fetch.
+    /// </summary>
+    private void ReleaseFetchErrorClaim(PendingFetchData pending)
+    {
+        if (pending.ClaimedErrorPosition != PendingFetchData.NoErrorClaim)
+        {
+            _queuedFetchErrorPositions.TryRemove(
+                new KeyValuePair<TopicPartition, long>(pending.TopicPartition, pending.ClaimedErrorPosition));
+            pending.ClaimedErrorPosition = PendingFetchData.NoErrorClaim;
+        }
+    }
+
+    /// <summary>
     /// Disposes a fetch that was (or may still be) queued in _pendingFetches. Any queued
     /// fetch can be the one an in-flight ConsumeAsync iteration holds (the iterator Peeks
     /// and leaves it queued), so the version bump is what lets the iterator detect the
@@ -11048,6 +11134,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// </summary>
     private void DisposeQueuedFetch(PendingFetchData pending)
     {
+        ReleaseFetchErrorClaim(pending);
         Interlocked.Increment(ref _pendingFetchesVersion);
         if (ReferenceEquals(pending, _activeConsumeOneFetch))
         {
@@ -11391,6 +11478,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             InvalidateAllFetchesLocked();
             _pendingDivergingEpochResets.Clear();
+            // With the epochs: a backoff installed after this lock belongs to the new epoch and
+            // stays. Error claims are released by the items that hold them, as they are drained.
+            ClearFetchBackoffs(partitions: null);
         }
 
         // A group membership being ended in this call: what the discarded fetches hold for the
@@ -11435,8 +11525,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         while (_prefetchBuffer.TryRead(out PendingFetchData? prefetched))
         {
             TrackPrefetchedBytes(prefetched, release: true);
+            ReleaseFetchErrorClaim(prefetched);
             prefetched.Dispose();
         }
+
         // Clear pending EOF events as they are stale after buffer clear
         _pendingEofEvents.Clear();
         // Flag first: a bound written concurrently either survives with the flag set again, or
@@ -11484,6 +11576,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 InvalidateFetchesForPartitionSetLocked(removeSet);
             }
+
+            // With the epochs, as in ClearFetchBuffer: a backoff from after this lock belongs to
+            // the new epoch and stays. Error claims are released by the items that hold them.
+            ClearFetchBackoffs(removeSet);
 
             if (!preserveDivergingEpochResets)
             {
@@ -12129,6 +12225,26 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         long nextOffset = pending.FetchEndOffsetExclusive;
                         int nextOffsetLeaderEpoch = pending.FetchEndLeaderEpoch;
                         bool hasRecords = pending.GetBatches().Count > 0;
+                        // Claimed under this lock, before the write: overlapping responses can each
+                        // carry an error for the same position, and the reader may deliver the
+                        // error, and remove the claim, as soon as it is written.
+                        bool claimsPosition = pending.ClaimsFetchPosition;
+                        long errorPosition = PendingFetchData.NoErrorClaim;
+                        if (claimsPosition)
+                        {
+                            errorPosition = _fetchPositions.GetValueOrDefault(partition, -1);
+                            if (_queuedFetchErrorPositions.TryGetValue(partition, out long queuedAt)
+                                && queuedAt == errorPosition)
+                            {
+                                TrackPrefetchedBytes(pending, release: true);
+                                pending.Dispose();
+                                break;
+                            }
+
+                            _queuedFetchErrorPositions[partition] = errorPosition;
+                            pending.ClaimedErrorPosition = errorPosition;
+                        }
+
                         if (_prefetchBuffer.TryWrite(pending))
                         {
                             RearmPartitionEofForPublishedRecords(partition, hasRecords, nextOffset);
@@ -12137,6 +12253,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             UpdateFetchPositionsFromPrefetch(
                                 partition, nextOffset, nextOffsetLeaderEpoch, fetchBufferEpoch);
                             break;
+                        }
+
+                        if (claimsPosition)
+                        {
+                            _queuedFetchErrorPositions.TryRemove(
+                                new KeyValuePair<TopicPartition, long>(partition, errorPosition));
+                            pending.ClaimedErrorPosition = PendingFetchData.NoErrorClaim;
                         }
                     }
 
@@ -12174,6 +12297,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             TrackPrefetchedBytes(prefetched, release: true);
             if (partitionsToRemove.Contains(prefetched.TopicPartition))
             {
+                ReleaseFetchErrorClaim(prefetched);
                 prefetched.Dispose();
             }
             else
@@ -15189,10 +15313,19 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     if (partitionResponse.ErrorCode != ErrorCode.None)
                     {
                         _stuckFetchPositionTracker.Reset(tp);
+                        PendingFetchData? partitionError = null;
                         if (partitionResponse.ErrorCode == ErrorCode.OffsetOutOfRange)
                         {
-                            await HandleFetchOffsetOutOfRangeAsync(
-                                tp, brokerId, requestMetadataSnapshot, fetchBufferEpoch, cancellationToken).ConfigureAwait(false);
+                            try
+                            {
+                                await HandleFetchOffsetOutOfRangeAsync(
+                                    tp, brokerId, requestMetadataSnapshot, fetchBufferEpoch, cancellationToken).ConfigureAwait(false);
+                            }
+                            catch (KafkaException ex) when (ex.ErrorCode == ErrorCode.OffsetOutOfRange)
+                            {
+                                // auto.offset.reset is 'none': the error is this partition's alone.
+                                partitionError = CreateFetchPartitionError(tp, brokerId, fetchBufferEpoch, ex);
+                            }
                         }
                         else if (IsLeaderEpochRefreshError(partitionResponse.ErrorCode))
                         {
@@ -15209,11 +15342,24 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                 topicResponse.TopicId,
                                 tp);
                         }
+                        else if (IsFatalFetchPartitionError(partitionResponse.ErrorCode))
+                        {
+                            partitionError = CreateFetchPartitionError(
+                                tp,
+                                brokerId,
+                                fetchBufferEpoch,
+                                CreateFatalFetchPartitionException(tp, partitionResponse.ErrorCode));
+                        }
                         else
                         {
-                            ThrowIfFatalFetchPartitionError(tp, partitionResponse.ErrorCode);
                             LogFetchError(topic, partitionResponse.PartitionIndex, partitionResponse.ErrorCode);
                             BackOffPartitionFetch(tp, brokerId);
+                        }
+
+                        if (partitionError is not null)
+                        {
+                            pendingItems ??= ConsumerFetchPools.RentPendingFetchDataList();
+                            pendingItems.Add(partitionError);
                         }
 
                         continue;
@@ -16194,8 +16340,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 }
 
                 BeforeOffsetResetCommitForTest?.Invoke();
-                long offset = resetOffset ?? AutoOffsetResetStrategy.GetListOffsetsTimestamp(
-                    _options, DateTimeOffset.UtcNow, partition);
+                if (resetOffset is not { } offset)
+                {
+                    // auto.offset.reset is 'none': the position stays, and the error is the partition's.
+                    throw AutoOffsetResetStrategy.CreateOutOfRangeException(
+                        partition,
+                        _fetchPositions.GetValueOrDefault(partition, -1));
+                }
+
                 SetFetchPosition(partition, offset);
                 SetPosition(partition, offset, dirty: false);
                 ClearLastConsumedLeaderEpoch(partition);
@@ -16268,9 +16420,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     /// <summary>
     /// Fetch partition errors that refetching cannot fix, such as <see cref="ErrorCode.TopicAuthorizationFailed"/>.
-    /// They end the consume stream, as the Java consumer throws them from <c>poll()</c>.
-    /// The list is explicit: every other code without a dedicated recovery path, including codes a
-    /// newer broker adds, backs off and refreshes metadata instead of ending the stream.
+    /// They reach the application through <see cref="CreateFetchPartitionError"/>, as the Java consumer
+    /// throws them from <c>poll()</c>. The list is explicit: every other code without a dedicated
+    /// recovery path, including codes a newer broker adds, backs off and refreshes metadata instead.
     /// </summary>
     internal static bool IsFatalFetchPartitionError(ErrorCode errorCode)
     {
@@ -16280,14 +16432,52 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             or ErrorCode.UnsupportedVersion;
     }
 
-    private static void ThrowIfFatalFetchPartitionError(TopicPartition partition, ErrorCode errorCode)
+    private static KafkaException CreateFatalFetchPartitionException(TopicPartition partition, ErrorCode errorCode)
     {
-        if (IsFatalFetchPartitionError(errorCode))
+        return KafkaException.FromErrorCode(
+            errorCode,
+            $"Fetch failed for {partition.Topic}-{partition.Partition}: {errorCode}");
+    }
+
+    /// <summary>
+    /// Creates the item that carries, in the partition's fetch order, an error that refetching
+    /// cannot fix: a fatal fetch partition error, or an out-of-range position with
+    /// auto.offset.reset 'none'. The consume call that reaches it throws it; the consumer and
+    /// its other partitions go on, and a seek, an assignment or an unassignment of the partition
+    /// drops it and ends its backoff. Until then the partition backs off as for a retriable error
+    /// and is refetched, so the error recurs, as from the Java consumer's <c>poll()</c>. The
+    /// item does not own the backoff (the backoff rule is on <c>_partitionFetchBackoffs</c>). Prefetch
+    /// publishes no second error while one waits undelivered at the same fetch position
+    /// (<see cref="WritePrefetchedItemsAsync"/>). Returns null, and backs nothing off, when a
+    /// seek or a revocation has replaced the position the response was fetched for. Error path only.
+    /// </summary>
+    private PendingFetchData? CreateFetchPartitionError(
+        TopicPartition partition,
+        int brokerId,
+        int fetchBufferEpoch,
+        KafkaException error)
+    {
+        bool backedOff;
+        // Seek invalidates the fetch epoch and ends the backoff under this lock, so the backoff
+        // is either installed before it, and ended by it, or not installed at all.
+        lock (_coordinatorRevokedPartitionsPendingFetchClearLock)
         {
-            throw KafkaException.FromErrorCode(
-                errorCode,
-                $"Fetch failed for {partition.Topic}-{partition.Partition}: {errorCode}");
+            if (ShouldDropStaleFetchPartition(partition, fetchBufferEpoch))
+            {
+                return null;
+            }
+
+            backedOff = TrySetPartitionFetchBackoff(partition, brokerId);
         }
+
+        if (backedOff)
+        {
+            ScheduleLeaderRefresh(partition.Topic);
+        }
+
+        var item = PendingFetchData.CreateError(partition.Topic, partition.Partition, error);
+        item.ClaimsFetchPosition = true;
+        return item;
     }
 
     /// <summary>
@@ -16301,10 +16491,22 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// </summary>
     private void BackOffPartitionFetch(TopicPartition partition, int brokerId)
     {
+        if (TrySetPartitionFetchBackoff(partition, brokerId))
+        {
+            ScheduleLeaderRefresh(partition.Topic);
+        }
+    }
+
+    /// <summary>
+    /// The backoff write of <see cref="BackOffPartitionFetch"/>, without the metadata refresh it
+    /// schedules. Returns whether the partition was backed off.
+    /// </summary>
+    private bool TrySetPartitionFetchBackoff(TopicPartition partition, int brokerId)
+    {
         BrokerNode? leader = _metadataManager.TryGetCachedPartitionLeader(partition.Topic, partition.Partition);
         if (leader is not null && leader.NodeId != brokerId)
         {
-            return;
+            return false;
         }
 
         long expiresAtTimestamp = Stopwatch.GetTimestamp()
@@ -16320,7 +16522,48 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             _cachedPartitionsByBroker = null;
         }
 
-        ScheduleLeaderRefresh(partition.Topic);
+        return true;
+    }
+
+    /// <summary>
+    /// Ends the fetch backoff of partitions whose fetch position was replaced, all of them when
+    /// <paramref name="partitions"/> is null. The backoff belonged to the old position, such as
+    /// a partition error the application has just recovered from with a seek, which must not
+    /// wait out <c>RetryBackoffMs</c>. Every fetch-buffer clear runs it, so it also ends a
+    /// retriable error's backoff on a rewind, a skipped-batch release, a snapshot reset, a
+    /// rebalance seek, a topic re-creation and an assignment: at most one early fetch for each
+    /// replaced position. Control path only; with no backoff it is one count read.
+    /// </summary>
+    private void ClearFetchBackoffs(HashSet<TopicPartition>? partitions)
+    {
+        lock (_partitionCacheLock)
+        {
+            if (_partitionFetchBackoffs.Count == 0)
+            {
+                return;
+            }
+
+            bool removed = false;
+            if (partitions is null)
+            {
+                _partitionFetchBackoffs.Clear();
+                removed = true;
+            }
+            else
+            {
+                foreach (TopicPartition partition in partitions)
+                {
+                    removed |= _partitionFetchBackoffs.Remove(partition);
+                }
+            }
+
+            if (removed)
+            {
+                // As in BackOffPartitionFetch: the version and the grouping change together.
+                Interlocked.Increment(ref _assignmentVersion);
+                _cachedPartitionsByBroker = null;
+            }
+        }
     }
 
     /// <summary>
