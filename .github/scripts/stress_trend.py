@@ -238,55 +238,6 @@ def _pair_identity(result):
     return _lane_identity(result) + (paired_order_identity(result),)
 
 
-def _shifted_lanes(results, control_lanes=None):
-    """Lanes whose observations a host change makes untrustworthy as baselines.
-
-    A lane is one paid VM, so a regressed Confluent control normally marks only
-    its own lane: flagging the whole run kept every observation since
-    2026-07-13 out of the baselines, because some Confluent row regresses in
-    nearly every run. When the controls regressed in at least
-    SUITE_SHIFT_MIN_FRACTION of the paired lanes (and in at least
-    SUITE_SHIFT_MIN_LANES of them), the host pool itself changed, so the lanes
-    with no Confluent control are flagged too (#4256).
-
-    control_lanes, when given, holds the run's paired lanes and regressed
-    control-lane count as recorded from its complete result set; history pruning
-    drops rows per configuration, so counting the retained rows could change the
-    suite-wide verdict of an old run, and a paired lane whose control rows were
-    pruned would otherwise read as unpaired.
-    """
-    paired = set(control_lanes["pairedLanes"]) if control_lanes is not None else set()
-    shifted = set()
-    lanes = set()
-    for item in results:
-        lane = _lane_identity(item)
-        lanes.add(lane)
-        if not _is_confluent(item):
-            continue
-        paired.add(lane)
-        if any(
-            item.get(f"{metric}Trend") == "regression"
-            for metric in _ENVIRONMENT_INDICATORS
-        ):
-            shifted.add(lane)
-    if control_lanes is None:
-        control_lanes = _control_lanes(paired, shifted)
-    if (
-        control_lanes["regressed"] >= SUITE_SHIFT_MIN_LANES
-        and control_lanes["regressed"] >= SUITE_SHIFT_MIN_FRACTION * len(control_lanes["pairedLanes"])
-    ):
-        shifted |= lanes - paired
-    return shifted, paired
-
-
-def _control_lanes(paired, shifted):
-    """The run's control-lane record: its paired lanes (stored as JSON lists) and regressed count."""
-    return {
-        "pairedLanes": sorted((list(lane) for lane in paired), key=json.dumps),
-        "regressed": len(shifted),
-    }
-
-
 def _stored_control_lanes(run):
     record = run.get("controlLanes")
     if not isinstance(record, dict):
@@ -303,29 +254,49 @@ def _stored_control_lanes(run):
     return {"pairedLanes": [tuple(lane) for lane in paired], "regressed": regressed}
 
 
-def _apply_environment_shift(run):
-    """Flag every observation from a lane _shifted_lanes marks.
+def _apply_environment_shift(run, *, complete_results=False):
+    """Flag regressed control lanes and, in a suite-wide shift, unpaired lanes.
 
-    Derived from the stored trend fields on every load and write rather than
-    trusted from the file, so the rule can change without migrating the committed
-    history. The run's control-lane counts are recorded the first time it is
-    seen (from the complete result set for a new run) and reused afterwards, so
-    that pruning a run's rows cannot change its suite-wide verdict or make a
-    paired lane read as unpaired.
+    Only the current run has a complete set of observations. Capture its
+    controls before pruning. Legacy history without that record can establish
+    a lane-local regression, but not the original fraction of regressed lanes.
     """
     results = run.get("results", [])
-    control_lanes = _stored_control_lanes(run)
-    shifted, paired = _shifted_lanes(results, control_lanes)
-    if control_lanes is None:
-        run["controlLanes"] = _control_lanes(
-            paired, {lane for lane in shifted if lane in paired},
-        )
+    lanes = set()
+    paired = set()
+    shifted = set()
+    for item in results:
+        lane = _lane_identity(item)
+        lanes.add(lane)
+        if _is_confluent(item):
+            paired.add(lane)
+            if any(item.get(f"{metric}Trend") == "regression" for metric in _ENVIRONMENT_INDICATORS):
+                shifted.add(lane)
+
+    if complete_results:
+        regressed = len(shifted)
+        run["controlLanes"] = {
+            "pairedLanes": sorted((list(lane) for lane in paired), key=json.dumps),
+            "regressed": regressed,
+        }
+    else:
+        record = _stored_control_lanes(run)
+        if record is None:
+            regressed = 0
+        else:
+            paired = set(record["pairedLanes"])
+            regressed = record["regressed"]
+
+    if regressed >= SUITE_SHIFT_MIN_LANES and regressed >= SUITE_SHIFT_MIN_FRACTION * len(paired):
+        shifted.update(lanes - paired)
+
     for item in results:
         if _lane_identity(item) in shifted:
             item["environmentShiftSuspected"] = True
         else:
             item.pop("environmentShiftSuspected", None)
     run.pop("environmentShiftSuspected", None)
+    return shifted, paired
 
 
 # Synthetic order-balanced aggregates carry their trend metrics precomputed under
@@ -1022,11 +993,10 @@ def evaluate_and_update(history, current_results, run_started_at):
         "runStartedAtUtc": run_started_at,
         "results": observations,
     }
-    _apply_environment_shift(current_run)
+    shifted, paired = _apply_environment_shift(current_run, complete_results=True)
     # Paired lanes are already normalised by their same-run control ratio; an
     # unpaired lane has no control, so in a suite-wide shift its absolute
     # regression is an environment warning rather than a failure.
-    shifted, paired = _shifted_lanes(observations, _stored_control_lanes(current_run))
     for lane, evaluation in dekaf_lane_evaluations:
         if lane in shifted and lane not in paired and evaluation["status"] == "regression":
             evaluation["environmentShiftSuspected"] = True

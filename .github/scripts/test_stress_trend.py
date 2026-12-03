@@ -581,8 +581,9 @@ class StressTrendTests(unittest.TestCase):
         )
         self.assertFalse(should_fail)
 
-    # Lanes of full run 45138753885 (#4256): the Confluent controls regressed in
-    # six of the eight paired lanes, while consumer-batch has no control.
+    # Subset of run 45138753885 (#4256): all six regressed controls, two stable
+    # controls, and unpaired consumer-batch. The full run has one more stable
+    # control in producer-roundtrip-steady.
     SHIFTED_PAIRED_LANES = (
         ("producer", 1),
         ("producer", 3),
@@ -716,22 +717,25 @@ class StressTrendTests(unittest.TestCase):
             ],
         }
 
-        def batch_flagged(history_run_entry):
+        def reload(history_run_entry):
             _, reloaded, _ = evaluate_and_update(
                 {"version": 1, "runs": [json.loads(json.dumps(history_run_entry))]},
                 [result(scenario="consumer-batch")],
                 "2026-11-30T02:00:00Z",
             )
-            return next(
-                item for item in reloaded["runs"][0]["results"]
-                if item["scenario"] == "consumer-batch"
-            ).get("environmentShiftSuspected", False)
+            return reloaded["runs"][0]
 
-        self.assertFalse(batch_flagged(pruned))
-        # Without the recorded counts the retained rows alone would read as a
-        # suite-wide shift, which is the verdict change the counts prevent.
+        def flagged_scenarios(entry):
+            return {item["scenario"] for item in entry["results"] if item.get("environmentShiftSuspected")}
+
+        self.assertEqual({"producer"}, flagged_scenarios(reload(pruned)))
+        # Legacy rows cannot establish the original denominator. Across loads
+        # keep the two producer lanes flagged without excluding consumer-batch.
         legacy = {key: value for key, value in pruned.items() if key != "controlLanes"}
-        self.assertTrue(batch_flagged(legacy))
+        for _ in range(2):
+            legacy = reload(legacy)
+            self.assertEqual({"producer"}, flagged_scenarios(legacy))
+            self.assertNotIn("controlLanes", legacy)
 
     def test_pruned_control_keeps_its_lane_paired(self):
         # Six of eight controls regressed: suite-wide, so only unpaired lanes and
