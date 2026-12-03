@@ -148,14 +148,36 @@ public sealed class TopologyTestDriver : IDisposable
                 keyIsNull ? null : key.ToArray(),
                 valueIsNull ? null : value.ToArray(),
                 timestamp,
-                headers);
+                CopyHeaders(headers));
             driver.WrittenTo(topic).Enqueue(record);
 
-            // A topic the topology also reads (a repartition topic) feeds the downstream subtopology.
+            // Downstream processors can mutate repartition headers. Give them their own copy.
             if (driver._topology.SubtopologyOfSourceTopic(topic) >= 0)
             {
-                driver._pending.Enqueue((topic, record));
+                CapturedRecord downstream = headers is null ? record : record with
+                {
+                    Headers = CopyHeaders(headers)
+                };
+                driver._pending.Enqueue((topic, downstream));
             }
+        }
+
+        private static Headers? CopyHeaders(Headers? headers)
+        {
+            if (headers is null)
+            {
+                return null;
+            }
+
+            var copy = new Headers(headers.Count);
+
+            for (int i = 0; i < headers.Count; i++)
+            {
+                Header header = headers[i];
+                copy.Add(header.Key, header.GetValueAsArray());
+            }
+
+            return copy;
         }
     }
 }

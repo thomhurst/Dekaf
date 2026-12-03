@@ -71,6 +71,54 @@ public sealed class StreamsTopologyTests
     }
 
     [Test]
+    public async Task OutputTopic_SnapshotsHeadersWhenEachRecordIsWritten()
+    {
+        var builder = new StreamsBuilder("app");
+        builder.Stream("in", s_text, s_text).ToTopic("out", s_text, s_text);
+        using var driver = new TopologyTestDriver(builder.Build());
+        TestInputTopic<string, string> input = driver.CreateInputTopic("in", s_text, s_text);
+        byte[] bytes = [(byte)'a'];
+        Headers headers = Headers.Create("tag", bytes).Add("tag", (byte[]?)null).Add("tag", Array.Empty<byte>());
+
+        input.Pipe("k", "first", headers: headers);
+        bytes[0] = (byte)'b';
+        headers.Add("later", "added");
+        input.Pipe("k", "second", headers: headers);
+
+        IReadOnlyList<Record<string, string>> records = driver.CreateOutputTopic("out", s_text, s_text).ReadAll();
+        Headers first = records[0].Headers!;
+        await Assert.That(first.Count).IsEqualTo(3);
+        await Assert.That(first[0].GetValueAsString()).IsEqualTo("a");
+        await Assert.That(first[1].IsValueNull).IsTrue();
+        await Assert.That(first[2].GetValueAsString()).IsEqualTo(string.Empty);
+        await Assert.That(records[1].Headers![0].GetValueAsString()).IsEqualTo("b");
+        await Assert.That(records[1].Headers!.GetFirstAsString("later")).IsEqualTo("added");
+    }
+
+    [Test]
+    public async Task RepartitionTopic_RetainsHeadersWhenDownstreamProcessorChangesThem()
+    {
+        var builder = new StreamsBuilder("app");
+        builder.Stream("in", s_text, s_text)
+            .Repartition("by-key", s_text, s_text)
+            .Process<string, string, string>("edit", s_text,
+                static (in Record<string, string> record, IValueState<string> _, IForwarder<string, string> output) =>
+                {
+                    record.Headers!.Remove("stage").Add("stage", "downstream");
+                    output.Forward(in record);
+                })
+            .ToTopic("out", s_text, s_text);
+
+        using var driver = new TopologyTestDriver(builder.Build());
+        driver.CreateInputTopic("in", s_text, s_text).Pipe("k", "v", headers: Headers.Create("stage", "source"));
+
+        Record<string, string> repartitioned = driver.CreateOutputTopic("app-by-key-repartition", s_text, s_text).ReadAll().Single();
+        Record<string, string> output = driver.CreateOutputTopic("out", s_text, s_text).ReadAll().Single();
+        await Assert.That(repartitioned.Headers!.GetFirstAsString("stage")).IsEqualTo("source");
+        await Assert.That(output.Headers!.GetFirstAsString("stage")).IsEqualTo("downstream");
+    }
+
+    [Test]
     public async Task WordCount_RepartitionsCountsAndLogsEveryUpdate()
     {
         var builder = new StreamsBuilder("word-count");
