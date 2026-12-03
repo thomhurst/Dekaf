@@ -771,7 +771,7 @@ public sealed class ClusterMetadata
         foreach (TopicMetadata topic in response.Topics)
         {
             // A lookup by ID returns a null name (decoded as empty) for an unknown ID.
-            if (topic.Name.Length == 0)
+            if (topic.Name.Length == 0 && topic.TopicId != Guid.Empty)
             {
                 continue;
             }

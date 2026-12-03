@@ -169,8 +169,8 @@ public class HostedShareRequestBenchmarks
                 continue;
             }
 
-            object? value = parameter.ParameterType == typeof(ClusterMetadataSnapshot)
-                ? _metadata.Metadata.CaptureSnapshot()
+            object? value = parameter.ParameterType == typeof(IReadOnlyDictionary<string, TopicInfo>)
+                ? _metadata.Metadata.CaptureSnapshot().Topics
                 : parameter.DefaultValue;
             arguments[index] = Expression.Constant(value, parameter.ParameterType);
         }

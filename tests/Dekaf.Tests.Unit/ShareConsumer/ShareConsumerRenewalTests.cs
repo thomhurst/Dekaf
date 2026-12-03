@@ -1228,6 +1228,57 @@ public sealed partial class ShareConsumerRenewalTests
     }
 
     [Test]
+    [Arguments(AcknowledgeType.Accept)]
+    [Arguments(AcknowledgeType.Reject)]
+    public async Task Unsubscribe_RemovedTopic_RecoversDispositionAndClosesOriginalSessions(AcknowledgeType type)
+    {
+        var refreshed = new TaskCompletionSource<MetadataResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var connection = new CapturingConnection(ApiKey.ShareAcknowledge, 2)
+        {
+            MetadataHandler = _ => new(refreshed.Task)
+        };
+        var otherBroker = new CapturingConnection(ApiKey.ShareAcknowledge, 2);
+        await using Fixture fixture = CreateFixture(connection, secondConnection: otherBroker);
+        PrepareForPoll(fixture.Consumer);
+        EstablishSessions(fixture.Consumer, 1, 2);
+        ShareConsumeResult<string, string> record = CreateRecord();
+        fixture.Consumer.Subscribe("replacement");
+        MetadataResponse recovered = BufferedLeaderMetadata(1);
+        Guid replacementId = Guid.NewGuid();
+        fixture.MetadataManager.Metadata.Update(new MetadataResponse
+        {
+            Brokers = recovered.Brokers,
+            Topics = [new TopicMetadata
+            {
+                Name = "replacement",
+                TopicId = replacementId,
+                Partitions = recovered.Topics[0].Partitions,
+                ErrorCode = ErrorCode.None
+            }]
+        });
+        fixture.Consumer.Acknowledge(record, type);
+        fixture.Consumer.Acknowledge(CreateRecord(topic: "replacement"), AcknowledgeType.Accept);
+
+        fixture.Consumer.Unsubscribe();
+        // A routine refresh evicts the other routed topic while the explicit lookup is in flight.
+        fixture.MetadataManager.Metadata.Update(new MetadataResponse { Brokers = recovered.Brokers, Topics = [] });
+        refreshed.SetResult(recovered);
+        await fixture.Consumer.DisposeAsync();
+
+        MetadataRequest lookup = connection.MetadataRequests.Single();
+        await Assert.That(lookup.Topics!.Single().Name).IsEqualTo(record.Topic);
+        await Assert.That(lookup.AllowAutoTopicCreation).IsFalse();
+        ShareAcknowledgeRequest final = connection.ShareAcknowledgeRequests.Single();
+        await Assert.That(final.ShareSessionEpoch).IsEqualTo(ShareSessionManager.CloseEpoch);
+        await Assert.That(final.Topics.Select(static topic => topic.TopicId)).IsEquivalentTo([s_topicId, replacementId]);
+        ShareAcknowledgeTopic topic = final.Topics.Single(topic => topic.TopicId == s_topicId);
+        ShareAcknowledgeBatch batch = topic.Partitions.Single().AcknowledgementBatches.Single();
+        await Assert.That(batch.FirstOffset).IsEqualTo(record.Offset);
+        await Assert.That(batch.AcknowledgeTypes.Single()).IsEqualTo((byte)type);
+        await Assert.That(otherBroker.ShareAcknowledgeRequests.Single().ShareSessionEpoch).IsEqualTo(ShareSessionManager.CloseEpoch);
+    }
+
+    [Test]
     public async Task Unsubscribe_ImplicitDelivery_ReleasesInsteadOfAccepting()
     {
         var connection = new CapturingConnection(ApiKey.ShareAcknowledge, 2);
@@ -1845,7 +1896,7 @@ public sealed partial class ShareConsumerRenewalTests
             1,
             acknowledgements,
             false,
-            fixture.MetadataManager.Metadata.CaptureSnapshot(),
+            fixture.MetadataManager.Metadata.CaptureSnapshot().Topics,
             cancellationToken,
             false)!;
     }

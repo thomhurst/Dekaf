@@ -1160,7 +1160,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                     brokerId,
                     acknowledgements,
                     retryRetriableFailures: true,
-                    snapshot: snapshot,
+                    topicsByName: snapshot.Topics,
                     cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -1312,13 +1312,13 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
 
         // Best-effort send — fire and forget since Unsubscribe is synchronous
         ClusterMetadataSnapshot snapshot = _metadataManager.Metadata.CaptureSnapshot();
-        Dictionary<int, Dictionary<TopicPartition, List<AcknowledgementBatchData>>> acksByBroker = GroupAcksByLeader(released, snapshot, out _);
+        Dictionary<int, Dictionary<TopicPartition, List<AcknowledgementBatchData>>> acksByBroker = GroupAcksByLeader(released, snapshot, out Dictionary<TopicPartition, List<AcknowledgementBatchData>>? unresolved);
         // A final acknowledgement closes the broker session and releases every
         // acquisition, including producer batches that have not been parsed yet.
         // Include assigned brokers even when no local acknowledgement was recorded.
         foreach (TopicPartition partition in _assignmentSnapshot)
         {
-            BrokerNode? leader = _metadataManager.Metadata.GetPartitionLeader(partition.Topic, partition.Partition);
+            BrokerNode? leader = ClusterMetadata.GetPartitionLeader(snapshot, partition.Topic, partition.Partition);
             if (leader is not null && !acksByBroker.ContainsKey(leader.NodeId))
             {
                 acksByBroker.Add(leader.NodeId, new Dictionary<TopicPartition, List<AcknowledgementBatchData>>());
@@ -1334,7 +1334,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             }
         }
 
-        if (acksByBroker.Count == 0)
+        if (acksByBroker.Count == 0 && unresolved is null)
         {
             return;
         }
@@ -1344,6 +1344,19 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
 
         async Task ReleaseAsync()
         {
+            IReadOnlyDictionary<string, TopicInfo> topicsByName = snapshot.Topics;
+            if (unresolved is not null)
+            {
+                try
+                {
+                    topicsByName = await RecoverReleaseRoutesAsync(acksByBroker, snapshot, unresolved).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    LogReleaseMetadataRefreshFailed(ex);
+                }
+            }
+
             foreach ((int brokerId, Dictionary<TopicPartition, List<AcknowledgementBatchData>>? acks) in acksByBroker)
             {
                 try
@@ -1352,7 +1365,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                             brokerId,
                             acks,
                             retryRetriableFailures: false,
-                            snapshot: snapshot,
+                            topicsByName: topicsByName,
                             cancellationToken: CancellationToken.None,
                             closeSession: true)
                         .ConfigureAwait(false);
@@ -1367,6 +1380,55 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                 }
             }
         }
+    }
+
+    private async Task<IReadOnlyDictionary<string, TopicInfo>> RecoverReleaseRoutesAsync(
+        Dictionary<int, Dictionary<TopicPartition, List<AcknowledgementBatchData>>> acksByBroker,
+        ClusterMetadataSnapshot original,
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> unresolved)
+    {
+        await PrepareAcknowledgementRetryAsync(0, unresolved, CancellationToken.None, waitingForLeader: true).ConfigureAwait(false);
+        ClusterMetadataSnapshot refreshed = _metadataManager.Metadata.CaptureSnapshot();
+
+        // The refresh can evict a previously routed topic. Keep its ID for the final request,
+        // which must include all outcomes for a broker before closing its session.
+        var topicsByName = new Dictionary<string, TopicInfo>(StringComparer.Ordinal);
+        foreach (Dictionary<TopicPartition, List<AcknowledgementBatchData>> routed in acksByBroker.Values)
+        {
+            foreach (TopicPartition partition in routed.Keys)
+            {
+                topicsByName[partition.Topic] = original.Topics[partition.Topic];
+            }
+        }
+
+        foreach ((TopicPartition partition, List<AcknowledgementBatchData> batches) in unresolved)
+        {
+            BrokerNode? leader = ClusterMetadata.GetPartitionLeader(refreshed, partition.Topic, partition.Partition);
+            if (leader is null)
+            {
+                LogUnresolvedReleasePartition(partition.Topic, partition.Partition);
+                continue;
+            }
+
+            TopicInfo topic = refreshed.Topics[partition.Topic];
+            if (original.Topics.TryGetValue(partition.Topic, out TopicInfo? previous)
+                && previous.TopicId != Guid.Empty && previous.TopicId != topic.TopicId)
+            {
+                LogUnresolvedReleasePartition(partition.Topic, partition.Partition);
+                continue;
+            }
+
+            if (!acksByBroker.TryGetValue(leader.NodeId, out Dictionary<TopicPartition, List<AcknowledgementBatchData>>? routed))
+            {
+                routed = [];
+                acksByBroker.Add(leader.NodeId, routed);
+            }
+
+            routed.Add(partition, batches);
+            topicsByName[partition.Topic] = topic;
+        }
+
+        return topicsByName;
     }
 
     /// <summary>
@@ -1701,7 +1763,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         int brokerId,
         Dictionary<TopicPartition, List<AcknowledgementBatchData>> topicAcks,
         bool retryRetriableFailures,
-        ClusterMetadataSnapshot snapshot,
+        IReadOnlyDictionary<string, TopicInfo> topicsByName,
         CancellationToken cancellationToken,
         bool closeSession = false)
     {
@@ -1719,7 +1781,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             bool responseReceived = false;
             try
             {
-                List<ShareAcknowledgeTopic> topics = BuildShareAcknowledgeTopics(pendingAcknowledgements, snapshot, out Dictionary<string, (Guid TopicId, List<ShareAcknowledgePartition> Partitions)> sentTopics);
+                List<ShareAcknowledgeTopic> topics = BuildShareAcknowledgeTopics(pendingAcknowledgements, topicsByName, out Dictionary<string, (Guid TopicId, List<ShareAcknowledgePartition> Partitions)> sentTopics);
                 bool isRenewAck = ContainsRenewAcknowledgement(pendingAcknowledgements);
                 using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(brokerId, cancellationToken)
                     .ConfigureAwait(false);
@@ -1736,7 +1798,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                     // out of the request that closes the session.
                     pendingAcknowledgements = ReplaceRenewalsWithRelease(pendingAcknowledgements);
                     isRenewAck = false;
-                    topics = BuildShareAcknowledgeTopics(pendingAcknowledgements, snapshot, out sentTopics);
+                    topics = BuildShareAcknowledgeTopics(pendingAcknowledgements, topicsByName, out sentTopics);
                 }
                 else if (isRenewAck && shareAckVersion < 2)
                 {
@@ -1751,7 +1813,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
 
                     pendingAcknowledgements = remaining;
                     isRenewAck = false;
-                    topics = BuildShareAcknowledgeTopics(pendingAcknowledgements, snapshot, out sentTopics);
+                    topics = BuildShareAcknowledgeTopics(pendingAcknowledgements, topicsByName, out sentTopics);
                 }
 
                 // Read the epoch once: another request can reset the session while this one waits.
@@ -3913,7 +3975,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
     /// </summary>
     private static List<ShareAcknowledgeTopic> BuildShareAcknowledgeTopics(
         Dictionary<TopicPartition, List<AcknowledgementBatchData>> acks,
-        ClusterMetadataSnapshot snapshot,
+        IReadOnlyDictionary<string, TopicInfo> topicsByName,
         out Dictionary<string, (Guid TopicId, List<ShareAcknowledgePartition> Partitions)> topicMap)
     {
         topicMap = new Dictionary<string, (Guid TopicId, List<ShareAcknowledgePartition> Partitions)>();
@@ -3922,7 +3984,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         {
             if (!topicMap.TryGetValue(tp.Topic, out (Guid TopicId, List<ShareAcknowledgePartition> Partitions) entry))
             {
-                entry = (snapshot.Topics[tp.Topic].TopicId, []);
+                entry = (topicsByName[tp.Topic].TopicId, []);
                 topicMap[tp.Topic] = entry;
             }
 
@@ -4381,6 +4443,12 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "ShareFetch top-level error: {ErrorCode} - {ErrorMessage}")]
     private partial void LogFetchTopLevelError(ErrorCode errorCode, string? errorMessage);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Metadata refresh for final share acknowledgements failed")]
+    private partial void LogReleaseMetadataRefreshFailed(Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not resolve {Topic}-{Partition} for its final share acknowledgement")]
+    private partial void LogUnresolvedReleasePartition(string topic, int partition);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "ShareAcknowledge request failed for broker {BrokerId}")]
     private partial void LogAcknowledgeRequestFailed(int brokerId, Exception exception);

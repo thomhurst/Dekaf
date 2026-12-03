@@ -102,12 +102,14 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
         {
             OnReturn = static (target, partitions) => target.Pause([.. partitions])
         };
+        var seekStaged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var seeking = new LegacyListener();
         seeking.OnAssigned = (c, partitions) =>
         {
             if (partitions.Contains(partition))
             {
                 c.Seek(new TopicPartitionOffset(topic, 0, 2));
+                seekStaged.TrySetResult();
             }
         };
         await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
@@ -122,7 +124,11 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
         consumer.Subscribe(topic);
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        await ((KafkaConsumer<string, string>)consumer).EnsureAssignmentAsync(timeout.Token);
+        var kafkaConsumer = (KafkaConsumer<string, string>)consumer;
+        await kafkaConsumer.EnsureAssignmentAsync(timeout.Token);
+        // The first assignment can arrive on a heartbeat after the group join.
+        await seekStaged.Task.WaitAsync(timeout.Token);
+        await kafkaConsumer.EnsureAssignmentAsync(timeout.Token);
 
         await Assert.That(consumer.Assignment).Contains(partition);
         await Assert.That(consumer.Paused).Contains(partition);

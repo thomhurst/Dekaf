@@ -269,11 +269,12 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
     }
 
     [Test]
-    [Arguments(false, AcknowledgeType.Accept)]
-    [Arguments(false, AcknowledgeType.Reject)]
-    [Arguments(true, AcknowledgeType.Accept)]
-    [Arguments(true, AcknowledgeType.Reject)]
-    public async Task Unsubscribe_SendsExplicitOutcomeAndReleasesRemainingRecords(bool batches, AcknowledgeType type)
+    [Arguments(false, AcknowledgeType.Accept, false)]
+    [Arguments(false, AcknowledgeType.Reject, false)]
+    [Arguments(true, AcknowledgeType.Accept, false)]
+    [Arguments(true, AcknowledgeType.Reject, false)]
+    [Arguments(false, AcknowledgeType.Reject, true)]
+    public async Task Unsubscribe_SendsExplicitOutcomeAndReleasesRemainingRecords(bool batches, AcknowledgeType type, bool replaceSubscription)
     {
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
         string group = $"share-unsubscribe-explicit-{Guid.NewGuid():N}";
@@ -308,6 +309,11 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
         {
             await Assert.That(await recordPoll.MoveNextAsync()).IsTrue();
             acknowledgedValue = recordPoll.Current.Value;
+            if (replaceSubscription)
+            {
+                first.Subscribe(await KafkaContainer.CreateTestTopicAsync(partitions: 1));
+            }
+
             first.Acknowledge(recordPoll.Current, type);
         }
 
