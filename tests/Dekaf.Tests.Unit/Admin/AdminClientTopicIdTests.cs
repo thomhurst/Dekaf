@@ -84,6 +84,28 @@ public sealed class AdminClientTopicIdTests
     }
 
     [Test]
+    public async Task DescribeTopicsAsync_SingleUseNames_ReturnsMissingTopic()
+    {
+        await using var context = new AdminTestContext();
+        context.EnqueueMetadataResponse(MetadataResponseFor(
+            Topic("missing", Guid.Empty, ErrorCode.UnknownTopicOrPartition)));
+        using var names = new StringReader("missing");
+
+        IEnumerable<string> ReadNames()
+        {
+            while (names.ReadLine() is { } name)
+            {
+                yield return name;
+            }
+        }
+
+        IReadOnlyDictionary<string, TopicDescription> result = await context.Client.DescribeTopicsAsync(ReadNames());
+
+        await Assert.That(context.MetadataRequests.Single().Topics!.Single().Name).IsEqualTo("missing");
+        await Assert.That(result["missing"].ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
+    }
+
+    [Test]
     public async Task DescribeTopicsAsync_ByNameAutoCreationDisabled_ReportsMissingAndInvalidTopics()
     {
         await using var context = new AdminTestContext();

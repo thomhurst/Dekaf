@@ -1070,12 +1070,14 @@ public sealed partial class AdminClient :
     {
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
 
+        cancellationToken.ThrowIfCancellationRequested();
+        string[] names = topicNames as string[] ?? topicNames.ToArray();
         await _metadataManager.RefreshTopicMetadataAsync(
-            topicNames, allowAutoTopicCreation ?? AllowAutoTopicCreation, cancellationToken).ConfigureAwait(false);
+            names, allowAutoTopicCreation ?? AllowAutoTopicCreation, cancellationToken).ConfigureAwait(false);
 
         var result = new Dictionary<string, TopicDescription>();
 
-        foreach (string name in topicNames)
+        foreach (string name in names)
         {
             TopicInfo? topic = _metadataManager.Metadata.GetTopic(name);
             if (topic is null)
