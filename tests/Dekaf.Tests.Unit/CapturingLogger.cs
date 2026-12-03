@@ -35,3 +35,33 @@ internal sealed class CapturingLogger : ILogger
         Messages.Enqueue((logLevel, formatter(state, exception)));
     }
 }
+
+/// <summary>
+/// <see cref="CapturingLogger"/> for a constructor that takes an <see cref="ILogger{TCategoryName}"/>.
+/// </summary>
+internal sealed class CapturingLogger<T> : ILogger<T>
+{
+    private readonly CapturingLogger _inner = new();
+
+    public ConcurrentQueue<(LogLevel Level, string Message)> Messages => _inner.Messages;
+
+    public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+    {
+        return _inner.BeginScope(state);
+    }
+
+    public bool IsEnabled(LogLevel logLevel)
+    {
+        return _inner.IsEnabled(logLevel);
+    }
+
+    public void Log<TState>(
+        LogLevel logLevel,
+        EventId eventId,
+        TState state,
+        Exception? exception,
+        Func<TState, Exception?, string> formatter)
+    {
+        _inner.Log(logLevel, eventId, state, exception, formatter);
+    }
+}
