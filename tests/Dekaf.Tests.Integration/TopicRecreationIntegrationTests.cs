@@ -13,6 +13,31 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
 
     [Test]
     [Timeout(120_000)]
+    public async Task ExplicitCommit_UnsubscribedTopicRecreated_UsesReplacementId(CancellationToken cancellationToken)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string subscription = await KafkaContainer.CreateTestTopicAsync();
+        await using IAdminClient admin = CreateAdminClient();
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId($"recreated-offset-{Guid.NewGuid():N}")
+            .WithOffsetCommitMode(OffsetCommitMode.Manual)
+            .WithMetadataMaxAge(TimeSpan.FromHours(1))
+            .SubscribeTo(subscription)
+            .BuildAsync(cancellationToken);
+
+        await consumer.CommitAsync([new TopicPartitionOffset(topic, 0, 1)], cancellationToken);
+        Guid oldId = await GetTopicIdAsync(admin, topic, cancellationToken);
+        await RecreateTopicAsync(admin, topic, oldId, partitions: 1, cancellationToken);
+
+        await consumer.CommitAsync([new TopicPartitionOffset(topic, 0, 2)], cancellationToken);
+        var partition = new TopicPartition(topic, 0);
+        var offsets = await consumer.GetCommittedOffsetsAsync([partition], cancellationToken);
+        await Assert.That(offsets[partition].Offset).IsEqualTo(2);
+    }
+
+    [Test]
+    [Timeout(120_000)]
     public async Task Producer_TopicRecreated_RefreshesTopicIdAndContinues(
         CancellationToken cancellationToken)
     {

@@ -2408,7 +2408,8 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                                     : string.Empty),
                                 isRetriable: staleMemberEpoch || partition.ErrorCode.IsRetriable())
                             {
-                                GroupId = _options.GroupId
+                                GroupId = _options.GroupId,
+                                OffsetRequestTopics = retainedTopics
                             };
                         }
                     }
@@ -2662,7 +2663,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                                                 continue;
                                             }
 
-                                            throw CreatePartitionFetchException(topic.Name, partition);
+                                            throw CreatePartitionFetchException(topic.Name, partition, null);
                                         }
 
                                         if (partition.CommittedOffset >= 0)
@@ -2697,7 +2698,8 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                                             $"OffsetFetch failed for group: {group.ErrorCode}",
                                             isRetriable)
                                         {
-                                            GroupId = _options.GroupId
+                                            GroupId = _options.GroupId,
+                                            OffsetRequestTopics = retainedTopics
                                         };
                                     }
 
@@ -2719,7 +2721,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                                                     continue;
                                                 }
 
-                                                throw CreatePartitionFetchException(topicName, partition);
+                                                throw CreatePartitionFetchException(topicName, partition, retainedTopics);
                                             }
 
                                             if (partition.CommittedOffset >= 0)
@@ -2859,13 +2861,14 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
     // UNSTABLE_OFFSET_COMMIT is waited out by FetchOffsetsAsync until its deadline, so the
     // request retry (bounded, and rediscovering the coordinator) must not consume it.
-    private GroupException CreatePartitionFetchException(string topic, OffsetFetchResponsePartition partition)
+    private GroupException CreatePartitionFetchException(string topic, OffsetFetchResponsePartition partition, string[]? requestedTopics)
     {
         return new(partition.ErrorCode,
             $"OffsetFetch failed for {topic}-{partition.PartitionIndex}: {partition.ErrorCode}",
             isRetriable: partition.ErrorCode != ErrorCode.UnstableOffsetCommit && partition.ErrorCode.IsRetriable())
         {
-            GroupId = _options.GroupId
+            GroupId = _options.GroupId,
+            OffsetRequestTopics = requestedTopics
         };
     }
 

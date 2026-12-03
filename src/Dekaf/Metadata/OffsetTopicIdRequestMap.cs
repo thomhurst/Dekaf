@@ -25,12 +25,10 @@ internal sealed class OffsetTopicIdRequestMap
             || topic.TopicId == Guid.Empty)
         {
             string message = $"{operation} requires a topic ID for '{topicName}', but metadata has no current mapping";
-            if (requestedTopics is not null)
+            throw new KafkaException(ErrorCode.UnknownTopicId, message)
             {
-                throw new MissingOffsetTopicIdsException(message, requestedTopics.ToArray());
-            }
-
-            throw CreateUnknownTopicIdException(message);
+                OffsetRequestTopics = requestedTopics?.ToArray()
+            };
         }
 
         if (!_unmatchedTopics.TryAdd(topic.TopicId, topicName))
@@ -82,17 +80,4 @@ internal sealed class OffsetTopicIdRequestMap
     {
         return new(ErrorCode.UnknownTopicId, message, isRetriable);
     }
-}
-
-/// <summary>
-/// The offset request can name topics outside the consumer subscription. Keep the names for
-/// retry before releasing the coordinator's pooled request groups.
-/// </summary>
-internal sealed class MissingOffsetTopicIdsException(string message, string[] topics)
-    : KafkaException(Protocol.ErrorCode.UnknownTopicId, message)
-{
-    internal string[] Topics
-    {
-        get;
-    } = topics;
 }

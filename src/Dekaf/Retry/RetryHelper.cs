@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 using Dekaf.Errors;
 using Dekaf.Metadata;
+using Dekaf.Protocol;
 
 namespace Dekaf.Retry;
 
@@ -484,9 +485,13 @@ internal static class RetryHelper
     {
         try
         {
-            if (failure is MissingOffsetTopicIdsException missing)
+            if (failure is KafkaException
+                {
+                    ErrorCode: ErrorCode.UnknownTopicId or ErrorCode.InconsistentTopicId or ErrorCode.UnknownTopicOrPartition,
+                    OffsetRequestTopics: { } topics
+                })
             {
-                await metadataManager.RefreshTopicMetadataAsync(missing.Topics, allowAutoTopicCreation: false, cancellationToken)
+                await metadataManager.RefreshTopicMetadataAsync(topics, allowAutoTopicCreation: false, cancellationToken)
                     .ConfigureAwait(false);
             }
             else

@@ -3110,7 +3110,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         await Assert.That(capturedRequest!.Topics[0].TopicId).IsEqualTo(s_testTopicId);
     }
 
-    private void SetupScopedOffsetMetadata(List<MetadataRequest> metadataRequests)
+    private void SetupScopedOffsetMetadata(List<MetadataRequest> metadataRequests, Guid? currentId = null)
     {
         _connectionPool.GetConnectionAsync(
                 "localhost",
@@ -3152,7 +3152,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                     {
                         Name = name,
                         ErrorCode = ErrorCode.None,
-                        TopicId = name == "test-topic" ? s_testTopicId : Guid.Empty,
+                        TopicId = name == "test-topic" ? currentId ?? s_testTopicId : Guid.Empty,
                         Partitions = []
                     }]
                 });
@@ -3160,16 +3160,32 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     }
 
     [Test]
-    [Arguments(ApiKey.OffsetCommit)]
-    [Arguments(ApiKey.OffsetFetch)]
-    public async Task OffsetRetries_UnsubscribedTopic_RetainsIdBetweenBrokerAttempts(ApiKey api)
+    [Arguments(ApiKey.OffsetCommit, ErrorCode.RequestTimedOut)]
+    [Arguments(ApiKey.OffsetCommit, ErrorCode.UnknownTopicId)]
+    [Arguments(ApiKey.OffsetFetch, ErrorCode.RequestTimedOut)]
+    [Arguments(ApiKey.OffsetFetch, ErrorCode.UnknownTopicId)]
+    [Arguments(ApiKey.OffsetFetch, ErrorCode.InconsistentTopicId)]
+    public async Task OffsetRetries_UnsubscribedTopic_SendsCurrentIdAfterRecovery(ApiKey api, ErrorCode failure)
     {
         _metadataManager.SetConsumerTopicProvider(static () => ["other-topic"]);
         _metadataManager.SetApiVersion(api, 10, 10);
         SetupFindCoordinator();
         var metadataRequests = new List<MetadataRequest>();
-        SetupScopedOffsetMetadata(metadataRequests);
-        int sends = 0;
+        Guid currentId = failure == ErrorCode.RequestTimedOut ? s_testTopicId : Guid.NewGuid();
+        SetupScopedOffsetMetadata(metadataRequests, currentId);
+        var sentIds = new List<Guid>();
+
+        ErrorCode Respond(Guid id)
+        {
+            sentIds.Add(id);
+            if (failure == ErrorCode.RequestTimedOut)
+            {
+                return sentIds.Count < 3 ? failure : ErrorCode.None;
+            }
+
+            return id == currentId ? ErrorCode.None : failure;
+        }
+
         var options = CreateConsumerProtocolOptions(retryBackoffMs: 1, retryBackoffMaxMs: 1);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
@@ -3188,7 +3204,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                             Partitions = [new OffsetCommitResponsePartition
                             {
                                 PartitionIndex = 0,
-                                ErrorCode = ++sends < 3 ? ErrorCode.RequestTimedOut : ErrorCode.None
+                                ErrorCode = Respond(id)
                             }]
                         }]
                     });
@@ -3202,22 +3218,43 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 .Returns(call =>
                 {
                     Guid id = call.Arg<OffsetFetchRequest>().Groups![0].Topics![0].TopicId;
+                    ErrorCode error = Respond(id);
                     return ValueTask.FromResult(new OffsetFetchResponse
                     {
                         Groups = [new OffsetFetchResponseGroup
                         {
                             GroupId = "test-group",
-                            ErrorCode = ++sends < 3 ? ErrorCode.RequestTimedOut : ErrorCode.None,
-                            Topics = [new OffsetFetchResponseTopic { TopicId = id, Partitions = [] }]
+                            ErrorCode = error == ErrorCode.UnknownTopicId ? ErrorCode.None : error,
+                            Topics = [new OffsetFetchResponseTopic
+                            {
+                                TopicId = id,
+                                Partitions = [new OffsetFetchResponsePartition
+                                {
+                                    PartitionIndex = 0,
+                                    CommittedOffset = -1,
+                                    ErrorCode = error == ErrorCode.UnknownTopicId ? error : ErrorCode.None
+                                }]
+                            }]
                         }]
                     });
                 });
             await coordinator.FetchOffsetsAsync([new TopicPartition("test-topic", 0)], CancellationToken.None);
         }
 
-        await Assert.That(sends).IsEqualTo(3);
-        await Assert.That(metadataRequests.SelectMany(static request => request.Topics!).Select(static topic => topic.Name!))
-            .IsEquivalentTo(["other-topic", "other-topic"]);
+        if (failure != ErrorCode.RequestTimedOut)
+        {
+            await Assert.That(sentIds.SequenceEqual([s_testTopicId, currentId])).IsTrue();
+            MetadataRequest refresh = metadataRequests.Single();
+            await Assert.That(refresh.Topics!.Single().Name).IsEqualTo("test-topic");
+            await Assert.That(refresh.AllowAutoTopicCreation).IsFalse();
+        }
+        else
+        {
+            await Assert.That(sentIds.SequenceEqual([s_testTopicId, s_testTopicId, s_testTopicId])).IsTrue();
+            await Assert.That(metadataRequests.SelectMany(static request => request.Topics!).Select(static topic => topic.Name!))
+                .IsEquivalentTo(["other-topic", "other-topic"]);
+        }
+
         await _metadataManager.RefreshMetadataAsync();
         await Assert.That(_metadataManager.Metadata.GetTopic("test-topic")).IsNull();
     }
