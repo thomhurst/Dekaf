@@ -1134,6 +1134,9 @@ public class DependencyInjectionTests
             DeliveryLatencyTargetMs = 23,
             MetadataMaxIdleMs = 1000,
             EnableAdaptiveConnections = false,
+            IgnorePartitionerKeys = true,
+            EnableAdaptivePartitioning = false,
+            PartitionerAvailabilityTimeoutMs = 1250,
             ClientRack = "rack-a",
             EnableRackAwarePartitioning = true,
             ConnectionTimeout = TimeSpan.FromSeconds(7),
@@ -1159,6 +1162,9 @@ public class DependencyInjectionTests
         await Assert.That(boundOptions.DeliveryLatencyTargetMs).IsEqualTo(23);
         await Assert.That(boundOptions.MetadataMaxIdleMs).IsEqualTo(1000);
         await Assert.That(boundOptions.EnableAdaptiveConnections).IsFalse();
+        await Assert.That(boundOptions.IgnorePartitionerKeys).IsTrue();
+        await Assert.That(boundOptions.EnableAdaptivePartitioning).IsFalse();
+        await Assert.That(boundOptions.PartitionerAvailabilityTimeoutMs).IsEqualTo(1250);
         await Assert.That(boundOptions.ClientRack).IsEqualTo("rack-a");
         await Assert.That(boundOptions.EnableRackAwarePartitioning).IsTrue();
         await Assert.That(boundOptions.ConnectionTimeout).IsEqualTo(TimeSpan.FromSeconds(7));
@@ -1187,6 +1193,66 @@ public class DependencyInjectionTests
             .Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => services.AddDekaf(builder => builder.AddProducer<string, string>(configuration)))
             .Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task AddProducer_WithOmittedPartitionerSettings_UsesDefaults(bool useTypedOptions)
+    {
+        var services = new ServiceCollection();
+
+        if (useTypedOptions)
+        {
+            var options = new ProducerOptions { BootstrapServers = ["broker1:9092"] };
+            services.AddDekaf(builder => builder.AddProducer<string, string>(options));
+        }
+        else
+        {
+            IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
+            {
+                ["Kafka:BootstrapServers"] = "broker1:9092"
+            });
+            services.AddDekaf(builder => builder.AddProducer<string, string>(configuration.GetSection("Kafka")));
+        }
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions boundOptions = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
+
+        await Assert.That(boundOptions.IgnorePartitionerKeys).IsFalse();
+        await Assert.That(boundOptions.EnableAdaptivePartitioning).IsTrue();
+        await Assert.That(boundOptions.PartitionerAvailabilityTimeoutMs).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task AddProducer_WithTypedNegativePartitionerAvailabilityTimeout_Throws()
+    {
+        var services = new ServiceCollection();
+        var options = new ProducerOptions
+        {
+            BootstrapServers = ["broker1:9092"],
+            PartitionerAvailabilityTimeoutMs = -1
+        };
+
+        await Assert.That(() => services.AddDekaf(builder => builder.AddProducer<string, string>(options)))
+            .Throws<ArgumentOutOfRangeException>()
+            .WithMessageContaining("Partitioner availability timeout cannot be negative");
+    }
+
+    [Test]
+    public async Task AddProducer_WithConfiguredNegativePartitionerAvailabilityTimeout_Throws()
+    {
+        var services = new ServiceCollection();
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
+        {
+            ["Kafka:BootstrapServers"] = "broker1:9092",
+            ["Kafka:PartitionerAvailabilityTimeoutMs"] = "-1"
+        });
+
+        await Assert.That(() => services.AddDekaf(builder =>
+                builder.AddProducer<string, string>(configuration.GetSection("Kafka"))))
+            .Throws<ArgumentOutOfRangeException>()
+            .WithMessageContaining("Partitioner availability timeout cannot be negative");
     }
 
     [Test]
@@ -2096,6 +2162,9 @@ public class DependencyInjectionTests
             ["Kafka:Producers:Orders:CompressionType"] = "Gzip",
             ["Kafka:Producers:Orders:CompressionLevel"] = "4",
             ["Kafka:Producers:Orders:Partitioner"] = "RoundRobin",
+            ["Kafka:Producers:Orders:IgnorePartitionerKeys"] = "true",
+            ["Kafka:Producers:Orders:EnableAdaptivePartitioning"] = "false",
+            ["Kafka:Producers:Orders:PartitionerAvailabilityTimeoutMs"] = "1250",
             ["Kafka:Producers:Orders:ClientRack"] = "rack-a",
             ["Kafka:Producers:Orders:EnableRackAwarePartitioning"] = "true",
             ["Kafka:Producers:Orders:UseTls"] = "true",
@@ -2153,6 +2222,9 @@ public class DependencyInjectionTests
         await Assert.That(options.CompressionType).IsEqualTo(CompressionType.Gzip);
         await Assert.That(options.CompressionLevel).IsEqualTo(4);
         await Assert.That(options.Partitioner).IsEqualTo(PartitionerType.RoundRobin);
+        await Assert.That(options.IgnorePartitionerKeys).IsTrue();
+        await Assert.That(options.EnableAdaptivePartitioning).IsFalse();
+        await Assert.That(options.PartitionerAvailabilityTimeoutMs).IsEqualTo(1250);
         await Assert.That(options.ClientRack).IsEqualTo("rack-a");
         await Assert.That(options.EnableRackAwarePartitioning).IsTrue();
         await Assert.That(options.UseTls).IsTrue();

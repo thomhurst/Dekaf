@@ -1172,6 +1172,10 @@ internal static partial class DekafOptionsBinding
             builder.WithPartitioner(options.Partitioner);
         }
 
+        builder.WithPartitionerIgnoreKeys(options.IgnorePartitionerKeys);
+        builder.WithAdaptivePartitioning(options.EnableAdaptivePartitioning);
+        builder.WithPartitionerAvailabilityTimeout(TimeSpan.FromMilliseconds(options.PartitionerAvailabilityTimeoutMs));
+
         if (options.ClientRack is not null)
         {
             builder.WithClientRack(options.ClientRack);
@@ -1766,6 +1770,21 @@ internal static class DekafConfigurationBinding
         if (TryGetValue<PartitionerType>(configuration, nameof(ProducerOptions.Partitioner), out PartitionerType partitioner))
         {
             builder.WithPartitioner(partitioner);
+        }
+
+        if (TryGetValue<bool>(configuration, nameof(ProducerOptions.IgnorePartitionerKeys), out bool ignorePartitionerKeys))
+        {
+            builder.WithPartitionerIgnoreKeys(ignorePartitionerKeys);
+        }
+
+        if (TryGetValue<bool>(configuration, nameof(ProducerOptions.EnableAdaptivePartitioning), out bool enableAdaptivePartitioning))
+        {
+            builder.WithAdaptivePartitioning(enableAdaptivePartitioning);
+        }
+
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.PartitionerAvailabilityTimeoutMs), out int partitionerAvailabilityTimeoutMs))
+        {
+            builder.WithPartitionerAvailabilityTimeout(TimeSpan.FromMilliseconds(partitionerAvailabilityTimeoutMs));
         }
 
         if (TryGetValue<string>(configuration, nameof(ProducerOptions.ClientRack), out string clientRack))
