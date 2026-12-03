@@ -12,28 +12,30 @@ namespace Dekaf.Tests.Integration;
 public sealed class AdminGroupListingTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     [Test]
-    public async Task MixedInventory_PreservesTypesAndFiltersEveryConvenience()
+    public async Task MixedInventory_PreservesTypesAndFiltersEveryConvenience(CancellationToken cancellationToken)
     {
         string topic = await KafkaContainer.CreateTestTopicAsync();
         string prefix = $"inventory-{Guid.NewGuid():N}-";
         await using KafkaClient client = Kafka.Connect(KafkaContainer.BootstrapServers);
         await using IAdminClient admin = client.CreateAdminClient().Build();
-        await admin.AlterConsumerGroupOffsetsAsync(prefix + "simple", [new TopicPartitionOffset(topic, 0, 0)]);
-        await using Producer.IKafkaProducer<string, string> producer = await client.CreateProducer<string, string>().BuildAsync();
-        await producer.ProduceAsync(topic, "key", "value");
+        await WaitForGroupCoordinatorAsync(admin, prefix + "simple", cancellationToken);
+        await admin.AlterConsumerGroupOffsetsAsync(prefix + "simple", [new TopicPartitionOffset(topic, 0, 0)], cancellationToken);
+        await using Producer.IKafkaProducer<string, string> producer = await client.CreateProducer<string, string>().BuildAsync(cancellationToken);
+        await producer.ProduceAsync(topic, "key", "value", cancellationToken);
         await using IKafkaConsumer<string, string> consumer = await client.CreateConsumer<string, string>()
-            .WithGroupId(prefix + "consumer").WithAutoOffsetReset(AutoOffsetReset.Earliest).BuildAsync();
+            .WithGroupId(prefix + "consumer").WithAutoOffsetReset(AutoOffsetReset.Earliest).BuildAsync(cancellationToken);
         consumer.Subscribe(topic);
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(60));
         ConsumeResult<string, string>? consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token);
         await Assert.That(consumed).IsNotNull();
 
         await using ShareConsumer.IKafkaShareConsumer<string, string> share = await Kafka.CreateShareConsumer<string, string>()
-            .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(prefix + "share").BuildAsync();
+            .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(prefix + "share").BuildAsync(timeout.Token);
         share.Subscribe(topic);
         await ShareConsumerTestHelper.PrimeShareConsumerAsync(share);
         await using IStreamsGroupMember streams = client.CreateStreamsGroupMember(new StreamsGroupMemberOptions { GroupId = prefix + "streams" });
-        await streams.InitializeAsync();
+        await streams.InitializeAsync(timeout.Token);
         await streams.JoinAsync(new StreamsGroupMemberUpdate
         {
             ProcessId = "listing-process",
@@ -55,7 +57,7 @@ public sealed class AdminGroupListingTests(KafkaTestContainer kafka) : KafkaInte
                     CopartitionGroups = []
                 }]
             }
-        });
+        }, timeout.Token);
 
         await using var pool = new ConnectionPool("connect-listing-test",
             new ConnectionOptions { RequestTimeout = TimeSpan.FromSeconds(30) }, loggerFactory: null);

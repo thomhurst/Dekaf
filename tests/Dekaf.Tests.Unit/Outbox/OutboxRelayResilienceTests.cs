@@ -160,7 +160,8 @@ public sealed class OutboxRelayResilienceTests
             await store.WaitForBucketEmptyAsync(1, s_signalTimeout);
             await Assert.That(publisher.RejectedAttempts).IsEqualTo(1);
 
-            // The poison row is still retried once its own backoff has passed.
+            // The healthy bucket can drain before the relay re-arms the poison row's retry.
+            await time.WaitForArmedTimerAsync(options.ErrorBackoff);
             publisher.Accept(1);
             time.Advance(options.ErrorBackoff);
             await store.WaitForEmptyAsync(s_signalTimeout);

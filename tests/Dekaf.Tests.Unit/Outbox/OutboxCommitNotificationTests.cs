@@ -183,8 +183,9 @@ public sealed class OutboxCommitNotificationTests
         connection.Open();
         var notifier = new CountingNotifier();
         var services = new ServiceCollection();
+        // Keep EF's model cache local to this pooled test while other contexts initialize in parallel.
         services.AddPooledDbContextFactory<Context>(options =>
-            options.UseSqlite(connection).UseDekafOutboxNotifications(notifier), poolSize: 1);
+            options.EnableServiceProviderCaching(false).UseSqlite(connection).UseDekafOutboxNotifications(notifier), poolSize: 1);
         await using ServiceProvider provider = services.BuildServiceProvider();
         IDbContextFactory<Context> factory = provider.GetRequiredService<IDbContextFactory<Context>>();
         int previousLease = 0;
