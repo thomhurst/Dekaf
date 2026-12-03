@@ -30,7 +30,7 @@ public sealed class TopologyTestDriver : IDisposable
         }
     }
 
-    /// <summary>Gets how many records were skipped for a null key or for arriving after their window closed.</summary>
+    /// <summary>Gets the number of records dropped by topology operators.</summary>
     public long DroppedRecordCount
     {
         get
