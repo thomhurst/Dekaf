@@ -17,7 +17,7 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
         CancellationToken cancellationToken)
     {
         string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
         await using IKafkaProducer<string, string> producer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
 
         await ProduceAsync(producer, topic, partition: 0, "old", cancellationToken).ConfigureAwait(false);
@@ -48,7 +48,7 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
     {
         string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
         var partition = new TopicPartition(topic, 0);
-        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
         await using IKafkaProducer<string, string> initialProducer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
         await ProduceAsync(initialProducer, topic, partition: 0, "old-0", cancellationToken)
             .ConfigureAwait(false);
@@ -56,6 +56,7 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
             .ConfigureAwait(false);
         await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithAllowAutoCreateTopics(false)
             .WithMetadataMaxAge(TimeSpan.FromMilliseconds(1))
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken)
@@ -84,7 +85,7 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
     {
         string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
         string groupId = $"topic-recreate-earliest-{Guid.NewGuid():N}";
-        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
         await using IKafkaProducer<string, string> initialProducer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
         await using IKafkaConsumer<string, string> consumer = await CreateGroupConsumerAsync(topic, groupId, cancellationToken)
             .ConfigureAwait(false);
@@ -121,7 +122,7 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
         string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
         string groupId = $"topic-recreate-latest-{Guid.NewGuid():N}";
         var partition = new TopicPartition(topic, 0);
-        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
         await using IKafkaProducer<string, string> initialProducer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
         await using IKafkaConsumer<string, string> consumer = await CreateGroupConsumerAsync(
             topic,
@@ -171,7 +172,7 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
     {
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2).ConfigureAwait(false);
         string groupId = $"topic-recreate-shrink-{Guid.NewGuid():N}";
-        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
         await using IKafkaProducer<string, string> initialProducer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
         await using IKafkaConsumer<string, string> consumer = await CreateGroupConsumerAsync(topic, groupId, cancellationToken)
             .ConfigureAwait(false);
@@ -207,7 +208,7 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
     {
         string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
         string groupId = $"topic-recreate-commit-{Guid.NewGuid():N}";
-        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
         await using IKafkaProducer<string, string> initialProducer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
 
         await using (IKafkaConsumer<string, string> consumer = await CreateGroupConsumerAsync(topic, groupId, cancellationToken)
@@ -255,11 +256,22 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
         await Assert.That(resumedRecord.Offset).IsEqualTo(1);
     }
 
+    private IAdminClient CreateAdminClient()
+    {
+        // Only the explicit CreateTopics request should recreate the deleted topic.
+        return Kafka.CreateAdminClient()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithAllowAutoTopicCreation(false)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .Build();
+    }
+
     private async Task<IKafkaProducer<string, string>> CreateProducerAsync(
         CancellationToken cancellationToken)
     {
         return await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithAllowAutoCreateTopics(false)
             .WithMetadataMaxAge(s_metadataMaxAge)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken)
@@ -283,6 +295,7 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
     {
         IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithAllowAutoCreateTopics(false)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(autoOffsetReset)
             .WithOffsetCommitMode(OffsetCommitMode.Manual)
@@ -301,6 +314,7 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
     {
         IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithAllowAutoCreateTopics(false)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken)
@@ -400,7 +414,6 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
         CancellationToken cancellationToken)
     {
         await admin.DeleteTopicsAsync([topic], cancellationToken: cancellationToken).ConfigureAwait(false);
-        await WaitForTopicDeletionAsync(admin, topic, cancellationToken).ConfigureAwait(false);
         await CreateTopicAfterDeletionAsync(admin, topic, oldTopicId, partitions, cancellationToken)
             .ConfigureAwait(false);
 
@@ -481,32 +494,6 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
             }
             catch (KafkaException exception) when (exception.ErrorCode is ErrorCode.UnknownTopicOrPartition or ErrorCode.UnknownTopicId)
             {
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken).ConfigureAwait(false);
-        }
-    }
-
-    private static async Task WaitForTopicDeletionAsync(
-        IAdminClient admin,
-        string topic,
-        CancellationToken cancellationToken)
-    {
-        while (true)
-        {
-            try
-            {
-                IReadOnlyDictionary<string, TopicDescription> descriptions = await admin.DescribeTopicsAsync([topic], cancellationToken)
-                    .ConfigureAwait(false);
-                if (!descriptions.TryGetValue(topic, out TopicDescription? description) ||
-                    description.ErrorCode is ErrorCode.UnknownTopicOrPartition or ErrorCode.UnknownTopicId)
-                {
-                    return;
-                }
-            }
-            catch (KafkaException exception) when (exception.ErrorCode is ErrorCode.UnknownTopicOrPartition or ErrorCode.UnknownTopicId)
-            {
-                return;
             }
 
             await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken).ConfigureAwait(false);
