@@ -683,6 +683,14 @@ internal sealed class WindowAggregateNode<TKey, TValue, TAggregate> : OperatorNo
                 return;
             }
 
+            // The latest window has the largest end. Reject the whole record if that end cannot fit.
+            long latestStart = timestamp - (timestamp % _advance);
+            if (latestStart > long.MaxValue - _size)
+            {
+                context.DroppedRecords++;
+                return;
+            }
+
             bool advanced = timestamp > _streamTime;
             if (advanced)
             {
@@ -693,7 +701,7 @@ internal sealed class WindowAggregateNode<TKey, TValue, TAggregate> : OperatorNo
             long closedEnd = _streamTime - _grace;
             bool updated = false;
             store.SetKey(record.Key);
-            for (long start = timestamp - (timestamp % _advance); start >= 0 && start > timestamp - _size; start -= _advance)
+            for (long start = latestStart; start >= 0 && start > timestamp - _size; start -= _advance)
             {
                 long end = start + _size;
                 if (end <= closedEnd)

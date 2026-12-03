@@ -265,6 +265,52 @@ public sealed class StreamsTopologyTests
     }
 
     [Test]
+    [Arguments(1, long.MaxValue)]
+    [Arguments(2, long.MaxValue - 1)]
+    public async Task WindowCount_OverflowingWindowEndPreservesOpenWindow(int sizeMs, long timestamp)
+    {
+        // With size 2 the record also belongs to an older window whose end fits.
+        var windows = TimeWindows.Hopping(TimeSpan.FromMilliseconds(sizeMs), TimeSpan.FromMilliseconds(1));
+        using var driver = CreateWindowCountDriver(windows);
+        TestInputTopic<string, string> input = driver.CreateInputTopic("clicks", s_text, s_text);
+        TestOutputTopic<Windowed<string>, long> output = driver.CreateOutputTopic("out", WindowedSerde.Create(s_text, windows.Size), s_long);
+
+        input.Pipe("u", "x", timestamp: 0);
+        input.Pipe("u", "x", timestamp);
+        input.Pipe("u", "x", timestamp: 0);
+
+        await Assert.That(output.ReadAll().Select(static r => (r.Key.Start, r.Value)))
+            .IsEquivalentTo([(0L, 1L), (0L, 2L)]);
+        await Assert.That(driver.DroppedRecordCount).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(1)]
+    [Arguments(7)]
+    public async Task TumblingWindow_AcceptsWindowEndingAtMaxTimestamp(int sizeMs)
+    {
+        var windows = TimeWindows.Tumbling(TimeSpan.FromMilliseconds(sizeMs));
+        using var driver = CreateWindowCountDriver(windows);
+        driver.CreateInputTopic("clicks", s_text, s_text).Pipe("u", "x", timestamp: long.MaxValue - 1);
+
+        Record<Windowed<string>, long> record = driver.CreateOutputTopic("out", WindowedSerde.Create(s_text, windows.Size), s_long).ReadAll().Single();
+        await Assert.That((record.Key.Start, record.Key.End, record.Value)).IsEqualTo((long.MaxValue - sizeMs, long.MaxValue, 1L));
+        await Assert.That(driver.DroppedRecordCount).IsEqualTo(0);
+    }
+
+    private static TopologyTestDriver CreateWindowCountDriver(TimeWindows windows)
+    {
+        var builder = new StreamsBuilder("app");
+        builder.Stream("clicks", s_text, s_text)
+            .GroupByKey()
+            .WindowedBy(windows)
+            .Count("clicks-per-window")
+            .ToStream()
+            .ToTopic("out", WindowedSerde.Create(s_text, windows.Size), s_long);
+        return new TopologyTestDriver(builder.Build());
+    }
+
+    [Test]
     public async Task EmitOnClose_ForwardsEachWindowOnceWhenItCloses()
     {
         var builder = new StreamsBuilder("app");
