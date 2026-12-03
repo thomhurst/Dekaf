@@ -1,4 +1,6 @@
 name: Repository artifact policy
+# The trusted review workflow verifies this PR number against GitHub's run metadata.
+run-name: 'Check repository artifacts for PR #${{ github.event.pull_request.number }}'
 on:
   pull_request:
     # Runs on drafts. Leaving draft keeps the checked head, so `ready_for_review` would only
