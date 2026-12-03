@@ -1884,6 +1884,11 @@ internal static class DekafConfigurationBinding
             builder.WithGroupRemoteAssignor(groupRemoteAssignor);
         }
 
+        if (TryGetValue<string>(configuration, nameof(ConsumerOptions.ClientRack), out string clientRack))
+        {
+            builder.WithClientRack(clientRack);
+        }
+
         if (TryGetValue<OffsetCommitMode>(configuration, nameof(ConsumerOptions.OffsetCommitMode), out OffsetCommitMode offsetCommitMode))
         {
             builder.WithOffsetCommitMode(offsetCommitMode);

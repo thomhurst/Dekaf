@@ -1805,6 +1805,7 @@ public class DependencyInjectionTests
 
         await Assert.That(options.BootstrapServers[0]).IsEqualTo("broker1:9092");
         await Assert.That(options.GroupId).IsEqualTo("orders-group");
+        await Assert.That(options.ClientRack).IsNull();
     }
 
     #endregion
@@ -2223,6 +2224,7 @@ public class DependencyInjectionTests
             ["Kafka:Consumers:Orders:BootstrapServers:0"] = "broker1:9092",
             ["Kafka:Consumers:Orders:BootstrapServers:1"] = "broker2:9092",
             ["Kafka:Consumers:Orders:ClientId"] = "orders-consumer",
+            ["Kafka:Consumers:Orders:ClientRack"] = "zone-A",
             ["Kafka:Consumers:Orders:GroupId"] = "orders",
             ["Kafka:Consumers:Orders:GroupInstanceId"] = "orders-1",
             ["Kafka:Consumers:Orders:GroupRemoteAssignor"] = "uniform",
@@ -2291,6 +2293,7 @@ public class DependencyInjectionTests
         await Assert.That(options.BootstrapServers[0]).IsEqualTo("broker1:9092");
         await Assert.That(options.BootstrapServers[1]).IsEqualTo("broker2:9092");
         await Assert.That(options.ClientId).IsEqualTo("orders-consumer");
+        await Assert.That(options.ClientRack).IsEqualTo("zone-A");
         await Assert.That(options.GroupId).IsEqualTo("orders");
         await Assert.That(options.GroupInstanceId).IsEqualTo("orders-1");
         await Assert.That(options.GroupRemoteAssignor).IsEqualTo("uniform");
