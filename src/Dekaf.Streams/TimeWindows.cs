@@ -92,8 +92,10 @@ public static class WindowedSerde
         return new Serde<TKey>(keySerde, (long)windowSize.TotalMilliseconds);
     }
 
-    private sealed class Serde<TKey>(ISerde<TKey> inner, long sizeMs) : ISerde<Windowed<TKey>>
+    private sealed class Serde<TKey>(ISerde<TKey> inner, long sizeMs) : ISerde<Windowed<TKey>>, IRecordHeaderSerializer
     {
+        bool IRecordHeaderSerializer.ProducesRecordHeaders => inner is IRecordHeaderSerializer { ProducesRecordHeaders: true };
+
         public void Serialize<TWriter>(Windowed<TKey> value, ref TWriter destination, SerializationContext context)
             where TWriter : IBufferWriter<byte>
 #if NET9_0_OR_GREATER

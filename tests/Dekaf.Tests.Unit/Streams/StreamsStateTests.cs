@@ -195,6 +195,30 @@ public sealed class StreamsStateTests
     }
 
     [Test]
+    public async Task ProducerCollector_ReusesWritableHeadersOnlyAfterAPendingSendDrains()
+    {
+        var producer = Substitute.For<IKafkaProducer<ReadOnlyMemory<byte>?, ReadOnlyMemory<byte>?>>();
+        var appended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        producer.FireAsync(
+                Arg.Any<ProducerMessage<ReadOnlyMemory<byte>?, ReadOnlyMemory<byte>?>>(),
+                Arg.Any<Action<RecordMetadata, Exception?>>())
+            .Returns(new ValueTask(appended.Task));
+        using var collector = new ProducerCollector(producer);
+        Headers first = collector.GetWritableHeaders().Add("source", "first");
+        collector.Send("out", -1, [1], false, [2], false, 0, first);
+
+        Headers second = collector.GetWritableHeaders().Add("source", "second");
+        await Assert.That(second).IsNotSameReferenceAs(first);
+        await Assert.That(first.GetFirstAsString("source")).IsEqualTo("first");
+        appended.SetResult();
+        await collector.DrainAsync();
+
+        Headers reused = collector.GetWritableHeaders();
+        await Assert.That(reused).IsSameReferenceAs(first);
+        await Assert.That(reused.Count).IsZero();
+    }
+
+    [Test]
     public async Task ProducerCollector_KeepsSendFailuresForTheCommitInsteadOfThrowingIntoTheTask()
     {
         IKafkaProducer<ReadOnlyMemory<byte>?, ReadOnlyMemory<byte>?> producer = Substitute.For<IKafkaProducer<ReadOnlyMemory<byte>?, ReadOnlyMemory<byte>?>>();

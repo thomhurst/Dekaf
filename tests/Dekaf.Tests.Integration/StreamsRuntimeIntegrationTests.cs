@@ -71,6 +71,35 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     }
 
     [Test]
+    public async Task ToTopic_WritesSerializerHeadersToKafka()
+    {
+        string input = await KafkaContainer.CreateTestTopicAsync();
+        string output = await KafkaContainer.CreateTestTopicAsync();
+        var builder = new StreamsBuilder($"streams-headers-{Guid.NewGuid():N}");
+        builder.Stream(input, Serializers.String, Serializers.String)
+            .ToTopic(output, Serializers.String, new HeaderWritingSerializer());
+
+        await using RunningApp app = Start(builder.Build());
+        await ProduceAsync(input, ("k", "first"), ("k", "second"));
+        await using IKafkaConsumer<string, string> reader = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId($"reader-{Guid.NewGuid():N}")
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithIsolationLevel(IsolationLevel.ReadCommitted)
+            .BuildAsync();
+        reader.Subscribe(output);
+
+        List<ConsumeResult<string, string>> records = await ConsumeMessagesAsync(reader, 2);
+        await Assert.That(records.Count).IsEqualTo(2);
+        foreach (ConsumeResult<string, string> record in records)
+        {
+            await Assert.That(record.Headers.Single(h => h.Key == "written").GetValueAsString()).IsEqualTo(record.Value);
+        }
+
+        await app.StopAsync();
+    }
+
+    [Test]
     public async Task Restart_RestoresStateFromTheChangelogAndResumesAtTheCommittedOffsets()
     {
         string input = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
@@ -600,6 +629,18 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         throw new TimeoutException(
             $"Topic '{topic}' did not reach the expected output within {s_timeout}. Read {records.Count} records: " +
             string.Join(", ", records.TakeLast(20).Select(static r => $"{r.Key}={r.Value}")));
+    }
+
+    private sealed class HeaderWritingSerializer : ISerializer<string>, IRecordHeaderSerializer
+    {
+        public bool ProducesRecordHeaders => true;
+
+        public void Serialize<TWriter>(string value, ref TWriter destination, SerializationContext context)
+            where TWriter : System.Buffers.IBufferWriter<byte>, allows ref struct
+        {
+            context.Headers!.Add("written", value);
+            Serializers.String.Serialize(value, ref destination, context);
+        }
     }
 
     private sealed class RunningApp(KafkaStreams streams, Task run, CancellationTokenSource stop) : IAsyncDisposable
