@@ -70,7 +70,7 @@ public class Socks5ProxyTests(Socks5ProxyKafkaContainer kafka)
         }));
 
         await using ServiceProvider provider = services.BuildServiceProvider();
-        var admin = provider.GetRequiredService<IAdminClient>();
+        IAdminClient admin = provider.GetRequiredService<IAdminClient>();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         ClusterDescription cluster = await admin.DescribeClusterAsync(timeout.Token);
 

@@ -153,10 +153,10 @@ public sealed class ProxyBuilderTests
         });
 
         await using ServiceProvider provider = services.BuildServiceProvider();
-        var producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
-        var consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
-        var shareConsumer = provider.GetRequiredService<IKafkaShareConsumer<string, string>>();
-        var admin = provider.GetRequiredService<IAdminClient>();
+        IKafkaProducer<string, string> producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
+        IKafkaConsumer<string, string> consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
+        IKafkaShareConsumer<string, string> shareConsumer = provider.GetRequiredService<IKafkaShareConsumer<string, string>>();
+        IAdminClient admin = provider.GetRequiredService<IAdminClient>();
 
         await Assert.That(GetPool(producer).EffectiveConnectionOptions.Proxy).IsEqualTo(proxy);
         await Assert.That(GetPool(consumer).EffectiveConnectionOptions.Proxy).IsEqualTo(proxy);
