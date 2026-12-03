@@ -6,6 +6,8 @@ using Dekaf.Producer;
 using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
 using Dekaf.Serialization;
+using Dekaf.Streams;
+using Dekaf.Streams.Internal;
 using Dekaf.Streams.Internal.Runtime;
 
 namespace Dekaf.Benchmarks.Benchmarks.Unit;
@@ -25,6 +27,9 @@ public class StreamsProducerCollectorBenchmarks
 
     private KafkaProducer<ReadOnlyMemory<byte>?, ReadOnlyMemory<byte>?> _producer = null!;
     private ProducerCollector _collector = null!;
+    private StreamTask _sinkTask = null!;
+    private RawRecord _input;
+    private RawRecord _inputWithHeaders;
     private RecordAccumulator _accumulator = null!;
     private CancellationTokenSource _drainerCts = null!;
     private Thread _drainerThread = null!;
@@ -63,6 +68,12 @@ public class StreamsProducerCollectorBenchmarks
         }
 
         _collector = new ProducerCollector(_producer);
+        var topology = new StreamsBuilder("bench");
+        topology.Stream("input", Serializers.Int64, Serializers.Int64)
+            .ToTopic(Topic, Serializers.Int64, new HeaderWritingSerializer());
+        _sinkTask = new StreamTask(topology.Build(), 0, 0, _collector);
+        _input = new RawRecord(_key, false, _key, false, timestamp: 1_750_000_000_000, offset: 0, headers: null);
+        _inputWithHeaders = new RawRecord(_key, false, _key, false, _input.Timestamp, 0, Headers.Create("source", "bench"));
         _drainerCts = new CancellationTokenSource();
         _drainerThread = new Thread(() => DrainLoop(_drainerCts.Token))
         {
@@ -81,6 +92,7 @@ public class StreamsProducerCollectorBenchmarks
         _drainerCts.Cancel();
         _drainerThread.Join();
         _drainerCts.Dispose();
+        _sinkTask.Dispose();
         _collector.Dispose();
         await _producer.DisposeAsync().ConfigureAwait(false);
     }
@@ -93,6 +105,26 @@ public class StreamsProducerCollectorBenchmarks
             _collector.Send(Topic, i & 3, _key, false, _value, false, timestamp: 1_750_000_000_000 + i, headers: null);
         }
 
+        FinishBatch();
+    }
+
+    [Benchmark(OperationsPerInvoke = RecordsPerInvoke)]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void SendBatchWithSinkSerializerHeaders(bool hasInputHeaders)
+    {
+        RawRecord input = hasInputHeaders ? _inputWithHeaders : _input;
+
+        for (int i = 0; i < RecordsPerInvoke; i++)
+        {
+            _sinkTask.Process("input", in input);
+        }
+
+        FinishBatch();
+    }
+
+    private void FinishBatch()
+    {
         if (_collector.HasPending || _collector.Failure is not null)
         {
             throw new InvalidOperationException(
@@ -171,5 +203,19 @@ public class StreamsProducerCollectorBenchmarks
     {
         const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
         target.GetType().GetField(name, Flags)!.SetValue(target, value);
+    }
+
+    private sealed class HeaderWritingSerializer : ISerializer<long>, IRecordHeaderSerializer
+    {
+        private static readonly Header s_header = new("schema", new byte[] { 1 });
+
+        public bool ProducesRecordHeaders => true;
+
+        public void Serialize<TWriter>(long value, ref TWriter destination, SerializationContext context)
+            where TWriter : System.Buffers.IBufferWriter<byte>, allows ref struct
+        {
+            context.Headers!.Remove(s_header.Key).Add(s_header);
+            Serializers.Int64.Serialize(value, ref destination, context);
+        }
     }
 }

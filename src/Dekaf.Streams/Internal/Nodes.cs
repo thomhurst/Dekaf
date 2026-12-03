@@ -298,12 +298,33 @@ internal sealed class SinkNode<TKey, TValue>(
         ISerializer<TValue> valueSerializer,
         IRecordCollector collector) : Receiver<TKey, TValue>
     {
+        private readonly IRecordHeaderSerializer? _keyHeaderSerializer = keySerializer as IRecordHeaderSerializer;
+        private readonly IRecordHeaderSerializer? _valueHeaderSerializer = valueSerializer as IRecordHeaderSerializer;
         private readonly ReusableBufferWriter _keyBuffer = new();
         private readonly ReusableBufferWriter _valueBuffer = new();
 
         public override void Process(in Record<TKey, TValue> record)
         {
             bool keyIsNull = record.IsKeyNull;
+            bool valueIsNull = record.IsValueNull;
+            Headers? headers = record.Headers;
+            if (!keyIsNull && _keyHeaderSerializer is { ProducesRecordHeaders: true }
+                || !valueIsNull && _valueHeaderSerializer is { ProducesRecordHeaders: true })
+            {
+                // A sink may change its own output without changing records forwarded to sibling nodes.
+                Headers output = collector.GetWritableHeaders();
+                if (headers is not null)
+                {
+                    int count = headers.Count;
+                    for (int i = 0; i < count; i++)
+                    {
+                        output.Add(headers[i]);
+                    }
+                }
+
+                headers = output;
+            }
+
             _keyBuffer.Reset();
             if (!keyIsNull)
             {
@@ -311,10 +332,9 @@ internal sealed class SinkNode<TKey, TValue>(
                 keySerializer.Serialize(
                     record.Key,
                     ref writer,
-                    new SerializationContext { Topic = topic, Component = SerializationComponent.Key, Headers = record.Headers });
+                    new SerializationContext { Topic = topic, Component = SerializationComponent.Key, Headers = headers });
             }
 
-            bool valueIsNull = record.IsValueNull;
             _valueBuffer.Reset();
             if (!valueIsNull)
             {
@@ -322,7 +342,7 @@ internal sealed class SinkNode<TKey, TValue>(
                 valueSerializer.Serialize(
                     record.Value,
                     ref writer,
-                    new SerializationContext { Topic = topic, Component = SerializationComponent.Value, Headers = record.Headers });
+                    new SerializationContext { Topic = topic, Component = SerializationComponent.Value, Headers = headers });
             }
 
             collector.Send(
@@ -333,7 +353,7 @@ internal sealed class SinkNode<TKey, TValue>(
                 _valueBuffer.WrittenSpan,
                 valueIsNull,
                 record.Timestamp,
-                record.Headers);
+                headers);
         }
     }
 }

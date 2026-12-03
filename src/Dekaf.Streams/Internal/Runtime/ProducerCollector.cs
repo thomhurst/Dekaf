@@ -114,6 +114,7 @@ internal sealed class ProducerCollector : IRecordCollector, IDisposable
     private readonly List<Task> _pending = [];
     private readonly Action<RecordMetadata, Exception?> _onDelivery;
     private Exception? _failure;
+    private Headers? _writableHeaders;
 
     public ProducerCollector(IKafkaProducer<ReadOnlyMemory<byte>?, ReadOnlyMemory<byte>?> producer)
     {
@@ -123,6 +124,19 @@ internal sealed class ProducerCollector : IRecordCollector, IDisposable
 
     /// <summary>Whether a send is waiting for producer buffer space.</summary>
     public bool HasPending => _pending.Count > 0;
+
+    public Headers GetWritableHeaders()
+    {
+        // A backpressured send can still read its headers. Other sinks may run before the thread drains it.
+        if (HasPending)
+        {
+            return new Headers();
+        }
+
+        Headers headers = _writableHeaders ??= new Headers();
+        headers.Clear();
+        return headers;
+    }
 
     public void Send(
         string topic,
@@ -188,6 +202,7 @@ internal sealed class ProducerCollector : IRecordCollector, IDisposable
     {
         _pending.Clear();
         _arena.Reset();
+        _writableHeaders?.Clear();
         Volatile.Write(ref _failure, null);
     }
 

@@ -6,6 +6,12 @@ namespace Dekaf.Streams.Internal;
 /// <summary>Receives every record a task produces: sink output, repartition records and changelog writes.</summary>
 internal interface IRecordCollector
 {
+    /// <summary>Provides empty headers for one output record. A collector that retains records gives each its own collection.</summary>
+    Headers GetWritableHeaders()
+    {
+        return new Headers();
+    }
+
     /// <param name="partition">The target partition, or -1 to partition by key.</param>
     void Send(
         string topic,

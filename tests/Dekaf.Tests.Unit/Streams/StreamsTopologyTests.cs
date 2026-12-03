@@ -120,6 +120,75 @@ public sealed class StreamsTopologyTests
     }
 
     [Test]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    [Arguments(true, true)]
+    public async Task ToTopic_SerializersWriteHeadersForTheirOwnOutput(bool keyWrites, bool valueWrites)
+    {
+        var builder = new StreamsBuilder("app");
+        IStream<string, string> source = builder.Stream("in", s_text, s_text);
+        var writer = new HeaderWritingSerde();
+        source.ToTopic("out", keyWrites ? writer : s_text, valueWrites ? writer : s_text);
+        source.ToTopic("copy", s_text, s_text);
+
+        using var driver = new TopologyTestDriver(builder.Build());
+        TestInputTopic<string, string> input = driver.CreateInputTopic("in", s_text, s_text);
+        var original = Headers.Create("source", "original");
+        input.Pipe("first", "one");
+        input.Pipe("second", "two", headers: original);
+
+        IReadOnlyList<Record<string, string>> output = driver.CreateOutputTopic("out", s_text, s_text).ReadAll();
+        await Assert.That(output[0].Headers!.GetFirstAsString("key")).IsEqualTo(keyWrites ? "first" : null);
+        await Assert.That(output[0].Headers!.GetFirstAsString("value")).IsEqualTo(valueWrites ? "one" : null);
+        await Assert.That(output[1].Headers!.GetFirstAsString("key")).IsEqualTo(keyWrites ? "second" : null);
+        await Assert.That(output[1].Headers!.GetFirstAsString("value")).IsEqualTo(valueWrites ? "two" : null);
+        await Assert.That(output[1].Headers!.GetFirstAsString("source")).IsEqualTo("original");
+
+        IReadOnlyList<Record<string, string>> copies = driver.CreateOutputTopic("copy", s_text, s_text).ReadAll();
+        await Assert.That(copies[0].Headers).IsNull();
+        Headers sibling = copies[1].Headers!;
+        await Assert.That(sibling.Count).IsEqualTo(1);
+        await Assert.That(sibling.GetFirstAsString("source")).IsEqualTo("original");
+        await Assert.That(original.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task ToTopic_WindowedSerdePreservesInnerKeyHeaders()
+    {
+        var builder = new StreamsBuilder("app");
+        ISerde<Windowed<string>> windowed = WindowedSerde.Create(new HeaderWritingSerde(), TimeSpan.FromSeconds(1));
+        builder.Stream("in", s_text, s_text)
+            .SelectKey(static (key, _) => new Windowed<string>(key, 0, 1_000))
+            .ToTopic("out", windowed, s_text);
+
+        using var driver = new TopologyTestDriver(builder.Build());
+        driver.CreateInputTopic("in", s_text, s_text).Pipe("k", "v");
+
+        Record<Windowed<string>, string> output = driver.CreateOutputTopic("out", windowed, s_text).ReadAll().Single();
+        await Assert.That(output.Key.Key).IsEqualTo("k");
+        await Assert.That(output.Headers!.GetFirstAsString("key")).IsEqualTo("k");
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task ToTopic_NullComponentSkipsItsHeaderProducingSerializer(bool keyIsNull)
+    {
+        var builder = new StreamsBuilder("app");
+        var writer = new HeaderWritingSerde();
+        builder.Stream("in", s_text, s_text)
+            .ToTopic("out", keyIsNull ? writer : s_text, keyIsNull ? s_text : writer);
+
+        using var driver = new TopologyTestDriver(builder.Build());
+        driver.CreateInputTopic("in", s_text, s_text).Pipe(keyIsNull ? null! : "key", keyIsNull ? "value" : null!);
+
+        Record<string, string> record = driver.CreateOutputTopic("out", s_text, s_text).ReadAll().Single();
+        await Assert.That(record.IsKeyNull).IsEqualTo(keyIsNull);
+        await Assert.That(record.IsValueNull).IsEqualTo(!keyIsNull);
+        await Assert.That(record.Headers).IsNull();
+    }
+
+    [Test]
     public async Task WordCount_RepartitionsCountsAndLogsEveryUpdate()
     {
         var builder = new StreamsBuilder("word-count");
@@ -690,6 +759,24 @@ public sealed class StreamsTopologyTests
         {
             (context.Headers ?? throw new InvalidOperationException("Missing input headers.")).Add(headerName, value);
             s_text.Serialize(value, ref destination, context);
+        }
+    }
+
+    private sealed class HeaderWritingSerde : ISerde<string>, IRecordHeaderSerializer
+    {
+        public bool ProducesRecordHeaders => true;
+
+        public void Serialize<TWriter>(string value, ref TWriter destination, SerializationContext context)
+            where TWriter : System.Buffers.IBufferWriter<byte>, allows ref struct
+        {
+            Headers headers = context.Headers ?? throw new InvalidOperationException("Missing sink headers");
+            headers.Add(context.Component == SerializationComponent.Key ? "key" : "value", value);
+            s_text.Serialize(value, ref destination, context);
+        }
+
+        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return s_text.Deserialize(data, context);
         }
     }
 
