@@ -65,8 +65,15 @@ internal static class Socks5Handshake
             cancellationToken.ThrowIfCancellationRequested();
         }
         catch (Exception ex) when (cancellationToken.IsCancellationRequested
-            && ex is ObjectDisposedException or IOException or SocketException)
+            && ex is ObjectDisposedException or IOException or SocketException or OperationCanceledException)
         {
+            // Socket I/O can observe cancellation before the token runs our disposal callback.
+            socket.Dispose();
+            if (ex is OperationCanceledException)
+            {
+                throw;
+            }
+
             throw new OperationCanceledException("SOCKS5 proxy negotiation was cancelled.", ex, cancellationToken);
         }
         finally

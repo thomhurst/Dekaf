@@ -120,19 +120,7 @@ internal sealed class StreamImpl<TKey, TValue>(
     {
         ArgumentNullException.ThrowIfNull(factory);
         ArgumentNullException.ThrowIfNull(stores);
-        builder.RegisterName(name);
-        foreach (StoreDefinition store in stores)
-        {
-            if (store.Name != name)
-            {
-                builder.RegisterName(store.Name);
-            }
-        }
-
-        var processor = new ProcessorNode<TKey, TValue, TKeyOut, TValueOut>(name, builder.ApplicationId, factory, stores);
-
-        // A processor may emit any key, so the output is not known to be partitioned by key.
-        return Then(processor, null, null);
+        return AddProcessor(name, _ => factory(), stores);
     }
 
     public IStream<TKeyOut, TValueOut> Process<TState, TKeyOut, TValueOut>(
@@ -143,7 +131,10 @@ internal sealed class StreamImpl<TKey, TValue>(
         ArgumentNullException.ThrowIfNull(stateSerde);
         ArgumentNullException.ThrowIfNull(handler);
         StoreDefinition store = Stores.KeyValue(name, RequireKeySerde("Process with per-key state"), stateSerde);
-        return Process(name, () => new StatefulProcessor<TKey, TValue, TState, TKeyOut, TValueOut>(name, handler), store);
+        return AddProcessor(
+            name,
+            context => new StatefulProcessor<TKey, TValue, TState, TKeyOut, TValueOut>(name, context, handler),
+            [store]);
     }
 
     internal ISerde<TKey>? KeySerde => keySerde;
@@ -174,6 +165,26 @@ internal sealed class StreamImpl<TKey, TValue>(
     {
         node.AddDownstream(builder.Add(next));
         return new StreamImpl<TKeyOut, TValueOut>(builder, next, nextKeySerde, nextValueSerde);
+    }
+
+    private IStream<TKeyOut, TValueOut> AddProcessor<TKeyOut, TValueOut>(
+        string name,
+        Func<TaskContext, IProcessor<TKey, TValue, TKeyOut, TValueOut>> factory,
+        StoreDefinition[] stores)
+    {
+        builder.RegisterName(name);
+        foreach (StoreDefinition store in stores)
+        {
+            if (store.Name != name)
+            {
+                builder.RegisterName(store.Name);
+            }
+        }
+
+        var processor = new ProcessorNode<TKey, TValue, TKeyOut, TValueOut>(name, builder.ApplicationId, factory, stores);
+
+        // A processor may emit any key, so the output is not known to be partitioned by key.
+        return Then(processor, null, null);
     }
 
     private StreamImpl<TKey, TResult> AddJoin<TTableValue, TResult>(

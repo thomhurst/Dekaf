@@ -429,6 +429,30 @@ public sealed class StreamsTopologyTests
     }
 
     [Test]
+    public async Task StatefulHandler_CountsSkippedNullKeys()
+    {
+        var builder = new StreamsBuilder("app");
+        int calls = 0;
+        builder.Stream("events", s_text, s_text)
+            .Process<long, string, string>(
+                "tracked",
+                s_long,
+                (in Record<string, string> record, IValueState<long> state, IForwarder<string, string> output) => calls++);
+
+        using var driver = new TopologyTestDriver(builder.Build());
+        TestInputTopic<string, string> input = driver.CreateInputTopic("events", s_text, s_text);
+        input.Pipe(null!, "skipped");
+
+        await Assert.That(calls).IsEqualTo(0);
+        await Assert.That(driver.DroppedRecordCount).IsEqualTo(1);
+
+        input.Pipe("key", "handled");
+
+        await Assert.That(calls).IsEqualTo(1);
+        await Assert.That(driver.DroppedRecordCount).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task Processor_UsesOnlyTheStoresItDeclared()
     {
         var builder = new StreamsBuilder("app");
