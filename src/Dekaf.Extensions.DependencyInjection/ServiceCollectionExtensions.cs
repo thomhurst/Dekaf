@@ -1200,6 +1200,7 @@ internal static partial class DekafOptionsBinding
         builder.WithValueTaskSourcePoolSize(options.ValueTaskSourcePoolSize);
         builder.WithArenaCapacity(options.ArenaCapacity);
         builder.WithInitialBatchRecordCapacity(options.InitialBatchRecordCapacity);
+        builder.WithMetadataMaxIdle(TimeSpan.FromMilliseconds(options.MetadataMaxIdleMs));
         builder.WithMetadataRecoveryStrategy(options.MetadataRecoveryStrategy);
         builder.WithMetadataClusterCheck(options.MetadataClusterCheckEnabled);
         builder.WithAllowAutoCreateTopics(options.AllowAutoCreateTopics);
@@ -1810,6 +1811,11 @@ internal static class DekafConfigurationBinding
         if (TryGetValue<BufferMemoryAllocationStrategy>(configuration, nameof(ProducerOptions.BufferMemoryAllocationStrategy), out BufferMemoryAllocationStrategy allocationStrategy))
         {
             builder.WithBufferMemoryAllocationStrategy(allocationStrategy);
+        }
+
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.MetadataMaxIdleMs), out int metadataMaxIdleMs))
+        {
+            builder.WithMetadataMaxIdle(TimeSpan.FromMilliseconds(metadataMaxIdleMs));
         }
 
         if (TryGetValue<MetadataRecoveryStrategy>(configuration, nameof(ProducerOptions.MetadataRecoveryStrategy), out MetadataRecoveryStrategy metadataRecoveryStrategy))
