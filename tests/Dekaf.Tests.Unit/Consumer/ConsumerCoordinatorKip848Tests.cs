@@ -3488,17 +3488,56 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     }
 
     [Test]
-    public async Task ConsumerProtocol_UnreleasedInstanceId_ThrowsAfterRetries()
+    public async Task ConsumerProtocol_UnreleasedInstanceId_ThrowsAfterRetriesAndWarnsOnce()
     {
         SetupFindCoordinator();
         SetupConsumerGroupHeartbeat(errorCode: ErrorCode.UnreleasedInstanceId);
 
         ConsumerOptions options = CreateConsumerProtocolOptions(groupInstanceId: "static-1", rebalanceTimeoutMs: 1000);
-        await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
+        var logger = new CapturingLogger<ConsumerCoordinator>();
+        await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager, logger);
 
         await Assert.That(async () =>
                 await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None))
             .Throws<KafkaTimeoutException>();
+
+        // Another member holding the id is usually a configuration error: the join's first
+        // refusal says so at Warning, and its retries stay at Debug.
+        string[] warnings = [.. logger.Messages
+            .Where(static m => m.Level == Microsoft.Extensions.Logging.LogLevel.Warning)
+            .Select(static m => m.Message)];
+        await Assert.That(warnings).IsEquivalentTo(
+        [
+            "Another live member of group test-group holds group.instance.id static-1; retrying the join until the id is released or the rebalance timeout"
+        ]);
+        await Assert.That(logger.Messages.Count(static m =>
+                m.Level == Microsoft.Extensions.Logging.LogLevel.Debug
+                && m.Message == "Retriable coordinator error UnreleasedInstanceId, will re-discover coordinator"))
+            .IsGreaterThan(0);
+    }
+
+    [Test]
+    public async Task ConsumerProtocol_HeartbeatUnreleasedInstanceId_NamesTheGroupAndInstanceId()
+    {
+        ConsumerOptions options = CreateConsumerProtocolOptions(groupInstanceId: "static-1");
+        await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
+        MethodInfo handleError = typeof(ConsumerCoordinator)
+            .GetMethod("HandleConsumerGroupHeartbeatError", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        // The heartbeat loop's "Heartbeat failed" Warning carries this exception.
+        Exception? thrown = null;
+        try
+        {
+            handleError.Invoke(coordinator, [new ConsumerGroupHeartbeatResponse { ErrorCode = ErrorCode.UnreleasedInstanceId }, null]);
+        }
+        catch (TargetInvocationException ex)
+        {
+            thrown = ex.InnerException;
+        }
+
+        await Assert.That(thrown).IsTypeOf<GroupException>();
+        await Assert.That(thrown!.Message).StartsWith(
+            "ConsumerGroupHeartbeat: another live member of group 'test-group' holds group.instance.id 'static-1' (UnreleasedInstanceId)");
     }
 
     [Test]

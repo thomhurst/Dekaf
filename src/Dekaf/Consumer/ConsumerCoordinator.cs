@@ -3631,7 +3631,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             },
 
             ErrorCode.UnreleasedInstanceId => new GroupException(response.ErrorCode,
-                $"ConsumerGroupHeartbeat: unreleased instance ID '{_options.GroupInstanceId}': {response.ErrorMessage}")
+                $"ConsumerGroupHeartbeat: another live member of group '{_options.GroupId}' holds group.instance.id '{_options.GroupInstanceId}' (UnreleasedInstanceId): {response.ErrorMessage}")
             {
                 GroupId = _options.GroupId
             },
@@ -4244,6 +4244,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             long startedAt = Stopwatch.GetTimestamp();
             rebalanceStarted = startedAt;
             int retryFailureCount = 0;
+            bool unreleasedInstanceIdLogged = false;
             joinDeadline.CancelAfter(rebalanceTimeout);
 
             while (_state != CoordinatorState.Stable)
@@ -4331,8 +4332,19 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 catch (Errors.GroupException ex) when (ex.ErrorCode == ErrorCode.UnreleasedInstanceId)
                 {
                     // Static member's previous session not yet released — retry with backoff
-                    // until the rebalance timeout fires (checked at top of loop)
-                    LogRetriableCoordinatorError(ex.ErrorCode);
+                    // until the rebalance timeout fires (checked at top of loop). A live member
+                    // holding the id is often a configuration error, such as one id shared by
+                    // several consumers, so the first refusal of a join is a Warning.
+                    if (unreleasedInstanceIdLogged)
+                    {
+                        LogRetriableCoordinatorError(ex.ErrorCode);
+                    }
+                    else
+                    {
+                        unreleasedInstanceIdLogged = true;
+                        LogUnreleasedInstanceId(_options.GroupId!, _options.GroupInstanceId);
+                    }
+
                     await DelayForJoinRetryAsync(
                         ++retryFailureCount, startedAt, rebalanceTimeout, joinToken).ConfigureAwait(false);
                 }
@@ -5464,6 +5476,10 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Retriable coordinator error {ErrorCode}, will re-discover coordinator")]
     private partial void LogRetriableCoordinatorError(ErrorCode? errorCode);
+
+    // The first refusal of a join is this Warning; its retries repeat at Debug, as above.
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Another live member of group {GroupId} holds group.instance.id {GroupInstanceId}; retrying the join until the id is released or the rebalance timeout")]
+    private partial void LogUnreleasedInstanceId(string groupId, string? groupInstanceId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Coordinator connection disposed, will re-discover coordinator")]
     private partial void LogCoordinatorConnectionDisposed();
