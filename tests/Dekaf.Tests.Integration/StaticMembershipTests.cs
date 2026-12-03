@@ -1,5 +1,6 @@
 using Dekaf.Consumer;
 using Dekaf.Producer;
+using Microsoft.Extensions.Logging;
 
 namespace Dekaf.Tests.Integration;
 
@@ -490,6 +491,89 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
         // Consumer2 should have partitions assigned (it took over from consumer1)
         TopicPartition[] assignment = consumer2.Assignment.ToArray();
         await Assert.That(assignment).Count().IsGreaterThanOrEqualTo(1);
+    }
+
+    [Test]
+    public async Task StaticMember_InstanceIdHeldByALiveMember_WarnsOnceNamingTheGroupAndInstanceId()
+    {
+        // Two live consumers with one group.instance.id: the broker refuses the second one's join
+        // with UnreleasedInstanceId for as long as the first holds the id. The join's first refusal
+        // is a Warning that names the group and the id; its retries stay at Debug (#4284).
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string groupId = $"static-unreleased-{Guid.NewGuid():N}";
+        string instanceId = $"static-instance-{Guid.NewGuid():N}";
+        const string RefusedAtDebug = "Retriable coordinator error UnreleasedInstanceId, will re-discover coordinator";
+
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+        await producer.ProduceAsync(new ProducerMessage<string, string>
+        {
+            Topic = topic,
+            Key = "key",
+            Value = "value",
+            Partition = 0
+        }, CancellationToken.None);
+
+        await using IKafkaConsumer<string, string> holder = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithClientId("static-holder")
+            .WithGroupId(groupId)
+            .WithGroupInstanceId(instanceId)
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithOffsetCommitMode(OffsetCommitMode.Manual)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
+        holder.Subscribe(topic);
+        using var holderCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await Assert.That(await holder.ConsumeOneAsync(TimeSpan.FromSeconds(30), holderCts.Token)).IsNotNull();
+
+        var refusedThreeTimes = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int debugRefusals = 0;
+        using var logs = new CapturingLoggerProvider(entry =>
+        {
+            if (entry.LogLevel == LogLevel.Debug
+                && entry.Message == RefusedAtDebug
+                && Interlocked.Increment(ref debugRefusals) == 2)
+            {
+                refusedThreeTimes.TrySetResult();
+            }
+        });
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder =>
+        {
+            builder.SetMinimumLevel(LogLevel.Debug);
+            builder.AddProvider(logs);
+        });
+
+        await using IKafkaConsumer<string, string> duplicate = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithClientId("static-duplicate")
+            .WithGroupId(groupId)
+            .WithGroupInstanceId(instanceId)
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithOffsetCommitMode(OffsetCommitMode.Manual)
+            .WithLoggerFactory(loggerFactory).BuildAsync();
+        duplicate.Subscribe(topic);
+        using var duplicateCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        Task<ConsumeResult<string, string>?> joining = duplicate.ConsumeOneAsync(TimeSpan.FromSeconds(30), duplicateCts.Token).AsTask();
+
+        await refusedThreeTimes.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await duplicateCts.CancelAsync();
+        try
+        {
+            await joining;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
+        string[] warnings = [.. logs.Entries
+            .Where(static e => e.LogLevel == LogLevel.Warning && e.Message.Contains("group.instance.id", StringComparison.Ordinal))
+            .Select(static e => e.Message)];
+        await Assert.That(warnings).IsEquivalentTo(
+        [
+            $"Another live member of group {groupId} holds group.instance.id {instanceId}; retrying the join until the id is released or the rebalance timeout"
+        ]);
     }
 
     [Test]
