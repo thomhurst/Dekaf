@@ -3072,52 +3072,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             ]
         });
 
-        _connectionPool.GetConnectionAsync(
-                "localhost",
-                9092,
-                Arg.Any<CancellationToken>())
-            .Returns(ValueTask.FromResult(_connection));
-        _connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
-                Arg.Any<ApiVersionsRequest>(),
-                Arg.Any<short>(),
-                Arg.Any<CancellationToken>())
-            .Returns(ValueTask.FromResult(new ApiVersionsResponse
-            {
-                ErrorCode = ErrorCode.None,
-                ApiKeys =
-                [
-                    new ApiVersion(
-                        ApiKey.Metadata,
-                        MetadataRequest.LowestSupportedVersion,
-                        MetadataRequest.HighestSupportedVersion)
-                ]
-            }));
-
         var metadataRequests = new List<MetadataRequest>();
-        _connection.SendAsync<MetadataRequest, MetadataResponse>(
-                Arg.Any<MetadataRequest>(),
-                Arg.Any<short>(),
-                Arg.Any<CancellationToken>())
-            .Returns(call =>
-            {
-                MetadataRequest request = call.Arg<MetadataRequest>();
-                string name = request.Topics!.Single().Name!;
-                metadataRequests.Add(request);
-                return ValueTask.FromResult(new MetadataResponse
-                {
-                    Brokers =
-                    [
-                        new BrokerMetadata { NodeId = 0, Host = "localhost", Port = 9092 }
-                    ],
-                    Topics = [new TopicMetadata
-                    {
-                        Name = name,
-                        ErrorCode = ErrorCode.None,
-                        TopicId = name == "test-topic" ? s_testTopicId : Guid.Empty,
-                        Partitions = []
-                    }]
-                });
-            });
+        SetupScopedOffsetMetadata(metadataRequests);
 
         OffsetCommitRequest? capturedRequest = null;
         _connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
@@ -3152,6 +3108,118 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         await Assert.That(_metadataManager.Metadata.GetTopic("test-topic")).IsNull();
         await Assert.That(capturedRequest).IsNotNull();
         await Assert.That(capturedRequest!.Topics[0].TopicId).IsEqualTo(s_testTopicId);
+    }
+
+    private void SetupScopedOffsetMetadata(List<MetadataRequest> metadataRequests)
+    {
+        _connectionPool.GetConnectionAsync(
+                "localhost",
+                9092,
+                Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(_connection));
+        _connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
+                Arg.Any<ApiVersionsRequest>(),
+                Arg.Any<short>(),
+                Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(new ApiVersionsResponse
+            {
+                ErrorCode = ErrorCode.None,
+                ApiKeys =
+                [
+                    new ApiVersion(
+                        ApiKey.Metadata,
+                        MetadataRequest.LowestSupportedVersion,
+                        MetadataRequest.HighestSupportedVersion)
+                ]
+            }));
+
+        _connection.SendAsync<MetadataRequest, MetadataResponse>(
+                Arg.Any<MetadataRequest>(),
+                Arg.Any<short>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                MetadataRequest request = call.Arg<MetadataRequest>();
+                string name = request.Topics!.Single().Name!;
+                metadataRequests.Add(request);
+                return ValueTask.FromResult(new MetadataResponse
+                {
+                    Brokers =
+                    [
+                        new BrokerMetadata { NodeId = 0, Host = "localhost", Port = 9092 }
+                    ],
+                    Topics = [new TopicMetadata
+                    {
+                        Name = name,
+                        ErrorCode = ErrorCode.None,
+                        TopicId = name == "test-topic" ? s_testTopicId : Guid.Empty,
+                        Partitions = []
+                    }]
+                });
+            });
+    }
+
+    [Test]
+    [Arguments(ApiKey.OffsetCommit)]
+    [Arguments(ApiKey.OffsetFetch)]
+    public async Task OffsetRetries_UnsubscribedTopic_RetainsIdBetweenBrokerAttempts(ApiKey api)
+    {
+        _metadataManager.SetConsumerTopicProvider(static () => ["other-topic"]);
+        _metadataManager.SetApiVersion(api, 10, 10);
+        SetupFindCoordinator();
+        var metadataRequests = new List<MetadataRequest>();
+        SetupScopedOffsetMetadata(metadataRequests);
+        int sends = 0;
+        var options = CreateConsumerProtocolOptions(retryBackoffMs: 1, retryBackoffMaxMs: 1);
+        await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
+
+        if (api == ApiKey.OffsetCommit)
+        {
+            _connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
+                    Arg.Any<OffsetCommitRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
+                .Returns(call =>
+                {
+                    Guid id = call.Arg<OffsetCommitRequest>().Topics[0].TopicId;
+                    return ValueTask.FromResult(new OffsetCommitResponse
+                    {
+                        Topics = [new OffsetCommitResponseTopic
+                        {
+                            TopicId = id,
+                            Partitions = [new OffsetCommitResponsePartition
+                            {
+                                PartitionIndex = 0,
+                                ErrorCode = ++sends < 3 ? ErrorCode.RequestTimedOut : ErrorCode.None
+                            }]
+                        }]
+                    });
+                });
+            await coordinator.CommitOffsetsAsync([new TopicPartitionOffset("test-topic", 0, 42)], CancellationToken.None);
+        }
+        else
+        {
+            _connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
+                    Arg.Any<OffsetFetchRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
+                .Returns(call =>
+                {
+                    Guid id = call.Arg<OffsetFetchRequest>().Groups![0].Topics![0].TopicId;
+                    return ValueTask.FromResult(new OffsetFetchResponse
+                    {
+                        Groups = [new OffsetFetchResponseGroup
+                        {
+                            GroupId = "test-group",
+                            ErrorCode = ++sends < 3 ? ErrorCode.RequestTimedOut : ErrorCode.None,
+                            Topics = [new OffsetFetchResponseTopic { TopicId = id, Partitions = [] }]
+                        }]
+                    });
+                });
+            await coordinator.FetchOffsetsAsync([new TopicPartition("test-topic", 0)], CancellationToken.None);
+        }
+
+        await Assert.That(sends).IsEqualTo(3);
+        await Assert.That(metadataRequests.SelectMany(static request => request.Topics!).Select(static topic => topic.Name!))
+            .IsEquivalentTo(["other-topic", "other-topic"]);
+        await _metadataManager.RefreshMetadataAsync();
+        await Assert.That(_metadataManager.Metadata.GetTopic("test-topic")).IsNull();
     }
 
     [Test]

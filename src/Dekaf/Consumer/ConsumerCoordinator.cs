@@ -2251,6 +2251,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         // only while the coordinator is unreachable, when every other commit would fail too; each
         // waiter is bounded by its own token, and the holder finishes within one backoff step of
         // the coordinator coming back.
+        string[]? retainedTopics = null;
         await _commitLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -2314,8 +2315,8 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
                 RemoveEmptyTopicGroups(_commitTopicGroups);
 
-                using OffsetTopicIdRequestMap? topicIdMap = offsetCommitVersion >= OffsetCommitRequest.TopicIdVersion
-                    ? _metadataManager.CreateConsumerOffsetTopicIdMap(_commitTopicGroups.Keys)
+                OffsetTopicIdRequestMap? topicIdMap = offsetCommitVersion >= OffsetCommitRequest.TopicIdVersion
+                    ? _metadataManager.CreateConsumerOffsetTopicIdMap(_commitTopicGroups.Keys, ref retainedTopics)
                     : null;
                 var topicOffsets = new List<OffsetCommitRequestTopic>(_commitTopicGroups.Count);
                 foreach (KeyValuePair<string, List<OffsetCommitRequestPartition>> kvp in _commitTopicGroups)
@@ -2425,6 +2426,11 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         }
         finally
         {
+            if (retainedTopics is not null)
+            {
+                _metadataManager.Metadata.ReleaseOffsetTopics(retainedTopics);
+            }
+
             _commitLock.Release();
         }
     }
@@ -2508,6 +2514,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             // membership recovery, retry delay, and every network request to one aggregate deadline.
             await _fetchLock.WaitAsync(operationToken).ConfigureAwait(false);
             bool fetchLockHeld = true;
+            string[]? retainedTopics = null;
             try
             {
                 for (int unstableAttempts = 1; ; unstableAttempts++)
@@ -2567,8 +2574,8 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
                             RemoveEmptyTopicGroups(_fetchTopicGroups);
 
-                            using OffsetTopicIdRequestMap? topicIdMap = offsetFetchVersion >= OffsetFetchRequest.TopicIdVersion
-                                ? _metadataManager.CreateConsumerOffsetTopicIdMap(_fetchTopicGroups.Keys)
+                            OffsetTopicIdRequestMap? topicIdMap = offsetFetchVersion >= OffsetFetchRequest.TopicIdVersion
+                                ? _metadataManager.CreateConsumerOffsetTopicIdMap(_fetchTopicGroups.Keys, ref retainedTopics)
                                 : null;
                             var topicPartitions = new List<OffsetFetchRequestTopic>(_fetchTopicGroups.Count);
                             foreach (KeyValuePair<string, List<int>> kvp in _fetchTopicGroups)
@@ -2814,6 +2821,11 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             }
             finally
             {
+                if (retainedTopics is not null)
+                {
+                    _metadataManager.Metadata.ReleaseOffsetTopics(retainedTopics);
+                }
+
                 if (fetchLockHeld)
                 {
                     _fetchLock.Release();

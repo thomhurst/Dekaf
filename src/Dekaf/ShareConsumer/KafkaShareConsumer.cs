@@ -1094,7 +1094,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         await Task.WhenAll(tasks).ConfigureAwait(false);
         try
         {
-            await PrepareRequestRetryAsync(0, cancellationToken, _assignmentSnapshot).ConfigureAwait(false);
+            await PrepareAcknowledgementRetryAsync(0, unresolved, cancellationToken, waitingForLeader: true).ConfigureAwait(false);
         }
         catch (Exception error)
         {
@@ -1865,7 +1865,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                 if (retriableAcknowledgements is not null && attempt < RetryHelper.MaxRetries)
                 {
                     pendingAcknowledgements = retriableAcknowledgements;
-                    await PrepareRequestRetryAsync(attempt, cancellationToken).ConfigureAwait(false);
+                    await PrepareAcknowledgementRetryAsync(attempt, pendingAcknowledgements, cancellationToken).ConfigureAwait(false);
                     continue;
                 }
 
@@ -1936,7 +1936,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             {
                 try
                 {
-                    await PrepareRequestRetryAsync(attempt, cancellationToken).ConfigureAwait(false);
+                    await PrepareAcknowledgementRetryAsync(attempt, pendingAcknowledgements, cancellationToken).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException cancellationException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -1966,15 +1966,41 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         }
     }
 
+    private ValueTask PrepareAcknowledgementRetryAsync(
+        int zeroBasedAttempt,
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> acknowledgements,
+        CancellationToken cancellationToken,
+        bool waitingForLeader = false)
+    {
+        // Acknowledgements can outlive the subscription that delivered them.
+        var topics = new HashSet<string>(StringComparer.Ordinal);
+        foreach (TopicPartition partition in acknowledgements.Keys)
+        {
+            topics.Add(partition.Topic);
+        }
+
+        return PrepareRequestRetryAsync(zeroBasedAttempt, cancellationToken,
+            waitingForLeader ? acknowledgements.Keys : null, topics);
+    }
+
     private async ValueTask PrepareRequestRetryAsync(
         int zeroBasedAttempt,
         CancellationToken cancellationToken,
-        TopicPartitionSet? assignmentAwaitingLeader = null)
+        IReadOnlyCollection<TopicPartition>? partitionsAwaitingLeader = null,
+        HashSet<string>? topicsToRefresh = null)
     {
         try
         {
             _partitionMetadataRefreshRequested = false;
-            await _metadataManager.RefreshMetadataAsync(cancellationToken).ConfigureAwait(false);
+            if (topicsToRefresh is null)
+            {
+                await _metadataManager.RefreshMetadataAsync(cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await _metadataManager.RefreshTopicMetadataAsync(topicsToRefresh, allowAutoTopicCreation: false, cancellationToken)
+                    .ConfigureAwait(false);
+            }
         }
         catch (InvalidOperationException ex) when (ex is not ObjectDisposedException
             && !cancellationToken.IsCancellationRequested)
@@ -1987,9 +2013,9 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             // Same best-effort behavior for transient transport failures.
         }
 
-        if (assignmentAwaitingLeader is not null)
+        if (partitionsAwaitingLeader is not null)
         {
-            foreach (TopicPartition partition in assignmentAwaitingLeader)
+            foreach (TopicPartition partition in partitionsAwaitingLeader)
             {
                 if (_metadataManager.Metadata.GetPartitionLeader(partition.Topic, partition.Partition) is not null)
                 {

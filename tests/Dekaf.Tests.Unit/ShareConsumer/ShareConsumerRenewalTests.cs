@@ -826,6 +826,41 @@ public sealed partial class ShareConsumerRenewalTests
     }
 
     [Test]
+    public async Task Commit_RemovedTopic_RefreshesPendingAcknowledgementsByName()
+    {
+        var connection = new CapturingConnection(ApiKey.ShareAcknowledge, 2)
+        {
+            ShareAcknowledgeResponses = new Queue<ShareAcknowledgeResponse>(
+            [
+                CreateAcknowledgeResponse((0, ErrorCode.RequestTimedOut)),
+                CreateAcknowledgeResponse((0, ErrorCode.None))
+            ])
+        };
+        await using Fixture fixture = CreateFixture(connection);
+        PrepareForPoll(fixture.Consumer);
+        fixture.Consumer.Acknowledge(CreateRecord());
+        fixture.MetadataManager.SetConsumerTopicProvider(static () => ["new-topic"]);
+        fixture.MetadataManager.Metadata.Update(new MetadataResponse
+        {
+            Brokers = [new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 }],
+            Topics = []
+        });
+
+        await fixture.Consumer.CommitAsync();
+
+        await Assert.That(connection.MetadataRequests).Count().IsEqualTo(2);
+        foreach (MetadataRequest request in connection.MetadataRequests)
+        {
+            await Assert.That(request.Topics!.Select(static topic => topic.Name!)).IsEquivalentTo(["topic"]);
+            await Assert.That(request.AllowAutoTopicCreation).IsFalse();
+        }
+
+        await Assert.That(connection.ShareAcknowledgeRequests).Count().IsEqualTo(2);
+        await Assert.That(connection.ShareAcknowledgeRequests[0].Topics[0].TopicId).IsEqualTo(s_topicId);
+        await Assert.That(HasPendingAcknowledgements(fixture.Consumer)).IsFalse();
+    }
+
+    [Test]
     public async Task Commit_UnresolvedLeader_RequeuesAndReportsPartitionFailure()
     {
         ShareAcknowledgementCommitResult[]? outcomes = null;
@@ -2006,6 +2041,10 @@ public sealed partial class ShareConsumerRenewalTests
         {
             get; private set;
         }
+        internal List<MetadataRequest> MetadataRequests
+        {
+            get;
+        } = [];
         internal MetadataResponse? MetadataResponse
         {
             get; init;
@@ -2134,6 +2173,11 @@ public sealed partial class ShareConsumerRenewalTests
         {
             SendCount++;
             LastApiVersion = apiVersion;
+            if (request is MetadataRequest metadataRequest)
+            {
+                MetadataRequests.Add(metadataRequest);
+            }
+
             if (request is MetadataRequest && MetadataHandler is not null)
             {
                 OnSend?.Invoke();

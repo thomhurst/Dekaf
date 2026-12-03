@@ -63,7 +63,8 @@ public sealed class OffsetTopicIdRequestMapTests
     {
         var oldTopicId = Guid.NewGuid();
         ClusterMetadata metadata = CreateMetadata(oldTopicId);
-        using var map = new OffsetTopicIdRequestMap(metadata, 1, ["test-topic"]);
+        metadata.RetainOffsetTopics(["test-topic"]);
+        var map = new OffsetTopicIdRequestMap(metadata, 1);
         map.AddTopic("test-topic", "OffsetFetch");
 
         metadata.Update(CreateMetadataResponse(Guid.NewGuid()), mergeTopics: true);
@@ -88,7 +89,8 @@ public sealed class OffsetTopicIdRequestMapTests
     {
         var topicId = Guid.NewGuid();
         ClusterMetadata metadata = CreateMetadata(topicId);
-        using var map = new OffsetTopicIdRequestMap(metadata, 1, ["test-topic"]);
+        metadata.RetainOffsetTopics(["test-topic"]);
+        var map = new OffsetTopicIdRequestMap(metadata, 1);
         map.AddTopic("test-topic", "OffsetCommit");
 
         metadata.Update(new MetadataResponse { Brokers = [], Topics = [] }, mergeTopics: false,

@@ -314,15 +314,13 @@ public sealed class ClusterMetadata
     private volatile ClusterMetadataSnapshot _snapshot = ClusterMetadataSnapshot.Empty;
     private readonly object _writeLock = new(); // Only needed for concurrent writes (rare)
 
-    // A coordinator holds its pooled topic groups stable until its offset request finishes.
     private List<IReadOnlyCollection<string>>? _inFlightOffsetTopics;
 
-    internal ClusterMetadataSnapshot RetainOffsetTopics(IReadOnlyCollection<string> topics)
+    internal void RetainOffsetTopics(IReadOnlyCollection<string> topics)
     {
         lock (_writeLock)
         {
             (_inFlightOffsetTopics ??= []).Add(topics);
-            return _snapshot;
         }
     }
 

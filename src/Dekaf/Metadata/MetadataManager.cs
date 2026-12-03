@@ -174,9 +174,17 @@ public sealed partial class MetadataManager : IAsyncDisposable
         _getConsumerTopics = getTopics;
     }
 
-    internal OffsetTopicIdRequestMap CreateConsumerOffsetTopicIdMap(IReadOnlyCollection<string> topics)
+    internal OffsetTopicIdRequestMap CreateConsumerOffsetTopicIdMap(IReadOnlyCollection<string> topics, ref string[]? retainedTopics)
     {
-        return new OffsetTopicIdRequestMap(_metadata, topics.Count, _getConsumerTopics is null ? null : topics);
+        if (_getConsumerTopics is not null && retainedTopics is null)
+        {
+            // Fetch recovery releases its lock and another operation can reuse the pooled groups.
+            // Keep the names stable through backoff while each attempt captures fresh identities.
+            retainedTopics = topics.ToArray();
+            _metadata.RetainOffsetTopics(retainedTopics);
+        }
+
+        return new OffsetTopicIdRequestMap(_metadata, topics.Count);
     }
 
     internal static IEnumerable<string> GetConsumerTopics(
