@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Dekaf.Streams.Internal;
 using Dekaf.Streams.Internal.Runtime;
 using Microsoft.Extensions.Logging;
@@ -74,19 +75,20 @@ public sealed class KafkaStreams
             throw new InvalidOperationException("This KafkaStreams instance was already started.");
         }
 
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        KafkaClient client = Kafka.Connect(_config.BootstrapServers, builder =>
-        {
-            if (_config.LoggerFactory is not null)
-            {
-                builder.WithLoggerFactory(_config.LoggerFactory);
-            }
-
-            _config.ConfigureClient?.Invoke(builder);
-        });
-
         try
         {
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            KafkaClient client = Kafka.Connect(_config.BootstrapServers, builder =>
+            {
+                if (_config.LoggerFactory is not null)
+                {
+                    builder.WithLoggerFactory(_config.LoggerFactory);
+                }
+
+                _config.ConfigureClient?.Invoke(builder);
+            });
+            await using ConfiguredAsyncDisposable clientDisposal = client.ConfigureAwait(false);
+
             var threads = new Task[_config.ThreadCount];
             for (int i = 0; i < threads.Length; i++)
             {
@@ -95,17 +97,14 @@ public sealed class KafkaStreams
             }
 
             await Task.WhenAll(threads).ConfigureAwait(false);
-            Volatile.Write(ref _state, (int)KafkaStreamsState.Stopped);
         }
         catch
         {
             Volatile.Write(ref _state, (int)KafkaStreamsState.Failed);
             throw;
         }
-        finally
-        {
-            await client.DisposeAsync().ConfigureAwait(false);
-        }
+
+        Volatile.Write(ref _state, (int)KafkaStreamsState.Stopped);
     }
 
     // One failed thread stops the others: a partly running instance would hold tasks it cannot process.
