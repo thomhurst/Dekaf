@@ -20,18 +20,18 @@ public class ClientConfigurationInfoTests
         await Assert.That(info.BootstrapServers[1]).IsEqualTo("broker2:9092");
         await Assert.That(info.BootstrapControllers.Count).IsEqualTo(0);
         await Assert.That(info.ClientId).IsEqualTo("browser");
-        await Assert.That(info.AllowAutoTopicCreation).IsTrue();
+        await Assert.That(info.AllowAutoTopicCreation).IsFalse();
     }
 
     [Test]
-    public async Task AdminClientBuilder_WithAllowAutoTopicCreationFalse_DisablesAutoCreation()
+    public async Task AdminClientBuilder_WithAllowAutoTopicCreation_EnablesAutoCreation()
     {
         await using IAdminClient admin = new AdminClientBuilder()
             .WithBootstrapServers("localhost:9092")
-            .WithAllowAutoTopicCreation(false)
+            .WithAllowAutoTopicCreation(true)
             .Build();
 
-        await Assert.That(((IAdminClientConfigurationInfo)admin).AllowAutoTopicCreation).IsFalse();
+        await Assert.That(((IAdminClientConfigurationInfo)admin).AllowAutoTopicCreation).IsTrue();
     }
 
     [Test]

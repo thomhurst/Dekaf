@@ -71,7 +71,7 @@ public sealed class AdminClientTopicIdTests
     }
 
     [Test]
-    public async Task DescribeTopicsAsync_ByNameWithoutOptions_AllowsAutoTopicCreation()
+    public async Task DescribeTopicsAsync_ByNameWithoutOptions_DisablesAutoTopicCreation()
     {
         await using var context = new AdminTestContext();
         context.EnqueueMetadataResponse(MetadataResponseFor(Topic("orders", s_topicId, ErrorCode.None)));
@@ -79,8 +79,30 @@ public sealed class AdminClientTopicIdTests
         await context.Client.DescribeTopicsAsync(["orders"]);
 
         MetadataRequest request = context.MetadataRequests.Single();
-        await Assert.That(request.AllowAutoTopicCreation).IsTrue();
+        await Assert.That(request.AllowAutoTopicCreation).IsFalse();
         await Assert.That(request.Topics!.Single().Name).IsEqualTo("orders");
+    }
+
+    [Test]
+    public async Task DescribeTopicsAsync_SingleUseNames_ReturnsMissingTopic()
+    {
+        await using var context = new AdminTestContext();
+        context.EnqueueMetadataResponse(MetadataResponseFor(
+            Topic("missing", Guid.Empty, ErrorCode.UnknownTopicOrPartition)));
+        using var names = new StringReader("missing");
+
+        IEnumerable<string> ReadNames()
+        {
+            while (names.ReadLine() is { } name)
+            {
+                yield return name;
+            }
+        }
+
+        IReadOnlyDictionary<string, TopicDescription> result = await context.Client.DescribeTopicsAsync(ReadNames());
+
+        await Assert.That(context.MetadataRequests.Single().Topics!.Single().Name).IsEqualTo("missing");
+        await Assert.That(result["missing"].ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
     }
 
     [Test]
@@ -106,13 +128,15 @@ public sealed class AdminClientTopicIdTests
     }
 
     [Test]
-    public async Task DescribeTopicsAsync_ByNameAutoCreationUnset_UsesClientSetting()
+    [Arguments(null, false)]
+    [Arguments(true, true)]
+    public async Task DescribeTopicsAsync_ByName_UsesPerCallPreference(bool? allow, bool expected)
     {
         await using var context = new AdminTestContext();
 
-        await context.Client.DescribeTopicsAsync(["orders"], new DescribeTopicsOptions());
+        await context.Client.DescribeTopicsAsync(["orders"], new DescribeTopicsOptions { AllowAutoTopicCreation = allow });
 
-        await Assert.That(context.MetadataRequests.Single().AllowAutoTopicCreation).IsTrue();
+        await Assert.That(context.MetadataRequests.Single().AllowAutoTopicCreation).IsEqualTo(expected);
     }
 
     [Test]

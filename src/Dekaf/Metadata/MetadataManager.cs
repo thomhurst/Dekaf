@@ -2558,12 +2558,18 @@ public sealed class MetadataOptions
     /// <summary>
     /// Whether topic metadata lookups ask the broker to auto-create missing topics.
     /// The broker creates a topic only when its <c>auto.create.topics.enable</c> is also true.
-    /// Default is true, matching Java's <c>allow.auto.create.topics</c>.
+    /// Defaults to true for producer and consumer lookups. Admin topic descriptions default to false.
     /// </summary>
     public bool AllowAutoTopicCreation
     {
+        get => ConfiguredAllowAutoTopicCreation ?? true;
+        init => ConfiguredAllowAutoTopicCreation = value;
+    }
+
+    internal bool? ConfiguredAllowAutoTopicCreation
+    {
         get; init;
-    } = true;
+    }
 
     /// <summary>
     /// Strategy for recovering cluster metadata when all known brokers become unavailable.
