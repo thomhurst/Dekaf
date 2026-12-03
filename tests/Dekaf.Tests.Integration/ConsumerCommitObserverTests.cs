@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using Dekaf.Consumer;
+using Dekaf.Extensions.DependencyInjection;
 using Dekaf.Producer;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Dekaf.Tests.Integration;
 
@@ -11,13 +13,28 @@ namespace Dekaf.Tests.Integration;
 public class ConsumerCommitObserverTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     [Test]
-    public async Task CommitObserver_AutoCommit_ObservesPeriodicCommit()
+    public async Task CommitObserver_FromTypedConsumerOptions_ObservesPeriodicCommit()
     {
         string topic = await ProduceAsync(3).ConfigureAwait(false);
         var observer = new RecordingObserver();
 
-        await using IKafkaConsumer<string, string> consumer = await CreateConsumer(observer, TimeSpan.FromMilliseconds(100))
-            .BuildAsync().ConfigureAwait(false);
+        var options = new ConsumerOptions
+        {
+            BootstrapServers = [KafkaContainer.BootstrapServers],
+            GroupId = $"test-group-{Guid.NewGuid():N}",
+            AutoOffsetReset = AutoOffsetReset.Earliest,
+            AutoCommitIntervalMs = 100,
+            OffsetCommitMode = OffsetCommitMode.Auto,
+            CommitObserver = observer
+        };
+
+        var services = new ServiceCollection();
+        services.AddSingleton(GlobalTestSetup.GetLoggerFactory());
+        services.AddDekaf(builder => builder.AddConsumer<string, string>(options));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaConsumer<string, string> consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
+        await consumer.InitializeAsync().ConfigureAwait(false);
         consumer.Subscribe(topic);
         await ConsumeAsync(consumer, 3).ConfigureAwait(false);
 

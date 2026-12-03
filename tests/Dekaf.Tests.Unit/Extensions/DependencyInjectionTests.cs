@@ -14,6 +14,7 @@ using Dekaf.Security.Sasl;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using NSubstitute;
 
 namespace Dekaf.Tests.Unit.Extensions;
 
@@ -1727,6 +1728,7 @@ public class DependencyInjectionTests
     public async Task AddConsumer_WithTypedOptions_BindsOptions()
     {
         var services = new ServiceCollection();
+        IOffsetCommitObserver observer = Substitute.For<IOffsetCommitObserver>();
         Func<CancellationToken, ValueTask<SaslCredentials>> credentialProvider =
             _ => ValueTask.FromResult(new SaslCredentials("rotated-user", "rotated-password"));
         var filter = new RejectAllRecords();
@@ -1737,6 +1739,7 @@ public class DependencyInjectionTests
             GroupId = "typed-group",
             OffsetStoreTiming = OffsetStoreTiming.OnDelivery,
             RecordFilter = filter,
+            CommitObserver = observer,
             FetchMinBytes = 4096,
             DefaultApiTimeoutMs = 12_345,
             EnableAdaptiveConnections = false,
@@ -1762,6 +1765,7 @@ public class DependencyInjectionTests
         await Assert.That(boundOptions.GroupId).IsEqualTo("override-group");
         await Assert.That(boundOptions.OffsetStoreTiming).IsEqualTo(OffsetStoreTiming.OnDelivery);
         await Assert.That(boundOptions.RecordFilter).IsSameReferenceAs(filter);
+        await Assert.That(boundOptions.CommitObserver).IsSameReferenceAs(observer);
         await Assert.That(boundOptions.FetchMinBytes).IsEqualTo(4096);
         await Assert.That(boundOptions.DefaultApiTimeoutMs).IsEqualTo(12_345);
         await Assert.That(boundOptions.EnableAdaptiveConnections).IsFalse();
@@ -1843,6 +1847,19 @@ public class DependencyInjectionTests
                 .Throws<ArgumentOutOfRangeException>()
                 .WithMessageContaining("FetchMaxBytes");
         }
+    }
+
+    [Test]
+    public async Task AddConsumer_WithTypedOptionsWithoutCommitObserver_LeavesObserverNull()
+    {
+        var services = new ServiceCollection();
+        var options = new ConsumerOptions { BootstrapServers = ["localhost:9092"], GroupId = "typed-group" };
+        services.AddDekaf(builder => builder.AddConsumer<string, string>(options));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaConsumer<string, string> consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
+
+        await Assert.That(GetConsumerOptions(consumer).CommitObserver).IsNull();
     }
 
     [Test]
