@@ -176,6 +176,11 @@ public sealed partial class MetadataManager : IAsyncDisposable
         get; init;
     }
 
+    internal bool RefreshKnownTopicsOnly
+    {
+        get; init;
+    }
+
     public MetadataManager(
         IConnectionPool connectionPool,
         IEnumerable<string> bootstrapServers,
@@ -1360,8 +1365,8 @@ public sealed partial class MetadataManager : IAsyncDisposable
         {
             // Re-check cache after acquiring lock — another thread may have refreshed
             // the metadata we need while we were waiting for the lock, avoiding a
-            // redundant network request. When topics is null, this is an explicit
-            // full-cluster refresh (background/init) that should always hit the network.
+            // redundant network request. Routine refreshes must always fetch broker metadata,
+            // even when the producer has not looked up any topics yet.
             if (!forceRefresh && topics is not null && AllTopicsCached(topics))
             {
                 LogMetadataRefreshSkippedCacheHit();
@@ -1404,6 +1409,20 @@ public sealed partial class MetadataManager : IAsyncDisposable
         }
 
         return true;
+    }
+
+    private MetadataRequest CreateMetadataRequest(IEnumerable<string>? topics, bool allowAutoTopicCreation)
+    {
+        if (topics is not null)
+        {
+            return MetadataRequest.ForTopics(topics, allowAutoTopicCreation);
+        }
+
+        // Use the latest snapshot so the request includes completed lookups.
+        // Maintenance must not recreate a deleted topic or create a name used only for inspection.
+        return RefreshKnownTopicsOnly
+            ? MetadataRequest.ForTopics(_metadata.CaptureSnapshot().Topics.Keys, allowAutoTopicCreation: false)
+            : MetadataRequest.ForAllTopics();
     }
 
     private async ValueTask RefreshMetadataInternalAsync(
@@ -1468,10 +1487,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                         MetadataRequest.HighestSupportedVersion)
                     : _metadataApiVersion;
 
-                // Build metadata request
-                MetadataRequest request = topics is null
-                    ? MetadataRequest.ForAllTopics()
-                    : MetadataRequest.ForTopics(topics, allowAutoTopicCreation);
+                MetadataRequest request = CreateMetadataRequest(topics, allowAutoTopicCreation);
 
                 MetadataResponse response = await connection.SendAsync<MetadataRequest, MetadataResponse>(
                     request,
@@ -1533,9 +1549,8 @@ public sealed partial class MetadataManager : IAsyncDisposable
                     RegisterBroker(broker.NodeId, broker.Host, broker.Port);
                 }
 
-                // Topic-specific requests merge into the existing snapshot to preserve
-                // metadata for other topics. Full-cluster requests replace the snapshot.
-                // This matches the Java client's incremental metadata update behavior.
+                // A lookup merges its topics. A routine refresh covers the whole working set
+                // and replaces it, including when that set is empty.
                 _metadata.Update(response, mergeTopics: topics is not null);
 
                 UpdateMetadataClusterId(response.ClusterId);
@@ -1839,9 +1854,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                         MetadataRequest.HighestSupportedVersion)
                     : _metadataApiVersion;
 
-                MetadataRequest request = topics is null
-                    ? MetadataRequest.ForAllTopics()
-                    : MetadataRequest.ForTopics(topics, allowAutoTopicCreation);
+                MetadataRequest request = CreateMetadataRequest(topics, allowAutoTopicCreation);
 
                 MetadataResponse response = await connection.SendAsync<MetadataRequest, MetadataResponse>(
                     request,

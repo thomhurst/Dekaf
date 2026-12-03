@@ -5,6 +5,7 @@ using Dekaf.Networking;
 using Dekaf.Producer;
 using Dekaf.Protocol.Messages;
 using Dekaf.Serialization;
+using Microsoft.Extensions.Logging;
 
 namespace Dekaf.Tests.Integration;
 
@@ -14,6 +15,35 @@ namespace Dekaf.Tests.Integration;
 [Category("Producer")]
 public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
+    [Test]
+    public async Task StandaloneProducer_DiscoversTopicsOnFirstProduce(CancellationToken cancellationToken)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        var refreshedTopicCounts = new System.Collections.Concurrent.ConcurrentQueue<int>();
+        using var logs = new CapturingLoggerProvider(entry =>
+        {
+            if (entry.CategoryName == typeof(Dekaf.Metadata.MetadataManager).FullName
+                && entry.TryGetProperty("TopicCount", out int count))
+            {
+                refreshedTopicCounts.Enqueue(count);
+            }
+        });
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder =>
+            builder.SetMinimumLevel(LogLevel.Debug).AddProvider(logs));
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithLoggerFactory(loggerFactory)
+            .BuildAsync(cancellationToken);
+
+        await Assert.That(refreshedTopicCounts.ToArray()).IsEquivalentTo([0]);
+
+        RecordMetadata delivered = await producer.ProduceAsync(topic, "key", "value", cancellationToken);
+
+        await Assert.That(delivered.Topic).IsEqualTo(topic);
+        await Assert.That(delivered.Offset).IsGreaterThanOrEqualTo(0);
+        await Assert.That(refreshedTopicCounts.ToArray()).Contains(1);
+    }
+
     [Test]
     public async Task GetPartitionsForAsync_ReturnsBrokerMetadata()
     {

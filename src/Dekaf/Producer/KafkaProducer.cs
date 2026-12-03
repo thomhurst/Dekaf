@@ -656,7 +656,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             connectionPool,
             options.BootstrapServers,
             options: metadataOptions,
-            logger: loggerFactory?.CreateLogger<MetadataManager>());
+            logger: loggerFactory?.CreateLogger<MetadataManager>())
+        {
+            RefreshKnownTopicsOnly = true
+        };
 
         return (connectionPool, metadataManager, telemetryMetricCollector);
     }
