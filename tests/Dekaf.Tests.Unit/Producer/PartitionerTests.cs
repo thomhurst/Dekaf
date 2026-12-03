@@ -81,6 +81,32 @@ public class DefaultPartitionerTests
     }
 
     [Test]
+    public async Task Partition_ReusesRepartitionTopicMembershipAcrossPartitionCountChanges()
+    {
+        const string RepartitionTopic = "internal-repartition";
+        int lookups = 0;
+        var partitioner = new DefaultPartitioner
+        {
+            HashEmptyKeysForTopic = topic =>
+            {
+                lookups++;
+                return topic == RepartitionTopic;
+            }
+        };
+        var sticky = (IUniformStickyPartitioner)partitioner;
+
+        foreach (int count in new[] { 3, 7, 12 })
+        {
+            await Assert.That(partitioner.Partition(RepartitionTopic, [], keyIsNull: false, count))
+                .IsEqualTo(Murmur2.Partition([], count));
+            await Assert.That(sticky.UsesStickyPartition(RepartitionTopic, [], keyIsNull: false)).IsFalse();
+        }
+
+        await Assert.That(lookups).IsEqualTo(1);
+        await Assert.That(sticky.UsesStickyPartition(Topic, [], keyIsNull: false)).IsTrue();
+    }
+
+    [Test]
     public async Task OnBatchComplete_ChangesPartition()
     {
         var partitioner = new DefaultPartitioner();

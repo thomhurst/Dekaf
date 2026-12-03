@@ -130,11 +130,14 @@ internal sealed class StickyPartitionTracker
 
     public void OnRecordAppended(string topic, int partition, int bytes, int partitionCount, int stickyBatchSize)
     {
-        if (bytes <= 0 || partitionCount <= 1)
+        if (partitionCount > 1 && bytes > 0)
         {
-            return;
+            RecordStickyBytes(topic, partition, bytes, partitionCount, stickyBatchSize);
         }
+    }
 
+    private void RecordStickyBytes(string topic, int partition, int bytes, int partitionCount, int stickyBatchSize)
+    {
         StickyPartitionState state = GetOrCreateStateWithPartition(topic, partition);
         while (true)
         {
@@ -701,6 +704,7 @@ public sealed class DefaultPartitioner : IPartitioner, IBatchCompletionAwarePart
     private readonly StickyPartitionTracker _stickyPartitionTracker;
     private readonly int _stickyBatchSize;
     private readonly bool _ignoreKeys;
+    private string? _lastRepartitionTopic;
 
     internal Func<string, bool>? HashEmptyKeysForTopic
     {
@@ -738,6 +742,7 @@ public sealed class DefaultPartitioner : IPartitioner, IBatchCompletionAwarePart
             clientRack);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int Partition(string topic, ReadOnlySpan<byte> key, bool keyIsNull, int partitionCount)
     {
         if (partitionCount == 1)
@@ -751,7 +756,7 @@ public sealed class DefaultPartitioner : IPartitioner, IBatchCompletionAwarePart
         }
 
         // Kafka-compatible Murmur2 partitioning for keyed messages.
-        return Murmur2.Partition(key, partitionCount);
+        return key.IsEmpty ? Murmur2.PartitionEmptyKey(partitionCount) : Murmur2.Partition(key, partitionCount);
     }
 
     /// <summary>
@@ -789,8 +794,24 @@ public sealed class DefaultPartitioner : IPartitioner, IBatchCompletionAwarePart
 
     private bool UsesStickyPartition(string topic, ReadOnlySpan<byte> key, bool keyIsNull)
     {
-        // Streams repartition topics must keep even a zero-byte serialized key on its hash partition.
-        return _ignoreKeys || keyIsNull || (key.IsEmpty && HashEmptyKeysForTopic?.Invoke(topic) != true);
+        return _ignoreKeys || keyIsNull || (key.IsEmpty && !IsRepartitionTopic(topic));
+    }
+
+    private bool IsRepartitionTopic(string topic)
+    {
+        // The topology is immutable. A concurrent writer can only evict a confirmed match.
+        if (_lastRepartitionTopic is { } cached && ReferenceEquals(topic, cached))
+        {
+            return true;
+        }
+
+        if (HashEmptyKeysForTopic?.Invoke(topic) != true)
+        {
+            return false;
+        }
+
+        _lastRepartitionTopic = topic;
+        return true;
     }
 }
 
@@ -1120,6 +1141,12 @@ internal static class Murmur2
     private const int M = 0x5bd1e995;
     private const int R = 24;
     private const uint PositiveMask = 0x7fff_ffff;
+    private static readonly uint s_positiveEmptyKeyHash = Hash([]) & PositiveMask;
+
+    public static int PartitionEmptyKey(int partitionCount)
+    {
+        return (int)(s_positiveEmptyKeyHash % (uint)partitionCount);
+    }
 
     public static int Partition(ReadOnlySpan<byte> key, int partitionCount)
     {
