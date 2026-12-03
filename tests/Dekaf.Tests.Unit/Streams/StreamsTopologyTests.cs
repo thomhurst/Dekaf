@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using Dekaf.Serialization;
 using Dekaf.Streams;
 using Dekaf.Streams.Testing;
@@ -8,6 +9,30 @@ public sealed class StreamsTopologyTests
 {
     private static readonly ISerde<string> s_text = Serializers.String;
     private static readonly ISerde<long> s_long = Serializers.Int64;
+
+    [Test]
+    [Arguments(true, false, false)]
+    [Arguments(false, true, false)]
+    [Arguments(true, true, true)]
+    public async Task InputTopic_PipesSerializerHeadersWithTheRecord(bool writeKeyHeader, bool writeValueHeader, bool supplyHeaders)
+    {
+        var builder = new StreamsBuilder("app");
+        builder.Stream("in", s_text, s_text).ToTopic("out", s_text, s_text);
+        using var driver = new TopologyTestDriver(builder.Build());
+        TestInputTopic<string, string> input = driver.CreateInputTopic<string, string>(
+            "in",
+            writeKeyHeader ? new HeaderWritingSerializer("key") : s_text,
+            writeValueHeader ? new HeaderWritingSerializer("value") : s_text);
+        Headers? headers = supplyHeaders ? Headers.Create("original", "caller") : null;
+
+        input.Pipe("k", "v", headers: headers);
+
+        Record<string, string> record = driver.CreateOutputTopic("out", s_text, s_text).ReadAll().Single();
+        await Assert.That(record.Headers?.GetFirstAsString("key")).IsEqualTo(writeKeyHeader ? "k" : null);
+        await Assert.That(record.Headers?.GetFirstAsString("value")).IsEqualTo(writeValueHeader ? "v" : null);
+        await Assert.That(record.Headers?.GetFirstAsString("original")).IsEqualTo(supplyHeaders ? "caller" : null);
+        await Assert.That(headers?.Count ?? 0).IsEqualTo(supplyHeaders ? 1 : 0);
+    }
 
     [Test]
     public async Task StatelessOperators_TransformAndRouteRecords()
@@ -44,6 +69,123 @@ public sealed class StreamsTopologyTests
         await Assert.That(records.Select(static r => (r.Key, r.Value, r.Timestamp)))
             .IsEquivalentTo([("k1", 2L, 5L), ("k1", 2L, 5L), ("k3", 6L, 7L)]);
         await Assert.That(peeked).IsEquivalentTo(["to", "be", "merged"]);
+    }
+
+    [Test]
+    public async Task OutputTopic_SnapshotsHeadersWhenEachRecordIsWritten()
+    {
+        var builder = new StreamsBuilder("app");
+        builder.Stream("in", s_text, s_text).ToTopic("out", s_text, s_text);
+        using var driver = new TopologyTestDriver(builder.Build());
+        TestInputTopic<string, string> input = driver.CreateInputTopic("in", s_text, s_text);
+        byte[] bytes = [(byte)'a'];
+        Headers headers = Headers.Create("tag", bytes).Add("tag", (byte[]?)null).Add("tag", Array.Empty<byte>());
+
+        input.Pipe("k", "first", headers: headers);
+        bytes[0] = (byte)'b';
+        headers.Add("later", "added");
+        input.Pipe("k", "second", headers: headers);
+
+        IReadOnlyList<Record<string, string>> records = driver.CreateOutputTopic("out", s_text, s_text).ReadAll();
+        Headers first = records[0].Headers!;
+        await Assert.That(first.Count).IsEqualTo(3);
+        await Assert.That(first[0].GetValueAsString()).IsEqualTo("a");
+        await Assert.That(first[1].IsValueNull).IsTrue();
+        await Assert.That(first[2].GetValueAsString()).IsEqualTo(string.Empty);
+        await Assert.That(records[1].Headers![0].GetValueAsString()).IsEqualTo("b");
+        await Assert.That(records[1].Headers!.GetFirstAsString("later")).IsEqualTo("added");
+    }
+
+    [Test]
+    public async Task RepartitionTopic_RetainsHeadersWhenDownstreamProcessorChangesThem()
+    {
+        var builder = new StreamsBuilder("app");
+        builder.Stream("in", s_text, s_text)
+            .Repartition("by-key", s_text, s_text)
+            .Process<string, string, string>("edit", s_text,
+                static (in Record<string, string> record, IValueState<string> _, IForwarder<string, string> output) =>
+                {
+                    record.Headers!.Remove("stage").Add("stage", "downstream");
+                    output.Forward(in record);
+                })
+            .ToTopic("out", s_text, s_text);
+
+        using var driver = new TopologyTestDriver(builder.Build());
+        driver.CreateInputTopic("in", s_text, s_text).Pipe("k", "v", headers: Headers.Create("stage", "source"));
+
+        Record<string, string> repartitioned = driver.CreateOutputTopic("app-by-key-repartition", s_text, s_text).ReadAll().Single();
+        Record<string, string> output = driver.CreateOutputTopic("out", s_text, s_text).ReadAll().Single();
+        await Assert.That(repartitioned.Headers!.GetFirstAsString("stage")).IsEqualTo("source");
+        await Assert.That(output.Headers!.GetFirstAsString("stage")).IsEqualTo("downstream");
+    }
+
+    [Test]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    [Arguments(true, true)]
+    public async Task ToTopic_SerializersWriteHeadersForTheirOwnOutput(bool keyWrites, bool valueWrites)
+    {
+        var builder = new StreamsBuilder("app");
+        IStream<string, string> source = builder.Stream("in", s_text, s_text);
+        var writer = new HeaderWritingSerde();
+        source.ToTopic("out", keyWrites ? writer : s_text, valueWrites ? writer : s_text);
+        source.ToTopic("copy", s_text, s_text);
+
+        using var driver = new TopologyTestDriver(builder.Build());
+        TestInputTopic<string, string> input = driver.CreateInputTopic("in", s_text, s_text);
+        var original = Headers.Create("source", "original");
+        input.Pipe("first", "one");
+        input.Pipe("second", "two", headers: original);
+
+        IReadOnlyList<Record<string, string>> output = driver.CreateOutputTopic("out", s_text, s_text).ReadAll();
+        await Assert.That(output[0].Headers!.GetFirstAsString("key")).IsEqualTo(keyWrites ? "first" : null);
+        await Assert.That(output[0].Headers!.GetFirstAsString("value")).IsEqualTo(valueWrites ? "one" : null);
+        await Assert.That(output[1].Headers!.GetFirstAsString("key")).IsEqualTo(keyWrites ? "second" : null);
+        await Assert.That(output[1].Headers!.GetFirstAsString("value")).IsEqualTo(valueWrites ? "two" : null);
+        await Assert.That(output[1].Headers!.GetFirstAsString("source")).IsEqualTo("original");
+
+        IReadOnlyList<Record<string, string>> copies = driver.CreateOutputTopic("copy", s_text, s_text).ReadAll();
+        await Assert.That(copies[0].Headers).IsNull();
+        Headers sibling = copies[1].Headers!;
+        await Assert.That(sibling.Count).IsEqualTo(1);
+        await Assert.That(sibling.GetFirstAsString("source")).IsEqualTo("original");
+        await Assert.That(original.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task ToTopic_WindowedSerdePreservesInnerKeyHeaders()
+    {
+        var builder = new StreamsBuilder("app");
+        ISerde<Windowed<string>> windowed = WindowedSerde.Create(new HeaderWritingSerde(), TimeSpan.FromSeconds(1));
+        builder.Stream("in", s_text, s_text)
+            .SelectKey(static (key, _) => new Windowed<string>(key, 0, 1_000))
+            .ToTopic("out", windowed, s_text);
+
+        using var driver = new TopologyTestDriver(builder.Build());
+        driver.CreateInputTopic("in", s_text, s_text).Pipe("k", "v");
+
+        Record<Windowed<string>, string> output = driver.CreateOutputTopic("out", windowed, s_text).ReadAll().Single();
+        await Assert.That(output.Key.Key).IsEqualTo("k");
+        await Assert.That(output.Headers!.GetFirstAsString("key")).IsEqualTo("k");
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task ToTopic_NullComponentSkipsItsHeaderProducingSerializer(bool keyIsNull)
+    {
+        var builder = new StreamsBuilder("app");
+        var writer = new HeaderWritingSerde();
+        builder.Stream("in", s_text, s_text)
+            .ToTopic("out", keyIsNull ? writer : s_text, keyIsNull ? s_text : writer);
+
+        using var driver = new TopologyTestDriver(builder.Build());
+        driver.CreateInputTopic("in", s_text, s_text).Pipe(keyIsNull ? null! : "key", keyIsNull ? "value" : null!);
+
+        Record<string, string> record = driver.CreateOutputTopic("out", s_text, s_text).ReadAll().Single();
+        await Assert.That(record.IsKeyNull).IsEqualTo(keyIsNull);
+        await Assert.That(record.IsValueNull).IsEqualTo(!keyIsNull);
+        await Assert.That(record.Headers).IsNull();
     }
 
     [Test]
@@ -193,6 +335,52 @@ public sealed class StreamsTopologyTests
     }
 
     [Test]
+    [Arguments(1, long.MaxValue)]
+    [Arguments(2, long.MaxValue - 1)]
+    public async Task WindowCount_OverflowingWindowEndPreservesOpenWindow(int sizeMs, long timestamp)
+    {
+        // With size 2 the record also belongs to an older window whose end fits.
+        var windows = TimeWindows.Hopping(TimeSpan.FromMilliseconds(sizeMs), TimeSpan.FromMilliseconds(1));
+        using var driver = CreateWindowCountDriver(windows);
+        TestInputTopic<string, string> input = driver.CreateInputTopic("clicks", s_text, s_text);
+        TestOutputTopic<Windowed<string>, long> output = driver.CreateOutputTopic("out", WindowedSerde.Create(s_text, windows.Size), s_long);
+
+        input.Pipe("u", "x", timestamp: 0);
+        input.Pipe("u", "x", timestamp);
+        input.Pipe("u", "x", timestamp: 0);
+
+        await Assert.That(output.ReadAll().Select(static r => (r.Key.Start, r.Value)))
+            .IsEquivalentTo([(0L, 1L), (0L, 2L)]);
+        await Assert.That(driver.DroppedRecordCount).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(1)]
+    [Arguments(7)]
+    public async Task TumblingWindow_AcceptsWindowEndingAtMaxTimestamp(int sizeMs)
+    {
+        var windows = TimeWindows.Tumbling(TimeSpan.FromMilliseconds(sizeMs));
+        using var driver = CreateWindowCountDriver(windows);
+        driver.CreateInputTopic("clicks", s_text, s_text).Pipe("u", "x", timestamp: long.MaxValue - 1);
+
+        Record<Windowed<string>, long> record = driver.CreateOutputTopic("out", WindowedSerde.Create(s_text, windows.Size), s_long).ReadAll().Single();
+        await Assert.That((record.Key.Start, record.Key.End, record.Value)).IsEqualTo((long.MaxValue - sizeMs, long.MaxValue, 1L));
+        await Assert.That(driver.DroppedRecordCount).IsEqualTo(0);
+    }
+
+    private static TopologyTestDriver CreateWindowCountDriver(TimeWindows windows)
+    {
+        var builder = new StreamsBuilder("app");
+        builder.Stream("clicks", s_text, s_text)
+            .GroupByKey()
+            .WindowedBy(windows)
+            .Count("clicks-per-window")
+            .ToStream()
+            .ToTopic("out", WindowedSerde.Create(s_text, windows.Size), s_long);
+        return new TopologyTestDriver(builder.Build());
+    }
+
+    [Test]
     public async Task EmitOnClose_ForwardsEachWindowOnceWhenItCloses()
     {
         var builder = new StreamsBuilder("app");
@@ -221,7 +409,12 @@ public sealed class StreamsTopologyTests
         await Assert.That(closed[0].Timestamp).IsEqualTo(9_999);
 
         // Four updates, the record of how far windows are closed, and a tombstone per closed entry.
-        IReadOnlyList<Record<Windowed<string>, long>> changelog = driver.CreateOutputTopic("app-final-counts-changelog", serde, s_long).ReadAll();
+        IReadOnlyList<Record<ReadOnlyMemory<byte>, long>> changelog =
+            driver.CreateOutputTopic("app-final-counts-changelog", Serializers.RawBytes, s_long).ReadAll();
+        byte[] closedThroughKey = new byte[sizeof(long)];
+        BinaryPrimitives.WriteInt64BigEndian(closedThroughKey, long.MaxValue);
+
+        await Assert.That(changelog.Count(record => record.Key.Span.SequenceEqual(closedThroughKey))).IsEqualTo(1);
         await Assert.That(changelog.Count).IsEqualTo(7);
         await Assert.That(changelog.Count(static record => record.IsValueNull)).IsEqualTo(2);
     }
@@ -279,6 +472,30 @@ public sealed class StreamsTopologyTests
             .IsEquivalentTo(["first", "other", "second"]);
         await Assert.That(driver.GetKeyValueStore<string, long>("dedupe").TryGet("a", out long last)).IsTrue();
         await Assert.That(last).IsEqualTo(11);
+    }
+
+    [Test]
+    public async Task StatefulHandler_CountsSkippedNullKeys()
+    {
+        var builder = new StreamsBuilder("app");
+        int calls = 0;
+        builder.Stream("events", s_text, s_text)
+            .Process<long, string, string>(
+                "tracked",
+                s_long,
+                (in Record<string, string> record, IValueState<long> state, IForwarder<string, string> output) => calls++);
+
+        using var driver = new TopologyTestDriver(builder.Build());
+        TestInputTopic<string, string> input = driver.CreateInputTopic("events", s_text, s_text);
+        input.Pipe(null!, "skipped");
+
+        await Assert.That(calls).IsEqualTo(0);
+        await Assert.That(driver.DroppedRecordCount).IsEqualTo(1);
+
+        input.Pipe("key", "handled");
+
+        await Assert.That(calls).IsEqualTo(1);
+        await Assert.That(driver.DroppedRecordCount).IsEqualTo(1);
     }
 
     [Test]
@@ -420,16 +637,58 @@ public sealed class StreamsTopologyTests
     }
 
     [Test]
+    public async Task WithGrace_RejectsNegativeTicksAndAcceptsZeroAndOneMillisecond()
+    {
+        var windows = TimeWindows.Tumbling(TimeSpan.FromSeconds(1));
+        var oneMillisecond = TimeSpan.FromMilliseconds(1);
+
+        await Assert.That(() => windows.WithGrace(TimeSpan.FromTicks(-1))).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(windows.WithGrace(TimeSpan.Zero).Grace).IsEqualTo(TimeSpan.Zero);
+        await Assert.That(windows.WithGrace(oneMillisecond).Grace).IsEqualTo(oneMillisecond);
+    }
+
+    [Test]
+    [Arguments(-1L)]
+    [Arguments(0L)]
+    [Arguments(TimeSpan.TicksPerMillisecond - 1)]
+    public async Task WindowedSerde_RejectsSizesBelowOneMillisecond(long ticks)
+    {
+        await Assert.That(() => WindowedSerde.Create(s_text, TimeSpan.FromTicks(ticks))).Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
     public async Task WindowedSerde_WritesTheKeyThenTheBigEndianWindowStart()
     {
-        ISerde<Windowed<string>> serde = WindowedSerde.Create(s_text, TimeSpan.FromSeconds(10));
+        ISerde<Windowed<string>> serde = WindowedSerde.Create(s_text, TimeSpan.FromMilliseconds(1));
         var buffer = new System.Buffers.ArrayBufferWriter<byte>();
         var context = new SerializationContext { Topic = "t", Component = SerializationComponent.Key };
-        serde.Serialize(new Windowed<string>("ab", 258, 10_258), ref buffer, context);
+        serde.Serialize(new Windowed<string>("ab", 258, 259), ref buffer, context);
 
         await Assert.That(buffer.WrittenSpan.ToArray()).IsEquivalentTo(new byte[] { (byte)'a', (byte)'b', 0, 0, 0, 0, 0, 0, 1, 2 });
-        await Assert.That(serde.Deserialize(buffer.WrittenMemory, context)).IsEqualTo(new Windowed<string>("ab", 258, 10_258));
+        await Assert.That(serde.Deserialize(buffer.WrittenMemory, context)).IsEqualTo(new Windowed<string>("ab", 258, 259));
         await Assert.That(() => serde.Deserialize(new byte[3], context)).Throws<StreamsException>();
+    }
+
+    [Test]
+    public async Task WindowedSerde_DeserializesTheLargestRepresentableWindowEnd()
+    {
+        ISerde<Windowed<string>> serde = WindowedSerde.Create(s_text, TimeSpan.FromMilliseconds(1));
+        byte[] bytes = new byte[sizeof(long)];
+        BinaryPrimitives.WriteInt64BigEndian(bytes, long.MaxValue - 1);
+
+        Windowed<string> window = serde.Deserialize(bytes, default);
+
+        await Assert.That(window).IsEqualTo(new Windowed<string>(string.Empty, long.MaxValue - 1, long.MaxValue));
+    }
+
+    [Test]
+    public async Task WindowedSerde_RejectsAnUnrepresentableWindowEnd()
+    {
+        ISerde<Windowed<string>> serde = WindowedSerde.Create(s_text, TimeSpan.FromMilliseconds(1));
+        byte[] bytes = new byte[sizeof(long)];
+        BinaryPrimitives.WriteInt64BigEndian(bytes, long.MaxValue);
+
+        await Assert.That(() => serde.Deserialize(bytes, default)).Throws<StreamsException>();
     }
 
     [Test]
@@ -559,6 +818,36 @@ public sealed class StreamsTopologyTests
 
         await Assert.That(() => stream.Merge(foreignStream)).Throws<TopologyException>();
         await Assert.That(() => stream.Join(foreignTable, static (left, right) => left + right)).Throws<TopologyException>();
+    }
+
+    private sealed class HeaderWritingSerializer(string headerName) : ISerializer<string>, IRecordHeaderSerializer
+    {
+        public bool ProducesRecordHeaders => true;
+
+        public void Serialize<TWriter>(string value, ref TWriter destination, SerializationContext context)
+            where TWriter : System.Buffers.IBufferWriter<byte>, allows ref struct
+        {
+            (context.Headers ?? throw new InvalidOperationException("Missing input headers.")).Add(headerName, value);
+            s_text.Serialize(value, ref destination, context);
+        }
+    }
+
+    private sealed class HeaderWritingSerde : ISerde<string>, IRecordHeaderSerializer
+    {
+        public bool ProducesRecordHeaders => true;
+
+        public void Serialize<TWriter>(string value, ref TWriter destination, SerializationContext context)
+            where TWriter : System.Buffers.IBufferWriter<byte>, allows ref struct
+        {
+            Headers headers = context.Headers ?? throw new InvalidOperationException("Missing sink headers");
+            headers.Add(context.Component == SerializationComponent.Key ? "key" : "value", value);
+            s_text.Serialize(value, ref destination, context);
+        }
+
+        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return s_text.Deserialize(data, context);
+        }
     }
 
     private sealed class RecordingSerde : ISerde<string>

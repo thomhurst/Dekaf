@@ -72,7 +72,6 @@ public class TlsKafkaContainer : IAsyncInitializer, IAsyncDisposable
         _certGenerator = new TestCertificateGenerator();
 
         Console.WriteLine("[TlsKafkaContainer] Starting TLS-enabled Kafka container...");
-        int stableHostPort = GetFreeTcpPort();
 
         // Container paths for certificate files
         const string ContainerCertDir = "/etc/kafka/secrets";
@@ -89,7 +88,7 @@ public class TlsKafkaContainer : IAsyncInitializer, IAsyncDisposable
         TestCertificateGenerator.ExportCertificateToPemFile(_certGenerator.ServerCertificate, serverCertPemPath);
         File.WriteAllText(serverKeyPemPath, _certGenerator.ServerPrivateKeyPem);
 
-        _container = new KafkaBuilder("apache/kafka:4.0.2")
+        KafkaBuilder builder = new KafkaBuilder("apache/kafka:4.0.2")
             .WithVendor(KafkaVendor.ApacheSoftwareFoundation) // see KafkaTestContainer
             .WithEnvironment("KAFKA_HEAP_OPTS", "-Xmx512m -Xms512m")
             // SSL listener configuration
@@ -120,15 +119,19 @@ public class TlsKafkaContainer : IAsyncInitializer, IAsyncDisposable
             .WithResourceMapping(File.ReadAllBytes(_certGenerator.ServerTruststorePath), FilePath.Of(TruststoreContainerPath))
             .WithResourceMapping(File.ReadAllBytes(_certGenerator.ClientCertPemPath), FilePath.Of(ClientCertContainerPath))
             .WithResourceMapping(File.ReadAllBytes(_certGenerator.ClientKeyPemPath), FilePath.Of(ClientKeyContainerPath))
-            // Docker may assign a different ephemeral host port after stop/start. A fixed host
-            // binding keeps existing clients' advertised endpoint valid across certificate rotation.
-            .WithPortBinding(stableHostPort, KafkaContainerPort)
-            .WithCommand(KafkaTestContainer.StartupCommandOverride)
-            .Build();
+            .WithCommand(KafkaTestContainer.StartupCommandOverride);
 
-        await _container.StartAsync();
-
-        BootstrapServers = _container.GetBootstrapAddress();
+        // Rotation restarts the broker on the same endpoint. Choose a fresh fixed
+        // binding if Docker loses the port race during initial startup.
+        await ContainerStartupRetry.RunAsync(
+            async () =>
+            {
+                _container = builder.WithPortBinding(GetFreeTcpPort(), KafkaContainerPort).Build();
+                await _container.StartAsync();
+                BootstrapServers = _container.GetBootstrapAddress();
+            },
+            DisposeContainerAsync,
+            ContainerStartupRetry.IsPortBindingCollision);
 
         Console.WriteLine($"[TlsKafkaContainer] TLS Kafka started at {BootstrapServers}");
 
@@ -329,13 +332,18 @@ public class TlsKafkaContainer : IAsyncInitializer, IAsyncDisposable
         throw new InvalidOperationException($"Topic '{topicName}' did not appear in metadata within {timeoutSeconds}s");
     }
 
-    public async ValueTask DisposeAsync()
+    private async ValueTask DisposeContainerAsync()
     {
         if (_container is not null)
         {
             await _container.DisposeAsync();
+            _container = null;
         }
+    }
 
+    public async ValueTask DisposeAsync()
+    {
+        await DisposeContainerAsync();
         _certGenerator?.Dispose();
         GC.SuppressFinalize(this);
     }

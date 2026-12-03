@@ -5,6 +5,12 @@ namespace Dekaf.Streams.Internal;
 /// <summary>Receives every record a task produces: sink output, repartition records and changelog writes.</summary>
 internal interface IRecordCollector
 {
+    /// <summary>Provides empty headers for one output record. A collector that retains records gives each its own collection.</summary>
+    Headers GetWritableHeaders()
+    {
+        return new Headers();
+    }
+
     /// <param name="partition">The target partition, or -1 to partition by key.</param>
     void Send(
         string topic,
@@ -249,14 +255,9 @@ internal sealed class StreamTask : IDisposable
                 }
             }
         }
-        catch
+        catch (Exception initializationFailure)
         {
-            // A store engine or a processor's Init failed: close what was opened, or its files stay locked.
-            foreach (IDisposable disposable in builder.Disposables)
-            {
-                disposable.Dispose();
-            }
-
+            DisposeStores(builder.Disposables, initializationFailure);
             throw;
         }
 
@@ -309,10 +310,28 @@ internal sealed class StreamTask : IDisposable
 
     public void Dispose()
     {
-        foreach (IDisposable disposable in _disposables)
+        DisposeStores(_disposables);
+    }
+
+    private static void DisposeStores(List<IDisposable> stores, Exception? initializationFailure = null)
+    {
+        List<Exception>? failures = null;
+
+        foreach (IDisposable store in stores)
         {
-            disposable.Dispose();
+            try
+            {
+                store.Dispose();
+            }
+            catch (Exception exception)
+            {
+                (failures ??= []).Add(exception);
+            }
         }
+
+        stores.Clear();
+
+        CleanupFailures.ThrowIfAny(failures, initializationFailure);
     }
 
     private void HandleError(Exception exception, string topic, in RawRecord record)

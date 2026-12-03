@@ -117,7 +117,10 @@ public sealed partial class AdminClient :
             _connectionPool,
             options.BootstrapServers,
             options: metadataOptions,
-            logger: loggerFactory?.CreateLogger<MetadataManager>());
+            logger: loggerFactory?.CreateLogger<MetadataManager>())
+        {
+            RefreshBrokersOnly = true
+        };
         if (options.BootstrapControllers.Count > 0)
         {
             _controllerMetadataManager = new ControllerMetadataManager(
@@ -711,13 +714,27 @@ public sealed partial class AdminClient :
         return null;
     }
 
+    private ValueTask RefreshRoutingMetadataAsync(IEnumerable<string> names, CancellationToken cancellationToken)
+    {
+        // Shared clients refresh their routing metadata through the owning KafkaClient.
+        if (!_metadataManager.RefreshBrokersOnly)
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        HashSet<string> topics = names.ToHashSet(StringComparer.Ordinal);
+        return topics.Count == 0
+            ? ValueTask.CompletedTask
+            : _metadataManager.RefreshTopicMetadataAsync(topics, allowAutoTopicCreation: false, cancellationToken);
+    }
+
     private async ValueTask<bool> TopicMatchesPartitionExpansionAsync(
         CreatePartitionsTopic requested,
         CancellationToken cancellationToken)
     {
-        await _metadataManager.RefreshMetadataAsync(
+        await _metadataManager.RefreshTopicMetadataAsync(
             [requested.Name],
-            forceRefresh: true,
+            allowAutoTopicCreation: false,
             cancellationToken: cancellationToken).ConfigureAwait(false);
 
         TopicInfo? topic = _metadataManager.Metadata.GetTopic(requested.Name);
@@ -878,8 +895,7 @@ public sealed partial class AdminClient :
             pending = [];
         }, cancellationToken, budgetMs).ConfigureAwait(false);
 
-        // Refresh metadata so deleted topics are no longer visible in ListTopicsAsync
-        await RefreshMetadataAfterMutationAsync(startedAt, budgetMs, cancellationToken).ConfigureAwait(false);
+        await RefreshMetadataAfterMutationAsync(names, startedAt, budgetMs, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -990,25 +1006,25 @@ public sealed partial class AdminClient :
             }
         }, cancellationToken, budgetMs).ConfigureAwait(false);
 
-        await RefreshMetadataAfterMutationAsync(startedAt, budgetMs, cancellationToken).ConfigureAwait(false);
+        // Only cached IDs have name-based routes to update after a delete.
+        string[] cachedNames = ids.Select(id => Metadata.GetTopic(id)?.Name).OfType<string>().ToArray();
+        await RefreshMetadataAfterMutationAsync(cachedNames, startedAt, budgetMs, cancellationToken).ConfigureAwait(false);
     }
 
     public async ValueTask<IReadOnlyList<TopicListing>> ListTopicsAsync(
         ListTopicsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        // Like Java's listTopics, ask the cluster every call instead of serving the cached snapshot,
-        // which only refreshes in the background: topics another client created or deleted would
-        // otherwise stay hidden or listed until then. A first call's initialization already ran a
-        // full-cluster refresh, so it is not repeated. The round trip retries transient failures
-        // within the API timeout, like the other admin requests.
+        // Broker discovery on a fresh standalone client returns no topic metadata.
+        // Ask for the complete list even when this operation initialized the client.
         await WithRetryAsync(async attemptToken =>
         {
-            bool wasInitialized = _metadataManager.Metadata.LastRefreshed != default;
+            bool needsListing = _metadataManager.RefreshBrokersOnly || Metadata.LastRefreshed != default;
             await EnsureInitializedAsync(attemptToken, nameof(ListTopicsAsync)).ConfigureAwait(false);
-            if (wasInitialized)
+            if (needsListing)
             {
-                await _metadataManager.RefreshMetadataAsync(attemptToken).ConfigureAwait(false);
+                await _metadataManager.RefreshMetadataAsync(topics: null, forceRefresh: true, cancellationToken: attemptToken)
+                    .ConfigureAwait(false);
             }
         }, cancellationToken).ConfigureAwait(false);
 
@@ -2024,6 +2040,7 @@ public sealed partial class AdminClient :
         return await WithRetryAsync<IReadOnlyDictionary<TopicPartition, DescribeProducersResultInfo>>(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
+            await RefreshRoutingMetadataAsync(partitionList.Select(static tp => tp.Topic), attemptToken).ConfigureAwait(false);
             var partitionsByLeader = new Dictionary<int, List<DescribeProducersRequestTopic>>();
 
             foreach (TopicPartition topicPartition in partitionList)
@@ -2326,6 +2343,7 @@ public sealed partial class AdminClient :
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
             TopicPartition topicPartition = transaction.TopicPartition;
+            await RefreshRoutingMetadataAsync([topicPartition.Topic], attemptToken).ConfigureAwait(false);
             BrokerNode? leaderNode = _metadataManager.Metadata.GetPartitionLeader(topicPartition.Topic, topicPartition.Partition);
             if (leaderNode is null)
             {
@@ -2759,12 +2777,12 @@ public sealed partial class AdminClient :
                 OffsetCommitRequest.LowestSupportedVersion,
                 OffsetCommitRequest.HighestSupportedVersion);
 
-            OffsetTopicIdRequestMap? topicIdMap = apiVersion >= OffsetCommitRequest.TopicIdVersion
-                ? new OffsetTopicIdRequestMap(_metadataManager.Metadata, topicOffsets.Count)
-                : null;
+            OffsetTopicIdRequestMap? topicIdMap = null;
             IReadOnlyList<OffsetCommitRequestTopic> requestTopics = topicOffsets;
-            if (topicIdMap is not null)
+            if (apiVersion >= OffsetCommitRequest.TopicIdVersion)
             {
+                await RefreshRoutingMetadataAsync(topicOffsets.Select(static topic => topic.Name), attemptToken).ConfigureAwait(false);
+                topicIdMap = new OffsetTopicIdRequestMap(_metadataManager.Metadata, topicOffsets.Count);
                 var topicIdOffsets = new List<OffsetCommitRequestTopic>(topicOffsets.Count);
                 foreach (OffsetCommitRequestTopic topic in topicOffsets)
                 {
@@ -2823,6 +2841,8 @@ public sealed partial class AdminClient :
         return await WithRetryAsync<IReadOnlyDictionary<TopicPartition, long>>(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
+            await RefreshRoutingMetadataAsync(offsets.Keys.Select(static tp => tp.Topic), attemptToken).ConfigureAwait(false);
+
             // Group offsets by partition leader
             var partitionsByLeader = new Dictionary<int, List<(TopicPartition Tp, long Offset)>>();
 
@@ -4807,6 +4827,8 @@ public sealed partial class AdminClient :
         return await WithRetryAsync(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken, nameof(ListOffsetsAsync)).ConfigureAwait(false);
+            await RefreshRoutingMetadataAsync(specList.Select(static spec => spec.TopicPartition.Topic), attemptToken).ConfigureAwait(false);
+
             // Get partition leaders from metadata and group specs by leader
             var requestsByLeader = new Dictionary<int, ListOffsetsLeaderRequest>();
 
@@ -6693,17 +6715,18 @@ public sealed partial class AdminClient :
     }
 
     // After a mutation that already succeeded, a metadata refresh only updates the cached view
-    // (deleted topics leave ListTopicsAsync); the mutation's result does not depend on it. It runs
+    // for the named topics. The mutation's result does not depend on it. It runs
     // best-effort within what is left of the call's budget, so an unreachable broker can neither
     // push the call past its timeout nor turn a completed mutation into a failure. The caller's
     // own cancellation still surfaces.
     private async ValueTask RefreshMetadataAfterMutationAsync(
+        IReadOnlyList<string> topicNames,
         long startedAt,
         int budgetMs,
         CancellationToken cancellationToken)
     {
         TimeSpan remaining = TimeSpan.FromMilliseconds(budgetMs) - System.Diagnostics.Stopwatch.GetElapsedTime(startedAt);
-        if (remaining <= TimeSpan.Zero)
+        if (remaining <= TimeSpan.Zero || topicNames.Count == 0)
         {
             return;
         }
@@ -6712,7 +6735,7 @@ public sealed partial class AdminClient :
         budget.CancelAfter(remaining);
         try
         {
-            await _metadataManager.RefreshMetadataAsync(budget.Token).ConfigureAwait(false);
+            await _metadataManager.RefreshTopicMetadataAsync(topicNames, allowAutoTopicCreation: false, budget.Token).ConfigureAwait(false);
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -8227,7 +8250,10 @@ public sealed class AdminClientBuilder
     public AdminClientBuilder WithMetadataRecoveryRebootstrapTrigger(TimeSpan trigger)
     {
         ThrowIfClientOwnedConnectionSettings();
-        _metadataRecoveryRebootstrapTriggerMs = (int)trigger.TotalMilliseconds;
+        _metadataRecoveryRebootstrapTriggerMs = ConnectionOptionValidation.ToNonNegativeMilliseconds(
+            trigger,
+            nameof(trigger),
+            "Metadata recovery rebootstrap trigger cannot be negative");
         return this;
     }
 

@@ -23,12 +23,14 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     [Test]
     [Arguments(ProcessingGuarantee.ExactlyOnce)]
     [Arguments(ProcessingGuarantee.AtLeastOnce)]
-    public async Task WordCount_ProducesCountsThroughARepartitionTopic(ProcessingGuarantee guarantee)
+    public async Task WordCount_ProducesCountsThroughARepartitionTopic(ProcessingGuarantee guarantee, CancellationToken cancellationToken)
     {
         string input = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
         string output = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
         string applicationId = $"streams-wordcount-{Guid.NewGuid():N}";
 
+        await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await WaitForGroupCoordinatorAsync(admin, applicationId, cancellationToken);
         await using RunningApp app = Start(WordCount(applicationId, input, output), b => b.WithProcessingGuarantee(guarantee));
         await ProduceAsync(input, ("a", "hello streams"), ("b", "hello dekaf"), ("c", "streams streams"));
 
@@ -40,6 +42,61 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
 
         await app.StopAsync();
         await Assert.That(app.Streams.State).IsEqualTo(KafkaStreamsState.Stopped);
+    }
+
+    [Test]
+    public async Task GroupBy_EmptySerializedKey_CountsEveryRecordInOnePartition(CancellationToken cancellationToken)
+    {
+        const int RecordCount = 32;
+        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string applicationId = $"streams-empty-key-{Guid.NewGuid():N}";
+        var builder = new StreamsBuilder(applicationId);
+        builder.Stream(input, Serializers.String, Serializers.String)
+            .GroupBy(static (_, _) => string.Empty, Serializers.String, Serializers.String)
+            .Count("counts")
+            .ToStream()
+            .ToTopic(output, Serializers.String, Serializers.Int64);
+
+        await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await WaitForGroupCoordinatorAsync(admin, applicationId, cancellationToken);
+        await using RunningApp app = Start(builder.Build(), static b => b.WithProcessingGuarantee(ProcessingGuarantee.AtLeastOnce));
+        // Cross the producer's sticky partition threshold several times on the repartition topic.
+        await ProduceAsync(input, Enumerable.Repeat(("k", new string('v', 100_000)), RecordCount).ToArray());
+
+        List<(string Key, long Value)> counts = await ReadAsync<long>(output, Serializers.Int64, records => records.Count == RecordCount);
+        await Assert.That(counts).IsEquivalentTo(
+            Enumerable.Range(1, RecordCount).Select(static i => (string.Empty, (long)i)), TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await app.StopAsync();
+    }
+
+    [Test]
+    public async Task ToTopic_WritesSerializerHeadersToKafka()
+    {
+        string input = await KafkaContainer.CreateTestTopicAsync();
+        string output = await KafkaContainer.CreateTestTopicAsync();
+        var builder = new StreamsBuilder($"streams-headers-{Guid.NewGuid():N}");
+        builder.Stream(input, Serializers.String, Serializers.String)
+            .ToTopic(output, Serializers.String, new HeaderWritingSerializer());
+
+        await using RunningApp app = Start(builder.Build());
+        await ProduceAsync(input, ("k", "first"), ("k", "second"));
+        await using IKafkaConsumer<string, string> reader = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId($"reader-{Guid.NewGuid():N}")
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithIsolationLevel(IsolationLevel.ReadCommitted)
+            .BuildAsync();
+        reader.Subscribe(output);
+
+        List<ConsumeResult<string, string>> records = await ConsumeMessagesAsync(reader, 2);
+        await Assert.That(records.Count).IsEqualTo(2);
+        foreach (ConsumeResult<string, string> record in records)
+        {
+            await Assert.That(record.Headers.Single(h => h.Key == "written").GetValueAsString()).IsEqualTo(record.Value);
+        }
+
+        await app.StopAsync();
     }
 
     [Test]
@@ -103,6 +160,44 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
             if (Directory.Exists(stateDirectory))
             {
                 Directory.Delete(stateDirectory, recursive: true);
+            }
+        }
+    }
+
+    [Test]
+    public async Task Stop_CheckpointFailureReleasesBothTaskDirectoriesAndReportsTheFailure()
+    {
+        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string applicationId = $"streams-checkpoint-{Guid.NewGuid():N}";
+        string root = Path.Combine(Path.GetTempPath(), applicationId);
+        var builder = new StreamsBuilder(applicationId);
+        builder.Stream(input, Serializers.String, Serializers.String)
+            .GroupByKey().Count("counts").ToStream().ToTopic(output, Serializers.String, Serializers.Int64);
+
+        try
+        {
+            await using RunningApp app = Start(builder.Build(), b => b.UseZoneTreeState(root));
+            await ProduceAsync(input, ("key", "value"));
+            await ReadLatestAsync(output, static latest => latest.GetValueOrDefault("key") == 1);
+
+            string failed = Path.Combine(root, applicationId, "0_0");
+            string healthy = Path.Combine(root, applicationId, "0_1");
+            // Hold the temporary file so only the first task's checkpoint write fails.
+            using FileStream blocked = File.Open(Path.Combine(failed, ".checkpoint.tmp"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+            await Assert.That(async () => await app.StopAsync()).Throws<IOException>();
+            await Assert.That(app.Streams.State).IsEqualTo(KafkaStreamsState.Failed);
+            await Assert.That(File.Exists(Path.Combine(failed, ".checkpoint"))).IsFalse();
+            await Assert.That(File.Exists(Path.Combine(healthy, ".checkpoint"))).IsTrue();
+
+            using FileStream first = File.Open(Path.Combine(failed, ".lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            using FileStream second = File.Open(Path.Combine(healthy, ".lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
             }
         }
     }
@@ -572,6 +667,18 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         throw new TimeoutException(
             $"Topic '{topic}' did not reach the expected output within {s_timeout}. Read {records.Count} records: " +
             string.Join(", ", records.TakeLast(20).Select(static r => $"{r.Key}={r.Value}")));
+    }
+
+    private sealed class HeaderWritingSerializer : ISerializer<string>, IRecordHeaderSerializer
+    {
+        public bool ProducesRecordHeaders => true;
+
+        public void Serialize<TWriter>(string value, ref TWriter destination, SerializationContext context)
+            where TWriter : System.Buffers.IBufferWriter<byte>, allows ref struct
+        {
+            context.Headers!.Add("written", value);
+            Serializers.String.Serialize(value, ref destination, context);
+        }
     }
 
     private sealed class RunningApp(KafkaStreams streams, Task run, CancellationTokenSource stop) : IAsyncDisposable

@@ -568,6 +568,11 @@ public sealed class ProducerOptions
         get; init;
     } = 1048576;
 
+    internal Func<string, bool>? HashEmptyKeysForTopic
+    {
+        get; init;
+    }
+
     /// <summary>
     /// Partitioner type.
     /// </summary>

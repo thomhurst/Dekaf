@@ -1302,6 +1302,128 @@ public sealed class ConsumeBatchSkipTests
         await Assert.That(GetEofEvents(consumer)).IsEmpty();
     }
 
+    /// <summary>
+    /// Prefetch reports EOF when its fetch position reaches the end, while records it fetched
+    /// still wait in the prefetch buffer. The EOF must follow those records, not overtake them.
+    /// </summary>
+    [Test]
+    [Arguments(EofApi.Batch)]
+    [Arguments(EofApi.RawBatch)]
+    [Arguments(EofApi.ConsumeAsync)]
+    [Arguments(EofApi.ConsumeOne)]
+    public async Task EofReportedAheadOfPrefetchedRecords_IsDeliveredAfterThem(EofApi api)
+    {
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
+            500, null, prefetch: true, unknownPosition: null, enablePartitionEof: true,
+            CreatePendingFetch(s_partition0, 10, 2));
+        int epoch = GetFetchBufferEpoch(consumer);
+        await PublishPrefetchedAsync(consumer, CreatePendingFetch(s_partition0, 12, 2), epoch);
+        _ = consumer.HandleEmptyFetchResponse(s_partition0, null, visibleEndOffset: 14, epoch);
+        await Assert.That(GetEofEvents(consumer).Single()).IsEqualTo((s_partition0, 14L));
+
+        var offsets = new List<long>();
+        long? eofOffset = null;
+        switch (api)
+        {
+            case EofApi.Batch:
+            case EofApi.RawBatch:
+                {
+                    await using IAsyncEnumerator<BatchView> batches = Open(consumer, api == EofApi.RawBatch);
+                    while (eofOffset is null && await batches.MoveNextAsync())
+                    {
+                        if (batches.Current.IsEof)
+                        {
+                            eofOffset = batches.Current.EofOffset;
+                        }
+                        else
+                        {
+                            offsets.AddRange(batches.Current.Offsets());
+                        }
+                    }
+
+                    break;
+                }
+            case EofApi.ConsumeAsync:
+                {
+                    await using IAsyncEnumerator<ConsumeResult<string, string>> records = consumer.ConsumeAsync().GetAsyncEnumerator();
+                    while (eofOffset is null && await records.MoveNextAsync())
+                    {
+                        if (records.Current.IsPartitionEof)
+                        {
+                            eofOffset = records.Current.Offset;
+                        }
+                        else
+                        {
+                            offsets.Add(records.Current.Offset);
+                        }
+                    }
+
+                    break;
+                }
+            case EofApi.ConsumeOne:
+                {
+                    while (eofOffset is null)
+                    {
+                        ConsumeResult<string, string> result = (await consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan, CancellationToken.None))!.Value;
+                        if (result.IsPartitionEof)
+                        {
+                            eofOffset = result.Offset;
+                        }
+                        else
+                        {
+                            offsets.Add(result.Offset);
+                        }
+                    }
+
+                    break;
+                }
+        }
+
+        await Assert.That(offsets.SequenceEqual([10L, 11L, 12L, 13L])).IsTrue();
+        await Assert.That(eofOffset).IsEqualTo(14L);
+        await Assert.That(GetEofEvents(consumer)).IsEmpty();
+    }
+
+    /// <summary>
+    /// A snapshot whose captured end lies past the partition's last record, such as after a
+    /// compacted-away suffix, completes on its end marker. The marker follows the partition's
+    /// records and is delivered in fetch order; the EOF hold, which waits for the consumed
+    /// position, must not keep it back while that position stays below the end it carries.
+    /// </summary>
+    [Test]
+    public async Task SnapshotEndMarkerPastARecordlessTail_IsDeliveredAfterTheRecords()
+    {
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
+            500, null, prefetch: true, unknownPosition: null, enablePartitionEof: false,
+            CreatePendingFetch(s_partition0, 10, 2));
+        GetPendingFetches(consumer).Enqueue(PendingFetchData.CreateSnapshotEnd(s_partition0.Topic, s_partition0.Partition, 20));
+        GetField("_pendingFetchDepth").SetValue(consumer, 2);
+
+        var offsets = new List<long>();
+        long? eofOffset = null;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        try
+        {
+            await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token))
+            {
+                if (result.IsPartitionEof)
+                {
+                    eofOffset = result.Offset;
+                    break;
+                }
+
+                offsets.Add(result.Offset);
+            }
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+        }
+
+        await Assert.That(offsets.SequenceEqual([10L, 11L])).IsTrue();
+        await Assert.That(eofOffset).IsEqualTo(20L);
+        await Assert.That(GetEofEvents(consumer)).IsEmpty();
+    }
+
     private sealed class TypedEnumerator(IAsyncEnumerator<ConsumeBatch<string, string>> inner)
         : IAsyncEnumerator<BatchView>
     {

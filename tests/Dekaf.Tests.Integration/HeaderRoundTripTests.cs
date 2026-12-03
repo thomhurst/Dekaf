@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using System.Text;
 using Dekaf.Consumer;
+using Dekaf.Diagnostics;
 using Dekaf.Producer;
 using Dekaf.Serialization;
 
@@ -8,6 +10,74 @@ namespace Dekaf.Tests.Integration;
 [Category("Serialization")]
 public class HeaderRoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
+    [Test]
+    [Arguments("value", true)]
+    [Arguments(null, true)]
+    [Arguments("value", false)]
+    [Arguments(null, false)]
+    [Timeout(60_000)]
+    public async Task ProduceAsync_PreserveTraceHeaders_RoundTripsCallerHeaders(
+        string? value, bool supplyHeaders, CancellationToken cancellationToken)
+    {
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == DekafDiagnostics.ActivitySourceName,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded
+        };
+        ActivitySource.AddActivityListener(listener);
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        await using IKafkaProducer<string, string?> producer = await Kafka.CreateProducer<string, string?>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers).WithValueSerializer(Serializers.NullableString)
+            .BuildAsync(cancellationToken);
+
+        // Duplicate, opaque and null values must survive in order, even for a tombstone.
+        Header[] expected = supplyHeaders
+            ? [
+                new("traceparent", "first"u8.ToArray()),
+                new("tenant", [0xff]),
+                new("tracestate", null),
+                new("traceparent", "00-1234567890abcdef1234567890abcdef-0123456789abcdef-01"u8.ToArray())
+            ]
+            : [];
+        var message = new ProducerMessage<string, string?>
+        {
+            Topic = topic,
+            Partition = 0,
+            Key = "key",
+            Value = value,
+            Headers = supplyHeaders ? new Headers(expected) : null,
+            PreserveTraceHeaders = true
+        };
+        await producer.ProduceAsync(message, cancellationToken);
+        // The next send shares the caller's headers and uses ordinary propagation.
+        await producer.ProduceAsync(message with
+        {
+            PreserveTraceHeaders = false
+        }, cancellationToken);
+
+        await using IKafkaConsumer<string, string?> consumer = await Kafka.CreateConsumer<string, string?>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers).WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithValueDeserializer(Serializers.NullableString)
+            .BuildAsync(cancellationToken);
+        consumer.Assign(new TopicPartition(topic, 0));
+        await using IAsyncEnumerator<ConsumeResult<string, string?>> records =
+            consumer.ConsumeAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
+        await Assert.That(await records.MoveNextAsync()).IsTrue();
+        await Assert.That(records.Current.Value).IsEqualTo(value);
+        IReadOnlyList<Header> headers = records.Current.Headers;
+        await Assert.That(headers.Count).IsEqualTo(expected.Length);
+        for (int index = 0; index < expected.Length; index++)
+        {
+            await Assert.That(headers[index].Key).IsEqualTo(expected[index].Key);
+            await Assert.That(headers[index].IsValueNull).IsEqualTo(expected[index].IsValueNull);
+            await Assert.That(headers[index].Value.Span.SequenceEqual(expected[index].Value.Span)).IsTrue();
+        }
+
+        await Assert.That(await records.MoveNextAsync()).IsTrue();
+        await Assert.That(records.Current.Headers.Count(header => header.Key == "traceparent"))
+            .IsEqualTo(expected.Count(header => header.Key == "traceparent") + 1);
+    }
+
     [Test]
     public async Task ProduceWithHeaders_ConsumePreservesHeaders()
     {

@@ -65,6 +65,8 @@ public class PartitionDequeCacheBenchmarks
         RunWorker(_partition16Start, _partition16Done);
 
         RunWorkers();
+        _accumulator.ResolvePartitionDequeForTest("bench-topic", partition: 1);
+        _accumulator.ResolvePartitionDequeForTest("bench-topic", partition: 48);
     }
 
     [GlobalCleanup]
@@ -80,6 +82,23 @@ public class PartitionDequeCacheBenchmarks
         _partition0Done.Dispose();
         _partition16Done.Dispose();
         await _accumulator.DisposeAsync().ConfigureAwait(false);
+    }
+
+    [Benchmark]
+    public int ResolveLiveDirectCacheHit()
+    {
+        return _accumulator.ResolvePartitionDequeForTest("bench-topic", partition: 1);
+    }
+
+    // Four colliding partitions overflow both thread-cache ways and exercise dictionary
+    // lookup and direct-cache publication without allocating new partition queues.
+    [Benchmark(OperationsPerInvoke = 4)]
+    public int ResolveBeyondThreadCacheCapacity()
+    {
+        return _accumulator.ResolvePartitionDequeForTest("bench-topic", 0)
+            + _accumulator.ResolvePartitionDequeForTest("bench-topic", 16)
+            + _accumulator.ResolvePartitionDequeForTest("bench-topic", 32)
+            + _accumulator.ResolvePartitionDequeForTest("bench-topic", 48);
     }
 
     /// <summary>

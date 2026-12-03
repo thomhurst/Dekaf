@@ -232,6 +232,9 @@ public class TransactionTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
 
         await producer.InitTransactionsAsync(cancellationToken);
 
+        // The abort must drain buffered records, so finish topic discovery before sending.
+        await producer.GetPartitionsForAsync(topic, cancellationToken);
+
         var abortedProduces = new Task<RecordMetadata>[AbortedCount];
         await using (ITransaction<string, string> aborted = producer.BeginTransaction())
         {
@@ -352,6 +355,10 @@ public class TransactionTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
             .BuildAsync(cancellationToken);
 
         await producer.InitTransactionsAsync(cancellationToken);
+
+        // Commit fences sends still waiting for metadata. Resolve the topic first so the
+        // concurrent sends exercise batch splitting and commit flushes the appended records.
+        await producer.GetPartitionsForAsync(topic, cancellationToken);
 
         string payload = new string('x', 1_000);
         await using (ITransaction<string, string> transaction = producer.BeginTransaction())

@@ -63,10 +63,12 @@ public sealed class TimeWindows
     }
 
     /// <summary>Accepts out-of-order records for <paramref name="grace"/> after a window ends.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="grace"/> is negative.</exception>
     public TimeWindows WithGrace(TimeSpan grace)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(grace, TimeSpan.Zero);
+
         long graceMs = (long)grace.TotalMilliseconds;
-        ArgumentOutOfRangeException.ThrowIfNegative(graceMs, nameof(grace));
         return new TimeWindows(SizeMs, AdvanceMs, graceMs, IsEmitOnClose);
     }
 
@@ -86,14 +88,20 @@ public static class WindowedSerde
     /// </summary>
     /// <param name="keySerde">The serde of the inner key.</param>
     /// <param name="windowSize">The window size, used to compute the window end when reading.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="windowSize"/> is less than one millisecond.</exception>
     public static ISerde<Windowed<TKey>> Create<TKey>(ISerde<TKey> keySerde, TimeSpan windowSize)
     {
         ArgumentNullException.ThrowIfNull(keySerde);
-        return new Serde<TKey>(keySerde, (long)windowSize.TotalMilliseconds);
+        long sizeMs = (long)windowSize.TotalMilliseconds;
+        ArgumentOutOfRangeException.ThrowIfLessThan(sizeMs, 1, nameof(windowSize));
+
+        return new Serde<TKey>(keySerde, sizeMs);
     }
 
-    private sealed class Serde<TKey>(ISerde<TKey> inner, long sizeMs) : ISerde<Windowed<TKey>>
+    private sealed class Serde<TKey>(ISerde<TKey> inner, long sizeMs) : ISerde<Windowed<TKey>>, IRecordHeaderSerializer
     {
+        bool IRecordHeaderSerializer.ProducesRecordHeaders => inner is IRecordHeaderSerializer { ProducesRecordHeaders: true };
+
         public void Serialize<TWriter>(Windowed<TKey> value, ref TWriter destination, SerializationContext context)
             where TWriter : IBufferWriter<byte>
 #if NET9_0_OR_GREATER
@@ -114,6 +122,12 @@ public static class WindowedSerde
 
             int keyLength = data.Length - sizeof(long);
             long start = BinaryPrimitives.ReadInt64BigEndian(data.Span[keyLength..]);
+
+            if (sizeMs > 0 && start > long.MaxValue - sizeMs)
+            {
+                throw new StreamsException("The window end exceeds the maximum 64-bit timestamp.");
+            }
+
             return new Windowed<TKey>(inner.Deserialize(data[..keyLength], context), start, start + sizeMs);
         }
     }

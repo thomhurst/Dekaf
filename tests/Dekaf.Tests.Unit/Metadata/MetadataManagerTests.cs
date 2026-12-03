@@ -403,6 +403,65 @@ public class MetadataManagerTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task KnownTopicsRefresh_RequestsOnlyCachedNamesWithoutCreatingTopics(
+        bool rebootstrap, CancellationToken cancellationToken)
+    {
+        const string Host = "127.0.0.1";
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = CreateSuccessfulMetadataConnection(Host, 9092);
+        pool.GetConnectionAsync(Host, 9092, Arg.Any<CancellationToken>()).Returns(connection);
+        pool.GetConnectionAsync(1, Arg.Any<CancellationToken>()).Returns(connection);
+
+        var requests = new List<MetadataRequest>();
+        connection.SendAsync<MetadataRequest, MetadataResponse>(
+                Arg.Any<MetadataRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                MetadataRequest request = call.Arg<MetadataRequest>();
+                requests.Add(request);
+                return ValueTask.FromResult(new MetadataResponse
+                {
+                    Brokers = [new BrokerMetadata { NodeId = 1, Host = Host, Port = 9092 }],
+                    Topics = (request.Topics ?? []).Select(static topic => new TopicMetadata
+                    {
+                        Name = topic.Name!,
+                        ErrorCode = ErrorCode.None,
+                        Partitions = []
+                    }).ToArray()
+                });
+            });
+
+        await using var manager = new MetadataManager(pool, [Host + ":9092"],
+            new MetadataOptions { EnableBackgroundRefresh = false })
+        {
+            RefreshKnownTopicsOnly = true
+        };
+        await manager.InitializeAsync(cancellationToken);
+        await manager.RefreshMetadataAsync(["orders"], forceRefresh: true, cancellationToken);
+        await manager.RefreshMetadataAsync(["payments"], forceRefresh: true, cancellationToken);
+
+        if (rebootstrap)
+        {
+            bool recovered = await manager.TryRebootstrapImmediateAsync(null, cancellationToken);
+            await Assert.That(recovered).IsTrue();
+        }
+        else
+        {
+            await manager.RefreshMetadataAsync(cancellationToken);
+        }
+
+        await Assert.That(requests.Count).IsEqualTo(4);
+        await Assert.That(requests[0].Topics).IsNotNull();
+        await Assert.That(requests[0].Topics!).IsEmpty();
+        await Assert.That(requests[1].AllowAutoTopicCreation).IsTrue();
+        await Assert.That(requests[3].Topics!.Select(static topic => topic.Name!))
+            .IsEquivalentTo(["orders", "payments"]);
+        await Assert.That(requests[3].AllowAutoTopicCreation).IsFalse();
+    }
+
+    [Test]
     public async Task InitializeAsync_PublishesAuthoritativeBrokerStatusSnapshot()
     {
         IKafkaConnection connection = Substitute.For<IKafkaConnection>();

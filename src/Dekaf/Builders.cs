@@ -109,6 +109,11 @@ public sealed class ProducerBuilder<TKey, TValue>
     private readonly Dictionary<string, ApplicationTelemetryMetric> _applicationMetrics = new(StringComparer.Ordinal);
     private bool _enableMetricsPush = true;
 
+    internal Func<string, bool>? HashEmptyKeysForTopic
+    {
+        get; set;
+    }
+
     public ProducerBuilder()
     {
     }
@@ -991,8 +996,10 @@ public sealed class ProducerBuilder<TKey, TValue>
     public ProducerBuilder<TKey, TValue> WithMetadataRecoveryRebootstrapTrigger(TimeSpan trigger)
     {
         ThrowIfClientOwnedConnectionSettings();
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(trigger.TotalMilliseconds, int.MaxValue, nameof(trigger));
-        _metadataRecoveryRebootstrapTriggerMs = (int)trigger.TotalMilliseconds;
+        _metadataRecoveryRebootstrapTriggerMs = ConnectionOptionValidation.ToNonNegativeMilliseconds(
+            trigger,
+            nameof(trigger),
+            "Metadata recovery rebootstrap trigger cannot be negative");
         return this;
     }
 
@@ -1626,6 +1633,7 @@ public sealed class ProducerBuilder<TKey, TValue>
             CompressionType = _compressionType,
             CompressionLevel = _compressionLevel,
             Partitioner = _partitionerType,
+            HashEmptyKeysForTopic = HashEmptyKeysForTopic,
             CustomPartitioner = _customPartitioner,
             EnableAdaptivePartitioning = _enableAdaptivePartitioning,
             PartitionerAvailabilityTimeoutMs = _partitionerAvailabilityTimeoutMs,
@@ -3019,8 +3027,10 @@ public sealed class ConsumerBuilder<TKey, TValue>
     public ConsumerBuilder<TKey, TValue> WithMetadataRecoveryRebootstrapTrigger(TimeSpan trigger)
     {
         ThrowIfClientOwnedConnectionSettings();
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(trigger.TotalMilliseconds, int.MaxValue, nameof(trigger));
-        _metadataRecoveryRebootstrapTriggerMs = (int)trigger.TotalMilliseconds;
+        _metadataRecoveryRebootstrapTriggerMs = ConnectionOptionValidation.ToNonNegativeMilliseconds(
+            trigger,
+            nameof(trigger),
+            "Metadata recovery rebootstrap trigger cannot be negative");
         return this;
     }
 

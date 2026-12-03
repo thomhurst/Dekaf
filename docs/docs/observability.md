@@ -59,6 +59,8 @@ The two consume flavors match the span's actual lifetime. In the streaming `Cons
 
 Producer spans inject W3C `traceparent` (and `tracestate`) headers into the outgoing message. On the consumer side, the extracted producer context is attached as a **span link** rather than a parent — consumer spans start a new trace linked to the producing trace, per the OTel messaging conventions. Messages without a valid `traceparent` header produce an unlinked consumer span.
 
+When forwarding a record, set `PreserveTraceHeaders = true` on the outgoing `ProducerMessage<TKey, TValue>` to record the native `send` span and carry the supplied `traceparent` and `tracestate` headers verbatim. Missing headers stay absent. The option applies to that message, including tombstones.
+
 Malformed trace context is ignored without interrupting record delivery. Extraction
 requires lowercase hexadecimal, nonzero trace/span IDs and a valid version/length;
 unknown future versions may append opaque fields after the standard prefix, as

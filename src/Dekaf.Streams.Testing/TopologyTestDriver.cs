@@ -30,7 +30,7 @@ public sealed class TopologyTestDriver : IDisposable
         }
     }
 
-    /// <summary>Gets how many records were skipped for a null key or for arriving after their window closed.</summary>
+    /// <summary>Gets the number of records dropped by topology operators.</summary>
     public long DroppedRecordCount
     {
         get
@@ -148,14 +148,36 @@ public sealed class TopologyTestDriver : IDisposable
                 keyIsNull ? null : key.ToArray(),
                 valueIsNull ? null : value.ToArray(),
                 timestamp,
-                headers);
+                CopyHeaders(headers));
             driver.WrittenTo(topic).Enqueue(record);
 
-            // A topic the topology also reads (a repartition topic) feeds the downstream subtopology.
+            // Downstream processors can mutate repartition headers. Give them their own copy.
             if (driver._topology.SubtopologyOfSourceTopic(topic) >= 0)
             {
-                driver._pending.Enqueue((topic, record));
+                CapturedRecord downstream = headers is null ? record : record with
+                {
+                    Headers = CopyHeaders(headers)
+                };
+                driver._pending.Enqueue((topic, downstream));
             }
+        }
+
+        private static Headers? CopyHeaders(Headers? headers)
+        {
+            if (headers is null)
+            {
+                return null;
+            }
+
+            var copy = new Headers(headers.Count);
+
+            for (int i = 0; i < headers.Count; i++)
+            {
+                Header header = headers[i];
+                copy.Add(header.Key, header.GetValueAsArray());
+            }
+
+            return copy;
         }
     }
 }
@@ -186,6 +208,12 @@ public sealed class TestInputTopic<TKey, TValue>
     /// <param name="timestamp">The event timestamp in Unix milliseconds.</param>
     public void Pipe(TKey key, TValue value, long timestamp = 0, Headers? headers = null)
     {
+        if (key is not null && _keySerializer is IRecordHeaderSerializer { ProducesRecordHeaders: true }
+            || value is not null && _valueSerializer is IRecordHeaderSerializer { ProducesRecordHeaders: true })
+        {
+            headers = headers is null ? new Headers() : new Headers(headers);
+        }
+
         _driver.Pipe(_topic, new CapturedRecord(
             Serialize(_keySerializer, key, SerializationComponent.Key, headers),
             Serialize(_valueSerializer, value, SerializationComponent.Value, headers),

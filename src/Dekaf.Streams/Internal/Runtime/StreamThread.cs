@@ -86,7 +86,15 @@ internal sealed partial class StreamThread
             LogThreadFailed(exception, ThreadName);
         }
 
-        await StopAsync(clean: failure is null).ConfigureAwait(false);
+        try
+        {
+            await StopAsync(clean: failure is null).ConfigureAwait(false);
+        }
+        catch (Exception cleanupFailure) when (failure is not null)
+        {
+            throw new AggregateException(failure, cleanupFailure);
+        }
+
         if (failure is not null)
         {
             ExceptionDispatchInfo.Throw(failure);
@@ -119,6 +127,7 @@ internal sealed partial class StreamThread
             .WithClientId($"{ThreadName}-producer")
             .WithKeySerializer(NullableBytesSerde.Instance)
             .WithValueSerializer(NullableBytesSerde.Instance);
+        producer.HashEmptyKeysForTopic = _topology.IsRepartitionTopic;
         if (_exactlyOnce)
         {
             // The id only has to be unique: a zombie is fenced by its member epoch when it commits offsets,
@@ -500,13 +509,9 @@ internal sealed partial class StreamThread
 
             _consumer.Partitions.IncrementalAssign(assignment);
         }
-        catch
+        catch (Exception exception)
         {
-            foreach (ActiveTask task in created)
-            {
-                task.Close(checkpoint: null);
-            }
-
+            CloseTasks(created, ends: null, exception);
             throw;
         }
 
@@ -911,34 +916,48 @@ internal sealed partial class StreamThread
             }
         }
 
-        _consumer.Partitions.IncrementalUnassign(partitions);
         StreamsMetrics.ActiveTasks.Add(-closing.Count);
-
         Dictionary<TopicPartition, long>? ends = null;
-        if (clean && _stateDirectory is not null)
+        try
         {
-            try
+            _consumer.Partitions.IncrementalUnassign(partitions);
+            if (clean && _stateDirectory is not null)
             {
                 ends = await FetchChangelogEndsAsync(closing, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception exception) when (exception is KafkaException or OperationCanceledException)
+        }
+        catch (Exception exception)
+        {
+            CloseTasks(closing, ends: null, exception);
+            throw;
+        }
+
+        CloseTasks(closing, ends);
+    }
+
+    internal static void CloseTasks(List<ActiveTask> tasks, Dictionary<TopicPartition, long>? ends, Exception? priorFailure = null)
+    {
+        List<Exception>? failures = null;
+        foreach (ActiveTask task in tasks)
+        {
+            try
             {
-                // Without the offsets there is no checkpoint, and the next owner restores in full.
-                LogCheckpointSkipped(exception, ThreadName);
+                task.Close(ends);
+            }
+            catch (Exception exception)
+            {
+                (failures ??= []).Add(exception);
             }
         }
 
-        foreach (ActiveTask task in closing)
-        {
-            task.Close(ends is null ? null : task.CheckpointFrom(ends));
-        }
+        CleanupFailures.ThrowIfAny(failures, priorFailure);
     }
 
     /// <summary>
     /// After a commit a task is the only writer of its changelog partitions and everything it wrote is
     /// committed, so the end of each partition is the offset the store is consistent with.
     /// </summary>
-    private async ValueTask<Dictionary<TopicPartition, long>> FetchChangelogEndsAsync(
+    private async ValueTask<Dictionary<TopicPartition, long>?> FetchChangelogEndsAsync(
         List<ActiveTask> tasks,
         CancellationToken cancellationToken)
     {
@@ -964,10 +983,21 @@ internal sealed partial class StreamThread
 
         if (specs.Count > 0)
         {
-            IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> ends = await _admin.ListOffsetsAsync(
-                specs,
-                new ListOffsetsOptions { IsolationLevel = IsolationLevel.ReadCommitted },
-                cancellationToken).ConfigureAwait(false);
+            IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> ends;
+            try
+            {
+                ends = await _admin.ListOffsetsAsync(
+                    specs,
+                    new ListOffsetsOptions { IsolationLevel = IsolationLevel.ReadCommitted },
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is KafkaException or OperationCanceledException)
+            {
+                // Without the offsets there is no checkpoint, and the next owner restores in full.
+                LogCheckpointSkipped(exception, ThreadName);
+                return null;
+            }
+
             foreach (KeyValuePair<TopicPartition, ListOffsetsResultInfo> end in ends)
             {
                 result[end.Key] = end.Value.Offset;
@@ -982,8 +1012,7 @@ internal sealed partial class StreamThread
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         try
         {
-            // Nothing was processed if start-up failed before the member existed; the clients it did create
-            // are still disposed below.
+            // Nothing was processed if start-up failed before the member existed.
             if (_member is not null)
             {
                 if (clean)
@@ -1001,29 +1030,38 @@ internal sealed partial class StreamThread
         catch (Exception exception)
         {
             LogStopFailed(exception, ThreadName);
-            foreach (ActiveTask task in _tasks.Values)
+            // CloseTasksAsync detaches every task before closing any of them.
+            if (_tasks.Count == 0)
             {
-                task.Close(checkpoint: null);
+                throw;
             }
 
+            // Commit or abort failed before the tasks were detached. Preserve the best-effort stop
+            // if discarding their state succeeds, or report both failures if it does not.
+            List<ActiveTask> remaining = [.. _tasks.Values];
             _tasks.Clear();
+            _tasksByPartition.Clear();
+            StreamsMetrics.ActiveTasks.Add(-remaining.Count);
+            CloseTasks(remaining, ends: null, exception);
         }
-
-        await DisposeQuietlyAsync(_member is null ? default : _member.CloseAsync(timeout.Token)).ConfigureAwait(false);
-        await DisposeQuietlyAsync(_member?.DisposeAsync() ?? default).ConfigureAwait(false);
-        await DisposeQuietlyAsync(_consumer?.DisposeAsync() ?? default).ConfigureAwait(false);
-        if (_nextBatch is not null)
+        finally
         {
-            // The pending fetch ends, cancelled or faulted, once its consumer is disposed. Either outcome
-            // is expected here; awaiting it only keeps the task from going unobserved.
-            await ((Task)_nextBatch).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        }
+            await DisposeQuietlyAsync(_member is null ? default : _member.CloseAsync(timeout.Token)).ConfigureAwait(false);
+            await DisposeQuietlyAsync(_member?.DisposeAsync() ?? default).ConfigureAwait(false);
+            await DisposeQuietlyAsync(_consumer?.DisposeAsync() ?? default).ConfigureAwait(false);
+            if (_nextBatch is not null)
+            {
+                // The pending fetch ends, cancelled or faulted, once its consumer is disposed. Either outcome
+                // is expected here; awaiting it only keeps the task from going unobserved.
+                await ((Task)_nextBatch).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
 
-        await DisposeQuietlyAsync(_restoreConsumer?.DisposeAsync() ?? default).ConfigureAwait(false);
-        await DisposeQuietlyAsync(_producer?.DisposeAsync() ?? default).ConfigureAwait(false);
-        await DisposeQuietlyAsync(_admin?.DisposeAsync() ?? default).ConfigureAwait(false);
-        _collector?.Dispose();
-        LogStopped(ThreadName);
+            await DisposeQuietlyAsync(_restoreConsumer?.DisposeAsync() ?? default).ConfigureAwait(false);
+            await DisposeQuietlyAsync(_producer?.DisposeAsync() ?? default).ConfigureAwait(false);
+            await DisposeQuietlyAsync(_admin?.DisposeAsync() ?? default).ConfigureAwait(false);
+            _collector?.Dispose();
+            LogStopped(ThreadName);
+        }
     }
 
     private async ValueTask DisposeQuietlyAsync(ValueTask operation)
@@ -1201,7 +1239,7 @@ internal sealed class ActiveTask
     }
 
     /// <summary>Picks, from partition end offsets, the offset each restore topic of this task is consistent with.</summary>
-    public Dictionary<string, long> CheckpointFrom(Dictionary<TopicPartition, long> ends)
+    private Dictionary<string, long> CheckpointFrom(Dictionary<TopicPartition, long> ends)
     {
         var checkpoint = new Dictionary<string, long>();
         foreach (string topic in Task.RestoreTopics)
@@ -1215,10 +1253,21 @@ internal sealed class ActiveTask
         return checkpoint;
     }
 
-    /// <summary>Closes the stores, then records <paramref name="checkpoint"/> or, when it is null, discards the state.</summary>
-    public void Close(Dictionary<string, long>? checkpoint)
+    /// <summary>Releases the directory and checkpoints only when the stores closed cleanly and offsets are known.</summary>
+    public void Close(Dictionary<TopicPartition, long>? ends)
     {
-        Task.Dispose();
-        Directory?.Close(checkpoint);
+        Dictionary<string, long>? checkpoint = null;
+        try
+        {
+            Task.Dispose();
+            if (Directory is not null && ends is not null)
+            {
+                checkpoint = CheckpointFrom(ends);
+            }
+        }
+        finally
+        {
+            Directory?.Close(checkpoint);
+        }
     }
 }

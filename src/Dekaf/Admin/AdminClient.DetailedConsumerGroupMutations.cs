@@ -346,7 +346,10 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                 }
 
                 return results;
-            }, cancellationToken);
+            }, cancellationToken, prepareRequest: (pending, version, token) =>
+                version >= OffsetCommitRequest.TopicIdVersion
+                    ? RefreshRoutingMetadataAsync(pending.Select(static item => item.Topic), token)
+                    : ValueTask.CompletedTask);
     }
 
     /// <inheritdoc />

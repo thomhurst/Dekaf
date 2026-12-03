@@ -2087,6 +2087,106 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     }
 
     [Test]
+    public async Task Consumer_OffsetOutOfRange_WithNone_FailsOnlyThatPartitionUntilItIsSoughtOrUnassigned()
+    {
+        // Offsets 0-9 of partition 0 are deleted, so offset 0 is out of range there; partition 1 is untouched.
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        var failing = new TopicPartition(topic, 0);
+        var healthy = new TopicPartition(topic, 1);
+
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithClientId("test-producer")
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+        await ProduceAsync(failing, 20);
+        await ProduceAsync(healthy, 20);
+
+        await using (Admin.IAdminClient admin = Kafka.CreateAdminClient()
+                         .WithBootstrapServers(KafkaContainer.BootstrapServers)
+                         .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+                         .Build())
+        {
+            await admin.DeleteRecordsAsync(new Dictionary<TopicPartition, long> { [failing] = 10 });
+        }
+
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithClientId("test-consumer")
+            .WithAutoOffsetReset(AutoOffsetReset.None)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        int[] records = new int[2];
+
+        // The failing partition's error names its fetch position; the healthy partition delivers all its records.
+        consumer.Partitions.IncrementalAssign([new TopicPartitionOffset(topic, 0, 0), new TopicPartitionOffset(topic, 1, 0)]);
+        List<KafkaException> errors = await ConsumeUntilAsync(static (r, e) => r[1] == 20 && e > 0);
+        await Assert.That(errors[0].ErrorCode).IsEqualTo(Protocol.ErrorCode.OffsetOutOfRange);
+        await Assert.That(errors[0].Message)
+            .IsEqualTo($"Fetch position 0 is out of range for {topic}-0 and auto.offset.reset is 'none'");
+        await Assert.That(records[0]).IsEqualTo(0);
+
+        // Unassigned, the failing partition's error goes with it.
+        consumer.Partitions.IncrementalUnassign([failing]);
+        await ProduceAsync(healthy, 5);
+        errors = await ConsumeUntilAsync(static (r, _) => r[1] == 25);
+        await Assert.That(errors).IsEmpty();
+
+        // Assigned again out of range, it fails again; a seek into range recovers it.
+        consumer.Partitions.IncrementalAssign([new TopicPartitionOffset(topic, 0, 0)]);
+        errors = await ConsumeUntilAsync(static (_, e) => e > 0);
+        await Assert.That(errors[0].ErrorCode).IsEqualTo(Protocol.ErrorCode.OffsetOutOfRange);
+
+        consumer.Positions.Seek(new TopicPartitionOffset(topic, 0, 10));
+        errors = await ConsumeUntilAsync(static (r, _) => r[0] == 10);
+        await Assert.That(errors).IsEmpty();
+        await Assert.That(records).IsEquivalentTo([10, 25]);
+
+        async Task ProduceAsync(TopicPartition partition, int count)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                await producer.ProduceAsync(new ProducerMessage<string, string>
+                {
+                    Topic = partition.Topic,
+                    Partition = partition.Partition,
+                    Key = $"key-{i}",
+                    Value = $"value-{i}"
+                }, CancellationToken.None);
+            }
+        }
+
+        // Each error ends one ConsumeAsync stream; the consumer itself goes on.
+        async Task<List<KafkaException>> ConsumeUntilAsync(Func<int[], int, bool> done)
+        {
+            var seen = new List<KafkaException>();
+            while (!done(records, seen.Count))
+            {
+                // A consumer that throws at once on every call would never observe the token.
+                cts.Token.ThrowIfCancellationRequested();
+                try
+                {
+                    await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token))
+                    {
+                        records[result.Partition]++;
+                        if (done(records, seen.Count))
+                        {
+                            break;
+                        }
+                    }
+                }
+                catch (KafkaException ex) when (ex.ErrorCode == Protocol.ErrorCode.OffsetOutOfRange)
+                {
+                    seen.Add(ex);
+                }
+            }
+
+            return seen;
+        }
+    }
+
+    [Test]
     public async Task Consumer_ManualAssignMultiplePartitions_FetchesInParallel()
     {
         // This test verifies parallel fetching with manual partition assignment

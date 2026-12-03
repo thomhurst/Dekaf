@@ -298,12 +298,33 @@ internal sealed class SinkNode<TKey, TValue>(
         ISerializer<TValue> valueSerializer,
         IRecordCollector collector) : Receiver<TKey, TValue>
     {
+        private readonly IRecordHeaderSerializer? _keyHeaderSerializer = keySerializer as IRecordHeaderSerializer;
+        private readonly IRecordHeaderSerializer? _valueHeaderSerializer = valueSerializer as IRecordHeaderSerializer;
         private readonly ReusableBufferWriter _keyBuffer = new();
         private readonly ReusableBufferWriter _valueBuffer = new();
 
         public override void Process(in Record<TKey, TValue> record)
         {
             bool keyIsNull = record.IsKeyNull;
+            bool valueIsNull = record.IsValueNull;
+            Headers? headers = record.Headers;
+            if (!keyIsNull && _keyHeaderSerializer is { ProducesRecordHeaders: true }
+                || !valueIsNull && _valueHeaderSerializer is { ProducesRecordHeaders: true })
+            {
+                // A sink may change its own output without changing records forwarded to sibling nodes.
+                Headers output = collector.GetWritableHeaders();
+                if (headers is not null)
+                {
+                    int count = headers.Count;
+                    for (int i = 0; i < count; i++)
+                    {
+                        output.Add(headers[i]);
+                    }
+                }
+
+                headers = output;
+            }
+
             _keyBuffer.Reset();
             if (!keyIsNull)
             {
@@ -311,10 +332,9 @@ internal sealed class SinkNode<TKey, TValue>(
                 keySerializer.Serialize(
                     record.Key,
                     ref writer,
-                    new SerializationContext { Topic = topic, Component = SerializationComponent.Key, Headers = record.Headers });
+                    new SerializationContext { Topic = topic, Component = SerializationComponent.Key, Headers = headers });
             }
 
-            bool valueIsNull = record.IsValueNull;
             _valueBuffer.Reset();
             if (!valueIsNull)
             {
@@ -322,7 +342,7 @@ internal sealed class SinkNode<TKey, TValue>(
                 valueSerializer.Serialize(
                     record.Value,
                     ref writer,
-                    new SerializationContext { Topic = topic, Component = SerializationComponent.Value, Headers = record.Headers });
+                    new SerializationContext { Topic = topic, Component = SerializationComponent.Value, Headers = headers });
             }
 
             collector.Send(
@@ -333,7 +353,7 @@ internal sealed class SinkNode<TKey, TValue>(
                 _valueBuffer.WrittenSpan,
                 valueIsNull,
                 record.Timestamp,
-                record.Headers);
+                headers);
         }
     }
 }
@@ -683,6 +703,14 @@ internal sealed class WindowAggregateNode<TKey, TValue, TAggregate> : OperatorNo
                 return;
             }
 
+            // The latest window has the largest end. Reject the whole record if that end cannot fit.
+            long latestStart = timestamp - (timestamp % _advance);
+            if (latestStart > long.MaxValue - _size)
+            {
+                context.DroppedRecords++;
+                return;
+            }
+
             bool advanced = timestamp > _streamTime;
             if (advanced)
             {
@@ -693,7 +721,7 @@ internal sealed class WindowAggregateNode<TKey, TValue, TAggregate> : OperatorNo
             long closedEnd = _streamTime - _grace;
             bool updated = false;
             store.SetKey(record.Key);
-            for (long start = timestamp - (timestamp % _advance); start >= 0 && start > timestamp - _size; start -= _advance)
+            for (long start = latestStart; start >= 0 && start > timestamp - _size; start -= _advance)
             {
                 long end = start + _size;
                 if (end <= closedEnd)
@@ -755,13 +783,13 @@ internal sealed class WindowAggregateNode<TKey, TValue, TAggregate> : OperatorNo
 
 internal sealed class ProcessorNode<TKeyIn, TValueIn, TKeyOut, TValueOut> : OperatorNode<TKeyIn, TValueIn, TKeyOut, TValueOut>
 {
-    private readonly Func<IProcessor<TKeyIn, TValueIn, TKeyOut, TValueOut>> _factory;
+    private readonly Func<TaskContext, IProcessor<TKeyIn, TValueIn, TKeyOut, TValueOut>> _factory;
     private readonly StoreDefinition[] _definitions;
 
     public ProcessorNode(
         string name,
         string applicationId,
-        Func<IProcessor<TKeyIn, TValueIn, TKeyOut, TValueOut>> factory,
+        Func<TaskContext, IProcessor<TKeyIn, TValueIn, TKeyOut, TValueOut>> factory,
         StoreDefinition[] definitions)
         : base(name)
     {
@@ -783,7 +811,7 @@ internal sealed class ProcessorNode<TKeyIn, TValueIn, TKeyOut, TValueOut> : Oper
 
     protected override Receiver<TKeyIn, TValueIn> Create(TaskBuilder builder, Emitter<TKeyOut, TValueOut> output)
     {
-        IProcessor<TKeyIn, TValueIn, TKeyOut, TValueOut> processor = _factory()
+        IProcessor<TKeyIn, TValueIn, TKeyOut, TValueOut> processor = _factory(builder.Context)
             ?? throw new StreamsException($"The factory of processor '{Name}' returned null.");
         processor.Init(new Context(this, builder, output));
         return new Adapter(processor);
@@ -829,6 +857,7 @@ internal sealed class ProcessorNode<TKeyIn, TValueIn, TKeyOut, TValueOut> : Oper
 /// <summary>Adapts a <see cref="StatefulHandler{TKey, TValue, TState, TKeyOut, TValueOut}"/> to a processor.</summary>
 internal sealed class StatefulProcessor<TKey, TValue, TState, TKeyOut, TValueOut>(
     string storeName,
+    TaskContext taskContext,
     StatefulHandler<TKey, TValue, TState, TKeyOut, TValueOut> handler)
     : IProcessor<TKey, TValue, TKeyOut, TValueOut>, IValueState<TState>
 {
@@ -847,6 +876,7 @@ internal sealed class StatefulProcessor<TKey, TValue, TState, TKeyOut, TValueOut
         // State is kept per key, so a record without a key has nowhere to keep it.
         if (record.IsKeyNull)
         {
+            taskContext.DroppedRecords++;
             return;
         }
 
