@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Reflection;
 using Dekaf.Admin;
 using Dekaf.Consumer;
 using Dekaf.Producer;
@@ -558,6 +560,129 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Consumer_SlowerThanPrefetch_FiresEofAfterThePartitionsLastRecord(bool rawBatches)
+    {
+        // Arrange - more records than one fetch, produced before the consumer starts, so
+        // prefetch reaches the end of each partition while most records are still buffered.
+        const int Partitions = 3;
+        const long RecordsPerPartition = 5000;
+        string topic = await KafkaContainer.CreateTestTopicAsync(Partitions);
+
+        await using (IKafkaProducer<byte[], byte[]> producer = await Kafka.CreateProducer<byte[], byte[]>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithClientId("test-producer")
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync())
+        {
+            byte[] value = new byte[1024];
+            for (int p = 0; p < Partitions; p++)
+            {
+                for (int i = 0; i < RecordsPerPartition; i++)
+                {
+                    await producer.FireAsync(new ProducerMessage<byte[], byte[]> { Topic = topic, Partition = p, Value = value });
+                }
+            }
+
+            await producer.FlushAsync();
+        }
+
+        // Act - a consumer slower than its prefetch, with the default prefetch settings
+        await using IKafkaConsumer<byte[], byte[]> consumer = await Kafka.CreateConsumer<byte[], byte[]>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithClientId("test-consumer")
+            .WithPartitionEof(true)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
+        consumer.Partitions.IncrementalAssign(
+            Enumerable.Range(0, Partitions).Select(p => new TopicPartitionOffset(topic, p, 0)));
+
+        long[] delivered = new long[Partitions];
+        long[] deliveredAtEof = [-1, -1, -1];
+        long[] eofOffsets = [-1, -1, -1];
+        bool prefetchLeads = false;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        if (rawBatches)
+        {
+            await foreach (ConsumeRawBatch batch in consumer.ConsumeRawBatchAsync(cts.Token))
+            {
+                if (batch.IsPartitionEof)
+                {
+                    RecordEof(batch.Partition, batch.PartitionEofOffset!.Value);
+                }
+                else
+                {
+                    foreach (ConsumeRawRecord record in batch)
+                    {
+                        delivered[batch.Partition]++;
+                    }
+
+                    await WaitForPrefetchLeadOnceAsync();
+                }
+
+                if (deliveredAtEof.All(static d => d >= 0))
+                {
+                    break;
+                }
+            }
+        }
+        else
+        {
+            await foreach (ConsumeResult<byte[], byte[]> result in consumer.ConsumeAsync(cts.Token))
+            {
+                if (result.IsPartitionEof)
+                {
+                    RecordEof(result.Partition, result.Offset);
+                }
+                else
+                {
+                    delivered[result.Partition]++;
+                    await WaitForPrefetchLeadOnceAsync();
+                }
+
+                if (deliveredAtEof.All(static d => d >= 0))
+                {
+                    break;
+                }
+            }
+        }
+
+        // Assert - each partition's EOF came after all of its records, at its end
+        await Assert.That(eofOffsets).IsEquivalentTo([RecordsPerPartition, RecordsPerPartition, RecordsPerPartition]);
+        await Assert.That(deliveredAtEof).IsEquivalentTo([RecordsPerPartition, RecordsPerPartition, RecordsPerPartition]);
+
+        void RecordEof(int partition, long offset)
+        {
+            if (deliveredAtEof[partition] < 0)
+            {
+                deliveredAtEof[partition] = delivered[partition];
+                eofOffsets[partition] = offset;
+            }
+        }
+
+        // After the first delivery, wait until prefetch has reported every partition's EOF. The
+        // consumer has taken only its first records, so each EOF is queued ahead of buffered
+        // records: the case this test guards, established rather than left to timing.
+        async Task WaitForPrefetchLeadOnceAsync()
+        {
+            if (prefetchLeads)
+            {
+                return;
+            }
+
+            var queuedEofs = (ConcurrentQueue<(TopicPartition Partition, long Offset)>)typeof(KafkaConsumer<byte[], byte[]>)
+                .GetField("_pendingEofEvents", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(consumer)!;
+            while (queuedEofs.Select(static e => e.Partition.Partition).Distinct().Count() < Partitions)
+            {
+                await Task.Delay(10, cts.Token);
+            }
+
+            prefetchLeads = true;
+        }
+    }
+
+    [Test]
     public async Task Consumer_ReadCommitted_FiresEofAtLastStableOffsetWhileTransactionIsOpen()
     {
         // Arrange - 3 committed records, then an open transaction holds the LSO at 3 while the
@@ -638,5 +763,93 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         {
             await transaction.AbortAsync();
         }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Consumer_ReadCommitted_FiresEofAfterACommitMarkerThatFollowsTheLastRecord(bool rawBatches)
+    {
+        // Arrange - a committed transaction ends the partition: its commit marker sits at offset
+        // 3, after the last record, so the end is 4. The consumer reaches 4 only by passing the
+        // marker, and its EOF is held until it does.
+        const int RecordCount = 3;
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+
+        await using IKafkaProducer<string, string> transactionalProducer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithTransactionalId($"eof-commit-tail-{Guid.NewGuid():N}")
+            .WithAcks(Acks.All)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+        await transactionalProducer.InitTransactionsAsync();
+        await using (ITransaction<string, string> transaction = transactionalProducer.BeginTransaction())
+        {
+            for (int i = 0; i < RecordCount; i++)
+            {
+                await transaction.ProduceAsync(new ProducerMessage<string, string>
+                {
+                    Topic = topic,
+                    Partition = 0,
+                    Key = $"key-{i}",
+                    Value = $"value-{i}"
+                }, CancellationToken.None);
+            }
+
+            await transaction.CommitAsync();
+        }
+
+        // Act
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithClientId("test-consumer")
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithIsolationLevel(IsolationLevel.ReadCommitted)
+            .WithPartitionEof(true)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
+        consumer.Assign(new TopicPartition(topic, 0));
+
+        var offsets = new List<long>();
+        long? eofOffset = null;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        try
+        {
+            if (rawBatches)
+            {
+                await foreach (ConsumeRawBatch batch in consumer.ConsumeRawBatchAsync(cts.Token))
+                {
+                    if (batch.IsPartitionEof)
+                    {
+                        eofOffset = batch.PartitionEofOffset;
+                        break;
+                    }
+
+                    foreach (ConsumeRawRecord record in batch)
+                    {
+                        offsets.Add(record.Offset);
+                    }
+                }
+            }
+            else
+            {
+                await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token))
+                {
+                    if (result.IsPartitionEof)
+                    {
+                        eofOffset = result.Offset;
+                        break;
+                    }
+
+                    offsets.Add(result.Offset);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+        }
+
+        // Assert - every record, then the EOF past the commit marker, not a hang
+        await Assert.That(offsets).IsEquivalentTo([0L, 1L, 2L]);
+        await Assert.That(eofOffset).IsEqualTo(RecordCount + 1L);
     }
 }

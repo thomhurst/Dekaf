@@ -4369,8 +4369,19 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                     if (pending.IsSnapshotEnd)
                     {
-                        _pendingEofEvents.Enqueue((pending.TopicPartition, pending.SnapshotEndOffset));
+                        // A snapshot's end marker follows its partition's earlier fetches, so
+                        // its EOF is delivered here, in fetch order. The EOF queue's hold waits
+                        // for the consumed position, which a recordless tail (a compacted-away
+                        // suffix) leaves below the captured end for good. ConsumeSnapshotAsync
+                        // validates the snapshot as it completes the partition.
+                        TopicPartition snapshotPartition = pending.TopicPartition;
+                        long snapshotEndOffset = pending.SnapshotEndOffset;
                         DequeuePendingFetch().Dispose();
+                        yield return ConsumeResult<TKey, TValue>.CreatePartitionEof(
+                            snapshotPartition.Topic,
+                            snapshotPartition.Partition,
+                            snapshotEndOffset);
+                        await RecordPollAsync(cancellationToken).ConfigureAwait(false);
                         continue;
                     }
 
@@ -4884,7 +4895,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
 
             // Yield any pending EOF events (thread-safe with ConcurrentQueue)
-            while (TryDequeueCurrentEof(out (TopicPartition Partition, long Offset) eofEvent))
+            int eofDrainRemaining = CountPendingEofs();
+            while (TryDequeueCurrentEof(ref eofDrainRemaining, out (TopicPartition Partition, long Offset) eofEvent))
             {
                 yield return ConsumeResult<TKey, TValue>.CreatePartitionEof(
                     eofEvent.Partition.Topic,
@@ -5544,28 +5556,67 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     }
 
     /// <summary>
-    /// Dequeues the next partition EOF for the record-at-a-time APIs, skipping any superseded
-    /// while queued. The batch APIs use <see cref="TryDequeueDeliverableEof"/>, which also
-    /// holds an EOF behind its partition's queued fetches.
+    /// Prefetch reports EOF at its fetch position, which runs ahead of the consumer position
+    /// while the partition's fetched records wait in the prefetch buffer. Such an EOF is held
+    /// until the consumer position reaches it, so it follows the partition's last record.
+    /// A fetch that the record loop drops after a protocol-data error moves the position only
+    /// past the last record it yielded, so an EOF behind such a skip at a partition's tail
+    /// waits for the partition's next records.
+    /// Per delivered EOF: one lock-free position lookup.
     /// </summary>
-    private bool TryDequeueCurrentEof(out (TopicPartition Partition, long Offset) eofEvent)
+    private bool IsEofAheadOfPosition(TopicPartition partition, long offset)
     {
-        while (_pendingEofEvents.TryDequeue(out eofEvent))
+        return _positions.TryGetValue(partition, out long position)
+            && position >= 0
+            && position < offset;
+    }
+
+    /// <summary>
+    /// The number of queued EOF events one record-at-a-time drain may check, read once when the
+    /// drain starts, as <see cref="PrepareEofDelivery"/> does for the batch APIs, so a held EOF
+    /// is checked once per drain. On the normal path the queue is empty and this is one read.
+    /// </summary>
+    private int CountPendingEofs()
+    {
+        return _pendingEofEvents.IsEmpty ? 0 : _pendingEofEvents.Count;
+    }
+
+    /// <summary>
+    /// Dequeues the next partition EOF for the record-at-a-time APIs, skipping any superseded
+    /// while queued and putting back any still ahead of its partition's records. The batch APIs
+    /// use <see cref="TryDequeueDeliverableEof"/>, which also holds an EOF behind its
+    /// partition's queued fetches.
+    /// </summary>
+    /// <param name="remaining">
+    /// The drain's budget from <see cref="CountPendingEofs"/>, so a held EOF is checked once per drain.
+    /// </param>
+    /// <param name="eofEvent">The EOF to deliver.</param>
+    private bool TryDequeueCurrentEof(ref int remaining, out (TopicPartition Partition, long Offset) eofEvent)
+    {
+        while (remaining-- > 0 && _pendingEofEvents.TryDequeue(out eofEvent))
         {
-            if (!IsSupersededEof(eofEvent.Partition, eofEvent.Offset))
+            if (IsSupersededEof(eofEvent.Partition, eofEvent.Offset))
+            {
+                continue;
+            }
+
+            if (!IsEofAheadOfPosition(eofEvent.Partition, eofEvent.Offset))
             {
                 return true;
             }
+
+            _pendingEofEvents.Enqueue(eofEvent);
         }
 
+        eofEvent = default;
         return false;
     }
 
     /// <summary>
     /// Dequeues the next partition EOF the batch APIs may deliver. An EOF for a partition that
-    /// still had a queued fetch when the drain started is put back until those records are
-    /// delivered. Released partitions already had their EOF dropped and re-derive it after
-    /// the refetch.
+    /// still had a queued fetch when the drain started, or that is still ahead of the
+    /// partition's records, is put back until those records are delivered. Released
+    /// partitions already had their EOF dropped and re-derive it after the refetch.
     /// </summary>
     private bool TryDequeueDeliverableEof(out (TopicPartition Partition, long Offset) eofEvent)
     {
@@ -5579,7 +5630,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     continue;
                 }
 
-                return true;
+                if (!IsEofAheadOfPosition(eofEvent.Partition, eofEvent.Offset))
+                {
+                    return true;
+                }
             }
 
             _pendingEofEvents.Enqueue(eofEvent);
@@ -8135,9 +8189,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         return null;
     }
 
+    /// <summary>One drain per call: ConsumeOne returns at most one EOF.</summary>
     private bool TryDequeuePendingEofResult(out ConsumeResult<TKey, TValue> result)
     {
-        if (TryDequeueCurrentEof(out (TopicPartition Partition, long Offset) eofEvent))
+        int remaining = CountPendingEofs();
+        if (TryDequeueCurrentEof(ref remaining, out (TopicPartition Partition, long Offset) eofEvent))
         {
             result = ConsumeResult<TKey, TValue>.CreatePartitionEof(
                 eofEvent.Partition.Topic,
