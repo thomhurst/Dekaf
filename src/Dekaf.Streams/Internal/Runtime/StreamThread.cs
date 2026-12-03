@@ -119,6 +119,7 @@ internal sealed partial class StreamThread
             .WithClientId($"{ThreadName}-producer")
             .WithKeySerializer(NullableBytesSerde.Instance)
             .WithValueSerializer(NullableBytesSerde.Instance);
+        producer.HashEmptyKeysForTopic = _topology.IsRepartitionTopic;
         if (_exactlyOnce)
         {
             // The id only has to be unique: a zombie is fenced by its member epoch when it commits offsets,

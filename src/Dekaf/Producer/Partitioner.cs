@@ -26,7 +26,7 @@ internal interface IBatchCompletionAwarePartitioner
 
 internal interface IUniformStickyPartitioner
 {
-    bool UsesStickyPartition(ReadOnlySpan<byte> key, bool keyIsNull);
+    bool UsesStickyPartition(string topic, ReadOnlySpan<byte> key, bool keyIsNull);
     void OnRecordAppended(string topic, int partition, int bytes, int partitionCount);
     void SetPartitionQueueByteProvider(Func<string, int, long> partitionQueueBytes);
     void SetRackLocalPartitionsProvider(Func<string, string, int, int[]> rackLocalPartitions);
@@ -702,6 +702,11 @@ public sealed class DefaultPartitioner : IPartitioner, IBatchCompletionAwarePart
     private readonly int _stickyBatchSize;
     private readonly bool _ignoreKeys;
 
+    internal Func<string, bool>? HashEmptyKeysForTopic
+    {
+        get; init;
+    }
+
     public DefaultPartitioner(
         int stickyBatchSize = int.MaxValue,
         bool adaptivePartitioning = false,
@@ -740,7 +745,7 @@ public sealed class DefaultPartitioner : IPartitioner, IBatchCompletionAwarePart
             return 0;
         }
 
-        if (UsesStickyPartition(key, keyIsNull))
+        if (UsesStickyPartition(topic, key, keyIsNull))
         {
             return _stickyPartitionTracker.GetOrAssign(topic, partitionCount);
         }
@@ -757,9 +762,9 @@ public sealed class DefaultPartitioner : IPartitioner, IBatchCompletionAwarePart
         _stickyPartitionTracker.Rotate(topic, partitionCount);
     }
 
-    bool IUniformStickyPartitioner.UsesStickyPartition(ReadOnlySpan<byte> key, bool keyIsNull)
+    bool IUniformStickyPartitioner.UsesStickyPartition(string topic, ReadOnlySpan<byte> key, bool keyIsNull)
     {
-        return UsesStickyPartition(key, keyIsNull);
+        return UsesStickyPartition(topic, key, keyIsNull);
     }
 
     void IUniformStickyPartitioner.OnRecordAppended(string topic, int partition, int bytes, int partitionCount)
@@ -782,9 +787,10 @@ public sealed class DefaultPartitioner : IPartitioner, IBatchCompletionAwarePart
         _stickyPartitionTracker.SetAvailablePartitionsProvider(availablePartitions);
     }
 
-    private bool UsesStickyPartition(ReadOnlySpan<byte> key, bool keyIsNull)
+    private bool UsesStickyPartition(string topic, ReadOnlySpan<byte> key, bool keyIsNull)
     {
-        return _ignoreKeys || keyIsNull || key.Length == 0;
+        // Streams repartition topics must keep even a zero-byte serialized key on its hash partition.
+        return _ignoreKeys || keyIsNull || (key.IsEmpty && HashEmptyKeysForTopic?.Invoke(topic) != true);
     }
 }
 
@@ -851,7 +857,7 @@ public sealed class StickyPartitioner : IPartitioner, IBatchCompletionAwareParti
         _stickyPartitionTracker.Rotate(topic, partitionCount);
     }
 
-    bool IUniformStickyPartitioner.UsesStickyPartition(ReadOnlySpan<byte> key, bool keyIsNull)
+    bool IUniformStickyPartitioner.UsesStickyPartition(string topic, ReadOnlySpan<byte> key, bool keyIsNull)
     {
         return UsesStickyPartition(key, keyIsNull);
     }

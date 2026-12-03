@@ -23,12 +23,14 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     [Test]
     [Arguments(ProcessingGuarantee.ExactlyOnce)]
     [Arguments(ProcessingGuarantee.AtLeastOnce)]
-    public async Task WordCount_ProducesCountsThroughARepartitionTopic(ProcessingGuarantee guarantee)
+    public async Task WordCount_ProducesCountsThroughARepartitionTopic(ProcessingGuarantee guarantee, CancellationToken cancellationToken)
     {
         string input = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
         string output = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
         string applicationId = $"streams-wordcount-{Guid.NewGuid():N}";
 
+        await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await WaitForGroupCoordinatorAsync(admin, applicationId, cancellationToken);
         await using RunningApp app = Start(WordCount(applicationId, input, output), b => b.WithProcessingGuarantee(guarantee));
         await ProduceAsync(input, ("a", "hello streams"), ("b", "hello dekaf"), ("c", "streams streams"));
 
@@ -40,6 +42,32 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
 
         await app.StopAsync();
         await Assert.That(app.Streams.State).IsEqualTo(KafkaStreamsState.Stopped);
+    }
+
+    [Test]
+    public async Task GroupBy_EmptySerializedKey_CountsEveryRecordInOnePartition(CancellationToken cancellationToken)
+    {
+        const int RecordCount = 32;
+        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string applicationId = $"streams-empty-key-{Guid.NewGuid():N}";
+        var builder = new StreamsBuilder(applicationId);
+        builder.Stream(input, Serializers.String, Serializers.String)
+            .GroupBy(static (_, _) => string.Empty, Serializers.String, Serializers.String)
+            .Count("counts")
+            .ToStream()
+            .ToTopic(output, Serializers.String, Serializers.Int64);
+
+        await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await WaitForGroupCoordinatorAsync(admin, applicationId, cancellationToken);
+        await using RunningApp app = Start(builder.Build(), static b => b.WithProcessingGuarantee(ProcessingGuarantee.AtLeastOnce));
+        // Cross the producer's sticky partition threshold several times on the repartition topic.
+        await ProduceAsync(input, Enumerable.Repeat(("k", new string('v', 100_000)), RecordCount).ToArray());
+
+        List<(string Key, long Value)> counts = await ReadAsync<long>(output, Serializers.Int64, records => records.Count == RecordCount);
+        await Assert.That(counts).IsEquivalentTo(
+            Enumerable.Range(1, RecordCount).Select(static i => (string.Empty, (long)i)), TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await app.StopAsync();
     }
 
     [Test]

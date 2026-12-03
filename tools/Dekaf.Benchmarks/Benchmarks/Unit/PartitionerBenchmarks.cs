@@ -27,6 +27,7 @@ public class PartitionerBenchmarks
     ];
     private readonly IPartitioner _baselinePartitioner = new HashingDefaultPartitioner();
     private readonly IPartitioner _partitioner = new DefaultPartitioner();
+    private readonly DefaultPartitioner _repartitioner = new();
     private readonly IUniformStickyPartitioner _uniformPartitioner;
     // Every rotation makes a weighted choice because partition 0 carries a 32 MiB backlog.
     private readonly IPartitioner _adaptivePartitioner = new DefaultPartitioner(
@@ -41,6 +42,22 @@ public class PartitionerBenchmarks
         _uniformAdaptivePartitioner = (IUniformStickyPartitioner)_adaptivePartitioner;
         _uniformAdaptivePartitioner.SetPartitionQueueByteProvider(
             static (_, partition) => partition == 0 ? 32L * 1024 * 1024 : 0);
+    }
+
+    [GlobalSetup]
+    public void ConfigureRepartitionTopic()
+    {
+        var topics = new HashSet<string>(StringComparer.Ordinal) { Topic };
+        // The gate also builds this fixture against revisions where empty keys always used sticky routing.
+        typeof(DefaultPartitioner).GetProperty("HashEmptyKeysForTopic",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+            ?.SetValue(_repartitioner, (Func<string, bool>)topics.Contains);
+    }
+
+    [Benchmark]
+    public int PartitionEmptyRepartitionKey()
+    {
+        return _repartitioner.Partition(Topic, [], keyIsNull: false, PartitionCount);
     }
 
     [Params(1, 12)]
