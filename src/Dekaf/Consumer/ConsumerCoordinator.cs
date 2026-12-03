@@ -2314,8 +2314,8 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
                 RemoveEmptyTopicGroups(_commitTopicGroups);
 
-                OffsetTopicIdRequestMap? topicIdMap = offsetCommitVersion >= OffsetCommitRequest.TopicIdVersion
-                    ? new OffsetTopicIdRequestMap(_metadataManager.Metadata, _commitTopicGroups.Count)
+                using OffsetTopicIdRequestMap? topicIdMap = offsetCommitVersion >= OffsetCommitRequest.TopicIdVersion
+                    ? _metadataManager.CreateConsumerOffsetTopicIdMap(_commitTopicGroups.Keys)
                     : null;
                 var topicOffsets = new List<OffsetCommitRequestTopic>(_commitTopicGroups.Count);
                 foreach (KeyValuePair<string, List<OffsetCommitRequestPartition>> kvp in _commitTopicGroups)
@@ -2567,8 +2567,8 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
                             RemoveEmptyTopicGroups(_fetchTopicGroups);
 
-                            OffsetTopicIdRequestMap? topicIdMap = offsetFetchVersion >= OffsetFetchRequest.TopicIdVersion
-                                ? new OffsetTopicIdRequestMap(_metadataManager.Metadata, _fetchTopicGroups.Count)
+                            using OffsetTopicIdRequestMap? topicIdMap = offsetFetchVersion >= OffsetFetchRequest.TopicIdVersion
+                                ? _metadataManager.CreateConsumerOffsetTopicIdMap(_fetchTopicGroups.Keys)
                                 : null;
                             var topicPartitions = new List<OffsetFetchRequestTopic>(_fetchTopicGroups.Count);
                             foreach (KeyValuePair<string, List<int>> kvp in _fetchTopicGroups)

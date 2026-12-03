@@ -63,10 +63,11 @@ public sealed class OffsetTopicIdRequestMapTests
     {
         var oldTopicId = Guid.NewGuid();
         ClusterMetadata metadata = CreateMetadata(oldTopicId);
-        var map = new OffsetTopicIdRequestMap(metadata, 1);
+        using var map = new OffsetTopicIdRequestMap(metadata, 1, ["test-topic"]);
         map.AddTopic("test-topic", "OffsetFetch");
 
-        metadata.Update(CreateMetadataResponse(Guid.NewGuid()));
+        metadata.Update(CreateMetadataResponse(Guid.NewGuid()), mergeTopics: true);
+        metadata.Update(new MetadataResponse { Brokers = [], Topics = [] }, mergeTopics: false, scope: []);
 
         KafkaException? exception = await Assert.That(() =>
                 map.MatchResponseTopic(
@@ -78,6 +79,27 @@ public sealed class OffsetTopicIdRequestMapTests
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicId);
         await Assert.That(exception.IsRetriable).IsTrue();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task MatchResponseTopic_AuthoritativeRefreshOmitsTopic_RejectsStaleId(bool allTopics)
+    {
+        var topicId = Guid.NewGuid();
+        ClusterMetadata metadata = CreateMetadata(topicId);
+        using var map = new OffsetTopicIdRequestMap(metadata, 1, ["test-topic"]);
+        map.AddTopic("test-topic", "OffsetCommit");
+
+        metadata.Update(new MetadataResponse { Brokers = [], Topics = [] }, mergeTopics: false,
+            scope: allTopics ? null : [new MetadataRequestTopic { Name = "test-topic" }]);
+
+        KafkaException? exception = await Assert.That(() => map.MatchResponseTopic(
+                topicId, map.CaptureResponseSnapshot(), "OffsetCommit", responseMismatchIsRetriable: false))
+            .Throws<KafkaException>();
+
+        await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicId);
+        await Assert.That(exception.IsRetriable).IsFalse();
     }
 
     private static ClusterMetadata CreateMetadata(Guid topicId)

@@ -174,6 +174,11 @@ public sealed partial class MetadataManager : IAsyncDisposable
         _getConsumerTopics = getTopics;
     }
 
+    internal OffsetTopicIdRequestMap CreateConsumerOffsetTopicIdMap(IReadOnlyCollection<string> topics)
+    {
+        return new OffsetTopicIdRequestMap(_metadata, topics.Count, _getConsumerTopics is null ? null : topics);
+    }
+
     internal static IEnumerable<string> GetConsumerTopics(
         IReadOnlyCollection<string> subscription, IReadOnlyCollection<TopicPartition> assignment)
     {
@@ -1615,7 +1620,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                 }
 
                 // Explicit lookups merge. Routine refreshes replace the entire working set.
-                _metadata.Update(response, mergeTopics: lookup is not null);
+                _metadata.Update(response, mergeTopics: lookup is not null, scope: request.Topics);
 
                 UpdateMetadataClusterId(response.ClusterId);
                 PublishBrokerStatusSnapshot(response.Brokers);
@@ -1946,7 +1951,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                     RegisterBroker(broker.NodeId, broker.Host, broker.Port);
                 }
 
-                _metadata.Update(response, mergeTopics: lookup is not null);
+                _metadata.Update(response, mergeTopics: lookup is not null, scope: request.Topics);
                 UpdateMetadataClusterId(response.ClusterId);
                 PublishBrokerStatusSnapshot(response.Brokers);
 

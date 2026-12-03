@@ -51,6 +51,27 @@ public sealed class MetadataRefreshTests(KafkaTestContainer kafka) : KafkaIntegr
     }
 
     [Test]
+    public async Task Consumer_CommitsAndFetchesOffsetsOutsideSubscription(CancellationToken cancellationToken)
+    {
+        string subscription = await KafkaContainer.CreateTestTopicAsync();
+        string otherTopic = await KafkaContainer.CreateTestTopicAsync();
+        var partition = new TopicPartition(otherTopic, 0);
+
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId($"offset-scope-{Guid.NewGuid():N}")
+            .WithOffsetCommitMode(OffsetCommitMode.Manual)
+            .SubscribeTo(subscription)
+            .BuildAsync(cancellationToken);
+
+        await consumer.CommitAsync([new TopicPartitionOffset(otherTopic, 0, 42)], cancellationToken);
+        IReadOnlyDictionary<TopicPartition, TopicPartitionOffset> committed =
+            await consumer.GetCommittedOffsetsAsync([partition], cancellationToken);
+
+        await Assert.That(committed[partition].Offset).IsEqualTo(42);
+    }
+
+    [Test]
     public async Task MetadataRefreshes_AfterMaxAge_StillProducesSuccessfully()
     {
         // Arrange - create topic and producer with short metadata max age
