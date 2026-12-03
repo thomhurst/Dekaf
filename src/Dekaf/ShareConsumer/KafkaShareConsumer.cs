@@ -142,6 +142,8 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             options.BootstrapServers,
             new MetadataOptions
             {
+                // A share subscription can join before its topics are provisioned.
+                AllowAutoTopicCreation = false,
                 MetadataClusterCheckEnabled = options.MetadataClusterCheckEnabled,
                 RetryBackoffMs = options.RetryBackoffMs,
                 RetryBackoffMaxMs = options.RetryBackoffMaxMs,
