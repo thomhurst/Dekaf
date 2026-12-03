@@ -99,9 +99,10 @@ Configuration is applied before the optional fluent callback, so fluent calls ca
 | `WithFetchSessions(...)` | `EnableFetchSessions` | Boolean |
 | `WithMaxPollRecords(...)` | `MaxPollRecords` | Integer |
 | `WithRecordFilter(...)` | Runtime callback | Allocation-free invocation path before key/value deserialization; user predicates must avoid allocations to preserve zero-allocation delivery. See [Filtering and routing](../consumer/filtering-and-routing.md) |
+| `WithMaxPollInterval(...)` | `MaxPollIntervalMs` | Milliseconds |
 | `WithSessionTimeout(...)` | `SessionTimeoutMs` | Milliseconds |
 | `WithHeartbeatInterval(...)` | `HeartbeatIntervalMs` | Milliseconds |
-| Runtime-configured | `RebalanceTimeoutMs` | Broker-visible KIP-848 rebalance window in milliseconds; default 60000 |
+| `WithRebalanceTimeout(...)` | `RebalanceTimeoutMs` | Broker-visible KIP-848 rebalance window in milliseconds; default 60000 |
 | `WithIsolationLevel(...)` | `IsolationLevel` | `ReadUncommitted` or `ReadCommitted` |
 | `WithPartitionEof(...)` | `EnablePartitionEof` | Boolean |
 | `WithQueuedMinMessages(...)` | `QueuedMinMessages` | Integer |
@@ -279,6 +280,26 @@ How long before consumer is considered dead:
 ```csharp
 .WithSessionTimeout(TimeSpan.FromSeconds(45)) // Default
 ```
+
+### WithMaxPollInterval
+
+The longest time between polls, Kafka's `max.poll.interval.ms`. A member that does not poll within it leaves the group and gives up its partitions:
+
+```csharp
+.WithMaxPollInterval(TimeSpan.FromMinutes(5)) // Default
+```
+
+The client enforces this limit and does not send it to the broker.
+
+### WithRebalanceTimeout
+
+The KIP-848 rebalance timeout that the consumer sends on its group heartbeats: the time it has to give up the partitions a rebalance moves away from it. It also bounds how long a join is retried and the automatic commit of revoked offsets:
+
+```csharp
+.WithRebalanceTimeout(TimeSpan.FromSeconds(60)) // Default
+```
+
+The Java consumer sends its `max.poll.interval.ms` (5 minutes by default) as this timeout. Dekaf sends `RebalanceTimeoutMs`, which is set separately.
 
 ## Subscription
 
@@ -464,8 +485,10 @@ For transactional reads:
 | `WithFetchMaxWait` | 200ms | Maximum fetch wait |
 | `WithFetchSessions` | true | Enable incremental fetch sessions |
 | `WithMaxPollRecords` | 500 | Max messages per poll |
+| `WithMaxPollInterval` | 300000ms | Maximum time between polls |
 | `WithSessionTimeout` | 45000ms | Session timeout |
 | `WithHeartbeatInterval` | 3000ms | Group heartbeat interval |
+| `WithRebalanceTimeout` | 60000ms | KIP-848 rebalance timeout |
 | `SubscribeTo` | (none) | Topics to subscribe |
 | `SubscribeToPattern` | (none) | Broker-side topic regex subscription; Kafka 4.1+ |
 | `WithRebalanceListener` | null | Rebalance callbacks |
