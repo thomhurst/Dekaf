@@ -2495,6 +2495,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 RentAndFillHeaders(headers, out pooledHeaderArray, out headerCount);
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
+
             // Append to accumulator synchronously (non-blocking memory reservation).
             // Returns false when buffer is full OR accumulator is disposed.
             if (!_accumulator.TryAppendFromSpansWithCompletion(

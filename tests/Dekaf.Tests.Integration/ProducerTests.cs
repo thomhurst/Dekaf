@@ -1,3 +1,4 @@
+using System.Buffers;
 using Dekaf.Admin;
 using Dekaf.Consumer;
 using Dekaf.Errors;
@@ -76,6 +77,44 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             {
                 RecordMetadata delivery = await sends[i];
                 await Assert.That(delivery.Offset).IsEqualTo(expectedOffset++);
+            }
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ProduceAsync_CancelDuringSerialization_DoesNotAppend(
+        bool warmTopic, CancellationToken cancellationToken)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithValueSerializer(new CancellingSerializer(cancelled))
+            .BuildAsync(cancellationToken);
+
+        if (warmTopic)
+        {
+            await producer.GetPartitionsForAsync(topic, cancellationToken);
+        }
+
+        await Assert.ThrowsAsync<OperationCanceledException>(
+            async () => await producer.ProduceAsync(topic, "key", "cancel", cancelled.Token));
+        RecordMetadata delivered = await producer.ProduceAsync(topic, "key", "survivor", cancellationToken);
+
+        await Assert.That(delivered.Offset).IsEqualTo(0);
+    }
+
+    private sealed class CancellingSerializer(CancellationTokenSource cancellation) : ISerializer<string>
+    {
+        public void Serialize<TWriter>(string value, ref TWriter destination, SerializationContext context)
+            where TWriter : IBufferWriter<byte>, allows ref struct
+        {
+            Serializers.String.Serialize(value, ref destination, context);
+            if (value == "cancel")
+            {
+                cancellation.Cancel();
             }
         }
     }
