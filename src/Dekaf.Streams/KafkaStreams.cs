@@ -90,10 +90,21 @@ public sealed class KafkaStreams
             await using ConfiguredAsyncDisposable clientDisposal = client.ConfigureAwait(false);
 
             var threads = new Task[_config.ThreadCount];
-            for (int i = 0; i < threads.Length; i++)
+            int started = 0;
+            try
             {
-                var thread = new StreamThread(_topology, _config, client, i);
-                threads[i] = Task.Run(() => RunThreadAsync(thread, stop), CancellationToken.None);
+                for (; started < threads.Length; started++)
+                {
+                    var thread = new StreamThread(_topology, _config, client, started);
+                    threads[started] = Task.Run(() => RunThreadAsync(thread, stop), CancellationToken.None);
+                }
+            }
+            catch
+            {
+                // Keep the client alive until every scheduled thread has stopped, then report the startup failure.
+                await stop.CancelAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                await Task.WhenAll(threads.AsSpan(0, started)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                throw;
             }
 
             await Task.WhenAll(threads).ConfigureAwait(false);
