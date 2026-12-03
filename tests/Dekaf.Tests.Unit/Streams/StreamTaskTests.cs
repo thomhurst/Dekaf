@@ -81,7 +81,9 @@ public sealed class StreamTaskTests
     }
 
     [Test]
-    public async Task Construction_ClosesTheStoresItOpenedWhenAProcessorFails()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Construction_ClosesTheStoresItOpenedWhenAProcessorFails(bool disposalFails)
     {
         var builder = new StreamsBuilder("app");
         builder.Stream("numbers", s_long, s_long)
@@ -90,12 +92,49 @@ public sealed class StreamTaskTests
                 static () => throw new InvalidOperationException("factory"),
                 Stores.KeyValue("first", s_long, s_long),
                 Stores.KeyValue("second", s_long, s_long));
-        var engine = new CountingEngine();
+        var engine = new CountingEngine(disposalFails ? ["first"] : []);
+        Topology topology = builder.Build();
+        Action construct = () => _ = new StreamTask(topology, 0, 0, new RecordingCollector(), engine);
 
-        await Assert.That(() => new StreamTask(builder.Build(), 0, 0, new RecordingCollector(), engine))
-            .Throws<InvalidOperationException>();
-        await Assert.That(engine.Opened).IsEqualTo(2);
-        await Assert.That(engine.Disposed).IsEqualTo(2);
+        if (disposalFails)
+        {
+            AggregateException? error = await Assert.That(construct).Throws<AggregateException>();
+            await Assert.That(error!.InnerExceptions.Select(static e => e.Message)).IsEquivalentTo(["factory", "first"]);
+        }
+        else
+        {
+            await Assert.That(construct).Throws<InvalidOperationException>();
+        }
+
+        await Assert.That(engine.Disposed).IsEquivalentTo(["first", "second"]);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Dispose_AttemptsEveryStoreAndReportsEachFailure(bool secondStoreFails)
+    {
+        var builder = new StreamsBuilder("app");
+        IStream<long, long> numbers = builder.Stream("numbers", s_long, s_long);
+        numbers.GroupByKey().Count("first");
+        numbers.GroupByKey().Count("second");
+        var engine = new CountingEngine(secondStoreFails ? ["first", "second"] : ["first"]);
+        var task = new StreamTask(builder.Build(), 0, 0, new RecordingCollector(), engine);
+
+        if (secondStoreFails)
+        {
+            AggregateException? error = await Assert.That(() => task.Dispose()).Throws<AggregateException>();
+            await Assert.That(error!.InnerExceptions.Select(static e => e.Message)).IsEquivalentTo(["first", "second"]);
+        }
+        else
+        {
+            IOException? error = await Assert.That(() => task.Dispose()).Throws<IOException>();
+            await Assert.That(error!.Message).IsEqualTo("first");
+        }
+
+        await Assert.That(engine.Disposed).IsEquivalentTo(["first", "second"]);
+        task.Dispose();
+        await Assert.That(engine.Disposed.Count).IsEqualTo(2);
     }
 
     [Test]
@@ -194,22 +233,16 @@ public sealed class StreamTaskTests
         }
     }
 
-    private sealed class CountingEngine : IStateStoreEngine
+    private sealed class CountingEngine(string[] failingStores) : IStateStoreEngine
     {
-        public int Opened
+        public List<string> Disposed
         {
-            get; private set;
-        }
-
-        public int Disposed
-        {
-            get; private set;
-        }
+            get;
+        } = [];
 
         public IKeyValueBytesStore CreateKeyValueStore(StateStoreContext context)
         {
-            Opened++;
-            return new Store(this);
+            return new Store(this, context.StoreName, failingStores.Contains(context.StoreName));
         }
 
         public IWindowBytesStore CreateWindowStore(StateStoreContext context)
@@ -217,7 +250,7 @@ public sealed class StreamTaskTests
             throw new NotSupportedException();
         }
 
-        private sealed class Store(CountingEngine engine) : IKeyValueBytesStore
+        private sealed class Store(CountingEngine engine, string name, bool failOnDispose) : IKeyValueBytesStore
         {
             public long Count => 0;
 
@@ -238,7 +271,12 @@ public sealed class StreamTaskTests
 
             public void Dispose()
             {
-                engine.Disposed++;
+                engine.Disposed.Add(name);
+
+                if (failOnDispose)
+                {
+                    throw new IOException(name);
+                }
             }
         }
     }

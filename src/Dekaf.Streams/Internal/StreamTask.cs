@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Dekaf.Serialization;
 
 namespace Dekaf.Streams.Internal;
@@ -249,14 +250,9 @@ internal sealed class StreamTask : IDisposable
                 }
             }
         }
-        catch
+        catch (Exception initializationFailure)
         {
-            // A store engine or a processor's Init failed: close what was opened, or its files stay locked.
-            foreach (IDisposable disposable in builder.Disposables)
-            {
-                disposable.Dispose();
-            }
-
+            DisposeStores(builder.Disposables, initializationFailure);
             throw;
         }
 
@@ -309,10 +305,43 @@ internal sealed class StreamTask : IDisposable
 
     public void Dispose()
     {
-        foreach (IDisposable disposable in _disposables)
+        DisposeStores(_disposables);
+    }
+
+    private static void DisposeStores(List<IDisposable> stores, Exception? initializationFailure = null)
+    {
+        List<Exception>? failures = null;
+
+        foreach (IDisposable store in stores)
         {
-            disposable.Dispose();
+            try
+            {
+                store.Dispose();
+            }
+            catch (Exception exception)
+            {
+                (failures ??= []).Add(exception);
+            }
         }
+
+        stores.Clear();
+
+        if (failures is null)
+        {
+            return;
+        }
+
+        if (initializationFailure is not null)
+        {
+            failures.Insert(0, initializationFailure);
+        }
+
+        if (failures.Count == 1)
+        {
+            ExceptionDispatchInfo.Throw(failures[0]);
+        }
+
+        throw new AggregateException(failures);
     }
 
     private void HandleError(Exception exception, string topic, in RawRecord record)
