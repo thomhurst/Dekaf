@@ -16523,7 +16523,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// auto.offset.reset 'none'. The consume call that reaches it throws it; the consumer and
     /// its other partitions go on, and a seek, an assignment or an unassignment of the partition
     /// drops it and ends its backoff. Until then the partition backs off as for a retriable error
-    /// and is refetched, so the error recurs, as from the Java consumer's <c>poll()</c>. The
+    /// and is refetched, so the error recurs, as from the Java consumer's <c>poll()</c>. Unlike
+    /// a retriable error, it schedules no metadata refresh: a refresh cannot fix it, and one per
+    /// recurrence would be a request every <c>RetryBackoffMs</c>. The
     /// item does not own the backoff (the backoff rule is on <c>_partitionFetchBackoffs</c>). Prefetch
     /// publishes no second error while one waits undelivered at the same fetch position
     /// (<see cref="WritePrefetchedItemsAsync"/>). Returns null, and backs nothing off, when a
@@ -16535,7 +16537,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         int fetchBufferEpoch,
         KafkaException error)
     {
-        bool backedOff;
         // Seek invalidates the fetch epoch and ends the backoff under this lock, so the backoff
         // is either installed before it, and ended by it, or not installed at all.
         lock (_coordinatorRevokedPartitionsPendingFetchClearLock)
@@ -16545,12 +16546,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 return null;
             }
 
-            backedOff = TrySetPartitionFetchBackoff(partition, brokerId);
-        }
-
-        if (backedOff)
-        {
-            ScheduleLeaderRefresh(partition.Topic);
+            TrySetPartitionFetchBackoff(partition, brokerId);
         }
 
         var item = PendingFetchData.CreateError(partition.Topic, partition.Partition, error);
