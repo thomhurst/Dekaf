@@ -14,9 +14,9 @@ namespace Dekaf.Tests.Unit.Consumer;
 
 /// <summary>
 /// Fetch partition errors without a dedicated recovery path (#3718): non-retriable codes reach the
-/// application as that partition's error while the other partitions keep fetching (#4280), and
-/// every code backs the partition off and refreshes its metadata instead of refetching it in a
-/// tight loop.
+/// application as that partition's error while the other partitions keep fetching (#4280). Every
+/// code backs the partition off instead of refetching it in a tight loop; only retriable codes
+/// also refresh its metadata, which cannot fix a non-retriable one (#4384).
 /// </summary>
 public sealed class ConsumerFetchPartitionErrorTests
 {
@@ -80,10 +80,7 @@ public sealed class ConsumerFetchPartitionErrorTests
         // The failed partition backs off instead of failing again at once; the healthy one keeps fetching.
         Dictionary<int, List<TopicPartition>> grouped = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(grouped[1]).IsEquivalentTo([s_partition1]);
-
-        await harness.MetadataRefreshRequested.Task;
-        harness.FailMetadataRefresh();
-        await WaitForLeaderRefreshToDrainAsync(consumer);
+        await AssertNoLeaderRefreshScheduledAsync(consumer);
     }
 
     [Test]
@@ -108,10 +105,27 @@ public sealed class ConsumerFetchPartitionErrorTests
 
         // Nothing to reset to: the position stays for the application to seek from.
         await Assert.That(GetFetchPositions(consumer)[s_partition0]).IsEqualTo(0L);
+        await AssertNoLeaderRefreshScheduledAsync(consumer);
+    }
 
-        await harness.MetadataRefreshRequested.Task;
-        harness.FailMetadataRefresh();
-        await WaitForLeaderRefreshToDrainAsync(consumer);
+    [Test]
+    [Arguments(ErrorCode.TopicAuthorizationFailed)]
+    [Arguments(ErrorCode.ClusterAuthorizationFailed)]
+    [Arguments(ErrorCode.UnsupportedCompressionType)]
+    [Arguments(ErrorCode.UnsupportedVersion)]
+    public async Task FetchFromBroker_FatalPartitionError_BacksOffWithoutAMetadataRefresh(ErrorCode errorCode)
+    {
+        using var harness = new Harness(errorCode);
+        await using MetadataManager metadataManager = harness.CreateMetadataManager();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer(metadataManager);
+
+        DisposeAndReturn(await InvokeFetchFromBrokerAsync(consumer));
+
+        // The error recurs once per RetryBackoffMs. A refresh cannot fix it, so none is scheduled,
+        // where a retriable error schedules one (FetchFromBroker_RetriableError_BacksOffPartitionAndRefreshesMetadata).
+        Dictionary<int, List<TopicPartition>> grouped = await InvokeGroupPartitionsByBrokerAsync(consumer);
+        await Assert.That(grouped[1]).IsEquivalentTo([s_partition1]);
+        await AssertNoLeaderRefreshScheduledAsync(consumer);
     }
 
     [Test]
@@ -362,10 +376,6 @@ public sealed class ConsumerFetchPartitionErrorTests
         // The recovery the error asks for must not wait out RetryBackoffMs (60 s here).
         consumer.Seek(new TopicPartitionOffset(Topic, 0, 0));
         await AssertBothPartitionsGrouped(consumer);
-
-        await harness.MetadataRefreshRequested.Task;
-        harness.FailMetadataRefresh();
-        await WaitForLeaderRefreshToDrainAsync(consumer);
     }
 
     [Test]
@@ -395,9 +405,7 @@ public sealed class ConsumerFetchPartitionErrorTests
             }
         }
 
-        await harness.MetadataRefreshRequested.Task;
-        harness.FailMetadataRefresh();
-        await WaitForLeaderRefreshToDrainAsync(consumer);
+        await AssertNoLeaderRefreshScheduledAsync(consumer);
     }
 
     [Test]
@@ -908,6 +916,19 @@ public sealed class ConsumerFetchPartitionErrorTests
         {
             await task.ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// A scheduled refresh registers its topic synchronously, and the harness parks its metadata
+    /// connection, so an unregistered topic means no refresh was scheduled.
+    /// </summary>
+    private static async Task AssertNoLeaderRefreshScheduledAsync(KafkaConsumer<string, string> consumer)
+    {
+        var pending = (ConcurrentDictionary<string, Task>)(typeof(KafkaConsumer<string, string>)
+            .GetField("_pendingLeaderRefreshTasks", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException("_pendingLeaderRefreshTasks field not found"))
+            .GetValue(consumer)!;
+        await Assert.That(pending.ContainsKey(Topic)).IsFalse();
     }
 
     private static void DisposeAndReturn(List<PendingFetchData>? pendingItems)
