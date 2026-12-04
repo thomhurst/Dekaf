@@ -342,7 +342,17 @@ producer, so records your handlers produce become visible together with the
 offsets of the records that produced them. Handlers produce with the producer's
 own `ProduceAsync`; those records join the transaction the runtime keeps open.
 
+The example counts committed output. Each handler increments a shared pending
+count after a successful produce. The callback clears the count when the
+transaction ends and publishes it only when the producer confirms the commit.
+
 ```csharp
+using System.Diagnostics.Metrics;
+
+using var meter = new Meter("Orders.Transformer");
+var committedRecords = meter.CreateCounter<long>("orders.committed");
+long pending = 0;
+
 await using var producer = await Kafka.CreateProducer<string, string>()
     .WithBootstrapServers("localhost:9092")
     .WithTransactionalId($"orders-transformer-{Environment.MachineName}")
@@ -353,6 +363,7 @@ await consumer.RunPartitionedAsync(
     async (context, message, ct) =>
     {
         await producer.ProduceAsync("orders-enriched", message.Key, message.Value.ToUpperInvariant(), ct);
+        Interlocked.Increment(ref pending);
     },
     new PartitionedProcessingOptions
     {
@@ -360,7 +371,15 @@ await consumer.RunPartitionedAsync(
         MaxConcurrentHandlersPerPartition = 8,
         CommitPolicy = PartitionCommitPolicy.CommitCompletedInTransaction,
         CommitInterval = TimeSpan.FromSeconds(1),
-        TransactionalProducer = PartitionedTransactionalProducer.Create(producer)
+        TransactionalProducer = PartitionedTransactionalProducer.Create(producer),
+        OnTransactionCompleted = outcome =>
+        {
+            var count = Interlocked.Exchange(ref pending, 0);
+            if (outcome == PartitionedTransactionOutcome.Committed)
+            {
+                committedRecords.Add(count);
+            }
+        }
     },
     stoppingToken);
 ```
@@ -394,25 +413,9 @@ call `CommitProcessedAsync`. Consumers of the output topics must read with
 `IsolationLevel.ReadCommitted` to skip aborted output. The run owns the producer's
 transactions while it is active, so do not begin transactions on it yourself.
 
-To count committed output, increment a pending counter in the handler after each
-successful produce. Handlers can run concurrently, so use `Interlocked.Increment`.
-Set `PartitionedProcessingOptions.OnTransactionCompleted` to settle the counter
-before the next transaction starts, including when a partition loss aborts a
-transaction before an offset commit. The following callback publishes the count
-only after the producer confirms the commit.
-
-```csharp
-OnTransactionCompleted = outcome =>
-{
-    long count = Interlocked.Exchange(ref pending, 0);
-    if (outcome == PartitionedTransactionOutcome.Committed)
-    {
-        committedRecords.Add(count);
-    }
-}
-```
-
-The callback runs once per transaction, including empty transactions at shutdown.
+The callback runs once per transaction before the next transaction starts,
+including when partition loss aborts a transaction before an offset commit.
+It also runs for empty transactions at shutdown.
 `Aborted` confirms the producer aborted it. `Unknown` means the producer could
 not confirm the outcome. Keep the callback short because it runs inline.
 Dekaf logs callback exceptions and continues handling the transaction outcome.
