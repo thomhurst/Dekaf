@@ -351,11 +351,13 @@ public class DependencyInjectionTests
         await Assert.That(typedProducer.ClientId).IsEqualTo(settings.ProducerClientId);
         await Assert.That(typedConsumer.BootstrapServers[0]).IsEqualTo("typed-consumer:9092");
         await Assert.That(typedConsumer.GroupId).IsEqualTo(settings.ConsumerGroupId);
+        await Assert.That(typedConsumer.PartitionStopTimeout).IsEqualTo(TimeSpan.FromSeconds(5));
         await Assert.That(configuredProducer.BootstrapServers[0]).IsEqualTo("configured-producer:9092");
         await Assert.That(configuredProducer.MetadataMaxIdleMs).IsEqualTo(300_000);
         await Assert.That(configuredProducer.ClientId).IsEqualTo(settings.ProducerClientId);
         await Assert.That(configuredConsumer.BootstrapServers[0]).IsEqualTo("configured-consumer:9092");
         await Assert.That(configuredConsumer.GroupId).IsEqualTo(settings.ConsumerGroupId);
+        await Assert.That(configuredConsumer.PartitionStopTimeout).IsEqualTo(TimeSpan.FromSeconds(5));
     }
 
     [Test]
@@ -1881,6 +1883,7 @@ public class DependencyInjectionTests
             RecordFilter = filter,
             CommitObserver = observer,
             FetchMinBytes = 4096,
+            PartitionStopTimeout = TimeSpan.FromMilliseconds(150),
             DefaultApiTimeoutMs = 12_345,
             EnableAdaptiveConnections = false,
             ConnectionTimeout = TimeSpan.FromSeconds(8),
@@ -1907,6 +1910,7 @@ public class DependencyInjectionTests
         await Assert.That(boundOptions.RecordFilter).IsSameReferenceAs(filter);
         await Assert.That(boundOptions.CommitObserver).IsSameReferenceAs(observer);
         await Assert.That(boundOptions.FetchMinBytes).IsEqualTo(4096);
+        await Assert.That(boundOptions.PartitionStopTimeout).IsEqualTo(TimeSpan.FromMilliseconds(150));
         await Assert.That(boundOptions.DefaultApiTimeoutMs).IsEqualTo(12_345);
         await Assert.That(boundOptions.EnableAdaptiveConnections).IsFalse();
         await Assert.That(boundOptions.ConnectionTimeout).IsEqualTo(TimeSpan.FromSeconds(8));
@@ -2000,6 +2004,34 @@ public class DependencyInjectionTests
         IKafkaConsumer<string, string> consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
 
         await Assert.That(GetConsumerOptions(consumer).CommitObserver).IsNull();
+    }
+
+    [Test]
+    [Arguments(-1L)]
+    [Arguments(0L)]
+    [Arguments(TimeSpan.TicksPerMillisecond - 1)]
+    [Arguments(((long)int.MaxValue + 1) * TimeSpan.TicksPerMillisecond)]
+    public async Task AddConsumer_WithOutOfRangePartitionStopTimeout_Throws(long ticks)
+    {
+        var services = new ServiceCollection();
+        var timeout = TimeSpan.FromTicks(ticks);
+        var options = new ConsumerOptions
+        {
+            BootstrapServers = ["broker1:9092"],
+            GroupId = "orders",
+            PartitionStopTimeout = timeout
+        };
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
+        {
+            ["Kafka:BootstrapServers"] = "broker1:9092",
+            ["Kafka:GroupId"] = "orders",
+            ["Kafka:PartitionStopTimeout"] = timeout.ToString("c")
+        });
+
+        await Assert.That(() => services.AddDekaf(builder => builder.AddConsumer<string, string>(options)))
+            .Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => services.AddDekaf(builder => builder.AddConsumer<string, string>(configuration.GetSection("Kafka"))))
+            .Throws<ArgumentOutOfRangeException>();
     }
 
     [Test]
@@ -2505,6 +2537,7 @@ public class DependencyInjectionTests
             ["Kafka:Consumers:Orders:SessionTimeoutMs"] = "30000",
             ["Kafka:Consumers:Orders:HeartbeatIntervalMs"] = "10000",
             ["Kafka:Consumers:Orders:RebalanceTimeoutMs"] = "45000",
+            ["Kafka:Consumers:Orders:PartitionStopTimeout"] = "00:00:15",
             ["Kafka:Consumers:Orders:IsolationLevel"] = "ReadCommitted",
             ["Kafka:Consumers:Orders:RequestTimeoutMs"] = "15000",
             ["Kafka:Consumers:Orders:DefaultApiTimeoutMs"] = "25000",
@@ -2574,6 +2607,7 @@ public class DependencyInjectionTests
         await Assert.That(options.SessionTimeoutMs).IsEqualTo(30000);
         await Assert.That(options.HeartbeatIntervalMs).IsEqualTo(10000);
         await Assert.That(options.RebalanceTimeoutMs).IsEqualTo(45000);
+        await Assert.That(options.PartitionStopTimeout).IsEqualTo(TimeSpan.FromSeconds(15));
         await Assert.That(options.IsolationLevel).IsEqualTo(IsolationLevel.ReadCommitted);
         await Assert.That(options.RequestTimeoutMs).IsEqualTo(15000);
         await Assert.That(options.DefaultApiTimeoutMs).IsEqualTo(25000);

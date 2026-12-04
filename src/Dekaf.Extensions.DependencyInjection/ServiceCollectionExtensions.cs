@@ -1320,6 +1320,7 @@ internal static partial class DekafOptionsBinding
         builder.WithSessionTimeout(TimeSpan.FromMilliseconds(options.SessionTimeoutMs));
         builder.WithHeartbeatInterval(TimeSpan.FromMilliseconds(options.HeartbeatIntervalMs));
         builder.WithRebalanceTimeout(TimeSpan.FromMilliseconds(options.RebalanceTimeoutMs));
+        builder.WithPartitionStopTimeout(options.PartitionStopTimeout);
         builder.WithRequestTimeout(TimeSpan.FromMilliseconds(options.RequestTimeoutMs));
         builder.WithDefaultApiTimeout(TimeSpan.FromMilliseconds(options.DefaultApiTimeoutMs));
         builder.WithRetryBackoff(TimeSpan.FromMilliseconds(options.RetryBackoffMs));
@@ -2067,6 +2068,11 @@ internal static class DekafConfigurationBinding
         if (TryGetValue<int>(configuration, nameof(ConsumerOptions.RebalanceTimeoutMs), out int rebalanceTimeoutMs))
         {
             builder.WithRebalanceTimeout(TimeSpan.FromMilliseconds(rebalanceTimeoutMs));
+        }
+
+        if (TryGetValue<TimeSpan>(configuration, nameof(ConsumerOptions.PartitionStopTimeout), out TimeSpan partitionStopTimeout))
+        {
+            builder.WithPartitionStopTimeout(partitionStopTimeout);
         }
 
         if (TryGetValue<IsolationLevel>(configuration, nameof(ConsumerOptions.IsolationLevel), out IsolationLevel isolationLevel))
