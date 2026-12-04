@@ -63,6 +63,7 @@ if (!skipIntegrationTests)
     var integrationTestModules = new Dictionary<string, Action>(StringComparer.OrdinalIgnoreCase)
     {
         ["Admin"] = () => builder.AddModule<RunAdminIntegrationTestsModule>(),
+        ["DynamicQuorum"] = () => builder.AddModule<RunDynamicQuorumIntegrationTestsModule>(),
         ["Authentication"] = () => builder.AddModule<RunAuthenticationIntegrationTestsModule>(),
         ["Backpressure"] = () => builder.AddModule<RunBackpressureIntegrationTestsModule>(),
         ["Compression"] = () => builder.AddModule<RunCompressionIntegrationTestsModule>(),

@@ -9,7 +9,7 @@ using TUnit.Core.Interfaces;
 
 namespace Dekaf.Tests.Integration;
 
-[Category("Admin")]
+[Category("DynamicQuorum")]
 [NotInParallel(nameof(DynamicQuorumKafkaContainer))]
 [ClassDataSource<DynamicQuorumKafkaContainer>(Shared = SharedType.PerTestSession)]
 public sealed class DynamicQuorumIntegrationTests(DynamicQuorumKafkaContainer kafka)

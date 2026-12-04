@@ -47,13 +47,13 @@ jobs:
           - groups: *integration-groups
             categories:
               connections: Tls,Authentication,Authorization,NetworkPartition,Retry
-              resilience: Resilience
+              resilience: ResilienceOther
               produce: Producer,MultiInFlightProducer,Backpressure,Compression,Transaction
               consume: Consumer,ConsumerLag,Offsets
               consumer-groups: ConsumerGroup,ShareConsumerAdmin,Streams
               share-core: ShareConsumerCore
               share-other: ShareConsumerOther
-              messaging: Messaging,MessagingPatterns,MessagingOrdering,Serialization,Interop,Telemetry,Admin
+              messaging: Messaging,MessagingPatterns,MessagingOrdering,Serialization,Interop,Telemetry,Admin,DynamicQuorum
               catch-all: CatchAll
 
     steps:

@@ -21,6 +21,11 @@ public sealed class IntegrationCategoryCoverageTests
             categories.Add("ShareConsumer");
         }
 
+        if (categories.IsSupersetOf(["ResilienceOther", "Consumer", "Transaction"]))
+        {
+            categories.Add("Resilience");
+        }
+
         string ci = File.ReadAllText(Path.Combine(root, ".github/workflows/ci.yml"));
         foreach (Match match in Regex.Matches(ci, "run-integration-categories\\.sh net10\\.0 \"([^\"]+)\""))
         {

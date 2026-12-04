@@ -28,13 +28,14 @@ public sealed class AdminControlPlaneVersionTests(KafkaTestContainer kafka) : Ka
     }
 
     [Test]
-    public async Task DescribeConsumerGroupsAsync_V6MissingGroup_SurfacesGroupIdNotFound()
+    public async Task DescribeConsumerGroupsAsync_V6MissingGroup_SurfacesGroupIdNotFound(CancellationToken cancellationToken)
     {
         await using IAdminClient admin = KafkaContainer.CreateAdminClient();
         string missingGroupId = $"missing-group-{Guid.NewGuid():N}";
+        await WaitForGroupCoordinatorAsync(admin, missingGroupId, cancellationToken);
 
         GroupException? exception = await Assert.ThrowsAsync<GroupException>(async () =>
-            await admin.DescribeConsumerGroupsAsync([missingGroupId]));
+            await admin.DescribeConsumerGroupsAsync([missingGroupId], cancellationToken));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
         await Assert.That(exception.GroupId).IsEqualTo(missingGroupId);

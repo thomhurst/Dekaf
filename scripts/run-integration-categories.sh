@@ -146,10 +146,13 @@ for category in "${categories[@]}"; do
     continue
   fi
 
-  # The two ShareConsumer shards partition the original category. Untagged
-  # future tests automatically join ShareConsumerOther, preserving coverage.
   filter="/**[Category=$category]"
   case "$category" in
+    ResilienceOther)
+      # Consumer and Transaction already cover the slow, serial broker restarts
+      # on the same framework and Kafka version in their own jobs.
+      filter="/**[(Category=Resilience)&(Category!=Consumer)&(Category!=Transaction)]"
+      ;;
     ShareConsumerCore)
       filter="/**[(Category=ShareConsumer)&(Category=ShareConsumerCore)]"
       ;;
@@ -157,21 +160,25 @@ for category in "${categories[@]}"; do
       filter="/**[(Category=ShareConsumer)&(Category!=ShareConsumerCore)]"
       ;;
     CatchAll)
-      # EventHubs and Redpanda have dedicated CI lanes outside this matrix. Expand virtual
-      # ShareConsumer shards to their parent so uncategorized/new tests remain
-      # selected without rerunning anything assigned to another job.
+      # EventHubs and Redpanda have dedicated CI lanes outside this matrix.
+      # Expand virtual categories to their parents when excluding scheduled tests.
       covered_categories="$(python3 -c 'import json, sys
 matrix = json.load(sys.stdin)
 groups, categories = matrix["groups"], matrix["categories"]
 if not groups or len(groups) != len(set(groups)) or set(groups) != set(categories):
     sys.exit("Scheduled matrix groups and category map must match exactly")
-print(",".join(categories[group] for group in groups))' \
+covered = ",".join(categories[group] for group in groups)
+scheduled = set(covered.split(","))
+if "ResilienceOther" in scheduled and not {"Consumer", "Transaction"} <= scheduled:
+    sys.exit("ResilienceOther requires both Consumer and Transaction to be scheduled")
+print(covered)' \
         <<< "${INTEGRATION_TEST_MATRIX_JSON:?CatchAll requires the matrix category map}")"
       IFS=',' read -ra covered <<< "$covered_categories"
       filter="/**[(Category!=EventHubs)&(Category!=Redpanda)"
       for excluded in "${covered[@]}"; do
         case "$excluded" in
           CatchAll) continue ;;
+          ResilienceOther) excluded=Resilience ;;
           ShareConsumerCore|ShareConsumerOther) excluded=ShareConsumer ;;
         esac
         if [[ ! "$excluded" =~ ^[A-Za-z][A-Za-z0-9]*$ ]]; then
