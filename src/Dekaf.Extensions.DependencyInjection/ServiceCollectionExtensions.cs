@@ -1108,7 +1108,12 @@ internal static partial class DekafOptionsBinding
         builder.WithAcks(options.Acks);
         builder.WithLinger(TimeSpan.FromMilliseconds(options.LingerMs));
         builder.WithBatchSize(options.BatchSize);
-        builder.WithBufferMemory(options.BufferMemory);
+
+        if (options.IsBufferMemoryConfigured)
+        {
+            builder.WithBufferMemory(options.BufferMemory);
+        }
+
         builder.WithBufferMemoryAllocationStrategy(options.BufferMemoryAllocationStrategy);
         if (options.EnableIdempotence || options.IsMaxInFlightRequestsPerConnectionConfigured)
         {
@@ -1386,7 +1391,12 @@ internal static partial class DekafOptionsBinding
         builder.WithSocketSendBufferBytes(options.SocketSendBufferBytes);
         builder.WithSocketReceiveBufferBytes(options.SocketReceiveBufferBytes);
         builder.WithQueuedMinMessages(options.QueuedMinMessages);
-        builder.WithQueuedMaxMessagesKbytes(options.QueuedMaxMessagesKbytes);
+
+        if (options.IsQueuedMaxMessagesKbytesConfigured)
+        {
+            builder.WithQueuedMaxMessagesKbytes(options.QueuedMaxMessagesKbytes);
+        }
+
         builder.WithIsolationLevel(options.IsolationLevel);
         builder.WithMetadataRecoveryStrategy(options.MetadataRecoveryStrategy);
         builder.WithMetadataClusterCheck(options.MetadataClusterCheckEnabled);

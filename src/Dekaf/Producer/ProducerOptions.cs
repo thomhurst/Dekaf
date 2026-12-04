@@ -236,7 +236,7 @@ public sealed class ProducerOptions
     /// rather than the full share.
     /// </para>
     /// <para>
-    /// <b>Explicit override:</b> Setting this value via <c>WithBufferMemory()</c> opts this
+    /// <b>Explicit override:</b> Setting this property or calling <c>WithBufferMemory()</c> opts this
     /// producer out of auto-tuning. The explicit amount is subtracted from the global budget
     /// before auto-tuned instances are sized, so explicit overrides still count against the
     /// process-wide total.
@@ -250,8 +250,18 @@ public sealed class ProducerOptions
     /// </summary>
     public ulong BufferMemory
     {
-        get; init;
+        get;
+        init
+        {
+            field = value;
+            IsBufferMemoryConfigured = true;
+        }
     } = 256L * 1024 * 1024;
+
+    internal bool IsBufferMemoryConfigured
+    {
+        get; private init;
+    }
 
     /// <summary>
     /// Controls whether each partition batch reserves its full arena immediately or grows

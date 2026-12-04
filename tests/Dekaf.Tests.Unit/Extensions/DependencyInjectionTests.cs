@@ -1139,6 +1139,29 @@ public class DependencyInjectionTests
     }
 
     [Test]
+    [Arguments(null)]
+    [Arguments(256UL * 1024 * 1024)]
+    [Arguments(1024UL * 1024)]
+    public async Task AddProducer_WithTypedOptions_OnlyExplicitLimitDisablesAutoTuning(ulong? limit)
+    {
+        var services = new ServiceCollection();
+        ProducerOptions options = limit is ulong value
+            ? new ProducerOptions { BootstrapServers = ["localhost:9092"], BufferMemory = value }
+            : new ProducerOptions { BootstrapServers = ["localhost:9092"] };
+        services.AddDekaf(builder => builder.AddProducer<string, string>(options));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions bound = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
+
+        await Assert.That(bound.IsAutoTuned).IsEqualTo(limit is null);
+
+        if (limit.HasValue)
+        {
+            await Assert.That(bound.BufferMemory).IsEqualTo(limit.Value);
+        }
+    }
+
+    [Test]
     public async Task AddProducer_WithTypedOptions_BindsOptions()
     {
         var services = new ServiceCollection();
@@ -1895,6 +1918,29 @@ public class DependencyInjectionTests
 
         await Assert.That(() => services.AddDekaf(builder => builder.AddConsumer<string, string>(options)))
             .Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
+    [Arguments(null)]
+    [Arguments(65536)]
+    [Arguments(8192)]
+    public async Task AddConsumer_WithTypedOptions_OnlyExplicitLimitDisablesAutoTuning(int? limit)
+    {
+        var services = new ServiceCollection();
+        ConsumerOptions options = limit is int value
+            ? new ConsumerOptions { BootstrapServers = ["localhost:9092"], QueuedMaxMessagesKbytes = value }
+            : new ConsumerOptions { BootstrapServers = ["localhost:9092"] };
+        services.AddDekaf(builder => builder.AddConsumer<string, string>(options));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ConsumerOptions bound = GetConsumerOptions(provider.GetRequiredService<IKafkaConsumer<string, string>>());
+
+        await Assert.That(bound.IsAutoTuned).IsEqualTo(limit is null);
+
+        if (limit.HasValue)
+        {
+            await Assert.That(bound.QueuedMaxMessagesKbytes).IsEqualTo(limit.Value);
+        }
     }
 
     [Test]

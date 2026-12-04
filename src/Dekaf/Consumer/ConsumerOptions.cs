@@ -680,7 +680,7 @@ public sealed class ConsumerOptions
     /// disposed.
     /// </para>
     /// <para>
-    /// <b>Explicit override:</b> Setting this value via <c>WithQueuedMaxMessagesKbytes()</c>
+    /// <b>Explicit override:</b> Setting this property or calling <c>WithQueuedMaxMessagesKbytes()</c>
     /// opts this consumer out of auto-tuning. The explicit amount is subtracted from the
     /// global budget before auto-tuned instances are sized, so explicit overrides still count
     /// against the process-wide total.
@@ -688,8 +688,18 @@ public sealed class ConsumerOptions
     /// </summary>
     public int QueuedMaxMessagesKbytes
     {
-        get; init;
+        get;
+        init
+        {
+            field = value;
+            IsQueuedMaxMessagesKbytesConfigured = true;
+        }
     } = 65536;
+
+    internal bool IsQueuedMaxMessagesKbytesConfigured
+    {
+        get; private init;
+    }
 
     /// <summary>
     /// True when QueuedMaxMessagesKbytes was auto-tuned from the global memory budget.
