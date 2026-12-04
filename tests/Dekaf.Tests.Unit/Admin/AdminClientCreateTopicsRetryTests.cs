@@ -270,6 +270,51 @@ public sealed class AdminClientCreateTopicsRetryTests
     }
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task CreateTopicsAsync_AcknowledgedBeforeMetadataPropagates_UsesRemainingBudget(bool becomesReady)
+    {
+        (AdminClient admin, IKafkaConnection connection, MetadataManager _) = CreateAdminWithMockConnection();
+        await using AdminClient ownedAdmin = admin;
+        connection.SendAsync<CreateTopicsRequest, CreateTopicsResponse>(
+                Arg.Any<CreateTopicsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(new CreateTopicsResponse
+            {
+                Topics = [new CreateTopicsResponseTopic { Name = TopicName, ErrorCode = ErrorCode.None }]
+            }));
+
+        // Keep metadata behind the controller beyond the old five polls per mutation attempt.
+        const int UnknownResponses = 25;
+        int topicRequests = 0;
+        connection.SendAsync<MetadataRequest, MetadataResponse>(
+                Arg.Is<MetadataRequest>(request => request.Topics != null && request.Topics.Count == 1),
+                Arg.Any<short>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                topicRequests++;
+                return ValueTask.FromResult(becomesReady && topicRequests > UnknownResponses
+                    ? CreateMetadataResponse()
+                    : CreateMetadataResponse(partitions: [], topicError: ErrorCode.UnknownTopicOrPartition));
+            });
+
+        if (becomesReady)
+        {
+            await admin.CreateTopicsAsync([new NewTopic { Name = TopicName }]);
+            await Assert.That(topicRequests).IsEqualTo(UnknownResponses + 1);
+        }
+        else
+        {
+            KafkaTimeoutException? timeout = await Assert.ThrowsAsync<KafkaTimeoutException>(() =>
+                admin.CreateTopicsAsync([new NewTopic { Name = TopicName }], new CreateTopicsOptions { TimeoutMs = 1000 }).AsTask());
+            await Assert.That(timeout!.TimeoutKind).IsEqualTo(TimeoutKind.Api);
+            await Assert.That((timeout.InnerException as KafkaException)?.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
+        }
+
+        await connection.Received(1).SendAsync<CreateTopicsRequest, CreateTopicsResponse>(
+            Arg.Any<CreateTopicsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
     [Arguments(1)]
     [Arguments(-1)]
     public async Task CreateTopicsAsync_RefreshReportsLeaderlessAtCachedEpoch_KeepsWaitingForLeader(int leaderEpoch)
@@ -380,7 +425,7 @@ public sealed class AdminClientCreateTopicsRetryTests
         return (admin, connection, metadataManager);
     }
 
-    private static MetadataResponse CreateMetadataResponse(int controllerId = 1, IReadOnlyList<PartitionMetadata>? partitions = null)
+    private static MetadataResponse CreateMetadataResponse(int controllerId = 1, IReadOnlyList<PartitionMetadata>? partitions = null, ErrorCode topicError = ErrorCode.None)
     {
         return new()
         {
@@ -400,7 +445,7 @@ public sealed class AdminClientCreateTopicsRetryTests
                 new TopicMetadata
                 {
                     Name = TopicName,
-                    ErrorCode = ErrorCode.None,
+                    ErrorCode = topicError,
                     Partitions = partitions ??
                     [
                         new PartitionMetadata

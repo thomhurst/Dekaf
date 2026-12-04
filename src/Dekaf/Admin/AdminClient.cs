@@ -503,11 +503,6 @@ public sealed partial class AdminClient :
                 pending = [];
             }
 
-            // Wait until metadata shows all created topics with partition leaders assigned.
-            // The broker acknowledges topic creation before leader election completes,
-            // so a single metadata refresh may return topics with LeaderNotAvailable.
-            // Poll until every partition has a leader, matching the retry pattern in
-            // MetadataManager.GetTopicMetadataSlowAsync.
             if (!opts.ValidateOnly)
             {
                 await WaitForTopicLeadersAsync(createdTopicNames, attemptToken).ConfigureAwait(false);
@@ -519,35 +514,31 @@ public sealed partial class AdminClient :
         List<string> topicNames,
         CancellationToken cancellationToken)
     {
-        // Leader election is an async cluster operation that can take multiple metadata
-        // refresh cycles, especially with multi-partition topics. Use more retries than
-        // WithRetryAsync (which handles transient RPC errors) to give the cluster time.
-        const int LeaderWaitRetries = 5;
-
+        // The controller has acknowledged the create. Give metadata propagation the remaining
+        // API budget without spending another mutation retry or sending another create.
         KafkaException? notReady = null;
-        for (int attempt = 0; attempt < LeaderWaitRetries; attempt++)
+        try
         {
-            await _metadataManager.RefreshTopicMetadataAsync(topicNames, allowAutoTopicCreation: false, cancellationToken).ConfigureAwait(false);
-
-            notReady = FindUnreadyTopic(topicNames);
-            if (notReady is null)
+            for (int attempt = 1; ; attempt++)
             {
-                return;
-            }
+                await _metadataManager.RefreshTopicMetadataAsync(topicNames, allowAutoTopicCreation: false, cancellationToken).ConfigureAwait(false);
+                notReady = FindUnreadyTopic(topicNames);
+                if (notReady is null)
+                {
+                    return;
+                }
 
-            if (attempt + 1 < LeaderWaitRetries)
-            {
                 int delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
                     _options.RetryBackoffMs,
                     _options.RetryBackoffMaxMs,
-                    attempt + 1);
+                    attempt);
                 await Task.Delay(delayMs, cancellationToken).ConfigureAwait(false);
             }
         }
-
-        throw new KafkaException(Protocol.ErrorCode.LeaderNotAvailable,
-            $"Topic(s) {string.Join(", ", topicNames)} did not have all partition leaders elected after {LeaderWaitRetries} attempts: {notReady!.Message}",
-            notReady);
+        catch (OperationCanceledException) when (notReady is not null && cancellationToken.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(notReady.Message, notReady, cancellationToken);
+        }
     }
 
     /// <inheritdoc />
