@@ -66,18 +66,7 @@ internal sealed class TopicProducer<TKey, TValue> : ITopicProducer<TKey, TValue>
         CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
-        if (_producer is IProducerFastPath<TKey, TValue> fastPath)
-        {
-            return fastPath.ProduceAsync(Topic, key, value, headers, partition: null, timestamp: null, cancellationToken);
-        }
-
-        return _producer.ProduceAsync(new ProducerMessage<TKey, TValue>
-        {
-            Topic = Topic,
-            Key = key,
-            Value = value,
-            Headers = headers
-        }, cancellationToken);
+        return _producer.ProduceAsync(Topic, key, value, headers, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -110,7 +99,13 @@ internal sealed class TopicProducer<TKey, TValue> : ITopicProducer<TKey, TValue>
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(message);
 
-        if (_producer is IProducerFastPath<TKey, TValue> fastPath)
+        if (_producer is KafkaProducer<TKey, TValue> native)
+        {
+            return native.ProduceFieldsAsync(Topic, message.Key, message.Value, message.Headers,
+                message.Partition, message.Timestamp, message.PreserveTraceHeaders, cancellationToken);
+        }
+
+        if (!message.PreserveTraceHeaders && _producer is IProducerFastPath<TKey, TValue> fastPath)
         {
             return fastPath.ProduceAsync(
                 Topic,
@@ -129,7 +124,8 @@ internal sealed class TopicProducer<TKey, TValue> : ITopicProducer<TKey, TValue>
             Value = message.Value,
             Headers = message.Headers,
             Partition = message.Partition,
-            Timestamp = message.Timestamp
+            Timestamp = message.Timestamp,
+            PreserveTraceHeaders = message.PreserveTraceHeaders
         }, cancellationToken);
     }
 
@@ -185,7 +181,8 @@ internal sealed class TopicProducer<TKey, TValue> : ITopicProducer<TKey, TValue>
             Value = m.Value,
             Headers = m.Headers,
             Partition = m.Partition,
-            Timestamp = m.Timestamp
+            Timestamp = m.Timestamp,
+            PreserveTraceHeaders = m.PreserveTraceHeaders
         });
 
         return _producer.ProduceAllAsync(producerMessages, cancellationToken);
@@ -211,6 +208,12 @@ internal sealed class TopicProducer<TKey, TValue> : ITopicProducer<TKey, TValue>
         {
             await _producer.DisposeAsync().ConfigureAwait(false);
         }
+    }
+
+    internal IKafkaProducer<TKey, TValue> GetProducer()
+    {
+        ThrowIfDisposed();
+        return _producer;
     }
 
     private void ThrowIfDisposed()

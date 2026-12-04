@@ -91,6 +91,45 @@ public class TopicProducerTests
     }
 
     [Test]
+    public async Task PreservingComponentSend_ForwardsTombstoneHeadersAndCancellationToCustomProducer()
+    {
+        IKafkaProducer<string, string?> inner = Substitute.For<IKafkaProducer<string, string?>>();
+        await using var bound = new TopicProducer<string, string?>(inner, "events", ownsProducer: false);
+        var headers = Headers.Create("tracestate", "vendor=stored");
+        using var cancellation = new CancellationTokenSource();
+
+        await bound.ProduceAsync("order", null, preserveTraceHeaders: true, headers, partition: 2, cancellation.Token);
+
+        await inner.Received(1).ProduceAsync(Arg.Is<ProducerMessage<string, string?>>(m =>
+            m.Topic == "events" && m.Value == null && m.Key == "order" && m.Partition == 2
+            && m.PreserveTraceHeaders && m.Headers == headers), cancellation.Token);
+    }
+
+    [Test]
+    public async Task PreservingBatch_ForwardsIndividualHeadersToCustomTopicProducer()
+    {
+        ITopicProducer<string, string?> bound = Substitute.For<ITopicProducer<string, string?>>();
+        TopicProducerMessage<string, string?>[] captured = [];
+        bound.ProduceAllAsync(Arg.Any<IEnumerable<TopicProducerMessage<string, string?>>>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                captured = call.Arg<IEnumerable<TopicProducerMessage<string, string?>>>().ToArray();
+                return Task.FromResult(Array.Empty<RecordMetadata>());
+            });
+        var headers = Headers.Create("traceparent", "stored");
+        (string? Key, string? Value, Headers? Headers)[] messages = [("first", null, headers), ("second", "value", null)];
+
+        await bound.ProduceAllAsync(messages, preserveTraceHeaders: true);
+
+        await Assert.That(captured.Length).IsEqualTo(2);
+        await Assert.That(captured[0].PreserveTraceHeaders && captured[1].PreserveTraceHeaders).IsTrue();
+        await Assert.That(captured[0].Headers).IsSameReferenceAs(headers);
+        await Assert.That(captured[0].Value).IsNull();
+        await Assert.That(captured[1].Headers).IsNull();
+        await Assert.That(captured[1].Key).IsEqualTo("second");
+    }
+
+    [Test]
     public async Task ProduceAsync_WithHeaders_UsesInnerFastPath_WhenAvailable()
     {
         var innerProducer = new FastPathProducerSpy<string, string>();

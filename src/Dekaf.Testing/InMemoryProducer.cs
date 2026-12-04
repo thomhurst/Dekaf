@@ -1828,7 +1828,8 @@ public sealed class InMemoryProducer<TKey, TValue> :
                     Key = message.Key,
                     Value = message.Value,
                     Headers = message.Headers,
-                    Timestamp = message.Timestamp
+                    Timestamp = message.Timestamp,
+                    PreserveTraceHeaders = message.PreserveTraceHeaders
                 },
                 cancellationToken);
         }
@@ -1885,7 +1886,8 @@ public sealed class InMemoryProducer<TKey, TValue> :
                 Key = message.Key,
                 Value = message.Value,
                 Headers = message.Headers,
-                Timestamp = message.Timestamp
+                Timestamp = message.Timestamp,
+                PreserveTraceHeaders = message.PreserveTraceHeaders
             });
 
             return _producer.ProduceAllAsync(producerMessages, cancellationToken);

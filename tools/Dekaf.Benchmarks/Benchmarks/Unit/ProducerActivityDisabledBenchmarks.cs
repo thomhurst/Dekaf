@@ -16,6 +16,8 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 [SimpleJob(RunStrategy.Throughput, launchCount: 1, warmupCount: 5, iterationCount: 10)]
 public class ProducerActivityDisabledBenchmarks
 {
+    private const int BatchSize = 8;
+    private readonly (string? Key, string Value)[] _pairs = new (string?, string)[BatchSize];
     private KafkaProducer<string, string> _producer = null!;
     private ProducerMessage<string, string> _message = null!;
     private StartPublishActivityDelegate _startPublishActivity = null!;
@@ -37,13 +39,15 @@ public class ProducerActivityDisabledBenchmarks
     }
 
     [GlobalSetup]
-    public void Setup()
+    public async Task Setup()
     {
         _producer = new KafkaProducer<string, string>(
             new ProducerOptions
             {
                 BootstrapServers = ["localhost:9092"],
-                ClientId = "activity-disabled-benchmark"
+                ClientId = "activity-disabled-benchmark",
+                EnableIdempotence = false,
+                LingerMs = 0
             },
             Serializers.String,
             Serializers.String);
@@ -54,6 +58,9 @@ public class ProducerActivityDisabledBenchmarks
             Value = "value",
             Headers = new Headers(2)
         };
+        Array.Fill(_pairs, (_message.Key, _message.Value));
+        await _producer.StopSenderLoopsForTestingAsync();
+        ProducerProduceAsyncHotPathBenchmarks.SeedMetadata(_producer, 1, [_message.Topic]);
         _startPublishActivity = typeof(KafkaProducer<string, string>)
             .GetMethod("StartPublishActivity", BindingFlags.NonPublic | BindingFlags.Instance)!
             .CreateDelegate<StartPublishActivityDelegate>(_producer);
@@ -95,6 +102,20 @@ public class ProducerActivityDisabledBenchmarks
         Activity? activity = _startPublishActivity(_message, out _);
         activity?.Dispose();
         return activity;
+    }
+
+    // Use the existing tuple overload so the gate measures component sends on both revisions.
+    // A listener that declines sampling isolates the cost of constructing a record for tracing.
+    [Benchmark(OperationsPerInvoke = BatchSize)]
+    public RecordMetadata[] ProduceAllFromFields()
+    {
+        Task<RecordMetadata[]> pending = _producer.ProduceAllAsync(_message.Topic, _pairs);
+        while (!pending.IsCompleted)
+        {
+            ProducerProduceAsyncHotPathBenchmarks.CompletePublishedBatches(_producer.RecordAccumulator);
+        }
+
+        return pending.GetAwaiter().GetResult();
     }
 
     private delegate Activity? StartPublishActivityDelegate(ProducerMessage<string, string> message, out Headers? headers);
