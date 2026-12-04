@@ -275,10 +275,21 @@ it is the sole reservation. Coordinator responses do not consume this budget. Ob
 
 ### WithSessionTimeout
 
-How long before consumer is considered dead:
+Dekaf retries transient heartbeat failures within this window, measured from the last successful
+heartbeat. Once the window expires, the consumer rejoins the group. With KIP-848, the broker
+setting `group.consumer.session.timeout.ms` controls how long Kafka waits before evicting a member.
 
 ```csharp
 .WithSessionTimeout(TimeSpan.FromSeconds(45)) // Default
+```
+
+### WithHeartbeatInterval
+
+Dekaf uses this fallback until a heartbeat response supplies a positive interval. The broker
+controls the heartbeat cadence with `group.consumer.heartbeat.interval.ms`.
+
+```csharp
+.WithHeartbeatInterval(TimeSpan.FromSeconds(3)) // Default
 ```
 
 ### WithMaxPollInterval
@@ -486,8 +497,8 @@ For transactional reads:
 | `WithFetchSessions` | true | Enable incremental fetch sessions |
 | `WithMaxPollRecords` | 500 | Max messages per poll |
 | `WithMaxPollInterval` | 300000ms | Maximum time between polls |
-| `WithSessionTimeout` | 45000ms | Session timeout |
-| `WithHeartbeatInterval` | 3000ms | Group heartbeat interval |
+| `WithSessionTimeout` | 45000ms | Local retry window for transient heartbeat failures |
+| `WithHeartbeatInterval` | 3000ms | Fallback until the broker supplies a heartbeat interval |
 | `WithRebalanceTimeout` | 60000ms | KIP-848 rebalance timeout |
 | `SubscribeTo` | (none) | Topics to subscribe |
 | `SubscribeToPattern` | (none) | Broker-side topic regex subscription; Kafka 4.1+ |
