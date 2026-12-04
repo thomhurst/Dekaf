@@ -1019,7 +1019,7 @@ public sealed class ProducerOptions
     {
         get
         {
-            return _maxConnectionsPerBroker;
+            return _maxConnectionsPerBroker ?? DefaultMaxConnectionsPerBroker;
         }
         init
         {
@@ -1028,7 +1028,9 @@ public sealed class ProducerOptions
         }
     }
 
-    private readonly int _maxConnectionsPerBroker = DefaultMaxConnectionsPerBroker;
+    private readonly int? _maxConnectionsPerBroker;
+
+    internal bool IsMaxConnectionsPerBrokerConfigured => _maxConnectionsPerBroker.HasValue;
 
     /// <summary>
     /// Test-only override for the adaptive-scaling cooldown window (milliseconds).

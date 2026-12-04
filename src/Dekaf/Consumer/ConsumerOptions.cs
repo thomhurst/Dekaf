@@ -877,7 +877,7 @@ public sealed class ConsumerOptions
     {
         get
         {
-            return _maxConnectionsPerBroker;
+            return _maxConnectionsPerBroker ?? DefaultMaxConnectionsPerBroker;
         }
         init
         {
@@ -886,7 +886,9 @@ public sealed class ConsumerOptions
         }
     }
 
-    private readonly int _maxConnectionsPerBroker = DefaultMaxConnectionsPerBroker;
+    private readonly int? _maxConnectionsPerBroker;
+
+    internal bool IsMaxConnectionsPerBrokerConfigured => _maxConnectionsPerBroker.HasValue;
 
     /// <summary>
     /// Whether to enable adaptive fetch sizing based on consumer throughput.
