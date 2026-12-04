@@ -67,7 +67,7 @@ internal static partial class DekafOptionsBinding
         builder.WithRetryBackoffMax(TimeSpan.FromMilliseconds(options.RetryBackoffMaxMs));
         builder.WithReconnectBackoff(TimeSpan.FromMilliseconds(options.ReconnectBackoffMs));
         builder.WithReconnectBackoffMax(TimeSpan.FromMilliseconds(options.ReconnectBackoffMaxMs));
-        builder.WithConnectionsMaxIdle(ToTimeout(options.ConnectionsMaxIdleMs));
+        builder.WithConnectionsMaxIdle(TimeSpan.FromMilliseconds(options.ConnectionsMaxIdleMs));
         builder.WithConnectionTimeout(options.ConnectionTimeout);
         builder.WithConnectionTimeoutMax(options.ConnectionTimeoutMax);
         builder.WithTcpKeepAlive(options.TcpKeepAliveTime, options.TcpKeepAliveInterval, options.TcpKeepAliveRetryCount);
