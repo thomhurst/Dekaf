@@ -1747,6 +1747,11 @@ internal static class DekafConfigurationBinding
             builder.WithReconnectBackoffMax(TimeSpan.FromMilliseconds(reconnectBackoffMaxMs));
         }
 
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.ConnectionsMaxIdleMs), out int connectionsMaxIdleMs))
+        {
+            builder.WithConnectionsMaxIdle(TimeSpan.FromMilliseconds(connectionsMaxIdleMs));
+        }
+
         ApplySocketConnectionOptions(
             configuration,
             builder.WithConnectionTimeout,
@@ -2104,6 +2109,11 @@ internal static class DekafConfigurationBinding
             builder.WithReconnectBackoffMax(TimeSpan.FromMilliseconds(reconnectBackoffMaxMs));
         }
 
+        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.ConnectionsMaxIdleMs), out int connectionsMaxIdleMs))
+        {
+            builder.WithConnectionsMaxIdle(TimeSpan.FromMilliseconds(connectionsMaxIdleMs));
+        }
+
         ApplySocketConnectionOptions(
             configuration,
             builder.WithConnectionTimeout,
@@ -2249,6 +2259,11 @@ internal static class DekafConfigurationBinding
         if (TryGetValue<int>(configuration, nameof(AdminClientOptions.ReconnectBackoffMaxMs), out int reconnectBackoffMaxMs))
         {
             builder.WithReconnectBackoffMax(TimeSpan.FromMilliseconds(reconnectBackoffMaxMs));
+        }
+
+        if (TryGetValue<int>(configuration, nameof(AdminClientOptions.ConnectionsMaxIdleMs), out int connectionsMaxIdleMs))
+        {
+            builder.WithConnectionsMaxIdle(TimeSpan.FromMilliseconds(connectionsMaxIdleMs));
         }
 
         ApplySocketConnectionOptions(

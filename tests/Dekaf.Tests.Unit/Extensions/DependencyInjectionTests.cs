@@ -2349,6 +2349,62 @@ public class DependencyInjectionTests
     }
 
     [Test]
+    [Arguments("12345", 12345)]
+    [Arguments("0", 0)]
+    [Arguments("-1", -1)]
+    [Arguments(null, ConnectionOptions.DefaultConnectionsMaxIdleMs)]
+    public async Task NativeConfiguration_BindsConnectionsMaxIdleMs(string? configured, int expected)
+    {
+        var values = new Dictionary<string, string?>
+        {
+            ["BootstrapServers"] = "localhost:9092",
+            ["GroupId"] = "group"
+        };
+
+        if (configured is not null)
+        {
+            values["ConnectionsMaxIdleMs"] = configured;
+        }
+
+        IConfiguration configuration = BuildConfiguration(values);
+        var services = new ServiceCollection();
+        services.AddDekaf(builder =>
+        {
+            builder.AddProducer<string, string>(configuration);
+            builder.AddConsumer<string, string>(configuration);
+            builder.AddAdminClient(configuration);
+        });
+        await using ServiceProvider provider = services.BuildServiceProvider();
+
+        ProducerOptions producer = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
+        ConsumerOptions consumer = GetConsumerOptions(provider.GetRequiredService<IKafkaConsumer<string, string>>());
+        AdminClientOptions admin = GetAdminOptions(provider.GetRequiredService<IAdminClient>());
+
+        await Assert.That(producer.ConnectionsMaxIdleMs).IsEqualTo(expected);
+        await Assert.That(consumer.ConnectionsMaxIdleMs).IsEqualTo(expected);
+        await Assert.That(admin.ConnectionsMaxIdleMs).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task NativeConfiguration_RejectsConnectionsMaxIdleMsBelowMinusOne()
+    {
+        IConfiguration configuration = BuildConfiguration(new()
+        {
+            ["BootstrapServers"] = "localhost:9092",
+            ["GroupId"] = "group",
+            ["ConnectionsMaxIdleMs"] = "-2"
+        });
+        var services = new ServiceCollection();
+
+        await Assert.That(() => services.AddDekaf(builder => builder.AddProducer<string, string>(configuration)))
+            .Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => services.AddDekaf(builder => builder.AddConsumer<string, string>(configuration)))
+            .Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => services.AddDekaf(builder => builder.AddAdminClient(configuration)))
+            .Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
     public async Task AddProducer_WithConfigurationAndOnlyReconnectBackoff_UsesFixedBackoff()
     {
         var services = new ServiceCollection();
