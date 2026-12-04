@@ -152,23 +152,34 @@ Identifier sent to brokers for logging and metrics:
 
 ### WithAcks
 
-Controls when the broker considers a message delivered:
+Choose how many replicas must acknowledge a write. Each example starts with a default producer builder.
 
 ```csharp
-.WithAcks(Acks.All)     // Wait for all in-sync replicas (safest)
-.WithAcks(Acks.Leader)  // Wait for leader only (faster)
-.WithAcks(Acks.None)    // Don't wait (fastest, may lose messages)
+// Wait for all in-sync replicas (default)
+.WithAcks(Acks.All)
+```
+
+```csharp
+// Wait for the partition leader only
+.WithIdempotence(false)
+.WithAcks(Acks.Leader)
+```
+
+```csharp
+// Send without waiting for a broker acknowledgment
+.WithIdempotence(false)
+.WithAcks(Acks.None)
 ```
 
 ### WithIdempotence
 
-Prevents duplicate messages during retries:
+Idempotence is enabled by default. The producer uses sequence numbers so the broker can discard duplicates when the producer retries a batch.
 
 ```csharp
 .WithIdempotence(true)
 ```
 
-Automatically sets `Acks.All` and enables sequence numbers.
+With idempotence enabled, the builder promotes `Acks.Leader` to `Acks.All` and rejects `Acks.None`. Disabling idempotence allows retries to write duplicate records.
 
 ## Batching Settings
 
