@@ -790,7 +790,11 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Arguments(3)]
     public async Task LargeFleet_ThroughRandomChurn_NeverSharesABucket_AlwaysResettles_AndRefusesNothing(int seed)
     {
-        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb, bucketCount: 64);
+        // Each seed drives a complete fleet against one database. Keep the concurrent relays
+        // within that fleet together, but give each simulation its own DynamoDB Local server.
+        await using var fleetDatabase = new DynamoDbLocalContainer();
+        await fleetDatabase.InitializeAsync();
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(fleetDatabase, bucketCount: 64);
         var random = new Random(seed);
         var live = new List<string>();
         int nextPod = 0;

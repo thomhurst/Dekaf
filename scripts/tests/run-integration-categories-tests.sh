@@ -87,8 +87,10 @@ grep -q 'Category=EventHubs' "$CALLS_FILE"
 # The original unsplit category remains available too.
 for framework in net10.0 aot; do
   : > "$CALLS_FILE"
-  bash scripts/run-integration-categories.sh "$framework" "ShareConsumer,ShareConsumerCore,ShareConsumerOther"
-  [ "$(wc -l < "$CALLS_FILE")" -eq 3 ]
+  bash scripts/run-integration-categories.sh "$framework" "ShareConsumer,ShareConsumerCore,ShareConsumerOther,Resilience,ResilienceOther"
+  [ "$(wc -l < "$CALLS_FILE")" -eq 5 ]
+  grep -Fq -- '--treenode-filter /**[Category=Resilience] --results-directory TestResults/Resilience' "$CALLS_FILE"
+  grep -Fq -- '--treenode-filter /**[(Category=Resilience)&(Category!=Consumer)&(Category!=Transaction)] --results-directory TestResults/ResilienceOther' "$CALLS_FILE"
   grep -Fq -- '--treenode-filter /**[Category=ShareConsumer] --results-directory TestResults/ShareConsumer' "$CALLS_FILE"
   grep -Fq -- '--treenode-filter /**[(Category=ShareConsumer)&(Category=ShareConsumerCore)] --results-directory TestResults/ShareConsumerCore' "$CALLS_FILE"
   grep -Fq -- '--treenode-filter /**[(Category=ShareConsumer)&(Category!=ShareConsumerCore)] --results-directory TestResults/ShareConsumerOther' "$CALLS_FILE"
@@ -108,15 +110,19 @@ if bash scripts/run-integration-categories.sh net10.0 "ShareConsumerCore" --inva
   exit 1
 fi
 
-# The catch-all follows matrix changes, excludes the parent of both share
-# shards, and fails closed if the matrix category map is missing.
+# The catch-all follows the matrix and excludes the parent of each virtual category.
 : > "$CALLS_FILE"
-INTEGRATION_TEST_MATRIX_JSON='{"groups":["produce","core","other","future","catch-all"],"categories":{"produce":"Producer","core":"ShareConsumerCore","other":"ShareConsumerOther","future":"FutureCategory","catch-all":"CatchAll"}}' \
+INTEGRATION_TEST_MATRIX_JSON='{"groups":["produce","consume","resilience","core","other","future","catch-all"],"categories":{"produce":"Producer,Transaction","consume":"Consumer","resilience":"ResilienceOther","core":"ShareConsumerCore","other":"ShareConsumerOther","future":"FutureCategory","catch-all":"CatchAll"}}' \
   bash scripts/run-integration-categories.sh net10.0 "CatchAll" --list-tests
-grep -Fq -- '--treenode-filter /**[(Category!=EventHubs)&(Category!=Redpanda)&(Category!=Producer)&(Category!=ShareConsumer)&(Category!=FutureCategory)]' "$CALLS_FILE"
+grep -Fq -- '--treenode-filter /**[(Category!=EventHubs)&(Category!=Redpanda)&(Category!=Producer)&(Category!=Transaction)&(Category!=Consumer)&(Category!=Resilience)&(Category!=ShareConsumer)&(Category!=FutureCategory)]' "$CALLS_FILE"
 grep -Fq -- '--ignore-exit-code 8' "$CALLS_FILE"
 if INTEGRATION_TEST_MATRIX_JSON= bash scripts/run-integration-categories.sh net10.0 "CatchAll"; then
   echo "Catch-all accepted a missing matrix category map" >&2
+  exit 1
+fi
+if INTEGRATION_TEST_MATRIX_JSON='{"groups":["resilience","catch-all"],"categories":{"resilience":"ResilienceOther","catch-all":"CatchAll"}}' \
+  bash scripts/run-integration-categories.sh net10.0 "CatchAll"; then
+  echo "Catch-all excluded resilience tests without their covering jobs" >&2
   exit 1
 fi
 if INTEGRATION_TEST_MATRIX_JSON='{"groups":["catch-all"],"categories":{"produce":"Producer","catch-all":"CatchAll"}}' \
