@@ -379,7 +379,7 @@ public sealed class MetadataRecoveryStrategyTests
     }
 
     [Test]
-    public async Task Builders_AllowAutoCreateTopics_DefaultsToTrue()
+    public async Task Builders_AllowAutoCreateTopics_DefaultsToProducerOnly()
     {
         await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
@@ -390,7 +390,8 @@ public sealed class MetadataRecoveryStrategyTests
             .Build();
 
         await Assert.That(GetMetadataOptions(producer).AllowAutoTopicCreation).IsTrue();
-        await Assert.That(GetMetadataOptions(consumer).AllowAutoTopicCreation).IsTrue();
+        await Assert.That(GetMetadataOptions(consumer).AllowAutoTopicCreation).IsFalse();
+        await Assert.That(new ConsumerOptions().AllowAutoCreateTopics).IsFalse();
     }
 
     [Test]

@@ -123,7 +123,7 @@ Configuration is applied before the optional fluent callback, so fluent calls ca
 | `WithOAuthBearerJwtBearer(...)` | Runtime callback | Signs JWT assertions with RSA/ECDSA keys |
 | `WithMetadataRecoveryStrategy(...)` | `MetadataRecoveryStrategy` | `None` or `Rebootstrap` |
 | `WithMetadataClusterCheck(...)` | `MetadataClusterCheckEnabled` | KIP-1242 identity check; default `true`, ignored with `None` recovery |
-| `WithAllowAutoCreateTopics(...)` | `AllowAutoCreateTopics` | Boolean; Kafka `allow.auto.create.topics`, default `true` |
+| `WithAllowAutoCreateTopics(...)` | `AllowAutoCreateTopics` | Boolean; Kafka `allow.auto.create.topics`, default `false` |
 | `WithMetricsPush(...)` | `EnableMetricsPush` | Boolean; Kafka `enable.metrics.push` (KIP-714 telemetry), default `true` |
 | `WithMetadataRecoveryRebootstrapTrigger(...)` | `MetadataRecoveryRebootstrapTriggerMs` | Milliseconds |
 
@@ -313,6 +313,12 @@ The KIP-848 rebalance timeout that the consumer sends on its group heartbeats: t
 The Java consumer sends its `max.poll.interval.ms` (5 minutes by default) as this timeout. Dekaf sends `RebalanceTimeoutMs`, which is set separately.
 
 ## Subscription
+
+### Topic creation on upgrade
+
+In 1.32.0, a standalone consumer could create a missing topic during a routine metadata refresh after subscribing by name or assigning a partition, even before polling. Earlier versions could also trigger creation when resolving offsets for a manual assignment. The broker used its default partition count and configuration.
+
+Consumers now leave missing topics for a producer or admin to create by default. Applications that relied on consumer creation can opt in with `.WithAllowAutoCreateTopics(true)` when the broker enables `auto.create.topics.enable`. For consumers created from a shared `KafkaClient`, configure `KafkaClientBuilder` instead. Its setting also applies to producer metadata lookups and admin topic descriptions.
 
 ### SubscribeTo
 

@@ -97,7 +97,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await InvokeResolveSpecialOffsetsAsync(consumer, partitions);
 
         await Assert.That(metadataRequests.Count).IsEqualTo(1);
-        await Assert.That(metadataRequests[0].AllowAutoTopicCreation).IsTrue();
+        await Assert.That(metadataRequests[0].AllowAutoTopicCreation).IsFalse();
         await Assert.That(metadataRequests[0].Topics!.Select(topic => topic.Name!))
             .IsEquivalentTo(["missing-a", "missing-b"]);
         foreach (TopicPartition partition in partitions)

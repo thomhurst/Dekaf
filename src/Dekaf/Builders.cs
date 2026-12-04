@@ -1897,7 +1897,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
     private int? _queuedMaxMessagesKbytes;
     private MetadataRecoveryStrategy _metadataRecoveryStrategy = MetadataRecoveryStrategy.Rebootstrap;
     private bool _metadataClusterCheckEnabled = true;
-    private bool _allowAutoCreateTopics = true;
+    private bool _allowAutoCreateTopics;
     private int _metadataRecoveryRebootstrapTriggerMs = 300000;
     private ClientDnsLookup _clientDnsLookup = ClientDnsLookup.UseAllDnsIps;
     private int _bootstrapResolveTimeoutMs = 120000;
@@ -1939,6 +1939,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
     internal ConsumerBuilder(KafkaClientInfrastructure clientInfrastructure)
     {
         _clientInfrastructure = clientInfrastructure;
+        _allowAutoCreateTopics = clientInfrastructure.MetadataManager.Options.ConfiguredAllowAutoTopicCreation ?? false;
         _enableMetricsPush = clientInfrastructure.EnableMetricsPush;
         _bootstrapServers = clientInfrastructure.BootstrapServers;
         _loggerFactory = clientInfrastructure.LoggerFactory;
@@ -3023,8 +3024,8 @@ public sealed class ConsumerBuilder<TKey, TValue>
 
     /// <summary>
     /// Controls whether topic metadata lookups ask the broker to auto-create missing topics
-    /// (Java's <c>allow.auto.create.topics</c>). Default is true. The broker creates a topic
-    /// only when its <c>auto.create.topics.enable</c> is also true.
+    /// (Kafka's <c>allow.auto.create.topics</c>). Defaults to false. Opting in also requires
+    /// <c>auto.create.topics.enable</c> on the broker.
     /// </summary>
     public ConsumerBuilder<TKey, TValue> WithAllowAutoCreateTopics(bool allow = true)
     {

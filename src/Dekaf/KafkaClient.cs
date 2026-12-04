@@ -600,7 +600,7 @@ public sealed class KafkaClientBuilder
 
     /// <summary>
     /// Controls whether topic metadata lookups ask the broker to auto-create missing topics.
-    /// Producers and consumers default to true. Admin topic descriptions default to false.
+    /// Producers default to true. Consumers and admin topic descriptions default to false.
     /// The broker creates a topic only when its <c>auto.create.topics.enable</c> is also true.
     /// </summary>
     public KafkaClientBuilder WithAllowAutoCreateTopics(bool allow = true)
