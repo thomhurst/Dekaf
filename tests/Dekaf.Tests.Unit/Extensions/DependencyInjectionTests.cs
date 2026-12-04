@@ -1163,6 +1163,8 @@ public class DependencyInjectionTests
         await Assert.That(boundOptions.LingerMs).IsEqualTo(7);
         await Assert.That(boundOptions.DeliveryLatencyTargetMs).IsEqualTo(23);
         await Assert.That(boundOptions.MetadataMaxIdleMs).IsEqualTo(1000);
+        await Assert.That(boundOptions.EnableTwoPhaseCommit).IsFalse();
+        await Assert.That(boundOptions.InlineTransactionCompletions).IsTrue();
         await Assert.That(boundOptions.EnableAdaptiveConnections).IsFalse();
         await Assert.That(boundOptions.IgnorePartitionerKeys).IsTrue();
         await Assert.That(boundOptions.EnableAdaptivePartitioning).IsFalse();
@@ -1255,6 +1257,78 @@ public class DependencyInjectionTests
                 builder.AddProducer<string, string>(configuration.GetSection("Kafka"))))
             .Throws<ArgumentOutOfRangeException>()
             .WithMessageContaining("Partitioner availability timeout cannot be negative");
+    }
+
+    [Test]
+    public async Task AddProducer_WithTypedOptions_BindsTransactionSettings()
+    {
+        var services = new ServiceCollection();
+        services.AddDekaf(builder => builder.AddProducer<string, string>(new ProducerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            TransactionalId = "orders",
+            EnableTwoPhaseCommit = true,
+            InlineTransactionCompletions = false
+        }));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
+
+        await Assert.That(options.EnableTwoPhaseCommit).IsTrue();
+        await Assert.That(options.InlineTransactionCompletions).IsFalse();
+    }
+
+    [Test]
+    public async Task AddProducer_WithConfigurationSection_BindsTransactionSettings()
+    {
+        var services = new ServiceCollection();
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
+        {
+            ["Kafka:BootstrapServers"] = "localhost:9092",
+            ["Kafka:TransactionalId"] = "orders",
+            ["Kafka:EnableTwoPhaseCommit"] = "true",
+            ["Kafka:InlineTransactionCompletions"] = "false"
+        });
+
+        services.AddDekaf(builder => builder.AddProducer<string, string>(configuration.GetSection("Kafka")));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
+
+        await Assert.That(options.EnableTwoPhaseCommit).IsTrue();
+        await Assert.That(options.InlineTransactionCompletions).IsFalse();
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task AddProducer_WithTwoPhaseCommitWithoutTransactionalId_Throws(bool useTypedOptions)
+    {
+        var services = new ServiceCollection();
+
+        if (useTypedOptions)
+        {
+            services.AddDekaf(builder => builder.AddProducer<string, string>(new ProducerOptions
+            {
+                BootstrapServers = ["localhost:9092"],
+                EnableTwoPhaseCommit = true
+            }));
+        }
+        else
+        {
+            IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
+            {
+                ["Kafka:BootstrapServers"] = "localhost:9092",
+                ["Kafka:EnableTwoPhaseCommit"] = "true"
+            });
+
+            services.AddDekaf(builder => builder.AddProducer<string, string>(configuration.GetSection("Kafka")));
+        }
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        await Assert.That(() => provider.GetRequiredService<IKafkaProducer<string, string>>())
+            .Throws<InvalidOperationException>()
+            .WithMessageContaining("Two-phase commit requires TransactionalId");
     }
 
     [Test]
@@ -2232,6 +2306,8 @@ public class DependencyInjectionTests
         await Assert.That(options.RetryBackoffMaxMs).IsEqualTo(250);
         await Assert.That(options.MaxBlockMs).IsEqualTo(1000);
         await Assert.That(options.DeliveryLatencyTargetMs).IsEqualTo(17);
+        await Assert.That(options.EnableTwoPhaseCommit).IsFalse();
+        await Assert.That(options.InlineTransactionCompletions).IsTrue();
         await Assert.That(options.DeliveryTimeoutMs).IsEqualTo(4000);
         await Assert.That(options.RequestTimeoutMs).IsEqualTo(3000);
         await Assert.That(options.ReconnectBackoffMs).IsEqualTo(75);

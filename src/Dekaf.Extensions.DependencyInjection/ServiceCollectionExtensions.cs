@@ -1154,6 +1154,8 @@ internal static partial class DekafOptionsBinding
             builder.WithTransactionalId(options.TransactionalId);
         }
 
+        builder.WithTwoPhaseCommit(options.EnableTwoPhaseCommit);
+        builder.WithInlineTransactionCompletions(options.InlineTransactionCompletions);
         builder.WithTransactionTimeout(TimeSpan.FromMilliseconds(options.TransactionTimeoutMs));
         builder.WithCloseTimeout(TimeSpan.FromMilliseconds(options.CloseTimeoutMs));
         builder.WithMaxRequestSize(options.MaxRequestSize);
@@ -1768,6 +1770,16 @@ internal static class DekafConfigurationBinding
         if (TryGetValue<string>(configuration, nameof(ProducerOptions.TransactionalId), out string transactionalId))
         {
             builder.WithTransactionalId(transactionalId);
+        }
+
+        if (TryGetValue<bool>(configuration, nameof(ProducerOptions.EnableTwoPhaseCommit), out bool enableTwoPhaseCommit))
+        {
+            builder.WithTwoPhaseCommit(enableTwoPhaseCommit);
+        }
+
+        if (TryGetValue<bool>(configuration, nameof(ProducerOptions.InlineTransactionCompletions), out bool inlineTransactionCompletions))
+        {
+            builder.WithInlineTransactionCompletions(inlineTransactionCompletions);
         }
 
         if (TryGetValue<int>(configuration, nameof(ProducerOptions.TransactionTimeoutMs), out int transactionTimeoutMs))
