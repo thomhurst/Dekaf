@@ -5,6 +5,7 @@ using System.Reflection;
 using Dekaf.Errors;
 using Dekaf.Metadata;
 using Dekaf.Networking;
+using Dekaf.Producer;
 using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
 using Microsoft.Extensions.Logging;
@@ -439,7 +440,7 @@ public class MetadataManagerTests
             new MetadataOptions { EnableBackgroundRefresh = false })
         {
             ProducerTopicIdleMs = expireIdle ? 10 : 300_000,
-            HasPendingDelivery = static topic => topic.Name == "payments"
+            HasPendingDelivery = static (name, _) => name == "payments"
         };
         await manager.InitializeAsync(cancellationToken);
         await manager.RefreshMetadataAsync(["orders"], forceRefresh: true, cancellationToken);
@@ -558,8 +559,8 @@ public class MetadataManagerTests
             Topics = [new TopicMetadata { Name = "orders", ErrorCode = ErrorCode.None, Partitions = [] }]
         });
         bool pending = true;
-        var first = new SharedProducerTopics(1, metadata, _ => pending);
-        var second = new SharedProducerTopics(300_000, metadata, static _ => false);
+        var first = new SharedProducerTopics(1, metadata, (_, _) => pending);
+        var second = new SharedProducerTopics(300_000, metadata, static (_, _) => false);
         long now = MonotonicClock.GetMilliseconds();
         ProducerTopicActivity old = first.RecordUse("orders", now - 10_000);
         second.RecordUse("orders", now);
@@ -573,21 +574,46 @@ public class MetadataManagerTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task SharedProducerTopics_MissingRouteKeepsInterestUntilDeliveryCompletes(bool includeTopicError)
+    {
+        var metadata = new ClusterMetadata();
+        await using var accumulator = new RecordAccumulator(new ProducerOptions { BootstrapServers = ["localhost:9092"] });
+        var topics = new SharedProducerTopics(1, metadata, accumulator.HasPendingDelivery);
+        topics.RecordUse("orders", MonotonicClock.GetMilliseconds() - 10_000);
+        accumulator.SetPartitionQueueBytesForTest("orders", 2, 64);
+        accumulator.SetPartitionQueueBytesForTest("payments", 2, 64);
+        metadata.Update(new MetadataResponse
+        {
+            Brokers = [],
+            Topics = includeTopicError
+                ? [new TopicMetadata { Name = "orders", ErrorCode = ErrorCode.UnknownTopicOrPartition, Partitions = [] }]
+                : []
+        });
+
+        await Assert.That(topics.GetActiveTopics().ToArray()).IsEquivalentTo(["orders"]);
+
+        accumulator.SetPartitionQueueBytesForTest("orders", 2, 0);
+        await Assert.That(topics.GetActiveTopics().ToArray()).IsEmpty();
+    }
+
+    [Test]
     public async Task ProducerTopicActivity_ExpiresOnlyIdleGeneration()
     {
         var topic = new TopicInfo { Name = "orders", Partitions = [] };
         var activity = new ProducerTopicActivity(1000, 0);
         await Assert.That(activity.TryUse(950)).IsTrue();
-        await Assert.That(activity.TryExpire(1100, null, topic)).IsFalse();
-        await Assert.That(activity.TryExpire(2100, static _ => true, topic)).IsFalse();
+        await Assert.That(activity.TryExpire(1100, null, topic.Name, topic)).IsFalse();
+        await Assert.That(activity.TryExpire(2100, static (_, _) => true, topic.Name, topic)).IsFalse();
 
         // A sender renews the topic between the maintenance scan and the retirement CAS.
-        await Assert.That(activity.TryExpire(2100, _ =>
+        await Assert.That(activity.TryExpire(2100, (_, _) =>
         {
             activity.TryUse(2100);
             return false;
-        }, topic)).IsFalse();
-        await Assert.That(activity.TryExpire(3300, null, topic)).IsTrue();
+        }, topic.Name, topic)).IsFalse();
+        await Assert.That(activity.TryExpire(3300, null, topic.Name, topic)).IsTrue();
         await Assert.That(activity.TryUse(3301)).IsFalse();
     }
 

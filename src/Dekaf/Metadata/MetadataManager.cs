@@ -231,7 +231,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
         }
     }
 
-    internal Func<TopicInfo, bool>? HasPendingDelivery
+    internal Func<string, TopicInfo?, bool>? HasPendingDelivery
     {
         get; set;
     }
@@ -1514,7 +1514,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
         long now = MonotonicClock.GetMilliseconds();
         foreach (TopicInfo topic in _metadata.CaptureSnapshot().Topics.Values)
         {
-            if (topic.ProducerActivity?.TryExpire(now, HasPendingDelivery, topic) != true)
+            if (topic.ProducerActivity?.TryExpire(now, HasPendingDelivery, topic.Name, topic) != true)
             {
                 yield return topic.Name;
             }

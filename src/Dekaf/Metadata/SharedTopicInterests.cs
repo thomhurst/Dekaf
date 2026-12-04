@@ -67,7 +67,7 @@ internal sealed class SharedTopicInterests
 /// Producer activity belongs to the child even when a sibling discovered the topic first.
 /// Thread-local route cache hits renew the same activity generation without a dictionary lookup.
 /// </summary>
-internal sealed class SharedProducerTopics(int idleMs, ClusterMetadata metadata, Func<TopicInfo, bool> hasPendingDelivery)
+internal sealed class SharedProducerTopics(int idleMs, ClusterMetadata metadata, Func<string, TopicInfo?, bool> hasPendingDelivery)
 {
     private readonly ConcurrentDictionary<string, ProducerTopicActivity> _topics = new(StringComparer.Ordinal);
 
@@ -92,7 +92,7 @@ internal sealed class SharedProducerTopics(int idleMs, ClusterMetadata metadata,
         long now = MonotonicClock.GetMilliseconds();
         foreach (KeyValuePair<string, ProducerTopicActivity> entry in _topics)
         {
-            if (entry.Value.TryExpire(now, hasPendingDelivery, metadata.GetTopic(entry.Key)))
+            if (entry.Value.TryExpire(now, hasPendingDelivery, entry.Key, metadata.GetTopic(entry.Key)))
             {
                 _topics.TryRemove(entry);
             }
