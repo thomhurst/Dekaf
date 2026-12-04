@@ -12882,9 +12882,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             topicPartition.Topic);
                         if (refreshedTopicId == topicId)
                         {
-                            await _metadataManager.RefreshMetadataAsync(
+                            await _metadataManager.RefreshTopicMetadataAsync(
                                     [topicPartition.Topic],
-                                    forceRefresh: true,
+                                    _options.AllowAutoCreateTopics,
                                     cancellationToken: apiTimeout.Token)
                                 .ConfigureAwait(false);
                             refreshedTopicId = GetTopicId(
@@ -14125,7 +14125,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         TopicPartition partition,
         CancellationToken cancellationToken)
     {
-        BrokerNode? leader = await _metadataManager.GetPartitionLeaderAsync(partition.Topic, partition.Partition, cancellationToken)
+        BrokerNode? leader = await _metadataManager.GetPartitionLeaderAsync(partition.Topic, partition.Partition, _options.AllowAutoCreateTopics, cancellationToken)
             .ConfigureAwait(false);
 
         if (leader is null)
@@ -15200,7 +15200,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         CancellationToken cancellationToken)
     {
         BrokerNode? leader = await _metadataManager.GetPartitionLeaderAsync(
-            partition.Topic, partition.Partition, cancellationToken).ConfigureAwait(false);
+            partition.Topic, partition.Partition, _options.AllowAutoCreateTopics, cancellationToken).ConfigureAwait(false);
         if (leader is null)
         {
             return new PartitionFetchBrokerResolution(partition, null, NoExpiry);
@@ -16724,9 +16724,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         fetchSessionHandler?.HandleError();
 
-        await _metadataManager.RefreshMetadataAsync(
+        await _metadataManager.RefreshTopicMetadataAsync(
             rejectedTopics.Keys,
-            forceRefresh: true,
+            _options.AllowAutoCreateTopics,
             cancellationToken: cancellationToken).ConfigureAwait(false);
 
         InvalidatePartitionCache();
@@ -16890,7 +16890,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         try
         {
-            await _metadataManager.RefreshMetadataAsync([topic], forceRefresh: true, cancellationToken: cancellationToken)
+            await _metadataManager.RefreshTopicMetadataAsync([topic], _options.AllowAutoCreateTopics, cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
         }
         catch
@@ -18099,6 +18099,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     BrokerNode? leader = await _metadataManager.GetPartitionLeaderAsync(
                         tpt.Topic,
                         tpt.Partition,
+                        _options.AllowAutoCreateTopics,
                         apiTimeout.Token).ConfigureAwait(false);
 
                     if (leader is null)

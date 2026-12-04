@@ -1312,10 +1312,19 @@ public sealed partial class MetadataManager : IAsyncDisposable
     /// <summary>
     /// Gets the leader for a partition.
     /// </summary>
-    public async ValueTask<BrokerNode?> GetPartitionLeaderAsync(
+    public ValueTask<BrokerNode?> GetPartitionLeaderAsync(
         string topicName,
         int partition,
         CancellationToken cancellationToken = default)
+    {
+        return GetPartitionLeaderAsync(topicName, partition, _options.AllowAutoTopicCreation, cancellationToken);
+    }
+
+    internal async ValueTask<BrokerNode?> GetPartitionLeaderAsync(
+        string topicName,
+        int partition,
+        bool allowAutoTopicCreation,
+        CancellationToken cancellationToken)
     {
         BrokerNode? leader = _metadata.GetPartitionLeader(topicName, partition);
         if (leader is not null)
@@ -1328,7 +1337,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
         // Force refresh: the topic may be cached but with LeaderId=-1 for this partition
         // (leader election in progress). Without forceRefresh, AllTopicsCached returns true
         // and the stale metadata persists — the partition is permanently unreachable.
-        await RefreshMetadataAsync([topicName], forceRefresh: true, cancellationToken: cancellationToken).ConfigureAwait(false);
+        await RefreshTopicMetadataAsync([topicName], allowAutoTopicCreation, cancellationToken).ConfigureAwait(false);
         return _metadata.GetPartitionLeader(topicName, partition);
     }
 
@@ -2636,7 +2645,7 @@ public sealed class MetadataOptions
     /// <summary>
     /// Whether topic metadata lookups ask the broker to auto-create missing topics.
     /// The broker creates a topic only when its <c>auto.create.topics.enable</c> is also true.
-    /// Defaults to true for producer and consumer lookups. Admin topic descriptions default to false.
+    /// Defaults to true for producer lookups. Consumers and admin topic descriptions default to false.
     /// </summary>
     public bool AllowAutoTopicCreation
     {

@@ -66,6 +66,37 @@ public sealed class BrokerErrorCodeTests(KafkaTestContainer kafka) : KafkaIntegr
     }
 
     [Test]
+    public async Task SubscribeToMissingTopic_DefaultConsumerLeavesTopicAbsent(CancellationToken cancellationToken)
+    {
+        string topic = $"missing-subscription-{Guid.NewGuid():N}";
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId($"group-{Guid.NewGuid():N}")
+            .SubscribeTo(topic)
+            .BuildAsync(cancellationToken);
+
+        await Assert.That(await TopicExistsAsync(topic)).IsFalse();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AssignMissingTopic_DefaultConsumerLeavesTopicAbsent(bool shared, CancellationToken cancellationToken)
+    {
+        string topic = $"missing-assignment-{Guid.NewGuid():N}";
+        await using KafkaClient? root = shared ? Kafka.Connect(KafkaContainer.BootstrapServers) : null;
+        ConsumerBuilder<string, string> builder = root?.CreateConsumer<string, string>()
+            ?? Kafka.CreateConsumer<string, string>().WithBootstrapServers(KafkaContainer.BootstrapServers);
+        await using IKafkaConsumer<string, string> consumer = await builder.BuildAsync(cancellationToken);
+        consumer.Assign(new TopicPartition(topic, 0));
+
+        KafkaException? error = await Assert.That(async () => await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellationToken))
+            .Throws<KafkaException>();
+        await Assert.That(error!.ErrorCode).IsEqualTo(ErrorCode.LeaderNotAvailable);
+        await Assert.That(await TopicExistsAsync(topic)).IsFalse();
+    }
+
+    [Test]
     public async Task DescribeTopicsByName_AutoCreateDisabled_ReportsMissingTopicWithoutCreatingIt()
     {
         string missingTopic = $"describe-only-{Guid.NewGuid():N}";

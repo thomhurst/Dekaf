@@ -76,7 +76,7 @@ public sealed class KafkaClientBuilderTests
     [Arguments(true)]
     public async Task RootClient_AllowAutoCreateTopics_UsesRoleDefaultsUnlessConfigured(bool? allow)
     {
-        var builder = new KafkaClientBuilder().WithBootstrapServers("localhost:9092");
+        KafkaClientBuilder builder = new KafkaClientBuilder().WithBootstrapServers("localhost:9092");
         if (allow.HasValue)
         {
             builder.WithAllowAutoCreateTopics(allow.Value);
@@ -85,11 +85,13 @@ public sealed class KafkaClientBuilderTests
         await using KafkaClient client = builder.Build();
         await using IAdminClient admin = client.CreateAdminClient().Build();
         await using IKafkaProducer<string, string> producer = client.CreateProducer<string, string>().Build();
+        await using IKafkaConsumer<string, string> consumer = client.CreateConsumer<string, string>().Build();
 
         MetadataManager manager = GetField<MetadataManager>(producer, "_metadataManager");
         MetadataOptions options = GetField<MetadataOptions>(manager, "_options");
 
         await Assert.That(options.AllowAutoTopicCreation).IsEqualTo(allow ?? true);
+        await Assert.That(GetField<ConsumerOptions>(consumer, "_options").AllowAutoCreateTopics).IsEqualTo(allow ?? false);
         await Assert.That(((IAdminClientConfigurationInfo)admin).AllowAutoTopicCreation).IsEqualTo(allow ?? false);
     }
 

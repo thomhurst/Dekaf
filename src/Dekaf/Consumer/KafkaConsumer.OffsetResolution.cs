@@ -140,9 +140,8 @@ public sealed partial class KafkaConsumer<TKey, TValue>
 
         try
         {
-            // A named request retains auto-creation on a cold assignment. Force it even when
-            // the topic is cached but its partition has no leader. Batch names once per attempt.
-            await _metadataManager.RefreshMetadataAsync(missingTopics, forceRefresh: true, cancellationToken)
+            // Force a named refresh even when the topic is cached but its partition has no leader.
+            await _metadataManager.RefreshTopicMetadataAsync(missingTopics, _options.AllowAutoCreateTopics, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (InvalidOperationException ex) when (ex is not ObjectDisposedException)
