@@ -4687,8 +4687,8 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     /// re-discovers it on its next pass and keeps the membership alive. Handing the rejoin to the
     /// next foreground poll instead would fence a member whose application is busy in a handler
     /// longer than the session timeout while the prefetch loop is parked on a full buffer.
-    /// Once a whole session timeout has passed without a successful heartbeat the broker has
-    /// expired the member anyway, and the foreground rejoin path takes over.
+    /// Once the local retry window has passed without a successful heartbeat, the foreground
+    /// rejoin path takes over.
     /// </summary>
     private bool TryKeepHeartbeating(Exception exception, int heartbeatCoordinatorId)
     {

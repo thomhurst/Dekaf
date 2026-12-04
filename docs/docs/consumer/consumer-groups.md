@@ -398,7 +398,7 @@ var consumer = await Kafka.CreateConsumer<string, string>()
 
 Benefits:
 - Consumer can rejoin and get the same partitions back
-- No rebalance if consumer restarts within session timeout
+- No rebalance if consumer restarts within the broker’s session timeout
 - Great for rolling deployments
 
 :::warning
@@ -407,21 +407,23 @@ Each instance in the group must have a unique `GroupInstanceId`. Using the same 
 
 ## Session and Heartbeat Configuration
 
+With the KIP-848 consumer protocol, configure `group.consumer.session.timeout.ms` on the broker
+to control how long a member can go without a heartbeat before Kafka evicts it.
+The broker also sets the heartbeat cadence with `group.consumer.heartbeat.interval.ms`
+and returns the interval to the consumer in heartbeat responses.
+
+The following builder settings apply locally in Dekaf.
+
 ```csharp
 using Dekaf;
 
 var consumer = await Kafka.CreateConsumer<string, string>()
     .WithBootstrapServers("localhost:9092")
     .WithGroupId("my-group")
-    .WithSessionTimeout(TimeSpan.FromSeconds(45))    // Max time before considered dead
-    .WithHeartbeatInterval(TimeSpan.FromSeconds(3)) // How often to send heartbeats
+    .WithSessionTimeout(TimeSpan.FromSeconds(45))   // Retry transient heartbeat failures before rejoining
+    .WithHeartbeatInterval(TimeSpan.FromSeconds(3)) // Fallback until the broker supplies an interval
     .BuildAsync();
 ```
-
-Guidelines:
-- `SessionTimeout` should be > 3x `HeartbeatInterval`
-- Longer timeout = more time for slow consumers, but slower failure detection
-- Shorter timeout = faster failure detection, but more spurious rebalances
 
 ## Consumer Group Metadata
 
