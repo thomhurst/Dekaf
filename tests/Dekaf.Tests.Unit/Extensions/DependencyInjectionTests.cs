@@ -1404,6 +1404,91 @@ public class DependencyInjectionTests
     }
 
     [Test]
+    public async Task TypedProducerOptions_WithOmittedMaximum_RaiseConnectionLimit()
+    {
+        var services = new ServiceCollection();
+        services.AddDekaf(builder => builder.AddProducer<string, string>(new ProducerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            ConnectionsPerBroker = 6
+        }));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
+
+        await Assert.That(options.EnableAdaptiveConnections).IsTrue();
+        await Assert.That(options.ConnectionsPerBroker).IsEqualTo(6);
+        await Assert.That(options.MaxConnectionsPerBroker).IsEqualTo(6);
+    }
+
+    [Test]
+    public async Task TypedConsumerOptions_WithOmittedMaximum_RaiseConnectionLimit()
+    {
+        var services = new ServiceCollection();
+        services.AddDekaf(builder => builder.AddConsumer<string, string>(new ConsumerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            GroupId = "orders",
+            ConnectionsPerBroker = 6
+        }));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ConsumerOptions options = GetConsumerOptions(provider.GetRequiredService<IKafkaConsumer<string, string>>());
+
+        await Assert.That(options.EnableAdaptiveConnections).IsTrue();
+        await Assert.That(options.ConnectionsPerBroker).IsEqualTo(6);
+        await Assert.That(options.MaxConnectionsPerBroker).IsEqualTo(6);
+    }
+
+    [Test]
+    public async Task TypedClientOptions_PreserveExplicitConnectionLimits()
+    {
+        await using ServiceProvider provider = RegisterTypedClientsWithConnectionLimits(8, 9);
+
+        await Assert.That(GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>())
+            .MaxConnectionsPerBroker).IsEqualTo(8);
+        await Assert.That(GetConsumerOptions(provider.GetRequiredService<IKafkaConsumer<string, string>>())
+            .MaxConnectionsPerBroker).IsEqualTo(9);
+    }
+
+    [Test]
+    public async Task TypedClientOptions_WithExplicitDefaultMaximumBelowInitialCount_Throw()
+    {
+        await using ServiceProvider provider = RegisterTypedClientsWithConnectionLimits(
+            ProducerOptions.DefaultMaxConnectionsPerBroker, ConsumerOptions.DefaultMaxConnectionsPerBroker);
+
+        await Assert.That(() => provider.GetRequiredService<IKafkaProducer<string, string>>())
+            .Throws<InvalidOperationException>()
+            .WithMessageContaining("must be >= ConnectionsPerBroker (6)");
+        await Assert.That(() => provider.GetRequiredService<IKafkaConsumer<string, string>>())
+            .Throws<InvalidOperationException>()
+            .WithMessageContaining("must be >= ConnectionsPerBroker (6)");
+    }
+
+    private static ServiceProvider RegisterTypedClientsWithConnectionLimits(int producerMaximum, int consumerMaximum)
+    {
+        var services = new ServiceCollection();
+        services.AddDekaf(builder =>
+        {
+            builder.AddProducer<string, string>(new ProducerOptions
+            {
+                BootstrapServers = ["localhost:9092"],
+                ConnectionsPerBroker = 6,
+                MaxConnectionsPerBroker = producerMaximum
+            });
+            builder.AddConsumer<string, string>(new ConsumerOptions
+            {
+                BootstrapServers = ["localhost:9092"],
+                GroupId = "orders",
+                ConnectionsPerBroker = 6,
+                MaxConnectionsPerBroker = consumerMaximum
+            });
+        });
+
+        return services.BuildServiceProvider();
+    }
+
+    [Test]
     public async Task TypedClientOptions_PreserveBootstrapResolveTimeout()
     {
         var services = new ServiceCollection();

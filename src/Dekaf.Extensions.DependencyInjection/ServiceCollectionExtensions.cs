@@ -1219,13 +1219,13 @@ internal static partial class DekafOptionsBinding
         }
 
         builder.WithBootstrapResolveTimeout(TimeSpan.FromMilliseconds(options.BootstrapResolveTimeoutMs));
-        if (options.EnableAdaptiveConnections)
-        {
-            builder.WithAdaptiveConnections(options.MaxConnectionsPerBroker);
-        }
-        else
+        if (!options.EnableAdaptiveConnections)
         {
             builder.WithoutAdaptiveConnections();
+        }
+        else if (options.IsMaxConnectionsPerBrokerConfigured)
+        {
+            builder.WithAdaptiveConnections(options.MaxConnectionsPerBroker);
         }
 
         if (options.RetryPolicy is not null)
@@ -1402,13 +1402,13 @@ internal static partial class DekafOptionsBinding
         builder.WithBootstrapResolveTimeout(TimeSpan.FromMilliseconds(options.BootstrapResolveTimeoutMs));
         builder.WithPrefetchPipelineDepth(options.PrefetchPipelineDepth);
         builder.WithConnectionsPerBroker(options.ConnectionsPerBroker);
-        if (options.EnableAdaptiveConnections)
-        {
-            builder.WithAdaptiveConnections(options.MaxConnectionsPerBroker);
-        }
-        else
+        if (!options.EnableAdaptiveConnections)
         {
             builder.WithoutAdaptiveConnections();
+        }
+        else if (options.IsMaxConnectionsPerBrokerConfigured)
+        {
+            builder.WithAdaptiveConnections(options.MaxConnectionsPerBroker);
         }
 
         if (options.EnableAdaptiveFetchSizing)
