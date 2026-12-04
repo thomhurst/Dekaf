@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
 using Dekaf.Consumer;
+using Dekaf.Extensions.DependencyInjection;
 using Dekaf.Producer;
 using Dekaf.Serialization;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Dekaf.Tests.Integration;
 
@@ -52,7 +54,7 @@ public sealed class ConsumerRecordFilterIntegrationTests(KafkaTestContainer kafk
     }
 
     [Test]
-    public async Task FilteredRecord_AdvancesAutomaticCommit()
+    public async Task TypedConsumerOptions_FilteredRecordAdvancesAutomaticCommit()
     {
         string topic = await KafkaContainer.CreateTestTopicAsync();
         string groupId = $"record-filter-auto-{Guid.NewGuid():N}";
@@ -65,19 +67,24 @@ public sealed class ConsumerRecordFilterIntegrationTests(KafkaTestContainer kafk
         await ProduceAsync(producer, topic, "drop", "filtered");
         await ProduceAsync(producer, topic, "keep", "delivered");
 
-        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
-            .WithBootstrapServers(KafkaContainer.BootstrapServers)
-            .WithGroupId(groupId)
-            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
-            .WithOffsetCommitMode(OffsetCommitMode.Auto)
-            .WithAutoCommitInterval(TimeSpan.FromMilliseconds(100))
-            .WithQueuedMinMessages(1)
-            .WithRecordFilter(new RouteHeaderFilter())
-            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
-            .BuildAsync();
+        var services = new ServiceCollection();
+        services.AddSingleton(GlobalTestSetup.GetLoggerFactory());
+        services.AddDekaf(builder => builder.AddConsumer<string, string>(new ConsumerOptions
+        {
+            BootstrapServers = [KafkaContainer.BootstrapServers],
+            GroupId = groupId,
+            AutoOffsetReset = AutoOffsetReset.Earliest,
+            OffsetCommitMode = OffsetCommitMode.Auto,
+            AutoCommitIntervalMs = 100,
+            QueuedMinMessages = 1,
+            RecordFilter = new RouteHeaderFilter()
+        }));
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaConsumer<string, string> consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await consumer.InitializeAsync(timeout.Token);
         consumer.Subscribe(topic);
 
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         ConsumeResult<string, string>? delivered = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token);
         await Assert.That(delivered).IsNotNull();
         await Assert.That(delivered!.Value.Offset).IsEqualTo(1L);
