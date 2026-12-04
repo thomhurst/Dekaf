@@ -2359,6 +2359,21 @@ public sealed partial class ConsumerAssignmentFastPathTests
     }
 
     [Test]
+    public async Task IncrementalAssign_InvalidatesInFlightFetchOnlyForRepositionedPartition()
+    {
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
+        var repositioned = new TopicPartition("test-topic", 0);
+        var retained = new TopicPartition("test-topic", 1);
+        consumer.Assign(repositioned, retained);
+        int fetchEpoch = GetFetchBufferEpoch(consumer);
+
+        consumer.IncrementalAssign([new("test-topic", 0, 42), new("test-topic", 1, -1)]);
+
+        await Assert.That(ShouldDropStaleFetchPartition(consumer, repositioned, fetchEpoch)).IsTrue();
+        await Assert.That(ShouldDropStaleFetchPartition(consumer, retained, fetchEpoch)).IsFalse();
+    }
+
+    [Test]
     public async Task PendingFetchClear_MissingMarkers_RepairsAndDrains()
     {
         await using KafkaConsumer<string, string> consumer = CreateConsumer();

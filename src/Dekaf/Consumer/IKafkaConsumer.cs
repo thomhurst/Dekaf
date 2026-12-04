@@ -563,6 +563,7 @@ public interface IConsumerPartitions
     /// <summary>
     /// Manually adds partitions to the current assignment.
     /// Unlike <see cref="Assign"/>, does not replace the partitions already assigned.
+    /// A non-negative offset for an already-assigned partition restarts delivery at that offset.
     /// </summary>
     /// <remarks>
     /// This is a manual-assignment operation, not a way to accept a group assignment. Like

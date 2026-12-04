@@ -3779,28 +3779,41 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             lock (_snapshotStateGate)
             {
                 hadPaused = DiscardUnsynchronizedRebalanceState(_acknowledgedCoordinatorAssignment);
+                Dictionary<TopicPartition, TopicPartitionOffset>? repositions = null;
+
                 foreach (TopicPartitionOffset tpo in partitions)
                 {
                     var tp = new TopicPartition(tpo.Topic, tpo.Partition);
-                    _assignment.Add(tp);
+                    bool added = _assignment.Add(tp);
 
-                    // If an offset is specified (>= 0), set the position
-                    if (tpo.Offset >= 0)
+                    if (tpo.Offset < 0)
                     {
-                        SetPosition(tp, tpo.Offset, dirty: false);
-                        if (tpo.LeaderEpoch >= 0)
-                        {
-                            SetLastConsumedLeaderEpoch(tp, tpo.LeaderEpoch);
-                        }
-                        else
-                        {
-                            ClearLastConsumedLeaderEpoch(tp);
-                        }
-
-                        SetFetchPosition(tp, tpo.Offset);
+                        continue;
                     }
-                    // Otherwise the position initializes lazily: from the group's committed
-                    // offset when there is one, else by auto.offset.reset
+
+                    if (added)
+                    {
+                        SetExplicitPosition(tp, tpo, dirty: false);
+                    }
+                    else
+                    {
+                        (repositions ??= [])[tp] = tpo;
+                    }
+                }
+
+                if (repositions is not null)
+                {
+                    // Drain once for all repositioned partitions. As with Seek, exclude prefetch
+                    // publication until both the buffered data and its positions are replaced.
+                    lock (_coordinatorRevokedPartitionsPendingFetchClearLock)
+                    {
+                        ClearFetchBufferForPartitions(repositions.Keys, stagePendingClear: true);
+
+                        foreach ((TopicPartition partition, TopicPartitionOffset offset) in repositions)
+                        {
+                            SetExplicitPosition(partition, offset, dirty: false);
+                        }
+                    }
                 }
 
                 PublishAssignmentSnapshot();
@@ -10944,7 +10957,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         var partition = new TopicPartition(offset.Topic, offset.Partition);
         ClearFetchBufferForPartitions([partition], stagePendingClear: true);
+        SetExplicitPosition(partition, offset, dirty: true);
+    }
 
+    private void SetExplicitPosition(TopicPartition partition, TopicPartitionOffset offset, bool dirty)
+    {
         if (offset.LeaderEpoch >= 0)
         {
             SetLastConsumedLeaderEpoch(partition, offset.LeaderEpoch);
@@ -10954,7 +10971,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             ClearLastConsumedLeaderEpoch(partition);
         }
 
-        SetPosition(partition, offset.Offset, dirty: true);
+        SetPosition(partition, offset.Offset, dirty);
         SetFetchPosition(partition, offset.Offset);
         _eofEmitted.TryRemove(partition, out _);
     }
