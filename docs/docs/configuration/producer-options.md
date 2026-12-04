@@ -114,6 +114,7 @@ Configuration is applied before the optional fluent callback, so fluent calls ca
 | `WithOAuthBearerJwtBearer(...)` | Runtime callback | Signs JWT assertions with RSA/ECDSA keys |
 | `WithSocketSendBufferBytes(...)` | `SocketSendBufferBytes` | Bytes |
 | `WithSocketReceiveBufferBytes(...)` | `SocketReceiveBufferBytes` | Bytes |
+| `WithMetadataMaxIdle(...)` | `MetadataMaxIdleMs` | How long a standalone producer retains metadata for an unused topic, in milliseconds. Minimum 1, default 300000 (5 minutes). Pending deliveries retain their routes. |
 | `WithMetadataRecoveryStrategy(...)` | `MetadataRecoveryStrategy` | `None` or `Rebootstrap` |
 | `WithMetadataClusterCheck(...)` | `MetadataClusterCheckEnabled` | KIP-1242 identity check; default `true`, ignored with `None` recovery |
 | `WithAllowAutoCreateTopics(...)` | `AllowAutoCreateTopics` | Boolean; Kafka `allow.auto.create.topics`, default `true` |

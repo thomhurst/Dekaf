@@ -344,10 +344,12 @@ public class DependencyInjectionTests
             provider.GetRequiredKeyedService<IKafkaConsumer<string, string>>("configured"));
 
         await Assert.That(typedProducer.BootstrapServers[0]).IsEqualTo("typed-producer:9092");
+        await Assert.That(typedProducer.MetadataMaxIdleMs).IsEqualTo(300_000);
         await Assert.That(typedProducer.ClientId).IsEqualTo(settings.ProducerClientId);
         await Assert.That(typedConsumer.BootstrapServers[0]).IsEqualTo("typed-consumer:9092");
         await Assert.That(typedConsumer.GroupId).IsEqualTo(settings.ConsumerGroupId);
         await Assert.That(configuredProducer.BootstrapServers[0]).IsEqualTo("configured-producer:9092");
+        await Assert.That(configuredProducer.MetadataMaxIdleMs).IsEqualTo(300_000);
         await Assert.That(configuredProducer.ClientId).IsEqualTo(settings.ProducerClientId);
         await Assert.That(configuredConsumer.BootstrapServers[0]).IsEqualTo("configured-consumer:9092");
         await Assert.That(configuredConsumer.GroupId).IsEqualTo(settings.ConsumerGroupId);
@@ -1129,6 +1131,7 @@ public class DependencyInjectionTests
             ClientId = "typed-producer",
             LingerMs = 7,
             DeliveryLatencyTargetMs = 23,
+            MetadataMaxIdleMs = 1000,
             EnableAdaptiveConnections = false,
             ClientRack = "rack-a",
             EnableRackAwarePartitioning = true,
@@ -1153,6 +1156,7 @@ public class DependencyInjectionTests
         await Assert.That(boundOptions.ClientId).IsEqualTo("override-producer");
         await Assert.That(boundOptions.LingerMs).IsEqualTo(7);
         await Assert.That(boundOptions.DeliveryLatencyTargetMs).IsEqualTo(23);
+        await Assert.That(boundOptions.MetadataMaxIdleMs).IsEqualTo(1000);
         await Assert.That(boundOptions.EnableAdaptiveConnections).IsFalse();
         await Assert.That(boundOptions.ClientRack).IsEqualTo("rack-a");
         await Assert.That(boundOptions.EnableRackAwarePartitioning).IsTrue();
@@ -1165,6 +1169,23 @@ public class DependencyInjectionTests
         await Assert.That(boundOptions.SaslScramTokenAuth).IsTrue();
         await Assert.That(boundOptions.SaslScramMaxIterations).IsEqualTo(8192);
         await Assert.That((object?)boundOptions.SaslCredentialProvider).IsSameReferenceAs(credentialProvider);
+    }
+
+    [Test]
+    public async Task AddProducer_WithZeroMetadataMaxIdle_RejectsTypedOptionsAndConfiguration()
+    {
+        var services = new ServiceCollection();
+        var options = new ProducerOptions { BootstrapServers = ["localhost:9092"], MetadataMaxIdleMs = 0 };
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
+        {
+            ["BootstrapServers"] = "localhost:9092",
+            ["MetadataMaxIdleMs"] = "0"
+        });
+
+        await Assert.That(() => services.AddDekaf(builder => builder.AddProducer<string, string>(options)))
+            .Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => services.AddDekaf(builder => builder.AddProducer<string, string>(configuration)))
+            .Throws<ArgumentOutOfRangeException>();
     }
 
     [Test]
@@ -2020,6 +2041,7 @@ public class DependencyInjectionTests
             ["Kafka:Producers:Orders:InitialBatchRecordCapacity"] = "32",
             ["Kafka:Producers:Orders:BufferMemoryAllocationStrategy"] = "Incremental",
             ["Kafka:Producers:Orders:MetadataRecoveryStrategy"] = "None",
+            ["Kafka:Producers:Orders:MetadataMaxIdleMs"] = "1500",
             ["Kafka:Producers:Orders:MetadataClusterCheckEnabled"] = "false",
             ["Kafka:Producers:Orders:AllowAutoCreateTopics"] = "false",
             ["Kafka:Producers:Orders:EnableMetricsPush"] = "false",
@@ -2081,6 +2103,7 @@ public class DependencyInjectionTests
         await Assert.That(options.AllowAutoCreateTopics).IsFalse();
         await Assert.That(options.EnableMetricsPush).IsFalse();
         await Assert.That(options.MetadataRecoveryRebootstrapTriggerMs).IsEqualTo(60000);
+        await Assert.That(options.MetadataMaxIdleMs).IsEqualTo(1500);
         await Assert.That(options.ClientDnsLookup).IsEqualTo(ClientDnsLookup.ResolveCanonicalBootstrapServersOnly);
         await Assert.That(options.BootstrapResolveTimeoutMs).IsEqualTo(11000);
     }
