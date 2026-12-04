@@ -2413,25 +2413,17 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
     [Timeout(30_000)]
     public async Task MutedPartitionHeldBack_UnmutedPartitionProceed(CancellationToken ct)
     {
-        // Send 1: A(p0) + B(p1) coalesced → p0 error, p1 success
-        // Send 2: A retry(p0) + C(p1) coalesced → both succeed
-        var tcs1 = new TaskCompletionSource<ProduceResponse>();
-        var tcs2 = new TaskCompletionSource<ProduceResponse>();
-        var responseQueue = new Queue<TaskCompletionSource<ProduceResponse>>();
-        responseQueue.Enqueue(tcs1);
-        responseQueue.Enqueue(tcs2);
+        var firstResponse = new TaskCompletionSource<ProduceResponse>();
+        firstResponse.SetResult(CreateMultiPartitionResponse("test-topic",
+            (0, ErrorCode.NotLeaderOrFollower, -1),
+            (1, ErrorCode.None, 200)));
+        var secondResponse = new TaskCompletionSource<ProduceResponse>();
+        secondResponse.SetResult(CreateMultiPartitionResponse("test-topic",
+            (0, ErrorCode.None, 100),
+            (1, ErrorCode.None, 201)));
 
-        int sendCount = 0;
-        TaskCompletionSource[] sendSignals = new[] { new TaskCompletionSource(), new TaskCompletionSource() };
-
-        (IConnectionPool pool, TestKafkaConnection _) = CreateMockConnection(responseQueue, onSend: () =>
-        {
-            int idx = Interlocked.Increment(ref sendCount) - 1;
-            if (idx < sendSignals.Length)
-            {
-                sendSignals[idx].TrySetResult();
-            }
-        });
+        (IConnectionPool pool, TestKafkaConnection connection) = CreateMockConnection(
+            new Queue<TaskCompletionSource<ProduceResponse>>([firstResponse, secondResponse]));
         ct = GuardUnscriptedSends(ct);
         ProducerOptions options = CreateOptions();
         var accumulator = new RecordAccumulator(options);
@@ -2443,6 +2435,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         var allAcknowledged = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
+        var iterationGate = new TwoIterationGateLogger();
         BrokerSender sender = CreateSender(pool, options, accumulator, (tp, offset, _, _, ex) =>
         {
             if (ex is null)
@@ -2456,41 +2449,22 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
                     }
                 }
             }
-        });
+        }, logger: iterationGate);
 
         try
         {
+            // Publish both partitions before the first iteration can drain either one.
+            await iterationGate.FirstIteration.Task.WaitAsync(s_diagnosticWaitTimeout, ct);
             ReadyBatch batchA = CreateTestBatch(vtPool, "test-topic", 0);
             ReadyBatch batchB = CreateTestBatch(vtPool, "test-topic", 1);
-            // Predeclare the complete first wave before publishing its separate channel
-            // events. The loop only spins for a sibling partition while the coalesced
-            // partitions are fewer than the partitions it knows about, so with an empty
-            // set it can dispatch A alone: B then takes send 2 and the p0 retry needs an
-            // unscripted send 3, which failed the script instead of the invariant.
-            SeedKnownPartitions(sender, batchA.TopicPartition, batchB.TopicPartition);
             sender.EnqueueBulk([batchA, batchB]);
+            iterationGate.ReleaseFirst();
 
-            await sendSignals[0].Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
-
-            // Enqueue C (p1) while send 1 is still in flight, BEFORE releasing the response.
-            // Enqueuing after the response completes races the send loop: the p0 retry can
-            // dispatch alone before C's channel event is drained, splitting send 2 into two
-            // sends and breaking the script. With C already in the channel when the loop wakes,
-            // the same iteration drains it and coalesces it with the retry.
-            ReadyBatch batchC = CreateTestBatch(vtPool, "test-topic", 1);
-            sender.Enqueue(batchC);
-
-            // p0 fails, p1 succeeds → p0 muted; C proceeds (p1 is not muted)
-            tcs1.SetResult(CreateMultiPartitionResponse("test-topic",
-                (0, ErrorCode.NotLeaderOrFollower, -1),
-                (1, ErrorCode.None, 200)));
-
-            // Send 2: A retry (p0) + C (p1) coalesced
-            await sendSignals[1].Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
-
-            tcs2.SetResult(CreateMultiPartitionResponse("test-topic",
-                (0, ErrorCode.None, 100),
-                (1, ErrorCode.None, 201)));
+            // The loop polls the completed first response before coalescing this
+            // iteration. Queue C now so it can travel with the partition 0 retry.
+            await iterationGate.SecondIteration.Task.WaitAsync(s_diagnosticWaitTimeout, ct);
+            sender.Enqueue(CreateTestBatch(vtPool, "test-topic", 1));
+            iterationGate.ReleaseSecond();
 
             await allAcknowledged.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
 
@@ -2500,10 +2474,12 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             var remaining = ackList.Skip(1).OrderBy(a => a.partition).ToList();
             await Assert.That(remaining[0]).IsEqualTo((0, 100L));
             await Assert.That(remaining[1]).IsEqualTo((1, 201L));
-            await Assert.That(Volatile.Read(ref sendCount)).IsEqualTo(2);
+            await Assert.That(connection.CapturedProduceRequestCount).IsEqualTo(2);
         }
         finally
         {
+            iterationGate.ReleaseFirst();
+            iterationGate.ReleaseSecond();
             await sender.DisposeAsync();
             await accumulator.DisposeAsync();
             await vtPool.DisposeAsync();

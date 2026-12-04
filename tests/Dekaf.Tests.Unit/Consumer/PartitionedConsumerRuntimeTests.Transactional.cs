@@ -1,4 +1,5 @@
 using Dekaf.Consumer;
+using TUnit.Assertions.Enums;
 
 namespace Dekaf.Tests.Unit.Consumer;
 
@@ -198,6 +199,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer();
         consumer.SetAssignment(partition);
         var transactions = new FakeTransactions();
+        var outcomes = new List<PartitionedTransactionOutcome>();
         TaskCompletionSource processed = NewCompletionSource();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -208,7 +210,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                 processed.TrySetResult();
                 return ValueTask.CompletedTask;
             },
-            TransactionalOptions(transactions, TimeSpan.FromMinutes(5)),
+            TransactionalOptions(transactions, TimeSpan.FromMinutes(5), onTransactionCompleted: outcomes.Add),
             cts.Token).AsTask();
 
         consumer.Enqueue(CreateResult(partition, 0));
@@ -221,6 +223,10 @@ public sealed partial class PartitionedConsumerRuntimeTests
 
         transactions.AssertOutputMatchesOffsets(partition);
         await Assert.That(consumer.CommitCalls).IsEmpty();
+
+        // The next transaction is empty when the run stops.
+        await Assert.That(outcomes).IsEquivalentTo(
+            [PartitionedTransactionOutcome.Committed, PartitionedTransactionOutcome.Aborted], CollectionOrdering.Matching);
     }
 
     [Test]
@@ -232,20 +238,40 @@ public sealed partial class PartitionedConsumerRuntimeTests
         consumer.SetAssignment(lost, kept);
         var transactions = new FakeTransactions();
         TaskCompletionSource processedLost = NewCompletionSource();
+        TaskCompletionSource processedKept = NewCompletionSource();
+        var outcomes = new List<PartitionedTransactionOutcome>();
+        int pending = 0;
+        int published = 0;
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         Task runTask = consumer.RunPartitionedAsync(
             (_, message, _) =>
             {
                 transactions.Produce(message.Partition, message.Offset);
+                Interlocked.Increment(ref pending);
                 if (message.Partition == lost.Partition)
                 {
                     processedLost.TrySetResult();
                 }
+                else
+                {
+                    processedKept.TrySetResult();
+                }
 
                 return ValueTask.CompletedTask;
             },
-            TransactionalOptions(transactions, TimeSpan.FromMinutes(5)),
+            TransactionalOptions(transactions, TimeSpan.FromMinutes(5), onTransactionCompleted: outcome =>
+            {
+                outcomes.Add(outcome);
+                int count = Interlocked.Exchange(ref pending, 0);
+                if (outcome == PartitionedTransactionOutcome.Committed)
+                {
+                    published += count;
+                }
+
+                // Instrumentation failures must leave recovery and the final commit intact.
+                throw new InvalidOperationException("observer failed");
+            }),
             cts.Token).AsTask();
 
         consumer.Enqueue(CreateResult(lost, 0));
@@ -254,11 +280,16 @@ public sealed partial class PartitionedConsumerRuntimeTests
 
         await transactions.WaitForAbortAsync(cts.Token).ConfigureAwait(false);
         consumer.Enqueue(CreateResult(kept, 0));
+        await processedKept.Task.WaitAsync(cts.Token).ConfigureAwait(false);
         await StopRuntimeAsync(cts, runTask).ConfigureAwait(false);
 
         // The lost partition's output was aborted; only the kept partition's commit is visible.
         await Assert.That(transactions.CommittedOutput(lost)).IsEmpty();
         transactions.AssertOutputMatchesOffsets(kept);
+        await Assert.That(outcomes).IsEquivalentTo(
+            [PartitionedTransactionOutcome.Aborted, PartitionedTransactionOutcome.Committed], CollectionOrdering.Matching);
+        await Assert.That(published).IsEqualTo(1);
+        await Assert.That(pending).IsEqualTo(0);
     }
 
     [Test]
@@ -451,6 +482,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer();
         consumer.SetAssignment(partition);
         var transactions = new FakeTransactions { BlockCommits = true, BlockAborts = true };
+        var outcomes = new List<PartitionedTransactionOutcome>();
         TaskCompletionSource processed = NewCompletionSource();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -461,7 +493,8 @@ public sealed partial class PartitionedConsumerRuntimeTests
                 processed.TrySetResult();
                 return ValueTask.CompletedTask;
             },
-            TransactionalOptions(transactions, TimeSpan.FromMinutes(5), stopTimeout: TimeSpan.FromMilliseconds(200)),
+            TransactionalOptions(transactions, TimeSpan.FromMinutes(5),
+                stopTimeout: TimeSpan.FromMilliseconds(200), onTransactionCompleted: outcomes.Add),
             cts.Token).AsTask();
 
         consumer.Enqueue(CreateResult(partition, 0));
@@ -475,6 +508,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
             .Throws<TimeoutException>()
             .WithMessageContaining("abort");
         await Assert.That(transactions.CommittedCount).IsEqualTo(0);
+        await Assert.That(outcomes).IsEquivalentTo([PartitionedTransactionOutcome.Unknown]);
     }
 
     [Test]
@@ -550,7 +584,8 @@ public sealed partial class PartitionedConsumerRuntimeTests
         int maxConcurrentHandlersPerPartition = 1,
         IOffsetCommitObserver? observer = null,
         PartitionedProcessingControl? control = null,
-        TimeSpan? stopTimeout = null)
+        TimeSpan? stopTimeout = null,
+        Action<PartitionedTransactionOutcome>? onTransactionCompleted = null)
     {
         return new()
         {
@@ -561,7 +596,8 @@ public sealed partial class PartitionedConsumerRuntimeTests
             CommitInterval = commitInterval ?? TimeSpan.FromMilliseconds(20),
             Ordering = ordering,
             MaxConcurrentHandlersPerPartition = maxConcurrentHandlersPerPartition,
-            CommitObserver = observer
+            CommitObserver = observer,
+            OnTransactionCompleted = onTransactionCompleted
         };
     }
 

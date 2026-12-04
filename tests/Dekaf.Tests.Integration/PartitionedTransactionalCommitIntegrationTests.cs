@@ -83,6 +83,7 @@ public sealed class PartitionedTransactionalCommitIntegrationTests(KafkaTestCont
         consumer.Subscribe(input);
 
         var control = new PartitionedProcessingControl();
+        var outcomes = new List<PartitionedTransactionOutcome>();
         var produced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(60));
@@ -101,6 +102,7 @@ public sealed class PartitionedTransactionalCommitIntegrationTests(KafkaTestCont
             new PartitionedProcessingOptions
             {
                 Control = control,
+                OnTransactionCompleted = outcomes.Add,
                 CommitPolicy = PartitionCommitPolicy.CommitCompletedInTransaction,
                 CommitInterval = TimeSpan.FromMilliseconds(100),
                 StopPolicy = PartitionStopPolicy.Drain,
@@ -130,6 +132,7 @@ public sealed class PartitionedTransactionalCommitIntegrationTests(KafkaTestCont
         List<string> values = await ReadCommittedAsync(output, expected: 1, cancellationToken);
         await Assert.That(values.Count).IsEqualTo(1);
         await Assert.That(values[0]).IsEqualTo("value");
+        await Assert.That(outcomes).IsEquivalentTo([PartitionedTransactionOutcome.Committed]);
     }
 
     private async Task<Exception?> RunTransformAsync(
