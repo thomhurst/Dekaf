@@ -391,7 +391,8 @@ public sealed class MetadataRecoveryStrategyTests
 
         await Assert.That(GetMetadataOptions(producer).AllowAutoTopicCreation).IsTrue();
         await Assert.That(GetMetadataOptions(consumer).AllowAutoTopicCreation).IsFalse();
-        await Assert.That(new ConsumerOptions().AllowAutoCreateTopics).IsFalse();
+        var options = new ConsumerOptions { BootstrapServers = ["localhost:9092"] };
+        await Assert.That(options.AllowAutoCreateTopics).IsFalse();
     }
 
     [Test]

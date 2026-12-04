@@ -76,7 +76,7 @@ public sealed class KafkaClientBuilderTests
     [Arguments(true)]
     public async Task RootClient_AllowAutoCreateTopics_UsesRoleDefaultsUnlessConfigured(bool? allow)
     {
-        var builder = new KafkaClientBuilder().WithBootstrapServers("localhost:9092");
+        KafkaClientBuilder builder = new KafkaClientBuilder().WithBootstrapServers("localhost:9092");
         if (allow.HasValue)
         {
             builder.WithAllowAutoCreateTopics(allow.Value);
