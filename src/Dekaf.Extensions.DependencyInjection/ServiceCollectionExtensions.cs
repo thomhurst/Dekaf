@@ -1125,8 +1125,17 @@ internal static partial class DekafOptionsBinding
         builder.WithRetryBackoffMax(TimeSpan.FromMilliseconds(options.RetryBackoffMaxMs));
         builder.WithMaxBlock(TimeSpan.FromMilliseconds(options.MaxBlockMs));
         builder.WithDeliveryLatencyTarget(TimeSpan.FromMilliseconds(options.DeliveryLatencyTargetMs));
-        builder.WithDeliveryTimeout(TimeSpan.FromMilliseconds(options.DeliveryTimeoutMs));
-        builder.WithRequestTimeout(TimeSpan.FromMilliseconds(options.RequestTimeoutMs));
+
+        if (options.IsDeliveryTimeoutMsConfigured)
+        {
+            builder.WithDeliveryTimeout(TimeSpan.FromMilliseconds(options.DeliveryTimeoutMs));
+        }
+
+        if (options.IsRequestTimeoutMsConfigured)
+        {
+            builder.WithRequestTimeout(TimeSpan.FromMilliseconds(options.RequestTimeoutMs));
+        }
+
         if (options.IsReconnectBackoffMsConfigured)
         {
             builder.WithReconnectBackoff(TimeSpan.FromMilliseconds(options.ReconnectBackoffMs));

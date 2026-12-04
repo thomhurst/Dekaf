@@ -1173,6 +1173,8 @@ public class DependencyInjectionTests
             ClientId = "typed-producer",
             ConnectionsMaxIdleMs = -1,
             LingerMs = 7,
+            RequestTimeoutMs = 4_000,
+            DeliveryTimeoutMs = 5_000,
             DeliveryLatencyTargetMs = 23,
             MetadataMaxIdleMs = 1000,
             EnableAdaptiveConnections = false,
@@ -1202,6 +1204,8 @@ public class DependencyInjectionTests
         await Assert.That(boundOptions.ClientId).IsEqualTo("override-producer");
         await Assert.That(boundOptions.ConnectionsMaxIdleMs).IsEqualTo(-1);
         await Assert.That(boundOptions.LingerMs).IsEqualTo(7);
+        await Assert.That(boundOptions.RequestTimeoutMs).IsEqualTo(4_000);
+        await Assert.That(boundOptions.DeliveryTimeoutMs).IsEqualTo(5_000);
         await Assert.That(boundOptions.DeliveryLatencyTargetMs).IsEqualTo(23);
         await Assert.That(boundOptions.MetadataMaxIdleMs).IsEqualTo(1000);
         await Assert.That(boundOptions.EnableTwoPhaseCommit).IsFalse();
@@ -1221,6 +1225,40 @@ public class DependencyInjectionTests
         await Assert.That(boundOptions.SaslScramTokenAuth).IsTrue();
         await Assert.That(boundOptions.SaslScramMaxIterations).IsEqualTo(8192);
         await Assert.That((object?)boundOptions.SaslCredentialProvider).IsSameReferenceAs(credentialProvider);
+    }
+
+    [Test]
+    public async Task AddProducer_WithTypedLongLingerAndOmittedTimeouts_RaisesDeliveryTimeout()
+    {
+        var services = new ServiceCollection();
+        services.AddDekaf(builder => builder.AddProducer<string, string>(new ProducerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            LingerMs = 120_000
+        }));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
+
+        await Assert.That(options.RequestTimeoutMs).IsEqualTo(15_000);
+        await Assert.That(options.DeliveryTimeoutMs).IsEqualTo(135_000);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task AddProducer_WithTypedLongLingerAndExplicitDefaultTimeout_Throws(bool setRequestTimeout)
+    {
+        var services = new ServiceCollection();
+        ProducerOptions options = setRequestTimeout
+            ? new ProducerOptions { BootstrapServers = ["localhost:9092"], LingerMs = 120_000, RequestTimeoutMs = 15_000 }
+            : new ProducerOptions { BootstrapServers = ["localhost:9092"], LingerMs = 120_000, DeliveryTimeoutMs = 120_000 };
+        services.AddDekaf(builder => builder.AddProducer<string, string>(options));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        await Assert.That(() => provider.GetRequiredService<IKafkaProducer<string, string>>())
+            .Throws<InvalidOperationException>()
+            .WithMessageContaining("RequestTimeoutMs (15000) + LingerMs (120000) = 135000");
     }
 
     [Test]
