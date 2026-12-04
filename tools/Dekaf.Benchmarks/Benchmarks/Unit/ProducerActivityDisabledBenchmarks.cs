@@ -39,7 +39,7 @@ public class ProducerActivityDisabledBenchmarks
     }
 
     [GlobalSetup]
-    public async Task Setup()
+    public void Setup()
     {
         _producer = new KafkaProducer<string, string>(
             new ProducerOptions
@@ -59,7 +59,8 @@ public class ProducerActivityDisabledBenchmarks
             Headers = new Headers(2)
         };
         Array.Fill(_pairs, (_message.Key, _message.Value));
-        await _producer.StopSenderLoopsForTestingAsync();
+        // Keep setup synchronous so the stored AsyncLocal parent flows into benchmark invocations.
+        _producer.StopSenderLoopsForTestingAsync().AsTask().GetAwaiter().GetResult();
         ProducerProduceAsyncHotPathBenchmarks.SeedMetadata(_producer, 1, [_message.Topic]);
         _startPublishActivity = typeof(KafkaProducer<string, string>)
             .GetMethod("StartPublishActivity", BindingFlags.NonPublic | BindingFlags.Instance)!
