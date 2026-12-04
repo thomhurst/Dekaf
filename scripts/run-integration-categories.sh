@@ -194,7 +194,7 @@ print(covered)' \
   esac
 
   echo "::group::Category $category"
-  args=()
+  args=(--parallel-constraint-report)
   if [ "$tfm" != "aot" ]; then
     args+=(--hangdump --hangdump-timeout 5m)
   fi
