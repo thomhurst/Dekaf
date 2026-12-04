@@ -879,6 +879,34 @@ public sealed partial class ShareConsumerRenewalTests
     }
 
     [Test]
+    public async Task Commit_SharedRefreshRetainsRecoveredRouteUntilAcknowledgementIsRouted()
+    {
+        var sharedTopics = new SharedTopicInterests();
+        var connection = new CapturingConnection(ApiKey.ShareAcknowledge, 2);
+        await using Fixture fixture = CreateFixture(connection, sharedTopics: sharedTopics);
+        fixture.Consumer.Subscribe("topic");
+        fixture.Consumer.Acknowledge(CreateRecord());
+        fixture.Consumer.Subscribe("new-topic");
+        PrepareForPoll(fixture.Consumer, new TopicPartition("new-topic", 0));
+
+        var siblingResponse = new MetadataResponse
+        {
+            Brokers = [new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 }],
+            Topics = []
+        };
+        fixture.MetadataManager.Metadata.Update(siblingResponse);
+        // Apply a sibling's already-in-flight response at the point the retry publishes the recovered route.
+        using IDisposable registration = fixture.MetadataManager.AddBrokerCountDiscoveredCallback(_ =>
+            fixture.MetadataManager.Metadata.Update(siblingResponse, mergeTopics: false, scope: [], retainedTopics: sharedTopics.GetTopics()));
+
+        await fixture.Consumer.CommitAsync();
+
+        await Assert.That(connection.ShareAcknowledgeRequests).HasSingleItem();
+        await Assert.That(connection.ShareAcknowledgeRequests[0].Topics.Single().TopicId).IsEqualTo(s_topicId);
+        await Assert.That(sharedTopics.GetTopics()!).IsEquivalentTo(["new-topic"]);
+    }
+
+    [Test]
     public async Task Commit_UnresolvedLeader_RequeuesAndReportsPartitionFailure()
     {
         ShareAcknowledgementCommitResult[]? outcomes = null;
@@ -1619,7 +1647,8 @@ public sealed partial class ShareConsumerRenewalTests
         IDeserializer<string>? valueDeserializer = null,
         Func<CancellationToken, ValueTask<IKafkaConnection>>? leaseHandler = null,
         int fetchMaxWaitMs = 200,
-        int retryBackoffMs = 100)
+        int retryBackoffMs = 100,
+        SharedTopicInterests? sharedTopics = null)
     {
         var options = new ShareConsumerOptions
         {
@@ -1650,7 +1679,7 @@ public sealed partial class ShareConsumerRenewalTests
             pool.GetConnectionByIndexAsync(1, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(connection);
         }
 
-        var metadataManager = new MetadataManager(pool, options.BootstrapServers);
+        var metadataManager = new MetadataManager(pool, options.BootstrapServers) { SharedTopics = sharedTopics };
         metadataManager.Metadata.Update(new MetadataResponse
         {
             Brokers = secondConnection is null

@@ -5,6 +5,7 @@ using System.Reflection;
 using Dekaf.Errors;
 using Dekaf.Metadata;
 using Dekaf.Networking;
+using Dekaf.Producer;
 using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
 using Microsoft.Extensions.Logging;
@@ -439,7 +440,7 @@ public class MetadataManagerTests
             new MetadataOptions { EnableBackgroundRefresh = false })
         {
             ProducerTopicIdleMs = expireIdle ? 10 : 300_000,
-            HasPendingDelivery = static topic => topic.Name == "payments"
+            HasPendingDelivery = static (name, _) => name == "payments"
         };
         await manager.InitializeAsync(cancellationToken);
         await manager.RefreshMetadataAsync(["orders"], forceRefresh: true, cancellationToken);
@@ -471,21 +472,148 @@ public class MetadataManagerTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task SharedRefresh_CombinesLiveChildrenAndReleasesFullDiscovery(bool rebootstrap, CancellationToken cancellationToken)
+    {
+        const string Host = "127.0.0.1";
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = CreateSuccessfulMetadataConnection(Host, 9092);
+        pool.GetConnectionAsync(Host, 9092, Arg.Any<CancellationToken>()).Returns(connection);
+        pool.GetConnectionAsync(1, Arg.Any<CancellationToken>()).Returns(connection);
+        string[]? subscription = ["orders", "payments"];
+        Action? changeDuringRequest = null;
+        var requests = new List<MetadataRequest>();
+        connection.SendAsync<MetadataRequest, MetadataResponse>(Arg.Any<MetadataRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                MetadataRequest request = call.Arg<MetadataRequest>();
+                requests.Add(request);
+                changeDuringRequest?.Invoke();
+                return ValueTask.FromResult(new MetadataResponse
+                {
+                    Brokers = [new BrokerMetadata { NodeId = 1, Host = Host, Port = 9092 }],
+                    Topics = (request.Topics?.Select(static t => t.Name!) ?? ["unrelated", "orders", "payments"])
+                        .Select(static name => new TopicMetadata { Name = name, ErrorCode = ErrorCode.None, Partitions = [] }).ToArray()
+                });
+            });
+        var interests = new SharedTopicInterests();
+        await using var manager = new MetadataManager(pool, [$"{Host}:9092"], new MetadataOptions { EnableBackgroundRefresh = false })
+        {
+            SharedTopics = interests
+        };
+        await manager.InitializeAsync(cancellationToken);
+        await Assert.That(requests.Single().Topics!).IsEmpty();
+
+        using IDisposable consumer = interests.Register(() => subscription);
+        using IDisposable producer = interests.Retain(["orders"]);
+        await RefreshAsync();
+        await Assert.That(manager.Metadata.CaptureSnapshot().Topics.Keys).IsEquivalentTo(["orders", "payments"]);
+        await Assert.That(requests[^1].Topics!.Count).IsEqualTo(2);
+
+        subscription = null;
+        await RefreshAsync();
+        await Assert.That(requests[^1].Topics).IsNull();
+
+        // Adopt an already cached topic after the request has left. The response may prune
+        // unrelated routes but must preserve the new subscription until it can refresh it.
+        subscription = ["payments"];
+        changeDuringRequest = () => subscription = ["unrelated"];
+        await RefreshAsync();
+        await Assert.That(requests[^1].Topics!.Select(t => t.Name!)).IsEquivalentTo(["orders", "payments"]);
+        await Assert.That(manager.Metadata.GetTopic("unrelated")).IsNotNull();
+        changeDuringRequest = null;
+
+        subscription = ["shipments"];
+        using (interests.Retain(["audit"]))
+        {
+            await RefreshAsync();
+            await Assert.That(manager.Metadata.CaptureSnapshot().Topics.Keys).IsEquivalentTo(["orders", "shipments", "audit"]);
+        }
+
+        consumer.Dispose();
+        await RefreshAsync();
+        await Assert.That(manager.Metadata.CaptureSnapshot().Topics.Keys).IsEquivalentTo(["orders"]);
+        await Assert.That(requests[^1].AllowAutoTopicCreation).IsFalse();
+
+        async Task RefreshAsync()
+        {
+            if (rebootstrap)
+            {
+                await Assert.That(await manager.TryRebootstrapImmediateAsync(null, cancellationToken)).IsTrue();
+            }
+            else
+            {
+                await manager.RefreshMetadataAsync(cancellationToken);
+            }
+        }
+    }
+
+    [Test]
+    public async Task SharedProducerTopics_ExpiresIdleChildrenIndependentlyAndRetainsPendingDeliveries()
+    {
+        var metadata = new ClusterMetadata();
+        metadata.Update(new MetadataResponse
+        {
+            Brokers = [],
+            Topics = [new TopicMetadata { Name = "orders", ErrorCode = ErrorCode.None, Partitions = [] }]
+        });
+        bool pending = true;
+        var first = new SharedProducerTopics(1, metadata, (_, _) => pending);
+        var second = new SharedProducerTopics(300_000, metadata, static (_, _) => false);
+        long now = MonotonicClock.GetMilliseconds();
+        ProducerTopicActivity old = first.RecordUse("orders", now - 10_000);
+        second.RecordUse("orders", now);
+
+        await Assert.That(first.GetActiveTopics().ToArray()).IsEquivalentTo(["orders"]);
+        pending = false;
+        await Assert.That(first.GetActiveTopics().ToArray()).IsEmpty();
+        await Assert.That(old.TryUse(now)).IsFalse();
+        await Assert.That(second.GetActiveTopics().ToArray()).IsEquivalentTo(["orders"]);
+        await Assert.That(first.RecordUse("orders", now)).IsNotSameReferenceAs(old);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task SharedProducerTopics_MissingRouteKeepsInterestUntilDeliveryCompletes(bool includeTopicError)
+    {
+        var metadata = new ClusterMetadata();
+        await using var accumulator = new RecordAccumulator(new ProducerOptions { BootstrapServers = ["localhost:9092"] });
+        var topics = new SharedProducerTopics(1, metadata, accumulator.HasPendingDelivery);
+        topics.RecordUse("orders", MonotonicClock.GetMilliseconds() - 10_000);
+        accumulator.SetPartitionQueueBytesForTest("orders", 2, 64);
+        accumulator.SetPartitionQueueBytesForTest("payments", 2, 64);
+        metadata.Update(new MetadataResponse
+        {
+            Brokers = [],
+            Topics = includeTopicError
+                ? [new TopicMetadata { Name = "orders", ErrorCode = ErrorCode.UnknownTopicOrPartition, Partitions = [] }]
+                : []
+        });
+
+        await Assert.That(topics.GetActiveTopics().ToArray()).IsEquivalentTo(["orders"]);
+
+        accumulator.SetPartitionQueueBytesForTest("orders", 2, 0);
+        await Assert.That(topics.GetActiveTopics().ToArray()).IsEmpty();
+    }
+
+    [Test]
     public async Task ProducerTopicActivity_ExpiresOnlyIdleGeneration()
     {
         var topic = new TopicInfo { Name = "orders", Partitions = [] };
         var activity = new ProducerTopicActivity(1000, 0);
         await Assert.That(activity.TryUse(950)).IsTrue();
-        await Assert.That(activity.TryExpire(1100, null, topic)).IsFalse();
-        await Assert.That(activity.TryExpire(2100, static _ => true, topic)).IsFalse();
+        await Assert.That(activity.TryExpire(1100, null, topic.Name, topic)).IsFalse();
+        await Assert.That(activity.TryExpire(2100, static (_, _) => true, topic.Name, topic)).IsFalse();
 
         // A sender renews the topic between the maintenance scan and the retirement CAS.
-        await Assert.That(activity.TryExpire(2100, _ =>
+        await Assert.That(activity.TryExpire(2100, (_, _) =>
         {
             activity.TryUse(2100);
             return false;
-        }, topic)).IsFalse();
-        await Assert.That(activity.TryExpire(3300, null, topic)).IsTrue();
+        }, topic.Name, topic)).IsFalse();
+        await Assert.That(activity.TryExpire(3300, null, topic.Name, topic)).IsTrue();
         await Assert.That(activity.TryUse(3301)).IsFalse();
     }
 

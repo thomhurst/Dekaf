@@ -81,18 +81,23 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     }
 
     [Test]
-    public async Task IdleMetadata_PendingBatchRetainsRouteAndConcurrentSendsRediscoverIt(CancellationToken cancellationToken)
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task IdleMetadata_PendingBatchRetainsRouteAndConcurrentSendsRediscoverIt(
+        bool shared, CancellationToken cancellationToken)
     {
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
         string[] servers = KafkaContainer.BootstrapServers.Split(',');
         await using var pool = new ConnectionPool("idle-producer", new ConnectionOptions());
         await using var metadata = new MetadataManager(pool, servers, new MetadataOptions { EnableBackgroundRefresh = false })
         {
-            ProducerTopicIdleMs = 10
+            ProducerTopicIdleMs = shared ? null : 10,
+            SharedTopics = shared ? new SharedTopicInterests() : null
         };
         await using var producer = new KafkaProducer<string, string>(new ProducerOptions
         {
             BootstrapServers = servers,
+            MetadataMaxIdleMs = 10,
             LingerMs = 0
         }, Serializers.String, Serializers.String, pool, metadata, DekafMemoryBudget.Global);
         await producer.InitializeAsync(cancellationToken);
@@ -102,6 +107,17 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         try
         {
             await producer.FireAsync(topic, "key", "pending");
+            if (shared)
+            {
+                // An all-topics response omits the queued topic before its next scoped refresh.
+                metadata.Metadata.Update(new MetadataResponse
+                {
+                    Brokers = metadata.Metadata.GetBrokers().Select(broker =>
+                        new BrokerMetadata { NodeId = broker.NodeId, Host = broker.Host, Port = broker.Port }).ToArray(),
+                    Topics = []
+                });
+            }
+
             // Cross the idle interval with one undelivered record. Only this test drives refreshes.
             await Task.Delay(50, cancellationToken);
             await metadata.RefreshMetadataAsync(cancellationToken);

@@ -4035,17 +4035,26 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             : 0;
     }
 
-    // Called only when a standalone metadata refresh would otherwise expire this topic.
-    internal bool HasPendingDelivery(TopicInfo topic)
+    // Called only when a metadata refresh would otherwise expire this producer's interest in the topic.
+    internal bool HasPendingDelivery(string topicName, TopicInfo? topic)
     {
-        foreach (PartitionInfo partition in topic.Partitions)
+        if (topic is { Partitions.Count: > 0 })
         {
-            if (_partitionDeques.TryGetValue(new TopicPartition(topic.Name, partition.PartitionIndex), out PartitionDeque? deque))
+            foreach (PartitionInfo partition in topic.Partitions)
             {
-                using var guard = new SpinLockGuard(ref deque.Lock);
-                if (deque.CurrentBatch is not null || deque.RotationInProgress || deque.Count != 0
-                    || Volatile.Read(ref deque.QueueBytes) != 0 || Volatile.Read(ref deque.SlowPathAppendCount) != 0
-                    || Volatile.Read(ref deque.AppendWorkerItemCount) != 0)
+                if (_partitionDeques.TryGetValue(new TopicPartition(topicName, partition.PartitionIndex), out PartitionDeque? deque)
+                    && HasPendingDelivery(deque))
+                {
+                    return true;
+                }
+            }
+        }
+        else
+        {
+            // A broker can omit the topic or return an error without partitions while a batch still needs routing.
+            foreach ((TopicPartition partition, PartitionDeque deque) in _partitionDeques)
+            {
+                if (partition.Topic == topicName && HasPendingDelivery(deque))
                 {
                     return true;
                 }
@@ -4053,6 +4062,14 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         }
 
         return false;
+    }
+
+    private static bool HasPendingDelivery(PartitionDeque deque)
+    {
+        using var guard = new SpinLockGuard(ref deque.Lock);
+        return deque.CurrentBatch is not null || deque.RotationInProgress || deque.Count != 0
+            || Volatile.Read(ref deque.QueueBytes) != 0 || Volatile.Read(ref deque.SlowPathAppendCount) != 0
+            || Volatile.Read(ref deque.AppendWorkerItemCount) != 0;
     }
 
     internal void SetPartitionQueueBytesForTest(string topic, int partition, long bytes)

@@ -1,12 +1,57 @@
 using System.Reflection;
+using Dekaf.Admin;
 using Dekaf.Consumer;
+using Dekaf.Metadata;
 using Dekaf.Producer;
+using TUnit.Assertions.Enums;
 
 namespace Dekaf.Tests.Integration;
 
 [Category("Messaging")]
 public sealed class KafkaClientIntegrationTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
+    [Test]
+    public async Task SharedRefresh_DisposedChildrenReleaseOnlyTheirOwnTopics(CancellationToken cancellationToken)
+    {
+        string kept = await KafkaContainer.CreateTestTopicAsync();
+        string released = await KafkaContainer.CreateTestTopicAsync();
+        string unrelated = await KafkaContainer.CreateTestTopicAsync();
+        string assigned = await KafkaContainer.CreateTestTopicAsync();
+        await using KafkaClient client = Kafka.Connect(KafkaContainer.BootstrapServers);
+        await using IAdminClient admin = client.CreateAdminClient().Build();
+        await using IKafkaProducer<string, string> producer = await client.CreateProducer<string, string>().BuildAsync(cancellationToken);
+        await using IKafkaConsumer<string, string> consumer = await client.CreateConsumer<string, string>()
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest).BuildAsync(cancellationToken);
+        consumer.Assign(new TopicPartition(kept, 0), new TopicPartition(assigned, 0));
+        var manager = (MetadataManager)typeof(KafkaProducer<string, string>)
+            .GetField("_metadataManager", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(producer)!;
+        await using (IKafkaProducer<string, string> sibling = await client.CreateProducer<string, string>()
+            .WithMetadataMaxIdle(TimeSpan.FromHours(1)).BuildAsync(cancellationToken))
+        {
+            await sibling.ProduceAsync(released, "key", "release", cancellationToken);
+            await sibling.ProduceAsync(kept, "key", "first", cancellationToken);
+            await producer.ProduceAsync(kept, "key", "second", cancellationToken);
+            await Assert.That((await admin.ListTopicsAsync(cancellationToken: cancellationToken)).Any(t => t.Name == unrelated)).IsTrue();
+            await manager.RefreshMetadataAsync(cancellationToken);
+            await Assert.That(manager.Metadata.GetTopics().Select(t => t.Name)).IsEquivalentTo([kept, assigned, released]);
+        }
+
+        await manager.RefreshMetadataAsync(cancellationToken);
+        await Assert.That(manager.Metadata.GetTopics().Select(t => t.Name)).IsEquivalentTo([kept, assigned]);
+        var adminPartition = new TopicPartition(unrelated, 0);
+        IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> offsets = await admin.ListOffsetsAsync(
+            [new TopicPartitionOffsetSpec { TopicPartition = adminPartition, Spec = OffsetSpec.Latest }],
+            cancellationToken: cancellationToken);
+        await Assert.That(offsets[adminPartition].Offset).IsEqualTo(0);
+
+        consumer.Assign(new TopicPartition(kept, 0));
+        await manager.RefreshMetadataAsync(cancellationToken);
+        await Assert.That(manager.Metadata.GetTopics().Select(t => t.Name)).IsEquivalentTo([kept]);
+        await producer.ProduceAsync(kept, "key", "third", cancellationToken);
+        List<ConsumeResult<string, string>> records = await ConsumeMessagesAsync(consumer, 3);
+        await Assert.That(records.Select(record => record.Value)).IsEquivalentTo(["first", "second", "third"], CollectionOrdering.Matching);
+    }
+
     [Test]
     public async Task ClientMaxInFlight_NonIdempotentProducer_ProducesOrderedBatches()
     {

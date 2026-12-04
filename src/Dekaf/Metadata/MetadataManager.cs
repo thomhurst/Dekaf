@@ -176,7 +176,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
 
     internal OffsetTopicIdRequestMap CreateConsumerOffsetTopicIdMap(IReadOnlyCollection<string> topics, ref string[]? retainedTopics)
     {
-        if (_getConsumerTopics is not null && retainedTopics is null)
+        if ((_getConsumerTopics is not null || SharedTopics is not null) && retainedTopics is null)
         {
             // Fetch recovery releases its lock and another operation can reuse the pooled groups.
             // Keep the names stable through backoff while each attempt captures fresh identities.
@@ -204,6 +204,13 @@ public sealed partial class MetadataManager : IAsyncDisposable
         return topics;
     }
 
+    internal SharedTopicInterests? SharedTopics
+    {
+        get; init;
+    }
+
+    internal bool HasScopedAdminRouting => RefreshBrokersOnly || SharedTopics is not null;
+
     internal MetadataOptions Options => _options;
 
     // A standalone admin client looks up topic metadata in the operation that needs it.
@@ -224,7 +231,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
         }
     }
 
-    internal Func<TopicInfo, bool>? HasPendingDelivery
+    internal Func<string, TopicInfo?, bool>? HasPendingDelivery
     {
         get; set;
     }
@@ -1361,7 +1368,8 @@ public sealed partial class MetadataManager : IAsyncDisposable
             forceRefresh,
             BootstrapResolutionFailureMode.PublicException,
             allowAutoTopicCreation: _options.AllowAutoTopicCreation,
-            cancellationToken);
+            cancellationToken,
+            topics is null ? MetadataRequest.ForAllTopics() : null);
     }
 
     /// <summary>
@@ -1410,7 +1418,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
         BootstrapResolutionFailureMode bootstrapResolutionFailureMode,
         bool allowAutoTopicCreation,
         CancellationToken cancellationToken,
-        MetadataRequest? assignmentLookup = null)
+        MetadataRequest? explicitLookup = null)
     {
         if (Volatile.Read(ref _disposed) != 0)
         {
@@ -1434,7 +1442,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
             try
             {
                 MetadataRequest? lookup = topics is null
-                    ? assignmentLookup
+                    ? explicitLookup
                     : MetadataRequest.ForTopics(topics, allowAutoTopicCreation);
                 await RefreshMetadataInternalAsync(lookup, cancellationToken)
                     .ConfigureAwait(false);
@@ -1487,6 +1495,14 @@ public sealed partial class MetadataManager : IAsyncDisposable
             return MetadataRequest.ForTopics(GetActiveProducerTopics(), allowAutoTopicCreation: false);
         }
 
+        if (SharedTopics is { } shared)
+        {
+            HashSet<string>? names = shared.GetTopics();
+            return names is null
+                ? MetadataRequest.ForAllTopics()
+                : MetadataRequest.ForTopics(names, allowAutoTopicCreation: false);
+        }
+
         IEnumerable<string>? topics = _getConsumerTopics?.Invoke();
         return topics is null
             ? MetadataRequest.ForAllTopics()
@@ -1498,11 +1514,30 @@ public sealed partial class MetadataManager : IAsyncDisposable
         long now = MonotonicClock.GetMilliseconds();
         foreach (TopicInfo topic in _metadata.CaptureSnapshot().Topics.Values)
         {
-            if (topic.ProducerActivity?.TryExpire(now, HasPendingDelivery, topic) != true)
+            if (topic.ProducerActivity?.TryExpire(now, HasPendingDelivery, topic.Name, topic) != true)
             {
                 yield return topic.Name;
             }
         }
+    }
+
+    private void ApplyMetadataResponse(MetadataResponse response, MetadataRequest request, MetadataRequest? lookup)
+    {
+        // A child can adopt a cached route while a routine request is on the wire. Keep
+        // those newly wanted routes until a broker answers a request that includes them.
+        IEnumerable<string>? retained = null;
+        if (lookup is null && request.Topics is not null && SharedTopics is { } shared)
+        {
+            HashSet<string> current = shared.GetTopics() ?? _metadata.CaptureSnapshot().Topics.Keys.ToHashSet(StringComparer.Ordinal);
+            foreach (MetadataRequestTopic requested in request.Topics)
+            {
+                current.Remove(requested.Name!);
+            }
+
+            retained = current;
+        }
+
+        _metadata.Update(response, mergeTopics: lookup?.Topics is not null, scope: request.Topics, retainedTopics: retained);
     }
 
     private async ValueTask RefreshMetadataInternalAsync(
@@ -1627,8 +1662,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                     RegisterBroker(broker.NodeId, broker.Host, broker.Port);
                 }
 
-                // Explicit lookups merge. Routine refreshes replace the entire working set.
-                _metadata.Update(response, mergeTopics: lookup is not null, scope: request.Topics);
+                ApplyMetadataResponse(response, request, lookup);
 
                 UpdateMetadataClusterId(response.ClusterId);
                 PublishBrokerStatusSnapshot(response.Brokers);
@@ -1959,7 +1993,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                     RegisterBroker(broker.NodeId, broker.Host, broker.Port);
                 }
 
-                _metadata.Update(response, mergeTopics: lookup is not null, scope: request.Topics);
+                ApplyMetadataResponse(response, request, lookup);
                 UpdateMetadataClusterId(response.ClusterId);
                 PublishBrokerStatusSnapshot(response.Brokers);
 

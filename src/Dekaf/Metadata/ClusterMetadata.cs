@@ -652,7 +652,8 @@ public sealed class ClusterMetadata
         Update(response, mergeTopics, scope: null);
     }
 
-    internal void Update(MetadataResponse response, bool mergeTopics, IReadOnlyList<MetadataRequestTopic>? scope)
+    internal void Update(MetadataResponse response, bool mergeTopics, IReadOnlyList<MetadataRequestTopic>? scope,
+        IEnumerable<string>? retainedTopics = null)
     {
         // Build broker dictionary outside the lock (pure transformation, no shared state)
         var brokers = new Dictionary<int, BrokerNode>(response.Brokers.Count);
@@ -707,6 +708,23 @@ public sealed class ClusterMetadata
                 ClusterMetadataSnapshot existing = _snapshot;
                 var topics = new Dictionary<string, TopicInfo>(response.Topics.Count);
                 var topicsById = new Dictionary<Guid, TopicInfo>();
+
+                if (retainedTopics is not null)
+                {
+                    foreach (string name in retainedTopics)
+                    {
+                        if (!existing.Topics.TryGetValue(name, out TopicInfo? retained))
+                        {
+                            continue;
+                        }
+
+                        topics[name] = retained;
+                        if (existing.TopicsById.TryGetValue(retained.TopicId, out TopicInfo? byId) && byId.Name == name)
+                        {
+                            topicsById[retained.TopicId] = retained;
+                        }
+                    }
+                }
 
                 CopyInFlightOffsetTopics(scope, existing, topics, topicsById);
                 AddResponseTopics(response, topics, topicsById, existing, brokers);

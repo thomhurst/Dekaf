@@ -6,6 +6,7 @@ using Dekaf.Metadata;
 using Dekaf.Networking;
 using Dekaf.Producer;
 using Dekaf.Security.Sasl;
+using Dekaf.ShareConsumer;
 using Dekaf.Streams;
 using Dekaf.Telemetry;
 
@@ -13,6 +14,28 @@ namespace Dekaf.Tests.Unit.Builder;
 
 public sealed class KafkaClientBuilderTests
 {
+    [Test]
+    public async Task RootClient_TracksConsumerAndShareConsumerSubscriptionChanges()
+    {
+        await using KafkaClient client = Kafka.Connect("localhost:9092");
+        await using IKafkaConsumer<string, string> consumer = client.CreateConsumer<string, string>("group").Build();
+        MetadataManager manager = GetField<MetadataManager>(consumer, "_metadataManager");
+        SharedTopicInterests interests = manager.SharedTopics!;
+        consumer.Subscribe("orders");
+        await using (IKafkaShareConsumer<string, string> share = client.CreateShareConsumer<string, string>("shared").Build())
+        {
+            share.Subscribe("orders", "payments");
+            await Assert.That(interests.GetTopics()!).IsEquivalentTo(["orders", "payments"]);
+            consumer.Subscribe(static name => name.StartsWith("orders", StringComparison.Ordinal));
+            await Assert.That(interests.GetTopics()).IsNull();
+            consumer.Subscribe("orders");
+            share.Subscribe("shipments");
+            await Assert.That(interests.GetTopics()!).IsEquivalentTo(["orders", "shipments"]);
+        }
+
+        await Assert.That(interests.GetTopics()!).IsEquivalentTo(["orders"]);
+    }
+
     [Test]
     public async Task RootClient_CreatedStreamsGroupMemberUsesSharedInfrastructure()
     {
