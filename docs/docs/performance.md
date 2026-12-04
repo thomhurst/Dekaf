@@ -382,16 +382,23 @@ var results = await producer.ProduceAllAsync(messages);
 
 ### Over-Engineering Reliability
 
-Don't use `Acks.All` when you don't need it. For logs and metrics, `Acks.None` or `Acks.Leader` is usually fine:
+Choose the acknowledgment mode your workload needs. For logs or metrics that can tolerate loss, the producer can skip the broker response entirely. With this mode the producer cannot confirm delivery.
 
 ```csharp
-// For logs/metrics where some loss is acceptable
+.WithIdempotence(false)
 .WithAcks(Acks.None)
+```
 
-// For most use cases
+To confirm that the partition leader wrote the batch, wait for the leader's acknowledgment. If the leader fails before replication, the records can still be lost.
+
+```csharp
+.WithIdempotence(false)
 .WithAcks(Acks.Leader)
+```
 
-// For critical data
+Both modes require disabling idempotence, so retries can produce duplicates. The default builder keeps duplicate protection enabled and waits for all in-sync replicas.
+
+```csharp
 .WithAcks(Acks.All)
 ```
 
