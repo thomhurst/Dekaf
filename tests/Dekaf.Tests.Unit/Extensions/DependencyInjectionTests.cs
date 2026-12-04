@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Dekaf.Admin;
 using Dekaf.Compression.Lz4;
@@ -1769,6 +1770,75 @@ public class DependencyInjectionTests
         await Assert.That(boundOptions.SaslScramTokenAuth).IsTrue();
         await Assert.That(boundOptions.SaslScramMaxIterations).IsEqualTo(8192);
         await Assert.That((object?)boundOptions.SaslCredentialProvider).IsSameReferenceAs(credentialProvider);
+    }
+
+    [Test]
+    [Arguments(null, false, 100)]
+    [Arguments(null, true, 1000)]
+    [Arguments(100, true, 100)]
+    [Arguments(64, false, 64)]
+    [Arguments(3072, false, 3072)]
+    public async Task AddConsumer_BindsFetchBufferMemory(int? budgetMiB, bool highThroughput, int expectedMiB)
+    {
+        const long MiB = 1024 * 1024;
+        var services = new ServiceCollection();
+        var settings = new Dictionary<string, string?> { ["BootstrapServers"] = "localhost:9092" };
+        ConsumerOptions options;
+
+        if (budgetMiB is int budget)
+        {
+            long bytes = budget * MiB;
+            settings["FetchBufferMemoryBytes"] = bytes.ToString(CultureInfo.InvariantCulture);
+            options = new ConsumerOptions { BootstrapServers = ["localhost:9092"], FetchBufferMemoryBytes = bytes };
+        }
+        else
+        {
+            options = new ConsumerOptions { BootstrapServers = ["localhost:9092"] };
+        }
+
+        Action<ConsumerBuilder<string, string>>? configure = highThroughput
+            ? consumer => consumer.ForHighThroughput()
+            : null;
+        services.AddDekaf(builder =>
+        {
+            builder.AddConsumer<string, string>("typed", options, configure);
+            builder.AddConsumer<string, string>("configuration", BuildConfiguration(settings), configure);
+        });
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+
+        foreach (string key in new[] { "typed", "configuration" })
+        {
+            ConsumerOptions bound = GetConsumerOptions(
+                provider.GetRequiredKeyedService<IKafkaConsumer<string, string>>(key));
+            await Assert.That(bound.FetchBufferMemoryBytes).IsEqualTo(expectedMiB * MiB);
+        }
+    }
+
+    [Test]
+    public async Task AddConsumer_WithFetchBufferMemoryBelowFetchMaxBytes_RejectsBothRegistrations()
+    {
+        var services = new ServiceCollection();
+        var options = new ConsumerOptions { BootstrapServers = ["localhost:9092"], FetchBufferMemoryBytes = 1 };
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
+        {
+            ["BootstrapServers"] = "localhost:9092",
+            ["FetchBufferMemoryBytes"] = "1"
+        });
+        services.AddDekaf(builder =>
+        {
+            builder.AddConsumer<string, string>("typed", options);
+            builder.AddConsumer<string, string>("configuration", configuration);
+        });
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+
+        foreach (string key in new[] { "typed", "configuration" })
+        {
+            await Assert.That(() => provider.GetRequiredKeyedService<IKafkaConsumer<string, string>>(key))
+                .Throws<ArgumentOutOfRangeException>()
+                .WithMessageContaining("FetchMaxBytes");
+        }
     }
 
     [Test]

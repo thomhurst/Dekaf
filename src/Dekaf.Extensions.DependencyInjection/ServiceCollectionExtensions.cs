@@ -1289,6 +1289,12 @@ internal static partial class DekafOptionsBinding
 
         builder.WithFetchMinBytes(options.FetchMinBytes);
         builder.WithFetchMaxBytes(options.FetchMaxBytes);
+
+        if (options.IsFetchBufferMemoryConfigured)
+        {
+            builder.WithFetchBufferMemory(options.FetchBufferMemoryBytes);
+        }
+
         builder.WithMaxPartitionFetchBytes(options.MaxPartitionFetchBytes);
         builder.WithFetchMaxWait(TimeSpan.FromMilliseconds(options.FetchMaxWaitMs));
         builder.WithFetchSessions(options.EnableFetchSessions);
@@ -1952,6 +1958,11 @@ internal static class DekafConfigurationBinding
         if (TryGetValue<int>(configuration, nameof(ConsumerOptions.FetchMaxBytes), out int fetchMaxBytes))
         {
             builder.WithFetchMaxBytes(fetchMaxBytes);
+        }
+
+        if (TryGetValue<long>(configuration, nameof(ConsumerOptions.FetchBufferMemoryBytes), out long fetchBufferMemoryBytes))
+        {
+            builder.WithFetchBufferMemory(fetchBufferMemoryBytes);
         }
 
         if (TryGetValue<int>(configuration, nameof(ConsumerOptions.MaxPartitionFetchBytes), out int maxPartitionFetchBytes))

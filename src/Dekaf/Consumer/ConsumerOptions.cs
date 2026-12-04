@@ -42,6 +42,7 @@ public enum OffsetStoreTiming
 /// </summary>
 public sealed class ConsumerOptions
 {
+    private readonly long? _fetchBufferMemoryBytes;
     private int _reconnectBackoffMs = 50;
     private int _reconnectBackoffMaxMs = 1000;
     private int _autoCommitIntervalMs = 5000;
@@ -215,8 +216,17 @@ public sealed class ConsumerOptions
     /// </remarks>
     public long FetchBufferMemoryBytes
     {
-        get; init;
-    } = 100L * 1024 * 1024;
+        get
+        {
+            return _fetchBufferMemoryBytes ?? (100L * 1024 * 1024);
+        }
+        init
+        {
+            _fetchBufferMemoryBytes = value;
+        }
+    }
+
+    internal bool IsFetchBufferMemoryConfigured => _fetchBufferMemoryBytes.HasValue;
 
     /// <summary>
     /// Maximum bytes per partition.
