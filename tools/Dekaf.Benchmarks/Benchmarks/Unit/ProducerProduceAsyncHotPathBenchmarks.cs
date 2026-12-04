@@ -94,7 +94,6 @@ public class ProducerProduceAsyncHotPathBenchmarks
         await _producer.StopSenderLoopsForTestingAsync().ConfigureAwait(false);
         string[] topics = Enumerable.Range(0, TopicCount).Select(i => $"{Topic}-{i}").ToArray();
         SeedMetadata(_producer, PartitionCount, topics);
-        SetInstanceField(_producer, "_initialized", true);
         if (Transactional)
         {
             _producer._transactionState = TransactionState.InTransaction;
@@ -146,7 +145,7 @@ public class ProducerProduceAsyncHotPathBenchmarks
             ValueTask<RecordMetadata> pending = _pending[i];
             while (!pending.IsCompleted)
             {
-                CompletePublishedBatches();
+                CompletePublishedBatches(_accumulator);
             }
 
             pending.GetAwaiter().GetResult();
@@ -154,28 +153,28 @@ public class ProducerProduceAsyncHotPathBenchmarks
         }
     }
 
-    private void CompletePublishedBatches()
+    internal static void CompletePublishedBatches(RecordAccumulator accumulator)
     {
         // The linger loop is stopped with the senders; seal the expired (LingerMs = 0) batches
         // here so awaited produces complete.
-        ValueTask expire = _accumulator.ExpireLingerAsync(CancellationToken.None);
+        ValueTask expire = accumulator.ExpireLingerAsync(CancellationToken.None);
         if (!expire.IsCompletedSuccessfully)
         {
             expire.AsTask().GetAwaiter().GetResult();
         }
 
         DateTimeOffset timestamp = DateTimeOffset.UnixEpoch;
-        while (_accumulator.TryDrainPublishedBatch(out ReadyBatch? batch))
+        while (accumulator.TryDrainPublishedBatch(out ReadyBatch? batch))
         {
-            _accumulator.MarkBatchDeliveryComplete(batch);
+            accumulator.MarkBatchDeliveryComplete(batch);
             batch.CompleteSend(0, timestamp);
-            _accumulator.OnBatchExitsPipeline(batch);
-            _accumulator.ReleaseMemory(batch.DataSize);
-            _accumulator.ReturnReadyBatch(batch);
+            accumulator.OnBatchExitsPipeline(batch);
+            accumulator.ReleaseMemory(batch.DataSize);
+            accumulator.ReturnReadyBatch(batch);
         }
     }
 
-    private static void SeedMetadata(KafkaProducer<string, string> producer, int partitionCount, string[] topics)
+    internal static void SeedMetadata(KafkaProducer<string, string> producer, int partitionCount, string[] topics)
     {
         var partitions = new PartitionMetadata[partitionCount];
         for (int partition = 0; partition < partitionCount; partition++)
@@ -214,6 +213,7 @@ public class ProducerProduceAsyncHotPathBenchmarks
                 [typeof(string)],
                 modifiers: null)!
             .Invoke(metadataManager, ["producer-produce-hot-path"]);
+        SetInstanceField(producer, "_initialized", true);
     }
 
     private static T GetInstanceField<T>(object target, string name)

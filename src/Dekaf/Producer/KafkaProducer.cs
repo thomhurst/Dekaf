@@ -1009,7 +1009,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// Componentwise transactional produce: routes through the message-free fast path so the
     /// serial-awaited EOS shape (1 message per request) does not pay a per-message
     /// <see cref="ProducerMessage{TKey, TValue}"/> allocation (issue #2471). Falls back to the
-    /// message-based path only when interceptors, retry policy, or tracing require the object.
+    /// message-based path only when interceptors or a retry policy require the object.
     /// </summary>
     internal ValueTask<RecordMetadata> ProduceTransactionAsync(
         string topic,
@@ -1350,12 +1350,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         DateTimeOffset? timestamp,
         ProduceContinuationMode continuationMode,
         int transactionalGeneration,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool preserveTraceHeaders = false)
     {
-        if (_retryPolicy is not null
-            || _interceptors is not null
-            || (Diagnostics.DekafDiagnostics.Source.HasListeners()
-                && !_options.SkipProduceActivityListenerCheckForTesting))
+        if (_retryPolicy is not null || _interceptors is not null)
         {
             return ProduceAsync(new ProducerMessage<TKey, TValue>
             {
@@ -1364,32 +1362,20 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 Value = value,
                 Headers = headers,
                 Partition = partition,
-                Timestamp = timestamp
+                Timestamp = timestamp,
+                PreserveTraceHeaders = preserveTraceHeaders
             }, continuationMode, transactionalGeneration, cancellationToken);
         }
 
-        return ProduceAsyncCore(
-            topic, key, value, headers, partition, timestamp, continuationMode, transactionalGeneration, cancellationToken);
-    }
-
-    private ValueTask<RecordMetadata> ProduceAsyncCore(
-        string topic,
-        TKey? key,
-        TValue value,
-        Headers? headers,
-        int? partition,
-        DateTimeOffset? timestamp,
-        ProduceContinuationMode continuationMode,
-        int transactionalGeneration,
-        CancellationToken cancellationToken)
-    {
         ThrowIfProduceCannotStart();
 
         // Check cancellation upfront before any work
         cancellationToken.ThrowIfCancellationRequested();
 
-        // See ProduceAsyncCore(ProducerMessage): async serializers divert before any sync serialize.
-        // This overload is only reached without interceptors/retry/tracing, so no activity exists.
+        Activity? activity = Diagnostics.DekafDiagnostics.Source.HasListeners() && !_options.SkipProduceActivityListenerCheckForTesting
+            ? StartPublishActivityForFields(topic, key, value, preserveTraceHeaders, ref headers)
+            : null;
+
         if (_hasAsyncSerializers)
         {
             return ProduceWithAsyncSerializationAsync(
@@ -1403,7 +1389,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     Timestamp = timestamp
                 },
                 headers,
-                activity: null,
+                activity,
                 continuationMode,
                 transactionalGeneration,
                 cancellationToken);
@@ -1413,12 +1399,16 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // synchronous serialize so it never blocks. Steady state completes synchronously and falls through.
         if (_keyPreparer is not null || _valuePreparer is not null)
         {
-            ValueTask<SerializerPreparationLease> prepare = PrepareSerializersAsync(
-                topic,
-                key,
-                value,
-                headers,
-                cancellationToken);
+            ValueTask<SerializerPreparationLease> prepare;
+            try
+            {
+                prepare = PrepareSerializersAsync(topic, key, value, headers, cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                RecordActivityFault(activity, headers, ex);
+                throw;
+            }
 
             if (!prepare.IsCompletedSuccessfully)
             {
@@ -1430,6 +1420,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     headers,
                     partition,
                     timestamp,
+                    activity,
                     continuationMode,
                     transactionalGeneration,
                     cancellationToken);
@@ -1442,6 +1433,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 headers,
                 partition,
                 timestamp,
+                activity,
                 continuationMode,
                 prepare.Result,
                 transactionalGeneration,
@@ -1455,6 +1447,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             headers,
             partition,
             timestamp,
+            activity,
             continuationMode,
             default,
             transactionalGeneration,
@@ -1468,6 +1461,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         Headers? headers,
         int? partition,
         DateTimeOffset? timestamp,
+        Activity? activity,
         ProduceContinuationMode continuationMode,
         in SerializerPreparationLease preparationLease,
         int transactionalGeneration,
@@ -1476,7 +1470,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // See the message-based ProduceAfterPrepare: the metrics wrapper's continuation must not
         // run inline on the broker ack thread, and the hoisted check keeps mode and wrapper in sync.
         bool metricsEnabled = OperationScopedMetricsEnabled();
-        if (continuationMode == ProduceContinuationMode.InlineWhenDirect && metricsEnabled)
+        if (continuationMode == ProduceContinuationMode.InlineWhenDirect && (activity is not null || metricsEnabled))
         {
             continuationMode = ProduceContinuationMode.Async;
         }
@@ -1499,17 +1493,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             // POST-QUEUE: Message appended to a batch (committed to being sent, cancellation
             // only stops the wait) or handed to the slow-path append worker under
             // backpressure (pre-append timeout/cancellation still surfaces via the completion).
-            if (metricsEnabled)
-            {
-                return AwaitWithMetrics(completion!, topic, cancellationToken);
-            }
-
-            if (cancellationToken.CanBeCanceled)
-            {
-                return AwaitWithCancellation(completion!, cancellationToken);
-            }
-
-            return completion!.Task;
+            return AwaitProduceCompletionAsync(completion!, activity, metricsEnabled, topic, cancellationToken);
         }
 
         // Cold path: metadata miss only — allocate the full message for the async metadata fetch.
@@ -1524,7 +1508,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 Timestamp = timestamp
             },
             headers,
-            activity: null,
+            activity,
             continuationMode,
             preparationLease,
             transactionalGeneration,
@@ -1539,12 +1523,22 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         Headers? headers,
         int? partition,
         DateTimeOffset? timestamp,
+        Activity? activity,
         ProduceContinuationMode continuationMode,
         int transactionalGeneration,
         CancellationToken cancellationToken)
     {
-        SerializerPreparationLease preparationLease = await prepare.ConfigureAwait(false);
-        ThrowIfTransactionAbortedSince(transactionalGeneration);
+        SerializerPreparationLease preparationLease;
+        try
+        {
+            preparationLease = await prepare.ConfigureAwait(false);
+            ThrowIfTransactionAbortedSince(transactionalGeneration);
+        }
+        catch (Exception ex)
+        {
+            RecordActivityFault(activity, headers, ex);
+            throw;
+        }
 
         return await ProduceAfterPrepare(
             topic,
@@ -1553,6 +1547,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             headers,
             partition,
             timestamp,
+            activity,
             continuationMode,
             preparationLease,
             transactionalGeneration,
@@ -2650,6 +2645,12 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             return null;
         }
 
+        return StartPublishActivityForFields(message.Topic, message.Key, message.Value, message.PreserveTraceHeaders, ref headers);
+    }
+
+    private Activity? StartPublishActivityForFields(
+        string topic, TKey? key, TValue value, bool preserveTraceHeaders, ref Headers? headers)
+    {
         // StartActivity makes the send span Activity.Current. The produce entry points are
         // synchronous methods, so that change flows back into the caller's ExecutionContext,
         // and the span ends later on the completion path, not on the caller's context. Left
@@ -2661,14 +2662,14 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         bool hasParentContext = parentContext != default;
         Activity? activity = !hasParentContext
             ? Diagnostics.DekafDiagnostics.Source.StartActivity(
-                GetPublishActivityName(message.Topic), ActivityKind.Producer)
+                GetPublishActivityName(topic), ActivityKind.Producer)
             : Diagnostics.DekafDiagnostics.Source.StartActivity(
-                GetPublishActivityName(message.Topic), ActivityKind.Producer, parentContext);
+                GetPublishActivityName(topic), ActivityKind.Producer, parentContext);
         if (activity is not null)
         {
             Activity.Current = callerActivity;
             activity.SetTag(Diagnostics.DekafDiagnostics.MessagingSystem, Diagnostics.DekafDiagnostics.MessagingSystemValue);
-            activity.SetTag(Diagnostics.DekafDiagnostics.MessagingDestinationName, message.Topic);
+            activity.SetTag(Diagnostics.DekafDiagnostics.MessagingDestinationName, topic);
             activity.SetTag(Diagnostics.DekafDiagnostics.MessagingOperationName, Diagnostics.DekafDiagnostics.OperationNameSend);
             activity.SetTag(Diagnostics.DekafDiagnostics.MessagingOperationType, Diagnostics.DekafDiagnostics.OperationTypeSend);
             string? clusterId = _metadataManager.ClusterId;
@@ -2682,21 +2683,21 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 activity.SetTag(Diagnostics.DekafDiagnostics.MessagingClientId, _options.ClientId);
             }
 
-            if (message.Key is string stringKey)
+            if (key is string stringKey)
             {
                 activity.SetTag(Diagnostics.DekafDiagnostics.MessagingMessageKey, stringKey);
             }
-            else if (message.Key is not null and not byte[])
+            else if (key is not null and not byte[])
             {
-                activity.SetTag(Diagnostics.DekafDiagnostics.MessagingMessageKey, message.Key.ToString());
+                activity.SetTag(Diagnostics.DekafDiagnostics.MessagingMessageKey, key.ToString());
             }
 
-            if (message.Value is null)
+            if (value is null)
             {
                 activity.SetTag(Diagnostics.DekafDiagnostics.MessagingKafkaTombstone, Diagnostics.DekafDiagnostics.BoxedTrue);
             }
 
-            if (message.PreserveTraceHeaders)
+            if (preserveTraceHeaders)
             {
                 return activity;
             }
@@ -3148,9 +3149,22 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         DateTimeOffset? timestamp,
         CancellationToken cancellationToken)
     {
+        return ProduceFieldsAsync(topic, key, value, headers, partition, timestamp, preserveTraceHeaders: false, cancellationToken);
+    }
+
+    internal ValueTask<RecordMetadata> ProduceFieldsAsync(
+        string topic,
+        TKey? key,
+        TValue value,
+        Headers? headers,
+        int? partition,
+        DateTimeOffset? timestamp,
+        bool preserveTraceHeaders,
+        CancellationToken cancellationToken)
+    {
         return ProduceAsync(
             topic, key, value, headers, partition, timestamp, ProduceContinuationMode.Async,
-            ReadAdmissionTransactionalGeneration(), cancellationToken);
+            ReadAdmissionTransactionalGeneration(), cancellationToken, preserveTraceHeaders);
     }
 
     /// <inheritdoc />
@@ -3201,10 +3215,40 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     }
 
     /// <inheritdoc />
-    public async Task<RecordMetadata[]> ProduceAllAsync(
+    public Task<RecordMetadata[]> ProduceAllAsync(
         string topic,
         IEnumerable<(TKey? Key, TValue Value)> messages,
         CancellationToken cancellationToken = default)
+    {
+        return ProduceAllAsync(topic, messages, preserveTraceHeaders: false, cancellationToken);
+    }
+
+    internal Task<RecordMetadata[]> ProduceAllAsync(
+        string topic,
+        IEnumerable<(TKey? Key, TValue Value)> messages,
+        bool preserveTraceHeaders,
+        CancellationToken cancellationToken)
+    {
+        return ProduceAllFieldsAsync(topic, messages, default(KeyValueFields),
+            preserveTraceHeaders, cancellationToken);
+    }
+
+    internal Task<RecordMetadata[]> ProduceAllAsync(
+        string topic,
+        IEnumerable<(TKey? Key, TValue Value, Headers? Headers)> messages,
+        bool preserveTraceHeaders,
+        CancellationToken cancellationToken)
+    {
+        return ProduceAllFieldsAsync(topic, messages, default(HeaderFields), preserveTraceHeaders, cancellationToken);
+    }
+
+    private async Task<RecordMetadata[]> ProduceAllFieldsAsync<TMessage, TFields>(
+        string topic,
+        IEnumerable<TMessage> messages,
+        TFields fields,
+        bool preserveTraceHeaders,
+        CancellationToken cancellationToken)
+        where TFields : struct, IBatchFields<TMessage>
     {
         ArgumentNullException.ThrowIfNull(topic);
         ArgumentNullException.ThrowIfNull(messages);
@@ -3213,38 +3257,60 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // carries it to the append commit point.
         int transactionalGeneration = ReadAdmissionTransactionalGeneration();
 
-        // Convert to list to get count and allow multiple enumeration
-        IList<(TKey? Key, TValue Value)> messageList = messages as IList<(TKey? Key, TValue Value)> ?? messages.ToList();
-        if (messageList.Count == 0)
+        IList<TMessage> list = messages as IList<TMessage> ?? messages.ToList();
+        int count = list.Count;
+        if (count == 0)
         {
             return [];
         }
 
-        var completion = ProduceAllCompletion.Rent(messageList.Count);
+        var completion = ProduceAllCompletion.Rent(count);
         // Bulk scope held through the aggregate await: see the message-list overload (#2510).
         using RecordAccumulator.BulkProduceScope bulkScope = _accumulator.EnterBulkProduceScope();
-        for (int i = 0; i < messageList.Count; i++)
+        for (int i = 0; i < count; i++)
         {
-            (TKey? key, TValue value) = messageList[i];
             try
             {
                 // InlineWhenDirect: safe because the sole direct continuation is the bounded
                 // harvest; instrumented/retry paths upgrade to Async — see ProduceAllCompletion remarks.
+                (TKey? key, TValue value, Headers? headers) = fields.Read(list[i]);
                 completion.Register(i, ProduceAsync(
-                    topic, key, value, headers: null, partition: null, timestamp: null,
-                    ProduceContinuationMode.InlineWhenDirect, transactionalGeneration, cancellationToken));
+                    topic, key, value, headers, partition: null, timestamp: null,
+                    ProduceContinuationMode.InlineWhenDirect, transactionalGeneration, cancellationToken, preserveTraceHeaders));
             }
             catch (Exception ex)
             {
                 // See the message-list overload: stop registration, let in-flight operations
                 // finish, then surface the failure from the aggregate await.
                 completion.RecordFailure(i, ex);
-                completion.AbortRegistration(messageList.Count - i);
+                completion.AbortRegistration(count - i);
                 break;
             }
         }
 
         return await completion.WaitAsync().ConfigureAwait(false);
+    }
+
+    // The constrained struct call lets the JIT inline tuple access for each batch shape.
+    private interface IBatchFields<TMessage>
+    {
+        (TKey? Key, TValue Value, Headers? Headers) Read(TMessage message);
+    }
+
+    private readonly struct KeyValueFields : IBatchFields<(TKey? Key, TValue Value)>
+    {
+        public (TKey? Key, TValue Value, Headers? Headers) Read((TKey? Key, TValue Value) message)
+        {
+            return (message.Key, message.Value, null);
+        }
+    }
+
+    private readonly struct HeaderFields : IBatchFields<(TKey? Key, TValue Value, Headers? Headers)>
+    {
+        public (TKey? Key, TValue Value, Headers? Headers) Read((TKey? Key, TValue Value, Headers? Headers) message)
+        {
+            return message;
+        }
     }
 
     async Task<RecordMetadata[]> IProducerFastPath<TKey, TValue>.ProduceAllAsync(
@@ -3283,7 +3349,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                         message.Timestamp,
                         ProduceContinuationMode.InlineWhenDirect,
                         transactionalGeneration,
-                        cancellationToken));
+                        cancellationToken,
+                        message.PreserveTraceHeaders));
                 }
                 catch (Exception ex)
                 {
@@ -3336,7 +3403,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                             message.Timestamp,
                             ProduceContinuationMode.InlineWhenDirect,
                             transactionalGeneration,
-                            cancellationToken));
+                            cancellationToken,
+                            message.PreserveTraceHeaders));
                     }
                     catch (Exception ex)
                     {

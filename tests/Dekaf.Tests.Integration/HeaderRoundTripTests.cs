@@ -49,11 +49,21 @@ public class HeaderRoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTe
             PreserveTraceHeaders = true
         };
         await producer.ProduceAsync(message, cancellationToken);
+        await using ITopicProducer<string, string?> bound = producer.ForTopic(topic);
+        await bound.ProduceAsync(message.Key, value, preserveTraceHeaders: true,
+            headers: message.Headers ?? new Headers(), partition: 0, cancellationToken: cancellationToken);
+        (string? Key, string? Value, Headers? Headers)[] withHeaders = [(message.Key, value, message.Headers)];
+        await producer.ProduceAllAsync(topic, withHeaders, preserveTraceHeaders: true, cancellationToken);
         // The next send shares the caller's headers and uses ordinary propagation.
         await producer.ProduceAsync(message with
         {
             PreserveTraceHeaders = false
         }, cancellationToken);
+
+        (string? Key, string? Value)[] batch = [("key", null), ("key", "second")];
+        RecordMetadata[] deliveries = await bound.ProduceAllAsync(batch, preserveTraceHeaders: true, cancellationToken);
+        await Assert.That(deliveries.Length).IsEqualTo(2);
+        await Assert.That(deliveries[1].Offset).IsEqualTo(deliveries[0].Offset + 1);
 
         await using IKafkaConsumer<string, string?> consumer = await Kafka.CreateConsumer<string, string?>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -62,20 +72,31 @@ public class HeaderRoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         consumer.Assign(new TopicPartition(topic, 0));
         await using IAsyncEnumerator<ConsumeResult<string, string?>> records =
             consumer.ConsumeAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
-        await Assert.That(await records.MoveNextAsync()).IsTrue();
-        await Assert.That(records.Current.Value).IsEqualTo(value);
-        IReadOnlyList<Header> headers = records.Current.Headers;
-        await Assert.That(headers.Count).IsEqualTo(expected.Length);
-        for (int index = 0; index < expected.Length; index++)
+        for (int preserved = 0; preserved < 3; preserved++)
         {
-            await Assert.That(headers[index].Key).IsEqualTo(expected[index].Key);
-            await Assert.That(headers[index].IsValueNull).IsEqualTo(expected[index].IsValueNull);
-            await Assert.That(headers[index].Value.Span.SequenceEqual(expected[index].Value.Span)).IsTrue();
+            await Assert.That(await records.MoveNextAsync()).IsTrue();
+            await Assert.That(records.Current.Value).IsEqualTo(value);
+            IReadOnlyList<Header> headers = records.Current.Headers;
+            await Assert.That(headers.Count).IsEqualTo(expected.Length);
+            for (int index = 0; index < expected.Length; index++)
+            {
+                await Assert.That(headers[index].Key).IsEqualTo(expected[index].Key);
+                await Assert.That(headers[index].IsValueNull).IsEqualTo(expected[index].IsValueNull);
+                await Assert.That(headers[index].Value.Span.SequenceEqual(expected[index].Value.Span)).IsTrue();
+            }
         }
 
         await Assert.That(await records.MoveNextAsync()).IsTrue();
         await Assert.That(records.Current.Headers.Count(header => header.Key == "traceparent"))
             .IsEqualTo(expected.Count(header => header.Key == "traceparent") + 1);
+
+        foreach ((string? key, string? batchValue) in batch)
+        {
+            await Assert.That(await records.MoveNextAsync()).IsTrue();
+            await Assert.That(records.Current.Key).IsEqualTo(key);
+            await Assert.That(records.Current.Value).IsEqualTo(batchValue);
+            await Assert.That(records.Current.Headers.Count).IsEqualTo(0);
+        }
     }
 
     [Test]

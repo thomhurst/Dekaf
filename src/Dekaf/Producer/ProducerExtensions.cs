@@ -70,6 +70,197 @@ public static class ProducerExtensions
     }
 
     /// <summary>
+    /// Produces a record from its fields. With <paramref name="preserveTraceHeaders"/> enabled,
+    /// the native send span is recorded while trace headers, including their absence, are preserved.
+    /// </summary>
+    public static ValueTask<RecordMetadata> ProduceAsync<TKey, TValue>(
+        this IKafkaProducer<TKey, TValue> producer,
+        string topic,
+        TKey? key,
+        TValue value,
+        bool preserveTraceHeaders,
+        Headers? headers = null,
+        int? partition = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(producer);
+        ArgumentNullException.ThrowIfNull(topic);
+
+        if (producer is KafkaProducer<TKey, TValue> native)
+        {
+            return native.ProduceFieldsAsync(topic, key, value, headers, partition, timestamp: null, preserveTraceHeaders, cancellationToken);
+        }
+
+        return producer.ProduceAsync(new ProducerMessage<TKey, TValue>
+        {
+            Topic = topic,
+            Key = key,
+            Value = value,
+            Headers = headers,
+            Partition = partition,
+            PreserveTraceHeaders = preserveTraceHeaders
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Produces a record to the bound topic with per-send control over trace header injection.
+    /// Set <paramref name="preserveTraceHeaders"/> to retain existing or missing trace headers.
+    /// </summary>
+    public static ValueTask<RecordMetadata> ProduceAsync<TKey, TValue>(
+        this ITopicProducer<TKey, TValue> producer,
+        TKey? key,
+        TValue value,
+        bool preserveTraceHeaders,
+        Headers? headers = null,
+        int? partition = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(producer);
+        if (producer is TopicProducer<TKey, TValue> bound)
+        {
+            return bound.GetProducer().ProduceAsync(bound.Topic, key, value, preserveTraceHeaders, headers, partition, cancellationToken);
+        }
+
+        return producer.ProduceAsync(new TopicProducerMessage<TKey, TValue>
+        {
+            Key = key,
+            Value = value,
+            Headers = headers,
+            Partition = partition,
+            PreserveTraceHeaders = preserveTraceHeaders
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Produces key-value pairs to one topic and returns delivery metadata in input order.
+    /// Set <paramref name="preserveTraceHeaders"/> to suppress trace header injection for every record.
+    /// </summary>
+    public static Task<RecordMetadata[]> ProduceAllAsync<TKey, TValue>(
+        this IKafkaProducer<TKey, TValue> producer,
+        string topic,
+        IEnumerable<(TKey? Key, TValue Value)> messages,
+        bool preserveTraceHeaders,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(producer);
+        ArgumentNullException.ThrowIfNull(topic);
+        ArgumentNullException.ThrowIfNull(messages);
+
+        if (!preserveTraceHeaders)
+        {
+            return producer.ProduceAllAsync(topic, messages, cancellationToken);
+        }
+
+        if (producer is KafkaProducer<TKey, TValue> native)
+        {
+            return native.ProduceAllAsync(topic, messages, preserveTraceHeaders, cancellationToken);
+        }
+
+        return producer.ProduceAllAsync(topic, messages.Select(static pair => (pair.Key, pair.Value, (Headers?)null)),
+            preserveTraceHeaders, cancellationToken);
+    }
+
+    /// <summary>
+    /// Produces key-value pairs to the bound topic with the same trace header policy for every record.
+    /// </summary>
+    public static Task<RecordMetadata[]> ProduceAllAsync<TKey, TValue>(
+        this ITopicProducer<TKey, TValue> producer,
+        IEnumerable<(TKey? Key, TValue Value)> messages,
+        bool preserveTraceHeaders,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(producer);
+        ArgumentNullException.ThrowIfNull(messages);
+
+        if (producer is TopicProducer<TKey, TValue> bound)
+        {
+            return bound.GetProducer().ProduceAllAsync(bound.Topic, messages, preserveTraceHeaders, cancellationToken);
+        }
+
+        if (!preserveTraceHeaders)
+        {
+            return producer.ProduceAllAsync(messages, cancellationToken);
+        }
+
+        return producer.ProduceAllAsync(messages.Select(static pair => (pair.Key, pair.Value, (Headers?)null)),
+            preserveTraceHeaders, cancellationToken);
+    }
+
+    /// <summary>
+    /// Produces records with individual headers to one topic and returns delivery metadata in input order.
+    /// Set <paramref name="preserveTraceHeaders"/> to suppress trace header injection for every record.
+    /// </summary>
+    public static Task<RecordMetadata[]> ProduceAllAsync<TKey, TValue>(
+        this IKafkaProducer<TKey, TValue> producer,
+        string topic,
+        IEnumerable<(TKey? Key, TValue Value, Headers? Headers)> messages,
+        bool preserveTraceHeaders,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(producer);
+        ArgumentNullException.ThrowIfNull(topic);
+        ArgumentNullException.ThrowIfNull(messages);
+
+        if (producer is KafkaProducer<TKey, TValue> native)
+        {
+            return native.ProduceAllAsync(topic, messages, preserveTraceHeaders, cancellationToken);
+        }
+
+        return producer.ProduceAllAsync(ToMessages(topic, messages, preserveTraceHeaders), cancellationToken);
+
+        static IEnumerable<ProducerMessage<TKey, TValue>> ToMessages(
+            string destination, IEnumerable<(TKey? Key, TValue Value, Headers? Headers)> records, bool preserve)
+        {
+            foreach ((TKey? key, TValue value, Headers? headers) in records)
+            {
+                yield return new ProducerMessage<TKey, TValue>
+                {
+                    Topic = destination,
+                    Key = key,
+                    Value = value,
+                    Headers = headers,
+                    PreserveTraceHeaders = preserve
+                };
+            }
+        }
+    }
+
+    /// <summary>
+    /// Produces records with individual headers to the bound topic with the same trace header policy for every record.
+    /// </summary>
+    public static Task<RecordMetadata[]> ProduceAllAsync<TKey, TValue>(
+        this ITopicProducer<TKey, TValue> producer,
+        IEnumerable<(TKey? Key, TValue Value, Headers? Headers)> messages,
+        bool preserveTraceHeaders,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(producer);
+        ArgumentNullException.ThrowIfNull(messages);
+
+        if (producer is TopicProducer<TKey, TValue> bound)
+        {
+            return bound.GetProducer().ProduceAllAsync(bound.Topic, messages, preserveTraceHeaders, cancellationToken);
+        }
+
+        return producer.ProduceAllAsync(ToMessages(messages, preserveTraceHeaders), cancellationToken);
+
+        static IEnumerable<TopicProducerMessage<TKey, TValue>> ToMessages(
+            IEnumerable<(TKey? Key, TValue Value, Headers? Headers)> records, bool preserve)
+        {
+            foreach ((TKey? key, TValue value, Headers? headers) in records)
+            {
+                yield return new TopicProducerMessage<TKey, TValue>
+                {
+                    Key = key,
+                    Value = value,
+                    Headers = headers,
+                    PreserveTraceHeaders = preserve
+                };
+            }
+        }
+    }
+
+    /// <summary>
     /// Produces a message to a specific partition without creating a ProducerMessage object.
     /// </summary>
     /// <typeparam name="TKey">Key type.</typeparam>

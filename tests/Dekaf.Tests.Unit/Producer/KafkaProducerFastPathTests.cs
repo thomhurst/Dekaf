@@ -640,9 +640,11 @@ public class KafkaProducerFastPathTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task ProduceAsync_Tracing_SendParentContext_OverridesCallerSpan(bool preserveTraceHeaders)
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    [Arguments(true, true)]
+    public async Task ProduceAsync_Tracing_SendParentContext_OverridesCallerSpan(bool preserveTraceHeaders, bool useComponents)
     {
         // TUnit's own listener keeps the Dekaf source live in parallel tests, so count only
         // this producer's spans. A ProduceAsync send span stops when delivery completes, before
@@ -704,7 +706,9 @@ public class KafkaProducerFastPathTests
         ValueTask<RecordMetadata> produce;
         try
         {
-            produce = producer.ProduceAsync(message);
+            produce = useComponents
+                ? producer.ProduceAsync(Topic, message.Key, message.Value, preserveTraceHeaders, message.Headers)
+                : producer.ProduceAsync(message);
         }
         finally
         {
