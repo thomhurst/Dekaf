@@ -60,7 +60,30 @@ Assert-Equal (Test-ClaudeReviewForHead -Comments @($review) -Head 'def') $false 
 $forged = [pscustomobject]@{ user = [pscustomobject]@{ login = 'someone' }; body = $review.body }
 Assert-Equal (Test-ClaudeReviewForHead -Comments @($forged) -Head 'abc') $false 'Only the workflow account posts reviews'
 
+# A maintainer cleared the old request while a writer was between its read and write.
+. (Join-Path $PSScriptRoot 'AssertPrGreenForkAutoMerge.ps1')
+& {
+    $calls = [Collections.Generic.List[string]]::new()
+    function gh {
+        $calls.Add($args -join ' ')
+        $global:LASTEXITCODE = $apiExit
+        $runningWriter
+    }
+    $apiExit = 0
+    $runningWriter = 123
+    Assert-Equal ([bool](Get-ForkArmDenial 42 'owner/repo' @{ enabledAt = 'yesterday' })) $true 'Require the prior request to clear first'
+    Assert-Equal $calls.Count 0 'An existing request already denies arming'
+    Assert-Equal ([bool](Get-ForkArmDenial 42 'owner/repo' $null)) $true 'A writer that can still clear the new request blocks re-arming'
+    Assert-Equal $calls[0] 'api --paginate repos/owner/repo/actions/workflows/disarm-fork-auto-merge.yml/runs?status=in_progress&per_page=100 --jq .workflow_runs[] | select(.display_title == "Disarm fork PR #42") | .id' 'Check running writers for the PR across heads'
+    $runningWriter = @()
+    Assert-Equal ([bool](Get-ForkArmDenial 42 'owner/repo' $null)) $false 'Arming can proceed once the writer exits'
+    $apiExit = 1
+    Assert-Equal ([bool](Get-ForkArmDenial 42 'owner/repo' $null)) $true 'An unreadable writer list blocks arming'
+}
+
 # Workflow contracts the auto-merge gate relies on.
+$disarm = Get-Content -Raw (Join-Path $workflows 'disarm-fork-auto-merge.yml')
+Assert-Equal ([regex]::Match($disarm, '(?m)^run-name: (.+)$').Groups[1].Value.Trim()) '${{ github.event.workflow_run.display_title }}' 'Expose the same PR-specific writer title to the arming gate'
 $ci = Get-Content -Raw (Join-Path $workflows 'ci.yml')
 Assert-Equal ([regex]::Match($ci, '(?m)^name:\s*(.+)$').Groups[1].Value.Trim()) 'CI' 'ci.yml is the awaited CI workflow'
 Assert-Equal ([regex]::Match((Get-Content -Raw (Join-Path $workflows 'dependency-review.yml')), '(?m)^name:\s*(.+)$').Groups[1].Value.Trim()) 'Dependency Review' 'dependency-review.yml is the awaited Dependency Review workflow'
