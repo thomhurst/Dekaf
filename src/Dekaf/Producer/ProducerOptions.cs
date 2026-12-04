@@ -83,8 +83,18 @@ public sealed class ProducerOptions
     /// </summary>
     public int RequestTimeoutMs
     {
-        get; init;
+        get;
+        init
+        {
+            field = value;
+            IsRequestTimeoutMsConfigured = true;
+        }
     } = DefaultRequestTimeoutMs;
+
+    internal bool IsRequestTimeoutMsConfigured
+    {
+        get; private init;
+    }
 
     internal const int DefaultRequestTimeoutMs = 15_000;
 
@@ -429,8 +439,18 @@ public sealed class ProducerOptions
     /// </summary>
     public int DeliveryTimeoutMs
     {
-        get; init;
+        get;
+        init
+        {
+            field = value;
+            IsDeliveryTimeoutMsConfigured = true;
+        }
     } = 120000;
+
+    internal bool IsDeliveryTimeoutMsConfigured
+    {
+        get; private init;
+    }
 
     /// <summary>
     /// <see cref="DeliveryTimeoutMs"/> converted to <see cref="Stopwatch"/> ticks.
