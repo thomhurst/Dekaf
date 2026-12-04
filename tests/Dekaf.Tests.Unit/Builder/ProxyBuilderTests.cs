@@ -2,8 +2,11 @@ using System.Net;
 using System.Reflection;
 using Dekaf.Admin;
 using Dekaf.Consumer;
+using Dekaf.Extensions.DependencyInjection;
 using Dekaf.Networking;
 using Dekaf.Producer;
+using Dekaf.ShareConsumer;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Dekaf.Tests.Unit.Builder;
 
@@ -124,6 +127,41 @@ public sealed class ProxyBuilderTests
             .Build();
 
         await Assert.That(GetPool(admin).EffectiveConnectionOptions.Proxy).IsSameReferenceAs(config);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task TypedRegistrations_PreserveProxyInConnectionOptions(bool useProxy)
+    {
+        ProxyConfig? proxy = useProxy
+            ? new ProxyConfig("socks5h://proxy.example:1080") { Credentials = new NetworkCredential("user", "password") }
+            : null;
+        string[] servers = ["broker.internal:9092"];
+        var services = new ServiceCollection();
+        services.AddDekaf(builder =>
+        {
+            builder.AddProducer<string, string>(new ProducerOptions { BootstrapServers = servers, Proxy = proxy });
+            builder.AddConsumer<string, string>(new ConsumerOptions { BootstrapServers = servers, Proxy = proxy });
+            builder.AddShareConsumer<string, string>(new ShareConsumerOptions
+            {
+                BootstrapServers = servers,
+                GroupId = "share-group",
+                Proxy = proxy
+            });
+            builder.AddAdminClient(new AdminClientOptions { BootstrapServers = servers, Proxy = proxy });
+        });
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaProducer<string, string> producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
+        IKafkaConsumer<string, string> consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
+        IKafkaShareConsumer<string, string> shareConsumer = provider.GetRequiredService<IKafkaShareConsumer<string, string>>();
+        IAdminClient admin = provider.GetRequiredService<IAdminClient>();
+
+        await Assert.That(GetPool(producer).EffectiveConnectionOptions.Proxy).IsEqualTo(proxy);
+        await Assert.That(GetPool(consumer).EffectiveConnectionOptions.Proxy).IsEqualTo(proxy);
+        await Assert.That(GetPool(shareConsumer).EffectiveConnectionOptions.Proxy).IsEqualTo(proxy);
+        await Assert.That(GetPool(admin).EffectiveConnectionOptions.Proxy).IsEqualTo(proxy);
     }
 
     private static ConnectionPool GetPool(object client)

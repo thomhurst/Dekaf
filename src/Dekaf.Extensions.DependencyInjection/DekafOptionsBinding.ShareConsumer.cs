@@ -56,6 +56,12 @@ internal static partial class DekafOptionsBinding
         builder.WithSocketReceiveBufferBytes(options.SocketReceiveBufferBytes);
         builder.WithConnectionsPerBroker(options.ConnectionsPerBroker);
         builder.WithClientDnsLookup(options.ClientDnsLookup);
+
+        if (options.Proxy is not null)
+        {
+            builder.WithProxy(options.Proxy);
+        }
+
         builder.WithSaslScramMaxIterations(options.SaslScramMaxIterations);
         builder.WithRetryBackoff(TimeSpan.FromMilliseconds(options.RetryBackoffMs));
         builder.WithRetryBackoffMax(TimeSpan.FromMilliseconds(options.RetryBackoffMaxMs));
