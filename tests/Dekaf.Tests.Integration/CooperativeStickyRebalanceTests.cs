@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Dekaf.Consumer;
 using Dekaf.Producer;
+using TUnit.Assertions.Enums;
 
 namespace Dekaf.Tests.Integration;
 
@@ -65,6 +66,53 @@ public sealed class CooperativeStickyRebalanceTests(KafkaTestContainer kafka) : 
 
         var partitions = messages.Select(m => m.Partition).Distinct().OrderBy(p => p).ToList();
         await Assert.That(partitions).Count().IsEqualTo(4);
+    }
+
+    [Test]
+    [Arguments(1)]
+    [Arguments(100)]
+    [Timeout(60_000)]
+    public async Task IncrementalAssign_ExplicitOffsetReplaysBufferedRecords(
+        int queuedMinMessages, CancellationToken cancellationToken)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+                         .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync(cancellationToken))
+        {
+            await producer.ProduceAsync(topic, "key", "first", cancellationToken);
+            await producer.ProduceAsync(topic, "key", "second", cancellationToken);
+        }
+
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithQueuedMinMessages(queuedMinMessages)
+            .WithMaxPollRecords(1)
+            .WithPartitionEof(true)
+            .BuildAsync(cancellationToken);
+        TopicPartitionOffset start = new(topic, 0, 0);
+        consumer.Partitions.IncrementalAssign([start]);
+
+        List<long> delivered = [];
+
+        await foreach (ConsumeRawBatch batch in consumer.ConsumeRawBatchAsync(cancellationToken))
+        {
+            if (batch.IsPartitionEof)
+            {
+                break;
+            }
+
+            foreach (ConsumeRawRecord record in batch)
+            {
+                delivered.Add(record.Offset);
+            }
+
+            if (delivered.Count == 1)
+            {
+                consumer.Partitions.IncrementalAssign([start]);
+            }
+        }
+
+        await Assert.That(delivered).IsEquivalentTo([0L, 0L, 1L], CollectionOrdering.Matching);
     }
 
     [Test]
