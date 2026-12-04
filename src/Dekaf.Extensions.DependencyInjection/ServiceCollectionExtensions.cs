@@ -1271,6 +1271,11 @@ internal static partial class DekafOptionsBinding
             builder.WithClientRack(options.ClientRack);
         }
 
+        if (options.CommitObserver is not null)
+        {
+            builder.WithCommitObserver(options.CommitObserver);
+        }
+
         builder.WithOffsetCommitMode(options.OffsetCommitMode);
         builder.WithAutoCommitInterval(TimeSpan.FromMilliseconds(options.AutoCommitIntervalMs));
         builder.WithAutoOffsetStore(options.EnableAutoOffsetStore);
