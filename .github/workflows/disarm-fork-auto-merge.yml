@@ -1,4 +1,6 @@
 name: Disarm fork auto-merge
+# The arming gate looks up running writers by PR, including writers for an older head.
+run-name: ${{ github.event.workflow_run.display_title }}
 on:
   workflow_run:
     workflows: [CI]

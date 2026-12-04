@@ -41,6 +41,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'AssertPrGreenChecks.ps1')
+. (Join-Path $PSScriptRoot 'AssertPrGreenForkAutoMerge.ps1')
 . (Join-Path $PSScriptRoot 'AssertPrGreenReviewHeuristics.ps1')
 . (Join-Path $PSScriptRoot 'AssertPrGreenReviewThreads.ps1')
 
@@ -61,7 +62,7 @@ else {
 }
 
 # Re-fetch fresh — survey output goes stale within seconds.
-$raw = gh pr view $Pr @repoArgs --json number,state,isDraft,headRefOid,mergeable,mergeStateStatus,statusCheckRollup,latestReviews,commits 2>$null
+$raw = gh pr view $Pr @repoArgs --json number,state,isDraft,isCrossRepository,autoMergeRequest,headRefOid,mergeable,mergeStateStatus,statusCheckRollup,latestReviews,commits 2>$null
 if ($LASTEXITCODE -ne 0) { Deny "gh pr view failed (exit $LASTEXITCODE)" }
 try {
     $view = $raw | ConvertFrom-Json
@@ -94,6 +95,10 @@ $unmeasured = @(Get-PerformanceGateDenial -Checks $checks -ForAutoMerge:$ForAuto
 if ($unmeasured.Count -gt 0) { Deny ($unmeasured -join '; ') }
 
 if ($ForAutoMerge) {
+    if ($view.isCrossRepository) {
+        $denial = Get-ForkArmDenial -Pr $Pr -Repository "$owner/$name" -Request $view.autoMergeRequest
+        if ($denial) { Deny $denial }
+    }
     $firstLines = @(gh api "repos/$owner/$name/issues/$Pr/comments" --paginate `
             --jq '.[] | select(.user.login == "github-actions[bot]") | .body | split("\n")[0]' 2>$null)
     if ($LASTEXITCODE -ne 0) { Deny "could not fetch PR comments (exit $LASTEXITCODE)" }
