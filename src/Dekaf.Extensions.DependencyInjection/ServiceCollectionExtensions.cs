@@ -1132,7 +1132,7 @@ internal static partial class DekafOptionsBinding
             builder.WithReconnectBackoffMax(TimeSpan.FromMilliseconds(options.ReconnectBackoffMaxMs));
         }
 
-        builder.WithConnectionsMaxIdle(ToTimeout(options.ConnectionsMaxIdleMs));
+        builder.WithConnectionsMaxIdle(TimeSpan.FromMilliseconds(options.ConnectionsMaxIdleMs));
         ApplySocketConnectionOptions(
             options.ConnectionTimeout,
             options.EnableTcpKeepAlive,
@@ -1335,7 +1335,7 @@ internal static partial class DekafOptionsBinding
             builder.WithReconnectBackoffMax(TimeSpan.FromMilliseconds(options.ReconnectBackoffMaxMs));
         }
 
-        builder.WithConnectionsMaxIdle(ToTimeout(options.ConnectionsMaxIdleMs));
+        builder.WithConnectionsMaxIdle(TimeSpan.FromMilliseconds(options.ConnectionsMaxIdleMs));
         ApplySocketConnectionOptions(
             options.ConnectionTimeout,
             options.EnableTcpKeepAlive,
@@ -1462,7 +1462,7 @@ internal static partial class DekafOptionsBinding
             builder.WithReconnectBackoffMax(TimeSpan.FromMilliseconds(options.ReconnectBackoffMaxMs));
         }
 
-        builder.WithConnectionsMaxIdle(ToTimeout(options.ConnectionsMaxIdleMs));
+        builder.WithConnectionsMaxIdle(TimeSpan.FromMilliseconds(options.ConnectionsMaxIdleMs));
         ApplySocketConnectionOptions(
             options.ConnectionTimeout,
             options.EnableTcpKeepAlive,
@@ -1570,11 +1570,6 @@ internal static partial class DekafOptionsBinding
         {
             withRemoteCertificateValidationCallback(remoteCertificateValidationCallback);
         }
-    }
-
-    private static TimeSpan ToTimeout(int milliseconds)
-    {
-        return milliseconds < 0 ? Timeout.InfiniteTimeSpan : TimeSpan.FromMilliseconds(milliseconds);
     }
 
     private static void ApplySasl<TBuilder>(
@@ -2451,7 +2446,7 @@ internal static class DekafConfigurationBinding
 
         if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.ConnectionsMaxIdleMs), out int connectionsMaxIdleMs))
         {
-            builder.WithConnectionsMaxIdle(connectionsMaxIdleMs < 0 ? Timeout.InfiniteTimeSpan : TimeSpan.FromMilliseconds(connectionsMaxIdleMs));
+            builder.WithConnectionsMaxIdle(TimeSpan.FromMilliseconds(connectionsMaxIdleMs));
         }
 
         ApplySocketConnectionOptions(

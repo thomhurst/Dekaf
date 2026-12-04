@@ -1125,6 +1125,20 @@ public class DependencyInjectionTests
     }
 
     [Test]
+    public async Task AddProducer_WithTypedConnectionsMaxIdleBelowMinusOne_Throws()
+    {
+        var services = new ServiceCollection();
+        var options = new ProducerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            ConnectionsMaxIdleMs = -2
+        };
+
+        await Assert.That(() => services.AddDekaf(builder => builder.AddProducer<string, string>(options)))
+            .Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
     public async Task AddProducer_WithTypedOptions_BindsOptions()
     {
         var services = new ServiceCollection();
@@ -1134,6 +1148,7 @@ public class DependencyInjectionTests
         {
             BootstrapServers = ["broker1:9092"],
             ClientId = "typed-producer",
+            ConnectionsMaxIdleMs = -1,
             LingerMs = 7,
             DeliveryLatencyTargetMs = 23,
             MetadataMaxIdleMs = 1000,
@@ -1162,6 +1177,7 @@ public class DependencyInjectionTests
 
         await Assert.That(boundOptions.BootstrapServers[0]).IsEqualTo("broker1:9092");
         await Assert.That(boundOptions.ClientId).IsEqualTo("override-producer");
+        await Assert.That(boundOptions.ConnectionsMaxIdleMs).IsEqualTo(-1);
         await Assert.That(boundOptions.LingerMs).IsEqualTo(7);
         await Assert.That(boundOptions.DeliveryLatencyTargetMs).IsEqualTo(23);
         await Assert.That(boundOptions.MetadataMaxIdleMs).IsEqualTo(1000);
@@ -1867,6 +1883,21 @@ public class DependencyInjectionTests
     }
 
     [Test]
+    public async Task AddConsumer_WithTypedConnectionsMaxIdleBelowMinusOne_Throws()
+    {
+        var services = new ServiceCollection();
+        var options = new ConsumerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            GroupId = "group",
+            ConnectionsMaxIdleMs = -2
+        };
+
+        await Assert.That(() => services.AddDekaf(builder => builder.AddConsumer<string, string>(options)))
+            .Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
     public async Task AddConsumer_WithTypedOptions_BindsOptions()
     {
         var services = new ServiceCollection();
@@ -1878,6 +1909,7 @@ public class DependencyInjectionTests
         {
             BootstrapServers = ["broker1:9092"],
             ClientId = "typed-consumer",
+            ConnectionsMaxIdleMs = 0,
             GroupId = "typed-group",
             OffsetStoreTiming = OffsetStoreTiming.OnDelivery,
             RecordFilter = filter,
@@ -1905,6 +1937,7 @@ public class DependencyInjectionTests
 
         await Assert.That(boundOptions.BootstrapServers[0]).IsEqualTo("broker1:9092");
         await Assert.That(boundOptions.ClientId).IsEqualTo("typed-consumer");
+        await Assert.That(boundOptions.ConnectionsMaxIdleMs).IsEqualTo(0);
         await Assert.That(boundOptions.GroupId).IsEqualTo("override-group");
         await Assert.That(boundOptions.OffsetStoreTiming).IsEqualTo(OffsetStoreTiming.OnDelivery);
         await Assert.That(boundOptions.RecordFilter).IsSameReferenceAs(filter);
@@ -2109,6 +2142,20 @@ public class DependencyInjectionTests
     }
 
     [Test]
+    public async Task AddAdminClient_WithTypedConnectionsMaxIdleBelowMinusOne_Throws()
+    {
+        var services = new ServiceCollection();
+        var options = new AdminClientOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            ConnectionsMaxIdleMs = -2
+        };
+
+        await Assert.That(() => services.AddDekaf(builder => builder.AddAdminClient(options)))
+            .Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
     public async Task AddAdminClient_WithTypedOptions_BindsOptions()
     {
         var services = new ServiceCollection();
@@ -2118,6 +2165,7 @@ public class DependencyInjectionTests
         {
             BootstrapServers = ["broker1:9092"],
             ClientId = "typed-admin",
+            ConnectionsMaxIdleMs = 60_000,
             RequestTimeoutMs = 12345,
             ConnectionTimeout = TimeSpan.FromSeconds(9),
             ConnectionTimeoutMax = TimeSpan.FromSeconds(27),
@@ -2138,6 +2186,7 @@ public class DependencyInjectionTests
 
         await Assert.That(boundOptions.BootstrapServers[0]).IsEqualTo("broker1:9092");
         await Assert.That(boundOptions.ClientId).IsEqualTo("override-admin");
+        await Assert.That(boundOptions.ConnectionsMaxIdleMs).IsEqualTo(60_000);
         await Assert.That(boundOptions.RequestTimeoutMs).IsEqualTo(12345);
         await Assert.That(boundOptions.ConnectionTimeout).IsEqualTo(TimeSpan.FromSeconds(9));
         await Assert.That(boundOptions.ConnectionTimeoutMax).IsEqualTo(TimeSpan.FromSeconds(27));
