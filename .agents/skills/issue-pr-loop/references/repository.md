@@ -19,7 +19,7 @@ The mechanics this loop defers to:
 | Issues only the owner approves | [Owner-reserved decisions](#owner-reserved-decisions) below |
 | Automated review rounds, draft CI | [Draft review lifecycle](#draft-review-lifecycle) below |
 
-Lock owner variable: `DEKAF_AGENT_LOCK_OWNER_ID` (read by `scripts/AgentLocks.ps1` after `-OwnerId`, before `CODEX_THREAD_ID`).
+Lock owner variable: `DEKAF_AGENT_LOCK_OWNER_ID` (read by `scripts/AgentLocks.ps1` after `-OwnerId`, before `CODEX_THREAD_ID` and `CLAUDE_CODE_SESSION_ID`).
 
 ## Issue queue
 
