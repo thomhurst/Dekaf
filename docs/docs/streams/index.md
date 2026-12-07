@@ -147,6 +147,9 @@ var streams = KafkaStreams.Create(topology)
 - After a **clean shutdown**, each task leaves a checkpoint, and the next start reads only the changelog records written since.
 - After a **crash**, there is no checkpoint. The local state may contain uncommitted writes, so it is discarded and rebuilt from the changelog.
 - If the changelog **now starts after the checkpoint**, for example because retention deleted the oldest records of a window store's changelog while the instance was stopped, the local state of that store is also discarded and rebuilt from the records that are left. The other stores of the task keep their state.
+- If the checkpoint is **older than the changelog's `delete.retention.ms`** (24 hours by default) and the changelog was written to since, the local state of that store is also discarded and rebuilt in full, and a warning is logged. Compaction may have removed a delete that the instance never read, and the deleted key would come back. This happens when an instance was stopped for longer than that, or when a task ran on another instance for longer. Raise `delete.retention.ms` on the changelog to keep local state for longer. A table read with `StreamsBuilder.Table` follows the same rule with its source topic, but keeps its state when the checkpoint is already at the group's committed offset.
+- A checkpoint written by a version that did not store its time counts as too old.
+- Reading `delete.retention.ms` needs the `DescribeConfigs` permission on the topic. Without it, a warning is logged and 24 hours is assumed.
 - Instances that run on the same machine need separate directories. A task directory is locked while in use.
 
 The changelog is always the source of truth; the directory is a cache of it. It is safe to delete while the instance is stopped.

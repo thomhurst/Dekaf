@@ -10,6 +10,7 @@ using Dekaf.Serialization;
 using Dekaf.Serialization.Json;
 using Dekaf.Streams;
 using Dekaf.Streams.Storage.ZoneTree;
+using Microsoft.Extensions.Logging;
 using static Dekaf.Admin.AdminClientStreamsGroupDescriptionExtensions;
 
 namespace Dekaf.Tests.Integration;
@@ -402,6 +403,126 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
             // "Ada" needs the table's state on disk; the count of 1 after it needs the other store's to be gone.
             await Assert.That(string.Join(",", records.Select(static r => r.Value))).IsEqualTo("o1:Ada:1,o2:none:1,o3:Ada:1,o4:none:2");
             await second.StopAsync();
+        }
+        finally
+        {
+            if (Directory.Exists(stateDirectory))
+            {
+                Directory.Delete(stateDirectory, recursive: true);
+            }
+        }
+    }
+
+    [Test]
+    [Arguments(0, true, true, "", 3)]
+    [Arguments(2, true, true, "customers,order-count", 5)]
+    [Arguments(null, true, true, "customers,order-count", 5)]
+    [Arguments(2, true, false, "order-count", 3)]
+    [Arguments(2, false, false, "", 0)]
+    public async Task PersistentState_OlderThanTheDeleteRetention_IsRebuiltWhenItsTopicMovedOn(
+        int? checkpointAgeDays,
+        bool ordersMoved,
+        bool customersMoved,
+        string expectedDiscarded,
+        long expectedRestored)
+    {
+        string orders = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string customers = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string loaded = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string applicationId = $"streams-delete-retention-{Guid.NewGuid():N}";
+        string stateDirectory = Path.Combine(Path.GetTempPath(), applicationId);
+
+        Topology Build()
+        {
+            var builder = new StreamsBuilder(applicationId);
+            ITable<string, string> table = builder.Table(customers, "customers", Serializers.String, Serializers.String);
+            table.ToStream().ToTopic(loaded, Serializers.String, Serializers.String);
+            builder.Stream(orders, Serializers.String, Serializers.String)
+                .LeftJoin(table, static (order, customer, found) => found ? $"{order}:{customer}" : $"{order}:none")
+                .Process<long, string, string>(
+                    "order-count",
+                    Serializers.Int64,
+                    static (in Record<string, string> record, IValueState<long> count, IForwarder<string, string> forward) =>
+                    {
+                        if (record.Value.StartsWith("clear", StringComparison.Ordinal))
+                        {
+                            count.Clear();
+                            return;
+                        }
+
+                        count.TryGet(out long seen);
+                        count.Set(seen + 1);
+                        forward.Forward(record.WithValue($"{record.Value}:{seen + 1}"));
+                    })
+                .ToTopic(output, Serializers.String, Serializers.String);
+            return builder.Build();
+        }
+
+        try
+        {
+            await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+            await admin.IncrementalAlterConfigsAsync(new Dictionary<Admin.ConfigResource, IReadOnlyList<Admin.ConfigAlter>>
+            {
+                [Admin.ConfigResource.Topic(customers)] = [Admin.ConfigAlter.Set("cleanup.policy", "compact")]
+            });
+
+            await using (RunningApp first = Start(Build(), b => b.UseZoneTreeState(stateDirectory)))
+            {
+                await ProduceAsync(customers, ("k1", "Ada"));
+                await ReadAsync<string>(loaded, Serializers.String, static records => records.Count >= 1);
+                await ProduceAsync(orders, ("k1", "o1"));
+                await ReadAsync<string>(output, Serializers.String, static records => records.Count >= 1);
+                await first.StopAsync();
+            }
+
+            if (ordersMoved)
+            {
+                await using RunningApp elsewhere = Start(Build());
+                if (customersMoved)
+                {
+                    await ProduceAsync(customers, ("k3", "Cy"));
+                    await ReadAsync<string>(loaded, Serializers.String, static records => records.Count >= 2);
+                }
+
+                await ProduceAsync(orders, ("k1", "clear"), ("k2", "o2"));
+                await ReadAsync<string>(output, Serializers.String, static records => records.Count >= 2);
+                await elsewhere.StopAsync();
+            }
+
+            // Make the checkpoint older, or write it as a version that did not store the time.
+            string checkpoint = Directory.GetFiles(stateDirectory, ".checkpoint", SearchOption.AllDirectories).Single();
+            string[] lines = await File.ReadAllLinesAsync(checkpoint);
+            string timeLine = lines.Single(static line => line.EndsWith(" checkpoint time", StringComparison.Ordinal));
+            var edited = lines.Where(line => line != timeLine).ToList();
+            if (checkpointAgeDays is { } days)
+            {
+                long time = long.Parse(timeLine.Split(' ')[0], System.Globalization.CultureInfo.InvariantCulture);
+                edited.Add($"{time - (long)TimeSpan.FromDays(days).TotalMilliseconds} checkpoint time");
+            }
+
+            await File.WriteAllLinesAsync(checkpoint, edited);
+
+            using var logs = new CapturingLoggerProvider();
+            using ILoggerFactory loggerFactory = LoggerFactory.Create(logging => logging.AddProvider(logs));
+            await using RunningApp second = Start(Build(), b => b.UseZoneTreeState(stateDirectory).WithLoggerFactory(loggerFactory));
+            await ProduceAsync(orders, ("k1", "o3"));
+            int expectedOutputs = ordersMoved ? 3 : 2;
+            List<(string Key, string Value)> records = await ReadAsync<string>(output, Serializers.String, records => records.Count >= expectedOutputs);
+            await second.StopAsync();
+
+            await Assert.That(records[^1].Value).IsEqualTo(ordersMoved ? "o3:Ada:1" : "o3:Ada:2");
+            IEnumerable<string?> discarded = logs.Entries
+                .Where(static entry => entry.EventId.Name == "LogOldStateDiscarded")
+                .Select(static entry => entry.TryGetProperty("Store", out string? store) ? store : null)
+                .Order(StringComparer.Ordinal);
+            await Assert.That(string.Join(",", discarded)).IsEqualTo(expectedDiscarded);
+
+            // A kept store reads only what was written since its checkpoint; a discarded one reads everything.
+            long restored = logs.Entries
+                .Where(static entry => entry.EventId.Name == "LogRestored")
+                .Sum(static entry => entry.TryGetProperty("Records", out long count) ? count : 0);
+            await Assert.That(restored).IsEqualTo(expectedRestored);
         }
         finally
         {
