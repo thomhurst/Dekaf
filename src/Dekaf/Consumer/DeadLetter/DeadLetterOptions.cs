@@ -9,6 +9,11 @@ public sealed class DeadLetterOptions
     /// Topic name suffix appended to the source topic to form the DLQ topic name.
     /// Default: ".DLQ"
     /// </summary>
+    /// <remarks>
+    /// An empty suffix is safe only when <see cref="BootstrapServers"/> belongs to a different cluster from
+    /// the consumer's. On the same cluster, failed records are written back to their source topic. Options
+    /// constructed directly are not checked for this.
+    /// </remarks>
     public string TopicSuffix
     {
         get; init;
