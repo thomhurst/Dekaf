@@ -503,7 +503,8 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         ILogger? logger = null,
         int brokerId = 1,
         Func<long>? getTimestamp = null,
-        Action<BrokerSender>? requestRerouteBarrier = null)
+        Action<BrokerSender>? requestRerouteBarrier = null,
+        Action? onWaveCoalesceStarted = null)
     {
         return new(
             brokerId, pool,
@@ -523,7 +524,8 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             onAcknowledgement: onAcknowledgement,
             logger: logger,
             getTimestamp: getTimestamp,
-            requestRerouteBarrier: requestRerouteBarrier);
+            requestRerouteBarrier: requestRerouteBarrier,
+            onWaveCoalesceStarted: onWaveCoalesceStarted);
     }
 
     private static object CreateCarryOver()
@@ -1960,10 +1962,8 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             return new ValueTask<Task<ProduceResponse>>(Task.FromResult(response));
         };
         IConnectionPool pool = Substitute.For<IConnectionPool>();
-        var connectionAvailable = new TaskCompletionSource<IKafkaConnection>(
-            TaskCreationOptions.RunContinuationsAsynchronously);
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
-            .Returns(_ => new ValueTask<IKafkaConnection>(connectionAvailable.Task));
+            .Returns(connection);
         ProducerOptions options = CreateOptions(
             maxInFlight: 2,
             retryBackoffMs: int.MaxValue,
@@ -1975,7 +1975,10 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         var allAcknowledged = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
-        BrokerSender sender = CreateSender(pool, options, accumulator, (tp, offset, _, _, ex) =>
+        ReadyBatch batchA = CreateTestBatch(vtPool, "test-topic", 0);
+        ReadyBatch? firstWaveSibling = CreateTestBatch(vtPool, "test-topic", 1);
+        BrokerSender? sender = null;
+        sender = CreateSender(pool, options, accumulator, (tp, offset, _, _, ex) =>
         {
             if (ex is null)
             {
@@ -1989,6 +1992,15 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
                     }
                 }
             }
+        }, onWaveCoalesceStarted: () =>
+        {
+            // The send loop reads the channel once after this callback, before it checks the
+            // coalescing deadline. Enqueueing B here always joins it to A's request; two
+            // enqueues from the test thread can be split by preemption. C's wave also gets here.
+            if (Interlocked.Exchange(ref firstWaveSibling, null) is { } batchB)
+            {
+                sender!.Enqueue(batchB);
+            }
         });
         var mutedPartitions =
             (ConcurrentDictionary<TopicPartition, byte>)s_mutedPartitionsField.GetValue(sender)!;
@@ -2001,12 +2013,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
                 new TopicPartition("test-topic", 0),
                 new TopicPartition("test-topic", 1));
 
-            // Hold connection acquisition until both first-wave batches are visible.
-            ReadyBatch batchA = CreateTestBatch(vtPool, "test-topic", 0);
-            ReadyBatch batchB = CreateTestBatch(vtPool, "test-topic", 1);
             sender.Enqueue(batchA);
-            sender.Enqueue(batchB);
-            connectionAvailable.SetResult(connection);
 
             ProduceResponse firstResponsePayload = await firstSend.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
             IReadOnlyList<(string Name, Guid TopicId, int Partition)> firstRequest;
@@ -2052,7 +2059,6 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         }
         finally
         {
-            connectionAvailable.TrySetResult(connection);
             firstResponse.TrySetCanceled(CancellationToken.None);
             p1FollowupStarted.TrySetCanceled(CancellationToken.None);
             p1FollowupResponse.TrySetCanceled(CancellationToken.None);
