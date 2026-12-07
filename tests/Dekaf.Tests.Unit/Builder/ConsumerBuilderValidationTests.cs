@@ -1,4 +1,5 @@
 using Dekaf.Consumer;
+using Dekaf.ShareConsumer;
 using NSubstitute;
 
 namespace Dekaf.Tests.Unit.Builder;
@@ -410,6 +411,66 @@ public class ConsumerBuilderValidationTests
         ShareConsumerBuilder<string, string> builder = Kafka.CreateShareConsumer<string, string>();
         await Assert.That(() => builder.WithMaxPollRecords(0))
             .Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
+    [Arguments(nameof(ShareConsumerOptions.FetchMinBytes), 0)]
+    [Arguments(nameof(ShareConsumerOptions.FetchMinBytes), -1)]
+    [Arguments(nameof(ShareConsumerOptions.FetchMaxBytes), 0)]
+    [Arguments(nameof(ShareConsumerOptions.FetchMaxBytes), -1)]
+    [Arguments(nameof(ShareConsumerOptions.MaxPartitionFetchBytes), 0)]
+    [Arguments(nameof(ShareConsumerOptions.MaxPartitionFetchBytes), -1)]
+    [Arguments(nameof(ShareConsumerOptions.FetchMaxWaitMs), -1)]
+    [Arguments(nameof(ShareConsumerOptions.SessionTimeoutMs), 0)]
+    [Arguments(nameof(ShareConsumerOptions.SessionTimeoutMs), -1)]
+    [Arguments(nameof(ShareConsumerOptions.HeartbeatIntervalMs), 0)]
+    [Arguments(nameof(ShareConsumerOptions.HeartbeatIntervalMs), -1)]
+    [Arguments(nameof(ShareConsumerOptions.RequestTimeoutMs), 0)]
+    [Arguments(nameof(ShareConsumerOptions.RequestTimeoutMs), -1)]
+    public async Task ShareConsumer_SettingBelowMinimum_ThrowsArgumentOutOfRangeException(string setting, int value)
+    {
+        ShareConsumerBuilder<string, string> builder = Kafka.CreateShareConsumer<string, string>();
+        await Assert.That(() => SetShareConsumerSetting(builder, setting, value))
+            .Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
+    [Arguments(nameof(ShareConsumerOptions.FetchMinBytes), 1)]
+    [Arguments(nameof(ShareConsumerOptions.FetchMaxBytes), 1)]
+    [Arguments(nameof(ShareConsumerOptions.MaxPartitionFetchBytes), 1)]
+    [Arguments(nameof(ShareConsumerOptions.FetchMaxWaitMs), 0)]
+    [Arguments(nameof(ShareConsumerOptions.SessionTimeoutMs), 1)]
+    [Arguments(nameof(ShareConsumerOptions.HeartbeatIntervalMs), 1)]
+    [Arguments(nameof(ShareConsumerOptions.RequestTimeoutMs), 1)]
+    public async Task ShareConsumer_SettingAtMinimum_IsApplied(string setting, int value)
+    {
+        ShareConsumerBuilder<string, string> builder = Kafka.CreateShareConsumer<string, string>()
+            .WithBootstrapServers("localhost:9092")
+            .WithGroupId("group");
+
+        ShareConsumerBuilder<string, string> result = SetShareConsumerSetting(builder, setting, value);
+
+        ShareConsumerOptions options = builder.BuildOptions();
+        await Assert.That(result).IsSameReferenceAs(builder);
+        await Assert.That(typeof(ShareConsumerOptions).GetProperty(setting)!.GetValue(options)).IsEqualTo(value);
+    }
+
+    private static ShareConsumerBuilder<string, string> SetShareConsumerSetting(
+        ShareConsumerBuilder<string, string> builder,
+        string setting,
+        int value)
+    {
+        return setting switch
+        {
+            nameof(ShareConsumerOptions.FetchMinBytes) => builder.WithFetchMinBytes(value),
+            nameof(ShareConsumerOptions.FetchMaxBytes) => builder.WithFetchMaxBytes(value),
+            nameof(ShareConsumerOptions.MaxPartitionFetchBytes) => builder.WithMaxPartitionFetchBytes(value),
+            nameof(ShareConsumerOptions.FetchMaxWaitMs) => builder.WithFetchMaxWaitMs(value),
+            nameof(ShareConsumerOptions.SessionTimeoutMs) => builder.WithSessionTimeoutMs(value),
+            nameof(ShareConsumerOptions.HeartbeatIntervalMs) => builder.WithHeartbeatIntervalMs(value),
+            nameof(ShareConsumerOptions.RequestTimeoutMs) => builder.WithRequestTimeoutMs(value),
+            _ => throw new ArgumentException($"Unknown setting '{setting}'.", nameof(setting))
+        };
     }
 
     [Test]

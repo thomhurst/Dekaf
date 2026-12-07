@@ -203,6 +203,38 @@ public class ShareConsumerConfigurationRegistrationTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AddShareConsumer_NonPositiveSessionTimeout_Throws(bool useTypedOptions)
+    {
+        var services = new ServiceCollection();
+        if (useTypedOptions)
+        {
+            var options = new ShareConsumerOptions
+            {
+                BootstrapServers = ["localhost:9092"],
+                GroupId = "group",
+                SessionTimeoutMs = 0
+            };
+            services.AddDekaf(builder => builder.AddShareConsumer<string, string>(options));
+        }
+        else
+        {
+            IConfiguration configuration = Configuration(new()
+            {
+                ["BootstrapServers"] = "localhost:9092",
+                ["GroupId"] = "group",
+                ["SessionTimeoutMs"] = "0"
+            });
+            services.AddDekaf(builder => builder.AddShareConsumer<string, string>(configuration));
+        }
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        await Assert.That(() => provider.GetRequiredService<IKafkaShareConsumer<string, string>>())
+            .Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
     public async Task ConfigurationBinding_BindsDisabledIdleTimeoutAndKeepAlive()
     {
         IConfiguration configuration = Configuration(new()
