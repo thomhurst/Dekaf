@@ -62,7 +62,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
     /// What the last metadata attempt of a <see cref="SharedTopicFetch"/> found. Immutable except for
     /// <see cref="Superseded"/>, which completes when the next attempt's report replaces this one.
     /// </summary>
-    private sealed class TopicFetchReport(Exception? failure, long reportedAtMs, long missingSinceMs)
+    private sealed class TopicFetchReport(Exception? failure, int attempt, long missingSinceMs)
     {
         /// <summary>
         /// The failure being retried: a transport failure, or a <see cref="MissingTopicException"/>
@@ -73,10 +73,11 @@ public sealed partial class MetadataManager : IAsyncDisposable
             get;
         } = failure;
 
-        public long ReportedAtMs
+        /// <summary>The attempt this reports, as numbered by <see cref="SharedTopicFetch.AttemptsStarted"/>.</summary>
+        public int Attempt
         {
             get;
-        } = reportedAtMs;
+        } = attempt;
 
         /// <summary>
         /// When the current unbroken run of missing answers began. Only meaningful while
@@ -95,7 +96,8 @@ public sealed partial class MetadataManager : IAsyncDisposable
 
     private sealed class SharedTopicFetch(CancellationTokenSource cancellation)
     {
-        private TopicFetchReport _lastReport = new(failure: null, reportedAtMs: 0, missingSinceMs: 0);
+        private TopicFetchReport _lastReport = new(failure: null, attempt: 0, missingSinceMs: 0);
+        private int _attemptsStarted;
 
         public CancellationTokenSource Cancellation
         {
@@ -121,13 +123,26 @@ public sealed partial class MetadataManager : IAsyncDisposable
         /// <summary>What the fetch is currently retrying, for a waiter whose budget ends first.</summary>
         public TopicFetchReport LastReport => Volatile.Read(ref _lastReport);
 
+        /// <summary>
+        /// Number of attempts started so far. A waiter that joins at this count knows that only
+        /// attempts with a higher number asked the brokers after it joined. A clock cannot decide
+        /// that: events in the same tick are unordered, and an answer can be in flight.
+        /// </summary>
+        public int AttemptsStarted => Volatile.Read(ref _attemptsStarted);
+
+        /// <summary>Marks the start of an attempt, before its request is sent. Only the fetch itself calls this.</summary>
+        public void BeginAttempt()
+        {
+            Interlocked.Increment(ref _attemptsStarted);
+        }
+
         /// <summary>Publishes an attempt's outcome. Only the fetch itself calls this.</summary>
         public void Report(Exception? failure)
         {
             TopicFetchReport previous = _lastReport;
             long now = MonotonicClock.GetMilliseconds();
             long missingSinceMs = previous.Failure is MissingTopicException ? previous.MissingSinceMs : now;
-            Volatile.Write(ref _lastReport, new TopicFetchReport(failure, now, missingSinceMs));
+            Volatile.Write(ref _lastReport, new TopicFetchReport(failure, _attemptsStarted, missingSinceMs));
             previous.Superseded.TrySetResult();
         }
     }
@@ -960,8 +975,8 @@ public sealed partial class MetadataManager : IAsyncDisposable
             throw new ObjectDisposedException(nameof(MetadataManager));
         }
 
-        // Read before the fetch can start, so that its first answer never looks older than this call.
         long joinedAtMs = MonotonicClock.GetMilliseconds();
+        int attemptsBeforeJoin;
         SharedTopicFetch? fetch;
         bool started = false;
         lock (_sharedTopicFetchLock)
@@ -974,6 +989,8 @@ public sealed partial class MetadataManager : IAsyncDisposable
             }
 
             fetch.Waiters++;
+            // Read before a new fetch can start, so that its first answer counts for this call.
+            attemptsBeforeJoin = fetch.AttemptsStarted;
         }
 
         // Started outside the lock: the fetch runs synchronously up to its first real await.
@@ -986,8 +1003,8 @@ public sealed partial class MetadataManager : IAsyncDisposable
         {
             if (missingTopicTimeoutMs is { } timeoutMs)
             {
-                await WaitWhileTopicMayAppearAsync(topicName, fetch, joinedAtMs, timeoutMs, cancellationToken)
-                    .ConfigureAwait(false);
+                await WaitWhileTopicMayAppearAsync(
+                    topicName, fetch, attemptsBeforeJoin, joinedAtMs, timeoutMs, cancellationToken).ConfigureAwait(false);
             }
 
             return await fetch.Completion.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -1038,12 +1055,13 @@ public sealed partial class MetadataManager : IAsyncDisposable
     /// Returns when the fetch completes, or throws <see cref="MissingTopicException"/> once this
     /// waiter has seen the topic reported missing for <paramref name="timeoutMs"/>. The clock
     /// starts at the later of the waiter joining and the first missing answer, and a failed
-    /// attempt or any other answer restarts it. A waiter never gives up on an answer from before
-    /// it joined: the topic may have been created since, and the fetch may be in its backoff.
+    /// attempt or any other answer restarts it. A waiter never gives up on the answer to a request
+    /// sent before it joined: the topic may have been created since.
     /// </summary>
     private static async Task WaitWhileTopicMayAppearAsync(
         string topicName,
         SharedTopicFetch fetch,
+        int attemptsBeforeJoin,
         long joinedAtMs,
         int timeoutMs,
         CancellationToken cancellationToken)
@@ -1052,7 +1070,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
         {
             TopicFetchReport report = fetch.LastReport;
             TimeSpan wait = Timeout.InfiniteTimeSpan;
-            if (report.Failure is MissingTopicException && report.ReportedAtMs >= joinedAtMs)
+            if (report.Failure is MissingTopicException && report.Attempt > attemptsBeforeJoin)
             {
                 long remainingMs = Math.Max(report.MissingSinceMs, joinedAtMs) + timeoutMs - MonotonicClock.GetMilliseconds();
                 if (remainingMs <= 0)
@@ -1284,6 +1302,8 @@ public sealed partial class MetadataManager : IAsyncDisposable
         {
             while (!cancellationToken.IsCancellationRequested)
             {
+                sharedFetch?.BeginAttempt();
+
                 // Refresh metadata for this topic. A broker that resets or refuses connections,
                 // a DNS miss (including bootstrap hostnames that have not resolved yet, which
                 // MetadataFailure reports as a retriable refresh failure rather than the fatal

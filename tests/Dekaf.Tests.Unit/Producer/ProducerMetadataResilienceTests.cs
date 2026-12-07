@@ -219,35 +219,37 @@ public sealed class ProducerMetadataResilienceTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     public async Task GetTopicMetadataAsync_JoinsFetchAfterMissingAnswer_WaitsForAFreshAnswer(
-        CancellationToken cancellationToken)
+        bool inFlightAnswerIsMissing, CancellationToken cancellationToken)
     {
-        // A resend after creating the topic can join a fetch that an earlier call keeps alive and
-        // whose last answer predates the creation. That answer must not fail the resend.
+        // A resend after creating the topic can join a fetch that an earlier call keeps alive. Neither
+        // the last answer nor the one in flight says anything about the topic after the resend began,
+        // so neither may fail it, even when they share a clock tick with the resend.
         await using ProducerInitializationHarness harness = CreateHarness(maxBlockMs: 60_000);
         int requests = 0;
         var secondRequest = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var created = new TaskCompletionSource<MetadataResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var inFlight = new TaskCompletionSource<MetadataResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         AnswerMetadata(harness, token =>
         {
-            if (Interlocked.Increment(ref requests) == 1)
+            int request = Interlocked.Increment(ref requests);
+            if (request != 2)
             {
-                return new ValueTask<MetadataResponse>(CreateResponse(exists: false));
+                return new ValueTask<MetadataResponse>(CreateResponse(exists: request > 2));
             }
 
             secondRequest.TrySetResult();
-            return new ValueTask<MetadataResponse>(created.Task.WaitAsync(token));
+            return new ValueTask<MetadataResponse>(inFlight.Task.WaitAsync(token));
         });
         Task<TopicInfo?> first = harness.Metadata.GetTopicMetadataAsync("orders", cancellationToken).AsTask();
         await secondRequest.Task.WaitAsync(cancellationToken);
-        // Let the clock pass the first answer's timestamp.
-        await Task.Delay(50, cancellationToken);
 
         Task<TopicInfo?> resend = harness.Metadata.GetTopicMetadataAsync(
             "orders", missingTopicTimeoutMs: 0, cancellationToken).AsTask();
         await Task.Delay(50, cancellationToken);
         await Assert.That(resend.IsCompleted).IsFalse();
-        created.SetResult(CreateResponse(exists: true));
+        inFlight.SetResult(CreateResponse(exists: !inFlightAnswerIsMissing));
 
         await Assert.That((await resend)!.PartitionCount).IsEqualTo(1);
         await Assert.That((await first)!.PartitionCount).IsEqualTo(1);
