@@ -172,31 +172,63 @@ internal sealed partial class StreamThread
     {
         try
         {
-            await _member.JoinAsync(
-                new StreamsGroupMemberUpdate
-                {
-                    Topology = _topology.ToStreamsGroupTopology(),
-                    ActiveTasks = [],
-                    StandbyTasks = [],
-                    WarmupTasks = [],
-                    ProcessId = _config.ProcessId,
-                    ClientTags = []
-                },
-                cancellationToken).ConfigureAwait(false);
+            await JoinAsync(_topology.ToStreamsGroupTopology(), cancellationToken).ConfigureAwait(false);
         }
         catch (GroupException exception) when (exception.ErrorCode == ErrorCode.InvalidRequest)
         {
             // What a coordinator answers when the group already runs a different topology.
-            throw new StreamsException(
-                $"The coordinator rejected the topology of application '{_topology.ApplicationId}': {exception.Message} " +
-                "Kafka does not support changing the topology of an existing streams group. Use a new application id, " +
-                "or stop every instance and delete the group and its internal topics first.",
-                exception);
+            if (!await TryJoinEarlierGroupAsync(cancellationToken).ConfigureAwait(false))
+            {
+                throw new StreamsException(
+                    $"The coordinator rejected the topology of application '{_topology.ApplicationId}': {exception.Message} " +
+                    "Kafka does not support changing the topology of an existing streams group. Use a new application id, " +
+                    "or stop every instance and delete the group and its internal topics first.",
+                    exception);
+            }
         }
 
         _reportedTasks = "";
         _generation = _member.Snapshot.MembershipGeneration;
         LogJoined(ThreadName, _member.Snapshot.MemberId, _member.Snapshot.MemberEpoch);
+    }
+
+    private async ValueTask JoinAsync(StreamsGroupTopology topology, CancellationToken cancellationToken)
+    {
+        await _member.JoinAsync(
+            new StreamsGroupMemberUpdate
+            {
+                Topology = topology,
+                ActiveTasks = [],
+                StandbyTasks = [],
+                WarmupTasks = [],
+                ProcessId = _config.ProcessId,
+                ClientTags = []
+            },
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Joins a group that an earlier version created with a retention on its window changelogs. The topic
+    /// settings are part of the topology the group compares, so it accepts only the ones it was created with.
+    /// </summary>
+    private async ValueTask<bool> TryJoinEarlierGroupAsync(CancellationToken cancellationToken)
+    {
+        if (!_topology.HasWindowStores)
+        {
+            return false;
+        }
+
+        try
+        {
+            await JoinAsync(_topology.ToStreamsGroupTopology(earlierWindowChangelogs: true), cancellationToken).ConfigureAwait(false);
+        }
+        catch (GroupException exception) when (exception.ErrorCode == ErrorCode.InvalidRequest)
+        {
+            return false;
+        }
+
+        LogEarlierWindowChangelogs(ThreadName, _topology.ApplicationId);
+        return true;
     }
 
     private async ValueTask LoopAsync(CancellationToken cancellationToken)
@@ -1449,6 +1481,9 @@ internal sealed partial class StreamThread
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Stream thread {Thread} joined the group as member {MemberId} at epoch {MemberEpoch}")]
     private partial void LogJoined(string thread, string? memberId, int memberEpoch);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Stream thread {Thread} joined group {Group}, which an earlier version created. Unless their settings were changed since, Kafka deletes old records from the changelog topics of its window stores, and open windows can lose their state. Set cleanup.policy=compact on those topics")]
+    private partial void LogEarlierWindowChangelogs(string thread, string group);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Stream thread {Thread} now owns tasks [{Tasks}]")]
     private partial void LogAssignmentChanged(string thread, string tasks);

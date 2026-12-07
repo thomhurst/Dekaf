@@ -9,6 +9,9 @@ public sealed class StreamsBuilder
     private readonly List<GraphNode> _nodes = [];
     private readonly HashSet<string> _names = new(StringComparer.Ordinal);
     private readonly HashSet<string> _sourceTopics = new(StringComparer.Ordinal);
+
+    // Sorted, so the order of the calls is not part of the topology the group compares.
+    private readonly SortedDictionary<string, string> _internalTopicConfigs = new(StringComparer.Ordinal);
     private Func<ProcessingError, ErrorResponse>? _errorHandler;
     private bool _built;
 
@@ -77,6 +80,35 @@ public sealed class StreamsBuilder
         return this;
     }
 
+    /// <summary>
+    /// Sets a topic configuration, such as <c>message.timestamp.after.max.ms</c>, on every repartition and
+    /// changelog topic the coordinator creates for this application. Setting a name again replaces its value.
+    /// </summary>
+    /// <remarks>
+    /// The configuration is part of the topology. Kafka 4.4 does not let an existing group change its
+    /// topology, so a setting cannot be added, changed or removed once the group exists.
+    /// </remarks>
+    /// <param name="name">The name of the topic configuration.</param>
+    /// <param name="value">The value, as Kafka writes it.</param>
+    /// <exception cref="TopologyException">
+    /// The topology is already built, or <paramref name="name"/> is <c>cleanup.policy</c>, <c>retention.ms</c>
+    /// or <c>retention.bytes</c>, which decide whether state and unprocessed records are kept.
+    /// </exception>
+    public StreamsBuilder WithInternalTopicConfig(string name, string value)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(value);
+        ThrowIfBuilt();
+        if (name is "cleanup.policy" or "retention.ms" or "retention.bytes")
+        {
+            throw new TopologyException(
+                $"The configuration '{name}' of internal topics cannot be set: Kafka could delete state or unprocessed records.");
+        }
+
+        _internalTopicConfigs[name] = value;
+        return this;
+    }
+
     /// <summary>Validates the declared graph and compiles it. The builder cannot be changed afterwards.</summary>
     public Topology Build()
     {
@@ -86,7 +118,7 @@ public sealed class StreamsBuilder
         }
 
         _built = true;
-        return new Topology(ApplicationId, _nodes, _errorHandler);
+        return new Topology(ApplicationId, _nodes, _errorHandler, _internalTopicConfigs);
     }
 
     internal TNode Add<TNode>(TNode node) where TNode : GraphNode

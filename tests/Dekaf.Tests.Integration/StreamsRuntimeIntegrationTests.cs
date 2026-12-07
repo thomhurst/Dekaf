@@ -1009,6 +1009,105 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     }
 
     [Test]
+    public async Task OpenWindow_WithOldRecords_KeepsItsStateAfterKafkaAppliedRetention(CancellationToken cancellationToken)
+    {
+        await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+        string input = await CreateTopicAsync(admin, ("retention.ms", "-1"));
+        string output = await CreateTopicAsync(admin, ("retention.ms", "-1"));
+        string applicationId = $"streams-old-window-{Guid.NewGuid():N}";
+        string changelog = $"{applicationId}-counts-changelog";
+        DateTimeOffset old = DateTimeOffset.UtcNow.AddDays(-3);
+
+        await ProduceAtAsync(input, old, "1", "2", "3");
+        await using (RunningApp first = Start(WindowedCount(applicationId, input, output), AtLeastOnce))
+        {
+            await ReadAsync<long>(output, Serializers.Int64, static records => records.Count == 3);
+            await first.StopAsync();
+        }
+
+        await Assert.That(await ReadTopicConfigAsync(admin, changelog, "cleanup.policy")).IsEqualTo("compact");
+
+        // These topics have the settings the changelog used to have. The broker checks all topics in one pass, in
+        // any order. The second record is deleted by a later pass than the first, so by then the pass that
+        // deleted the first one is complete and has checked the changelog too.
+        for (int pass = 0; pass < 2; pass++)
+        {
+            string expiring = await CreateTopicAsync(admin, ("cleanup.policy", "compact,delete"), ("retention.ms", "90000000"));
+            await ProduceAtAsync(expiring, old, "expired");
+            await WaitForStartOffsetAsync(admin, new TopicPartition(expiring, 0), 1, cancellationToken);
+        }
+
+        await ProduceAtAsync(input, old, "4");
+        await using RunningApp second = Start(WindowedCount(applicationId, input, output), AtLeastOnce);
+        List<(string Key, long Value)> counts = await ReadAsync<long>(output, Serializers.Int64, static records => records.Count == 4);
+
+        await Assert.That(counts.Select(static r => r.Value))
+            .IsEquivalentTo([1L, 2L, 3L, 4L], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await second.StopAsync();
+    }
+
+    [Test]
+    public async Task WindowedCount_JoinsAGroupThatAnEarlierVersionCreated(CancellationToken cancellationToken)
+    {
+        await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+        string input = await CreateTopicAsync(admin);
+        string output = await CreateTopicAsync(admin);
+        string applicationId = $"streams-earlier-{Guid.NewGuid():N}";
+        string changelog = $"{applicationId}-counts-changelog";
+        Topology topology = WindowedCount(applicationId, input, output);
+        await JoinAsEarlierVersionAsync(admin, topology, changelog, cancellationToken);
+
+        await using RunningApp app = Start(topology);
+        await ProduceAsync(input, ("k", "1"));
+        List<(string Key, long Value)> counts = await ReadAsync<long>(output, Serializers.Int64, static records => records.Count == 1);
+
+        await Assert.That(counts[0].Value).IsEqualTo(1);
+        await Assert.That(await ReadTopicConfigAsync(admin, changelog, "cleanup.policy")).IsEqualTo("compact,delete");
+        await app.StopAsync();
+
+        // What the documentation tells the owner of such a group to do. The group does not compare the topic itself.
+        await admin.IncrementalAlterConfigsAsync(
+            new Dictionary<Admin.ConfigResource, IReadOnlyList<Admin.ConfigAlter>>
+            {
+                [Admin.ConfigResource.Topic(changelog)] = [Admin.ConfigAlter.Set("cleanup.policy", "compact")]
+            },
+            cancellationToken: cancellationToken);
+        await using RunningApp restarted = Start(WindowedCount(applicationId, input, output));
+        await ProduceAsync(input, ("k", "2"));
+        await ReadAsync<long>(output, Serializers.Int64, static records => records.Count == 2);
+        await Assert.That(await ReadTopicConfigAsync(admin, changelog, "cleanup.policy")).IsEqualTo("compact");
+        await restarted.StopAsync();
+    }
+
+    [Test]
+    public async Task InternalTopicConfig_LetsARecordFromTheFutureThrough(CancellationToken cancellationToken)
+    {
+        const string Setting = "message.timestamp.after.max.ms";
+        string unlimited = long.MaxValue.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+        string input = await CreateTopicAsync(admin, (Setting, unlimited));
+        string output = await CreateTopicAsync(admin, (Setting, unlimited));
+        string applicationId = $"streams-future-{Guid.NewGuid():N}";
+        var builder = new StreamsBuilder(applicationId);
+        builder.WithInternalTopicConfig(Setting, unlimited);
+        builder.Stream(input, Serializers.String, Serializers.String)
+            .GroupBy(static (_, value) => value, Serializers.String, Serializers.String)
+            .Count("counts")
+            .ToStream()
+            .ToTopic(output, Serializers.String, Serializers.Int64);
+
+        await WaitForGroupCoordinatorAsync(admin, applicationId, cancellationToken);
+        await using RunningApp app = Start(builder.Build());
+        await ProduceAtAsync(input, DateTimeOffset.UtcNow.AddHours(2), "word");
+
+        // ReadAsync would only time out if the application stopped.
+        Task<List<(string Key, long Value)>> read = ReadAsync<long>(output, Serializers.Int64, static records => records.Count == 1);
+        await await Task.WhenAny(read, app.Run);
+        await Assert.That((await read)[0]).IsEqualTo(("word", 1L));
+        await app.StopAsync();
+    }
+
+    [Test]
     public async Task Count_SkipsTombstonesReadThroughARepartitionTopic(CancellationToken cancellationToken)
     {
         string input = await CreateTopicAsync(partitions: 1);
@@ -1763,6 +1862,134 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
             heartbeatVersion,
             CancellationToken.None);
         await Assert.That(leave.ErrorCode).IsEqualTo(ErrorCode.None);
+    }
+
+    /// <summary>Creates the group and its internal topics with the settings that versions before #4474 sent.</summary>
+    private async Task JoinAsEarlierVersionAsync(
+        Admin.IAdminClient admin, Topology topology, string changelog, CancellationToken cancellationToken)
+    {
+        StreamsGroupTopology current = topology.ToStreamsGroupTopology();
+        StreamsGroupSubtopology subtopology = current.Subtopologies.Single();
+        var earlier = new StreamsGroupTopology
+        {
+            Epoch = current.Epoch,
+            Description = current.Description,
+            Subtopologies =
+            [
+                new StreamsGroupSubtopology
+                {
+                    SubtopologyId = subtopology.SubtopologyId,
+                    SourceTopics = subtopology.SourceTopics,
+                    SourceTopicRegex = subtopology.SourceTopicRegex,
+                    RepartitionSinkTopics = subtopology.RepartitionSinkTopics,
+                    RepartitionSourceTopics = subtopology.RepartitionSourceTopics,
+                    CopartitionGroups = subtopology.CopartitionGroups,
+                    StateChangelogTopics =
+                    [
+                        new StreamsGroupTopicInfo
+                        {
+                            Name = changelog,
+                            TopicConfigs =
+                            [
+                                new StreamsGroupKeyValue { Key = "cleanup.policy", Value = "compact,delete" },
+                                // One hour for the window and 24 hours on top.
+                                new StreamsGroupKeyValue { Key = "retention.ms", Value = "90000000" }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        };
+
+        await WaitForGroupCoordinatorAsync(admin, topology.ApplicationId, cancellationToken);
+        await using KafkaClient client = Kafka.Connect(
+            KafkaContainer.BootstrapServers, static b => b.WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()));
+        await using IStreamsGroupMember member = client.CreateStreamsGroupMember(
+            new StreamsGroupMemberOptions { GroupId = topology.ApplicationId });
+        await member.InitializeAsync(cancellationToken);
+        await member.JoinAsync(
+            new StreamsGroupMemberUpdate
+            {
+                Topology = earlier,
+                ActiveTasks = [],
+                StandbyTasks = [],
+                WarmupTasks = [],
+                ProcessId = "earlier-version",
+                ClientTags = []
+            },
+            cancellationToken);
+        await KafkaContainer.WaitForTopicReadyAsync(changelog);
+        await member.CloseAsync(
+            new StreamsGroupCloseOptions { GroupMembershipOperation = StreamsGroupMembershipOperation.LeaveGroup },
+            cancellationToken);
+    }
+
+    private static void AtLeastOnce(KafkaStreamsBuilder builder)
+    {
+        builder.WithProcessingGuarantee(ProcessingGuarantee.AtLeastOnce);
+    }
+
+    private static Topology WindowedCount(string applicationId, string input, string output)
+    {
+        var builder = new StreamsBuilder(applicationId);
+        builder.Stream(input, Serializers.String, Serializers.String)
+            .GroupByKey()
+            .WindowedBy(TimeWindows.Tumbling(TimeSpan.FromHours(1)))
+            .Count("counts")
+            .ToStream()
+            .SelectKey(static (key, _) => key.Key)
+            .ToTopic(output, Serializers.String, Serializers.Int64);
+        return builder.Build();
+    }
+
+    private static async Task<string> CreateTopicAsync(Admin.IAdminClient admin, params (string Name, string Value)[] configs)
+    {
+        string topic = $"test-topic-{Guid.NewGuid():N}";
+        await admin.CreateTopicsAsync([
+            new Admin.NewTopic
+            {
+                Name = topic,
+                NumPartitions = 1,
+                ReplicationFactor = 1,
+                Configs = configs.ToDictionary(static c => c.Name, static c => c.Value)
+            }
+        ]);
+        return topic;
+    }
+
+    private static async Task<string?> ReadTopicConfigAsync(Admin.IAdminClient admin, string topic, string name)
+    {
+        var resource = Admin.ConfigResource.Topic(topic);
+        return (await admin.DescribeConfigsAsync([resource]))[resource].Single(entry => entry.Name == name).Value;
+    }
+
+    private static async Task WaitForStartOffsetAsync(
+        Admin.IAdminClient admin, TopicPartition partition, long offset, CancellationToken cancellationToken)
+    {
+        await TestWait.WaitForConditionAsync(
+            async () => (await admin.ListOffsetsAsync(
+                [new Admin.TopicPartitionOffsetSpec { TopicPartition = partition, Spec = Admin.OffsetSpec.Earliest }],
+                cancellationToken: cancellationToken))[partition].Offset,
+            start => start >= offset,
+            maxRetries: 120,
+            description: "the broker deletes expired records");
+    }
+
+    private async Task ProduceAtAsync(string topic, DateTimeOffset timestamp, params string[] values)
+    {
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .BuildAsync();
+        foreach (string value in values)
+        {
+            await producer.ProduceAsync(new ProducerMessage<string, string>
+            {
+                Topic = topic,
+                Key = "k",
+                Value = value,
+                Timestamp = timestamp
+            });
+        }
     }
 
     private static Topology WordCount(string applicationId, string input, string output)
