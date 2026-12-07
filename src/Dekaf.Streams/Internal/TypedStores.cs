@@ -10,7 +10,8 @@ internal interface IRestorableStore
     /// <summary>
     /// Returns a record with the key and value bytes this store writes for it. A changelog already has them.
     /// A store that is restored from a source topic deserializes the record and serializes it again, and
-    /// throws when it cannot. The result is valid until the store is used again.
+    /// throws when it cannot. The record must have a key: the restore loop skips null keys, as processing does.
+    /// The result is valid until the store is used again.
     /// </summary>
     RawRecord ToStoreFormat(in RawRecord record)
     {

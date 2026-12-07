@@ -193,6 +193,47 @@ public sealed class StreamTaskTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Restore_LeavesOutTableRecordsThatCannotBeSerialized(bool deadLetter)
+    {
+        var errors = new List<ProcessingError>();
+        var output = new RecordingCollector();
+        using StreamTask task = BuildUnwritableTableTask(
+            error =>
+            {
+                errors.Add(error);
+                return deadLetter ? ErrorResponse.DeadLetter("dead") : ErrorResponse.Continue;
+            },
+            output);
+
+        await Assert.That(task.Restore("customers", Raw("1"u8.ToArray(), "42"u8.ToArray(), offset: 6))).IsTrue();
+        await Assert.That(task.Restore("customers", Raw("1"u8.ToArray(), "13"u8.ToArray(), offset: 7))).IsFalse();
+        await Assert.That(task.Restore("customers", Raw("13"u8.ToArray(), "43"u8.ToArray(), offset: 8))).IsFalse();
+        await Assert.That(task.Restore("customers", Raw("13"u8.ToArray(), value: null, offset: 9))).IsFalse();
+
+        var customers = (IReadOnlyKeyValueStore<long, long>)task.GetStore("customers-store")!;
+        await Assert.That(customers.Count).IsEqualTo(1);
+        await Assert.That(customers.TryGet(1, out long kept)).IsTrue();
+        await Assert.That(kept).IsEqualTo(42);
+        await Assert.That(errors.Select(static e => e.Offset)).IsEquivalentTo([7L, 8L, 9L]);
+        await Assert.That(errors.All(static e => e.Exception is NotSupportedException)).IsTrue();
+        await Assert.That(output.Records).IsEmpty();
+    }
+
+    [Test]
+    [Arguments("1", "13")]
+    [Arguments("13", "42")]
+    public async Task Restore_FailsOnATableRecordThatCannotBeSerialized(string key, string value)
+    {
+        using StreamTask task = BuildUnwritableTableTask(static _ => ErrorResponse.Fail, new RecordingCollector());
+        RawRecord record = Raw(System.Text.Encoding.UTF8.GetBytes(key), System.Text.Encoding.UTF8.GetBytes(value), offset: 7);
+
+        StreamsException? error = await Assert.That(() => task.Restore("customers", in record)).Throws<StreamsException>();
+        await Assert.That(error!.InnerException).IsTypeOf<NotSupportedException>();
+    }
+
+    [Test]
     public async Task Restore_DoesNotDeserializeAChangelog()
     {
         using var task = new StreamTask(BuildCountingTopology(), 0, 0, new RecordingCollector());
@@ -334,6 +375,16 @@ public sealed class StreamTaskTests
         return builder.Build();
     }
 
+    /// <summary>Builds a task for a table whose serdes read the number 13 but cannot write it.</summary>
+    private static StreamTask BuildUnwritableTableTask(Func<ProcessingError, ErrorResponse> onError, RecordingCollector output)
+    {
+        var serde = new TextNumberSerde(unwritable: 13);
+        var builder = new StreamsBuilder("app");
+        builder.Table("customers", "customers-store", serde, serde);
+        builder.OnError(onError);
+        return new StreamTask(builder.Build(), 0, 0, output);
+    }
+
     private static RawRecord Raw(long key, long value, long timestamp)
     {
         return new RawRecord(Bytes(key), false, Bytes(value), false, timestamp, offset: 0, headers: null);
@@ -383,11 +434,16 @@ public sealed class StreamTaskTests
     }
 
     /// <summary>Reads several encodings of a number, such as "1", " 1" and "+1", and writes only the first.</summary>
-    private sealed class TextNumberSerde : ISerde<long>
+    private sealed class TextNumberSerde(long? unwritable = null) : ISerde<long>
     {
         public void Serialize<TWriter>(long value, ref TWriter destination, SerializationContext context)
             where TWriter : System.Buffers.IBufferWriter<byte>, allows ref struct
         {
+            if (value == unwritable)
+            {
+                throw new NotSupportedException($"Cannot write {value}.");
+            }
+
             Serializers.String.Serialize(value.ToString(CultureInfo.InvariantCulture), ref destination, context);
         }
 
