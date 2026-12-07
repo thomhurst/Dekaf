@@ -8,12 +8,13 @@ namespace Dekaf.Streams.Internal;
 internal interface IRestorableStore
 {
     /// <summary>
-    /// Returns whether a record deletes its key. A store that is restored from a source topic deserializes
-    /// the record to tell, and throws when it cannot.
+    /// Returns a record with the key and value bytes this store writes for it. A changelog already has them.
+    /// A store that is restored from a source topic deserializes the record and serializes it again, and
+    /// throws when it cannot. The result is valid until the store is used again.
     /// </summary>
-    bool IsDelete(in RawRecord record)
+    RawRecord ToStoreFormat(in RawRecord record)
     {
-        return record.ValueIsNull;
+        return record;
     }
 
     void Restore(ReadOnlySpan<byte> key, ReadOnlySpan<byte> value, bool valueIsNull);
@@ -61,8 +62,8 @@ internal sealed class KeyValueStore<TKey, TValue> : IKeyValueStore<TKey, TValue>
         // Without a changelog of its own, the store is restored from a topic that others write.
         _sourceTopic = changelogTopic is null ? restoreTopic : null;
 
-        // The bytes in the store are the bytes of the topic it is restored from, so serdes are given that
-        // topic. A serde that encodes per topic then reads restored entries the way it wrote them.
+        // A changelog is restored without its records being serialized again, so serdes are given the topic
+        // the store is restored from. A serde that encodes per topic then reads entries the way it wrote them.
         string topic = changelogTopic ?? restoreTopic ?? name;
         _keyContext = new SerializationContext { Topic = topic, Component = SerializationComponent.Key };
         _valueContext = new SerializationContext { Topic = topic, Component = SerializationComponent.Value };
@@ -99,10 +100,7 @@ internal sealed class KeyValueStore<TKey, TValue> : IKeyValueStore<TKey, TValue>
         }
 
         ReadOnlySpan<byte> keyBytes = SerializeKey(key);
-        _valueBuffer.Reset();
-        ReusableBufferWriter writer = _valueBuffer;
-        _valueSerde.Serialize(value, ref writer, _valueContext);
-        ReadOnlySpan<byte> valueBytes = _valueBuffer.WrittenSpan;
+        ReadOnlySpan<byte> valueBytes = SerializeValue(value);
 
         _bytes.Put(keyBytes, valueBytes);
         if (_changelogTopic is not null)
@@ -125,16 +123,31 @@ internal sealed class KeyValueStore<TKey, TValue> : IKeyValueStore<TKey, TValue>
         return existed;
     }
 
-    public bool IsDelete(in RawRecord record)
+    public RawRecord ToStoreFormat(in RawRecord record)
     {
         if (_sourceTopic is null)
         {
-            return record.ValueIsNull;
+            return record;
         }
 
-        // Read like the table source does, so a record it could not read does not enter the store here.
+        // Read and written like the table source does. A record it could not read does not enter the store,
+        // and a lookup finds the key when another producer encoded it differently.
         Record<TKey, TValue> read = SourceReader.Read(_sourceTopic, _keySerde, _valueSerde, in record);
-        return record.ValueIsNull || read.Value is null;
+        bool isDelete = record.ValueIsNull || read.Value is null;
+        SerializeKey(read.Key);
+        if (!isDelete)
+        {
+            SerializeValue(read.Value);
+        }
+
+        return new RawRecord(
+            _keyBuffer.WrittenMemory,
+            keyIsNull: false,
+            isDelete ? default : _valueBuffer.WrittenMemory,
+            isDelete,
+            record.Timestamp,
+            record.Offset,
+            record.Headers);
     }
 
     public void Restore(ReadOnlySpan<byte> key, ReadOnlySpan<byte> value, bool valueIsNull)
@@ -160,6 +173,14 @@ internal sealed class KeyValueStore<TKey, TValue> : IKeyValueStore<TKey, TValue>
         ReusableBufferWriter writer = _keyBuffer;
         _keySerde.Serialize(key, ref writer, _keyContext);
         return _keyBuffer.WrittenSpan;
+    }
+
+    private ReadOnlySpan<byte> SerializeValue(TValue value)
+    {
+        _valueBuffer.Reset();
+        ReusableBufferWriter writer = _valueBuffer;
+        _valueSerde.Serialize(value, ref writer, _valueContext);
+        return _valueBuffer.WrittenSpan;
     }
 }
 

@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using Dekaf.Serialization;
 using Dekaf.Streams;
 using Dekaf.Streams.Internal;
@@ -161,6 +162,33 @@ public sealed class StreamTaskTests
 
         // Processing a value that reads as null deletes the key, so restoring it does too.
         task.Restore("customers", Raw(Bytes(1), "null"u8.ToArray(), offset: 1, headers));
+        await Assert.That(customers.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments("1")]
+    [Arguments(" 1")]
+    public async Task Restore_WritesTableRecordsWithTheSerdesOfTheTable(string laterKey)
+    {
+        var builder = new StreamsBuilder("app");
+        builder.Table("customers", "customers-store", new TextNumberSerde(), new HeaderReadingSerde());
+        using var task = new StreamTask(builder.Build(), 0, 0, new RecordingCollector());
+        var customers = (IReadOnlyKeyValueStore<long, string?>)task.GetStore("customers-store")!;
+        var hex = new Headers { { "format", "hex" } };
+
+        // The store keeps no headers, so a value that needs them is only readable when it is written again.
+        task.Restore("customers", Raw(" 1"u8.ToArray(), "416461"u8.ToArray(), offset: 0, hex));
+        await Assert.That(customers.TryGet(1, out string? restored)).IsTrue();
+        await Assert.That(restored).IsEqualTo("Ada");
+
+        // Every encoding of a key is the same row.
+        byte[] later = System.Text.Encoding.UTF8.GetBytes(laterKey);
+        task.Restore("customers", Raw(later, "Grace"u8.ToArray(), offset: 1));
+        await Assert.That(customers.Count).IsEqualTo(1);
+        await Assert.That(customers.TryGet(1, out restored)).IsTrue();
+        await Assert.That(restored).IsEqualTo("Grace");
+
+        task.Restore("customers", Raw("+1"u8.ToArray(), value: null, offset: 2));
         await Assert.That(customers.Count).IsEqualTo(0);
     }
 
@@ -345,7 +373,27 @@ public sealed class StreamTaskTests
         {
             SeenFormat = context.Headers?.GetFirstAsString("format");
             string text = Serializers.String.Deserialize(data, context);
+            if (SeenFormat == "hex")
+            {
+                return System.Text.Encoding.UTF8.GetString(Convert.FromHexString(text));
+            }
+
             return text == "null" ? null : text;
+        }
+    }
+
+    /// <summary>Reads several encodings of a number, such as "1", " 1" and "+1", and writes only the first.</summary>
+    private sealed class TextNumberSerde : ISerde<long>
+    {
+        public void Serialize<TWriter>(long value, ref TWriter destination, SerializationContext context)
+            where TWriter : System.Buffers.IBufferWriter<byte>, allows ref struct
+        {
+            Serializers.String.Serialize(value.ToString(CultureInfo.InvariantCulture), ref destination, context);
+        }
+
+        public long Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return long.Parse(Serializers.String.Deserialize(data, context), CultureInfo.InvariantCulture);
         }
     }
 

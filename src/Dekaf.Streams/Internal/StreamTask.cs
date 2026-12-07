@@ -294,7 +294,7 @@ internal sealed class StreamTask : IDisposable
 
     /// <summary>
     /// Applies one changelog record to the store it belongs to, without logging it again. Returns false when
-    /// the record of a table's source topic cannot be deserialized and the error handler skips it.
+    /// the record of a table's source topic cannot be converted and the error handler skips it.
     /// </summary>
     public bool Restore(string changelogTopic, in RawRecord record)
     {
@@ -303,10 +303,10 @@ internal sealed class StreamTask : IDisposable
             throw new StreamsException($"No state store of subtopology {_context.SubtopologyId} restores from '{changelogTopic}'.");
         }
 
-        bool isDelete;
+        RawRecord stored;
         try
         {
-            isDelete = store.IsDelete(in record);
+            stored = store.ToStoreFormat(in record);
         }
         catch (Exception exception)
         {
@@ -315,7 +315,7 @@ internal sealed class StreamTask : IDisposable
             return false;
         }
 
-        store.Restore(record.Key.Span, record.Value.Span, isDelete);
+        store.Restore(stored.Key.Span, stored.Value.Span, stored.ValueIsNull);
         return true;
     }
 

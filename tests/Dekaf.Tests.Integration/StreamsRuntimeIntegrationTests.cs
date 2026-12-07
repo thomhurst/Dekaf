@@ -1,11 +1,13 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
+using System.Text.Json.Serialization;
 using Dekaf.Consumer;
 using Dekaf.Networking;
 using Dekaf.Producer;
 using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
 using Dekaf.Serialization;
+using Dekaf.Serialization.Json;
 using Dekaf.Streams;
 using Dekaf.Streams.Storage.ZoneTree;
 using static Dekaf.Admin.AdminClientStreamsGroupDescriptionExtensions;
@@ -438,6 +440,47 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         await skippedWhileRestoring.WaitAsync(s_timeout);
         List<(string Key, string Value)> after = await ReadAsync<string>(output, Serializers.String, records => records.Count >= 2);
         await Assert.That(after.Select(static r => r.Value)).IsEquivalentTo(["order1:42", "order2:42"]);
+        await second.StopAsync();
+    }
+
+    [Test]
+    public async Task TableKeyInAnotherEncoding_IsFoundAfterARestart()
+    {
+        // The table's serializer writes this key without the space.
+        const string Key = """{"id": 1}""";
+        string orders = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string customers = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string applied = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string applicationId = $"streams-table-key-encoding-{Guid.NewGuid():N}";
+
+        Topology Build()
+        {
+            var key = new JsonSerializer<StreamsCustomerKey>(StreamsRuntimeJsonContext.Default.StreamsCustomerKey);
+            var builder = new StreamsBuilder(applicationId);
+            ITable<StreamsCustomerKey, string> customerTable = builder.Table(customers, "customers-store", key, Serializers.String);
+            customerTable.ToStream().ToTopic(applied, key, Serializers.String);
+            builder.Stream(orders, key, Serializers.String)
+                .LeftJoin(customerTable, static (order, customer, found) => found ? $"{order}:{customer}" : $"{order}:not found")
+                .ToTopic(output, key, Serializers.String);
+            return builder.Build();
+        }
+
+        await ProduceAsync(customers, (Key, "Ada"));
+        await using (RunningApp first = Start(Build()))
+        {
+            // The table forwards a record after it stored it, so the order below finds the customer.
+            await ReadAsync<string>(applied, Serializers.String, static records => records.Count >= 1);
+            await ProduceAsync(orders, (Key, "order1"));
+            List<(string Key, string Value)> before = await ReadAsync<string>(output, Serializers.String, records => records.Count >= 1);
+            await Assert.That(before[0].Value).IsEqualTo("order1:Ada");
+            await first.StopAsync();
+        }
+
+        await using RunningApp second = Start(Build());
+        await ProduceAsync(orders, (Key, "order2"));
+        List<(string Key, string Value)> after = await ReadAsync<string>(output, Serializers.String, records => records.Count >= 2);
+        await Assert.That(after[1].Value).IsEqualTo("order2:Ada");
         await second.StopAsync();
     }
 
@@ -940,3 +983,9 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         }
     }
 }
+
+internal sealed record StreamsCustomerKey(int Id);
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(StreamsCustomerKey))]
+internal sealed partial class StreamsRuntimeJsonContext : JsonSerializerContext;
