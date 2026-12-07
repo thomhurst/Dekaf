@@ -183,7 +183,11 @@ public sealed class OrderProcessorService : KafkaConsumerService<string, Order>
 }
 ```
 
-One thing the policy does *not* control: how many local attempts a record gets. That still comes from `MaxFailures` (or an `IRetryPolicy`), so for the `failureCount >= 5` branch above to ever be reached, the DLQ registration must allow five attempts — otherwise the record is skipped (with a warning) after the default single attempt:
+One thing the policy does *not* control: how many local attempts a record gets. That still comes from `MaxFailures` (or an `IRetryPolicy`), so for the `failureCount >= 5` branch above to ever be reached, the DLQ registration must allow five attempts.
+
+If the local attempts run out before the policy returns `true`, and no retry topics are configured, the record is not dead-lettered. By default it stays uncommitted and is redelivered with backoff. Its failure count starts again at 1 on each redelivery, so a threshold above the number of local attempts is never reached, and later records in that partition wait for as long as the record keeps failing. To skip such a record instead, override `GetFailureDispositionAsync` to return `MessageFailureDisposition.Discard`; see [Failure Handling](../hosted-services.md#failure-handling).
+
+Align `WithMaxFailures` with the policy's threshold:
 
 ```csharp
 builder.Services.AddDekaf(dekaf =>
