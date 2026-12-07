@@ -42,24 +42,27 @@ public sealed class StreamsStateTests
     }
 
     [Test]
-    public async Task TaskDirectory_Discard_DeletesTheStateAndItsCheckpointButKeepsTheLock()
+    public async Task TaskDirectory_Discard_DeletesOneStoreAndItsCheckpointOnly()
     {
         using var root = new TemporaryDirectory();
         var directory = new StateDirectory(root.Path, "app");
         var id = new TaskId(0, 0);
         TaskDirectory first = await directory.OpenAsync(id, CancellationToken.None);
-        Directory.CreateDirectory(Path.Combine(first.Path, "store"));
-        File.WriteAllText(Path.Combine(first.Path, "store", "data"), "state");
-        first.Close(new Dictionary<string, long> { ["changelog"] = 42, ["other"] = 7 });
+        foreach (string store in new[] { "outdated", "current" })
+        {
+            Directory.CreateDirectory(Path.Combine(first.Path, store));
+            File.WriteAllText(Path.Combine(first.Path, store, "data"), "state");
+        }
+
+        first.Close(new Dictionary<string, long> { ["outdated-changelog"] = 42, ["current-topic"] = 7 });
 
         TaskDirectory second = await directory.OpenAsync(id, CancellationToken.None);
-        second.Discard();
+        second.Discard("outdated", "outdated-changelog");
 
-        await Assert.That(second.CheckpointOf("changelog")).IsEqualTo(-1);
-        await Assert.That(second.CheckpointOf("other")).IsEqualTo(-1);
-        await Assert.That(Directory.Exists(Path.Combine(second.Path, "store"))).IsFalse();
-        using var waiting = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
-        await Assert.That(async () => await directory.OpenAsync(id, waiting.Token)).Throws<OperationCanceledException>();
+        await Assert.That(second.CheckpointOf("outdated-changelog")).IsEqualTo(-1);
+        await Assert.That(second.CheckpointOf("current-topic")).IsEqualTo(7);
+        await Assert.That(Directory.Exists(Path.Combine(second.Path, "outdated"))).IsFalse();
+        await Assert.That(File.Exists(Path.Combine(second.Path, "current", "data"))).IsTrue();
         second.Close(offsets: null);
     }
 

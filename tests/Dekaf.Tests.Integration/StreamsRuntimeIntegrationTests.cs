@@ -329,6 +329,88 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     }
 
     [Test]
+    public async Task PersistentTable_KeepsItsRowsWhenAnotherStoreOfTheTaskIsRebuilt()
+    {
+        string orders = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string customers = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string loaded = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string applicationId = $"streams-table-kept-{Guid.NewGuid():N}";
+        string changelog = $"{applicationId}-order-count-changelog";
+        string stateDirectory = Path.Combine(Path.GetTempPath(), applicationId);
+
+        Topology Build()
+        {
+            var builder = new StreamsBuilder(applicationId);
+            ITable<string, string> table = builder.Table(customers, "customers", Serializers.String, Serializers.String);
+            table.ToStream().ToTopic(loaded, Serializers.String, Serializers.String);
+            builder.Stream(orders, Serializers.String, Serializers.String)
+                .LeftJoin(table, static (order, customer, found) => found ? $"{order}:{customer}" : $"{order}:none")
+                .Process<long, string, string>(
+                    "order-count",
+                    Serializers.Int64,
+                    static (in Record<string, string> record, IValueState<long> count, IForwarder<string, string> forward) =>
+                    {
+                        if (record.Value.StartsWith("clear", StringComparison.Ordinal))
+                        {
+                            count.Clear();
+                            return;
+                        }
+
+                        count.TryGet(out long seen);
+                        count.Set(seen + 1);
+                        forward.Forward(record.WithValue($"{record.Value}:{seen + 1}"));
+                    })
+                .ToTopic(output, Serializers.String, Serializers.String);
+            return builder.Build();
+        }
+
+        try
+        {
+            await using (RunningApp first = Start(Build(), b => b.UseZoneTreeState(stateDirectory)))
+            {
+                await ProduceAsync(customers, ("k1", "Ada"));
+                await ReadAsync<string>(loaded, Serializers.String, static records => records.Count >= 1);
+                await ProduceAsync(orders, ("k1", "o1"));
+                await ReadAsync<string>(output, Serializers.String, static records => records.Count >= 1);
+                await first.StopAsync();
+            }
+
+            // Another instance moves the changelog on. The table stays at its committed offset.
+            await using (RunningApp elsewhere = Start(Build()))
+            {
+                await ProduceAsync(orders, ("k1", "clear"), ("k2", "o2"));
+                await ReadAsync<string>(output, Serializers.String, static records => records.Count >= 2);
+                await elsewhere.StopAsync();
+            }
+
+            // The changelog loses the delete of "k1", and the table's topic loses a row that only the disk still has.
+            await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+            await admin.IncrementalAlterConfigsAsync(new Dictionary<Admin.ConfigResource, IReadOnlyList<Admin.ConfigAlter>>
+            {
+                [Admin.ConfigResource.Topic(changelog)] = [Admin.ConfigAlter.Set("cleanup.policy", "compact,delete")]
+            });
+            await DeleteRecordsOnceAllowedAsync(admin, new TopicPartition(changelog, 0), await FindOffsetAsync(changelog, "k2"));
+            await admin.DeleteRecordsAsync(new Dictionary<TopicPartition, long> { [new TopicPartition(customers, 0)] = 1 });
+
+            await using RunningApp second = Start(Build(), b => b.UseZoneTreeState(stateDirectory));
+            await ProduceAsync(orders, ("k1", "o3"), ("k2", "o4"));
+            List<(string Key, string Value)> records = await ReadAsync<string>(output, Serializers.String, static records => records.Count >= 4);
+
+            // "Ada" needs the table's state on disk; the count of 1 after it needs the other store's to be gone.
+            await Assert.That(string.Join(",", records.Select(static r => r.Value))).IsEqualTo("o1:Ada:1,o2:none:1,o3:Ada:1,o4:none:2");
+            await second.StopAsync();
+        }
+        finally
+        {
+            if (Directory.Exists(stateDirectory))
+            {
+                Directory.Delete(stateDirectory, recursive: true);
+            }
+        }
+    }
+
+    [Test]
     public async Task Stop_CheckpointFailureReleasesBothTaskDirectoriesAndReportsTheFailure()
     {
         string input = await KafkaContainer.CreateTestTopicAsync(partitions: 2);

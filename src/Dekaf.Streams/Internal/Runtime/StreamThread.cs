@@ -551,9 +551,10 @@ internal sealed partial class StreamThread
     }
 
     /// <summary>
-    /// Empties the directory of a task when records between its checkpoint and the start of a restore topic
-    /// were deleted. Those records can include deletes, so the state cannot be brought up to date from the
-    /// records that are left. The task then restores in full.
+    /// Deletes the local state of each store whose restore topic lost records after the checkpoint. Those
+    /// records can include deletes, so the state cannot be brought up to date from the records that are left,
+    /// and the store restores in full. The other stores of the task keep their state: the source topic of a
+    /// table may no longer hold all of its rows.
     /// </summary>
     private async ValueTask DiscardOutdatedStateAsync(
         List<TaskId> ids,
@@ -561,23 +562,25 @@ internal sealed partial class StreamThread
         Dictionary<TopicPartition, (long Offset, bool HasCommitted)> committed,
         CancellationToken cancellationToken)
     {
-        var resumed = new Dictionary<TopicPartition, int>();
+        var resumed = new Dictionary<TopicPartition, (int Index, string Store)>();
         var specs = new List<TopicPartitionOffsetSpec>();
         for (int i = 0; i < ids.Count; i++)
         {
-            var partitions = new List<TopicPartition>();
-            SubtopologyDescription subtopology = _topology.Subtopologies[ids[i].Subtopology];
-            AddPartitions(partitions, subtopology.ChangelogTopics, ids[i].Partition);
-            AddPartitions(partitions, subtopology.SourceTopics, ids[i].Partition);
-            foreach (TopicPartition partition in partitions)
+            foreach (GraphNode node in _topology.NodesBySubtopology[ids[i].Subtopology])
             {
-                // A source topic that backs no table has no checkpoint. A table that is already at the group's
-                // committed offset misses nothing: later records are processed as input.
-                long checkpoint = directories[i].CheckpointOf(partition.Topic);
-                if (checkpoint >= 0 && checkpoint < RestoreEndOf(partition, committed))
+                foreach (StoreInfo store in node.Stores)
                 {
-                    resumed.Add(partition, i);
-                    specs.Add(new TopicPartitionOffsetSpec { TopicPartition = partition, Spec = OffsetSpec.Earliest });
+                    // A store without a changelog is a table, which restores from the topic its node reads.
+                    var partition = new TopicPartition(store.ChangelogTopic ?? node.SourceTopic!, ids[i].Partition);
+
+                    // A table that is already at the group's committed offset misses nothing: later records
+                    // are processed as input.
+                    long checkpoint = directories[i].CheckpointOf(partition.Topic);
+                    if (checkpoint >= 0 && checkpoint < RestoreEndOf(partition, committed))
+                    {
+                        resumed.Add(partition, (i, store.Name));
+                        specs.Add(new TopicPartitionOffsetSpec { TopicPartition = partition, Spec = OffsetSpec.Earliest });
+                    }
                 }
             }
         }
@@ -590,14 +593,12 @@ internal sealed partial class StreamThread
         IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> earliest = await _admin.ListOffsetsAsync(specs, null, cancellationToken).ConfigureAwait(false);
         foreach (KeyValuePair<TopicPartition, ListOffsetsResultInfo> entry in earliest)
         {
-            int index = resumed[entry.Key];
+            (int index, string store) = resumed[entry.Key];
             long checkpoint = directories[index].CheckpointOf(entry.Key.Topic);
-
-            // Negative when another restore topic of the task already emptied the directory.
-            if (checkpoint >= 0 && checkpoint < entry.Value.Offset)
+            if (checkpoint < entry.Value.Offset)
             {
-                LogStateDiscarded(ThreadName, ids[index], checkpoint, entry.Key.Topic, entry.Key.Partition, entry.Value.Offset);
-                directories[index].Discard();
+                LogStateDiscarded(ThreadName, store, ids[index], checkpoint, entry.Key.Topic, entry.Key.Partition, entry.Value.Offset);
+                directories[index].Discard(store, entry.Key.Topic);
             }
         }
     }
@@ -1231,8 +1232,8 @@ internal sealed partial class StreamThread
     [LoggerMessage(Level = LogLevel.Information, Message = "Stream thread {Thread} restored {Records} changelog records from {Partitions} partitions in {ElapsedMs} ms")]
     private partial void LogRestored(string thread, long records, int partitions, double elapsedMs);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Stream thread {Thread} discards the state on disk of task {Task} and restores it in full: its checkpoint is offset {Checkpoint}, but {Topic}-{Partition} now starts at offset {Start}")]
-    private partial void LogStateDiscarded(string thread, TaskId task, long checkpoint, string topic, int partition, long start);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Stream thread {Thread} discards the state on disk of store {Store} in task {Task} and restores it in full: its checkpoint is offset {Checkpoint}, but {Topic}-{Partition} now starts at offset {Start}")]
+    private partial void LogStateDiscarded(string thread, string store, TaskId task, long checkpoint, string topic, int partition, long start);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Stream thread {Thread} has no assignment yet because the group is not ready: {Status}")]
     private partial void LogGroupNotReady(string thread, string status);

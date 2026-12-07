@@ -146,7 +146,7 @@ var streams = KafkaStreams.Create(topology)
 
 - After a **clean shutdown**, each task leaves a checkpoint, and the next start reads only the changelog records written since.
 - After a **crash**, there is no checkpoint. The local state may contain uncommitted writes, so it is discarded and rebuilt from the changelog.
-- If records after the checkpoint were **deleted from the changelog**, for example by the retention of a window store's changelog while the instance was stopped, the local state is also discarded and rebuilt from the records that are left.
+- If records after the checkpoint were **deleted from the changelog**, for example by the retention of a window store's changelog while the instance was stopped, the local state of that store is also discarded and rebuilt from the records that are left. The other stores of the task keep their state.
 - Instances that run on the same machine need separate directories. A task directory is locked while in use.
 
 The changelog is always the source of truth; the directory is a cache of it. It is safe to delete while the instance is stopped.

@@ -53,13 +53,27 @@ internal sealed class StateDirectory(string root, string applicationId)
                 File.Delete(checkpointPath);
             }
 
-            var directory = new TaskDirectory(path, lockFile, checkpoint ?? []);
             if (checkpoint is null)
             {
-                directory.Discard();
+                foreach (string entry in Directory.EnumerateFileSystemEntries(path))
+                {
+                    if (Path.GetFileName(entry) == TaskDirectory.LockFile)
+                    {
+                        continue;
+                    }
+
+                    if (Directory.Exists(entry))
+                    {
+                        Directory.Delete(entry, recursive: true);
+                    }
+                    else
+                    {
+                        File.Delete(entry);
+                    }
+                }
             }
 
-            return directory;
+            return new TaskDirectory(path, lockFile, checkpoint ?? []);
         }
         catch
         {
@@ -106,27 +120,16 @@ internal sealed class TaskDirectory(string path, FileStream lockFile, Dictionary
     }
 
     /// <summary>
-    /// Deletes the state and forgets its checkpoint, so every store restores from the start. Call before
-    /// the stores are opened.
+    /// Deletes the state of one store and forgets the checkpoint of its restore topic, so the store restores
+    /// from the start. Call before the stores are opened.
     /// </summary>
-    public void Discard()
+    public void Discard(string store, string restoreTopic)
     {
-        checkpoint.Clear();
-        foreach (string entry in Directory.EnumerateFileSystemEntries(Path))
+        checkpoint.Remove(restoreTopic);
+        string storePath = System.IO.Path.Combine(Path, store);
+        if (Directory.Exists(storePath))
         {
-            if (System.IO.Path.GetFileName(entry) == LockFile)
-            {
-                continue;
-            }
-
-            if (Directory.Exists(entry))
-            {
-                Directory.Delete(entry, recursive: true);
-            }
-            else
-            {
-                File.Delete(entry);
-            }
+            Directory.Delete(storePath, recursive: true);
         }
     }
 
