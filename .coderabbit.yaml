@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# Keep the settings from the CodeRabbit dashboard for everything not set here.
+inheritance: true
+reviews:
+  auto_review:
+    # Agent PRs are reviewed as drafts. Reviewing on promotion instead leaves the CodeRabbit
+    # check pending when scripts/Enable-AutoMerge.ps1 -MarkReady arms auto-merge, so the gate denies it.
+    drafts: true

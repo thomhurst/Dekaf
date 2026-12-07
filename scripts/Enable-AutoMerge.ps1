@@ -2,8 +2,10 @@
 # Enable-AutoMerge.ps1
 # Arms GitHub native auto-merge (squash) for PR #<N>, pinned to the reviewed head.
 #
-#   0. with -MarkReady, promotes the approved draft (`gh pr ready`), undoes the promotion if
-#      the head moved, and waits for the ready run's performance-gate selection to register
+#   0. with -MarkReady, refuses while a check the gate does not await (a review app, for
+#      example) is pending on the draft, promotes the approved draft (`gh pr ready`), undoes
+#      the promotion if the head moved, and waits for the ready run's performance-gate
+#      selection to register
 #   1. captures the head, then runs  Assert-PrGreen.ps1 -ForAutoMerge  (ready, no failed
 #      check, nothing pending outside the required CI and Dependency Review workflows,
 #      finished verdicts from the non-required path-filtered workflows the PR triggers, a
@@ -35,6 +37,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'AssertPrGreenChecks.ps1')
 
 function Fail([string]$reason) {
     [Console]::Error.WriteLine("NOT ARMED #${Pr} -- $reason")
@@ -45,9 +48,14 @@ $repoArgs = @()
 if ($Repo) { $repoArgs = @('--repo', $Repo) }
 
 if ($MarkReady) {
-    $before = gh pr view $Pr @repoArgs --json isDraft,headRefOid 2>$null | ConvertFrom-Json
+    $before = gh pr view $Pr @repoArgs --json isDraft,headRefOid,statusCheckRollup 2>$null | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0 -or -not $before) { Fail "could not read PR state (exit $LASTEXITCODE)" }
     if ($before.isDraft) {
+        # The gate would deny these after promotion and leave the PR ready but unarmed. Only
+        # pending checks count: the ready run replaces a CI run cancelled by `converted_to_draft`.
+        $pending = @(Select-CurrentCheck @($before.statusCheckRollup) | Where-Object { $PendingStates -contains (Get-CheckState $_) })
+        $blocking = @(Get-CheckDenial -Checks $pending -ForAutoMerge)
+        if ($blocking.Count -gt 0) { Fail "still a draft; checks to finish and read before promotion: $($blocking -join '; ')" }
         gh pr ready $Pr @repoArgs
         if ($LASTEXITCODE -ne 0) { Fail "gh pr ready failed (exit $LASTEXITCODE)" }
     }
