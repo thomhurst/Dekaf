@@ -81,6 +81,26 @@ Assert-Equal (Test-ClaudeReviewForHead -Comments @($forged) -Head 'abc') $false 
     Assert-Equal ([bool](Get-ForkArmDenial 42 'owner/repo' $null)) $true 'An unreadable writer list blocks arming'
 }
 
+# -MarkReady must not promote a draft while a check that would deny arming is pending.
+& {
+    $calls = [Collections.Generic.List[string]]::new()
+    function gh {
+        $calls.Add($args -join ' ')
+        if ($args[1] -eq 'ready') { $global:LASTEXITCODE = 1; return }
+        $global:LASTEXITCODE = 0
+        @{ isDraft = $true; headRefOid = 'abc'; statusCheckRollup = $rollup } | ConvertTo-Json -Depth 5
+    }
+    $enable = Join-Path $PSScriptRoot 'Enable-AutoMerge.ps1'
+    $rollup = @(New-Check 'CodeRabbit' '' 'IN_PROGRESS')
+    & $enable -Pr 42 -MarkReady
+    Assert-Equal $LASTEXITCODE 1 'A pending app check denies promotion'
+    Assert-Equal @($calls | Where-Object { $_ -like 'pr ready*' }).Count 0 'A pending app check leaves the PR a draft'
+    # The fake `gh pr ready` fails, so the script stops right after attempting the promotion.
+    $rollup = @((New-Check 'CodeRabbit' '' 'COMPLETED' 'SUCCESS'), (New-Check 'Dependency Review' 'Dependency Review' 'QUEUED'), (New-Check 'Detect Changes' 'CI' 'COMPLETED' 'CANCELLED'))
+    & $enable -Pr 42 -MarkReady
+    Assert-Equal @($calls | Where-Object { $_ -like 'pr ready*' }) @('pr ready 42') 'Finished app checks, awaited checks and a cancelled CI run allow promotion'
+}
+
 # Workflow contracts the auto-merge gate relies on.
 $disarm = Get-Content -Raw (Join-Path $workflows 'disarm-fork-auto-merge.yml')
 Assert-Equal ([regex]::Match($disarm, '(?m)^run-name: (.+)$').Groups[1].Value.Trim()) '${{ github.event.workflow_run.display_title }}' 'Expose the same PR-specific writer title to the arming gate'
