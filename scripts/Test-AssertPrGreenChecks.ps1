@@ -35,13 +35,13 @@ $pendingCi = New-Check 'Build & Pack' 'CI' 'IN_PROGRESS'
 Assert-Equal @(Get-CheckDenial @($pendingCi)) @('Build & Pack: state=IN_PROGRESS') 'Merge mode denies pending checks'
 Assert-Equal @(Get-CheckDenial @([pscustomobject]@{ context = 'legacy'; state = 'PENDING' })) @('legacy: state=PENDING') 'Merge mode denies a pending status context'
 
-# Auto-merge mode: only the required workflows may still be pending.
-Assert-Equal @(Get-CheckDenial @($pendingCi, (New-Check 'Dependency Review' 'Dependency Review' 'QUEUED')) -ForAutoMerge).Count 0 'Required workflows may be pending when arming'
+# Auto-merge mode: only the awaited workflows may still be pending.
+Assert-Equal @(Get-CheckDenial @($pendingCi, (New-Check 'Dependency Review' 'Dependency Review' 'QUEUED')) -ForAutoMerge).Count 0 'Awaited workflows may be pending when arming'
 Assert-Equal @(Get-CheckDenial @(New-Check 'Unit Tests' 'CI' 'COMPLETED' 'FAILURE') -ForAutoMerge) @('Unit Tests: state=FAILURE') 'A failed check denies arming'
-Assert-Equal @(Get-CheckDenial @(New-Check 'Micro A1/B/A2 screen' 'Performance gate' 'IN_PROGRESS') -ForAutoMerge).Count 0 'The required performance gate may be pending when arming'
+Assert-Equal @(Get-CheckDenial @(New-Check 'Micro A1/B/A2 screen' 'Performance gate' 'IN_PROGRESS') -ForAutoMerge).Count 0 'The performance gate may be pending here; Get-UnrequiredCheckDenial decides whether GitHub waits for it'
 Assert-Equal @(Get-CheckDenial @(New-Check 'Greptile Review' '' 'IN_PROGRESS') -ForAutoMerge) @('Greptile Review: state=IN_PROGRESS') 'A pending app check denies arming'
 
-# The performance gate's required check passes unmeasured heads; only a selection run measured one.
+# The performance gate's verdict passes unmeasured heads; only a selection run measured one.
 $unmeasured = @(New-Check 'Micro A1/B/A2 screen' 'Performance gate' 'COMPLETED' 'SUCCESS')
 Assert-Equal @(Get-PerformanceGateDenial -Checks $unmeasured).Count 1 'An unmeasured head denies a merge'
 Assert-Equal @(Get-PerformanceGateDenial -Checks $unmeasured -ForAutoMerge).Count 1 'An unmeasured head denies arming'
@@ -52,6 +52,26 @@ Assert-Equal @(Get-PerformanceGateDenial -Checks $selecting -ForAutoMerge).Count
 Assert-Equal @(Get-PerformanceGateDenial -Checks $selecting).Count 1 'Merging waits for the selection'
 $selected = @(New-Check 'Select benchmark classes' 'Performance gate' 'COMPLETED' 'SUCCESS')
 Assert-Equal @(Get-PerformanceGateDenial -Checks $selected).Count 0 'A measured head may merge'
+
+# A workflow whose verdict the base branch does not require must have passed already.
+$withoutScreen = @('CI Passed', 'Dependency Review')
+$withScreen = $withoutScreen + 'Micro A1/B/A2 screen'
+$awaitsScreen = @("'Micro A1/B/A2 screen' (workflow 'Performance gate')")
+$plan = New-Check 'Select benchmark classes' 'Performance gate' 'COMPLETED' 'SUCCESS' '2026-10-28T12:00:00Z'
+$measuring = New-Check 'SomeBenchmarks' 'Performance gate' 'IN_PROGRESS' '' '2026-10-28T12:01:00Z'
+$measured = New-Check 'SomeBenchmarks' 'Performance gate' 'COMPLETED' 'SUCCESS' '2026-10-28T12:01:00Z'
+$passed = New-Check 'Micro A1/B/A2 screen' 'Performance gate' 'COMPLETED' 'SUCCESS' '2026-10-28T12:20:00Z'
+Assert-Equal @(Get-UnrequiredCheckDenial -Checks @($plan, $measuring, $pendingCi) -RequiredChecks $withScreen) @() 'GitHub waits for every required verdict'
+Assert-Equal @(Get-UnrequiredCheckDenial -Checks @($plan, $measuring, $pendingCi) -RequiredChecks $withoutScreen) $awaitsScreen 'Running benchmarks block while their verdict is not required'
+Assert-Equal @(Get-UnrequiredCheckDenial -Checks @($plan, $measured) -RequiredChecks $withoutScreen) $awaitsScreen 'A verdict that is not registered yet has not passed'
+Assert-Equal @(Get-UnrequiredCheckDenial -Checks @($plan, $measured, $passed, $pendingCi) -RequiredChecks $withoutScreen) @() 'A passed verdict allows arming while required CI runs'
+$failedScreen = New-Check 'Micro A1/B/A2 screen' 'Performance gate' 'COMPLETED' 'FAILURE' '2026-10-28T12:20:00Z'
+Assert-Equal @(Get-UnrequiredCheckDenial -Checks @($plan, $measured, $failedScreen) -RequiredChecks $withoutScreen) $awaitsScreen 'A failed verdict has not passed'
+$laterPlan = New-Check 'Select benchmark classes' 'Performance gate' 'COMPLETED' 'SUCCESS' '2026-10-28T13:00:00Z'
+Assert-Equal @(Get-UnrequiredCheckDenial -Checks @($laterPlan, $measured, $passed) -RequiredChecks $withoutScreen) $awaitsScreen 'The verdict of an earlier run on the same head does not cover a newer run'
+$laterSkip = New-Check 'matrix.name' 'Performance gate' 'COMPLETED' 'SKIPPED' '2026-10-28T13:00:00Z'
+Assert-Equal @(Get-UnrequiredCheckDenial -Checks @($plan, $measured, $passed, $laterSkip) -RequiredChecks $withoutScreen) @() 'A later skipped job does not invalidate the verdict'
+Assert-Equal @(Get-UnrequiredCheckDenial -Checks @($plan, $passed, $pendingCi) -RequiredChecks @()).Count 2 'Without any required check, CI and Dependency Review must pass first too'
 
 # Claude review of the current head.
 $review = [pscustomobject]@{ user = [pscustomobject]@{ login = 'github-actions[bot]' }; body = "<!-- REVIEW_RUN: 1/1; HEAD: abc -->`nLooks good." }
@@ -101,19 +121,89 @@ Assert-Equal (Test-ClaudeReviewForHead -Comments @($forged) -Head 'abc') $false 
     Assert-Equal @($calls | Where-Object { $_ -like 'pr ready*' }) @('pr ready 42') 'Finished app checks, awaited checks and a cancelled CI run allow promotion'
 }
 
+# The full arming script against both ruleset settings. Every other condition is satisfied.
+& {
+    $calls = [Collections.Generic.List[string]]::new()
+    $state = @{ Draft = $true }
+    function Start-Sleep { throw 'The ready run is already registered; nothing should wait' }
+    function gh {
+        $call = $args -join ' '
+        $calls.Add($call)
+        $global:LASTEXITCODE = 0
+        switch -Wildcard ($call) {
+            'pr ready *' { $state.Draft = $false; return }
+            'pr merge *' { return }
+            'pr view * --jq .headRefOid' { return 'abc' }
+            'pr view * --jq *' { return '1' }
+            'pr view *' {
+                return @{
+                    state = 'OPEN'; isDraft = $state.Draft; isCrossRepository = $false; baseRefName = 'release/1.x'; headRefOid = 'abc'
+                    mergeable = 'MERGEABLE'; mergeStateStatus = 'BLOCKED'; statusCheckRollup = $rollup; latestReviews = @(); commits = @()
+                } | ConvertTo-Json -Depth 5
+            }
+            'api --paginate repos/owner/repo/rules/branches/release%2F1.x*' { $global:LASTEXITCODE = $rulesExit; return $rules }
+            'api repos/owner/repo/issues/42/comments *' { return '<!-- REVIEW_RUN: 1/1; HEAD: abc -->' }
+            'api graphql *' { return '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}' }
+            default { throw "Unexpected gh call: $call" }
+        }
+    }
+    function Invoke-Enable([switch]$MarkReady) {
+        $calls.Clear()
+        $state.Draft = [bool]$MarkReady
+        # The scripts write denials to the process's stderr, which PowerShell redirection misses.
+        $stderr = [Console]::Error
+        $captured = [IO.StringWriter]::new()
+        [Console]::SetError($captured)
+        try { & (Join-Path $PSScriptRoot 'Enable-AutoMerge.ps1') -Pr 42 -Repo owner/repo -MarkReady:$MarkReady 6>$null }
+        finally { [Console]::SetError($stderr) }
+        @{
+            Exit   = $LASTEXITCODE
+            Ready  = @($calls | Where-Object { $_ -like 'pr ready*' })
+            Merges = @($calls | Where-Object { $_ -like 'pr merge*' })
+            Error  = $captured.ToString()
+        }
+    }
+    $ready = @('pr ready 42 --repo owner/repo')
+    $armed = @('pr merge 42 --repo owner/repo --auto --squash --match-head-commit abc')
+    $rulesExit = 0
+
+    $rollup = @($plan, $measuring, $pendingCi)
+    $rules = $withScreen
+    $result = Invoke-Enable -MarkReady
+    Assert-Equal @($result.Exit, $result.Ready, $result.Merges) @(0, $ready, $armed) 'A required benchmark check may be pending when arming'
+
+    $rules = $withoutScreen
+    $result = Invoke-Enable -MarkReady
+    Assert-Equal @($result.Exit, $result.Ready, $result.Merges) @(1, $ready, @()) 'Without that rule the PR is marked ready but not armed'
+    foreach ($text in @("waiting for 'Micro A1/B/A2 screen'", 'run: pwsh scripts/Enable-AutoMerge.ps1 -Pr 42 -Repo owner/repo')) {
+        if (-not $result.Error.Contains($text)) { throw "The wait message must contain: $text. Got: $($result.Error)" }
+    }
+
+    $rollup = @($plan, $measured, $passed, $pendingCi)
+    $result = Invoke-Enable
+    Assert-Equal @($result.Exit, $result.Ready, $result.Merges) @(0, @(), $armed) 'The next call arms once the benchmarks passed'
+
+    $rules = @()
+    $rulesExit = 1
+    $result = Invoke-Enable
+    Assert-Equal @($result.Exit, $result.Merges) @(1, @()) 'Unreadable rules deny arming'
+    if (-not $result.Error.Contains("could not read the rules of branch 'release/1.x'")) { throw "Name the unreadable rules. Got: $($result.Error)" }
+}
+
 # Workflow contracts the auto-merge gate relies on.
 $disarm = Get-Content -Raw (Join-Path $workflows 'disarm-fork-auto-merge.yml')
 Assert-Equal ([regex]::Match($disarm, '(?m)^run-name: (.+)$').Groups[1].Value.Trim()) '${{ github.event.workflow_run.display_title }}' 'Expose the same PR-specific writer title to the arming gate'
 $ci = Get-Content -Raw (Join-Path $workflows 'ci.yml')
 Assert-Equal ([regex]::Match($ci, '(?m)^name:\s*(.+)$').Groups[1].Value.Trim()) 'CI' 'ci.yml is the awaited CI workflow'
 Assert-Equal ([regex]::Match((Get-Content -Raw (Join-Path $workflows 'dependency-review.yml')), '(?m)^name:\s*(.+)$').Groups[1].Value.Trim()) 'Dependency Review' 'dependency-review.yml is the awaited Dependency Review workflow'
-Assert-Equal (@($AutoMergeAwaitedWorkflows) -join ',') 'CI,Performance gate,Dependency Review' 'Only required-check workflows are awaited'
+Assert-Equal (@($AutoMergeAwaitedWorkflows.Keys) -join ',') 'CI,Performance gate,Dependency Review' 'Only workflows with one verdict check are awaited'
+Assert-Equal (@($AutoMergeAwaitedWorkflows.Values) -join ',') 'CI Passed,Micro A1/B/A2 screen,Dependency Review' 'Each awaited workflow names its verdict check'
 $perf = Get-Content -Raw (Join-Path $workflows 'performance-gate.yml')
 Assert-Equal ([regex]::Match($perf, '(?m)^name:\s*(.+)$').Groups[1].Value.Trim()) 'Performance gate' 'performance-gate.yml is the awaited Performance gate workflow'
-if ($perf -match '(?m)^    paths:') { throw 'The performance gate must report its required check on every PR, so it takes no paths filter' }
+if ($perf -match '(?m)^    paths:') { throw 'The performance gate must report its verdict check on every PR, so it takes no paths filter' }
 $screen = [regex]::Match($perf, '(?ms)^  gate:\r?\n(.*?)(?=^  \S|\z)').Groups[1].Value
 if ($screen -notmatch "(?m)^    name: \$\{\{ needs\.plan\.result != 'cancelled' && 'Micro A1/B/A2 screen' \|\| 'Micro A1/B/A2 screen \(cancelled\)' \}\}\s*$") {
-    throw 'The required Micro A1/B/A2 screen name must be computed so a skipped draft run cannot report it'
+    throw 'The Micro A1/B/A2 screen name must be computed so a skipped draft run cannot report it'
 }
 $aggregator = [regex]::Match($ci, '(?ms)^  ci-passed:\r?\n(.*?)(?=^  \S|\z)').Groups[1].Value
 if (-not $aggregator) { throw 'ci.yml has no ci-passed job' }

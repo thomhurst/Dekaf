@@ -2,11 +2,17 @@
 # Check evaluation for Assert-PrGreen.ps1, kept free of `gh` calls so it can be unit tested
 # (scripts/Test-AssertPrGreenChecks.ps1).
 
-# Workflows whose every job feeds a required check (`CI Passed` aggregates all of ci.yml;
-# `Micro A1/B/A2 screen` aggregates the performance gate; `Dependency Review` is its own
-# workflow). GitHub's auto-merge waits for required checks, so only these may still be pending
-# when auto-merge is armed. Test-AssertPrGreenChecks.ps1 pins both aggregators' coverage.
-$AutoMergeAwaitedWorkflows = @('CI', 'Performance gate', 'Dependency Review')
+# Workflows whose every job feeds one verdict check, and that check's name (`CI Passed` aggregates
+# all of ci.yml; `Micro A1/B/A2 screen` aggregates the performance gate; `Dependency Review` is its
+# own workflow). GitHub's auto-merge waits only for the checks the base branch requires, so a
+# workflow here may still be pending when auto-merge is armed only while its verdict is required:
+# Get-CheckDenial lets all of them be pending, and Get-UnrequiredCheckDenial then denies the ones
+# that GitHub would not wait for. Test-AssertPrGreenChecks.ps1 pins both aggregators' coverage.
+$AutoMergeAwaitedWorkflows = [ordered]@{
+    'CI'                = 'CI Passed'
+    'Performance gate'  = 'Micro A1/B/A2 screen'
+    'Dependency Review' = 'Dependency Review'
+}
 
 $PassingConclusions = @('SUCCESS', 'SKIPPED', 'NEUTRAL')
 $PendingStates = @('EXPECTED', 'REQUESTED', 'WAITING', 'QUEUED', 'PENDING', 'IN_PROGRESS')
@@ -20,10 +26,20 @@ function Get-CheckLabel($Check) {
     return [string]$Check.context
 }
 
+# A check that has not started yet is the newest.
+function Get-CheckStart($Check) {
+    # ConvertFrom-Json already turns ISO timestamps into DateTime values.
+    $value = if ($Check.PSObject.Properties['startedAt']) { $Check.startedAt } else { $null }
+    $started = if ($value -is [DateTime]) { [DateTimeOffset]::new($value.ToUniversalTime()) }
+    elseif ($value) { [DateTimeOffset]::Parse([string]$value, [Globalization.CultureInfo]::InvariantCulture).ToUniversalTime() }
+    else { [DateTimeOffset]::MaxValue }
+    if ($started.Year -le 1) { return [DateTimeOffset]::MaxValue }
+    return $started
+}
+
 # The rollup keeps every execution of a check on the head: a draft run's skipped jobs, a run
 # cancelled by `converted_to_draft` or a newer event, and the run that replaced it. Keep the most
 # recently started execution per workflow and check name, as GitHub does for required checks.
-# A check that has not started yet is the newest.
 function Select-CurrentCheck {
     [CmdletBinding()]
     param([AllowNull()][object[]]$Checks)
@@ -33,12 +49,7 @@ function Select-CurrentCheck {
     foreach ($check in @($Checks | Where-Object { $null -ne $_ })) {
         if (-not (Test-IsCheckRun $check)) { $statuses.Add($check); continue }
         $key = '{0}|{1}' -f $check.workflowName, $check.name
-        # ConvertFrom-Json already turns ISO timestamps into DateTime values.
-        $value = if ($check.PSObject.Properties['startedAt']) { $check.startedAt } else { $null }
-        $started = if ($value -is [DateTime]) { [DateTimeOffset]::new($value.ToUniversalTime()) }
-        elseif ($value) { [DateTimeOffset]::Parse([string]$value, [Globalization.CultureInfo]::InvariantCulture).ToUniversalTime() }
-        else { [DateTimeOffset]::MaxValue }
-        if ($started.Year -le 1) { $started = [DateTimeOffset]::MaxValue }
+        $started = Get-CheckStart $check
         if (-not $latest.Contains($key) -or $started -ge $latest[$key].Started) {
             $latest[$key] = @{ Started = $started; Check = $check }
         }
@@ -72,16 +83,38 @@ function Get-CheckDenial {
         $passing = if (Test-IsCheckRun $check) { $PassingConclusions -contains $state } else { $state -eq 'SUCCESS' }
         if ($passing) { continue }
         if ($ForAutoMerge -and $PendingStates -contains $state -and
-            $AutoMergeAwaitedWorkflows -contains [string]$check.workflowName) {
+            $AutoMergeAwaitedWorkflows.Contains([string]$check.workflowName)) {
             continue
         }
         "${label}: state=$state"
     }
 }
 
-# The performance gate's required check also passes on a head pushed after the PR left draft,
-# which it does not measure. Only a run that selected benchmark classes on this head measured it;
-# arming may proceed while that selection is still queued, because auto-merge waits for the verdict.
+# Returns one denial per awaited workflow whose verdict check the base branch does not require and
+# that has not passed on this head. GitHub creates an aggregator's check only after the jobs it needs
+# finish, so a missing verdict is not a pass, and neither is one older than another job of its
+# workflow: that job belongs to a newer run whose verdict does not exist yet.
+function Get-UnrequiredCheckDenial {
+    [CmdletBinding()]
+    param([AllowNull()][object[]]$Checks, [AllowNull()][string[]]$RequiredChecks)
+
+    foreach ($workflow in $AutoMergeAwaitedWorkflows.Keys) {
+        $name = $AutoMergeAwaitedWorkflows[$workflow]
+        if ($RequiredChecks -ccontains $name) { continue }
+        $jobs = @($Checks | Where-Object { [string]$_.workflowName -eq $workflow -and (Get-CheckState $_) -ne 'SKIPPED' })
+        $verdict = $jobs | Where-Object { (Get-CheckLabel $_) -ceq $name } | Select-Object -Last 1
+        if ($verdict -and (Get-CheckState $verdict) -eq 'SUCCESS') {
+            $start = Get-CheckStart $verdict
+            $newer = @($jobs | Where-Object { $PendingStates -contains (Get-CheckState $_) -or (Get-CheckStart $_) -gt $start })
+            if ($newer.Count -eq 0) { continue }
+        }
+        "'$name' (workflow '$workflow')"
+    }
+}
+
+# The performance gate's verdict also passes on a head pushed after the PR left draft, which it does
+# not measure. Only a run that selected benchmark classes on this head measured it. With -ForAutoMerge
+# that selection may still be queued: GitHub or Get-UnrequiredCheckDenial waits for the verdict.
 function Get-PerformanceGateDenial {
     [CmdletBinding()]
     param([AllowNull()][object[]]$Checks, [switch]$ForAutoMerge)

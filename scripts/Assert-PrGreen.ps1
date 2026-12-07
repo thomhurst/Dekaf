@@ -10,23 +10,25 @@
 #     conclusion in SUCCESS/SKIPPED/NEUTRAL; StatusContext: state=SUCCESS). Only the newest
 #     execution of each check counts, so a run superseded on the same head (a skipped draft
 #     run, or one cancelled by `converted_to_draft`) does not deny forever.
-#   - the performance gate measured this head (its required check also passes a head pushed
-#     after the PR left draft, which it does not measure)
+#   - the performance gate measured this head (its verdict also passes a head pushed after the
+#     PR left draft, which it does not measure)
+#   - `CI Passed`, `Micro A1/B/A2 screen` and `Dependency Review` have each passed, unless the
+#     base branch's rules require them, in which case GitHub enforces them
 #   - no current-head top-level review has actionable finding headings
 #   - no unresolved review threads
 #
 # -ForAutoMerge is the gate for arming native auto-merge (Enable-AutoMerge.ps1). GitHub's
-# auto-merge waits only for the `Main` ruleset's required checks, so this mode lets checks of
-# the workflows those aggregate (CI, Performance gate, Dependency Review) still be pending, and
-# nothing else:
+# auto-merge waits only for the checks that the base branch's rules require, so this mode reads
+# those rules and lets a workflow (CI, Performance gate, Dependency Review) still be pending only
+# when its verdict check is required there:
 #   - mergeStateStatus may be BLOCKED or UNSTABLE while required checks run
 #   - every other check is terminal and passing, and no check has failed
-#   - the performance gate is measuring (or has measured) this head
+#   - the performance gate has measured this head, or is measuring it while its check is required
 #   - the Claude review workflow has posted its review of the current head
 #   - no actionable top-level review and no unresolved review threads
 #
 # Any other state — pending/queued/in-progress checks, an empty rollup, a failed
-# check, an unresolved thread, or an API hiccup — exits 1 so the caller MUST NOT
+# check, an unresolved thread, unreadable branch rules, or an API hiccup — exits 1 so the caller MUST NOT
 # merge. The default on uncertainty is DENY. The caller still judges review content.
 #
 # Usage: pwsh scripts/Assert-PrGreen.ps1 -Pr 1234 [-Repo owner/name] [-ForAutoMerge]
@@ -42,6 +44,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'AssertPrGreenChecks.ps1')
 . (Join-Path $PSScriptRoot 'AssertPrGreenForkAutoMerge.ps1')
+. (Join-Path $PSScriptRoot 'AssertPrGreenRequiredChecks.ps1')
 . (Join-Path $PSScriptRoot 'AssertPrGreenReviewHeuristics.ps1')
 . (Join-Path $PSScriptRoot 'AssertPrGreenReviewThreads.ps1')
 
@@ -62,7 +65,7 @@ else {
 }
 
 # Re-fetch fresh — survey output goes stale within seconds.
-$raw = gh pr view $Pr @repoArgs --json number,state,isDraft,isCrossRepository,autoMergeRequest,headRefOid,mergeable,mergeStateStatus,statusCheckRollup,latestReviews,commits 2>$null
+$raw = gh pr view $Pr @repoArgs --json number,state,isDraft,isCrossRepository,autoMergeRequest,baseRefName,headRefOid,mergeable,mergeStateStatus,statusCheckRollup,latestReviews,commits 2>$null
 if ($LASTEXITCODE -ne 0) { Deny "gh pr view failed (exit $LASTEXITCODE)" }
 try {
     $view = $raw | ConvertFrom-Json
@@ -176,8 +179,21 @@ catch {
 $unresolved = @($reviewThreads | Where-Object { -not $_.isResolved }).Count
 if ($unresolved -gt 0) { Deny "$unresolved unresolved review thread(s)" }
 
+# Last, so that a denial here means only these verdicts are missing.
+$base = [string]$view.baseRefName
+if (-not $base) { Deny "PR state omitted baseRefName" }
+try { $required = @(Get-RequiredCheck -Repository "$owner/$name" -Branch $base) }
+catch { Deny $_.Exception.Message }
+$awaited = @(Get-UnrequiredCheckDenial -Checks $checks -RequiredChecks $required)
+if ($awaited.Count -gt 0) {
+    $next = if ($ForAutoMerge) { 'Enable-AutoMerge.ps1' } else { 'Merge-Pr.ps1' }
+    $repoHint = if ($Repo) { " -Repo $Repo" } else { '' }
+    Deny ("waiting for $($awaited -join ', ') to pass on head $head. '$base' does not require it, so GitHub would merge without it. " +
+        "Once it passes, run: pwsh scripts/$next -Pr $Pr$repoHint")
+}
+
 if ($ForAutoMerge) {
-    Write-Host "OK #${Pr} -- MERGEABLE, no failed or unawaited checks, Claude reviewed $head, no unresolved threads. Safe to arm auto-merge."
+    Write-Host "OK #${Pr} -- MERGEABLE, no failed checks, none pending that '$base' does not require, Claude reviewed $head, no unresolved threads. Safe to arm auto-merge."
 }
 else {
     Write-Host "OK #${Pr} -- MERGEABLE, CLEAN, $($checks.Count) check(s) green, no unresolved threads. Safe to merge."
