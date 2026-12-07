@@ -24,6 +24,8 @@ var consumer = new ConsumerBuilder<string, string>()
     .Build();
 ```
 
+When a [SOCKS5 proxy](./proxy.md) is configured, the proxy resolves broker hostnames and the lookup mode applies only to the proxy host.
+
 ## Modes
 
 | Mode | Behavior |
@@ -67,7 +69,7 @@ When metadata recovery rebootstraps (all known brokers unavailable for `Metadata
 
 ## Configuration
 
-`ClientDnsLookup` and `BootstrapResolveTimeoutMs` can be configured on root clients, producers, consumers, share consumers, and admin clients. Producer, consumer, and admin options also bind from `appsettings.json`:
+`ClientDnsLookup` and `BootstrapResolveTimeoutMs` can be configured on root clients, producers, consumers, share consumers, and admin clients. Producer, consumer, share consumer, and admin options also bind from `appsettings.json`:
 
 ```json
 {

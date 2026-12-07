@@ -79,6 +79,7 @@ Configuration is applied before the optional fluent callback, so fluent calls ca
 | `WithClientId(...)` | `ClientId` | String |
 | `WithClientDnsLookup(...)` | `ClientDnsLookup` | `UseAllDnsIps` or `ResolveCanonicalBootstrapServersOnly` |
 | `WithBootstrapResolveTimeout(...)` | `BootstrapResolveTimeoutMs` | Milliseconds; default 120000 |
+| `WithProxy(...)` | `Proxy` | Proxy URI string, such as `socks5h://proxy.example:1080`. See [SOCKS5 proxy](./proxy.md) |
 | `WithAcks(...)` | `Acks` | `None`, `Leader`, `All` |
 | `WithLinger(...)` | `LingerMs` | Milliseconds |
 | `WithBatchSize(...)` | `BatchSize` | Bytes |
@@ -465,6 +466,7 @@ Enable logging:
 | `WithClientId` | "dekaf-producer" | Client identifier |
 | `WithClientDnsLookup` | UseAllDnsIps | DNS lookup mode |
 | `WithBootstrapResolveTimeout` | 120000ms | Initial bootstrap DNS retry deadline |
+| `WithProxy` | null (connect directly) | [SOCKS5 proxy](./proxy.md) for broker connections |
 | `WithAcks` | All | Acknowledgment mode |
 | `WithLinger` | 0ms | Batch wait time |
 | `WithBatchSize` | 1048576 | Max batch size in bytes |

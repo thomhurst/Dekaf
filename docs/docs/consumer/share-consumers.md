@@ -408,6 +408,7 @@ Common builder options beyond the connection/TLS/SASL settings shared with other
 | `WithFetchMaxWaitMs` | 200 | Max broker wait for `FetchMinBytes` |
 | `WithSessionTimeoutMs` | 45000 | Coordinator removes the member without a heartbeat within this window |
 | `WithHeartbeatIntervalMs` | 3000 | Initial heartbeat interval (broker may adjust) |
+| `WithProxy` | — (connect directly) | [SOCKS5 proxy](../configuration/proxy.md) for broker connections; configuration key `Proxy` |
 
 ## Built-in client telemetry
 
