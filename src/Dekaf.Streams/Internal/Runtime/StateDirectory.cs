@@ -53,27 +53,13 @@ internal sealed class StateDirectory(string root, string applicationId)
                 File.Delete(checkpointPath);
             }
 
+            var directory = new TaskDirectory(path, lockFile, checkpoint ?? []);
             if (checkpoint is null)
             {
-                foreach (string entry in Directory.EnumerateFileSystemEntries(path))
-                {
-                    if (Path.GetFileName(entry) == TaskDirectory.LockFile)
-                    {
-                        continue;
-                    }
-
-                    if (Directory.Exists(entry))
-                    {
-                        Directory.Delete(entry, recursive: true);
-                    }
-                    else
-                    {
-                        File.Delete(entry);
-                    }
-                }
+                directory.Discard();
             }
 
-            return new TaskDirectory(path, lockFile, checkpoint ?? []);
+            return directory;
         }
         catch
         {
@@ -117,6 +103,31 @@ internal sealed class TaskDirectory(string path, FileStream lockFile, Dictionary
     public long CheckpointOf(string topic)
     {
         return checkpoint.GetValueOrDefault(topic, -1);
+    }
+
+    /// <summary>
+    /// Deletes the state and forgets its checkpoint, so every store restores from the start. Call before
+    /// the stores are opened.
+    /// </summary>
+    public void Discard()
+    {
+        checkpoint.Clear();
+        foreach (string entry in Directory.EnumerateFileSystemEntries(Path))
+        {
+            if (System.IO.Path.GetFileName(entry) == LockFile)
+            {
+                continue;
+            }
+
+            if (Directory.Exists(entry))
+            {
+                Directory.Delete(entry, recursive: true);
+            }
+            else
+            {
+                File.Delete(entry);
+            }
+        }
     }
 
     /// <summary>

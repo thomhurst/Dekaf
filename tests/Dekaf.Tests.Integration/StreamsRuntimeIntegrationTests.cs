@@ -167,6 +167,168 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     }
 
     [Test]
+    public async Task Restart_AfterTheNextInputRecordWasDeleted_ContinuesAtTheOldestRecordLeft()
+    {
+        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string applicationId = $"streams-deleted-input-{Guid.NewGuid():N}";
+
+        Topology Build()
+        {
+            var builder = new StreamsBuilder(applicationId);
+            builder.Stream(input, Serializers.String, Serializers.String)
+                .ToTopic(output, Serializers.String, Serializers.String);
+            return builder.Build();
+        }
+
+        await using (RunningApp first = Start(Build()))
+        {
+            await ProduceAsync(input, ("k", "a0"), ("k", "a1"));
+            await ReadAsync<string>(output, Serializers.String, static records => records.Count >= 2);
+            await first.StopAsync();
+        }
+
+        // The group committed offset 2, which is b0.
+        await ProduceAsync(input, ("k", "b0"), ("k", "b1"), ("k", "b2"));
+        await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await admin.DeleteRecordsAsync(new Dictionary<TopicPartition, long> { [new TopicPartition(input, 0)] = 3 });
+
+        await using RunningApp second = Start(Build());
+        List<(string Key, string Value)> records = await ReadAsync<string>(output, Serializers.String, static records => records.Count >= 4);
+        await Assert.That(string.Join(",", records.Select(static r => r.Value))).IsEqualTo("a0,a1,b1,b2");
+        await second.StopAsync();
+    }
+
+    [Test]
+    public async Task PersistentState_OlderThanTheStartOfItsChangelog_IsRebuiltFromTheRecordsLeft()
+    {
+        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string applicationId = $"streams-old-checkpoint-{Guid.NewGuid():N}";
+        string changelog = $"{applicationId}-event-count-changelog";
+        string stateDirectory = Path.Combine(Path.GetTempPath(), applicationId);
+
+        Topology Build()
+        {
+            var builder = new StreamsBuilder(applicationId);
+            builder.Stream(input, Serializers.String, Serializers.String)
+                .Process<long, string, string>(
+                    "event-count",
+                    Serializers.Int64,
+                    static (in Record<string, string> record, IValueState<long> count, IForwarder<string, string> forward) =>
+                    {
+                        if (record.Value == "clear")
+                        {
+                            count.Clear();
+                            return;
+                        }
+
+                        count.TryGet(out long seen);
+                        count.Set(seen + 1);
+                        forward.Forward(record.WithValue($"{record.Key}{seen + 1}"));
+                    })
+                .ToTopic(output, Serializers.String, Serializers.String);
+            return builder.Build();
+        }
+
+        try
+        {
+            await using (RunningApp first = Start(Build(), b => b.UseZoneTreeState(stateDirectory)))
+            {
+                await ProduceAsync(input, ("cleared", "e"));
+                await ReadAsync<string>(output, Serializers.String, static records => records.Count >= 1);
+                await first.StopAsync();
+            }
+
+            // Another instance takes the task over, so the changelog moves on from the checkpoint on disk.
+            await using (RunningApp elsewhere = Start(Build()))
+            {
+                await ProduceAsync(input, ("cleared", "clear"), ("kept", "e"));
+                await ReadAsync<string>(output, Serializers.String, static records => records.Count >= 2);
+                await elsewhere.StopAsync();
+            }
+
+            // Delete everything before the record of "kept", which includes the delete of "cleared". The
+            // broker only deletes records of a topic whose cleanup policy includes delete.
+            await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+            await admin.IncrementalAlterConfigsAsync(new Dictionary<Admin.ConfigResource, IReadOnlyList<Admin.ConfigAlter>>
+            {
+                [Admin.ConfigResource.Topic(changelog)] = [Admin.ConfigAlter.Set("cleanup.policy", "compact,delete")]
+            });
+            long keptOffset = await FindOffsetAsync(changelog, "kept");
+            await DeleteRecordsOnceAllowedAsync(admin, new TopicPartition(changelog, 0), keptOffset);
+
+            await using RunningApp second = Start(Build(), b => b.UseZoneTreeState(stateDirectory));
+            await ProduceAsync(input, ("kept", "e"), ("cleared", "e"));
+            List<(string Key, string Value)> records = await ReadAsync<string>(output, Serializers.String, static records => records.Count >= 4);
+
+            // "kept2" needs the record that is left; "cleared1" needs the old state on disk to be gone.
+            await Assert.That(string.Join(",", records.Select(static r => r.Value))).IsEqualTo("cleared1,kept1,kept2,cleared1");
+            await second.StopAsync();
+        }
+        finally
+        {
+            if (Directory.Exists(stateDirectory))
+            {
+                Directory.Delete(stateDirectory, recursive: true);
+            }
+        }
+    }
+
+    [Test]
+    public async Task PersistentTable_KeepsItsRowsWhenOnlyUnprocessedRecordsWereDeleted()
+    {
+        string orders = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string customers = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string loaded = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string applicationId = $"streams-table-deleted-{Guid.NewGuid():N}";
+        string stateDirectory = Path.Combine(Path.GetTempPath(), applicationId);
+
+        Topology Build()
+        {
+            var builder = new StreamsBuilder(applicationId);
+            ITable<string, string> table = builder.Table(customers, "customers", Serializers.String, Serializers.String);
+            table.ToStream().ToTopic(loaded, Serializers.String, Serializers.String);
+            builder.Stream(orders, Serializers.String, Serializers.String)
+                .LeftJoin(table, static (order, customer, found) => found ? $"{order}:{customer}" : $"{order}:none")
+                .ToTopic(output, Serializers.String, Serializers.String);
+            return builder.Build();
+        }
+
+        try
+        {
+            await using (RunningApp first = Start(Build(), b => b.UseZoneTreeState(stateDirectory)))
+            {
+                await ProduceAsync(customers, ("k1", "Ada"));
+                await ReadAsync<string>(loaded, Serializers.String, static records => records.Count >= 1);
+                await first.StopAsync();
+            }
+
+            // The checkpoint and the committed offset are both 1, and the topic then starts at 2.
+            await ProduceAsync(customers, ("k2", "Bob"), ("k3", "Cy"));
+            await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+            await admin.DeleteRecordsAsync(new Dictionary<TopicPartition, long> { [new TopicPartition(customers, 0)] = 2 });
+
+            await using RunningApp second = Start(Build(), b => b.UseZoneTreeState(stateDirectory));
+            List<(string Key, string Value)> rows = await ReadAsync<string>(loaded, Serializers.String, static records => records.Count >= 2);
+            await Assert.That(string.Join(",", rows.Select(static r => r.Value))).IsEqualTo("Ada,Cy");
+
+            await ProduceAsync(orders, ("k1", "o1"), ("k2", "o2"), ("k3", "o3"));
+            List<(string Key, string Value)> joined = await ReadAsync<string>(output, Serializers.String, static records => records.Count >= 3);
+            await Assert.That(string.Join(",", joined.Select(static r => r.Value))).IsEqualTo("o1:Ada,o2:none,o3:Cy");
+            await second.StopAsync();
+        }
+        finally
+        {
+            if (Directory.Exists(stateDirectory))
+            {
+                Directory.Delete(stateDirectory, recursive: true);
+            }
+        }
+    }
+
+    [Test]
     public async Task Stop_CheckpointFailureReleasesBothTaskDirectoriesAndReportsTheFailure()
     {
         string input = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
@@ -792,6 +954,47 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         {
             await producer.ProduceAsync(topic, key, value);
         }
+    }
+
+    private async Task<long> FindOffsetAsync(string topic, string key)
+    {
+        await using IKafkaConsumer<string, byte[]> consumer = await Kafka.CreateConsumer<string, byte[]>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .BuildAsync();
+        var partition = new TopicPartition(topic, 0);
+        consumer.Partitions.Assign([partition]);
+        consumer.Positions.SeekToBeginning([partition]);
+        using var timeout = new CancellationTokenSource(s_timeout);
+        await foreach (ConsumeResult<string, byte[]> record in consumer.ConsumeSnapshotAsync(timeout.Token))
+        {
+            if (record.Key == key)
+            {
+                return record.Offset;
+            }
+        }
+
+        throw new InvalidOperationException($"Topic '{topic}' has no record with key '{key}'.");
+    }
+
+    /// <summary>Deletes records of a topic whose cleanup policy was just changed, once the broker applied the change.</summary>
+    private static async Task DeleteRecordsOnceAllowedAsync(Admin.IAdminClient admin, TopicPartition partition, long beforeOffset)
+    {
+        await TestWait.WaitForConditionAsync(
+            async () =>
+            {
+                try
+                {
+                    await admin.DeleteRecordsAsync(new Dictionary<TopicPartition, long> { [partition] = beforeOffset });
+                    return true;
+                }
+                catch (Errors.KafkaException exception) when (exception.ErrorCode == ErrorCode.PolicyViolation)
+                {
+                    return false;
+                }
+            },
+            static deleted => deleted,
+            maxRetries: 60,
+            description: "the broker accepts deleting records");
     }
 
     /// <summary>Reads committed output until the latest value per key satisfies <paramref name="done"/>.</summary>

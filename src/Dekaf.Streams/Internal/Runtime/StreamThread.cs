@@ -108,6 +108,8 @@ internal sealed partial class StreamThread
             .WithClientId($"{ThreadName}-consumer")
             .WithOffsetCommitMode(OffsetCommitMode.Manual)
             .WithIsolationLevel(isolation)
+            // Retention can delete the next record before it is read. The records after it are still input.
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithKeyDeserializer(Serializers.RawBytes)
             .WithValueDeserializer(Serializers.RawBytes)
             .BuildAsync(cancellationToken)
@@ -118,6 +120,7 @@ internal sealed partial class StreamThread
             .WithClientId($"{ThreadName}-restore-consumer")
             .WithOffsetCommitMode(OffsetCommitMode.Manual)
             .WithIsolationLevel(IsolationLevel.ReadCommitted)
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithKeyDeserializer(Serializers.RawBytes)
             .WithValueDeserializer(NullableBytesSerde.Instance)
             .BuildAsync(cancellationToken)
@@ -469,32 +472,38 @@ internal sealed partial class StreamThread
 
     private async ValueTask AddTasksAsync(List<TaskId> added, CancellationToken cancellationToken)
     {
+        var directories = new List<TaskDirectory>(added.Count);
         var created = new List<ActiveTask>(added.Count);
         try
         {
+            var sources = new List<TopicPartition>();
             foreach (TaskId id in added)
             {
-                TaskDirectory? directory = _stateDirectory is null ? null : await _stateDirectory.OpenAsync(id, cancellationToken).ConfigureAwait(false);
-                try
+                SubtopologyDescription subtopology = _topology.Subtopologies[id.Subtopology];
+                AddPartitions(sources, subtopology.SourceTopics, id.Partition);
+                AddPartitions(sources, subtopology.RepartitionSourceTopics, id.Partition);
+                if (_stateDirectory is not null)
                 {
-                    var task = new StreamTask(
-                        _topology, id.Subtopology, id.Partition, _collector, _config.StoreEngine, directory?.Path);
-                    created.Add(new ActiveTask(id, task, directory));
+                    directories.Add(await _stateDirectory.OpenAsync(id, cancellationToken).ConfigureAwait(false));
                 }
-                catch
-                {
-                    directory?.Close(offsets: null);
-                    throw;
-                }
-            }
-
-            var sources = new List<TopicPartition>();
-            foreach (ActiveTask task in created)
-            {
-                sources.AddRange(task.Sources);
             }
 
             Dictionary<TopicPartition, (long Offset, bool HasCommitted)> committed = await FetchStartOffsetsAsync(sources, cancellationToken).ConfigureAwait(false);
+            if (_stateDirectory is not null)
+            {
+                // Before the stores open their files.
+                await DiscardOutdatedStateAsync(added, directories, committed, cancellationToken).ConfigureAwait(false);
+            }
+
+            for (int i = 0; i < added.Count; i++)
+            {
+                TaskId id = added[i];
+                TaskDirectory? directory = _stateDirectory is null ? null : directories[i];
+                var task = new StreamTask(
+                    _topology, id.Subtopology, id.Partition, _collector, _config.StoreEngine, directory?.Path);
+                created.Add(new ActiveTask(id, task, directory));
+            }
+
             await RestoreAsync(created, committed, cancellationToken).ConfigureAwait(false);
 
             var assignment = new List<TopicPartitionOffset>(sources.Count);
@@ -511,6 +520,12 @@ internal sealed partial class StreamThread
         }
         catch (Exception exception)
         {
+            // A created task closes its own directory.
+            for (int i = created.Count; i < directories.Count; i++)
+            {
+                directories[i].Close(offsets: null);
+            }
+
             CloseTasks(created, ends: null, exception);
             throw;
         }
@@ -525,6 +540,82 @@ internal sealed partial class StreamThread
         }
 
         StreamsMetrics.ActiveTasks.Add(created.Count);
+    }
+
+    private static void AddPartitions(List<TopicPartition> partitions, IReadOnlyList<string> topics, int partition)
+    {
+        foreach (string topic in topics)
+        {
+            partitions.Add(new TopicPartition(topic, partition));
+        }
+    }
+
+    /// <summary>
+    /// Empties the directory of a task when records between its checkpoint and the start of a restore topic
+    /// were deleted. Those records can include deletes, so the state cannot be brought up to date from the
+    /// records that are left. The task then restores in full.
+    /// </summary>
+    private async ValueTask DiscardOutdatedStateAsync(
+        List<TaskId> ids,
+        List<TaskDirectory> directories,
+        Dictionary<TopicPartition, (long Offset, bool HasCommitted)> committed,
+        CancellationToken cancellationToken)
+    {
+        var resumed = new Dictionary<TopicPartition, int>();
+        var specs = new List<TopicPartitionOffsetSpec>();
+        for (int i = 0; i < ids.Count; i++)
+        {
+            var partitions = new List<TopicPartition>();
+            SubtopologyDescription subtopology = _topology.Subtopologies[ids[i].Subtopology];
+            AddPartitions(partitions, subtopology.ChangelogTopics, ids[i].Partition);
+            AddPartitions(partitions, subtopology.SourceTopics, ids[i].Partition);
+            foreach (TopicPartition partition in partitions)
+            {
+                // A source topic that backs no table has no checkpoint. A table that is already at the group's
+                // committed offset misses nothing: later records are processed as input.
+                long checkpoint = directories[i].CheckpointOf(partition.Topic);
+                if (checkpoint >= 0 && checkpoint < RestoreEndOf(partition, committed))
+                {
+                    resumed.Add(partition, i);
+                    specs.Add(new TopicPartitionOffsetSpec { TopicPartition = partition, Spec = OffsetSpec.Earliest });
+                }
+            }
+        }
+
+        if (specs.Count == 0)
+        {
+            return;
+        }
+
+        IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> earliest = await _admin.ListOffsetsAsync(specs, null, cancellationToken).ConfigureAwait(false);
+        foreach (KeyValuePair<TopicPartition, ListOffsetsResultInfo> entry in earliest)
+        {
+            int index = resumed[entry.Key];
+            long checkpoint = directories[index].CheckpointOf(entry.Key.Topic);
+
+            // Negative when another restore topic of the task already emptied the directory.
+            if (checkpoint >= 0 && checkpoint < entry.Value.Offset)
+            {
+                LogStateDiscarded(ThreadName, ids[index], checkpoint, entry.Key.Topic, entry.Key.Partition, entry.Value.Offset);
+                directories[index].Discard();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Returns the offset a restore topic is read up to: the group's committed offset for a table's source
+    /// topic, or -1 when it has none and nothing is restored. A changelog is read to its end.
+    /// </summary>
+    private static long RestoreEndOf(
+        TopicPartition partition,
+        Dictionary<TopicPartition, (long Offset, bool HasCommitted)> committed)
+    {
+        if (!committed.TryGetValue(partition, out (long Offset, bool HasCommitted) start))
+        {
+            return long.MaxValue;
+        }
+
+        return start.HasCommitted ? start.Offset : -1;
     }
 
     /// <summary>
@@ -622,17 +713,7 @@ internal sealed partial class StreamThread
             foreach (string topic in task.Task.RestoreTopics)
             {
                 var partition = new TopicPartition(topic, task.Id.Partition);
-                long end = long.MaxValue;
-                if (committed.TryGetValue(partition, out (long Offset, bool HasCommitted) start))
-                {
-                    if (!start.HasCommitted)
-                    {
-                        continue;
-                    }
-
-                    end = start.Offset;
-                }
-
+                long end = RestoreEndOf(partition, committed);
                 long checkpoint = task.Directory?.CheckpointOf(topic) ?? -1;
                 if (checkpoint >= end)
                 {
@@ -1149,6 +1230,9 @@ internal sealed partial class StreamThread
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Stream thread {Thread} restored {Records} changelog records from {Partitions} partitions in {ElapsedMs} ms")]
     private partial void LogRestored(string thread, long records, int partitions, double elapsedMs);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Stream thread {Thread} discards the state on disk of task {Task} and restores it in full: its checkpoint is offset {Checkpoint}, but {Topic}-{Partition} now starts at offset {Start}")]
+    private partial void LogStateDiscarded(string thread, TaskId task, long checkpoint, string topic, int partition, long start);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Stream thread {Thread} has no assignment yet because the group is not ready: {Status}")]
     private partial void LogGroupNotReady(string thread, string status);

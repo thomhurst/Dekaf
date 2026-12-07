@@ -42,6 +42,28 @@ public sealed class StreamsStateTests
     }
 
     [Test]
+    public async Task TaskDirectory_Discard_DeletesTheStateAndItsCheckpointButKeepsTheLock()
+    {
+        using var root = new TemporaryDirectory();
+        var directory = new StateDirectory(root.Path, "app");
+        var id = new TaskId(0, 0);
+        TaskDirectory first = await directory.OpenAsync(id, CancellationToken.None);
+        Directory.CreateDirectory(Path.Combine(first.Path, "store"));
+        File.WriteAllText(Path.Combine(first.Path, "store", "data"), "state");
+        first.Close(new Dictionary<string, long> { ["changelog"] = 42, ["other"] = 7 });
+
+        TaskDirectory second = await directory.OpenAsync(id, CancellationToken.None);
+        second.Discard();
+
+        await Assert.That(second.CheckpointOf("changelog")).IsEqualTo(-1);
+        await Assert.That(second.CheckpointOf("other")).IsEqualTo(-1);
+        await Assert.That(Directory.Exists(Path.Combine(second.Path, "store"))).IsFalse();
+        using var waiting = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+        await Assert.That(async () => await directory.OpenAsync(id, waiting.Token)).Throws<OperationCanceledException>();
+        second.Close(offsets: null);
+    }
+
+    [Test]
     public async Task StateDirectory_TreatsAnUnreadableCheckpointAsMissingAndLocksTheTask()
     {
         using var root = new TemporaryDirectory();
