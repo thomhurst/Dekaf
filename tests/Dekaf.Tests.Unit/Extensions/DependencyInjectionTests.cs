@@ -2237,6 +2237,44 @@ public class DependencyInjectionTests
     }
 
     [Test]
+    public async Task AddConsumer_WithTypedDurationMissing_ThrowsInvalidOperationException()
+    {
+        var services = new ServiceCollection();
+        var options = new ConsumerOptions
+        {
+            BootstrapServers = ["broker1:9092"],
+            GroupId = "typed-group",
+            AutoOffsetReset = AutoOffsetReset.ByDuration
+        };
+
+        await Assert.That(() => services.AddDekaf(builder => builder.AddConsumer<string, string>(options)))
+            .Throws<InvalidOperationException>()
+            .WithMessageContaining("AutoOffsetResetDuration is required");
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(24)]
+    public async Task AddConsumer_WithTypedDuration_PreservesDuration(int hours)
+    {
+        var services = new ServiceCollection();
+        var duration = TimeSpan.FromHours(hours);
+        services.AddDekaf(builder => builder.AddConsumer<string, string>(new ConsumerOptions
+        {
+            BootstrapServers = ["broker1:9092"],
+            GroupId = "typed-group",
+            AutoOffsetReset = AutoOffsetReset.ByDuration,
+            AutoOffsetResetDuration = duration
+        }));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ConsumerOptions options = GetConsumerOptions(provider.GetRequiredService<IKafkaConsumer<string, string>>());
+
+        await Assert.That(options.AutoOffsetReset).IsEqualTo(AutoOffsetReset.ByDuration);
+        await Assert.That(options.AutoOffsetResetDuration).IsEqualTo(duration);
+    }
+
+    [Test]
     public async Task AddConsumer_WithTypedNewPartitionDurationMissing_ThrowsInvalidOperationException()
     {
         var services = new ServiceCollection();

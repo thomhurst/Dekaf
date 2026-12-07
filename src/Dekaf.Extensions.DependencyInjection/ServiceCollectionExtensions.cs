@@ -1298,7 +1298,11 @@ internal static partial class DekafOptionsBinding
         builder.WithOffsetStoreTiming(options.OffsetStoreTiming);
         if (options.AutoOffsetReset == AutoOffsetReset.ByDuration)
         {
-            builder.WithAutoOffsetResetByDuration(options.AutoOffsetResetDuration ?? TimeSpan.Zero);
+            TimeSpan duration = options.AutoOffsetResetDuration
+                ?? throw new InvalidOperationException(
+                    $"{nameof(ConsumerOptions.AutoOffsetResetDuration)} is required when " +
+                    $"{nameof(ConsumerOptions.AutoOffsetReset)} is {nameof(AutoOffsetReset.ByDuration)}.");
+            builder.WithAutoOffsetResetByDuration(duration);
         }
         else
         {
