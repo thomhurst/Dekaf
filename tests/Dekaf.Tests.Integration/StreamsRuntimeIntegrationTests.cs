@@ -357,6 +357,64 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     }
 
     [Test]
+    public async Task SkippedTableRecord_StaysOutOfTheTableAfterARestart()
+    {
+        string orders = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string customers = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string applicationId = $"streams-bad-table-record-{Guid.NewGuid():N}";
+
+        (Topology Topology, Task Skipped) Build()
+        {
+            var skipped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var builder = new StreamsBuilder(applicationId);
+            ITable<string, long> customerTable = builder.Table(customers, "customers-store", Serializers.String, Serializers.Int64);
+            builder.Stream(orders, Serializers.String, Serializers.String)
+                .Join(customerTable, static (order, customer) => $"{order}:{customer}")
+                .ToTopic(output, Serializers.String, Serializers.String);
+            builder.OnError(error =>
+            {
+                if (error.Topic == customers && error.Offset == 1)
+                {
+                    skipped.TrySetResult();
+                    return ErrorResponse.Continue;
+                }
+
+                return ErrorResponse.Fail;
+            });
+            return (builder.Build(), skipped.Task);
+        }
+
+        await using (IKafkaProducer<string, long> producer = await Kafka.CreateProducer<string, long>()
+                         .WithBootstrapServers(KafkaContainer.BootstrapServers)
+                         .BuildAsync())
+        {
+            await producer.ProduceAsync(customers, "k", 42L);
+        }
+
+        await ProduceAsync(customers, ("k", "bad"));
+
+        (Topology topology, Task skippedWhileProcessing) = Build();
+        await using (RunningApp first = Start(topology))
+        {
+            // The bad record follows the good one, so the table holds 42 once it was skipped.
+            await skippedWhileProcessing.WaitAsync(s_timeout);
+            await ProduceAsync(orders, ("k", "order1"));
+            List<(string Key, string Value)> before = await ReadAsync<string>(output, Serializers.String, records => records.Count >= 1);
+            await Assert.That(before[0].Value).IsEqualTo("order1:42");
+            await first.StopAsync();
+        }
+
+        (Topology restartedTopology, Task skippedWhileRestoring) = Build();
+        await using RunningApp second = Start(restartedTopology);
+        await ProduceAsync(orders, ("k", "order2"));
+        await skippedWhileRestoring.WaitAsync(s_timeout);
+        List<(string Key, string Value)> after = await ReadAsync<string>(output, Serializers.String, records => records.Count >= 2);
+        await Assert.That(after.Select(static r => r.Value)).IsEquivalentTo(["order1:42", "order2:42"]);
+        await second.StopAsync();
+    }
+
+    [Test]
     public async Task ChangedTopology_UnderTheSameApplicationId_FailsWithAnExplanation()
     {
         string input = await KafkaContainer.CreateTestTopicAsync(partitions: 1);

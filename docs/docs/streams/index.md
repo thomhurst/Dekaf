@@ -171,6 +171,10 @@ topology.OnError(error => error.Exception is FormatException
 
 When an operator fails after earlier operators already forwarded output for the same record, that output is not withdrawn.
 
+A table record that was skipped because it cannot be deserialized is also left out when the table is restored from its topic, so the table keeps the key's previous value after a restart. The handler is called again for such a record during restore: `Continue` and `DeadLetter` leave it out, without writing it to the dead-letter topic again, and `Fail` stops the application.
+
+Compaction can remove the previous value. A topic with `cleanup.policy=compact` keeps only the last record of a key, also when that record cannot be deserialized. A table that is then restored from the beginning of the topic has no value for the key.
+
 Failures that are not about one record are handled by the runtime:
 
 - A commit that cannot complete, for example because the group rebalanced, is aborted. The affected tasks are rebuilt from committed state and their input is processed again.

@@ -62,6 +62,11 @@ public sealed class StreamsBuilder
     /// <remarks>
     /// When an operator fails after earlier operators already forwarded output for the same record, that
     /// output is not withdrawn.
+    /// <para>
+    /// The records of a table's source topic are read again when the table is restored, so the handler is
+    /// called again for a record that cannot be deserialized. A skipped record is left out of the table. It is
+    /// not written to a dead-letter topic a second time.
+    /// </para>
     /// </remarks>
     public StreamsBuilder OnError(Func<ProcessingError, ErrorResponse> handler)
     {
