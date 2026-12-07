@@ -103,6 +103,7 @@ Configuration is applied before the optional fluent callback, so fluent calls ca
 | `WithSessionTimeout(...)` | `SessionTimeoutMs` | Milliseconds |
 | `WithHeartbeatInterval(...)` | `HeartbeatIntervalMs` | Milliseconds |
 | `WithRebalanceTimeout(...)` | `RebalanceTimeoutMs` | Broker-visible KIP-848 rebalance window in milliseconds; default 60000 |
+| `WithRequestTimeout(...)` | `RequestTimeoutMs` | Milliseconds; Kafka `request.timeout.ms`, default 30000 |
 | `WithIsolationLevel(...)` | `IsolationLevel` | `ReadUncommitted` or `ReadCommitted` |
 | `WithPartitionEof(...)` | `EnablePartitionEof` | Boolean |
 | `WithQueuedMinMessages(...)` | `QueuedMinMessages` | Integer |
@@ -112,6 +113,8 @@ Configuration is applied before the optional fluent callback, so fluent calls ca
 | `WithConnectionTimeout(...)` | `ConnectionTimeout` | TimeSpan |
 | `WithConnectionTimeoutMax(...)` | `ConnectionTimeoutMax` | TimeSpan; Kafka `socket.connection.setup.timeout.max.ms` |
 | `WithTcpKeepAlive(...)` | `EnableTcpKeepAlive`, `TcpKeepAliveTime`, `TcpKeepAliveInterval`, `TcpKeepAliveRetryCount` | Socket keepalive |
+| `WithSocketSendBufferBytes(...)` | `SocketSendBufferBytes` | Bytes; Kafka `send.buffer.bytes`, `0` (default) uses the OS default |
+| `WithSocketReceiveBufferBytes(...)` | `SocketReceiveBufferBytes` | Bytes; Kafka `receive.buffer.bytes`, `0` (default) uses the OS default |
 | `WithConnectionsPerBroker(...)` | `ConnectionsPerBroker` | Integer |
 | `WithAdaptiveConnections(...)` | `EnableAdaptiveConnections`, `MaxConnectionsPerBroker` | Set `EnableAdaptiveConnections` to `false` to disable |
 | `WithAdaptiveFetchSizing(...)` | `EnableAdaptiveFetchSizing`, `AdaptiveFetchSizingOptions` | Bind nested adaptive sizing fields |
@@ -368,6 +371,18 @@ override this timeout.
 
 ## Networking
 
+### WithRequestTimeout
+
+How long the consumer waits for a broker to answer a request, Kafka's `request.timeout.ms`:
+
+```csharp
+.WithRequestTimeout(TimeSpan.FromSeconds(30)) // Default
+```
+
+It also bounds fetching committed offsets and resolving start positions from the offset reset policy, including their retries, and the request that leaves the group on unsubscribe. Keep it longer than `WithFetchMaxWait`, because a broker with no new records holds a fetch request open for that long.
+
+For a consumer created from a shared `KafkaClient`, the client's request timeout applies to each request. `WithRequestTimeout` on the consumer then only bounds those offset and leave operations.
+
 ### WithConnectionsMaxIdle
 
 Maximum time an unused broker connection stays open before the client closes it:
@@ -404,6 +419,17 @@ Enable, disable, or tune TCP keepalive probes:
 .WithTcpKeepAlive(false) // Disable keepalive
 .WithTcpKeepAlive(TimeSpan.FromMinutes(2), TimeSpan.FromSeconds(30), retryCount: 3)
 ```
+
+### WithSocketSendBufferBytes / WithSocketReceiveBufferBytes
+
+TCP socket buffer sizes. A larger receive buffer can improve fetch throughput, for example on a link with high latency:
+
+```csharp
+.WithSocketSendBufferBytes(1_048_576)    // 1 MiB send buffer
+.WithSocketReceiveBufferBytes(1_048_576) // 1 MiB receive buffer
+```
+
+The default, `0`, uses the operating system's default. For consumers created from a shared `KafkaClient`, set these on `KafkaClientBuilder` instead; the consumer methods throw `InvalidOperationException`.
 
 ## Security
 
@@ -506,6 +532,7 @@ For transactional reads:
 | `WithSessionTimeout` | 45000ms | Local retry window for transient heartbeat failures |
 | `WithHeartbeatInterval` | 3000ms | Fallback until the broker supplies a heartbeat interval |
 | `WithRebalanceTimeout` | 60000ms | KIP-848 rebalance timeout |
+| `WithRequestTimeout` | 30000ms | How long to wait for a broker to answer a request |
 | `SubscribeTo` | (none) | Topics to subscribe |
 | `SubscribeToPattern` | (none) | Broker-side topic regex subscription; Kafka 4.1+ |
 | `WithRebalanceListener` | null | Rebalance callbacks |
@@ -519,5 +546,7 @@ For transactional reads:
 | `WithConnectionTimeout` | 30000ms | Socket connection setup timeout |
 | `WithConnectionTimeoutMax` | Same as initial | Maximum adaptive connection setup timeout |
 | `WithTcpKeepAlive` | enabled | TCP keepalive; 2m idle, 30s interval, 3 retries |
+| `WithSocketSendBufferBytes` | OS default | TCP send buffer size |
+| `WithSocketReceiveBufferBytes` | OS default | TCP receive buffer size |
 | `UseTls` | false | Enable TLS |
 | `WithRemoteCertificateValidationCallback` | null | Custom TLS certificate validation |
