@@ -1013,6 +1013,10 @@ Dekaf.Producer.ProducerMessage<TKey, TValue>.PreserveTraceHeaders.get -> bool (f
 Dekaf.Producer.ProducerMessage<TKey, TValue>.PreserveTraceHeaders.init -> void (forwarded, contained in Dekaf.Abstractions)
 Dekaf.Producer.ProducerOptions.MetadataMaxIdleMs.get -> int
 Dekaf.Producer.ProducerOptions.MetadataMaxIdleMs.init -> void
+Dekaf.ProducerBuilder<TKey, TValue>.WithCloseTimeout(System.TimeSpan timeout) -> Dekaf.ProducerBuilder<TKey, TValue>!
+Dekaf.ProducerBuilder<TKey, TValue>.WithMaxInFlightRequestsPerConnection(int maxInFlightRequestsPerConnection) -> Dekaf.ProducerBuilder<TKey, TValue>!
+Dekaf.ProducerBuilder<TKey, TValue>.WithMaxRequestSize(int maxRequestSize) -> Dekaf.ProducerBuilder<TKey, TValue>!
+Dekaf.ProducerBuilder<TKey, TValue>.WithRetries(int retries) -> Dekaf.ProducerBuilder<TKey, TValue>!
 Dekaf.ProducerBuilder<TKey, TValue>.WithMetadataMaxIdle(System.TimeSpan interval) -> Dekaf.ProducerBuilder<TKey, TValue>!
 Dekaf.ShareConsumer.ShareConsumeResult<TKey, TValue>.TopicId.get -> System.Guid
 Dekaf.ShareConsumer.ShareConsumeBatch<TKey, TValue>.TopicId.get -> System.Guid

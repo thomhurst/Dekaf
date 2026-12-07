@@ -672,6 +672,82 @@ public class ProducerBuilderValidationTests
     }
 
     [Test]
+    public async Task WithRequestLimitsAndCloseTimeout_SetOptions()
+    {
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers("localhost:9092")
+            .WithMaxInFlightRequestsPerConnection(3)
+            .WithRetries(7)
+            .WithCloseTimeout(TimeSpan.FromSeconds(5))
+            .WithMaxRequestSize(8 * 1024 * 1024)
+            .Build();
+
+        ProducerOptions options = GetOptions(producer);
+
+        await Assert.That(options.MaxInFlightRequestsPerConnection).IsEqualTo(3);
+        await Assert.That(options.Retries).IsEqualTo(7);
+        await Assert.That(options.CloseTimeoutMs).IsEqualTo(5000);
+        await Assert.That(options.MaxRequestSize).IsEqualTo(8 * 1024 * 1024);
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    [Arguments(int.MaxValue)]
+    public async Task WithCloseTimeout_ValidBoundary_SetsOption(int milliseconds)
+    {
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers("localhost:9092")
+            .WithCloseTimeout(TimeSpan.FromMilliseconds(milliseconds))
+            .Build();
+
+        await Assert.That(GetOptions(producer).CloseTimeoutMs).IsEqualTo(milliseconds);
+    }
+
+    [Test]
+    [Arguments(-TimeSpan.TicksPerMillisecond)]
+    [Arguments(1L)]
+    [Arguments(TimeSpan.TicksPerMillisecond - 1)]
+    [Arguments((int.MaxValue + 1L) * TimeSpan.TicksPerMillisecond)]
+    public async Task WithCloseTimeout_OutOfRange_ThrowsArgumentOutOfRangeException(long ticks)
+    {
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
+
+        await Assert.That(() => builder.WithCloseTimeout(TimeSpan.FromTicks(ticks)))
+            .Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(1_000_001)]
+    public async Task WithMaxInFlightRequestsPerConnection_OutOfRange_ThrowsArgumentOutOfRangeException(int value)
+    {
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
+
+        await Assert.That(() => builder.WithMaxInFlightRequestsPerConnection(value))
+            .Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
+    public async Task WithMaxInFlightRequestsPerConnection_SharedClient_ThrowsInvalidOperationException()
+    {
+        await using KafkaClient client = Kafka.Connect("localhost:9092");
+        ProducerBuilder<string, string> builder = client.CreateProducer<string, string>();
+
+        await Assert.That(() => builder.WithMaxInFlightRequestsPerConnection(1))
+            .Throws<InvalidOperationException>();
+    }
+
+    [Test]
+    public async Task WithRetriesAndMaxRequestSize_OutOfRange_ThrowArgumentOutOfRangeException()
+    {
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
+
+        await Assert.That(() => builder.WithRetries(-1)).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => builder.WithMaxRequestSize(0)).Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
     public async Task Build_WithIdempotenceDisabledAndAcksNone_Succeeds()
     {
         await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
