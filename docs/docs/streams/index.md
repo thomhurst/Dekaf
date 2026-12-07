@@ -148,8 +148,9 @@ var streams = KafkaStreams.Create(topology)
 - After a **crash**, there is no checkpoint. The local state may contain uncommitted writes, so it is discarded and rebuilt from the changelog.
 - If the changelog **now starts after the checkpoint**, for example because retention deleted the oldest records of a window store's changelog while the instance was stopped, the local state of that store is also discarded and rebuilt from the records that are left. The other stores of the task keep their state.
 - If the checkpoint is **older than the changelog's `delete.retention.ms`** (24 hours by default) and the changelog was written to since, the local state of that store is also discarded and rebuilt in full, and a warning is logged. Compaction may have removed a delete that the instance never read, and the deleted key would come back. This happens when an instance was stopped for longer than that, or when a task ran on another instance for longer. Raise `delete.retention.ms` on the changelog to keep local state for longer. A table read with `StreamsBuilder.Table` follows the same rule with its source topic, but keeps its state when the checkpoint is already at the group's committed offset.
-- A checkpoint written by a version that did not store its time counts as too old.
 - Reading `delete.retention.ms` needs the `DescribeConfigs` permission on the topic. Without it, a warning is logged and 24 hours is assumed.
+- If the changelog **was deleted and created again**, as in an [application reset](#changing-a-topology), the local state of that store belongs to the old topic. It is discarded, a warning is logged, and the store is rebuilt from the new changelog. The same applies to a table when its source topic was created again, or when the group has no committed offset for that topic.
+- A checkpoint written by a version that did not store topic ids is ignored. The first start after such an upgrade discards the local state and restores in full.
 - Instances that run on the same machine need separate directories. A task directory is locked while in use.
 
 The changelog is always the source of truth; the directory is a cache of it. It is safe to delete while the instance is stopped.
@@ -229,6 +230,8 @@ The runtime adds, per record written to Kafka, one copy of the serialized key an
 ## Changing a topology
 
 Kafka 4.4 does not let a streams group change its topology. When a changed topology is started under an existing application id, the coordinator rejects it and `RunAsync` throws a `StreamsException` that says so. Use a new application id for a changed topology, or stop every instance and delete the group and its internal topics first.
+
+Deleting the group and its internal topics resets the application: the next start reads its input from the beginning with empty state. State on disk does not have to be deleted. The application detects that it belongs to the deleted topics and discards it. Records that are already on the output topics stay there.
 
 Operator and store names are part of the topology: they name the internal topics. Renaming a stateful operator starts it with empty state.
 
