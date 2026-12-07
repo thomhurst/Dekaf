@@ -617,6 +617,39 @@ public sealed class StreamsTopologyTests
     }
 
     [Test]
+    public async Task Process_AcceptsOneStoreWithTheProcessorName()
+    {
+        var builder = new StreamsBuilder("app");
+        builder.Stream("events", s_text, s_long)
+            .Process("totals", static () => new RunningTotal(), Stores.KeyValue("totals", s_text, s_long))
+            .ToTopic("out", s_text, s_long);
+
+        using var driver = new TopologyTestDriver(builder.Build());
+        TestInputTopic<string, long> input = driver.CreateInputTopic("events", s_text, s_long);
+        input.Pipe("a", 2);
+        input.Pipe("a", 3);
+
+        await Assert.That(driver.CreateOutputTopic("out", s_text, s_long).ReadAll().Select(static r => r.Value))
+            .IsEquivalentTo([2L, 5L]);
+    }
+
+    [Test]
+    [Arguments("totals")]
+    [Arguments("running-total")]
+    public async Task Process_RejectsTwoStoresWithTheSameName(string processorName)
+    {
+        IStream<string, long> stream = new StreamsBuilder("app").Stream("events", s_text, s_long);
+
+        await Assert.That(() => stream.Process(
+                processorName,
+                static () => new RunningTotal(),
+                Stores.KeyValue("totals", s_text, s_long),
+                Stores.KeyValue("totals", s_text, s_long)))
+            .Throws<TopologyException>()
+            .WithMessageContaining("The name 'totals' is used more than once.");
+    }
+
+    [Test]
     public async Task ErrorHandler_DecidesBetweenFailContinueAndDeadLetter()
     {
         static Topology Build(Func<ProcessingError, ErrorResponse>? handler)
