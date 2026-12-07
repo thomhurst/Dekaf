@@ -280,7 +280,8 @@ internal sealed partial class StreamThread
                 record.IsValueNull,
                 record.TimestampMs,
                 record.Offset,
-                CopyHeaders(record.Headers));
+                RawRecord.CopyHeaders(record.Headers),
+                record.Headers);
             task.Task.Process(topic, in raw);
             task.NextOffsets[source] = record.Offset + 1;
             task.Dirty = true;
@@ -307,24 +308,6 @@ internal sealed partial class StreamThread
         }
 
         _uncommittedRecords += processed;
-    }
-
-    // Header values point into the fetch buffer, which is reused once the batch is done, while a record
-    // forwarded to a sink is read by the producer later. Records without headers allocate nothing.
-    private static Headers? CopyHeaders(ReadOnlyMemory<Header> headers)
-    {
-        if (headers.IsEmpty)
-        {
-            return null;
-        }
-
-        var copy = new Headers(headers.Length);
-        foreach (ref readonly Header header in headers.Span)
-        {
-            copy.Add(header.Key, header.IsValueNull ? null : header.Value.ToArray());
-        }
-
-        return copy;
     }
 
     /// <summary>

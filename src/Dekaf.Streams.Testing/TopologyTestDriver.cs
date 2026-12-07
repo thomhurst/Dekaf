@@ -111,6 +111,8 @@ public sealed class TopologyTestDriver : IDisposable
             {
                 long offset = _nextOffsets.GetValueOrDefault(next.Topic);
                 _nextOffsets[next.Topic] = offset + 1;
+
+                // Processors can change the headers they are given, so they get a copy. The record keeps its own.
                 var raw = new RawRecord(
                     next.Record.Key,
                     next.Record.Key is null,
@@ -118,7 +120,8 @@ public sealed class TopologyTestDriver : IDisposable
                     next.Record.Value is null,
                     next.Record.Timestamp,
                     offset,
-                    next.Record.Headers);
+                    CopyHeaders(next.Record.Headers),
+                    next.Record.Headers?.ToArray());
                 _tasks[_topology.SubtopologyOfSourceTopic(next.Topic)].Process(next.Topic, in raw);
             }
         }
@@ -140,6 +143,24 @@ public sealed class TopologyTestDriver : IDisposable
         return records;
     }
 
+    private static Headers? CopyHeaders(Headers? headers)
+    {
+        if (headers is null)
+        {
+            return null;
+        }
+
+        var copy = new Headers(headers.Count);
+
+        for (int i = 0; i < headers.Count; i++)
+        {
+            Header header = headers[i];
+            copy.Add(header.Key, header.GetValueAsArray());
+        }
+
+        return copy;
+    }
+
     private sealed class Collector(TopologyTestDriver driver) : IRecordCollector
     {
         public void Send(
@@ -159,33 +180,10 @@ public sealed class TopologyTestDriver : IDisposable
                 CopyHeaders(headers));
             driver.WrittenTo(topic).Enqueue(record);
 
-            // Downstream processors can mutate repartition headers. Give them their own copy.
             if (driver._topology.SubtopologyOfSourceTopic(topic) >= 0)
             {
-                CapturedRecord downstream = headers is null ? record : record with
-                {
-                    Headers = CopyHeaders(headers)
-                };
-                driver._pending.Enqueue((topic, downstream));
+                driver._pending.Enqueue((topic, record));
             }
-        }
-
-        private static Headers? CopyHeaders(Headers? headers)
-        {
-            if (headers is null)
-            {
-                return null;
-            }
-
-            var copy = new Headers(headers.Count);
-
-            for (int i = 0; i < headers.Count; i++)
-            {
-                Header header = headers[i];
-                copy.Add(header.Key, header.GetValueAsArray());
-            }
-
-            return copy;
         }
     }
 }

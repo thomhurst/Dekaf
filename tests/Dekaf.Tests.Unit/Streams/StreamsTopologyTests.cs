@@ -730,6 +730,56 @@ public sealed class StreamsTopologyTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task DeadLetter_WritesTheConsumedHeadersAfterAProcessorChangedThem(bool repartition)
+    {
+        var builder = new StreamsBuilder("app");
+        builder.OnError(static _ => ErrorResponse.DeadLetter("dead"));
+        IStream<string, string> source = builder.Stream("in", s_text, s_text);
+        if (repartition)
+        {
+            source = source.Repartition("by-key", s_text, s_text);
+        }
+
+        source
+            .Process<string, string, string>("edit", s_text,
+                static (in Record<string, string> record, IValueState<string> _, IForwarder<string, string> output) =>
+                {
+                    record.Headers!.Remove("removed").Add("added", "new");
+                    output.Forward(in record);
+                })
+            .Select(static (_, value) => value == "bad" ? throw new FormatException() : value)
+            .ToTopic("out", s_text, s_text);
+
+        using var driver = new TopologyTestDriver(builder.Build());
+        TestInputTopic<string, string> input = driver.CreateInputTopic("in", s_text, s_text);
+        Headers headers = new Headers()
+            .Add("kept", "1")
+            .Add("removed", "2")
+            .Add("kept", (byte[]?)null)
+            .Add("removed", Array.Empty<byte>());
+        (string, string?)[] consumed = [("kept", "1"), ("removed", "2"), ("kept", null), ("removed", "")];
+        input.Pipe("k", "bad", timestamp: 42, headers);
+        input.Pipe("k", "good", timestamp: 43, headers);
+
+        Record<string, string> dead = driver.CreateOutputTopic("dead", s_text, s_text).ReadAll().Single();
+        await Assert.That((dead.Key, dead.Value, dead.Timestamp)).IsEqualTo(("k", "bad", 42L));
+        await Assert.That(Describe(dead.Headers!)).IsEquivalentTo(consumed, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+
+        // The change reaches later steps, but not the headers the caller passed in.
+        Record<string, string> output = driver.CreateOutputTopic("out", s_text, s_text).ReadAll().Single();
+        await Assert.That(Describe(output.Headers!)).IsEquivalentTo(
+            [("kept", "1"), ("kept", null), ("added", "new")], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(Describe(headers)).IsEquivalentTo(consumed, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+
+        static (string, string?)[] Describe(Headers headers)
+        {
+            return headers.Select(static h => (h.Key, h.GetValueAsString())).ToArray();
+        }
+    }
+
+    [Test]
     public async Task Build_RejectsTopologiesThatCannotRun()
     {
         await Assert.That(() => new StreamsBuilder("bad name")).Throws<TopologyException>();

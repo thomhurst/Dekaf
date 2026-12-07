@@ -24,6 +24,11 @@ internal interface IRecordCollector
 }
 
 /// <summary>A consumed record before deserialization.</summary>
+/// <param name="headers">The headers given to serdes and processors, which can change them.</param>
+/// <param name="consumedHeaders">
+/// The headers as consumed, which a dead-letter record is written with. They must not share storage with
+/// <paramref name="headers"/> and are only read while the record is processed.
+/// </param>
 internal readonly struct RawRecord(
     ReadOnlyMemory<byte> key,
     bool keyIsNull,
@@ -31,7 +36,8 @@ internal readonly struct RawRecord(
     bool valueIsNull,
     long timestamp,
     long offset,
-    Headers? headers)
+    Headers? headers,
+    ReadOnlyMemory<Header> consumedHeaders = default)
 {
     public ReadOnlyMemory<byte> Key
     {
@@ -67,6 +73,31 @@ internal readonly struct RawRecord(
     {
         get;
     } = headers;
+
+    public ReadOnlyMemory<Header> ConsumedHeaders
+    {
+        get;
+    } = consumedHeaders;
+
+    /// <summary>
+    /// Copies headers whose values point into a fetch buffer. The buffer is reused once the batch is done, while
+    /// a record forwarded to a sink is read by the producer later. Records without headers allocate nothing.
+    /// </summary>
+    public static Headers? CopyHeaders(ReadOnlyMemory<Header> headers)
+    {
+        if (headers.IsEmpty)
+        {
+            return null;
+        }
+
+        var copy = new Headers(headers.Length);
+        foreach (ref readonly Header header in headers.Span)
+        {
+            copy.Add(header.Key, header.IsValueNull ? null : header.Value.ToArray());
+        }
+
+        return copy;
+    }
 }
 
 internal interface ISourceProcessor
@@ -380,7 +411,7 @@ internal sealed class StreamTask : IDisposable
                 record.Value.Span,
                 record.ValueIsNull,
                 record.Timestamp,
-                record.Headers);
+                RawRecord.CopyHeaders(record.ConsumedHeaders));
         }
     }
 }

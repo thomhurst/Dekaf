@@ -160,6 +160,60 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     }
 
     [Test]
+    public async Task DeadLetter_WritesTheConsumedHeadersAfterAProcessorChangedThem()
+    {
+        string input = await KafkaContainer.CreateTestTopicAsync();
+        string output = await KafkaContainer.CreateTestTopicAsync();
+        string deadLetter = await KafkaContainer.CreateTestTopicAsync();
+        var builder = new StreamsBuilder($"streams-dead-letter-{Guid.NewGuid():N}");
+        builder.OnError(_ => ErrorResponse.DeadLetter(deadLetter));
+        builder.Stream(input, Serializers.String, Serializers.String)
+            .Process("edit-headers", static () => new HeaderEditingProcessor())
+            .Select(static (_, value) => value == "bad" ? throw new FormatException() : value)
+            .ToTopic(output, Serializers.String, Serializers.String);
+
+        await using RunningApp app = Start(builder.Build());
+        await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .BuildAsync())
+        {
+            foreach (string value in (string[])["bad", "good"])
+            {
+                await producer.ProduceAsync(new ProducerMessage<string, string>
+                {
+                    Topic = input,
+                    Key = "k",
+                    Value = value,
+                    Headers = new Headers().Add("first", "1").Add("removed", "2").Add("last", "3")
+                });
+            }
+        }
+
+        await Assert.That(await ReadHeadersAsync(deadLetter, "bad")).IsEqualTo("first=1,removed=2,last=3");
+        await Assert.That(await ReadHeadersAsync(output, "good")).IsEqualTo("first=1,last=3,added=4");
+        await app.StopAsync();
+
+        async Task<string> ReadHeadersAsync(string topic, string expectedValue)
+        {
+            await using IKafkaConsumer<string, string> reader = await Kafka.CreateConsumer<string, string>()
+                .WithBootstrapServers(KafkaContainer.BootstrapServers)
+                .WithGroupId($"reader-{Guid.NewGuid():N}")
+                .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+                .WithIsolationLevel(IsolationLevel.ReadCommitted)
+                .BuildAsync();
+            reader.Subscribe(topic);
+
+            ConsumeResult<string, string> record = (await ConsumeMessagesAsync(reader, 1)).Single();
+            await Assert.That(record.Value).IsEqualTo(expectedValue);
+
+            // Trace headers depend on which listeners other tests registered, not on the topology.
+            return string.Join(',', record.Headers
+                .Where(static h => h.Key is not ("traceparent" or "tracestate"))
+                .Select(static h => $"{h.Key}={h.GetValueAsString()}"));
+        }
+    }
+
+    [Test]
     public async Task Restart_RestoresStateFromTheChangelogAndResumesAtTheCommittedOffsets()
     {
         string input = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
@@ -1567,6 +1621,22 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         public IWindowBytesStore CreateWindowStore(StateStoreContext context)
         {
             throw new NotSupportedException();
+        }
+    }
+
+    private sealed class HeaderEditingProcessor : IProcessor<string, string, string, string>
+    {
+        private IProcessorContext<string, string> _context = null!;
+
+        public void Init(IProcessorContext<string, string> context)
+        {
+            _context = context;
+        }
+
+        public void Process(in Record<string, string> record)
+        {
+            record.Headers!.Remove("removed").Add("added", "4");
+            _context.Forward(in record);
         }
     }
 

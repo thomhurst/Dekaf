@@ -149,7 +149,10 @@ public readonly struct ErrorResponse
     /// <summary>Skips the record and continues.</summary>
     public static ErrorResponse Continue => new(skip: true, deadLetterTopic: null);
 
-    /// <summary>Writes the record's original key and value to <paramref name="topic"/> and continues.</summary>
+    /// <summary>
+    /// Writes the record's original key, value, timestamp and headers to <paramref name="topic"/> and continues.
+    /// Headers that a processor added or removed before the failure do not change what is written.
+    /// </summary>
     public static ErrorResponse DeadLetter(string topic)
     {
         ArgumentException.ThrowIfNullOrEmpty(topic);
