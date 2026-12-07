@@ -1,0 +1,516 @@
+using System.Buffers;
+using System.Buffers.Binary;
+using System.Collections.Concurrent;
+using System.Diagnostics.Metrics;
+using System.Net;
+using System.Net.Sockets;
+using Dekaf.Diagnostics;
+using Dekaf.Errors;
+using Dekaf.Networking;
+using Dekaf.Protocol;
+using Dekaf.Protocol.Messages;
+using Dekaf.Security.Sasl;
+
+namespace Dekaf.Tests.Unit.Networking;
+
+public sealed partial class KafkaConnectionTests
+{
+    private const string Attempts = "dekaf.broker.connection.attempts";
+    private const string ConnectionFailures = "dekaf.broker.connection.failures";
+    private const string Disconnects = "dekaf.broker.disconnects";
+    private const string RequestTimeouts = "dekaf.broker.request.timeouts";
+    private const string RequestFailures = "dekaf.broker.request.failures";
+    private const string ThrottleDuration = "dekaf.broker.throttle.duration";
+
+    [Test]
+    [Timeout(30_000)]
+    public async Task BrokerMetrics_BrokerStopsWhileIdle_CountsDisconnectAndFailedReconnect(
+        CancellationToken cancellationToken)
+    {
+        using var metrics = new BrokerMetricsCapture();
+        using TcpListener listener = StartListener(out int port);
+        await using ConnectionPool pool = CreateMetricsPool(metrics.ClientId);
+        pool.RegisterBroker(7, "127.0.0.1", port);
+
+        Task<TcpClient> accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
+        _ = await pool.GetConnectionAsync(7, cancellationToken);
+        using (TcpClient client = await accept)
+        {
+            listener.Stop();
+        }
+
+        await metrics.WaitForAsync(Disconnects, cancellationToken);
+        await Assert.That(async () => await pool.GetConnectionAsync(7, cancellationToken)).Throws<Exception>();
+
+        await Assert.That(metrics.Describe(Attempts)).IsEquivalentTo(["7", "7"]);
+        await Assert.That(metrics.Describe(Disconnects)).IsEquivalentTo(["7 peer_closed"]);
+        await Assert.That(metrics.Describe(ConnectionFailures)).IsEquivalentTo(["7 transport"]);
+    }
+
+    [Test]
+    [Timeout(30_000)]
+    public async Task BrokerMetrics_BootstrapConnection_CountsForTheBrokerRegisteredAtItsEndpoint(
+        CancellationToken cancellationToken)
+    {
+        using var metrics = new BrokerMetricsCapture();
+        using TcpListener listener = StartListener(out int port);
+        await using ConnectionPool pool = CreateMetricsPool(metrics.ClientId);
+
+        Task<TcpClient> accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
+        _ = await pool.GetConnectionAsync("127.0.0.1", port, cancellationToken);
+        pool.RegisterBroker(3, "127.0.0.1", port);
+        (await accept).Dispose();
+        await metrics.WaitForAsync(Disconnects, cancellationToken);
+
+        await Assert.That(metrics.Describe(Attempts)).IsEquivalentTo(["-1"]);
+        await Assert.That(metrics.Describe(Disconnects)).IsEquivalentTo(["3 peer_closed"]);
+    }
+
+    [Test]
+    [Timeout(30_000)]
+    public async Task BrokerMetrics_HandshakeNeverAnswered_CountsFailedAttemptAsTimeout(
+        CancellationToken cancellationToken)
+    {
+        using var metrics = new BrokerMetricsCapture();
+        using TcpListener listener = StartListener(out int port);
+        await using ConnectionPool pool = CreateMetricsPool(metrics.ClientId, new ConnectionOptions
+        {
+            ConnectionTimeout = TimeSpan.FromMilliseconds(200),
+            ConnectionTimeoutMax = TimeSpan.FromMilliseconds(200)
+        });
+        pool.RegisterBroker(1, "127.0.0.1", port);
+
+        await Assert.That(async () => await pool.GetConnectionAsync(1, cancellationToken)).Throws<KafkaException>();
+
+        await Assert.That(metrics.Describe(ConnectionFailures)).IsNotEmpty();
+        await Assert.That(metrics.Describe(ConnectionFailures).Distinct()).IsEquivalentTo(["1 timeout"]);
+        await Assert.That(metrics.Describe(Disconnects)).IsEmpty();
+    }
+
+    [Test]
+    [Timeout(30_000)]
+    public async Task BrokerMetrics_IdleReap_CountsDisconnectAsIdle(CancellationToken cancellationToken)
+    {
+        using var metrics = new BrokerMetricsCapture();
+        using TcpListener listener = StartListener(out int port);
+        await using ConnectionPool pool = CreateMetricsPool(
+            metrics.ClientId,
+            new ConnectionOptions { ConnectionsMaxIdleMs = 0 });
+        pool.RegisterBroker(1, "127.0.0.1", port);
+        Task<TcpClient> accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
+        _ = await pool.GetConnectionAsync(1, cancellationToken);
+        using TcpClient client = await accept;
+
+        await Assert.That(await pool.ReapIdleConnectionsAsync()).IsEqualTo(1);
+
+        await Assert.That(metrics.Describe(Disconnects)).IsEquivalentTo(["1 idle"]);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(30_000)]
+    public async Task BrokerMetrics_UnansweredRequest_CountsOneTimeout(
+        bool pipelined,
+        CancellationToken cancellationToken)
+    {
+        using var metrics = new BrokerMetricsCapture();
+        using TcpListener listener = StartListener(out int port);
+        Task<TcpClient> accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
+        await using KafkaConnection connection = CreateMetricsConnection(
+            port, metrics.ClientId, new ConnectionOptions { RequestTimeout = TimeSpan.FromMilliseconds(200) });
+        await connection.ConnectAsync(cancellationToken);
+        using TcpClient client = await accept;
+
+        await Assert.That(async () => await SendApiVersionsAsync(connection, pipelined, cancellationToken))
+            .Throws<Exception>();
+
+        await Assert.That(metrics.Describe(RequestTimeouts)).IsEquivalentTo(["5"]);
+        await Assert.That(metrics.Describe(RequestFailures)).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(30_000)]
+    public async Task BrokerMetrics_ConnectionLostWithRequestInFlight_CountsTransportFailure(
+        bool pipelined,
+        CancellationToken cancellationToken)
+    {
+        using var metrics = new BrokerMetricsCapture();
+        using TcpListener listener = StartListener(out int port);
+        Task<TcpClient> accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
+        await using KafkaConnection connection = CreateMetricsConnection(port, metrics.ClientId);
+        await connection.ConnectAsync(cancellationToken);
+        using TcpClient client = await accept;
+
+        Task send = SendApiVersionsAsync(connection, pipelined, cancellationToken);
+        _ = await ReadRequestFrameAsync(client.GetStream(), cancellationToken);
+        client.Close();
+        await Assert.That(async () => await send).Throws<Exception>();
+
+        await Assert.That(metrics.Describe(RequestFailures)).IsEquivalentTo(["5 transport"]);
+        await Assert.That(metrics.Describe(RequestTimeouts)).IsEmpty();
+        await Assert.That(metrics.Describe(Disconnects)).IsEquivalentTo(["5 peer_closed"]);
+    }
+
+    // The pipelined path reports a request cancelled by teardown as a timeout to its caller, so the
+    // counters must look at what ended the request rather than at the exception.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(30_000)]
+    public async Task BrokerMetrics_ClientClosesWithRequestInFlight_CountsOnlyTheDisconnect(
+        bool pipelined,
+        CancellationToken cancellationToken)
+    {
+        using var metrics = new BrokerMetricsCapture();
+        using TcpListener listener = StartListener(out int port);
+        Task<TcpClient> accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
+        await using KafkaConnection connection = CreateMetricsConnection(port, metrics.ClientId);
+        await connection.ConnectAsync(cancellationToken);
+        using TcpClient client = await accept;
+
+        Task send = SendApiVersionsAsync(connection, pipelined, cancellationToken);
+        _ = await ReadRequestFrameAsync(client.GetStream(), cancellationToken);
+        await connection.DisposeAsync();
+        await Assert.That(async () => await send).Throws<Exception>();
+
+        await Assert.That(metrics.Describe(RequestFailures)).IsEmpty();
+        await Assert.That(metrics.Describe(RequestTimeouts)).IsEmpty();
+        await Assert.That(metrics.Describe(Disconnects)).IsEquivalentTo(["5 client_close"]);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(30_000)]
+    public async Task BrokerMetrics_CallerCancelsRequest_CountsNothing(
+        bool pipelined,
+        CancellationToken cancellationToken)
+    {
+        using var metrics = new BrokerMetricsCapture();
+        using TcpListener listener = StartListener(out int port);
+        Task<TcpClient> accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
+        await using KafkaConnection connection = CreateMetricsConnection(port, metrics.ClientId);
+        await connection.ConnectAsync(cancellationToken);
+        using TcpClient client = await accept;
+        using var callerCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+        Task send = SendApiVersionsAsync(connection, pipelined, callerCts.Token);
+        _ = await ReadRequestFrameAsync(client.GetStream(), cancellationToken);
+        await callerCts.CancelAsync();
+        await Assert.That(async () => await send).Throws<OperationCanceledException>();
+
+        await Assert.That(metrics.Describe(RequestFailures)).IsEmpty();
+        await Assert.That(metrics.Describe(RequestTimeouts)).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(30_000)]
+    public async Task BrokerMetrics_ThrottledResponse_RecordsThrottleSeconds(
+        bool pipelined,
+        CancellationToken cancellationToken)
+    {
+        using var metrics = new BrokerMetricsCapture();
+        using TcpListener listener = StartListener(out int port);
+        Task<TcpClient> accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
+        await using KafkaConnection connection = CreateMetricsConnection(port, metrics.ClientId);
+        await connection.ConnectAsync(cancellationToken);
+        using TcpClient client = await accept;
+
+        Task send = SendApiVersionsAsync(connection, pipelined, cancellationToken);
+        byte[] request = await ReadRequestFrameAsync(client.GetStream(), cancellationToken);
+        byte[] response = BuildApiVersionsV3ResponseFrame(BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4)));
+        // The frame ends with ThrottleTimeMs and one empty tagged-field byte.
+        BinaryPrimitives.WriteInt32BigEndian(response.AsSpan(response.Length - 5), 250);
+        await client.GetStream().WriteAsync(response, cancellationToken);
+        await send;
+
+        // The unthrottled handshake response records nothing.
+        BrokerMetricsCapture.Sample sample = metrics.Samples.Single(static sample => sample.Instrument == ThrottleDuration);
+        await Assert.That(sample.Value).IsEqualTo(0.25);
+        await Assert.That(sample.BrokerId).IsEqualTo(5);
+    }
+
+    [Test]
+    [Timeout(30_000)]
+    public async Task BrokerMetrics_RejectedReauthentication_CountsAuthenticationFailure(
+        CancellationToken cancellationToken)
+    {
+        using var metrics = new BrokerMetricsCapture();
+        using TcpListener listener = StartListener(out int port);
+        Task<TcpClient> accept = Task.Run(async () =>
+        {
+            TcpClient client = await listener.AcceptTcpClientAsync(cancellationToken);
+            await AnswerSaslExchangeAsync(client.GetStream(), ErrorCode.None, cancellationToken);
+            byte[] request = await ReadRequestFrameAsync(client.GetStream(), cancellationToken);
+            await client.GetStream().WriteAsync(
+                BuildApiVersionsV3ResponseFrame(BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4))),
+                cancellationToken);
+            return client;
+        }, cancellationToken);
+        await using KafkaConnection connection = CreateMetricsConnection(port, metrics.ClientId, new ConnectionOptions
+        {
+            SaslMechanism = SaslMechanism.Plain,
+            SaslUsername = "user",
+            SaslPassword = "password"
+        });
+        await connection.ConnectAsync(cancellationToken);
+        using TcpClient client = await accept;
+
+        Task reauthentication = connection.PerformReauthenticationAsync();
+        await AnswerSaslExchangeAsync(client.GetStream(), ErrorCode.SaslAuthenticationFailed, cancellationToken);
+        await Assert.That(async () => await reauthentication).Throws<AuthenticationException>();
+
+        await Assert.That(metrics.Describe(RequestFailures)).IsEquivalentTo(["5 authentication"]);
+        await Assert.That(metrics.Describe(Disconnects)).IsEquivalentTo(["5 authentication"]);
+    }
+
+    [Test]
+    [Timeout(30_000)]
+    public async Task BrokerMetrics_ThrowingListener_DoesNotBreakTheConnection(CancellationToken cancellationToken)
+    {
+        string clientId = $"throwing-{Guid.NewGuid():N}";
+        using var listener = new MeterListener
+        {
+            InstrumentPublished = static (instrument, meterListener) =>
+            {
+                if (instrument.Meter.Name == DekafDiagnostics.MeterName
+                    && instrument.Name.StartsWith("dekaf.broker.", StringComparison.Ordinal))
+                {
+                    meterListener.EnableMeasurementEvents(instrument);
+                }
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((_, _, tags, _) =>
+        {
+            if (BrokerMetricsCapture.HasClientId(tags, clientId))
+            {
+                throw new InvalidOperationException("listener failure");
+            }
+        });
+        listener.Start();
+        using TcpListener server = StartListener(out int port);
+        await using ConnectionPool pool = CreateMetricsPool(clientId);
+        pool.RegisterBroker(1, "127.0.0.1", port);
+
+        Task<TcpClient> accept = AcceptAndCompleteHandshakeAsync(server, cancellationToken);
+        IKafkaConnection connection = await pool.GetConnectionAsync(1, cancellationToken);
+        using TcpClient client = await accept;
+
+        await Assert.That(connection.IsConnected).IsTrue();
+        await connection.DisposeAsync();
+    }
+
+    [Test]
+    public async Task BrokerMetrics_Classification_MapsFailuresToBoundedErrorTypes()
+    {
+        await Assert.That(BrokerMetrics.ClassifyConnectionFailure(new AuthenticationException("rejected")))
+            .IsEqualTo("authentication");
+        await Assert.That(BrokerMetrics.ClassifyConnectionFailure(new DnsResolutionException("host", 9092)))
+            .IsEqualTo("dns");
+        await Assert.That(BrokerMetrics.ClassifyConnectionFailure(new BrokerVersionException("old")))
+            .IsEqualTo("unsupported_version");
+        await Assert.That(BrokerMetrics.ClassifyConnectionFailure(
+                new InvalidOperationException("wrapper", new SocketException((int)SocketError.ConnectionRefused))))
+            .IsEqualTo("transport");
+        await Assert.That(BrokerMetrics.ClassifyConnectionFailure(new InvalidOperationException("local")))
+            .IsEqualTo("_OTHER");
+
+        await Assert.That(BrokerMetrics.ClassifyRequestFailure(
+                new MalformedProtocolDataException("bad"), DisconnectReason.None))
+            .IsEqualTo("protocol");
+        await Assert.That(BrokerMetrics.ClassifyRequestFailure(
+                new ObjectDisposedException("connection"), DisconnectReason.IoError))
+            .IsEqualTo("transport");
+        await Assert.That(BrokerMetrics.ClassifyRequestFailure(
+                new InvalidOperationException("local"), DisconnectReason.None))
+            .IsNull();
+    }
+
+    private static TcpListener StartListener(out int port)
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        return listener;
+    }
+
+    private static ConnectionPool CreateMetricsPool(string clientId, ConnectionOptions? options = null)
+    {
+        return new(
+            clientId,
+            options,
+            loggerFactory: null,
+            connectionsPerBroker: 1,
+            responseBufferPool: ResponseBufferPool.Default,
+            startIdleConnectionReaper: false);
+    }
+
+    private static KafkaConnection CreateMetricsConnection(
+        int port,
+        string clientId,
+        ConnectionOptions? options = null)
+    {
+        return new(5, "127.0.0.1", port, clientId, options);
+    }
+
+    private static async Task SendApiVersionsAsync(
+        KafkaConnection connection,
+        bool pipelined,
+        CancellationToken cancellationToken)
+    {
+        var request = new ApiVersionsRequest { ClientSoftwareName = "test", ClientSoftwareVersion = "1.0" };
+        if (pipelined)
+        {
+            _ = await connection.SendPipelinedAsync<ApiVersionsRequest, ApiVersionsResponse>(request, 3, cancellationToken);
+            return;
+        }
+
+        _ = await connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(request, 3, cancellationToken);
+    }
+
+    private static async Task AnswerSaslExchangeAsync(
+        NetworkStream stream,
+        ErrorCode authenticateError,
+        CancellationToken cancellationToken)
+    {
+        byte[] handshake = await ReadRequestFrameAsync(stream, cancellationToken);
+        await stream.WriteAsync(BuildSaslHandshakeResponse(handshake), cancellationToken);
+        byte[] authenticate = await ReadRequestFrameAsync(stream, cancellationToken);
+        await stream.WriteAsync(BuildSaslAuthenticateResponse(authenticate, authenticateError), cancellationToken);
+    }
+
+    private static byte[] BuildSaslHandshakeResponse(byte[] request)
+    {
+        var body = new ArrayBufferWriter<byte>();
+        var writer = new KafkaProtocolWriter(body);
+        writer.WriteInt32(BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4)));
+        writer.WriteInt16((short)ErrorCode.None);
+        writer.WriteInt32(1);
+        writer.WriteString("PLAIN");
+        return PrefixLength(body.WrittenSpan);
+    }
+
+    private static byte[] BuildSaslAuthenticateResponse(byte[] request, ErrorCode errorCode)
+    {
+        var body = new ArrayBufferWriter<byte>();
+        var writer = new KafkaProtocolWriter(body);
+        writer.WriteInt32(BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4)));
+        writer.WriteEmptyTaggedFields();
+        writer.WriteInt16((short)errorCode);
+        writer.WriteCompactNullableString(null);
+        writer.WriteUnsignedVarInt(1);
+        writer.WriteInt64(0);
+        writer.WriteEmptyTaggedFields();
+        return PrefixLength(body.WrittenSpan);
+    }
+
+    private static byte[] PrefixLength(ReadOnlySpan<byte> body)
+    {
+        byte[] frame = new byte[sizeof(int) + body.Length];
+        BinaryPrimitives.WriteInt32BigEndian(frame, body.Length);
+        body.CopyTo(frame.AsSpan(sizeof(int)));
+        return frame;
+    }
+
+    /// <summary>Captures the broker instruments of one client, so parallel tests do not interfere.</summary>
+    private sealed class BrokerMetricsCapture : IDisposable
+    {
+        private readonly MeterListener _listener;
+        private readonly SemaphoreSlim _recorded = new(0);
+
+        public BrokerMetricsCapture()
+        {
+            _listener = new MeterListener
+            {
+                InstrumentPublished = static (instrument, listener) =>
+                {
+                    if (instrument.Meter.Name == DekafDiagnostics.MeterName
+                        && instrument.Name.StartsWith("dekaf.broker.", StringComparison.Ordinal))
+                    {
+                        listener.EnableMeasurementEvents(instrument);
+                    }
+                }
+            };
+            _listener.SetMeasurementEventCallback<long>((instrument, value, tags, _) => Record(instrument, value, tags));
+            _listener.SetMeasurementEventCallback<double>((instrument, value, tags, _) => Record(instrument, value, tags));
+            _listener.Start();
+        }
+
+        public string ClientId
+        {
+            get;
+        } = $"broker-metrics-{Guid.NewGuid():N}";
+
+        public ConcurrentQueue<Sample> Samples
+        {
+            get;
+        } = new();
+
+        public static bool HasClientId(ReadOnlySpan<KeyValuePair<string, object?>> tags, string clientId)
+        {
+            foreach (KeyValuePair<string, object?> tag in tags)
+            {
+                if (tag.Key == DekafDiagnostics.MessagingClientId && Equals(tag.Value, clientId))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        public string[] Describe(string instrument)
+        {
+            return Samples
+                .Where(sample => sample.Instrument == instrument)
+                .Select(static sample => $"{sample.BrokerId} {sample.Detail}".TrimEnd())
+                .ToArray();
+        }
+
+        public async Task WaitForAsync(string instrument, CancellationToken cancellationToken)
+        {
+            while (Samples.All(sample => sample.Instrument != instrument))
+            {
+                await _recorded.WaitAsync(cancellationToken);
+            }
+        }
+
+        public void Dispose()
+        {
+            _listener.Dispose();
+            _recorded.Dispose();
+        }
+
+        private void Record(Instrument instrument, double value, ReadOnlySpan<KeyValuePair<string, object?>> tags)
+        {
+            if (!HasClientId(tags, ClientId))
+            {
+                return;
+            }
+
+            object? brokerId = null;
+            object? detail = null;
+            foreach (KeyValuePair<string, object?> tag in tags)
+            {
+                if (tag.Key == DekafDiagnostics.DekafBrokerId)
+                {
+                    brokerId = tag.Value;
+                }
+                else if (tag.Key is BrokerMetrics.DisconnectReasonTag or DekafDiagnostics.ErrorType)
+                {
+                    detail = tag.Value;
+                }
+            }
+
+            Samples.Enqueue(new Sample(instrument.Name, value, brokerId, detail));
+            _recorded.Release();
+        }
+
+        public sealed record Sample(string Instrument, double Value, object? BrokerId, object? Detail);
+    }
+}
