@@ -207,14 +207,14 @@ By default the number of retries is unlimited and `WithDeliveryTimeout` bounds t
 
 ### WithCloseTimeout
 
-Maximum total time that disposing the producer can take:
+Time budget for disposing the producer:
 
 ```csharp
 .WithCloseTimeout(TimeSpan.FromSeconds(30)) // Default
 .WithCloseTimeout(TimeSpan.Zero)            // Wait without a limit
 ```
 
-Disposal spends up to 40% of this time flushing pending messages, then cancels what is still in flight. Call `FlushAsync` before disposing when delivery needs more time.
+Disposal spends up to 40% of this time flushing pending messages, then cancels what is still in flight. The budget is a target, not a strict deadline: cleanup still runs when the budget is used up, so disposal can take longer. Call `FlushAsync` before disposing when delivery needs more time.
 
 ## Batching Settings
 
@@ -540,7 +540,7 @@ Enable logging:
 | `WithMaxBlock` | 60000ms | Max time produce calls wait for metadata or buffer space |
 | `WithDeliveryTimeout` | 120000ms | Max time for delivery success or failure |
 | `WithRequestTimeout` | 15000ms (the client's request timeout for a producer created from a shared `KafkaClient`) | Per-request timeout; a timed-out batch is retried until the delivery timeout or the retry limit |
-| `WithCloseTimeout` | 30000ms | Max time for disposal; `TimeSpan.Zero` waits without a limit |
+| `WithCloseTimeout` | 30000ms | Time budget for disposal, not a strict deadline; `TimeSpan.Zero` waits without a limit |
 | `WithSocketSendBufferBytes` | OS default | TCP send buffer size |
 | `WithSocketReceiveBufferBytes` | OS default | TCP receive buffer size |
 | `UseTls` | false | Enable TLS |

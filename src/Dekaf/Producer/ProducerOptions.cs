@@ -538,7 +538,7 @@ public sealed class ProducerOptions
     } = 60000;
 
     /// <summary>
-    /// Maximum total time in milliseconds for producer disposal (close).
+    /// Time budget in milliseconds for producer disposal (close).
     /// The budget is split into two phases:
     /// <list type="bullet">
     ///   <item><description>
@@ -547,10 +547,11 @@ public sealed class ProducerOptions
     ///   </description></item>
     ///   <item><description>
     ///     <b>Forceful phase</b> (remaining time): cancels in-flight work and disposes
-    ///     broker senders, with sub-phase timeouts derived from the remaining budget so
-    ///     the total dispose time does not exceed this value.
+    ///     broker senders, with sub-phase timeouts derived from the remaining budget.
     ///   </description></item>
     /// </list>
+    /// The budget is a target, not a strict deadline: cleanup still runs when the budget is used up,
+    /// so disposal can take longer.
     /// Set to 0 for no timeout (wait indefinitely). Default is 30 seconds.
     /// </summary>
     public int CloseTimeoutMs

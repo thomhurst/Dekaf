@@ -1410,12 +1410,13 @@ public sealed class ProducerBuilder<TKey, TValue>
     }
 
     /// <summary>
-    /// Sets the maximum total time that disposing the producer can take. Default is 30 seconds.
+    /// Sets the time budget for disposing the producer. Default is 30 seconds.
     /// </summary>
     /// <remarks>
     /// Disposal spends up to 40% of this time flushing pending messages. It then cancels the work
     /// that is still in flight and releases resources in the time that is left, so messages that
-    /// were not delivered in the first phase can fail.
+    /// were not delivered in the first phase can fail. The budget is a target, not a strict
+    /// deadline: cleanup still runs when the budget is used up, so disposal can take longer.
     /// </remarks>
     /// <param name="timeout">
     /// The close timeout. Must be at least one millisecond, or <see cref="TimeSpan.Zero"/> to wait
