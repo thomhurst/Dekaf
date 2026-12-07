@@ -111,6 +111,8 @@ public static class Serializers
     /// <item>The returned memory is only valid while consuming the current message batch</item>
     /// <item>If you need to keep the data longer, copy it: <c>data.ToArray()</c></item>
     /// <item>Do not store references to the returned memory across consume iterations</item>
+    /// <item>In Dekaf.Streams, memory read from a state store is only valid until the next write to that store,
+    /// which can overwrite it in place. Copy it before the write to keep the previous value</item>
     /// </list>
     ///
     /// <para><b>Usage example:</b></para>

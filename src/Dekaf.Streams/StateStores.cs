@@ -18,6 +18,10 @@ public interface IReadOnlyKeyValueStore<TKey, TValue>
     }
 
     /// <summary>Reads the value of <paramref name="key"/>.</summary>
+    /// <remarks>
+    /// A value from a deserializer that does not copy, such as <see cref="Dekaf.Serialization.Serializers.RawBytes"/>,
+    /// is valid only until the next write to the store, for any key. Copy it to keep it longer.
+    /// </remarks>
     bool TryGet(TKey key, [MaybeNullWhen(false)] out TValue value);
 }
 
