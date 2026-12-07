@@ -93,7 +93,7 @@ The application starts and stops with the host and logs through the host's logge
 
 A topology is split into **subtopologies** wherever records pass through a repartition topic. Each subtopology runs as one **task** per input partition. A task owns its partitions, its processors and its own instance of every state store, and is executed by one thread at a time, so operators and stores need no locking.
 
-The group coordinator assigns tasks to the members of the group. Each processing thread of each instance is one member. To scale out, start more instances with the same application id, or raise `WithThreads`. When the assignment changes, a task is committed and closed where it was, then restored and resumed where it goes.
+The group coordinator assigns tasks to the members of the group. Each processing thread of each instance is one member. To scale out, start more instances with the same application id, or raise `WithThreads`. When the assignment changes, a thread finishes the record it is processing. A task that moves is then committed and closed where it was, and restored and resumed where it goes.
 
 A new application starts at the beginning of its input topics: a partition without a committed offset is read from its oldest record. After a restart, each partition continues at its committed offset. If retention deleted the record at that offset, processing continues at the oldest record that is still on the topic. The deleted records are not processed, and a warning is logged.
 

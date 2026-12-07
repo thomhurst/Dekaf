@@ -203,15 +203,8 @@ internal sealed partial class StreamThread
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            try
+            if (!await TryReconcileAsync(cancellationToken).ConfigureAwait(false))
             {
-                await ReconcileAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch (KafkaException exception) when (IsRecoverable(exception))
-            {
-                // A coordinator move, a broker restart or a lost membership: drop what we hold and converge again.
-                LogReconcileFailed(exception, ThreadName);
-                await AbortAndResetAsync(cancellationToken).ConfigureAwait(false);
                 continue;
             }
 
@@ -258,7 +251,6 @@ internal sealed partial class StreamThread
 
         string topic = batch.Topic;
         int source = task.SourceIndex(topic);
-        long processed = 0;
         foreach (ConsumeRawRecord record in batch)
         {
             // The rest of the batch is not committed, so it is read again after a restart.
@@ -296,7 +288,7 @@ internal sealed partial class StreamThread
             task.NextOffsets[source] = record.Offset + 1;
             task.Dirty = true;
             _dirty = true;
-            processed++;
+            _uncommittedRecords++;
 
             if (_collector.HasPending)
             {
@@ -307,18 +299,23 @@ internal sealed partial class StreamThread
             // checked after each one. The tick count is coarse but cheap to read. It is measured from the first
             // uncommitted record, not the last commit: otherwise the first record after an idle period would
             // commit alone. A failed commit dropped the task this batch belongs to.
-            if (Environment.TickCount64 - _uncommittedSinceMs >= _commitIntervalMs)
+            if (Environment.TickCount64 - _uncommittedSinceMs >= _commitIntervalMs
+                && !await CommitAsync(cancellationToken).ConfigureAwait(false))
             {
-                _uncommittedRecords += processed;
-                processed = 0;
-                if (!await CommitAsync(cancellationToken).ConfigureAwait(false))
-                {
-                    return;
-                }
+                return;
+            }
+
+            // The new owner of a task waits until it is given up here, so a changed assignment is not left until
+            // the end of the batch. If this batch's task was closed, even if it was then created again, the rest
+            // is read again from the committed offset by whichever member owns the task.
+            if (!ReferenceEquals(_member.Snapshot, _seenSnapshot)
+                && (!await TryReconcileAsync(cancellationToken).ConfigureAwait(false)
+                    || !_tasks.TryGetValue(task.Id, out ActiveTask? current)
+                    || !ReferenceEquals(current, task)))
+            {
+                return;
             }
         }
-
-        _uncommittedRecords += processed;
     }
 
     // Header values point into the fetch buffer, which is reused once the batch is done, while a record
@@ -337,6 +334,25 @@ internal sealed partial class StreamThread
         }
 
         return copy;
+    }
+
+    /// <summary>
+    /// Reconciles, and returns false when that failed in a way that can be retried; every task was then dropped.
+    /// </summary>
+    private async ValueTask<bool> TryReconcileAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await ReconcileAsync(cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (KafkaException exception) when (IsRecoverable(exception))
+        {
+            // A coordinator move, a broker restart or a lost membership: drop what we hold and converge again.
+            LogReconcileFailed(exception, ThreadName);
+            await AbortAndResetAsync(cancellationToken).ConfigureAwait(false);
+            return false;
+        }
     }
 
     /// <summary>

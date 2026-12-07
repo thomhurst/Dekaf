@@ -1304,6 +1304,109 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     }
 
     [Test]
+    [Arguments(ProcessingGuarantee.ExactlyOnce, 0)]
+    [Arguments(ProcessingGuarantee.ExactlyOnce, 1)]
+    [Arguments(ProcessingGuarantee.AtLeastOnce, 0)]
+    [Arguments(ProcessingGuarantee.AtLeastOnce, 1)]
+    public async Task Rebalance_InTheMiddleOfABatch_MovesTheTaskBeforeTheBatchEnds(
+        ProcessingGuarantee guarantee,
+        int heldPartition,
+        CancellationToken cancellationToken)
+    {
+        // The assignor decides which task moves, so the batch belongs to each partition in turn: in one case its
+        // task moves, in the other it stays.
+        const int HoldAt = 10;
+        const int RecordsPerPartition = 300;
+        const int Limit = 150;
+        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string applicationId = $"streams-move-{Guid.NewGuid():N}";
+        var first = new ConcurrentQueue<string>();
+        var second = new ConcurrentQueue<string>();
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var moved = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+
+        Topology Build(Action<string> process)
+        {
+            var builder = new StreamsBuilder(applicationId);
+            builder.Stream(input, Serializers.String, Serializers.String)
+                .Peek((_, value) => process(value))
+                .ToTopic(output, Serializers.String, Serializers.String);
+            return builder.Build();
+        }
+
+        void ProcessFirst(string value)
+        {
+            first.Enqueue(value);
+            if (first.Count == HoldAt)
+            {
+                // Hold this record until the coordinator has changed the assignment.
+                reached.SetResult();
+                if (!release.Wait(s_timeout, cancellationToken))
+                {
+                    throw new TimeoutException("The test did not release the record.");
+                }
+            }
+            else if (first.Count > HoldAt && !moved.Task.IsCompleted)
+            {
+                Thread.Sleep(100);
+            }
+        }
+
+        void ProcessSecond(string value)
+        {
+            second.Enqueue(value);
+            moved.TrySetResult(first.Count);
+        }
+
+        static string[] Values(int partition)
+        {
+            return [.. Enumerable.Range(0, RecordsPerPartition).Select(i => $"p{partition}-{i}")];
+        }
+
+        await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await WaitForGroupCoordinatorAsync(admin, applicationId, cancellationToken);
+        await ProduceToPartitionAsync(input, heldPartition, Values(heldPartition));
+        await using RunningApp firstApp = Start(Build(ProcessFirst), b => b.WithProcessingGuarantee(guarantee));
+        try
+        {
+            await reached.Task.WaitAsync(s_timeout, cancellationToken);
+
+            // Written only now, so the first instance has not processed any of them if this partition moves.
+            await ProduceToPartitionAsync(input, 1 - heldPartition, Values(1 - heldPartition));
+            await using RunningApp secondApp = Start(Build(ProcessSecond), b => b.WithProcessingGuarantee(guarantee));
+            await TestWait.WaitForConditionAsync(
+                async () =>
+                {
+                    Admin.StreamsGroupDescription group = (await admin.DescribeStreamsGroupsAsync([applicationId]))[applicationId];
+                    return group.Members.Select(static member => member.Assignment.ActiveTasks.Sum(static tasks => tasks.Partitions.Count)).ToArray();
+                },
+                static tasks => tasks.Length == 2 && tasks.All(static count => count <= 1),
+                maxRetries: 60,
+                description: "the coordinator takes a task from the first instance",
+                formatObserved: static tasks => $"[{string.Join(", ", tasks)}]");
+            release.Set();
+
+            // The new owner is told with its next heartbeat, up to five seconds after the task was given up.
+            int processedBeforeMove = await moved.Task.WaitAsync(s_timeout, cancellationToken);
+            await Assert.That(processedBeforeMove).IsLessThan(Limit);
+
+            string[] expected = [.. Values(0), .. Values(1)];
+            List<(string Key, string Value)> committed = await ReadAsync(output, Serializers.String, records => records.Count == expected.Length);
+            await firstApp.StopAsync();
+            await secondApp.StopAsync();
+
+            await Assert.That(committed.Select(static record => record.Value)).IsEquivalentTo(expected);
+            await Assert.That(first.Concat(second)).IsEquivalentTo(expected);
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+
+    [Test]
     public async Task TwoThreads_RunAsTwoMembersOfOneInstance()
     {
         string input = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
@@ -1534,6 +1637,23 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
             static deleted => deleted,
             maxRetries: 60,
             description: "the broker accepts deleting records");
+    }
+
+    private async Task ProduceToPartitionAsync(string topic, int partition, string[] values)
+    {
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .BuildAsync();
+        foreach (string value in values)
+        {
+            await producer.ProduceAsync(new ProducerMessage<string, string>
+            {
+                Topic = topic,
+                Partition = partition,
+                Key = "k",
+                Value = value
+            });
+        }
     }
 
     /// <summary>Reads committed output until the latest value per key satisfies <paramref name="done"/>.</summary>
