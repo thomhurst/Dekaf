@@ -404,7 +404,7 @@ Common builder options beyond the connection/TLS/SASL settings shared with other
 | `WithShareAcquireMode` | `BatchOptimized` | `BatchOptimized` acquires along producer batch boundaries; `RecordLimit` strictly caps at `MaxPollRecords` (`share.acquire.mode`) |
 | `WithMaxPollRecords` | 500 | Maximum records per poll |
 | `WithFetchMinBytes` / `WithFetchMaxBytes` | 1 / 50 MiB | Broker fetch accumulation bounds |
-| `WithMaxPartitionFetchBytes` | 1 MiB | Per-partition fetch cap |
+| `WithMaxPartitionFetchBytes` | 1 MiB | Per-partition fetch cap for ShareFetch version 0 (Kafka 4.0 early access) only. No effect on Kafka 4.1 and later; use `WithFetchMaxBytes` to limit the whole fetch response |
 | `WithFetchMaxWaitMs` | 200 | Max broker wait in milliseconds for `FetchMinBytes`; 0 makes the broker answer immediately |
 | `WithSessionTimeoutMs` | 45000 | Coordinator removes the member without a heartbeat within this window |
 | `WithHeartbeatIntervalMs` | 3000 | Initial heartbeat interval (broker may adjust) |
