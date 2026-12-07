@@ -525,6 +525,69 @@ public class ConsumerBuilderValidationTests
     }
 
     [Test]
+    [Arguments(1)]
+    [Arguments(int.MaxValue)]
+    public async Task WithRequestTimeout_ValidBoundary_SetsOptions(int milliseconds)
+    {
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers("localhost:9092")
+            .WithRequestTimeout(TimeSpan.FromMilliseconds(milliseconds))
+            .Build();
+
+        await Assert.That(GetConsumerOptions(consumer).RequestTimeoutMs).IsEqualTo(milliseconds);
+    }
+
+    [Test]
+    public async Task WithRequestTimeout_OutsideMillisecondRange_ThrowsArgumentOutOfRangeException()
+    {
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+
+        TimeSpan[] outOfRange = [TimeSpan.Zero, TimeSpan.FromMilliseconds(-1), TimeSpan.FromTicks(1), TimeSpan.FromMilliseconds((double)int.MaxValue + 1)];
+        foreach (TimeSpan value in outOfRange)
+        {
+            await Assert.That(() => builder.WithRequestTimeout(value)).Throws<ArgumentOutOfRangeException>();
+        }
+    }
+
+    [Test]
+    [Arguments(0, 0)]
+    [Arguments(65_536, 1_048_576)]
+    public async Task WithSocketBufferBytes_ValidValues_SetOptions(int sendBytes, int receiveBytes)
+    {
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers("localhost:9092")
+            .WithSocketSendBufferBytes(sendBytes)
+            .WithSocketReceiveBufferBytes(receiveBytes)
+            .Build();
+
+        ConsumerOptions options = GetConsumerOptions(consumer);
+        await Assert.That(options.SocketSendBufferBytes).IsEqualTo(sendBytes);
+        await Assert.That(options.SocketReceiveBufferBytes).IsEqualTo(receiveBytes);
+    }
+
+    [Test]
+    public async Task WithSocketBufferBytes_Negative_ThrowArgumentOutOfRangeException()
+    {
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+
+        await Assert.That(() => builder.WithSocketSendBufferBytes(-1)).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => builder.WithSocketReceiveBufferBytes(-1)).Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
+    public async Task WithoutRequestTimeoutOrSocketBufferBytes_KeepsTheDefaults()
+    {
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers("localhost:9092")
+            .Build();
+
+        ConsumerOptions options = GetConsumerOptions(consumer);
+        await Assert.That(options.RequestTimeoutMs).IsEqualTo(30_000);
+        await Assert.That(options.SocketSendBufferBytes).IsEqualTo(0);
+        await Assert.That(options.SocketReceiveBufferBytes).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task WithDefaultApiTimeout_SetsOptions()
     {
         await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()

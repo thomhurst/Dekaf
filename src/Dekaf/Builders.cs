@@ -3502,11 +3502,30 @@ public sealed class ConsumerBuilder<TKey, TValue>
         return this;
     }
 
-    internal ConsumerBuilder<TKey, TValue> WithRequestTimeout(TimeSpan timeout)
+    /// <summary>
+    /// Sets how long the consumer waits for a broker to answer a request, Kafka's
+    /// <c>request.timeout.ms</c>. Default is 30 seconds.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// This value also bounds fetching committed offsets and resolving start positions from the
+    /// offset reset policy, including their retries, and the request that leaves the group on
+    /// unsubscribe. Keep it longer than the fetch wait
+    /// (<see cref="WithFetchMaxWait"/>), because a broker with no new records holds a fetch request
+    /// open for that long.
+    /// </para>
+    /// <para>
+    /// On a consumer created from a shared <see cref="KafkaClient"/>, the client's request timeout
+    /// (<see cref="KafkaClientBuilder.WithRequestTimeout"/>) applies to each request, and this value
+    /// only bounds the offset and leave operations above.
+    /// </para>
+    /// </remarks>
+    /// <param name="timeout">The request timeout. Must be at least one millisecond.</param>
+    public ConsumerBuilder<TKey, TValue> WithRequestTimeout(TimeSpan timeout)
     {
-        if (timeout <= TimeSpan.Zero)
+        if (timeout < TimeSpan.FromMilliseconds(1))
         {
-            throw new ArgumentOutOfRangeException(nameof(timeout), "Request timeout must be positive");
+            throw new ArgumentOutOfRangeException(nameof(timeout), "Request timeout must be at least one millisecond");
         }
 
         ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout.TotalMilliseconds, int.MaxValue, nameof(timeout));
@@ -3525,7 +3544,16 @@ public sealed class ConsumerBuilder<TKey, TValue>
         return this;
     }
 
-    internal ConsumerBuilder<TKey, TValue> WithSocketSendBufferBytes(int bytes)
+    /// <summary>
+    /// Sets the socket send buffer size in bytes, Kafka's <c>send.buffer.bytes</c>.
+    /// Default is 0, which uses the operating system's default.
+    /// </summary>
+    /// <param name="bytes">The send buffer size in bytes. Cannot be negative. Set to 0 to use the system default.</param>
+    /// <exception cref="InvalidOperationException">
+    /// The consumer is created from a shared <see cref="KafkaClient"/>. Use
+    /// <see cref="KafkaClientBuilder.WithSocketSendBufferBytes"/> instead.
+    /// </exception>
+    public ConsumerBuilder<TKey, TValue> WithSocketSendBufferBytes(int bytes)
     {
         ThrowIfClientOwnedConnectionSettings();
         ArgumentOutOfRangeException.ThrowIfNegative(bytes);
@@ -3533,7 +3561,17 @@ public sealed class ConsumerBuilder<TKey, TValue>
         return this;
     }
 
-    internal ConsumerBuilder<TKey, TValue> WithSocketReceiveBufferBytes(int bytes)
+    /// <summary>
+    /// Sets the socket receive buffer size in bytes, Kafka's <c>receive.buffer.bytes</c>.
+    /// Default is 0, which uses the operating system's default.
+    /// A larger buffer can improve fetch throughput, for example on a link with high latency.
+    /// </summary>
+    /// <param name="bytes">The receive buffer size in bytes. Cannot be negative. Set to 0 to use the system default.</param>
+    /// <exception cref="InvalidOperationException">
+    /// The consumer is created from a shared <see cref="KafkaClient"/>. Use
+    /// <see cref="KafkaClientBuilder.WithSocketReceiveBufferBytes"/> instead.
+    /// </exception>
+    public ConsumerBuilder<TKey, TValue> WithSocketReceiveBufferBytes(int bytes)
     {
         ThrowIfClientOwnedConnectionSettings();
         ArgumentOutOfRangeException.ThrowIfNegative(bytes);
