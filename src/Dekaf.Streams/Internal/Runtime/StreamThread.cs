@@ -428,10 +428,10 @@ internal sealed partial class StreamThread
         _seenSnapshot = snapshot;
     }
 
-    private void ObserveStatus(IReadOnlyList<StreamsGroupStatus> statuses)
+    internal void ObserveStatus(IReadOnlyList<StreamsGroupStatus> statuses)
     {
         string description = "";
-        bool onlyMissingInternalTopics = true;
+        bool endsByItself = true;
         foreach (StreamsGroupStatus status in statuses)
         {
             switch (status.Code)
@@ -439,26 +439,29 @@ internal sealed partial class StreamThread
                 case StreamsGroupStatusCode.StaleTopology:
                     throw new StreamsException(
                         $"The topology of application '{_topology.ApplicationId}' differs from the one the group runs: " +
-                        $"{status.StatusDetail}. Kafka does not support changing the topology of a running streams group; " +
+                        $"{status.StatusDetail.TrimEnd('.')}. Kafka does not support changing the topology of a running streams group; " +
                         "use a new application id, or stop every instance and delete the group first.");
                 case StreamsGroupStatusCode.ShutdownApplication:
                     throw new StreamsException(
                         $"Another member requested shutdown of application '{_topology.ApplicationId}'.");
                 default:
-                    description += $"{status.Code}: {status.StatusDetail}. ";
-                    onlyMissingInternalTopics &= status.Code == StreamsGroupStatusCode.MissingInternalTopics;
+                    // Some details from the coordinator end with a period and some do not.
+                    string separator = description.Length == 0 ? "" : " ";
+                    description += $"{separator}{status.Code}: {status.StatusDetail.TrimEnd('.')}.";
+                    endsByItself &= status.Code is StreamsGroupStatusCode.MissingInternalTopics or StreamsGroupStatusCode.AssignmentDelayed;
                     break;
             }
         }
 
-        // The coordinator assigns nothing until these are resolved, so say why the instance is idle. Missing
-        // internal topics are normal on first start: the coordinator is creating them.
+        // The coordinator assigns nothing until these are resolved, so say why the instance is idle. Two are
+        // normal at a start and end by themselves: the coordinator is creating the internal topics, or it waits
+        // for more members before it assigns.
         if (description != _lastStatus)
         {
             _lastStatus = description;
             if (description.Length > 0)
             {
-                if (onlyMissingInternalTopics)
+                if (endsByItself)
                 {
                     LogGroupNotReady(ThreadName, description);
                 }
