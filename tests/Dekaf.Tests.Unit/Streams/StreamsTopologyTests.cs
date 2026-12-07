@@ -699,6 +699,18 @@ public sealed class StreamsTopologyTests
     }
 
     [Test]
+    public async Task OnError_AfterBuildIsRejected()
+    {
+        var builder = new StreamsBuilder("app");
+        builder.Stream("in", s_text, s_long).ToTopic("out", s_text, s_long);
+        builder.Build();
+
+        await Assert.That(() => builder.OnError(static _ => ErrorResponse.Continue))
+            .Throws<TopologyException>()
+            .WithMessage("The topology is already built.");
+    }
+
+    [Test]
     public async Task ToStreamsGroupTopology_DescribesInternalTopicsAndTheProcessingGraph()
     {
         var builder = new StreamsBuilder("app");

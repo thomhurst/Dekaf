@@ -68,9 +68,11 @@ public sealed class StreamsBuilder
     /// not written to a dead-letter topic a second time.
     /// </para>
     /// </remarks>
+    /// <exception cref="TopologyException">The topology is already built.</exception>
     public StreamsBuilder OnError(Func<ProcessingError, ErrorResponse> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
+        ThrowIfBuilt();
         _errorHandler = handler;
         return this;
     }
@@ -89,11 +91,7 @@ public sealed class StreamsBuilder
 
     internal TNode Add<TNode>(TNode node) where TNode : GraphNode
     {
-        if (_built)
-        {
-            throw new TopologyException("The topology is already built.");
-        }
-
+        ThrowIfBuilt();
         node.Id = _nodes.Count;
         _nodes.Add(node);
         return node;
@@ -114,6 +112,14 @@ public sealed class StreamsBuilder
         }
 
         return name;
+    }
+
+    private void ThrowIfBuilt()
+    {
+        if (_built)
+        {
+            throw new TopologyException("The topology is already built.");
+        }
     }
 
     private void RegisterSourceTopic(string topic)
