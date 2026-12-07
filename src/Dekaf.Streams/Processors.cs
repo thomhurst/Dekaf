@@ -45,6 +45,11 @@ public interface IProcessorContext<TKeyOut, TValueOut> : IForwarder<TKeyOut, TVa
 public interface IValueState<TState>
 {
     /// <summary>Reads the state of the current key.</summary>
+    /// <remarks>
+    /// A value from a deserializer that does not copy, such as <see cref="Dekaf.Serialization.Serializers.RawBytes"/>,
+    /// is valid only until the next write to the store: <see cref="Set"/> or <see cref="Clear"/>. Copy it to keep
+    /// it longer.
+    /// </remarks>
     bool TryGet([MaybeNullWhen(false)] out TState value);
 
     /// <summary>Replaces the state of the current key.</summary>

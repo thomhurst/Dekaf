@@ -186,4 +186,27 @@ sealed class RunningTotal : IProcessor<string, long, string, long>
 }
 ```
 
+A value read from a state store with a deserializer that does not copy, such as `Serializers.RawBytes`, is valid only until the next write to that store, for any key. The write can overwrite the value in place. This applies to `TryGet` in both forms. To keep the previous value, copy it before you write:
+
+```csharp
+using Dekaf.Serialization;
+using Dekaf.Streams;
+
+var topology = new StreamsBuilder("readings");
+topology.Stream("readings", Serializers.String, Serializers.RawBytes)
+    .Process<ReadOnlyMemory<byte>, string, ReadOnlyMemory<byte>>(
+        "previous-reading",
+        Serializers.RawBytes,
+        static (in Record<string, ReadOnlyMemory<byte>> record, IValueState<ReadOnlyMemory<byte>> last, IForwarder<string, ReadOnlyMemory<byte>> output) =>
+        {
+            byte[]? previous = last.TryGet(out var stored) ? stored.ToArray() : null;
+            last.Set(record.Value);
+            if (previous is not null)
+            {
+                output.Forward(record.WithValue<ReadOnlyMemory<byte>>(previous));
+            }
+        })
+    .ToTopic("previous-readings", Serializers.String, Serializers.RawBytes);
+```
+
 One processor instance is created per task. A processor may emit any key, so its output counts as not partitioned by key: call `Repartition` before a keyed operator.
