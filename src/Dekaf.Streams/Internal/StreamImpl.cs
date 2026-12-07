@@ -173,12 +173,18 @@ internal sealed class StreamImpl<TKey, TValue>(
         StoreDefinition[] stores)
     {
         builder.RegisterName(name);
+
+        // One store may share the processor's name, which is already registered.
+        bool processorNameUsedByStore = false;
         foreach (StoreDefinition store in stores)
         {
-            if (store.Name != name)
+            if (store.Name == name && !processorNameUsedByStore)
             {
-                builder.RegisterName(store.Name);
+                processorNameUsedByStore = true;
+                continue;
             }
+
+            builder.RegisterName(store.Name);
         }
 
         var processor = new ProcessorNode<TKey, TValue, TKeyOut, TValueOut>(name, builder.ApplicationId, factory, stores);
