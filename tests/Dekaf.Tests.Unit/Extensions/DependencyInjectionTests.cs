@@ -1319,7 +1319,7 @@ public class DependencyInjectionTests
 
         await Assert.That(() => services.AddDekaf(builder => builder.AddProducer<string, string>(options)))
             .Throws<ArgumentOutOfRangeException>()
-            .WithMessageContaining("Partitioner availability timeout cannot be negative");
+            .WithMessageContaining("Partitioner availability timeout must be zero (disabled) or at least one millisecond");
     }
 
     [Test]
@@ -1335,7 +1335,7 @@ public class DependencyInjectionTests
         await Assert.That(() => services.AddDekaf(builder =>
                 builder.AddProducer<string, string>(configuration.GetSection("Kafka"))))
             .Throws<ArgumentOutOfRangeException>()
-            .WithMessageContaining("Partitioner availability timeout cannot be negative");
+            .WithMessageContaining("Partitioner availability timeout must be zero (disabled) or at least one millisecond");
     }
 
     [Test]

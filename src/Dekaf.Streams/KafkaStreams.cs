@@ -193,9 +193,10 @@ public sealed class KafkaStreamsBuilder
     /// shorter than the commit interval (<see cref="WithCommitInterval"/>). After a crash,
     /// the broker aborts the instance's open transaction once this time has passed.
     /// </summary>
+    /// <param name="timeout">The transaction timeout. Must be at least one millisecond.</param>
     public KafkaStreamsBuilder WithTransactionTimeout(TimeSpan timeout)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(timeout, TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfLessThan(timeout, TimeSpan.FromMilliseconds(1));
         _transactionTimeout = timeout;
         return this;
     }

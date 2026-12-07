@@ -600,6 +600,42 @@ public sealed class ConsumerPauseResumeCacheTests
     }
 
     [Test]
+    public async Task DirectPausedDelay_ResumePublishedBeforeVersionCapture_CompletesWithoutCancellation()
+    {
+        // Resume publishes its version, then updates the partition cache, then wakes the waiter.
+        // A fetch that starts in between captures the new version with the stale all-paused cache.
+        var partition = new TopicPartition(PrefetchedTopic, 0);
+        await using KafkaConsumer<string, string> consumer = CreatePrefetchedConsumer(CreatePendingFetch(partition, 10, 1));
+        consumer.Pause(partition);
+        int version = (int)GetField("_pausedSnapshotVersion").GetValue(consumer)!;
+        Func<int, CancellationTokenSource, CancellationToken, ValueTask> delay = typeof(KafkaConsumer<string, string>)
+            .GetMethod("DelayPausedDirectFetchAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .CreateDelegate<Func<int, CancellationTokenSource, CancellationToken, ValueTask>>(consumer);
+        Action wake = typeof(KafkaConsumer<string, string>)
+            .GetMethod("WakePausedDirectFetch", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .CreateDelegate<Action>(consumer);
+
+        // The delay can elapse before the wake on a starved thread pool; repeat until the wake lands first.
+        bool woken = false;
+        while (!woken)
+        {
+            using var consumeSource = new CancellationTokenSource();
+            try
+            {
+                ValueTask wait = delay(version, consumeSource, CancellationToken.None);
+                woken = !wait.IsCompleted;
+                wake();
+                await wait;
+                await Assert.That(consumeSource.IsCancellationRequested).IsTrue();
+            }
+            finally
+            {
+                GetField("_pausedDirectFetchCancellationSource").SetValue(consumer, null);
+            }
+        }
+    }
+
+    [Test]
     public async Task ConsumeOneAsync_ResumeDuringDirectPausedDelay_WakesRetainedRecord()
     {
         var partition = new TopicPartition(PrefetchedTopic, 0);

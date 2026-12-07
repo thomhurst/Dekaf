@@ -12491,7 +12491,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         lock (_pausedDirectFetchCancellationSourceLock)
         {
-            _pausedDirectFetchCancellationSource?.Cancel();
+            CancellationTokenSource? consumeCts = _pausedDirectFetchCancellationSource;
+
+            // Taking the source marks this cancellation as a wake. Clear it before Cancel,
+            // which can run the waiter's continuation inline.
+            Volatile.Write(ref _pausedDirectFetchCancellationSource, null);
+            consumeCts?.Cancel();
         }
     }
 
@@ -14326,7 +14331,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
 
         // Resume may publish before the waiter is visible. The version check closes
-        // that race; a later Resume cancels consumeCts through the published field.
+        // that race; a later Resume takes the published field and cancels consumeCts.
+        // The version cannot identify that wake: Resume publishes it before updating the
+        // partition cache, so this fetch can already have captured the new version.
         if (Volatile.Read(ref _pausedSnapshotVersion) != pausedSnapshotVersion)
         {
             return;
@@ -14336,7 +14343,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         var delay = Task.Delay(AllPartitionsPausedDelayMs, consumeCts.Token);
         await delay.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         if (delay.IsCanceled && (cancellationToken.IsCancellationRequested
-            || Volatile.Read(ref _pausedSnapshotVersion) == pausedSnapshotVersion))
+            || ReferenceEquals(Volatile.Read(ref _pausedDirectFetchCancellationSource), consumeCts)))
         {
             // Propagate caller/shutdown cancellation. Resume only wakes the delay;
             // avoid constructing and throwing an exception for that routine signal.
@@ -14350,7 +14357,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             await Task.Delay(AllPartitionsPausedDelayMs, consumeCts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested
-            && Volatile.Read(ref _pausedSnapshotVersion) != pausedSnapshotVersion)
+            && !ReferenceEquals(Volatile.Read(ref _pausedDirectFetchCancellationSource), consumeCts))
         {
             // Resume is a control-plane wake, not caller cancellation.
         }
