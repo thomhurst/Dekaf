@@ -6,15 +6,22 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 /// <summary>
 /// Compares allocation-free batch offset staging with the equivalent explicit single-offset loop.
 /// Setup pre-populates every dictionary key so measurements cover steady-state updates only.
+/// One operation stores <see cref="PartitionCount"/> offsets in one consumer. The time of the same
+/// code depends on where a consumer's objects are in memory, by up to about 25%, and that does not
+/// change during a process. Each invocation therefore stores in several consumers, so a process
+/// measures their average and not one placement.
 /// </summary>
 [MemoryDiagnoser]
 [ShortRunJob]
 public class OffsetStoreBenchmarks
 {
-    private IKafkaConsumer<byte[], byte[]> _consumer = null!;
-    private TopicPartitionOffset[] _offsets = null!;
-    private IReadOnlyList<TopicPartitionOffset> _offsetList = null!;
-    private StructOffsetList _structOffsets;
+    private const int ConsumerCount = 8;
+
+    // Consecutive passes keep the data of the current consumer in the L1 cache, as with one consumer.
+    private const int PassesPerConsumer = 16;
+    private const int OperationsPerInvoke = ConsumerCount * PassesPerConsumer;
+
+    private Target[] _targets = null!;
 
     [Params(1, 8, 64)]
     public int PartitionCount
@@ -25,57 +32,108 @@ public class OffsetStoreBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        _consumer = Kafka.CreateConsumer<byte[], byte[]>()
-            .WithBootstrapServers("localhost:9092")
-            .Build();
-        _offsets = new TopicPartitionOffset[PartitionCount];
-        for (int partition = 0; partition < _offsets.Length; partition++)
+        _targets = new Target[ConsumerCount];
+        for (int index = 0; index < _targets.Length; index++)
         {
-            _offsets[partition] = new TopicPartitionOffset("offset-store-benchmark", partition, 42, leaderEpoch: 3);
+            _targets[index] = new Target(PartitionCount);
         }
-
-        _offsetList = _offsets.ToList();
-        _structOffsets = new StructOffsetList(_offsets);
-        _consumer.StoreOffsets(_offsets);
     }
 
     [GlobalCleanup]
-    public ValueTask Cleanup()
+    public async ValueTask Cleanup()
     {
-        return _consumer.DisposeAsync();
-    }
-
-    [Benchmark(Baseline = true)]
-    public void RepeatedSingle()
-    {
-        for (int index = 0; index < _offsets.Length; index++)
+        foreach (Target target in _targets)
         {
-            _consumer.StoreOffset(_offsets[index]);
+            await target.Consumer.DisposeAsync().ConfigureAwait(false);
         }
     }
 
-    [Benchmark]
+    [Benchmark(Baseline = true, OperationsPerInvoke = OperationsPerInvoke)]
+    public void RepeatedSingle()
+    {
+        foreach (Target target in _targets)
+        {
+            for (int pass = 0; pass < PassesPerConsumer; pass++)
+            {
+                for (int index = 0; index < target.Offsets.Length; index++)
+                {
+                    target.Consumer.StoreOffset(target.Offsets[index]);
+                }
+            }
+        }
+    }
+
+    [Benchmark(OperationsPerInvoke = OperationsPerInvoke)]
     public void SpanBatch()
     {
-        _consumer.StoreOffsets(_offsets.AsSpan());
+        foreach (Target target in _targets)
+        {
+            for (int pass = 0; pass < PassesPerConsumer; pass++)
+            {
+                target.Consumer.StoreOffsets(target.Offsets.AsSpan());
+            }
+        }
     }
 
-    [Benchmark]
+    [Benchmark(OperationsPerInvoke = OperationsPerInvoke)]
     public void ArrayBatch()
     {
-        _consumer.StoreOffsets(_offsets);
+        foreach (Target target in _targets)
+        {
+            for (int pass = 0; pass < PassesPerConsumer; pass++)
+            {
+                target.Consumer.StoreOffsets(target.Offsets);
+            }
+        }
     }
 
-    [Benchmark]
+    [Benchmark(OperationsPerInvoke = OperationsPerInvoke)]
     public void ListBatch()
     {
-        _consumer.StoreOffsets(_offsetList);
+        foreach (Target target in _targets)
+        {
+            for (int pass = 0; pass < PassesPerConsumer; pass++)
+            {
+                target.Consumer.StoreOffsets(target.OffsetList);
+            }
+        }
     }
 
-    [Benchmark]
+    [Benchmark(OperationsPerInvoke = OperationsPerInvoke)]
     public void StructListBatch()
     {
-        _consumer.StoreOffsets(_structOffsets);
+        foreach (Target target in _targets)
+        {
+            for (int pass = 0; pass < PassesPerConsumer; pass++)
+            {
+                target.Consumer.StoreOffsets(target.StructOffsets);
+            }
+        }
+    }
+
+    /// <summary>A consumer and its input, allocated separately from those of the other targets.</summary>
+    private sealed class Target
+    {
+        public readonly IKafkaConsumer<byte[], byte[]> Consumer;
+        public readonly TopicPartitionOffset[] Offsets;
+        public readonly IReadOnlyList<TopicPartitionOffset> OffsetList;
+        public readonly StructOffsetList StructOffsets;
+
+        public Target(int partitionCount)
+        {
+            Consumer = Kafka.CreateConsumer<byte[], byte[]>()
+                .WithBootstrapServers("localhost:9092")
+                .Build();
+            Offsets = new TopicPartitionOffset[partitionCount];
+            for (int partition = 0; partition < Offsets.Length; partition++)
+            {
+                Offsets[partition] = new TopicPartitionOffset("offset-store-benchmark", partition, 42, leaderEpoch: 3);
+            }
+
+            OffsetList = Offsets.ToList();
+            StructOffsets = new StructOffsetList(Offsets);
+            Consumer.StoreOffsets(Offsets);
+        }
     }
 
     private readonly struct StructOffsetList(TopicPartitionOffset[] offsets) : IReadOnlyList<TopicPartitionOffset>
