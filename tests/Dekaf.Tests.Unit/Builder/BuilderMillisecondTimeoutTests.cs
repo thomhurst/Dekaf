@@ -11,7 +11,7 @@ namespace Dekaf.Tests.Unit.Builder;
 /// </summary>
 public sealed class BuilderMillisecondTimeoutTests
 {
-    private static readonly TimeSpan[] OutOfRange =
+    private static readonly TimeSpan[] s_outOfRange =
     [
         TimeSpan.FromMilliseconds(-1),
         TimeSpan.FromTicks(-1),
