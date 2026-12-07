@@ -379,9 +379,11 @@ How long the consumer waits for a broker to answer a request, Kafka's `request.t
 .WithRequestTimeout(TimeSpan.FromSeconds(30)) // Default
 ```
 
-It also bounds fetching committed offsets and resolving start positions from the offset reset policy, including their retries, and the request that leaves the group on unsubscribe. Keep it longer than `WithFetchMaxWait`, because a broker with no new records holds a fetch request open for that long.
+It also bounds fetching committed offsets, including retries, and the request that leaves the group on unsubscribe. When the consumer resolves start positions from the offset reset policy, it limits how long failed lookups are retried, but does not cancel a lookup that is already in progress.
 
-For a consumer created from a shared `KafkaClient`, the client's request timeout applies to each request. `WithRequestTimeout` on the consumer then only bounds those offset and leave operations.
+Keep the request timeout longer than `WithFetchMaxWait`, because a broker with no new records holds a fetch request open for that long.
+
+For a consumer created from a shared `KafkaClient`, the client's request timeout applies to each request. `WithRequestTimeout` on the consumer then only applies to those offset and leave operations. A start position lookup in progress can therefore outlast the consumer's value, up to the client's request timeout for each request.
 
 ### WithConnectionsMaxIdle
 

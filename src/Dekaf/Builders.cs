@@ -3508,16 +3508,20 @@ public sealed class ConsumerBuilder<TKey, TValue>
     /// </summary>
     /// <remarks>
     /// <para>
-    /// This value also bounds fetching committed offsets and resolving start positions from the
-    /// offset reset policy, including their retries, and the request that leaves the group on
-    /// unsubscribe. Keep it longer than the fetch wait
-    /// (<see cref="WithFetchMaxWait"/>), because a broker with no new records holds a fetch request
-    /// open for that long.
+    /// This value also bounds fetching committed offsets, including retries, and the request that
+    /// leaves the group on unsubscribe. When the consumer resolves start positions from the offset
+    /// reset policy, it limits how long failed lookups are retried, but does not cancel a lookup
+    /// that is already in progress.
+    /// </para>
+    /// <para>
+    /// Keep this value longer than the fetch wait (<see cref="WithFetchMaxWait"/>), because a broker with no
+    /// new records holds a fetch request open for that long.
     /// </para>
     /// <para>
     /// On a consumer created from a shared <see cref="KafkaClient"/>, the client's request timeout
     /// (<see cref="KafkaClientBuilder.WithRequestTimeout"/>) applies to each request, and this value
-    /// only bounds the offset and leave operations above.
+    /// only applies to the offset and leave operations above. A start position lookup in progress can
+    /// therefore outlast this value, up to the client's request timeout for each request.
     /// </para>
     /// </remarks>
     /// <param name="timeout">The request timeout. Must be at least one millisecond.</param>
