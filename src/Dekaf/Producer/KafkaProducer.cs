@@ -2013,6 +2013,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     message,
                     headers,
                     activity,
+                    message.Timestamp?.ToUnixTimeMilliseconds(),
                     deliveryHandler: null,
                     preparation,
                     transactionalGeneration);
@@ -2026,6 +2027,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 message,
                 headers,
                 activity,
+                message.Timestamp?.ToUnixTimeMilliseconds(),
                 deliveryHandler: null,
                 default,
                 transactionalGeneration);
@@ -2050,7 +2052,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                         message.Value,
                         headers,
                         message.Partition,
-                        message.Timestamp,
+                        message.Timestamp?.ToUnixTimeMilliseconds(),
                         topicInfo!,
                         null,
                         transactionalGeneration)
@@ -2060,7 +2062,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                         message.Value,
                         headers,
                         message.Partition,
-                        message.Timestamp,
+                        message.Timestamp?.ToUnixTimeMilliseconds(),
                         topicInfo!,
                         null,
                         transactionalGeneration,
@@ -2190,6 +2192,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     new ProducerMessage<TKey, TValue> { Topic = topic, Key = key, Value = value, Headers = headers, Partition = partition, Timestamp = timestamp },
                     headers,
                     activity: null,
+                    timestamp?.ToUnixTimeMilliseconds(),
                     deliveryHandler: null,
                     preparation,
                     transactionalGeneration);
@@ -2203,6 +2206,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 new ProducerMessage<TKey, TValue> { Topic = topic, Key = key, Value = value, Headers = headers, Partition = partition, Timestamp = timestamp },
                 headers,
                 activity: null,
+                timestamp?.ToUnixTimeMilliseconds(),
                 deliveryHandler: null,
                 default,
                 transactionalGeneration);
@@ -2227,7 +2231,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                         value,
                         headers,
                         partition,
-                        timestamp,
+                        timestamp?.ToUnixTimeMilliseconds(),
                         topicInfo!,
                         callback: null,
                         transactionalGeneration)
@@ -2237,7 +2241,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                         value,
                         headers,
                         partition,
-                        timestamp,
+                        timestamp?.ToUnixTimeMilliseconds(),
                         topicInfo!,
                         callback: null,
                         transactionalGeneration,
@@ -2766,7 +2770,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             message.Value,
             message.Headers,
             message.Partition,
-            message.Timestamp,
+            message.Timestamp?.ToUnixTimeMilliseconds(),
             message,
             deliveryHandler,
             transactionalGeneration);
@@ -2803,14 +2807,42 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 message.Value,
                 message.Headers,
                 message.Partition,
-                message.Timestamp,
+                message.Timestamp?.ToUnixTimeMilliseconds(),
                 message,
                 deliveryHandler,
                 transactionalGeneration);
         }
 
         return FireWithCallbackAsync(
-            topic, key, value, headers, partition, timestamp, message: null, deliveryHandler, transactionalGeneration);
+            topic, key, value, headers, partition, timestamp?.ToUnixTimeMilliseconds(), message: null,
+            deliveryHandler, transactionalGeneration);
+    }
+
+    /// <summary>
+    /// <see cref="FireAsync(ProducerMessage{TKey, TValue}, Action{RecordMetadata, Exception})"/> for a
+    /// record given as fields, with a Kafka timestamp. A <see cref="DateTimeOffset"/> ends at the year
+    /// 9999 and a Kafka timestamp does not. Interceptors receive a <see cref="DateTimeOffset"/>, so with
+    /// interceptors configured a later timestamp throws <see cref="ArgumentOutOfRangeException"/>.
+    /// </summary>
+    internal ValueTask FireWithTimestampMsAsync(
+        string topic,
+        TKey? key,
+        TValue value,
+        Headers? headers,
+        int? partition,
+        long timestampMs,
+        Action<RecordMetadata, Exception?> deliveryHandler)
+    {
+        if (_interceptors is not null)
+        {
+            return FireFieldsAsync(
+                topic, key, value, headers, partition, DateTimeOffset.FromUnixTimeMilliseconds(timestampMs), deliveryHandler);
+        }
+
+        return TryAdmitCallbackFire(deliveryHandler, out int transactionalGeneration)
+            ? FireWithCallbackAsync(
+                topic, key, value, headers, partition, timestampMs, message: null, deliveryHandler, transactionalGeneration)
+            : default;
     }
 
     /// <summary>
@@ -2866,7 +2898,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         TValue value,
         Headers? headers,
         int? partition,
-        DateTimeOffset? timestamp,
+        long? explicitTimestampMs,
         ProducerMessage<TKey, TValue>? message,
         Action<RecordMetadata, Exception?> deliveryHandler,
         int transactionalGeneration)
@@ -2901,9 +2933,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             if (_hasAsyncSerializers || !preparation.IsCompletedSuccessfully)
             {
                 return FireWithAsyncSerializationAsync(
-                    message ?? new ProducerMessage<TKey, TValue> { Topic = topic, Key = key, Value = value, Headers = headers, Partition = partition, Timestamp = timestamp },
+                    message ?? new ProducerMessage<TKey, TValue> { Topic = topic, Key = key, Value = value, Headers = headers, Partition = partition },
                     headers,
                     activity: null,
+                    explicitTimestampMs,
                     deliveryHandler,
                     preparation,
                     transactionalGeneration);
@@ -2914,9 +2947,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         else if (_hasAsyncSerializers)
         {
             return FireWithAsyncSerializationAsync(
-                message ?? new ProducerMessage<TKey, TValue> { Topic = topic, Key = key, Value = value, Headers = headers, Partition = partition, Timestamp = timestamp },
+                message ?? new ProducerMessage<TKey, TValue> { Topic = topic, Key = key, Value = value, Headers = headers, Partition = partition },
                 headers,
                 activity: null,
+                explicitTimestampMs,
                 deliveryHandler,
                 default,
                 transactionalGeneration);
@@ -2941,7 +2975,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                         value,
                         headers,
                         partition,
-                        timestamp,
+                        explicitTimestampMs,
                         topicInfo!,
                         deliveryHandler,
                         transactionalGeneration)
@@ -2951,7 +2985,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                         value,
                         headers,
                         partition,
-                        timestamp,
+                        explicitTimestampMs,
                         topicInfo!,
                         deliveryHandler,
                         transactionalGeneration,
@@ -2990,8 +3024,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         // Metadata miss — full async path
         return ProduceAsyncWithCallbackSlow(
-            message ?? new ProducerMessage<TKey, TValue> { Topic = topic, Key = key, Value = value, Headers = headers, Partition = partition, Timestamp = timestamp },
-            deliveryHandler, preparationLease, transactionalGeneration);
+            message ?? new ProducerMessage<TKey, TValue> { Topic = topic, Key = key, Value = value, Headers = headers, Partition = partition },
+            explicitTimestampMs, deliveryHandler, preparationLease, transactionalGeneration);
     }
 
     private async ValueTask<TopicInfo> GetTopicForProduceAsync(
@@ -7216,7 +7250,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     message.Value,
                     headers,
                     message.Partition,
-                    message.Timestamp,
+                    message.Timestamp?.ToUnixTimeMilliseconds(),
                     topicInfo,
                     callback: null,
                     transactionalGeneration)
@@ -7226,7 +7260,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     message.Value,
                     headers,
                     message.Partition,
-                    message.Timestamp,
+                    message.Timestamp?.ToUnixTimeMilliseconds(),
                     topicInfo,
                     callback: null,
                     transactionalGeneration,
@@ -7281,6 +7315,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     [MethodImpl(MethodImplOptions.NoInlining)]
     private async ValueTask ProduceAsyncWithCallbackSlow(
         ProducerMessage<TKey, TValue> message,
+        long? explicitTimestampMs,
         Action<RecordMetadata, Exception?> deliveryHandler,
         SerializerPreparationLease preparationLease,
         int transactionalGeneration)
@@ -7317,7 +7352,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     message.Value,
                     message.Headers,
                     message.Partition,
-                    message.Timestamp,
+                    explicitTimestampMs,
                     topicInfo,
                     deliveryHandler,
                     transactionalGeneration)
@@ -7327,7 +7362,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     message.Value,
                     message.Headers,
                     message.Partition,
-                    message.Timestamp,
+                    explicitTimestampMs,
                     topicInfo,
                     deliveryHandler,
                     transactionalGeneration,
@@ -7357,7 +7392,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// Non-async to allow ReadOnlySpan usage — returns ValueTask for hot/cold path split.
     /// </summary>
     private ValueTask<bool> SerializeAndAppendFromSpansAsync(
-        string topic, TKey? key, TValue value, Headers? headers, int? partition, DateTimeOffset? timestamp,
+        string topic, TKey? key, TValue value, Headers? headers, int? partition, long? explicitTimestampMs,
         TopicInfo topicInfo,
         Action<RecordMetadata, Exception?>? callback,
         int transactionalGeneration)
@@ -7365,7 +7400,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         if (_producesRecordHeaders)
         {
             return SerializeAndAppendWithRecordHeadersAsync(
-                topic, key, value, headers, partition, timestamp, topicInfo, callback, transactionalGeneration);
+                topic, key, value, headers, partition, explicitTimestampMs, topicInfo, callback, transactionalGeneration);
         }
 
         ProducerThreadCache cache = GetOrCreateCache();
@@ -7403,7 +7438,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         int batchCompletionPartitionCount = GetUniformStickyPartitionCount(
             topic, partition, keySpan, keyIsNull, topicInfo.PartitionCount);
 
-        long timestampMs = timestamp?.ToUnixTimeMilliseconds() ?? GetFastTimestampMs();
+        long timestampMs = explicitTimestampMs ?? GetFastTimestampMs();
 
         Header[]? pooledHeaderArray = null;
         int headerCount = 0;
@@ -7425,7 +7460,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private ValueTask<bool> SerializeAndAppendWithRecordHeadersAsync(
-        string topic, TKey? key, TValue value, Headers? headers, int? partition, DateTimeOffset? timestamp,
+        string topic, TKey? key, TValue value, Headers? headers, int? partition, long? explicitTimestampMs,
         TopicInfo topicInfo,
         Action<RecordMetadata, Exception?>? callback,
         int transactionalGeneration)
@@ -7438,7 +7473,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             if (partition is null && _usesCustomPartitioner)
             {
                 return SerializeAndAppendWithCustomPartitionerAsync(
-                    topic, key, value, serializationHeaders, timestamp, topicInfo, callback, transactionalGeneration);
+                    topic, key, value, serializationHeaders, explicitTimestampMs, topicInfo, callback, transactionalGeneration);
             }
 
             bool keyIsNull = key is null;
@@ -7480,7 +7515,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             int batchCompletionPartitionCount = GetUniformStickyPartitionCount(
                 topic, partition, keySpan, keyIsNull, topicInfo.PartitionCount);
 
-            long timestampMs = timestamp?.ToUnixTimeMilliseconds() ?? GetFastTimestampMs();
+            long timestampMs = explicitTimestampMs ?? GetFastTimestampMs();
 
             Header[]? pooledHeaderArray = null;
             int headerCount = 0;
@@ -7508,19 +7543,19 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private ValueTask<bool> SerializeAndAppendWithCustomPartitionerAsync(
-        string topic, TKey? key, TValue value, Headers? headers, DateTimeOffset? timestamp,
+        string topic, TKey? key, TValue value, Headers? headers, long? explicitTimestampMs,
         TopicInfo topicInfo,
         Action<RecordMetadata, Exception?>? callback,
         int transactionalGeneration)
     {
         var preparationLease = default(SerializerPreparationLease);
         return SerializeAndAppendWithCustomPartitionerCoreAsync(
-            topic, key, value, headers, timestamp, topicInfo, callback, transactionalGeneration, in preparationLease);
+            topic, key, value, headers, explicitTimestampMs, topicInfo, callback, transactionalGeneration, in preparationLease);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private ValueTask<bool> SerializeAndAppendWithCustomPartitionerCoreAsync(
-        string topic, TKey? key, TValue value, Headers? headers, DateTimeOffset? timestamp,
+        string topic, TKey? key, TValue value, Headers? headers, long? explicitTimestampMs,
         TopicInfo topicInfo,
         Action<RecordMetadata, Exception?>? callback,
         int transactionalGeneration,
@@ -7577,7 +7612,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 valueWriter.UpdateBufferRef(ref cache.ValueSerializationBuffer);
             }
 
-            long timestampMs = timestamp?.ToUnixTimeMilliseconds() ?? GetFastTimestampMs();
+            long timestampMs = explicitTimestampMs ?? GetFastTimestampMs();
             Header[]? pooledHeaderArray = null;
             int headerCount = 0;
             if (headers is not null && headers.SerializationCount > 0)
@@ -7600,7 +7635,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     }
 
     private ValueTask<bool> SerializePreparedAndAppendFromSpansAsync(
-        string topic, TKey? key, TValue value, Headers? headers, int? partition, DateTimeOffset? timestamp,
+        string topic, TKey? key, TValue value, Headers? headers, int? partition, long? explicitTimestampMs,
         TopicInfo topicInfo,
         Action<RecordMetadata, Exception?>? callback,
         int transactionalGeneration,
@@ -7620,7 +7655,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     value,
                     serializationHeaders,
                     partition,
-                    timestamp,
+                    explicitTimestampMs,
                     topicInfo,
                     callback,
                     transactionalGeneration,
@@ -7641,7 +7676,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 key,
                 value,
                 headers,
-                timestamp,
+                explicitTimestampMs,
                 topicInfo,
                 callback,
                 transactionalGeneration,
@@ -7708,7 +7743,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         int batchCompletionPartitionCount = GetUniformStickyPartitionCount(
             topic, partition, keySpan, keyIsNull, topicInfo.PartitionCount);
 
-        long timestampMs = timestamp?.ToUnixTimeMilliseconds() ?? GetFastTimestampMs();
+        long timestampMs = explicitTimestampMs ?? GetFastTimestampMs();
 
         Header[]? pooledHeaderArray = null;
         int headerCount = 0;
@@ -8301,6 +8336,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         ProducerMessage<TKey, TValue> message,
         Headers? headers,
         Activity? activity,
+        long? explicitTimestampMs,
         Action<RecordMetadata, Exception?>? deliveryHandler,
         ValueTask<SerializerPreparationLease> preparation,
         int transactionalGeneration)
@@ -8388,7 +8424,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 ThrowIfTransactionAbortedSince(transactionalGeneration);
                 bool appendResult = await AppendSerializedToAccumulatorAsync(
                     message.Topic, key, keyIsNull, value, valueIsNull,
-                    serializationHeaders, message.Partition, message.Timestamp,
+                    serializationHeaders, message.Partition, explicitTimestampMs,
                     topicInfo, deliveryHandler, transactionalGeneration, cache).ConfigureAwait(false);
 
                 if (!appendResult)
@@ -8460,7 +8496,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         bool valueIsNull,
         Headers? headers,
         int? explicitPartition,
-        DateTimeOffset? timestamp,
+        long? explicitTimestampMs,
         TopicInfo topicInfo,
         Action<RecordMetadata, Exception?>? callback,
         int transactionalGeneration,
@@ -8471,7 +8507,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             ?? _partitioner.Partition(topic, keySpan, keyIsNull, topicInfo.PartitionCount);
         int batchCompletionPartitionCount = GetUniformStickyPartitionCount(
             topic, explicitPartition, keySpan, keyIsNull, topicInfo.PartitionCount);
-        long timestampMs = timestamp?.ToUnixTimeMilliseconds() ?? GetFastTimestampMs(cache);
+        long timestampMs = explicitTimestampMs ?? GetFastTimestampMs(cache);
 
         Header[]? pooledHeaderArray = null;
         int headerCount = 0;

@@ -110,6 +110,7 @@ internal sealed class OutputArena : IDisposable
 internal sealed class ProducerCollector : IRecordCollector, IDisposable
 {
     private readonly IKafkaProducer<ReadOnlyMemory<byte>?, ReadOnlyMemory<byte>?> _producer;
+    private readonly KafkaProducer<ReadOnlyMemory<byte>?, ReadOnlyMemory<byte>?>? _kafkaProducer;
     private readonly OutputArena _arena = new();
     private readonly List<Task> _pending = [];
     private readonly Action<RecordMetadata, Exception?> _onDelivery;
@@ -119,6 +120,7 @@ internal sealed class ProducerCollector : IRecordCollector, IDisposable
     public ProducerCollector(IKafkaProducer<ReadOnlyMemory<byte>?, ReadOnlyMemory<byte>?> producer)
     {
         _producer = producer;
+        _kafkaProducer = producer as KafkaProducer<ReadOnlyMemory<byte>?, ReadOnlyMemory<byte>?>;
         _onDelivery = OnDelivery;
     }
 
@@ -157,14 +159,23 @@ internal sealed class ProducerCollector : IRecordCollector, IDisposable
         {
             // The casts matter: a bare null would convert to an empty ReadOnlyMemory through its
             // implicit conversion from an array, and a tombstone would be sent as an empty value.
-            ValueTask send = _producer.FireAsync(
-                topic,
-                keyIsNull ? (ReadOnlyMemory<byte>?)null : _arena.Copy(key),
-                valueIsNull ? (ReadOnlyMemory<byte>?)null : _arena.Copy(value),
-                headers,
-                partition < 0 ? null : partition,
-                DateTimeOffset.FromUnixTimeMilliseconds(timestamp),
-                _onDelivery);
+            ReadOnlyMemory<byte>? keyCopy = keyIsNull ? (ReadOnlyMemory<byte>?)null : _arena.Copy(key);
+            ReadOnlyMemory<byte>? valueCopy = valueIsNull ? (ReadOnlyMemory<byte>?)null : _arena.Copy(value);
+            int? targetPartition = partition < 0 ? null : partition;
+
+            // An input record can have any 64-bit timestamp, and a DateTimeOffset ends at the year 9999.
+            // Only the interface needs one, and only a test passes another implementation.
+            ValueTask send = _kafkaProducer is not null
+                ? _kafkaProducer.FireWithTimestampMsAsync(
+                    topic, keyCopy, valueCopy, headers, targetPartition, timestamp, _onDelivery)
+                : _producer.FireAsync(
+                    topic,
+                    keyCopy,
+                    valueCopy,
+                    headers,
+                    targetPartition,
+                    DateTimeOffset.FromUnixTimeMilliseconds(timestamp),
+                    _onDelivery);
             if (!send.IsCompletedSuccessfully)
             {
                 _pending.Add(send.AsTask());
