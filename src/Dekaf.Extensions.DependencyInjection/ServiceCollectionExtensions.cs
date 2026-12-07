@@ -2544,12 +2544,16 @@ internal static class DekafConfigurationBinding
         Func<ProxyConfig, TBuilder> withProxy)
     {
         IConfigurationSection section = configuration.GetSection(nameof(ProducerOptions.Proxy));
-        if (!section.Exists())
+
+        // Exists() is false for a key that is present with a null value, so also look for the key itself.
+        if (!section.Exists()
+            && !configuration.GetChildren().Any(
+                child => string.Equals(child.Key, section.Key, StringComparison.OrdinalIgnoreCase)))
         {
             return;
         }
 
-        // An empty value or a nested object fails rather than silently bypassing the proxy.
+        // A null or empty value or a nested object fails rather than silently bypassing the proxy.
         if (string.IsNullOrWhiteSpace(section.Value))
         {
             throw new InvalidOperationException(

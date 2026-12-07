@@ -223,6 +223,23 @@ public sealed class ProxyBuilderTests
         await AssertEveryRegistrationRejectsProxyAsync(configuration);
     }
 
+    [Test]
+    public async Task ConfigurationRegistrations_NullProxy_ThrowsInsteadOfConnectingDirectly()
+    {
+        // The JSON provider loads both "Proxy": null and "Proxy": {} as a key with a null value.
+        IConfiguration configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Kafka:BootstrapServers"] = "broker.internal:9092",
+                ["Kafka:GroupId"] = "group",
+                ["Kafka:proxy"] = null
+            })
+            .Build()
+            .GetSection("Kafka");
+
+        await AssertEveryRegistrationRejectsProxyAsync(configuration);
+    }
+
     private static readonly Type[] s_clientTypes =
     [
         typeof(IKafkaProducer<string, string>),
@@ -246,11 +263,11 @@ public sealed class ProxyBuilderTests
             Action<DekafBuilder> register = registrations[i];
             Type clientType = s_clientTypes[i];
 
-            InvalidOperationException? exception = await Assert.That(() =>
+            InvalidOperationException? exception = await Assert.That(async () =>
             {
                 var services = new ServiceCollection();
                 services.AddDekaf(register);
-                using ServiceProvider provider = services.BuildServiceProvider();
+                await using ServiceProvider provider = services.BuildServiceProvider();
                 provider.GetRequiredService(clientType);
             }).Throws<InvalidOperationException>();
 

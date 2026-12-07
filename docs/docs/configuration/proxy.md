@@ -75,4 +75,4 @@ Producer, consumer, share consumer, and admin client [configuration sections](..
 
 The section supports credentials only inside the URI. Store such a URI in a secret store rather than in `appsettings.json`, or supply the credentials separately by calling `WithProxy` in the fluent callback, which replaces the configured proxy.
 
-Omit the key to connect directly. An empty value or an unsupported URI throws `InvalidOperationException` naming the `Proxy` key, without printing the URI.
+Omit the key to connect directly. A null or empty value, a nested object, or an unsupported URI throws `InvalidOperationException` naming the `Proxy` key, without printing the URI.
