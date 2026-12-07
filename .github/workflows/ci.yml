@@ -293,6 +293,10 @@ jobs:
         shell: pwsh
         run: ./scripts/Test-AbstractionsBinaryCompatibility.ps1
 
+      - name: Run netstandard2.0 package smoke
+        shell: pwsh
+        run: ./scripts/RunNetStandardPackageSmoke.ps1
+
       - name: Build clean GSSAPI package consumers
         shell: pwsh
         run: ./scripts/Build-GssapiPackageSmoke.ps1
