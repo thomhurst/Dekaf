@@ -134,13 +134,18 @@ public sealed class ShareBatchHeaderRoutingTests
         ReadOnlyMemory<byte> small = CreateBytes(name, 1);
         ReadOnlyMemory<byte> large = CreateBytes(name, 64);
         ShareFetchAcquiredRecords[] acquired = [new() { FirstOffset = 0, LastOffset = 63, DeliveryCount = 1 }];
-        Parse(consumer, small, acquired);
-        Parse(consumer, large, acquired);
+        Parse(consumer, ReadBatch(small), acquired);
+        Parse(consumer, ReadBatch(large), acquired);
+
+        // RecordBatch instances come from a process-wide pool that parallel tests can empty, and
+        // a miss allocates one. Read both batches before measuring so only parsing is counted.
+        RecordBatch smallBatch = ReadBatch(small);
+        RecordBatch largeBatch = ReadBatch(large);
         long before = GC.GetAllocatedBytesForCurrentThread();
-        Parse(consumer, small, acquired);
+        Parse(consumer, smallBatch, acquired);
         long smallAllocation = GC.GetAllocatedBytesForCurrentThread() - before;
         before = GC.GetAllocatedBytesForCurrentThread();
-        Parse(consumer, large, acquired);
+        Parse(consumer, largeBatch, acquired);
         long largeAllocation = GC.GetAllocatedBytesForCurrentThread() - before;
         await Assert.That(largeAllocation).IsEqualTo(smallAllocation);
     }
@@ -258,12 +263,17 @@ public sealed class ShareBatchHeaderRoutingTests
         return output.WrittenMemory;
     }
 
-    private static void Parse(KafkaShareConsumer<int, int> consumer, ReadOnlyMemory<byte> bytes,
-        ShareFetchAcquiredRecords[] acquired)
+    private static RecordBatch ReadBatch(ReadOnlyMemory<byte> bytes)
     {
         var reader = new KafkaProtocolReader(bytes);
+        return RecordBatch.Read(ref reader);
+    }
+
+    private static void Parse(KafkaShareConsumer<int, int> consumer, RecordBatch source,
+        ShareFetchAcquiredRecords[] acquired)
+    {
         ValueTask<ShareConsumeBatch<int, int>> operation = consumer.ParseRecordBatchAsync(new TopicPartition("routing", 0),
-            RecordBatch.Read(ref reader), acquired, 64, default);
+            source, acquired, 64, default);
         if (!operation.IsCompletedSuccessfully)
         {
             throw new InvalidOperationException("The prepared parser must complete synchronously.");
