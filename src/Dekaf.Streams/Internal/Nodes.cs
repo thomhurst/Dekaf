@@ -555,7 +555,7 @@ internal sealed class AggregateNode<TKey, TValue, TAggregate> : OperatorNode<TKe
     {
         public override void Process(in Record<TKey, TValue> record)
         {
-            if (record.IsKeyNull)
+            if (record.IsKeyNull || record.IsValueNull)
             {
                 context.DroppedRecords++;
                 return;
@@ -697,7 +697,7 @@ internal sealed class WindowAggregateNode<TKey, TValue, TAggregate> : OperatorNo
             }
 
             long timestamp = record.Timestamp;
-            if (record.IsKeyNull || timestamp < 0)
+            if (record.IsKeyNull || record.IsValueNull || timestamp < 0)
             {
                 context.DroppedRecords++;
                 return;

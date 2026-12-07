@@ -299,6 +299,31 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     }
 
     [Test]
+    public async Task Count_SkipsTombstonesReadThroughARepartitionTopic(CancellationToken cancellationToken)
+    {
+        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string applicationId = $"streams-null-values-{Guid.NewGuid():N}";
+        var builder = new StreamsBuilder(applicationId);
+        builder.Stream(input, Serializers.String, Serializers.String)
+            .GroupBy(static (key, _) => key, Serializers.String, Serializers.String)
+            .Count("counts")
+            .ToStream()
+            .ToTopic(output, Serializers.String, Serializers.Int64);
+
+        await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await WaitForGroupCoordinatorAsync(admin, applicationId, cancellationToken);
+        await using RunningApp app = Start(builder.Build());
+        await ProduceAsync(input, ("k", "a"), ("k", null!), ("k", "b"), ("end", "c"));
+
+        // The last record marks the end of the input, so an extra count for the tombstone would be read before it.
+        List<(string Key, long Value)> counts = await ReadAsync<long>(output, Serializers.Int64, static records => records[^1].Key == "end");
+        await Assert.That(counts).IsEquivalentTo(
+            [("k", 1L), ("k", 2L), ("end", 1L)], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await app.StopAsync();
+    }
+
+    [Test]
     public async Task Deletes_AreWrittenAsTombstonesAndStayDeletedAfterARestart()
     {
         string events = await KafkaContainer.CreateTestTopicAsync(partitions: 1);

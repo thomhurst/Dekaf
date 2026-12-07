@@ -41,7 +41,17 @@ payments
 
 `SelectMany` takes a sink instead of returning a sequence, so emitting several values allocates no enumerator.
 
-A record read with a null key or value keeps that fact even when the type is a value type: a lambda sees `default`, `Record<TKey, TValue>.IsKeyNull` and `IsValueNull` report it to a processor, keyed operators skip it, and `ToTopic` writes it back as null.
+A record read with a null key or value keeps that fact even when the type is a value type: a lambda sees `default`, `Record<TKey, TValue>.IsKeyNull` and `IsValueNull` report it to a processor, and `ToTopic` writes it back as null.
+
+Some operators skip these records:
+
+| Operator | Null key | Null value |
+| --- | --- | --- |
+| `Count`, `Aggregate` and `Reduce`, with or without windows | Skipped | Skipped |
+| `Join` and `LeftJoin` | Skipped | Passed to the joiner |
+| `Process` with per-key state | Skipped | Passed to the handler |
+| `Process` with a processor | Passed to the processor | Passed to the processor |
+| `Table` | Skipped | Deletes the key |
 
 ## Grouping and aggregation
 
@@ -65,7 +75,7 @@ ITable<string, long> largest = payments
 totals.ToStream().ToTopic("account-totals", Serializers.String, Serializers.Int64);
 ```
 
-`Count`, `Aggregate` and `Reduce` return a table. `ToStream` turns its updates back into a stream; every update is forwarded. Records with a null key are skipped.
+`Count`, `Aggregate` and `Reduce` return a table. `ToStream` turns its updates back into a stream; every update is forwarded. Records with a null key or a null value are skipped: they change no state and produce no output. A value-type value that is `default`, such as the number 0, is aggregated.
 
 ## Windows
 
@@ -89,7 +99,7 @@ topology.Stream("clicks", Serializers.String, Serializers.String)
 ```
 
 - `TimeWindows.Tumbling(size)` creates windows that do not overlap; `TimeWindows.Hopping(size, advance)` creates overlapping ones.
-- A window closes when the operator has seen a record whose timestamp is at least the window end plus the grace period. Records for a closed window are dropped.
+- A window closes when the operator has seen a record whose timestamp is at least the window end plus the grace period. Records for a closed window are dropped. A record skipped for a null key or value does not close windows.
 - Without `EmitOnClose`, every update is forwarded. With it, each window is forwarded once, when it closes.
 - The result key is `Windowed<TKey>`. `WindowedSerde` writes the key followed by the window start as a big-endian 64-bit integer, the format of the Java time-windowed serde.
 
