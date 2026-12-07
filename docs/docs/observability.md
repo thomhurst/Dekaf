@@ -82,7 +82,7 @@ Both spans set `messaging.system = kafka` plus:
 | `messaging.kafka.message.tombstone` | ✓ (null-value messages) | ✓ (tombstone records) |
 | `messaging.consumer.group.name` | | ✓ |
 
-`messaging.destination.partition.id` is a string (for example `"3"`), as the messaging conventions specify, on spans and on the `dekaf.consumer.lag` gauge. Dekaf does not set the opt-in `messaging.message.body.size` attribute.
+`messaging.destination.partition.id` is a string (for example `"3"`), as the messaging conventions specify, on spans, on the `dekaf.consumer.lag` gauge and on the `dekaf.consumer.partition.*` gauges. Dekaf does not set the opt-in `messaging.message.body.size` attribute.
 
 Failures set the span status to `Error`, set `error.type` to the exception's fully-qualified type name, and record an `exception` event with `exception.type`, `exception.message`, and `exception.stacktrace`. Successful spans leave the status unset, per the OTel span-status guidance.
 
@@ -134,6 +134,34 @@ Dekaf-specific instruments live under the `dekaf.*` prefix — the `messaging.*`
 | `dekaf.consumer.batch.parse.errors` | Record batches that failed protocol parsing |
 | `dekaf.consumer.fetch_buffer.used_bytes` / `free_bytes` | Fetch response memory reserved vs available |
 | `dekaf.consumer.fetch_buffer.depleted_percent` / `depleted_duration` | Time spent waiting for fetch response memory |
+
+**Consumer, per partition:**
+
+These gauges explain why a partition's lag grows: whether fetched records wait for a slow handler, or the partition is not being fetched. Each reports one value per assigned partition, with the same tags as `dekaf.consumer.lag` (`messaging.destination.name`, `messaging.destination.partition.id` and `messaging.consumer.group.name`). The last column names the matching [librdkafka statistics](https://github.com/confluentinc/librdkafka/blob/master/STATISTICS.md#partitions) field.
+
+| Instrument | Unit | Description | librdkafka field |
+|------------|------|-------------|------------------|
+| `dekaf.consumer.partition.fetch_state` | `1` | Fetch state code, see the table below | `fetch_state` |
+| `dekaf.consumer.partition.time_since_last_fetch` | `s` | Time since a fetch last returned records, or since the assignment when none has. It also grows while a partition has no new records, so read it together with the lag or the fetch state | none |
+| `dekaf.consumer.partition.buffered_records` | `{record}` | Fetched records not yet delivered. A fetched batch counts in full until its last record is consumed, and transaction markers and aborted records count too | `fetchq_cnt` |
+| `dekaf.consumer.partition.buffered_bytes` | `By` | Size of those records as received from the broker (compressed) | `fetchq_size` |
+| `dekaf.consumer.partition.committed_offset` | `{offset}` | Last committed offset this consumer knows: its latest successful commit, or before that the group offset it read when the partition was assigned. Not reported before either. Commits by other clients or in a transaction are not seen | `committed_offset` |
+| `dekaf.consumer.partition.leader_id` | `1` | Broker ID of the partition leader, `-1` when none is available | `leader` |
+
+`dekaf.consumer.partition.fetch_state` values:
+
+| Value | State | Meaning | librdkafka `fetch_state` |
+|-------|-------|---------|--------------------------|
+| `0` | Not started | Assigned, but no fetch has succeeded yet | `none` |
+| `1` | Active | The latest fetch succeeded. A partition stays active while a full fetch buffer delays its next fetch | `active` |
+| `2` | Paused | Paused by the application | none |
+| `3` | Resolving position | The committed or reset offset is not known yet | `offset-query`, `offset-wait` |
+| `4` | Waiting for leader | The cluster metadata names no available leader | none |
+| `5` | Validating epoch | The log diverged after a leader change and the position is being reset | `validate-epoch-wait` |
+| `6` | Backing off | The latest fetch failed and is being retried | none |
+| `7` | Stopping | Fetching stopped until the consumer drops records buffered before a revocation or seek | `stopping` |
+
+To find a stuck partition, alert when `fetch_state` is neither `1` nor `2` for several minutes. When the lag grows while `fetch_state` is `1` and `buffered_records` stays above zero, the handler is the bottleneck.
 
 All observable gauges are registered per client instance and stop reporting when the client is disposed.
 

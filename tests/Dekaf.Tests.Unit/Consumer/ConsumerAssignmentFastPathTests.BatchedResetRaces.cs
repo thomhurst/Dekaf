@@ -47,6 +47,53 @@ public sealed partial class ConsumerAssignmentFastPathTests
     }
 
     [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task PositionInitialization_CommittedOffsetGaugeShowsTheLookupUnlessACommitIsNewer(
+        bool manualAssignment,
+        bool commitDuringLookup)
+    {
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
+        SetupConnectionPool(pool, connection);
+        await using Dekaf.Metadata.MetadataManager metadata = CreateMetadataManager(pool);
+        SetupFindCoordinator(connection);
+        SetupConsumerGroupHeartbeat(connection, CreateAssignment(0));
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(pool, metadata);
+        var partition = new TopicPartition("test-topic", 0);
+        MethodInfo markCommitted = typeof(KafkaConsumer<string, string>).GetMethod(
+            "MarkOffsetCommitted", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
+                Arg.Any<OffsetFetchRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                if (commitDuringLookup)
+                {
+                    markCommitted.Invoke(consumer, [partition, 0L, 20L, -1, null, -1L]);
+                }
+
+                return ValueTask.FromResult(CreateOffsetFetchResponse((0, 10)));
+            });
+
+        if (manualAssignment)
+        {
+            consumer.Assign(partition);
+        }
+        else
+        {
+            consumer.Subscribe("test-topic");
+        }
+
+        await consumer.EnsureAssignmentAsync(CancellationToken.None);
+
+        await Assert.That(consumer.GetPosition(partition)).IsEqualTo(10L);
+        await Assert.That(consumer.ObservePartitionFetchStates().Single().CommittedOffset)
+            .IsEqualTo(commitDuringLookup ? 20L : 10L);
+    }
+
+    [Test]
     public async Task ResolveSpecialOffsetsAsync_MissingLeadersRefreshDistinctTopicNamesTogether()
     {
         IConnectionPool pool = Substitute.For<IConnectionPool>();

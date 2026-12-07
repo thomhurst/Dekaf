@@ -43,6 +43,8 @@ internal sealed class PendingFetchData : IDisposable
 {
     // Pool for reusing PendingFetchData instances to eliminate per-partition-per-fetch allocation.
     private const int DefaultMaxPoolSize = 128;
+    // baseOffset(8) + batchLength(4), which RecordBatch.BatchLength does not include.
+    internal const int RecordBatchLengthPrefix = 12;
     // Slabs outlive an individual PendingFetchData use, but not the pooled object itself.
     // Bound retention per size bucket so deep prefetch cannot pin one large slab per item;
     // PoolSizing ratchets the depth for high-partition workloads.
@@ -435,7 +437,8 @@ internal sealed class PendingFetchData : IDisposable
         string? activityName = null,
         long skipRecordsBelowOffset = -1,
         long stopAtOffsetExclusive = -1,
-        long ownershipStart = 0)
+        long ownershipStart = 0,
+        PartitionFetchState? fetchState = null)
     {
         PendingFetchData instance = Rent();
         WriteGeneration(ref instance._ownershipStart, ownershipStart);
@@ -473,14 +476,23 @@ internal sealed class PendingFetchData : IDisposable
         // Reuse the owner-attachment traversal. Poll-batch construction and eager
         // parsing must not add another scan over all record batches.
         long maximumRecordCount = 0;
+        long encodedBytes = 0;
         for (int i = 0; i < batches.Count; i++)
         {
             RecordBatch batch = batches[i];
             batch.AttachConsumerPoolOwner(instance, instance.HeaderGeneration);
             maximumRecordCount += batch.RecordCountUpperBound;
+            encodedBytes += batch.BatchLength + RecordBatchLengthPrefix;
         }
 
         instance._maximumRecordCount = (int)Math.Clamp(maximumRecordCount, 1, int.MaxValue);
+        if (fetchState is not null)
+        {
+            instance._fetchState = fetchState;
+            instance._bufferedRecords = maximumRecordCount;
+            instance._bufferedBytes = encodedBytes;
+            fetchState.AddBuffered(maximumRecordCount, encodedBytes);
+        }
 
         if (abortedTransactions is { Count: > 0 })
         {
@@ -1310,6 +1322,14 @@ internal sealed class PendingFetchData : IDisposable
             return;
         }
 
+        // Delivery is finished with these records, even while a retained reference keeps their
+        // storage. This instance can be pooled again as soon as the reference below is released.
+        if (_fetchState is { } fetchState)
+        {
+            _fetchState = null;
+            fetchState.RemoveBuffered(_bufferedRecords, _bufferedBytes);
+        }
+
         ReleaseReference();
     }
 
@@ -1441,6 +1461,11 @@ internal sealed class PendingFetchData : IDisposable
     private bool _reachedSnapshotEnd;
     private SnapshotConsumeState? _snapshotMarkerState;
     private int _maximumRecordCount = 1;
+
+    // The partition state these records are counted in until Dispose. Once per fetched batch.
+    private PartitionFetchState? _fetchState;
+    private long _bufferedRecords;
+    private long _bufferedBytes;
 
     private sealed class PendingFetchDataPoolState
     {
@@ -2054,7 +2079,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     internal static Action<object>? BeforePendingRevocationsPublishedForTest;
 
     // Partition EOF tracking
-    private readonly ConcurrentDictionary<TopicPartition, long> _lagEndOffsets = new();  // Visible end offset per partition for the lag gauge (thread-safe for prefetch)
     private readonly ConcurrentDictionary<TopicPartition, byte> _eofEmitted = new(); // Partitions where EOF has been emitted (lock-free)
     private readonly ConcurrentQueue<(TopicPartition Partition, long Offset)> _pendingEofEvents = new(); // Pending EOF events to yield (thread-safe for prefetch thread)
 
@@ -2839,6 +2863,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // Register this instance's lag callback with the shared static gauge.
         // The callback is invoked only during metric collection (~every 5-60s), not on the hot path.
         Diagnostics.DekafMetrics.RegisterConsumerLagCallback(ObserveConsumerLag);
+        Diagnostics.DekafMetrics.RegisterConsumerPartitionCallback(ObservePartitionFetchStates);
         Diagnostics.DekafMetrics.RegisterConsumerFetchBufferState(_fetchBufferMetricSource);
         _sharedTopicRegistration = _metadataManager.SharedTopics?.Register(GetMetadataTopics);
     }
@@ -6284,6 +6309,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         catch (Exception ex) when (IsFatalPrefetchError(ex))
         {
             _prefetchFailureTracker.Reset(failureKey);
+            RecordPartitionFetchFailures(partitions, partitionStartIndex, partitionCount);
             // Non-recoverable errors that should propagate to the broker prefetch loop's
             // consecutive error counter. See IsFatalPrefetchError for classification logic.
             LogFatalPrefetchError(ex, brokerId);
@@ -6291,6 +6317,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
         catch (Exception ex)
         {
+            RecordPartitionFetchFailures(partitions, partitionStartIndex, partitionCount);
             PrefetchPosition[] positions = CapturePrefetchPositions(
                 partitions,
                 partitionStartIndex,
@@ -6485,6 +6512,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             if (response.ErrorCode != ErrorCode.None)
             {
                 fetchSessionHandler?.HandleResponse(response);
+                RecordPartitionFetchFailures(partitions, partitionStartIndex, partitionCount);
                 ClearPreferredReadReplicasForBroker(brokerId, partitions, partitionStartIndex, partitionCount);
                 LogFetchSessionError(brokerId, response.ErrorCode);
                 response.ReturnToPool();
@@ -6539,6 +6567,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                         if (partitionResponse.RecordParseError is { } parseError)
                         {
+                            RecordPartitionFetchFailure(tp);
                             pendingItems.Add(PendingFetchData.CreateError(
                                 topic,
                                 partitionResponse.PartitionIndex,
@@ -6565,6 +6594,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                         if (partitionResponse.ErrorCode != ErrorCode.None)
                         {
+                            RecordPartitionFetchFailure(tp);
                             _stuckFetchPositionTracker.Reset(tp);
                             PendingFetchData? partitionError = null;
                             if (partitionResponse.ErrorCode == ErrorCode.OffsetOutOfRange)
@@ -6620,10 +6650,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         // The visible end: the LSO under read_committed, else the high watermark. EOF
                         // and the lag gauge both measure against it. Once per partition response.
                         long visibleEndOffset = GetVisibleEndOffset(partitionResponse);
-                        _lagEndOffsets[tp] = visibleEndOffset;
 
                         // Cache Records reference to avoid repeated Volatile.Read from the pool guard
                         IReadOnlyList<RecordBatch>? records = partitionResponse.Records;
+                        PartitionFetchState? fetchState = RecordPartitionFetchSuccess(
+                            tp, visibleEndOffset, hasRecords: records is { Count: > 0 });
 
                         if (records is { Count: > 0 })
                         {
@@ -6639,7 +6670,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                 activityName: activityName,
                                 skipRecordsBelowOffset: _fetchPositions.GetValueOrDefault(tp, -1),
                                 stopAtOffsetExclusive: GetSnapshotEndOffset(tp),
-                                ownershipStart: _ownershipStartGenerations.GetValueOrDefault(tp));
+                                ownershipStart: _ownershipStartGenerations.GetValueOrDefault(tp),
+                                fetchState: fetchState);
 
                             // Collect for later - we'll assign memory owner to the last one
                             pendingItems.Add(pending);
@@ -7563,6 +7595,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         StoredOffsetSlot? countedSlot = null,
         long storeCount = -1)
     {
+        RecordPartitionCommit(partition, committedOffset);
         if (_storedOffsetSlots.TryGetValue(partition, out StoredOffsetSlot? slot))
         {
             // A count belongs to the slot it was read from: the partition's slot is replaced when
@@ -7893,7 +7926,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// Plus per-batch header overhead (baseOffset + batchLength prefix = 12 bytes) not included in BatchLength.
     /// </summary>
     private const int PerPartitionResponseOverhead = 38;
-    private const int PerBatchHeaderOverhead = 12; // baseOffset(8) + batchLength(4)
+    private const int PerBatchHeaderOverhead = PendingFetchData.RecordBatchLengthPrefix;
 
     internal static long EstimatePendingFetchBytes(PendingFetchData pending)
     {
@@ -10692,12 +10725,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private void StartOwnership(TopicPartition partition, long generation)
     {
         _ownershipStartGenerations[partition] = generation;
+        _partitionFetchStates[partition] = new PartitionFetchState();
         WriteLatestOwnershipChange(generation);
     }
 
     private void EndOwnership(TopicPartition partition, long generation)
     {
         _ownershipStartGenerations.TryRemove(partition, out _);
+        _partitionFetchStates.TryRemove(partition, out _);
         WriteLatestOwnershipChange(generation);
     }
 
@@ -11358,7 +11393,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             _minimumFetchBufferEpochsByPartition.TryRemove(partition, out _);
             _lastConsumedLeaderEpochs.TryRemove(partition, out _);
             _lastFetchedLeaderEpochs.TryRemove(partition, out _);
-            _lagEndOffsets.TryRemove(partition, out _);
+            ClearPartitionLogOffsets(partition);
             // IConsumerOffsets exposes the last cached broker watermarks even while
             // unassigned. A later assignment removes them before position reuse.
             _eofEmitted.TryRemove(partition, out _);
@@ -13936,6 +13971,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 offset = committedOffset.Offset;
                 leaderEpoch = committedOffset.LeaderEpoch;
+                SeedPartitionCommittedOffset(partition, offset);
             }
             else if (_fetchPositions.ContainsKey(partition))
             {
@@ -14057,6 +14093,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 bool hasCommittedOffset = committedOffsets is not null
                     && committedOffsets.TryGetValue(partition, out committedOffset)
                     && committedOffset.Offset >= 0;
+                // Known to the group even when an explicit seek wins the position below.
+                if (hasCommittedOffset)
+                {
+                    SeedPartitionCommittedOffset(partition, committedOffset.Offset);
+                }
 
                 // Seek changes this partition's fetch epoch under the same lock. Do not replace
                 // a seek made during either the committed-offset fetch or the batched resets.
@@ -14656,11 +14697,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
         catch (Exception ex) when (IsFatalPrefetchError(ex))
         {
+            RecordPartitionFetchFailures(partitions, 0, partitions.Count);
             LogFatalPrefetchError(ex, brokerId);
             throw;
         }
         catch (Exception ex)
         {
+            RecordPartitionFetchFailures(partitions, 0, partitions.Count);
             ClearPreferredReadReplicasForBroker(brokerId, partitions);
             LogFetchFromBrokerError(ex, brokerId);
             return null;
@@ -15171,7 +15214,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     {
                         ClearStoredOffset(partition);
                         _pendingRebalanceSeeks.TryRemove(partition, out _);
-                        _lagEndOffsets.TryRemove(partition, out _);
+                        ClearPartitionLogOffsets(partition);
                         _eofEmitted.TryRemove(partition, out _);
 
                         TopicInfo topicInfo = metadataSnapshot.Topics[partition.Topic];
@@ -15589,6 +15632,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         if (response.ErrorCode != ErrorCode.None)
         {
             fetchSessionHandler?.HandleResponse(response);
+            RecordPartitionFetchFailures(partitions, 0, partitions.Count);
             ClearPreferredReadReplicasForBroker(brokerId, partitions);
             LogFetchSessionError(brokerId, response.ErrorCode);
             response.ReturnToPool();
@@ -15638,6 +15682,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                     if (partitionResponse.RecordParseError is { } parseError)
                     {
+                        RecordPartitionFetchFailure(tp);
                         pendingItems ??= ConsumerFetchPools.RentPendingFetchDataList();
                         pendingItems.Add(PendingFetchData.CreateError(
                             topic,
@@ -15665,6 +15710,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                     if (partitionResponse.ErrorCode != ErrorCode.None)
                     {
+                        RecordPartitionFetchFailure(tp);
                         _stuckFetchPositionTracker.Reset(tp);
                         PendingFetchData? partitionError = null;
                         if (partitionResponse.ErrorCode == ErrorCode.OffsetOutOfRange)
@@ -15721,10 +15767,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     // The visible end: the LSO under read_committed, else the high watermark. EOF
                     // and the lag gauge both measure against it. Once per partition response.
                     long visibleEndOffset = GetVisibleEndOffset(partitionResponse);
-                    _lagEndOffsets[tp] = visibleEndOffset;
 
                     // Cache Records reference to avoid repeated Volatile.Read from the pool guard
                     IReadOnlyList<RecordBatch>? records = partitionResponse.Records;
+                    PartitionFetchState? fetchState = RecordPartitionFetchSuccess(
+                        tp, visibleEndOffset, hasRecords: records is { Count: > 0 });
 
                     if (records is { Count: > 0 })
                     {
@@ -15741,7 +15788,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             activityName: activityName,
                             skipRecordsBelowOffset: _fetchPositions.GetValueOrDefault(tp, -1),
                             stopAtOffsetExclusive: GetSnapshotEndOffset(tp),
-                            ownershipStart: _ownershipStartGenerations.GetValueOrDefault(tp)));
+                            ownershipStart: _ownershipStartGenerations.GetValueOrDefault(tp),
+                            fetchState: fetchState));
                     }
                     else
                     {
@@ -18516,6 +18564,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         // Unregister lag callback so the OTel SDK no longer invokes it on this disposed instance
         Diagnostics.DekafMetrics.UnregisterConsumerLagCallback(ObserveConsumerLag);
+        Diagnostics.DekafMetrics.UnregisterConsumerPartitionCallback(ObservePartitionFetchStates);
         Diagnostics.DekafMetrics.UnregisterConsumerFetchBufferState(_fetchBufferMetricSource);
 
         // If not already closed, perform graceful close first
@@ -18672,35 +18721,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         double disposeElapsedMs = Stopwatch.GetElapsedTime(disposeStart).TotalMilliseconds;
         LogConsumerDisposed(disposeElapsedMs);
     }
-
-    #region Metrics
-
-    /// <summary>
-    /// Callback for the observable consumer lag gauge. Invoked only during metric collection
-    /// (typically every 5-60s by an OTel exporter), not on the hot path.
-    /// Returns one measurement per assigned partition: visibleEndOffset - consumedPosition, where
-    /// the visible end is the last stable offset under read_committed, else the high watermark.
-    /// </summary>
-    internal IEnumerable<Measurement<long>> ObserveConsumerLag()
-    {
-        foreach ((TopicPartition tp, long visibleEndOffset) in _lagEndOffsets)
-        {
-            // Use consumed position (ConcurrentDictionary — safe for cross-thread reads).
-            long consumedPosition = _positions.GetValueOrDefault(tp, 0);
-
-            long lag = Math.Max(0, visibleEndOffset - consumedPosition);
-
-            yield return new Measurement<long>(lag,
-                new System.Diagnostics.TagList
-                {
-                    { Diagnostics.DekafDiagnostics.MessagingDestinationName, tp.Topic },
-                    { Diagnostics.DekafDiagnostics.MessagingDestinationPartitionId, Diagnostics.DekafDiagnostics.PartitionIdTagValue(tp.Partition) },
-                    { Diagnostics.DekafDiagnostics.MessagingConsumerGroupName, _options.GroupId }
-                });
-        }
-    }
-
-    #endregion
 
     #region Logging
 
