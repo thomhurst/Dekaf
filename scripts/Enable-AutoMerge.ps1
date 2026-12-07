@@ -7,17 +7,19 @@
 #      the promotion if the head moved, and waits for the ready run's performance-gate
 #      selection to register
 #   1. captures the head, then runs  Assert-PrGreen.ps1 -ForAutoMerge  (ready, no failed
-#      check, nothing pending outside the required CI and Dependency Review workflows,
-#      finished verdicts from the non-required path-filtered workflows the PR triggers, a
-#      Claude review of this head, no unresolved threads) and stops on any denial
+#      check, nothing pending except the CI, Performance gate and Dependency Review workflows
+#      whose verdict check the base branch requires, a Claude review of this head, no
+#      unresolved threads) and stops on any denial
 #   2. arms  gh pr merge --auto --squash --match-head-commit <head>
 #
-# GitHub then merges once the `Main` ruleset's required checks (`CI Passed`,
-# `Micro A1/B/A2 screen`, `Dependency Review`) pass on that head. Draft runs never report the
-# required `CI Passed` or `Micro A1/B/A2 screen` names, so arming right after `gh pr ready`
-# waits for the ready runs. CI enforces disarming on a later push (the default-branch
-# disarm-fork-auto-merge.yml handles the write for forks), so each new head needs its own
-# review cycle and a new call to this script.
+# GitHub then merges once the checks that the base branch's rules require pass on that head, and
+# waits for nothing else. The gate reads those rules on every call. While they do not require
+# `Micro A1/B/A2 screen`, -MarkReady marks the PR ready, which starts the benchmarks, and exits 1
+# without arming; run the script again without -MarkReady once that check passes. While they do
+# require it, -MarkReady arms right away. Draft runs never report the `CI Passed` or
+# `Micro A1/B/A2 screen` names, so arming waits for the ready runs. CI enforces disarming on
+# a later push (the default-branch disarm-fork-auto-merge.yml handles the write for forks),
+# so each new head needs its own review cycle and a new call to this script.
 #
 # The caller must read and dispose of every review body, inline finding and issue comment,
 # including both required reviewers' verdicts on this head, BEFORE running this; the gate
@@ -80,13 +82,14 @@ $head = gh pr view $Pr @repoArgs --json headRefOid --jq '.headRefOid' 2>$null
 if ($LASTEXITCODE -ne 0 -or -not $head) { Fail "could not read PR head (exit $LASTEXITCODE)" }
 $head = $head.Trim()
 
-$gateArgs = @('-Pr', $Pr, '-ForAutoMerge')
-if ($Repo) { $gateArgs += @('-Repo', $Repo) }
-& pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Assert-PrGreen.ps1') @gateArgs
-if ($LASTEXITCODE -ne 0) { Fail "auto-merge gate denied (see above)" }
+$gateArgs = @{ Pr = $Pr; ForAutoMerge = $true }
+if ($Repo) { $gateArgs.Repo = $Repo }
+& (Join-Path $PSScriptRoot 'Assert-PrGreen.ps1') @gateArgs
+if ($LASTEXITCODE -ne 0) { Fail "$(if ($MarkReady) { 'the PR is ready for review, but the' } else { 'the' }) auto-merge gate denied (see above)" }
 
 gh pr merge $Pr @repoArgs --auto --squash --match-head-commit $head
 if ($LASTEXITCODE -ne 0) { Fail "gh pr merge --auto failed (exit $LASTEXITCODE)" }
 
-Write-Host "Armed auto-merge for #${Pr} at $head."
+# gh merges at once instead of arming when nothing required is left to wait for.
+Write-Host "Armed auto-merge for #${Pr} at $head (already merged if its required checks had passed)."
 exit 0
