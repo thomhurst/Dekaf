@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.ExceptionServices;
 using Dekaf.Admin;
 using Dekaf.Consumer;
@@ -23,6 +24,9 @@ internal sealed partial class StreamThread
 
     // The commit timer is read once per this many records of a batch, not per record.
     private const long CommitCheckMask = 0xFF;
+
+    // Kafka's default for delete.retention.ms.
+    internal const long DefaultDeleteRetentionMs = 24 * 60 * 60 * 1000;
 
     private readonly Topology _topology;
     private readonly StreamsConfig _config;
@@ -567,7 +571,8 @@ internal sealed partial class StreamThread
     }
 
     /// <summary>
-    /// Deletes the local state of each store whose restore topic lost records after the checkpoint. Those
+    /// Deletes the local state of each store whose restore topic lost, or may have lost, records after the
+    /// checkpoint: they are before the start of the topic, or compaction may have removed a delete. Lost
     /// records can include deletes, so the state cannot be brought up to date from the records that are left,
     /// and the store restores in full. The other stores of the task keep their state: the source topic of a
     /// table may no longer hold all of its rows.
@@ -620,8 +625,132 @@ internal sealed partial class StreamThread
             {
                 LogStateDiscarded(ThreadName, store, ids[index], checkpoint, entry.Key.Topic, entry.Key.Partition, entry.Value.Offset);
                 directories[index].Discard(store, entry.Key.Topic);
+                resumed.Remove(entry.Key);
             }
         }
+
+        await DiscardStateThatMissesDeletesAsync(ids, directories, resumed, committed, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Compaction removes a delete without moving the start of the topic, but not before
+    /// <c>delete.retention.ms</c> has passed. A checkpoint at least that old can have missed one.
+    /// </summary>
+    private async ValueTask DiscardStateThatMissesDeletesAsync(
+        List<TaskId> ids,
+        List<TaskDirectory> directories,
+        Dictionary<TopicPartition, (int Index, string Store)> resumed,
+        Dictionary<TopicPartition, (long Offset, bool HasCommitted)> committed,
+        CancellationToken cancellationToken)
+    {
+        if (resumed.Count == 0)
+        {
+            return;
+        }
+
+        Dictionary<string, long> retentions = await FetchDeleteRetentionsAsync(resumed.Keys, cancellationToken).ConfigureAwait(false);
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var outdated = new List<TopicPartition>();
+        var changelogs = new List<TopicPartitionOffsetSpec>();
+        foreach (KeyValuePair<TopicPartition, (int Index, string Store)> entry in resumed)
+        {
+            if (!retentions.TryGetValue(entry.Key.Topic, out long retention)
+                || directories[entry.Value.Index].CheckpointAgeMs(now) < retention)
+            {
+                continue;
+            }
+
+            if (committed.ContainsKey(entry.Key))
+            {
+                // A table, whose checkpoint is behind the group's committed offset.
+                outdated.Add(entry.Key);
+            }
+            else
+            {
+                changelogs.Add(new TopicPartitionOffsetSpec { TopicPartition = entry.Key, Spec = OffsetSpec.Latest });
+            }
+        }
+
+        if (changelogs.Count > 0)
+        {
+            // Nothing is missed when nothing was written since, for example when the only instance was stopped.
+            IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> ends = await _admin.ListOffsetsAsync(changelogs, null, cancellationToken).ConfigureAwait(false);
+            foreach (KeyValuePair<TopicPartition, ListOffsetsResultInfo> end in ends)
+            {
+                if (end.Value.Offset > directories[resumed[end.Key].Index].CheckpointOf(end.Key.Topic))
+                {
+                    outdated.Add(end.Key);
+                }
+            }
+        }
+
+        foreach (TopicPartition partition in outdated)
+        {
+            (int index, string store) = resumed[partition];
+            LogOldStateDiscarded(ThreadName, store, ids[index], partition.Topic, partition.Partition, retentions[partition.Topic]);
+            directories[index].Discard(store, partition.Topic);
+        }
+    }
+
+    /// <summary>Returns how long each compacted topic keeps a delete. Other topics have no entry.</summary>
+    private async ValueTask<Dictionary<string, long>> FetchDeleteRetentionsAsync(
+        IEnumerable<TopicPartition> partitions,
+        CancellationToken cancellationToken)
+    {
+        var topics = new HashSet<string>(StringComparer.Ordinal);
+        foreach (TopicPartition partition in partitions)
+        {
+            topics.Add(partition.Topic);
+        }
+
+        var retentions = new Dictionary<string, long>(StringComparer.Ordinal);
+        try
+        {
+            IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigEntry>> configs = await _admin.DescribeConfigsAsync(
+                topics.Select(ConfigResource.Topic), cancellationToken: cancellationToken).ConfigureAwait(false);
+            foreach (KeyValuePair<ConfigResource, IReadOnlyList<ConfigEntry>> entry in configs)
+            {
+                if (DeleteRetentionOf(entry.Value) is { } retention)
+                {
+                    retentions[entry.Key.Name] = retention;
+                }
+            }
+        }
+        catch (KafkaException exception) when (exception.ErrorCode is ErrorCode.TopicAuthorizationFailed or ErrorCode.ClusterAuthorizationFailed)
+        {
+            // Reading the configuration needs a permission that nothing else here needs.
+            LogDeleteRetentionUnknown(exception, ThreadName, DefaultDeleteRetentionMs);
+            foreach (string topic in topics)
+            {
+                retentions[topic] = DefaultDeleteRetentionMs;
+            }
+        }
+
+        return retentions;
+    }
+
+    /// <summary>
+    /// Returns <c>delete.retention.ms</c>, or null when the topic is not compacted: it then loses records only
+    /// at its start.
+    /// </summary>
+    internal static long? DeleteRetentionOf(IReadOnlyList<ConfigEntry> configs)
+    {
+        bool compacted = false;
+        long retention = DefaultDeleteRetentionMs;
+        foreach (ConfigEntry config in configs)
+        {
+            if (config.Name == "cleanup.policy")
+            {
+                compacted = config.Value?.Contains("compact", StringComparison.Ordinal) == true;
+            }
+            else if (config.Name == "delete.retention.ms"
+                     && long.TryParse(config.Value, NumberStyles.None, CultureInfo.InvariantCulture, out long value))
+            {
+                retention = value;
+            }
+        }
+
+        return compacted ? retention : null;
     }
 
     /// <summary>
@@ -1080,8 +1209,10 @@ internal sealed partial class StreamThread
     {
         var result = new Dictionary<TopicPartition, long>();
         var specs = new List<TopicPartitionOffsetSpec>();
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         foreach (ActiveTask task in tasks)
         {
+            task.Directory?.CheckpointTimeMs = now;
             for (int i = 0; i < task.Sources.Length; i++)
             {
                 // A table's source topic is consistent up to what the task consumed, not up to its end.
@@ -1255,6 +1386,12 @@ internal sealed partial class StreamThread
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Stream thread {Thread} discards the state on disk of store {Store} in task {Task} and restores it in full: its checkpoint is offset {Checkpoint}, but {Topic}-{Partition} now starts at offset {Start}")]
     private partial void LogStateDiscarded(string thread, string store, TaskId task, long checkpoint, string topic, int partition, long start);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Stream thread {Thread} discards the state on disk of store {Store} in task {Task} and restores it in full: its checkpoint has no valid time or is older than the {RetentionMs} ms that {Topic}-{Partition} keeps deletes, so a delete may be missing")]
+    private partial void LogOldStateDiscarded(string thread, string store, TaskId task, string topic, int partition, long retentionMs);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Stream thread {Thread} may not read the configuration of its restore topics and assumes that they keep deletes for {RetentionMs} ms. Allow DescribeConfigs on them if delete.retention.ms is lower")]
+    private partial void LogDeleteRetentionUnknown(Exception exception, string thread, long retentionMs);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Stream thread {Thread} has no assignment yet because the group is not ready: {Status}")]
     private partial void LogGroupNotReady(string thread, string status);

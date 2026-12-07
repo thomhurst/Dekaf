@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Dekaf.Admin;
 using Dekaf.Producer;
 using Dekaf.Serialization;
 using Dekaf.Streams;
@@ -85,6 +86,62 @@ public sealed class StreamsStateTests
             await Assert.That(Directory.Exists(Path.Combine(task.Path, "outdated"))).IsFalse();
             await Assert.That(File.Exists(Path.Combine(task.Path, "current", "data"))).IsTrue();
         }
+    }
+
+    [Test]
+    public async Task TaskDirectory_KeepsTheCheckpointTimeUntilANewCheckpointIsTaken()
+    {
+        const long Written = 1_000_000;
+        using var root = new TemporaryDirectory();
+        var directory = new StateDirectory(root.Path, "app");
+        var id = new TaskId(0, 0);
+        TaskDirectory first = await directory.OpenAsync(id, CancellationToken.None);
+        first.CheckpointTimeMs = Written;
+        first.Close(new Dictionary<string, long> { ["changelog"] = 42 });
+
+        // A start that fails before the stores open must not make the checkpoint look newer.
+        TaskDirectory second = await directory.OpenAsync(id, CancellationToken.None);
+        second.CloseUnopened();
+
+        TaskDirectory third = await directory.OpenAsync(id, CancellationToken.None);
+        third.Close(offsets: null);
+        await Assert.That(third.CheckpointOf("changelog")).IsEqualTo(42);
+        await Assert.That(third.CheckpointAgeMs(Written + 500)).IsEqualTo(500);
+
+        // The clock was set back, so the age is unknown.
+        await Assert.That(third.CheckpointAgeMs(Written - 1)).IsEqualTo(long.MaxValue);
+    }
+
+    [Test]
+    public async Task StateDirectory_ReadsACheckpointWithoutATime()
+    {
+        using var root = new TemporaryDirectory();
+        string path = Path.Combine(root.Path, "app", "0_0");
+        Directory.CreateDirectory(path);
+        File.WriteAllText(Path.Combine(path, TaskDirectory.CheckpointFile), "42 changelog\n");
+
+        TaskDirectory opened = await new StateDirectory(root.Path, "app").OpenAsync(new TaskId(0, 0), CancellationToken.None);
+        opened.Close(offsets: null);
+
+        await Assert.That(opened.CheckpointOf("changelog")).IsEqualTo(42);
+        await Assert.That(opened.CheckpointAgeMs(1_000_000)).IsEqualTo(long.MaxValue);
+    }
+
+    [Test]
+    [Arguments("compact", "500", 500L)]
+    [Arguments("compact,delete", "500", 500L)]
+    [Arguments("compact", null, StreamThread.DefaultDeleteRetentionMs)]
+    [Arguments("delete", "500", null)]
+    [Arguments("", "500", null)]
+    public async Task DeleteRetentionOf_AppliesToCompactedTopicsOnly(string policy, string? retention, long? expected)
+    {
+        ConfigEntry[] configs =
+        [
+            new() { Name = "delete.retention.ms", Value = retention },
+            new() { Name = "cleanup.policy", Value = policy }
+        ];
+
+        await Assert.That(StreamThread.DeleteRetentionOf(configs)).IsEqualTo(expected);
     }
 
     [Test]

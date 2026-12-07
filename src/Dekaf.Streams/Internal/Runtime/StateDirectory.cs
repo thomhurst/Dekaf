@@ -73,7 +73,14 @@ internal sealed class StateDirectory(string root, string applicationId)
                 }
             }
 
-            return new TaskDirectory(path, lockFile, checkpoint ?? []);
+            // A checkpoint from an earlier version has no time.
+            long? checkpointTime = null;
+            if (checkpoint is not null && checkpoint.Remove(TaskDirectory.CheckpointTimeKey, out long time))
+            {
+                checkpointTime = time;
+            }
+
+            return new TaskDirectory(path, lockFile, checkpoint ?? []) { CheckpointTimeMs = checkpointTime };
         }
         catch
         {
@@ -82,7 +89,8 @@ internal sealed class StateDirectory(string root, string applicationId)
         }
     }
 
-    // One "offset topic" line per restore topic. A file that does not parse is treated as no checkpoint.
+    // One "offset topic" line per restore topic, and one line with the time in place of an offset. A file
+    // that does not parse is treated as no checkpoint.
     private static Dictionary<string, long>? ReadCheckpoint(string path)
     {
         var checkpoint = new Dictionary<string, long>(StringComparer.Ordinal);
@@ -108,10 +116,31 @@ internal sealed class TaskDirectory(string path, FileStream lockFile, Dictionary
     public const string LockFile = ".lock";
     public const string CheckpointFile = ".checkpoint";
 
+    // Stored like an offset, so that earlier versions can read the file. A topic name cannot contain a space.
+    public const string CheckpointTimeKey = "checkpoint time";
+
     public string Path
     {
         get;
     } = path;
+
+    /// <summary>
+    /// When the offsets of the checkpoint were read, in Unix milliseconds, or null when that is unknown. Set it
+    /// before reading new offsets, so that the checkpoint never looks newer than it is.
+    /// </summary>
+    public long? CheckpointTimeMs
+    {
+        get; set;
+    }
+
+    /// <summary>
+    /// The age of the checkpoint in milliseconds. It is <see cref="long.MaxValue"/> when the time is unknown or
+    /// in the future, which happens when the clock was set back.
+    /// </summary>
+    public long CheckpointAgeMs(long nowMs)
+    {
+        return CheckpointTimeMs is { } time && time <= nowMs ? nowMs - time : long.MaxValue;
+    }
 
     /// <summary>The offset to resume restoring <paramref name="topic"/> from, or -1 to restore from the start.</summary>
     public long CheckpointOf(string topic)
@@ -152,10 +181,15 @@ internal sealed class TaskDirectory(string path, FileStream lockFile, Dictionary
         {
             if (offsets is not null)
             {
-                var lines = new List<string>(offsets.Count);
+                var lines = new List<string>(offsets.Count + 1);
                 foreach (KeyValuePair<string, long> entry in offsets)
                 {
                     lines.Add(string.Create(CultureInfo.InvariantCulture, $"{entry.Value} {entry.Key}"));
+                }
+
+                if (CheckpointTimeMs is { } time)
+                {
+                    lines.Add(string.Create(CultureInfo.InvariantCulture, $"{time} {CheckpointTimeKey}"));
                 }
 
                 // Written beside the target and renamed, so a crash never leaves half a checkpoint.
