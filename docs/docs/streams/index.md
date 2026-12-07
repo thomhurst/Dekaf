@@ -59,7 +59,7 @@ Console.CancelKeyPress += (_, e) =>
 await streams.RunAsync(shutdown.Token);
 ```
 
-`RunAsync` returns when the token is cancelled, after it has committed, closed its tasks and left the group. It throws when the application fails.
+When the token is cancelled, `RunAsync` finishes the record that each thread is processing, commits, closes its tasks, leaves the group and returns. It throws when the application fails.
 
 The application id (`word-count`) is the streams group id and the prefix of every internal topic. This topology creates two:
 
@@ -125,6 +125,8 @@ Under exactly-once, consumers of your output topics must read with `IsolationLev
 If an instance crashes with a transaction open, the broker aborts that transaction after the transaction timeout (`WithTransactionTimeout`, 10 seconds by default). Until then, read-committed consumers of the affected partitions wait.
 
 Under exactly-once, the commit interval must not be longer than the transaction timeout, because the broker would abort each transaction before its commit. `Build()` throws an `InvalidOperationException` in that case. To commit less often than every 10 seconds, raise `WithTransactionTimeout` as well.
+
+One record must not take longer than the transaction timeout either. A commit waits for the record that is being processed, so the broker can abort the transaction first, and the same records are then processed again. If a processor makes slow calls, set `WithTransactionTimeout` higher than the commit interval plus the longest time one record can take.
 
 ## State
 

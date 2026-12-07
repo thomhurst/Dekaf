@@ -1202,6 +1202,108 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     }
 
     [Test]
+    public async Task SlowRecords_CommitWithinTheTransactionTimeoutAndAreProcessedOnce(CancellationToken cancellationToken)
+    {
+        // The broker looks for expired transactions every 10 seconds, so the slow records must take longer
+        // than that plus the transaction timeout. They start in the middle of the batch.
+        const int FastRecords = 50;
+        const int SlowRecords = 100;
+        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string applicationId = $"streams-slow-{Guid.NewGuid():N}";
+        var processed = new ConcurrentQueue<string>();
+        var builder = new StreamsBuilder(applicationId);
+        builder.Stream(input, Serializers.String, Serializers.String)
+            .Peek((_, value) =>
+            {
+                processed.Enqueue(value);
+                if (processed.Count > FastRecords)
+                {
+                    Thread.Sleep(150);
+                }
+            })
+            .ToTopic(output, Serializers.String, Serializers.String);
+
+        await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await WaitForGroupCoordinatorAsync(admin, applicationId, cancellationToken);
+        string[] values = [.. Enumerable.Range(0, FastRecords + SlowRecords).Select(static i => $"v{i}")];
+        await ProduceAsync(input, [.. values.Select(static value => ("k", value))]);
+        using var metrics = new StreamsMetricRecorder();
+        await using RunningApp app = Start(builder.Build(), static b => b.WithTransactionTimeout(TimeSpan.FromSeconds(2)));
+
+        List<(string Key, string Value)> committed = await ReadAsync(output, Serializers.String, records => records.Count == values.Length);
+        await app.StopAsync();
+
+        await Assert.That(committed.Select(static record => record.Value)).IsEquivalentTo(values, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(processed).IsEquivalentTo(values, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(metrics.Total("dekaf.streams.commits.aborted")).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments(ProcessingGuarantee.ExactlyOnce)]
+    [Arguments(ProcessingGuarantee.AtLeastOnce)]
+    public async Task Stop_InTheMiddleOfABatch_LeavesTheRestForTheNextStart(ProcessingGuarantee guarantee, CancellationToken cancellationToken)
+    {
+        const int StopAt = 10;
+        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string applicationId = $"streams-stop-{Guid.NewGuid():N}";
+        var processed = new ConcurrentQueue<string>();
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+
+        Topology Build()
+        {
+            var builder = new StreamsBuilder(applicationId);
+            builder.Stream(input, Serializers.String, Serializers.String)
+                .Peek((_, value) =>
+                {
+                    processed.Enqueue(value);
+                    if (processed.Count == StopAt)
+                    {
+                        // Hold this record until the application is cancelled.
+                        reached.SetResult();
+                        if (!release.Wait(s_timeout))
+                        {
+                            throw new TimeoutException("The test did not release the record.");
+                        }
+                    }
+                })
+                .ToTopic(output, Serializers.String, Serializers.String);
+            return builder.Build();
+        }
+
+        await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await WaitForGroupCoordinatorAsync(admin, applicationId, cancellationToken);
+        string[] values = [.. Enumerable.Range(0, 100).Select(static i => $"v{i}")];
+        await ProduceAsync(input, [.. values.Select(static value => ("k", value))]);
+
+        await using (RunningApp first = Start(Build(), b => b.WithProcessingGuarantee(guarantee)))
+        {
+            try
+            {
+                await reached.Task.WaitAsync(s_timeout, cancellationToken);
+                await first.CancelAsync();
+            }
+            finally
+            {
+                release.Set();
+            }
+
+            await first.StopAsync().WaitAsync(s_timeout, cancellationToken);
+        }
+
+        await Assert.That(processed.Count).IsEqualTo(StopAt);
+
+        await using RunningApp second = Start(Build(), b => b.WithProcessingGuarantee(guarantee));
+        List<(string Key, string Value)> committed = await ReadAsync(output, Serializers.String, records => records.Count == values.Length);
+        await second.StopAsync();
+
+        await Assert.That(committed.Select(static record => record.Value)).IsEquivalentTo(values, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(processed).IsEquivalentTo(values, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
     public async Task TwoThreads_RunAsTwoMembersOfOneInstance()
     {
         string input = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
@@ -1575,6 +1677,12 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         public KafkaStreams Streams => streams;
 
         public Task Run => run;
+
+        /// <summary>Requests the stop. Once this completes, the processing threads see the cancellation.</summary>
+        public Task CancelAsync()
+        {
+            return stop.CancelAsync();
+        }
 
         /// <summary>Stops the instance and rethrows anything it failed with.</summary>
         public async Task StopAsync()
