@@ -166,11 +166,16 @@ public sealed class KafkaClientBuilder
         return this;
     }
 
+    /// <summary>
+    /// Sets how long clients sharing this connection wait for a broker to answer one request before failing it.
+    /// Equivalent to Kafka's <c>request.timeout.ms</c>. Default is 30 seconds.
+    /// </summary>
+    /// <param name="timeout">The request timeout. Must be at least one millisecond.</param>
     public KafkaClientBuilder WithRequestTimeout(TimeSpan timeout)
     {
-        if (timeout <= TimeSpan.Zero)
+        if (timeout < TimeSpan.FromMilliseconds(1))
         {
-            throw new ArgumentOutOfRangeException(nameof(timeout), "Request timeout must be positive");
+            throw new ArgumentOutOfRangeException(nameof(timeout), "Request timeout must be at least one millisecond");
         }
 
         ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout.TotalMilliseconds, int.MaxValue, nameof(timeout));

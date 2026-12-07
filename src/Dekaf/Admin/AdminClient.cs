@@ -8319,15 +8319,15 @@ public sealed class AdminClientBuilder
     /// Sets how long the client waits for a broker to answer one request before failing it.
     /// Equivalent to Kafka's <c>request.timeout.ms</c>. Default is 30 seconds.
     /// </summary>
-    /// <param name="timeout">The request timeout. Must be positive and at most <see cref="int.MaxValue"/> milliseconds.</param>
+    /// <param name="timeout">The request timeout. Must be at least one millisecond and at most <see cref="int.MaxValue"/> milliseconds.</param>
     /// <returns>The builder instance for method chaining.</returns>
     /// <exception cref="InvalidOperationException">The builder was created from a <see cref="KafkaClient"/>, which owns connection settings.</exception>
     public AdminClientBuilder WithRequestTimeout(TimeSpan timeout)
     {
         ThrowIfClientOwnedConnectionSettings();
-        if (timeout <= TimeSpan.Zero)
+        if (timeout < TimeSpan.FromMilliseconds(1))
         {
-            throw new ArgumentOutOfRangeException(nameof(timeout), "Request timeout must be positive");
+            throw new ArgumentOutOfRangeException(nameof(timeout), "Request timeout must be at least one millisecond");
         }
 
         ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout.TotalMilliseconds, int.MaxValue, nameof(timeout));

@@ -43,6 +43,7 @@ public sealed class StreamsHostingTests
         await Assert.That(() => KafkaStreams.Create(topology).WithThreads(0)).Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => KafkaStreams.Create(topology).WithCommitInterval(TimeSpan.Zero)).Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => KafkaStreams.Create(topology).WithTransactionTimeout(TimeSpan.Zero)).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => KafkaStreams.Create(topology).WithTransactionTimeout(TimeSpan.FromTicks(1))).Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => KafkaStreams.Create(topology).WithPersistentState("state", null!)).Throws<ArgumentNullException>();
         await Assert.That(() => KafkaStreams.Create(null!)).Throws<ArgumentNullException>();
 

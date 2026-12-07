@@ -215,7 +215,7 @@ public sealed class ProducerBuilder<TKey, TValue>
     /// Sets the maximum time that produce operations will block when the buffer
     /// is full or metadata is unavailable.
     /// </summary>
-    /// <param name="maxBlock">The maximum block time. Must be positive.</param>
+    /// <param name="maxBlock">The maximum block time. Must be at least one millisecond.</param>
     /// <remarks>
     /// <para>
     /// Equivalent to Kafka's <c>max.block.ms</c> configuration.
@@ -224,9 +224,9 @@ public sealed class ProducerBuilder<TKey, TValue>
     /// </remarks>
     public ProducerBuilder<TKey, TValue> WithMaxBlock(TimeSpan maxBlock)
     {
-        if (maxBlock <= TimeSpan.Zero)
+        if (maxBlock < TimeSpan.FromMilliseconds(1))
         {
-            throw new ArgumentOutOfRangeException(nameof(maxBlock), "MaxBlock must be positive");
+            throw new ArgumentOutOfRangeException(nameof(maxBlock), "MaxBlock must be at least one millisecond");
         }
 
         ArgumentOutOfRangeException.ThrowIfGreaterThan(maxBlock.TotalMilliseconds, int.MaxValue, nameof(maxBlock));
@@ -244,15 +244,16 @@ public sealed class ProducerBuilder<TKey, TValue>
     /// budget but never below one bandwidth-delay product. This avoids standing queueing
     /// under sustained overload without making throughput window-limited.
     /// </summary>
-    /// <param name="target">The latency target. <see cref="TimeSpan.Zero"/> disables the bound.</param>
+    /// <param name="target">The latency target. Must be at least one millisecond, or <see cref="TimeSpan.Zero"/> to disable the bound.</param>
     /// <remarks>
     /// Default is 10 milliseconds.
     /// </remarks>
     public ProducerBuilder<TKey, TValue> WithDeliveryLatencyTarget(TimeSpan target)
     {
-        if (target < TimeSpan.Zero)
+        // Zero disables the bound, so a positive value must not truncate to 0 ms.
+        if (target != TimeSpan.Zero && target < TimeSpan.FromMilliseconds(1))
         {
-            throw new ArgumentOutOfRangeException(nameof(target), "DeliveryLatencyTarget cannot be negative");
+            throw new ArgumentOutOfRangeException(nameof(target), "DeliveryLatencyTarget must be zero (disabled) or at least one millisecond");
         }
 
         ArgumentOutOfRangeException.ThrowIfGreaterThan(target.TotalMilliseconds, int.MaxValue, nameof(target));
@@ -504,7 +505,7 @@ public sealed class ProducerBuilder<TKey, TValue>
     /// Sets the transaction timeout. If a transaction is not committed or aborted
     /// within this duration, the coordinator will proactively abort it.
     /// </summary>
-    /// <param name="timeout">The transaction timeout. Must be positive.</param>
+    /// <param name="timeout">The transaction timeout. Must be at least one millisecond.</param>
     /// <remarks>
     /// <para>
     /// Equivalent to Kafka's <c>transaction.timeout.ms</c> configuration.
@@ -514,9 +515,9 @@ public sealed class ProducerBuilder<TKey, TValue>
     /// </remarks>
     public ProducerBuilder<TKey, TValue> WithTransactionTimeout(TimeSpan timeout)
     {
-        if (timeout <= TimeSpan.Zero)
+        if (timeout < TimeSpan.FromMilliseconds(1))
         {
-            throw new ArgumentOutOfRangeException(nameof(timeout), "Transaction timeout must be positive");
+            throw new ArgumentOutOfRangeException(nameof(timeout), "Transaction timeout must be at least one millisecond");
         }
 
         ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout.TotalMilliseconds, int.MaxValue, nameof(timeout));
@@ -572,12 +573,13 @@ public sealed class ProducerBuilder<TKey, TValue>
     /// Sets how long a backed-up partition may remain unavailable to send before adaptive
     /// partitioning excludes it from new sticky choices. Set to zero to disable exclusion.
     /// </summary>
-    /// <param name="timeout">Availability timeout. Cannot be negative.</param>
+    /// <param name="timeout">Availability timeout. Must be zero or at least one millisecond.</param>
     public ProducerBuilder<TKey, TValue> WithPartitionerAvailabilityTimeout(TimeSpan timeout)
     {
-        if (timeout < TimeSpan.Zero)
+        // Zero disables exclusion, so a positive value must not truncate to 0 ms.
+        if (timeout != TimeSpan.Zero && timeout < TimeSpan.FromMilliseconds(1))
         {
-            throw new ArgumentOutOfRangeException(nameof(timeout), "Partitioner availability timeout cannot be negative");
+            throw new ArgumentOutOfRangeException(nameof(timeout), "Partitioner availability timeout must be zero (disabled) or at least one millisecond");
         }
 
         ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout.TotalMilliseconds, int.MaxValue, nameof(timeout));
@@ -1188,12 +1190,12 @@ public sealed class ProducerBuilder<TKey, TValue>
     /// being retried. Equivalent to Kafka's <c>delivery.timeout.ms</c>.
     /// Default is 120 seconds.
     /// </summary>
-    /// <param name="timeout">The delivery timeout. Must be positive.</param>
+    /// <param name="timeout">The delivery timeout. Must be at least one millisecond.</param>
     public ProducerBuilder<TKey, TValue> WithDeliveryTimeout(TimeSpan timeout)
     {
-        if (timeout <= TimeSpan.Zero)
+        if (timeout < TimeSpan.FromMilliseconds(1))
         {
-            throw new ArgumentOutOfRangeException(nameof(timeout), "Delivery timeout must be positive");
+            throw new ArgumentOutOfRangeException(nameof(timeout), "Delivery timeout must be at least one millisecond");
         }
 
         ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout.TotalMilliseconds, int.MaxValue, nameof(timeout));
@@ -1218,12 +1220,12 @@ public sealed class ProducerBuilder<TKey, TValue>
     /// Equivalent to Kafka's <c>request.timeout.ms</c>.
     /// Default is 15 seconds, or the client's request timeout for a producer created from a shared <see cref="KafkaClient"/>.
     /// </summary>
-    /// <param name="timeout">The request timeout. Must be positive.</param>
+    /// <param name="timeout">The request timeout. Must be at least one millisecond.</param>
     public ProducerBuilder<TKey, TValue> WithRequestTimeout(TimeSpan timeout)
     {
-        if (timeout <= TimeSpan.Zero)
+        if (timeout < TimeSpan.FromMilliseconds(1))
         {
-            throw new ArgumentOutOfRangeException(nameof(timeout), "Request timeout must be positive");
+            throw new ArgumentOutOfRangeException(nameof(timeout), "Request timeout must be at least one millisecond");
         }
 
         ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout.TotalMilliseconds, int.MaxValue, nameof(timeout));
@@ -2335,13 +2337,13 @@ public sealed class ConsumerBuilder<TKey, TValue>
     /// Equivalent to Kafka's <c>fetch.max.wait.ms</c> configuration.
     /// Default is 200ms.
     /// </summary>
-    /// <param name="maxWait">The maximum wait duration. Must be positive.</param>
+    /// <param name="maxWait">The maximum wait duration. Must be at least one millisecond.</param>
     /// <returns>The builder instance for method chaining.</returns>
     public ConsumerBuilder<TKey, TValue> WithFetchMaxWait(TimeSpan maxWait)
     {
-        if (maxWait <= TimeSpan.Zero)
+        if (maxWait < TimeSpan.FromMilliseconds(1))
         {
-            throw new ArgumentOutOfRangeException(nameof(maxWait), "Fetch max wait must be positive");
+            throw new ArgumentOutOfRangeException(nameof(maxWait), "Fetch max wait must be at least one millisecond");
         }
 
         ArgumentOutOfRangeException.ThrowIfGreaterThan(maxWait.TotalMilliseconds, int.MaxValue, nameof(maxWait));
@@ -2410,12 +2412,12 @@ public sealed class ConsumerBuilder<TKey, TValue>
     /// This value is not sent to the broker and does not need to be lower than
     /// <see cref="WithSessionTimeout"/>.
     /// </remarks>
-    /// <param name="interval">The heartbeat interval. Must be positive.</param>
+    /// <param name="interval">The heartbeat interval. Must be at least one millisecond.</param>
     public ConsumerBuilder<TKey, TValue> WithHeartbeatInterval(TimeSpan interval)
     {
-        if (interval <= TimeSpan.Zero)
+        if (interval < TimeSpan.FromMilliseconds(1))
         {
-            throw new ArgumentOutOfRangeException(nameof(interval), "Heartbeat interval must be positive");
+            throw new ArgumentOutOfRangeException(nameof(interval), "Heartbeat interval must be at least one millisecond");
         }
 
         ArgumentOutOfRangeException.ThrowIfGreaterThan(interval.TotalMilliseconds, int.MaxValue, nameof(interval));

@@ -191,9 +191,10 @@ public sealed class KafkaStreamsBuilder
     /// Sets the transaction timeout for exactly-once processing. The default is 10 seconds. After a crash,
     /// the broker aborts the instance's open transaction once this time has passed.
     /// </summary>
+    /// <param name="timeout">The transaction timeout. Must be at least one millisecond.</param>
     public KafkaStreamsBuilder WithTransactionTimeout(TimeSpan timeout)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(timeout, TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfLessThan(timeout, TimeSpan.FromMilliseconds(1));
         _transactionTimeout = timeout;
         return this;
     }
