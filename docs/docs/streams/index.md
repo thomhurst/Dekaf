@@ -150,6 +150,8 @@ The changelog is always the source of truth; the directory is a cache of it. It 
 
 A table read from a topic with `StreamsBuilder.Table` uses that topic as its changelog. Give such topics `cleanup.policy=compact`.
 
+When such a table is restored, its records are deserialized and written to the store with the table's serializers, the same as when they are processed. Two encodings of one key, for example JSON with and without a space, are therefore one row. Compaction compares the key bytes and treats them as two keys, so use one encoding per topic when you delete keys: after a delete in one encoding is compacted away, an older record in the other encoding is restored.
+
 ## Failures
 
 A record that fails to deserialize or process goes to the handler set with `StreamsBuilder.OnError`:
