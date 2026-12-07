@@ -135,6 +135,88 @@ public class DeadLetterHeadersTests
             .IsEqualTo(nameof(RecordDeserializationException));
     }
 
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task BuildHeaders_ReplayedRecord_ReplacesEarlierDeadLetterHeaders(bool includeException)
+    {
+        ConsumeResult<string, string> result = CreateTestConsumeResult("orders", 2, 100, CreateReplayedHeaders());
+
+        Headers headers = DeadLetterHeaders.Build(result, new InvalidOperationException("new failure"), 3, includeException);
+
+        await AssertEarlierDeadLetterHeadersReplaced(
+            headers, includeException, "new failure", nameof(InvalidOperationException));
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task BuildHeaders_ReplayedRecordFailsDeserialization_ReplacesEarlierDeadLetterHeaders(bool includeException)
+    {
+        var exception = new RecordDeserializationException(
+            DeserializationExceptionOrigin.Value,
+            new TopicPartition("orders", 2),
+            100,
+            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            TimestampType.CreateTime,
+            keyData: null,
+            valueData: new byte[] { 1, 2, 3 },
+            headers: CreateReplayedHeaders(),
+            new InvalidDataException("bad value"));
+
+        Headers headers = DeadLetterHeaders.Build(exception, 3, includeException);
+
+        await AssertEarlierDeadLetterHeadersReplaced(
+            headers, includeException, exception.Message, nameof(RecordDeserializationException));
+    }
+
+    private static IReadOnlyList<Header> CreateReplayedHeaders()
+    {
+        // Application headers surround the earlier set, repeat a key, and include a "dlq." key Dekaf does not own.
+        return new Headers()
+            .Add("tag", "a")
+            .Add(DeadLetterHeaders.SourceTopicKey, "old-topic")
+            .Add(DeadLetterHeaders.SourcePartitionKey, "9")
+            .Add(DeadLetterHeaders.SourceOffsetKey, "1")
+            .Add("dlq.custom", "kept")
+            .Add(DeadLetterHeaders.FailureCountKey, "8")
+            .Add(DeadLetterHeaders.TimestampKey, "2000-01-01T00:00:00.0000000+00:00")
+            .Add(DeadLetterHeaders.ErrorMessageKey, "old failure")
+            .Add(DeadLetterHeaders.ErrorTypeKey, "OldException")
+            .Add("tag", "b")
+            .ToList();
+    }
+
+    private static async Task AssertEarlierDeadLetterHeadersReplaced(
+        Headers headers, bool includeException, string errorMessage, string errorType)
+    {
+        var actual = headers
+            .Where(header => header.Key != DeadLetterHeaders.TimestampKey)
+            .Select(header => $"{header.Key}={header.GetValueAsString()}")
+            .ToList();
+        List<string> expected =
+        [
+            "tag=a",
+            "dlq.custom=kept",
+            "tag=b",
+            "dlq.source.topic=orders",
+            "dlq.source.partition=2",
+            "dlq.source.offset=100",
+            "dlq.failure.count=3",
+        ];
+
+        if (includeException)
+        {
+            expected.Add($"dlq.error.message={errorMessage}");
+            expected.Add($"dlq.error.type={errorType}");
+        }
+
+        await Assert.That(string.Join('\n', actual)).IsEqualTo(string.Join('\n', expected));
+
+        Header timestamp = headers.Single(header => header.Key == DeadLetterHeaders.TimestampKey);
+        await Assert.That(timestamp.GetValueAsString()).DoesNotStartWith("2000-");
+    }
+
     private static ConsumeResult<string, string> CreateTestConsumeResult(
         string topic = "test", int partition = 0, long offset = 0,
         IReadOnlyList<Header>? headers = null)

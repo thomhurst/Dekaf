@@ -7,7 +7,7 @@ description: "Park repeatedly failing records in a companion topic instead of st
 
 When processing a record fails repeatedly, you have three choices: stop consuming, silently skip the record, or park it somewhere it can be inspected and replayed. The dead letter queue (DLQ) pattern is the third option: failed records are produced to a companion topic (`orders` → `orders.DLQ`) with headers describing where they came from and why they failed.
 
-Dekaf ships DLQ and tiered retry-topic support in the [hosted consumer service](../hosted-services.md) (`KafkaConsumerService<TKey, TValue>`). It is not part of the raw consumer API — routing decisions belong at the layer that owns the processing loop and offset commits.
+Dekaf ships DLQ and tiered retry-topic support in the [hosted consumer service](../hosted-services.md) (`KafkaConsumerService<TKey, TValue>`) and the [hosted share consumer service](../hosted-services.md#hosted-share-consumers) (`KafkaShareConsumerService<TKey, TValue>`). The examples below use the ordinary consumer service; [Hosted share consumers](#hosted-share-consumers) lists what differs for share groups. It is not part of the raw consumer API — routing decisions belong at the layer that owns the processing loop and offset commits.
 
 ## Enabling the DLQ
 
@@ -67,7 +67,7 @@ Without DI, construct `DeadLetterOptions` directly — the same properties the b
 
 ## What a Dead-Lettered Message Looks Like
 
-The DLQ copy carries the **original raw key and value bytes** — the service captures them from the fetch buffer on the first failure, so nothing is re-serialized and records that fail *because* their payload is malformed are preserved byte-for-byte. All original headers are kept, and DLQ metadata is appended:
+The DLQ copy carries the **original raw key and value bytes** — the service captures them from the fetch buffer on the first failure, so nothing is re-serialized and records that fail *because* their payload is malformed are preserved byte-for-byte. The original headers are kept, and DLQ metadata is appended:
 
 | Header | Content |
 |---|---|
@@ -80,6 +80,8 @@ The DLQ copy carries the **original raw key and value bytes** — the service ca
 | `dlq.error.type` | Exception type name (unless excluded). |
 
 The header keys are available as constants on `DeadLetterHeaders`, so a DLQ inspector or replayer never needs magic strings.
+
+If you replay a dead-lettered record with its headers and it fails again, the headers in this table are replaced, so the new DLQ copy describes only the latest failure. Earlier `dlq.error.*` headers are removed even when exception details are excluded. All other headers keep their values and order.
 
 ## Delivery Guarantee
 
@@ -191,14 +193,22 @@ builder.Services.AddDekaf(dekaf =>
             .WithMaxFailures(5))); // align local attempts with the policy's threshold
 ```
 
+## Hosted share consumers
+
+[Hosted share consumers](../hosted-services.md#hosted-share-consumers) route failed records to retry topics and a DLQ with the same options and headers. Pass the `dlq` callback to `AddShareConsumerService`. Two things differ from ordinary hosted consumers:
+
+- `FireAndForget()` (`AwaitDelivery = false`) is rejected when the service starts. The source record is accepted only after the retry-topic or DLQ write is confirmed.
+- A retry-topic record that arrives before its due time stays acquired while the service waits, which holds up that worker. No partition is paused, and other share workers can continue acquiring records.
+
 ## Topic Provisioning
 
 Dekaf does not create DLQ or retry topics. Create them ahead of time (an `orders.DLQ` with the same partition count as `orders` preserves the ability to replay in order), or rely on broker auto-creation if your cluster allows it. Retention on DLQ topics is usually set much longer than the source topic — the whole point is that someone gets to look at these records later.
 
 ## Share groups and broker dead-letter queues
 
-Everything above is client-side: the hosted service for ordinary consumer groups decides when a
-record has failed and produces it to the DLQ itself, with `dlq.*` headers.
+Everything above is client-side: the hosted consumer or
+[hosted share consumer](../hosted-services.md#hosted-share-consumers) service decides when a record
+has failed and produces it to the DLQ itself, with `dlq.*` headers.
 
 Share groups on Kafka 4.4+ with `share.version=2` have a broker-side alternative
 ([KIP-1191](https://cwiki.apache.org/confluence/x/fApJFg)). The broker writes the record when a
@@ -208,7 +218,7 @@ share consumer rejects it or when it reaches the group's delivery limit. Configu
 
 | | Client-side DLQ | Broker DLQ (share groups) |
 | --- | --- | --- |
-| Groups | Consumer groups, through the hosted service | Share groups |
+| Groups | Consumer groups and share groups, through [hosted consumers](../hosted-services.md) and [hosted share consumers](../hosted-services.md#hosted-share-consumers) | Share groups only |
 | Broker | Any | Kafka 4.4+ with `share.version=2` |
 | Who writes the record | Dekaf's DLQ producer | The broker |
 | Trigger | `MaxFailures`, `IRetryPolicy`, or `IDeadLetterPolicy` | `AcknowledgeType.Reject`, or `share.delivery.count.limit` reached |
