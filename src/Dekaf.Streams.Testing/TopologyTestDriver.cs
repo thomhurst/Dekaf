@@ -105,19 +105,27 @@ public sealed class TopologyTestDriver : IDisposable
     internal void Pipe(string topic, CapturedRecord record)
     {
         _pending.Enqueue((topic, record));
-        while (_pending.TryDequeue(out (string Topic, CapturedRecord Record) next))
+        try
         {
-            long offset = _nextOffsets.GetValueOrDefault(next.Topic);
-            _nextOffsets[next.Topic] = offset + 1;
-            var raw = new RawRecord(
-                next.Record.Key,
-                next.Record.Key is null,
-                next.Record.Value,
-                next.Record.Value is null,
-                next.Record.Timestamp,
-                offset,
-                next.Record.Headers);
-            _tasks[_topology.SubtopologyOfSourceTopic(next.Topic)].Process(next.Topic, in raw);
+            while (_pending.TryDequeue(out (string Topic, CapturedRecord Record) next))
+            {
+                long offset = _nextOffsets.GetValueOrDefault(next.Topic);
+                _nextOffsets[next.Topic] = offset + 1;
+                var raw = new RawRecord(
+                    next.Record.Key,
+                    next.Record.Key is null,
+                    next.Record.Value,
+                    next.Record.Value is null,
+                    next.Record.Timestamp,
+                    offset,
+                    next.Record.Headers);
+                _tasks[_topology.SubtopologyOfSourceTopic(next.Topic)].Process(next.Topic, in raw);
+            }
+        }
+        finally
+        {
+            // The queue is empty unless processing threw. The next call must not process what this one left.
+            _pending.Clear();
         }
     }
 
@@ -205,6 +213,10 @@ public sealed class TestInputTopic<TKey, TValue>
     }
 
     /// <summary>Writes a record and processes it. A null key or value is written as a null.</summary>
+    /// <remarks>
+    /// When processing throws, records still waiting on internal repartition topics are discarded. State and
+    /// output written before the failure are kept.
+    /// </remarks>
     /// <param name="timestamp">The event timestamp in Unix milliseconds.</param>
     public void Pipe(TKey key, TValue value, long timestamp = 0, Headers? headers = null)
     {

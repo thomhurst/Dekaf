@@ -664,6 +664,39 @@ public sealed class StreamsTopologyTests
     }
 
     [Test]
+    public async Task Pipe_AfterAFailureDiscardsTheRecordsStillQueued()
+    {
+        using var driver = new TopologyTestDriver(BuildFailingWordCount(new StreamsBuilder("app")));
+        var input = driver.CreateInputTopic("in", Serializers.String, Serializers.String);
+        var output = driver.CreateOutputTopic("out", Serializers.String, Serializers.Int64);
+
+        await Assert.That(() => input.Pipe("k", "before bad after")).Throws<StreamsException>();
+        input.Pipe("k", "next");
+
+        var store = driver.GetKeyValueStore<string, long>("counts");
+        await Assert.That(store.TryGet("before", out _)).IsTrue();
+        await Assert.That(store.TryGet("after", out _)).IsFalse();
+        await Assert.That(store.TryGet("next", out _)).IsTrue();
+        await Assert.That(output.ReadAll().Select(static record => record.Key)).IsEquivalentTo(["before", "next"]);
+    }
+
+    [Test]
+    public async Task Pipe_WhenTheHandlerSkipsAFailureProcessesTheRecordsStillQueued()
+    {
+        var builder = new StreamsBuilder("app");
+        builder.OnError(static _ => ErrorResponse.Continue);
+        using var driver = new TopologyTestDriver(BuildFailingWordCount(builder));
+        var input = driver.CreateInputTopic("in", Serializers.String, Serializers.String);
+        var output = driver.CreateOutputTopic("out", Serializers.String, Serializers.Int64);
+
+        input.Pipe("k", "before bad after");
+
+        var store = driver.GetKeyValueStore<string, long>("counts");
+        await Assert.That(store.TryGet("bad", out _)).IsFalse();
+        await Assert.That(output.ReadAll().Select(static record => record.Key)).IsEquivalentTo(["before", "after"]);
+    }
+
+    [Test]
     public async Task Build_RejectsTopologiesThatCannotRun()
     {
         await Assert.That(() => new StreamsBuilder("bad name")).Throws<TopologyException>();
@@ -925,6 +958,29 @@ public sealed class StreamsTopologyTests
 
         await Assert.That(() => stream.Merge(foreignStream)).Throws<TopologyException>();
         await Assert.That(() => stream.Join(foreignTable, static (left, right) => left + right)).Throws<TopologyException>();
+    }
+
+    /// <summary>Counts words through a repartition topic and fails on the word "bad".</summary>
+    private static Topology BuildFailingWordCount(StreamsBuilder builder)
+    {
+        builder.Stream("in", Serializers.String, Serializers.String)
+            .SelectMany<string>(static (key, text, words) =>
+            {
+                foreach (var word in text.Split(' '))
+                {
+                    words.Add(word);
+                }
+            })
+            .GroupBy(static (key, word) => word, Serializers.String, Serializers.String)
+            .Aggregate(
+                "counts",
+                static () => 0L,
+                static (key, word, count) => word == "bad" ? throw new FormatException() : count + 1,
+                Serializers.Int64)
+            .ToStream()
+            .ToTopic("out", Serializers.String, Serializers.Int64);
+
+        return builder.Build();
     }
 
     private sealed class HeaderWritingSerializer(string headerName) : ISerializer<string>, IRecordHeaderSerializer

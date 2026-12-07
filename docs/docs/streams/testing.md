@@ -47,7 +47,7 @@ store.TryGet("hello", out var hello); // 2
 - A null key or value is written as a null, so `input.Pipe(key, null!)` sends a tombstone to a table topic.
 - `CreateOutputTopic` reads any topic the topology writes, including changelog and repartition topics, which is useful for asserting what would be restored.
 - `DroppedRecordCount` includes records skipped for a null key, a null value in an aggregation, a closed window, a negative window timestamp, or a window end that exceeds `long.MaxValue`.
-- A processing failure follows the topology's `OnError` handler. With the default, `Pipe` throws `StreamsException`.
+- A processing failure follows the topology's `OnError` handler. With the default, `Pipe` throws `StreamsException` and discards the records still waiting on repartition topics, so the next `Pipe` processes only its own input. State and output written before the failure are kept. When the handler skips the failed record, the same `Pipe` call processes the remaining records.
 
 ## What it does not cover
 
