@@ -262,6 +262,101 @@ public sealed class StreamsTopologyTests
     }
 
     [Test]
+    public async Task CountAndAggregate_SkipNullReferenceValues()
+    {
+        var builder = new StreamsBuilder("app");
+        IGroupedStream<string, string> grouped = builder.Stream("in", s_text, s_text).GroupByKey();
+        grouped.Count("counts").ToStream().ToTopic("counts-out", s_text, s_long);
+        grouped.Aggregate("joined", static () => "", static (_, value, joined) => joined + (value ?? "null"), s_text)
+            .ToStream()
+            .ToTopic("joined-out", s_text, s_text);
+
+        using var driver = new TopologyTestDriver(builder.Build());
+        TestInputTopic<string, string> input = driver.CreateInputTopic("in", s_text, s_text);
+        input.Pipe("k", null!);
+        await Assert.That(driver.GetKeyValueStore<string, long>("counts").Count).IsEqualTo(0);
+        await Assert.That(driver.GetKeyValueStore<string, string>("joined").Count).IsEqualTo(0);
+
+        input.Pipe("k", "a");
+        input.Pipe("k", null!);
+        input.Pipe("k", "b");
+
+        await Assert.That(driver.CreateOutputTopic("counts-out", s_text, s_long).ReadAll().Select(static r => r.Value).SequenceEqual([1L, 2L])).IsTrue();
+        await Assert.That(driver.CreateOutputTopic("joined-out", s_text, s_text).ReadAll().Select(static r => r.Value).SequenceEqual(["a", "ab"])).IsTrue();
+
+        // Two null values, each skipped by both aggregations.
+        await Assert.That(driver.DroppedRecordCount).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task CountAndAggregate_SkipNullButKeepDefaultValueTypeValues()
+    {
+        var builder = new StreamsBuilder("app");
+        IGroupedStream<string, long> grouped = builder.Stream("in", s_text, s_long).GroupByKey();
+        grouped.Count("counts").ToStream().ToTopic("counts-out", s_text, s_long);
+        grouped.Aggregate("totals", static () => 100L, static (_, value, total) => total + value + 1, s_long)
+            .ToStream()
+            .ToTopic("totals-out", s_text, s_long);
+
+        using var driver = new TopologyTestDriver(builder.Build());
+        ISerializer<byte[]?> bytes = Serializers.ByteArray!;
+        TestInputTopic<string, byte[]?> input = driver.CreateInputTopic("in", s_text, bytes);
+        input.Pipe("k", null);
+        input.Pipe("k", new byte[8]); // the number 0
+
+        await Assert.That(driver.CreateOutputTopic("counts-out", s_text, s_long).ReadAll().Select(static r => r.Value).SequenceEqual([1L])).IsTrue();
+        await Assert.That(driver.CreateOutputTopic("totals-out", s_text, s_long).ReadAll().Select(static r => r.Value).SequenceEqual([101L])).IsTrue();
+        await Assert.That(driver.DroppedRecordCount).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task WindowedCountAndAggregate_SkipNullReferenceValuesWithoutAdvancingStreamTime()
+    {
+        var builder = new StreamsBuilder("app");
+        var windows = TimeWindows.Tumbling(TimeSpan.FromSeconds(10));
+        ISerde<Windowed<string>> serde = WindowedSerde.Create(s_text, windows.Size);
+        IWindowedStream<string, string> windowed = builder.Stream("in", s_text, s_text).GroupByKey().WindowedBy(windows);
+        windowed.Count("counts").ToStream().ToTopic("counts-out", serde, s_long);
+        windowed.Aggregate("joined", static () => "", static (_, value, joined) => joined + (value ?? "null"), s_text)
+            .ToStream()
+            .ToTopic("joined-out", serde, s_text);
+
+        using var driver = new TopologyTestDriver(builder.Build());
+        TestInputTopic<string, string> input = driver.CreateInputTopic("in", s_text, s_text);
+        input.Pipe("k", "a", timestamp: 1_000);
+        input.Pipe("k", null!, timestamp: 2_000);
+        input.Pipe("k", null!, timestamp: 50_000); // would close window [0, 10s) if it advanced stream time
+        input.Pipe("k", "b", timestamp: 3_000);
+
+        await Assert.That(driver.CreateOutputTopic("counts-out", serde, s_long).ReadAll().Select(static r => (r.Key.Start, r.Value)).SequenceEqual([(0L, 1L), (0L, 2L)])).IsTrue();
+        await Assert.That(driver.CreateOutputTopic("joined-out", serde, s_text).ReadAll().Select(static r => (r.Key.Start, r.Value)).SequenceEqual([(0L, "a"), (0L, "ab")])).IsTrue();
+        await Assert.That(driver.DroppedRecordCount).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task WindowedCountAndAggregate_SkipNullButKeepDefaultValueTypeValues()
+    {
+        var builder = new StreamsBuilder("app");
+        var windows = TimeWindows.Tumbling(TimeSpan.FromSeconds(10));
+        ISerde<Windowed<string>> serde = WindowedSerde.Create(s_text, windows.Size);
+        IWindowedStream<string, long> windowed = builder.Stream("in", s_text, s_long).GroupByKey().WindowedBy(windows);
+        windowed.Count("counts").ToStream().ToTopic("counts-out", serde, s_long);
+        windowed.Aggregate("totals", static () => 100L, static (_, value, total) => total + value + 1, s_long)
+            .ToStream()
+            .ToTopic("totals-out", serde, s_long);
+
+        using var driver = new TopologyTestDriver(builder.Build());
+        ISerializer<byte[]?> bytes = Serializers.ByteArray!;
+        TestInputTopic<string, byte[]?> input = driver.CreateInputTopic("in", s_text, bytes);
+        input.Pipe("k", null, timestamp: 50_000);
+        input.Pipe("k", new byte[8], timestamp: 1_000); // the number 0
+
+        await Assert.That(driver.CreateOutputTopic("counts-out", serde, s_long).ReadAll().Select(static r => (r.Key.Start, r.Value)).SequenceEqual([(0L, 1L)])).IsTrue();
+        await Assert.That(driver.CreateOutputTopic("totals-out", serde, s_long).ReadAll().Select(static r => (r.Key.Start, r.Value)).SequenceEqual([(0L, 101L)])).IsTrue();
+        await Assert.That(driver.DroppedRecordCount).IsEqualTo(2);
+    }
+
+    [Test]
     public async Task StreamTableJoin_UsesTheLatestTableValueAndHonoursTombstones()
     {
         var builder = new StreamsBuilder("app");
@@ -706,9 +801,9 @@ public sealed class StreamsTopologyTests
         raw.Pipe(null, new byte[8]);
         raw.Pipe(new byte[8], null);
 
-        // A null key read as long is not key 0: it is not counted, and it is written back as null.
-        await Assert.That(driver.GetKeyValueStore<long, long>("counts").Count).IsEqualTo(1);
-        await Assert.That(driver.DroppedRecordCount).IsEqualTo(1);
+        // A null key or value read as long is not 0: it is not counted, and it is written back as null.
+        await Assert.That(driver.GetKeyValueStore<long, long>("counts").Count).IsEqualTo(0);
+        await Assert.That(driver.DroppedRecordCount).IsEqualTo(2);
         IReadOnlyList<Record<long, long>> copies = driver.CreateOutputTopic("copy", s_long, s_long).ReadAll();
         await Assert.That(copies[0].IsKeyNull).IsTrue();
         await Assert.That(copies[0].IsValueNull).IsFalse();

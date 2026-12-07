@@ -102,7 +102,7 @@ public interface IValueSink<in TValue>
     void Add(TValue value);
 }
 
-/// <summary>A stream grouped by key, ready for aggregation.</summary>
+/// <summary>A stream grouped by key, ready for aggregation. Records with a null key or value are skipped.</summary>
 public interface IGroupedStream<TKey, TValue>
 {
     /// <summary>Counts records per key into the store <paramref name="name"/>.</summary>
@@ -122,7 +122,7 @@ public interface IGroupedStream<TKey, TValue>
     IWindowedStream<TKey, TValue> WindowedBy(TimeWindows windows);
 }
 
-/// <summary>A stream grouped by key and time window.</summary>
+/// <summary>A stream grouped by key and time window. Records with a null key or value are skipped.</summary>
 public interface IWindowedStream<TKey, TValue>
 {
     /// <summary>Counts records per key and window into the store <paramref name="name"/>.</summary>

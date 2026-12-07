@@ -103,7 +103,7 @@ internal sealed class TaskContext(string applicationId, string subtopologyId, in
         get; set;
     }
 
-    /// <summary>Records skipped because they had a null key or arrived after their window closed.</summary>
+    /// <summary>Records skipped by an operator, for example for a null key, a null aggregated value or a closed window.</summary>
     public long DroppedRecords
     {
         get; set;
