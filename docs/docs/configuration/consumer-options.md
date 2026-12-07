@@ -80,6 +80,7 @@ Configuration is applied before the optional fluent callback, so fluent calls ca
 | `WithClientId(...)` | `ClientId` | String |
 | `WithClientDnsLookup(...)` | `ClientDnsLookup` | `UseAllDnsIps` or `ResolveCanonicalBootstrapServersOnly` |
 | `WithBootstrapResolveTimeout(...)` | `BootstrapResolveTimeoutMs` | Milliseconds; default 120000 |
+| `WithProxy(...)` | `Proxy` | Proxy URI string, such as `socks5h://proxy.example:1080`. See [SOCKS5 proxy](./proxy.md) |
 | `WithGroupId(...)` | `GroupId` | String |
 | `WithGroupInstanceId(...)` | `GroupInstanceId` | String |
 | `WithGroupRemoteAssignor(...)` | `GroupRemoteAssignor` | Common values: `uniform`, `range` |
@@ -514,6 +515,7 @@ For transactional reads:
 | `WithClientId` | "dekaf-consumer" | Client identifier |
 | `WithClientDnsLookup` | UseAllDnsIps | DNS lookup mode |
 | `WithBootstrapResolveTimeout` | 120000ms | Initial bootstrap DNS retry deadline |
+| `WithProxy` | null (connect directly) | [SOCKS5 proxy](./proxy.md) for broker connections |
 | `WithGroupId` | null | Consumer group ID |
 | `WithGroupInstanceId` | null | Static membership ID |
 | `WithOffsetCommitMode` | Auto | Offset management mode |

@@ -1040,6 +1040,16 @@ public sealed class AdminClientServiceBuilder
         return this;
     }
 
+    /// <summary>
+    /// Routes every broker connection through <paramref name="proxy"/>, replacing a proxy bound
+    /// from configuration or typed options. See <see cref="ProxyConfig"/>.
+    /// </summary>
+    public AdminClientServiceBuilder WithProxy(ProxyConfig proxy)
+    {
+        _builder.WithProxy(proxy);
+        return this;
+    }
+
     public AdminClientServiceBuilder WithBootstrapResolveTimeout(TimeSpan timeout)
     {
         _builder.WithBootstrapResolveTimeout(timeout);
@@ -1861,6 +1871,7 @@ internal static class DekafConfigurationBinding
             builder.WithRackAwarePartitioning(enableRackAwarePartitioning);
         }
 
+        ApplyProxy(configuration, builder.WithProxy);
         ApplyTls(configuration, () => builder.UseTls(), tlsConfig => builder.UseTls(tlsConfig));
         if (TryReadSasl(configuration, out SaslMechanism mechanism, out string? username, out string? password, out GssapiConfig? gssapi, out OAuthBearerConfig? oauth, out AwsMskIamConfig? awsMskIam, out bool saslScramTokenAuth))
         {
@@ -2153,6 +2164,7 @@ internal static class DekafConfigurationBinding
             builder.WithCheckCrcs(checkCrcs);
         }
 
+        ApplyProxy(configuration, builder.WithProxy);
         ApplyTls(configuration, () => builder.UseTls(), tlsConfig => builder.UseTls(tlsConfig));
         if (TryReadSasl(configuration, out SaslMechanism mechanism, out string? username, out string? password, out GssapiConfig? gssapi, out OAuthBearerConfig? oauth, out AwsMskIamConfig? awsMskIam, out bool saslScramTokenAuth))
         {
@@ -2300,6 +2312,7 @@ internal static class DekafConfigurationBinding
             builder.WithConnectionTimeoutMax(connectionTimeoutMax);
         }
 
+        ApplyProxy(configuration, builder.WithProxy);
         ApplyTls(configuration, () => builder.UseTls(), tlsConfig => builder.UseTls(tlsConfig));
         if (TryReadSasl(configuration, out SaslMechanism mechanism, out string? username, out string? password, out GssapiConfig? gssapi, out OAuthBearerConfig? oauth, out AwsMskIamConfig? awsMskIam, out bool saslScramTokenAuth))
         {
@@ -2482,6 +2495,7 @@ internal static class DekafConfigurationBinding
             builder.WithConnectionTimeoutMax(connectionTimeoutMax);
         }
 
+        ApplyProxy(configuration, builder.WithProxy);
         ApplyTls(configuration, () => builder.WithTls(), tlsConfig => builder.WithTlsConfig(tlsConfig));
         if (TryReadSasl(configuration, out SaslMechanism mechanism, out string? username, out string? password, out GssapiConfig? gssapi, out OAuthBearerConfig? oauth, out AwsMskIamConfig? awsMskIam, out bool saslScramTokenAuth))
         {
@@ -2527,6 +2541,42 @@ internal static class DekafConfigurationBinding
         {
             builder.WithBootstrapResolveTimeout(TimeSpan.FromMilliseconds(bootstrapResolveTimeoutMs));
         }
+    }
+
+    private static void ApplyProxy<TBuilder>(
+        IConfiguration configuration,
+        Func<ProxyConfig, TBuilder> withProxy)
+    {
+        IConfigurationSection section = configuration.GetSection(nameof(ProducerOptions.Proxy));
+
+        // Exists() is false for a key that is present with a null value, so also look for the key itself.
+        if (!section.Exists()
+            && !configuration.GetChildren().Any(
+                child => string.Equals(child.Key, section.Key, StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
+
+        // A null or empty value or a nested object fails rather than silently bypassing the proxy.
+        if (string.IsNullOrWhiteSpace(section.Value))
+        {
+            throw new InvalidOperationException(
+                $"{section.Path} must be a proxy URI string such as 'socks5h://proxy.example:1080'. "
+                + "Remove the key to connect directly.");
+        }
+
+        ProxyConfig proxy;
+        try
+        {
+            proxy = new ProxyConfig(section.Value.Trim());
+        }
+        catch (ArgumentException ex)
+        {
+            // ProxyConfig errors never include the URI, which can contain credentials.
+            throw new InvalidOperationException($"{section.Path} is not a usable proxy URI: {ex.Message}", ex);
+        }
+
+        withProxy(proxy);
     }
 
     private static void ApplyTls<TBuilder>(

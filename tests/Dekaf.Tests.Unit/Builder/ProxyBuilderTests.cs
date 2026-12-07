@@ -6,6 +6,7 @@ using Dekaf.Extensions.DependencyInjection;
 using Dekaf.Networking;
 using Dekaf.Producer;
 using Dekaf.ShareConsumer;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Dekaf.Tests.Unit.Builder;
@@ -162,6 +163,157 @@ public sealed class ProxyBuilderTests
         await Assert.That(GetPool(consumer).EffectiveConnectionOptions.Proxy).IsEqualTo(proxy);
         await Assert.That(GetPool(shareConsumer).EffectiveConnectionOptions.Proxy).IsEqualTo(proxy);
         await Assert.That(GetPool(admin).EffectiveConnectionOptions.Proxy).IsEqualTo(proxy);
+    }
+
+    [Test]
+    [Arguments(null)]
+    [Arguments("socks5h://user:p%40ss@proxy.example:1081")]
+    public async Task ConfigurationRegistrations_ApplyProxyToConnectionOptions(string? uri)
+    {
+        await using ServiceProvider provider = BuildConfiguredProvider(CreateConfiguration(uri));
+
+        foreach (Type clientType in s_clientTypes)
+        {
+            ProxyConfig? proxy = GetPool(provider.GetRequiredService(clientType)).EffectiveConnectionOptions.Proxy;
+            if (uri is null)
+            {
+                await Assert.That(proxy).IsNull();
+                continue;
+            }
+
+            await Assert.That(proxy).IsNotNull();
+            await Assert.That(proxy!.Host).IsEqualTo("proxy.example");
+            await Assert.That(proxy.Port).IsEqualTo(1081);
+            await Assert.That(proxy.Username).IsEqualTo("user");
+            await Assert.That(proxy.Password).IsEqualTo("p@ss");
+        }
+    }
+
+    [Test]
+    public async Task ConfigurationRegistrations_FluentCallbackOverridesProxy()
+    {
+        var expected = new ProxyConfig("socks5h://override.example");
+        await using ServiceProvider provider = BuildConfiguredProvider(
+            CreateConfiguration("socks5h://configured.example"),
+            expected);
+
+        foreach (Type clientType in s_clientTypes)
+        {
+            await Assert.That(GetPool(provider.GetRequiredService(clientType)).EffectiveConnectionOptions.Proxy)
+                .IsSameReferenceAs(expected);
+        }
+    }
+
+    [Test]
+    [Arguments("http://s3cr3t-user:s3cr3t-pw@proxy.example:3128")]
+    [Arguments("s3cr3t-user:s3cr3t-pw@proxy.example:1080")]
+    [Arguments("socks5h://s3cr3t-user:s3cr3t-pw@proxy.example:99999")]
+    [Arguments("socks5h://s3cr3t-user:s3cr3t-pw@proxy.example:0")]
+    [Arguments("")]
+    public async Task ConfigurationRegistrations_InvalidProxy_ThrowNamingKeyWithoutCredentials(string uri)
+    {
+        await AssertEveryRegistrationRejectsProxyAsync(CreateConfiguration(uri));
+    }
+
+    [Test]
+    public async Task ConfigurationRegistrations_NestedProxyObject_ThrowsInsteadOfConnectingDirectly()
+    {
+        IConfiguration configuration = CreateConfiguration("socks5h://proxy.example", "Proxy:Uri");
+
+        await AssertEveryRegistrationRejectsProxyAsync(configuration);
+    }
+
+    [Test]
+    public async Task ConfigurationRegistrations_NullProxy_ThrowsInsteadOfConnectingDirectly()
+    {
+        // The JSON provider loads both "Proxy": null and "Proxy": {} as a key with a null value.
+        IConfiguration configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Kafka:BootstrapServers"] = "broker.internal:9092",
+                ["Kafka:GroupId"] = "group",
+                ["Kafka:proxy"] = null
+            })
+            .Build()
+            .GetSection("Kafka");
+
+        await AssertEveryRegistrationRejectsProxyAsync(configuration);
+    }
+
+    private static readonly Type[] s_clientTypes =
+    [
+        typeof(IKafkaProducer<string, string>),
+        typeof(IKafkaConsumer<string, string>),
+        typeof(IKafkaShareConsumer<string, string>),
+        typeof(IAdminClient)
+    ];
+
+    private static async Task AssertEveryRegistrationRejectsProxyAsync(IConfiguration configuration)
+    {
+        Action<DekafBuilder>[] registrations =
+        [
+            builder => builder.AddProducer<string, string>(configuration),
+            builder => builder.AddConsumer<string, string>(configuration),
+            builder => builder.AddShareConsumer<string, string>(configuration),
+            builder => builder.AddAdminClient(configuration)
+        ];
+
+        for (int i = 0; i < registrations.Length; i++)
+        {
+            Action<DekafBuilder> register = registrations[i];
+            Type clientType = s_clientTypes[i];
+
+            InvalidOperationException? exception = await Assert.That(async () =>
+            {
+                var services = new ServiceCollection();
+                services.AddDekaf(register);
+                await using ServiceProvider provider = services.BuildServiceProvider();
+                provider.GetRequiredService(clientType);
+            }).Throws<InvalidOperationException>();
+
+            await Assert.That(exception!.Message).Contains("Kafka:Proxy");
+            await Assert.That(exception.ToString()).DoesNotContain("s3cr3t");
+        }
+    }
+
+    private static IConfiguration CreateConfiguration(string? proxy, string proxyKey = "Proxy")
+    {
+        var values = new Dictionary<string, string?>
+        {
+            ["Kafka:BootstrapServers"] = "broker.internal:9092",
+            ["Kafka:GroupId"] = "group"
+        };
+        if (proxy is not null)
+        {
+            values[$"Kafka:{proxyKey}"] = proxy;
+        }
+
+        return new ConfigurationBuilder().AddInMemoryCollection(values).Build().GetSection("Kafka");
+    }
+
+    private static ServiceProvider BuildConfiguredProvider(IConfiguration configuration, ProxyConfig? fluentProxy = null)
+    {
+        var services = new ServiceCollection();
+        services.AddDekaf(builder =>
+        {
+            if (fluentProxy is null)
+            {
+                builder.AddProducer<string, string>(configuration);
+                builder.AddConsumer<string, string>(configuration);
+                builder.AddShareConsumer<string, string>(configuration);
+                builder.AddAdminClient(configuration);
+                return;
+            }
+
+            builder.AddProducer<string, string>(configuration, producer => producer.WithProxy(fluentProxy));
+            builder.AddConsumer<string, string>(configuration, consumer => consumer.WithProxy(fluentProxy));
+            builder.AddShareConsumer<string, string>(
+                configuration,
+                consumer => consumer.WithProxy(fluentProxy));
+            builder.AddAdminClient(configuration, admin => admin.WithProxy(fluentProxy));
+        });
+
+        return services.BuildServiceProvider();
     }
 
     private static ConnectionPool GetPool(object client)

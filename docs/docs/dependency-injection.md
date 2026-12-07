@@ -366,6 +366,8 @@ builder.Services.AddDekaf(dekaf =>
 
 The section keys match `ProducerOptions`, `ConsumerOptions`, and `AdminClientOptions` property names. Configuration is applied first; the optional fluent callback runs after binding, so it can override values or attach objects that cannot be represented in JSON, such as serializers, deserializers, interceptors, retry policies, and rebalance listeners.
 
+The `Proxy` key is a URI string for all client types, including share consumers. See [SOCKS5 proxy](./configuration/proxy.md#configuration-binding).
+
 ## NativeAOT Registration
 
 NativeAOT apps should avoid the `IConfiguration` overloads because `Microsoft.Extensions.Configuration.Binder` uses dynamic binding for complex option graphs. Use fluent configuration or typed options instead:

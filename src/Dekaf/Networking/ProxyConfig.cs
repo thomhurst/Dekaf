@@ -60,8 +60,9 @@ public sealed class ProxyConfig
         if (!string.Equals(uri.Scheme, "socks5", StringComparison.OrdinalIgnoreCase)
             && !string.Equals(uri.Scheme, "socks5h", StringComparison.OrdinalIgnoreCase))
         {
+            // Do not echo the scheme: "user:password@proxy" parses with the user name as its scheme.
             throw new ArgumentException(
-                $"Proxy scheme '{uri.Scheme}' is not supported; use socks5:// or socks5h://.",
+                "Proxy scheme is not supported; use socks5:// or socks5h://.",
                 nameof(uri));
         }
 
