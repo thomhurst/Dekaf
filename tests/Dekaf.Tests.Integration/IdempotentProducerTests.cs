@@ -205,10 +205,10 @@ public sealed class IdempotentProducerTests(KafkaTestContainer kafka) : KafkaInt
         await Assert.That(initialProducerId).IsGreaterThanOrEqualTo(0L);
 
         // Exhaust the epoch space through the producer's own local bumps. The partition restarts
-        // its sequences at 0 under short.MaxValue on its next send, which the broker accepts as a
-        // new epoch; the sequence gap skipped after that batch is then rejected with
-        // OutOfOrderSequenceNumber under an epoch that cannot be bumped any further — the signal
-        // that must now replace the producer ID.
+        // its sequences at 0 under short.MaxValue, which the broker accepts as a new epoch; a
+        // sequence gap skipped after that restart is then rejected with OutOfOrderSequenceNumber
+        // under an epoch that cannot be bumped any further — the signal that must now replace the
+        // producer ID.
         while (kafkaProducer.RecordAccumulator.ProducerEpoch < short.MaxValue)
         {
             await kafkaProducer.BumpEpochForRecoveryAsync(
@@ -219,7 +219,11 @@ public sealed class IdempotentProducerTests(KafkaTestContainer kafka) : KafkaInt
         // Act - deliveries across the exhaustion must all succeed.
         for (int i = MessagesBeforeExhaustion; i < MessagesBeforeExhaustion + MessagesAfterExhaustion; i++)
         {
-            if (i == MessagesBeforeExhaustion + 1)
+            // The send loop reads the producer state before it reads new batches, so the first batch
+            // can still go out under the state from before the bumps. The second one cannot: the
+            // loop has gone round again to complete the first. Only after the second batch has the
+            // partition certainly restarted; a gap skipped earlier could be erased by the restart.
+            if (i == MessagesBeforeExhaustion + 2)
             {
                 await Assert.That(kafkaProducer.RecordAccumulator.ProducerId).IsEqualTo(initialProducerId);
                 await Assert.That(kafkaProducer.RecordAccumulator.ProducerEpoch).IsEqualTo(short.MaxValue);
