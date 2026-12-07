@@ -18,6 +18,15 @@ public sealed class ProduceRequest : IKafkaRequest<ProduceResponse>, IKafkaReque
     Telemetry.ClientTelemetryMetricCollector? Telemetry.IClientTelemetrySource.TelemetryMetricCollector
         => TelemetryMetricCollector;
 
+    /// <summary>
+    /// Cancelled when the sending producer shuts down. A fire-and-forget send has one token for its
+    /// deadline and for shutdown; this tells the connection which of the two ended the write.
+    /// </summary>
+    internal CancellationToken SenderShutdownToken
+    {
+        get; set;
+    }
+
     public static ApiKey ApiKey => ApiKey.Produce;
     public static short LowestSupportedVersion => 3;
     public static short HighestSupportedVersion => 13;

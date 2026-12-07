@@ -1920,7 +1920,8 @@ public sealed partial class KafkaConnectionTests
         KafkaConnection connection,
         Task writeTask,
         bool callerOwnsTimeout,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        CancellationToken shutdownToken = default)
     {
         MethodInfo? method = typeof(KafkaConnection).GetMethod(
             "AwaitFrameWriteAsync",
@@ -1930,7 +1931,7 @@ public sealed partial class KafkaConnectionTests
             throw new InvalidOperationException("AwaitFrameWriteAsync was not found.");
         }
 
-        object? result = method.Invoke(connection, [writeTask, 1, callerOwnsTimeout, cancellationToken]);
+        object? result = method.Invoke(connection, [writeTask, 1, callerOwnsTimeout, cancellationToken, shutdownToken]);
         await ((ValueTask)result!).ConfigureAwait(false);
     }
 
@@ -1938,7 +1939,8 @@ public sealed partial class KafkaConnectionTests
         KafkaConnection connection,
         Task writeTask,
         bool callerOwnsTimeout,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        CancellationToken shutdownToken = default)
     {
         MethodInfo? method = typeof(KafkaConnection).GetMethod(
             "AwaitBorrowedFrameWriteAsync",
@@ -1948,7 +1950,7 @@ public sealed partial class KafkaConnectionTests
             throw new InvalidOperationException("AwaitBorrowedFrameWriteAsync was not found.");
         }
 
-        object? result = method.Invoke(connection, [writeTask, 1, callerOwnsTimeout, cancellationToken]);
+        object? result = method.Invoke(connection, [writeTask, 1, callerOwnsTimeout, cancellationToken, shutdownToken]);
         await ((ValueTask)result!).ConfigureAwait(false);
     }
 

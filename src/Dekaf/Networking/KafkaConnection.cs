@@ -1434,6 +1434,8 @@ public sealed partial class KafkaConnection :
     /// The caller's token MUST be exclusively a timeout token (e.g., from a CancellationTokenSource
     /// configured with only CancelAfter). Do NOT pass a linked user-cancellation token;
     /// use the standard Send methods instead, which correctly distinguish timeout from explicit cancellation.
+    /// BrokerSender's token is also linked to its shutdown, which it identifies through
+    /// <c>ProduceRequest.SenderShutdownToken</c>.
     /// If the token does not carry a timeout, flush operations may block indefinitely.
     /// </remarks>
     public ValueTask SendFireAndForgetWithCallerTimeoutAsync<
@@ -2395,16 +2397,19 @@ public sealed partial class KafkaConnection :
         where TRequest : IKafkaRequest<TResponse>
         where TResponse : IKafkaResponse
     {
+        int throttleTimeMs = KafkaMessageMetadata<TRequest, TResponse>.GetThrottleTimeMs(response);
         if (BrokerThrottlePolicy.ShouldClientThrottle(
                 KafkaMessageMetadata<TRequest, TResponse>.ApiKey,
                 apiVersion))
         {
-            int throttleTimeMs = KafkaMessageMetadata<TRequest, TResponse>.GetThrottleTimeMs(response);
             _brokerThrottleState.Observe(throttleTimeMs);
-            if (throttleTimeMs > 0)
-            {
-                BrokerMetrics.RecordThrottle(GetMetricBrokerId(), _clientId, throttleTimeMs);
-            }
+        }
+
+        // The policy decides who waits. Older versions report a delay the broker already applied,
+        // and the client was throttled either way.
+        if (throttleTimeMs > 0)
+        {
+            BrokerMetrics.RecordThrottle(GetMetricBrokerId(), _clientId, throttleTimeMs);
         }
     }
 
@@ -2672,7 +2677,8 @@ public sealed partial class KafkaConnection :
                     segmentedWriteTask,
                     correlationId,
                     callerOwnsTimeout,
-                    observation.WhileWriting(cancellationToken))
+                    observation.WhileWriting(cancellationToken),
+                    produceRequest.SenderShutdownToken)
                 .ConfigureAwait(false);
             return;
         }
@@ -2700,7 +2706,8 @@ public sealed partial class KafkaConnection :
             clearSerializedArray,
             observation.WriteStartedCallback);
         await AwaitFrameWriteAsync(writeTask, correlationId, callerOwnsTimeout,
-            observation.WhileWriting(cancellationToken)).ConfigureAwait(false);
+            observation.WhileWriting(cancellationToken),
+            (request as ProduceRequest)?.SenderShutdownToken ?? CancellationToken.None).ConfigureAwait(false);
     }
 
     internal bool TryPreSerializeSingleBatchProduceRequest(
@@ -2999,108 +3006,119 @@ public sealed partial class KafkaConnection :
         Task writeTask,
         int correlationId,
         bool callerOwnsTimeout,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        CancellationToken shutdownToken)
     {
-        return AwaitFrameWriteCoreAsync(
-            writeTask,
-            correlationId,
-            callerOwnsTimeout,
-            payloadIsBorrowed: false,
-            cancellationToken);
+        return callerOwnsTimeout
+            ? AwaitCallerTimedFrameWriteAsync(
+                writeTask, correlationId, payloadIsBorrowed: false, cancellationToken, shutdownToken)
+            : AwaitFrameWriteCoreAsync(
+                writeTask, correlationId, payloadIsBorrowed: false, cancellationToken);
     }
 
     private ValueTask AwaitBorrowedFrameWriteAsync(
         Task writeTask,
         int correlationId,
         bool callerOwnsTimeout,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        CancellationToken shutdownToken)
     {
-        return AwaitFrameWriteCoreAsync(
-            writeTask,
-            correlationId,
-            callerOwnsTimeout,
-            payloadIsBorrowed: true,
-            cancellationToken);
+        return callerOwnsTimeout
+            ? AwaitCallerTimedFrameWriteAsync(
+                writeTask, correlationId, payloadIsBorrowed: true, cancellationToken, shutdownToken)
+            : AwaitFrameWriteCoreAsync(
+                writeTask, correlationId, payloadIsBorrowed: true, cancellationToken);
+    }
+
+    /// <summary>
+    /// Waits for a write whose deadline is in the caller's token (e.g. BrokerSender's
+    /// sendTimeoutCts), which avoids the WaitAsync timer allocation. That token also fires when the
+    /// sender shuts down; <paramref name="shutdownToken"/> tells the two apart, so a shutdown is
+    /// neither reported nor counted as a broker timeout.
+    /// </summary>
+    private async ValueTask AwaitCallerTimedFrameWriteAsync(
+        Task writeTask,
+        int correlationId,
+        bool payloadIsBorrowed,
+        CancellationToken cancellationToken,
+        CancellationToken shutdownToken)
+    {
+#if DEBUG
+        System.Diagnostics.Debug.Assert(cancellationToken.CanBeCanceled,
+            "callerOwnsTimeout path requires a timeout-bearing token");
+#endif
+
+        try
+        {
+            await writeTask.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            bool isShutdown = shutdownToken.IsCancellationRequested;
+            if (payloadIsBorrowed)
+            {
+                await AbortAndObserveFrameWriteAsync(
+                    writeTask,
+                    isShutdown ? DisconnectReason.ClientClose : DisconnectReason.Timeout).ConfigureAwait(false);
+            }
+            else
+            {
+                AbandonFrameWrite(writeTask, correlationId);
+            }
+
+            if (isShutdown)
+            {
+                throw new OperationCanceledException(cancellationToken);
+            }
+
+            throw CreateFlushTimeoutException(correlationId);
+        }
     }
 
     private async ValueTask AwaitFrameWriteCoreAsync(
         Task writeTask,
         int correlationId,
-        bool callerOwnsTimeout,
         bool payloadIsBorrowed,
         CancellationToken cancellationToken)
     {
-#if DEBUG
-        System.Diagnostics.Debug.Assert(!callerOwnsTimeout || cancellationToken.CanBeCanceled,
-            "callerOwnsTimeout path requires a timeout-bearing token");
-#endif
-
-        // When callerOwnsTimeout is true, the caller's cancellationToken already carries
-        // a timeout (e.g. BrokerSender's sendTimeoutCts), so we skip the WaitAsync timer
-        // allocation — a hot-path optimization.
-        if (callerOwnsTimeout)
+        try
         {
-            try
-            {
-                await writeTask.WaitAsync(cancellationToken).ConfigureAwait(false);
-            }
-            // callerOwnsTimeout contract: token fires only on timeout, never explicit user cancellation.
-            // Any OperationCanceledException here means the caller's timeout elapsed.
-            catch (OperationCanceledException)
-            {
-                if (payloadIsBorrowed)
-                {
-                    await AbortAndObserveFrameWriteAsync(writeTask, DisconnectReason.Timeout).ConfigureAwait(false);
-                }
-                else
-                {
-                    AbandonFrameWrite(writeTask, correlationId);
-                }
-
-                LogFlushTimeout(_options.RequestTimeout.TotalMilliseconds, correlationId, BrokerId);
-
-                throw new KafkaException(
-                    ErrorCode.RequestTimedOut,
-                    $"Flush timeout after {(int)_options.RequestTimeout.TotalMilliseconds}ms on connection to broker {BrokerId}");
-            }
+            await writeTask.WaitAsync(_options.RequestTimeout, cancellationToken).ConfigureAwait(false);
         }
-        else
+        catch (OperationCanceledException)
         {
-            try
+            if (payloadIsBorrowed)
             {
-                await writeTask.WaitAsync(_options.RequestTimeout, cancellationToken).ConfigureAwait(false);
+                await AbortAndObserveFrameWriteAsync(writeTask, DisconnectReason.ClientClose).ConfigureAwait(false);
             }
-            catch (OperationCanceledException)
+            else
             {
-                if (payloadIsBorrowed)
-                {
-                    await AbortAndObserveFrameWriteAsync(writeTask, DisconnectReason.ClientClose).ConfigureAwait(false);
-                }
-                else
-                {
-                    AbandonFrameWrite(writeTask, correlationId);
-                }
-
-                throw new OperationCanceledException(cancellationToken);
+                AbandonFrameWrite(writeTask, correlationId);
             }
-            catch (TimeoutException)
-            {
-                if (payloadIsBorrowed)
-                {
-                    await AbortAndObserveFrameWriteAsync(writeTask, DisconnectReason.Timeout).ConfigureAwait(false);
-                }
-                else
-                {
-                    AbandonFrameWrite(writeTask, correlationId);
-                }
 
-                LogFlushTimeout(_options.RequestTimeout.TotalMilliseconds, correlationId, BrokerId);
-
-                throw new KafkaException(
-                    ErrorCode.RequestTimedOut,
-                    $"Flush timeout after {(int)_options.RequestTimeout.TotalMilliseconds}ms on connection to broker {BrokerId}");
-            }
+            throw new OperationCanceledException(cancellationToken);
         }
+        catch (TimeoutException)
+        {
+            if (payloadIsBorrowed)
+            {
+                await AbortAndObserveFrameWriteAsync(writeTask, DisconnectReason.Timeout).ConfigureAwait(false);
+            }
+            else
+            {
+                AbandonFrameWrite(writeTask, correlationId);
+            }
+
+            throw CreateFlushTimeoutException(correlationId);
+        }
+    }
+
+    private KafkaException CreateFlushTimeoutException(int correlationId)
+    {
+        LogFlushTimeout(_options.RequestTimeout.TotalMilliseconds, correlationId, BrokerId);
+        return new KafkaException(
+            ErrorCode.RequestTimedOut,
+            $"Flush timeout after {(int)_options.RequestTimeout.TotalMilliseconds}ms on connection to broker {BrokerId}");
     }
 
     /// <summary>

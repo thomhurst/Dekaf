@@ -235,6 +235,102 @@ public sealed partial class KafkaConnectionTests
         await Assert.That(sample.BrokerId).IsEqualTo(5);
     }
 
+    // Before version 2 the broker applies the delay itself, so the client must not wait again, but
+    // the response still reports it.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(30_000)]
+    public async Task BrokerMetrics_ThrottleAppliedByBroker_RecordsThrottleSeconds(
+        bool pipelined,
+        CancellationToken cancellationToken)
+    {
+        using var metrics = new BrokerMetricsCapture();
+        using TcpListener listener = StartListener(out int port);
+        Task<TcpClient> accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
+        await using KafkaConnection connection = CreateMetricsConnection(port, metrics.ClientId);
+        await connection.ConnectAsync(cancellationToken);
+        using TcpClient client = await accept;
+
+        Task send = SendApiVersionsAsync(connection, pipelined, cancellationToken, apiVersion: 1);
+        byte[] request = await ReadRequestFrameAsync(client.GetStream(), cancellationToken);
+        await client.GetStream().WriteAsync(BuildApiVersionsV1Response(request, throttleTimeMs: 250), cancellationToken);
+        await send;
+
+        await Assert.That(BrokerThrottlePolicy.ShouldClientThrottle(ApiKey.ApiVersions, 1)).IsFalse();
+        BrokerMetricsCapture.Sample sample = metrics.Samples.Single(static sample => sample.Instrument == ThrottleDuration);
+        await Assert.That(sample.Value).IsEqualTo(0.25);
+    }
+
+    // BrokerSender passes one token for its send deadline and its shutdown.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(30_000)]
+    public async Task BrokerMetrics_StalledFireAndForgetWrite_CountsTimeoutOnlyForTheDeadline(
+        bool shutdown,
+        CancellationToken cancellationToken)
+    {
+        using var metrics = new BrokerMetricsCapture();
+        using TcpListener listener = StartListener(out int port);
+        Task<TcpClient> accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
+        await using KafkaConnection connection = CreateMetricsConnection(port, metrics.ClientId);
+        await connection.ConnectAsync(cancellationToken);
+        using TcpClient client = await accept;
+        await using Stream socketStream = GetPrivateField<Stream>(connection, "_stream");
+        SetPrivateField(connection, "_stream", new PendingWriteStream());
+        using var shutdownCts = new CancellationTokenSource();
+        using var sendCts = CancellationTokenSource.CreateLinkedTokenSource(shutdownCts.Token);
+        var request = new ProduceRequest { SenderShutdownToken = shutdownCts.Token };
+
+        Task send = connection.SendFireAndForgetWithCallerTimeoutAsync<ProduceRequest, ProduceResponse>(
+            request, 9, sendCts.Token).AsTask();
+        await Assert.That(send.IsCompleted).IsFalse();
+        await (shutdown ? shutdownCts : sendCts).CancelAsync();
+
+        if (shutdown)
+        {
+            await Assert.That(async () => await send).Throws<OperationCanceledException>();
+        }
+        else
+        {
+            await Assert.That(async () => await send).Throws<KafkaException>();
+        }
+
+        string[] expectedTimeouts = shutdown ? [] : ["5"];
+        await Assert.That(metrics.Describe(RequestTimeouts)).IsEquivalentTo(expectedTimeouts);
+        await Assert.That(metrics.Describe(RequestFailures)).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(false, "5 timeout")]
+    [Arguments(true, "5 client_close")]
+    [Timeout(30_000)]
+    public async Task BrokerMetrics_StalledBorrowedWrite_ReportsWhatEndedTheConnection(
+        bool shutdown,
+        string expectedDisconnect,
+        CancellationToken cancellationToken)
+    {
+        using var metrics = new BrokerMetricsCapture();
+        using TcpListener listener = StartListener(out int port);
+        Task<TcpClient> accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
+        await using KafkaConnection connection = CreateMetricsConnection(port, metrics.ClientId);
+        await connection.ConnectAsync(cancellationToken);
+        using TcpClient client = await accept;
+        var write = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var shutdownCts = new CancellationTokenSource();
+        using var sendCts = CancellationTokenSource.CreateLinkedTokenSource(shutdownCts.Token);
+        await (shutdown ? shutdownCts : sendCts).CancelAsync();
+
+        Task wait = InvokeAwaitBorrowedFrameWriteAsync(
+            connection, write.Task, callerOwnsTimeout: true, sendCts.Token, shutdownCts.Token).AsTask();
+        await metrics.WaitForAsync(Disconnects, cancellationToken);
+        write.SetResult();
+        await Assert.That(async () => await wait).Throws<Exception>();
+
+        await Assert.That(metrics.Describe(Disconnects)).IsEquivalentTo([expectedDisconnect]);
+    }
+
     [Test]
     [Timeout(30_000)]
     public async Task BrokerMetrics_RejectedReauthentication_CountsAuthenticationFailure(
@@ -361,16 +457,17 @@ public sealed partial class KafkaConnectionTests
     private static async Task SendApiVersionsAsync(
         KafkaConnection connection,
         bool pipelined,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        short apiVersion = 3)
     {
         var request = new ApiVersionsRequest { ClientSoftwareName = "test", ClientSoftwareVersion = "1.0" };
         if (pipelined)
         {
-            _ = await connection.SendPipelinedAsync<ApiVersionsRequest, ApiVersionsResponse>(request, 3, cancellationToken);
+            _ = await connection.SendPipelinedAsync<ApiVersionsRequest, ApiVersionsResponse>(request, apiVersion, cancellationToken);
             return;
         }
 
-        _ = await connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(request, 3, cancellationToken);
+        _ = await connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(request, apiVersion, cancellationToken);
     }
 
     private static async Task AnswerSaslExchangeAsync(
@@ -382,6 +479,17 @@ public sealed partial class KafkaConnectionTests
         await stream.WriteAsync(BuildSaslHandshakeResponse(handshake), cancellationToken);
         byte[] authenticate = await ReadRequestFrameAsync(stream, cancellationToken);
         await stream.WriteAsync(BuildSaslAuthenticateResponse(authenticate, authenticateError), cancellationToken);
+    }
+
+    private static byte[] BuildApiVersionsV1Response(byte[] request, int throttleTimeMs)
+    {
+        var body = new ArrayBufferWriter<byte>();
+        var writer = new KafkaProtocolWriter(body);
+        writer.WriteInt32(BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4)));
+        writer.WriteInt16((short)ErrorCode.None);
+        writer.WriteInt32(0);
+        writer.WriteInt32(throttleTimeMs);
+        return PrefixLength(body.WrittenSpan);
     }
 
     private static byte[] BuildSaslHandshakeResponse(byte[] request)

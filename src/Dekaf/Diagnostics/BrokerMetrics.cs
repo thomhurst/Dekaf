@@ -99,7 +99,7 @@ internal static class BrokerMetrics
 
     internal static void RecordRequestFailure(int brokerId, string? clientId, string errorType)
     {
-        if (ReferenceEquals(errorType, ErrorTimeout))
+        if (errorType == ErrorTimeout)
         {
             Add(RequestTimeouts, brokerId, clientId);
             return;
