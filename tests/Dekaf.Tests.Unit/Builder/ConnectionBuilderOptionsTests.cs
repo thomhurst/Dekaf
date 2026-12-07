@@ -55,6 +55,46 @@ public sealed class ConnectionBuilderOptionsTests
     }
 
     [Test]
+    [Arguments(0)]
+    [Arguments(-1)]
+    public async Task ShareConsumer_WithConnectionsPerBroker_LessThan1_Throws(int connectionsPerBroker)
+    {
+        await Assert.That(() => Kafka.CreateShareConsumer<string, string>().WithConnectionsPerBroker(connectionsPerBroker))
+            .Throws<ArgumentOutOfRangeException>()
+            .WithParameterName("connectionsPerBroker");
+    }
+
+    [Test]
+    public async Task ShareConsumer_WithNegativeSocketBufferBytes_Throws()
+    {
+        await Assert.That(() => Kafka.CreateShareConsumer<string, string>().WithSocketSendBufferBytes(-1))
+            .Throws<ArgumentOutOfRangeException>()
+            .WithParameterName("bytes");
+        await Assert.That(() => Kafka.CreateShareConsumer<string, string>().WithSocketReceiveBufferBytes(-1))
+            .Throws<ArgumentOutOfRangeException>()
+            .WithParameterName("bytes");
+    }
+
+    [Test]
+    public async Task ShareConsumer_ConnectionSettingsAtMinimum_AreApplied()
+    {
+        // Start from other values so that the zero buffer sizes are not just the defaults.
+        Dekaf.ShareConsumer.ShareConsumerOptions options = Kafka.CreateShareConsumer<string, string>()
+            .WithBootstrapServers("localhost:9092")
+            .WithGroupId("group")
+            .WithSocketSendBufferBytes(4096)
+            .WithSocketReceiveBufferBytes(4096)
+            .WithConnectionsPerBroker(1)
+            .WithSocketSendBufferBytes(0)
+            .WithSocketReceiveBufferBytes(0)
+            .BuildOptions();
+
+        await Assert.That(options.ConnectionsPerBroker).IsEqualTo(1);
+        await Assert.That(options.SocketSendBufferBytes).IsEqualTo(0);
+        await Assert.That(options.SocketReceiveBufferBytes).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task Options_ScramIterationLimit_DefaultsToOneMillionAndRejectsZero()
     {
         object[] defaults =

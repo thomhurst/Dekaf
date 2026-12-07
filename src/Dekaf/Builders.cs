@@ -4590,16 +4590,34 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
         return this;
     }
 
+    /// <summary>
+    /// Sets the socket send buffer size in bytes. Equivalent to Kafka's <c>send.buffer.bytes</c>.
+    /// Default is 0, which uses the operating system's default.
+    /// </summary>
+    /// <param name="bytes">The send buffer size in bytes. Cannot be negative. Set to 0 to use the system default.</param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown when <paramref name="bytes"/> is negative.
+    /// </exception>
     public ShareConsumerBuilder<TKey, TValue> WithSocketSendBufferBytes(int bytes)
     {
         ThrowIfClientOwnedConnectionSettings();
+        ArgumentOutOfRangeException.ThrowIfNegative(bytes);
         _socketSendBufferBytes = bytes;
         return this;
     }
 
+    /// <summary>
+    /// Sets the socket receive buffer size in bytes. Equivalent to Kafka's <c>receive.buffer.bytes</c>.
+    /// Default is 0, which uses the operating system's default.
+    /// </summary>
+    /// <param name="bytes">The receive buffer size in bytes. Cannot be negative. Set to 0 to use the system default.</param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown when <paramref name="bytes"/> is negative.
+    /// </exception>
     public ShareConsumerBuilder<TKey, TValue> WithSocketReceiveBufferBytes(int bytes)
     {
         ThrowIfClientOwnedConnectionSettings();
+        ArgumentOutOfRangeException.ThrowIfNegative(bytes);
         _socketReceiveBufferBytes = bytes;
         return this;
     }
@@ -4622,9 +4640,17 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
         return this;
     }
 
+    /// <summary>
+    /// Sets the number of TCP connections per broker. Default is 2.
+    /// </summary>
+    /// <param name="connectionsPerBroker">The number of connections per broker. Must be at least 1.</param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown when <paramref name="connectionsPerBroker"/> is less than 1.
+    /// </exception>
     public ShareConsumerBuilder<TKey, TValue> WithConnectionsPerBroker(int connectionsPerBroker)
     {
         ThrowIfClientOwnedConnectionSettings();
+        ArgumentOutOfRangeException.ThrowIfLessThan(connectionsPerBroker, 1);
         _connectionsPerBroker = connectionsPerBroker;
         return this;
     }

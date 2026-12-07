@@ -437,7 +437,7 @@ public sealed class ShareConsumerOptions
     }
 
     /// <summary>
-    /// Number of TCP connections per broker.
+    /// Number of TCP connections per broker. Must be at least 1.
     /// </summary>
     public int ConnectionsPerBroker
     {

@@ -257,6 +257,40 @@ public class ShareConsumerConfigurationRegistrationTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
+    public async Task AddShareConsumer_ZeroConnectionsPerBroker_Throws(bool useTypedOptions)
+    {
+        var services = new ServiceCollection();
+
+        if (useTypedOptions)
+        {
+            var options = new ShareConsumerOptions
+            {
+                BootstrapServers = ["localhost:9092"],
+                GroupId = "group",
+                ConnectionsPerBroker = 0
+            };
+            services.AddDekaf(builder => builder.AddShareConsumer<string, string>(options));
+        }
+        else
+        {
+            IConfiguration configuration = Configuration(new()
+            {
+                ["BootstrapServers"] = "localhost:9092",
+                ["GroupId"] = "group",
+                ["ConnectionsPerBroker"] = "0"
+            });
+            services.AddDekaf(builder => builder.AddShareConsumer<string, string>(configuration));
+        }
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        await Assert.That(() => provider.GetRequiredService<IKafkaShareConsumer<string, string>>())
+            .Throws<ArgumentOutOfRangeException>()
+            .WithParameterName("connectionsPerBroker");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     public async Task EmptyConfigurationSection_LeavesEverySettingToTheCallback(bool keyed)
     {
         // An empty section is valid: the callback supplies the required settings.
