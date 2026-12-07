@@ -838,6 +838,32 @@ public readonly struct ConsumeResult<TKey, TValue>
         _flags = (byte)((replacement._flags & ~PartitionEofFlag) | (original._flags & PartitionEofFlag));
     }
 
+    private ConsumeResult(in ConsumeResult<TKey, TValue> result, int fetchGeneration)
+    {
+        this = result;
+        _fetchGeneration = fetchGeneration;
+    }
+
+    /// <summary>
+    /// The record a deserializer rejected, with its coordinates, headers and fetch identity. Its
+    /// key and value are the types' defaults. Failure path only.
+    /// </summary>
+    internal static ConsumeResult<TKey, TValue> CreateUndeserialized(RecordDeserializationException exception)
+    {
+        var result = new ConsumeResult<TKey, TValue>(
+            exception.TopicPartition.Topic,
+            exception.TopicPartition.Partition,
+            exception.Offset,
+            key: default,
+            value: default!,
+            exception.Headers,
+            exception.TimestampMs,
+            exception.TimestampType,
+            exception.LeaderEpoch,
+            isKeyNull: exception.KeyData is null);
+        return new ConsumeResult<TKey, TValue>(in result, exception.FetchGeneration);
+    }
+
     // A replacement may still borrow the original key/value memory. Preserve the
     // fetch owner so partitioned handlers can retain that storage while queued.
     internal static void PreserveStorageOwner(

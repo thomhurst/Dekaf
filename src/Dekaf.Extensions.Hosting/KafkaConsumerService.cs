@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.ExceptionServices;
 using Dekaf.Consumer;
 using Dekaf.Consumer.DeadLetter;
+using Dekaf.Errors;
 using Dekaf.Producer;
 using Dekaf.Retry;
 using Microsoft.Extensions.DependencyInjection;
@@ -128,8 +129,13 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
     protected abstract ValueTask ProcessAsync(ConsumeResult<TKey, TValue> result, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Called when an error occurs during message processing.
+    /// Called when an error occurs during message processing, or when a dead letter queue is
+    /// configured and a record cannot be deserialized.
     /// </summary>
+    /// <param name="exception">The failure. For a record that cannot be deserialized, a
+    /// <see cref="RecordDeserializationException"/> with the record's coordinates and original bytes.</param>
+    /// <param name="result">The failed record, or null when it could not be deserialized.</param>
+    /// <param name="cancellationToken">Cancelled when the service stops.</param>
     protected virtual ValueTask OnErrorAsync(Exception exception, ConsumeResult<TKey, TValue>? result, CancellationToken cancellationToken)
     {
         LogProcessingError(exception, result?.Topic);
@@ -168,6 +174,10 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
     /// Override to implement custom failure handling (e.g., metrics, alerts).
     /// Default implementation logs the error.
     /// </summary>
+    /// <remarks>
+    /// When the record could not be deserialized, the key and value of <paramref name="result"/> are
+    /// the types' default values.
+    /// </remarks>
     protected virtual ValueTask OnDeadLetterRoutingFailedAsync(
         Exception exception, ConsumeResult<TKey, TValue> result, CancellationToken cancellationToken)
     {
@@ -251,23 +261,32 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
         {
             try
             {
-                await foreach (ConsumeResult<TKey, TValue> result in _consumer.ConsumeAsync(stoppingToken).ConfigureAwait(false))
+                try
                 {
-                    restartAttempt = 0;
-                    // Keep this catch in the long-lived loop state machine. An async helper would
-                    // allocate its own state-machine box whenever ProcessAsync suspends.
-                    try
+                    await foreach (ConsumeResult<TKey, TValue> result in _consumer.ConsumeAsync(stoppingToken).ConfigureAwait(false))
                     {
-                        await ProcessWithRetriesAsync(result, stoppingToken).ConfigureAwait(false);
+                        restartAttempt = 0;
+                        // Keep this catch in the long-lived loop state machine. An async helper would
+                        // allocate its own state-machine box whenever ProcessAsync suspends.
+                        try
+                        {
+                            await ProcessWithRetriesAsync(result, stoppingToken).ConfigureAwait(false);
+                        }
+                        catch
+                        {
+                            _hasInDoubtFailedRecord = true;
+                            throw;
+                        }
                     }
-                    catch
-                    {
-                        _hasInDoubtFailedRecord = true;
-                        throw;
-                    }
-                }
 
-                return;
+                    return;
+                }
+                // In doubt: the exception came from processing a delivered record, not from reading one.
+                catch (RecordDeserializationException ex) when (!_hasInDoubtFailedRecord && CanDeadLetterUndeserializableRecord(ex))
+                {
+                    await DeadLetterUndeserializableRecordAsync(ex, stoppingToken).ConfigureAwait(false);
+                    restartAttempt = 0;
+                }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -458,9 +477,19 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
             // with a short timeout to avoid blocking if the buffer is empty
             while (!drainCts.Token.IsCancellationRequested)
             {
-                ConsumeResult<TKey, TValue>? result = await _consumer.ConsumeOneAsync(
-                    TimeSpan.FromMilliseconds(100),
-                    drainCts.Token).ConfigureAwait(false);
+                ConsumeResult<TKey, TValue>? result;
+                try
+                {
+                    result = await _consumer.ConsumeOneAsync(
+                        TimeSpan.FromMilliseconds(100),
+                        drainCts.Token).ConfigureAwait(false);
+                }
+                catch (RecordDeserializationException ex) when (CanDeadLetterUndeserializableRecord(ex))
+                {
+                    await DeadLetterUndeserializableRecordAsync(ex, drainCts.Token).ConfigureAwait(false);
+                    drainedCount++;
+                    continue;
+                }
 
                 if (result is null)
                 {
@@ -781,7 +810,106 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
         return false;
     }
 
-    private async ValueTask ResolveUnhandledFailureAsync(
+    /// <summary>
+    /// Whether a record that could not be read goes to the dead-letter topic. A failure that the
+    /// record did not cause (see <see cref="DeserializationFailure"/>) faults the service instead:
+    /// it would otherwise move every readable record there.
+    /// </summary>
+    private bool CanDeadLetterUndeserializableRecord(RecordDeserializationException exception)
+    {
+        return _dlqProducer is not null
+            && _deadLetterPolicy is not null
+            && DeserializationFailure.IsCausedByRecord(exception);
+    }
+
+    /// <summary>
+    /// Routes a record that its deserializer rejected to the dead-letter topic at the first failure,
+    /// since the same bytes fail again, and moves the partition past it. The consumer has rewound the
+    /// partition to the record, so until then it is neither skipped nor committed. Failure path only.
+    /// </summary>
+    private async ValueTask DeadLetterUndeserializableRecordAsync(
+        RecordDeserializationException exception, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = ConsumeResult<TKey, TValue>.CreateUndeserialized(exception);
+
+            // No result: an override could not tell its default key and value from deserialized ones.
+            await OnErrorAsync(exception, result: null, cancellationToken).ConfigureAwait(false);
+
+            // The partition's next owner routes the record itself; a copy from here would be a duplicate.
+            if (AbandonIfOwnershipChanged(result))
+            {
+                return;
+            }
+
+            int previousFailureCount = TryGetRetrySourceTopic(result.Topic, out string? retrySourceTopic)
+                ? RetryTopicHeaders.GetFailureCount(result.Headers)
+                : 0;
+            int failureCount = GetNextRetryTopicFailureCount(previousFailureCount);
+            Exception? deadLetterException = await RouteToDeadLetterAsync(
+                    result,
+                    CreateRoutingResult(result, retrySourceTopic),
+                    retrySourceTopic ?? result.Topic,
+                    exception,
+                    exception.KeyData,
+                    exception.ValueData,
+                    failureCount,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            if (deadLetterException is null
+                || await ResolveUnhandledFailureAsync(
+                        result,
+                        exception,
+                        attemptNumber: 1,
+                        failureCount,
+                        MessageFailureStage.DeadLetterRouting,
+                        deadLetterException,
+                        cancellationToken)
+                    .ConfigureAwait(false) == MessageFailureDisposition.Discard)
+            {
+                SkipUndeserializableRecord(result);
+            }
+        }
+        catch
+        {
+            _hasInDoubtFailedRecord = true;
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Moves the partition past a resolved record that was never delivered, and stages its offset for
+    /// the next commit: the seek does so itself unless the application stores every offset.
+    /// </summary>
+    private void SkipUndeserializableRecord(ConsumeResult<TKey, TValue> result)
+    {
+        RecordOwnership ownership;
+        if (_recordOwnership is { } recordOwnership)
+        {
+            ownership = recordOwnership.SkipIfOwned(in result);
+        }
+        else
+        {
+            ownership = GetOwnership(result);
+            if (ownership == RecordOwnership.Owned)
+            {
+                _consumer.Positions.Seek(new TopicPartitionOffset(
+                    result.Topic, result.Partition, checked(result.Offset + 1), result.LeaderEpoch ?? -1));
+            }
+        }
+
+        if (ownership != RecordOwnership.Owned)
+        {
+            LogResolvedOffsetNotStoredForRevokedPartition(result.Topic, result.Partition, result.Offset);
+            return;
+        }
+
+        StoreResolvedOffsetIfRequired(result);
+    }
+
+    /// <summary>Applies the failure disposition and returns it. Throws for <see cref="MessageFailureDisposition.Retry"/>.</summary>
+    private async ValueTask<MessageFailureDisposition> ResolveUnhandledFailureAsync(
         ConsumeResult<TKey, TValue> result,
         Exception processingException,
         int attemptNumber,
@@ -803,13 +931,13 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
         {
             StoreResolvedOffsetIfRequired(result);
             LogMessageDiscarded(result.Topic, result.Partition, result.Offset, failureCount, stage);
-            return;
+            return disposition;
         }
 
         if (disposition == MessageFailureDisposition.Redeliver)
         {
             RedeliverAfterBackoff(result, stage, cancellationToken);
-            return;
+            return disposition;
         }
 
         if (disposition != MessageFailureDisposition.Retry)
@@ -818,6 +946,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
         }
 
         ExceptionDispatchInfo.Capture(routingException ?? processingException).Throw();
+        return disposition;
     }
 
     private void StoreResolvedOffsetIfRequired(ConsumeResult<TKey, TValue> result)

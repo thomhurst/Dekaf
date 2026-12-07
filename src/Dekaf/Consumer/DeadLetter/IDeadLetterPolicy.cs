@@ -11,6 +11,10 @@ public interface IDeadLetterPolicy<TKey, TValue>
     /// Determines whether a failed message should be sent to the DLQ.
     /// Called after OnErrorAsync completes in the consumer service.
     /// </summary>
+    /// <remarks>
+    /// The hosted consumer service does not call this for a record that cannot be deserialized: it
+    /// routes the record at the first failure, to the topic <see cref="GetDeadLetterTopic"/> returns.
+    /// </remarks>
     /// <param name="result">The consume result that failed processing.</param>
     /// <param name="exception">The exception thrown during processing.</param>
     /// <param name="failureCount">The number of times this message has failed.</param>

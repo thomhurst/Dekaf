@@ -143,9 +143,13 @@ public sealed partial class OffsetStoreTimingTests
 
         await Assert.That(TryConsumeOneFromPendingFetches(consumer, out ConsumeResult<string, string> first)).IsTrue();
         await Assert.That(first.Offset).IsEqualTo(20L);
-        await Assert.That(() => TryConsumeOneFromPendingFetches(consumer, out _))
+        int fetchGeneration = first.FetchGeneration;
+        RecordDeserializationException? failure = await Assert.That(() => TryConsumeOneFromPendingFetches(consumer, out _))
             .Throws<RecordDeserializationException>();
 
+        // The hosted service decides the failed record's ownership from its fetch.
+        await Assert.That(fetchGeneration).IsNotEqualTo(0);
+        await Assert.That(failure!.FetchGeneration).IsEqualTo(fetchGeneration);
         await Assert.That(GetDirtyStoredOffsets(consumer)[tp]).IsEqualTo(21L);
         await Assert.That(GetPositions(consumer)[tp]).IsEqualTo(21L);
         await Assert.That(GetFetchPositions(consumer)[tp]).IsEqualTo(21L);
@@ -176,14 +180,18 @@ public sealed partial class OffsetStoreTimingTests
         await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, deserializer, fetch);
         var tp = new TopicPartition(Topic, Partition);
 
-        await Assert.That(async () =>
+        int fetchGeneration = 0;
+        RecordDeserializationException? failure = await Assert.That(async () =>
         {
             await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(CancellationToken.None))
             {
                 await Assert.That(result.Offset).IsEqualTo(20L);
+                fetchGeneration = result.FetchGeneration;
             }
         }).Throws<RecordDeserializationException>();
 
+        await Assert.That(fetchGeneration).IsNotEqualTo(0);
+        await Assert.That(failure!.FetchGeneration).IsEqualTo(fetchGeneration);
         await Assert.That(GetDirtyStoredOffsets(consumer)[tp]).IsEqualTo(21L);
         await Assert.That(GetPositions(consumer)[tp]).IsEqualTo(21L);
         await Assert.That(GetFetchPositions(consumer)[tp]).IsEqualTo(21L);

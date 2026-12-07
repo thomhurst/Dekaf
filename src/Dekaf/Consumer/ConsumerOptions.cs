@@ -1040,6 +1040,13 @@ internal interface IConsumerRecordOwnership<TKey, TValue>
         in ConsumeResult<TKey, TValue> result,
         TopicPartitionOffset rewindTo,
         bool whileRevocationPending);
+
+    /// <summary>
+    /// Moves the partition past a record that was never delivered because its deserializer rejected
+    /// it, in one step with the ownership check, if the record is Owned. A position the application
+    /// set meanwhile is kept. Returns the ownership found; nothing is applied otherwise.
+    /// </summary>
+    RecordOwnership SkipIfOwned(in ConsumeResult<TKey, TValue> result);
 }
 
 /// <summary>

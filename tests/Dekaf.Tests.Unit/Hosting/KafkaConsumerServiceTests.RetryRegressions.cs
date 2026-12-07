@@ -241,6 +241,18 @@ public sealed partial class KafkaConsumerServiceTests
             Inner.Positions.Seek(rewindTo);
             return ownership;
         }
+
+        public RecordOwnership SkipIfOwned(in ConsumeResult<string, string> result)
+        {
+            RecordOwnership ownership = GetRecordOwnership(result);
+            if (ownership == RecordOwnership.Owned)
+            {
+                Inner.Positions.Seek(new TopicPartitionOffset(result.Topic, result.Partition, result.Offset + 1));
+            }
+
+            return ownership;
+        }
+
         internal Func<IRebalanceListener, IDisposable> Register
         {
             get; set;

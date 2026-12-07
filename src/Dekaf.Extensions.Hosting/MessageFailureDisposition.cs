@@ -74,7 +74,9 @@ public readonly struct MessageFailureContext<TKey, TValue>
     }
 
     /// <summary>
-    /// Gets the failed record.
+    /// Gets the failed record. When <see cref="ProcessingException"/> is a
+    /// <see cref="Dekaf.Errors.RecordDeserializationException"/> from reading the record, its key and
+    /// value are the types' default values and the exception holds the original bytes.
     /// </summary>
     public ConsumeResult<TKey, TValue> Result
     {
@@ -82,7 +84,7 @@ public readonly struct MessageFailureContext<TKey, TValue>
     }
 
     /// <summary>
-    /// Gets the exception thrown by message processing.
+    /// Gets the exception thrown by message processing or by the record's deserializer.
     /// </summary>
     public Exception ProcessingException
     {
