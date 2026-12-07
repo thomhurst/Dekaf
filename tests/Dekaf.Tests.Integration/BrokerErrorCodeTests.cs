@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Dekaf.Admin;
 using Dekaf.Consumer;
 using Dekaf.Errors;
@@ -30,15 +31,49 @@ public sealed class BrokerErrorCodeTests(KafkaTestContainer kafka) : KafkaIntegr
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        await Assert.That(async () => await producer.ProduceAsync(new ProducerMessage<string, string>
+        ProduceException? exception = await Assert.That(async () => await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = nonExistentTopic,
             Key = "key",
             Value = "value"
         }, CancellationToken.None))
-            .Throws<KafkaException>();
+            .Throws<ProduceException>();
 
+        await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
         await Assert.That(await TopicExistsAsync(nonExistentTopic)).IsFalse();
+    }
+
+    [Test]
+    public async Task ProduceToNonExistentTopic_PropagationTimeout_FailsEarlyAndSucceedsOnceCreated()
+    {
+        string topic = $"late-created-topic-{Guid.NewGuid():N}";
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithClientId("test-producer-propagation-timeout")
+            .WithAcks(Acks.All)
+            .WithAllowAutoCreateTopics(false)
+            .WithMaxBlock(TimeSpan.FromMinutes(2))
+            .WithTopicMetadataPropagationTimeout(TimeSpan.FromSeconds(1))
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+        var message = new ProducerMessage<string, string> { Topic = topic, Key = "key", Value = "value" };
+        long startedAt = Stopwatch.GetTimestamp();
+
+        ProduceException? produce = await Assert.That(async () => await producer.ProduceAsync(message, CancellationToken.None))
+            .Throws<ProduceException>();
+        KafkaTimeoutException? fire = await Assert.That(async () => await producer.FireAsync(message))
+            .Throws<KafkaTimeoutException>();
+
+        await Assert.That(produce!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
+        await Assert.That(fire!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
+        // Two one-second waits; max.block.ms alone would take two minutes each.
+        await Assert.That(Stopwatch.GetElapsedTime(startedAt)).IsLessThan(TimeSpan.FromSeconds(60));
+
+        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await admin.CreateTopicsAsync([new NewTopic { Name = topic, NumPartitions = 1, ReplicationFactor = 1 }]);
+        RecordMetadata metadata = await producer.ProduceAsync(message, CancellationToken.None);
+
+        await Assert.That(metadata.Topic).IsEqualTo(topic);
     }
 
     [Test]

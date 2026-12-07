@@ -76,6 +76,7 @@ internal static class ConfluentConfigurationBinding
         "Partitioner",
         "QueueBufferingMaxKbytes",
         "RequestTimeoutMs",
+        "TopicMetadataPropagationMaxMs",
         "TransactionTimeoutMs",
         "TransactionalId"
     };
@@ -157,6 +158,11 @@ internal static class ConfluentConfigurationBinding
         if (TryGet(configuration, "RequestTimeoutMs", out int requestTimeoutMs))
         {
             builder.WithRequestTimeout(TimeSpan.FromMilliseconds(requestTimeoutMs));
+        }
+
+        if (TryGet(configuration, "TopicMetadataPropagationMaxMs", out int topicMetadataPropagationMaxMs))
+        {
+            builder.WithTopicMetadataPropagationTimeout(TimeSpan.FromMilliseconds(topicMetadataPropagationMaxMs));
         }
 
         if (TryGet(configuration, "MessageMaxBytes", out int maxRequestSize))

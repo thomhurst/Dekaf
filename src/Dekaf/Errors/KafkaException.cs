@@ -332,6 +332,14 @@ public sealed class KafkaTimeoutException : KafkaException
         Configured = configured;
     }
 
+    internal KafkaTimeoutException(TimeoutKind timeoutKind, TimeSpan elapsed, TimeSpan configured, ErrorCode errorCode,
+        string message, bool isRetriable) : base(errorCode, message, isRetriable)
+    {
+        TimeoutKind = timeoutKind;
+        Elapsed = elapsed;
+        Configured = configured;
+    }
+
     /// <summary>
     /// The kind of timeout that occurred.
     /// </summary>
@@ -371,6 +379,10 @@ public sealed class ProduceException : KafkaException
     }
 
     public ProduceException(ErrorCode errorCode, string message) : base(errorCode, message)
+    {
+    }
+
+    internal ProduceException(ErrorCode errorCode, string message, bool isRetriable) : base(errorCode, message, isRetriable)
     {
     }
 

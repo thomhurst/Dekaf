@@ -1134,6 +1134,11 @@ internal static partial class DekafOptionsBinding
         builder.WithRetryBackoff(TimeSpan.FromMilliseconds(options.RetryBackoffMs));
         builder.WithRetryBackoffMax(TimeSpan.FromMilliseconds(options.RetryBackoffMaxMs));
         builder.WithMaxBlock(TimeSpan.FromMilliseconds(options.MaxBlockMs));
+        if (options.TopicMetadataPropagationTimeoutMs is { } topicMetadataPropagationTimeoutMs)
+        {
+            builder.WithTopicMetadataPropagationTimeout(TimeSpan.FromMilliseconds(topicMetadataPropagationTimeoutMs));
+        }
+
         builder.WithDeliveryLatencyTarget(TimeSpan.FromMilliseconds(options.DeliveryLatencyTargetMs));
 
         if (options.IsDeliveryTimeoutMsConfigured)
@@ -1749,6 +1754,14 @@ internal static class DekafConfigurationBinding
         if (TryGetValue<int>(configuration, nameof(ProducerOptions.MaxBlockMs), out int maxBlockMs))
         {
             builder.WithMaxBlock(TimeSpan.FromMilliseconds(maxBlockMs));
+        }
+
+        if (TryGetValue<int>(
+            configuration,
+            nameof(ProducerOptions.TopicMetadataPropagationTimeoutMs),
+            out int topicMetadataPropagationTimeoutMs))
+        {
+            builder.WithTopicMetadataPropagationTimeout(TimeSpan.FromMilliseconds(topicMetadataPropagationTimeoutMs));
         }
 
         if (TryGetValue<int>(configuration, nameof(ProducerOptions.DeliveryLatencyTargetMs), out int deliveryLatencyTargetMs))

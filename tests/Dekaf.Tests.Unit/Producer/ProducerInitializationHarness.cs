@@ -5,6 +5,7 @@ using Dekaf.Networking;
 using Dekaf.Producer;
 using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
+using Dekaf.Retry;
 using Dekaf.Serialization;
 using NSubstitute;
 
@@ -56,7 +57,9 @@ internal sealed class ProducerInitializationHarness : IAsyncDisposable
         bool idempotent = true,
         string? transactionalId = null,
         MetadataOptions? metadataOptions = null,
-        bool manualMaxBlock = false)
+        bool manualMaxBlock = false,
+        int? topicMetadataPropagationTimeoutMs = null,
+        IRetryPolicy? retryPolicy = null)
     {
         Connect = (id, _) => ValueTask.FromResult(Connections[id]);
         _pool = new ConnectionPool("idempotent-init-test", new ConnectionOptions { ReconnectBackoff = TimeSpan.Zero }, 1,
@@ -109,6 +112,8 @@ internal sealed class ProducerInitializationHarness : IAsyncDisposable
             EnableIdempotence = idempotent,
             TransactionalId = transactionalId,
             MaxBlockMs = maxBlockMs,
+            TopicMetadataPropagationTimeoutMs = topicMetadataPropagationTimeoutMs,
+            RetryPolicy = retryPolicy,
             RetryBackoffMs = retryBackoffMs,
             RetryBackoffMaxMs = retryBackoffMs,
             CloseTimeoutMs = 100

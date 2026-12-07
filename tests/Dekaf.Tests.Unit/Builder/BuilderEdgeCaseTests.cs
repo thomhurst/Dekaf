@@ -5,6 +5,15 @@ namespace Dekaf.Tests.Unit.Builder;
 
 public sealed class ProducerBuilderEdgeCaseTests
 {
+    [Test]
+    public async Task WithTopicMetadataPropagationTimeout_Negative_ThrowsArgumentOutOfRangeException()
+    {
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
+
+        await Assert.That(() => builder.WithTopicMetadataPropagationTimeout(TimeSpan.FromMilliseconds(-1)))
+            .Throws<ArgumentOutOfRangeException>();
+    }
+
     #region WithMaxBlock Validation
 
     [Test]

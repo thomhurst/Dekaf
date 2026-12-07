@@ -591,6 +591,43 @@ public sealed class ProducerOptions
     private readonly int _maxBlockMs = 60000;
 
     /// <summary>
+    /// Maximum time in milliseconds that a produce call waits for a topic that brokers report as
+    /// missing, or <see langword="null"/> (the default) to wait up to <see cref="MaxBlockMs"/>.
+    /// <para>
+    /// A new topic takes a moment to reach every broker, so a missing topic is looked up again until
+    /// this time has passed. The call then fails with
+    /// <see cref="Protocol.ErrorCode.UnknownTopicOrPartition"/>. <c>0</c> fails on the first such answer;
+    /// with topic auto-creation enabled, allow enough time for the broker to create the topic.
+    /// </para>
+    /// <para>
+    /// Only time during which brokers report the topic missing counts. Buffer backpressure and an
+    /// unreachable cluster are bounded by <see cref="MaxBlockMs"/> alone, which also remains the upper
+    /// limit of this wait.
+    /// </para>
+    /// <para>
+    /// Equivalent to librdkafka's <c>topic.metadata.propagation.max.ms</c>. Must not be negative.
+    /// </para>
+    /// </summary>
+    public int? TopicMetadataPropagationTimeoutMs
+    {
+        get
+        {
+            return _topicMetadataPropagationTimeoutMs;
+        }
+        init
+        {
+            if (value is { } timeoutMs)
+            {
+                ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs, nameof(value));
+            }
+
+            _topicMetadataPropagationTimeoutMs = value;
+        }
+    }
+
+    private readonly int? _topicMetadataPropagationTimeoutMs;
+
+    /// <summary>
     /// Maximum request size in bytes.
     /// </summary>
     public int MaxRequestSize
