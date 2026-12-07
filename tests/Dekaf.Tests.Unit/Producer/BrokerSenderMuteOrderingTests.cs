@@ -69,9 +69,17 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             await WaitForDiagAsync(batch, 'W', TimeSpan.FromSeconds(5), ct);
             await Assert.That(pool.Retired).IsEmpty();
 
-            Volatile.Write(
-                ref testTimestamp,
-                Stopwatch.GetTimestamp() + (20 * Stopwatch.Frequency));
+            // Requests are stamped with the real clock. The first was stamped before this
+            // reading and the wake batch is stamped after it, so a sweep at this reading plus
+            // the request timeout never sees the wake request as timed out, and the connection
+            // is retired once.
+            long betweenSends = Stopwatch.GetTimestamp();
+            while (Stopwatch.GetTimestamp() == betweenSends)
+            {
+                Thread.SpinWait(1);
+            }
+
+            Volatile.Write(ref testTimestamp, betweenSends + (10 * Stopwatch.Frequency));
 
             // Wake the send loop so its own iteration runs the request-timeout sweep (see
             // MetadataRerank_RequestTimeoutClearsMigrationFence).
