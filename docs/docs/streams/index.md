@@ -95,6 +95,8 @@ A topology is split into **subtopologies** wherever records pass through a repar
 
 The group coordinator assigns tasks to the members of the group. Each processing thread of each instance is one member. To scale out, start more instances with the same application id, or raise `WithThreads`. When the assignment changes, a task is committed and closed where it was, then restored and resumed where it goes.
 
+A new application starts at the beginning of its input topics: a partition without a committed offset is read from its oldest record. After a restart, each partition continues at its committed offset. If retention deleted the record at that offset, processing continues at the oldest record that is still on the topic. The deleted records are not processed, and a warning is logged.
+
 `Topology.Describe()` prints the subtopologies, their topics and their stores.
 
 ## Processing guarantees
@@ -144,6 +146,7 @@ var streams = KafkaStreams.Create(topology)
 
 - After a **clean shutdown**, each task leaves a checkpoint, and the next start reads only the changelog records written since.
 - After a **crash**, there is no checkpoint. The local state may contain uncommitted writes, so it is discarded and rebuilt from the changelog.
+- If the changelog **now starts after the checkpoint**, for example because retention deleted the oldest records of a window store's changelog while the instance was stopped, the local state of that store is also discarded and rebuilt from the records that are left. The other stores of the task keep their state.
 - Instances that run on the same machine need separate directories. A task directory is locked while in use.
 
 The changelog is always the source of truth; the directory is a cache of it. It is safe to delete while the instance is stopped.

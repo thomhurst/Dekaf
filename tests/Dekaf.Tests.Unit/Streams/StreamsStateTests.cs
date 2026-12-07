@@ -42,6 +42,52 @@ public sealed class StreamsStateTests
     }
 
     [Test]
+    public async Task TaskDirectory_Discard_DeletesOneStoreAndItsCheckpointOnly()
+    {
+        using var root = new TemporaryDirectory();
+        var directory = new StateDirectory(root.Path, "app");
+        var id = new TaskId(0, 0);
+        TaskDirectory first = await directory.OpenAsync(id, CancellationToken.None);
+        foreach (string store in new[] { "outdated", "current" })
+        {
+            Directory.CreateDirectory(Path.Combine(first.Path, store));
+            File.WriteAllText(Path.Combine(first.Path, store, "data"), "state");
+        }
+
+        first.Close(new Dictionary<string, long> { ["outdated-changelog"] = 42, ["current-topic"] = 7 });
+
+        TaskDirectory second = await directory.OpenAsync(id, CancellationToken.None);
+        try
+        {
+            second.Discard("outdated", "outdated-changelog");
+            await AssertOnlyCurrentIsLeftAsync(second);
+        }
+        finally
+        {
+            second.CloseUnopened();
+        }
+
+        // The stores were never opened, so the next start still resumes the store that was kept.
+        TaskDirectory third = await directory.OpenAsync(id, CancellationToken.None);
+        try
+        {
+            await AssertOnlyCurrentIsLeftAsync(third);
+        }
+        finally
+        {
+            third.Close(offsets: null);
+        }
+
+        static async Task AssertOnlyCurrentIsLeftAsync(TaskDirectory task)
+        {
+            await Assert.That(task.CheckpointOf("outdated-changelog")).IsEqualTo(-1);
+            await Assert.That(task.CheckpointOf("current-topic")).IsEqualTo(7);
+            await Assert.That(Directory.Exists(Path.Combine(task.Path, "outdated"))).IsFalse();
+            await Assert.That(File.Exists(Path.Combine(task.Path, "current", "data"))).IsTrue();
+        }
+    }
+
+    [Test]
     public async Task StateDirectory_TreatsAnUnreadableCheckpointAsMissingAndLocksTheTask()
     {
         using var root = new TemporaryDirectory();

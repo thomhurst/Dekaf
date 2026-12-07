@@ -120,6 +120,29 @@ internal sealed class TaskDirectory(string path, FileStream lockFile, Dictionary
     }
 
     /// <summary>
+    /// Deletes the state of one store and forgets the checkpoint of its restore topic, so the store restores
+    /// from the start. Call before the stores are opened.
+    /// </summary>
+    public void Discard(string store, string restoreTopic)
+    {
+        checkpoint.Remove(restoreTopic);
+        string storePath = System.IO.Path.Combine(Path, store);
+        if (Directory.Exists(storePath))
+        {
+            Directory.Delete(storePath, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// Releases a directory whose stores were never opened and puts its checkpoint back. A discarded store has
+    /// no entry in it.
+    /// </summary>
+    public void CloseUnopened()
+    {
+        Close(checkpoint);
+    }
+
+    /// <summary>
     /// Releases the directory. Call after the stores are closed. A non-null <paramref name="offsets"/>
     /// records that the stores match their restore topics up to those offsets.
     /// </summary>

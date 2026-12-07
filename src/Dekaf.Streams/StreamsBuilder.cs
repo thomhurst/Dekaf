@@ -131,10 +131,16 @@ public sealed class StreamsBuilder
         }
     }
 
-    // Names become part of topic names, so they follow Kafka's topic character set.
+    // Names become part of topic names, so they follow Kafka's topic character set. They also name state
+    // directories, where "." and ".." would be another directory.
     private static void ValidateName(string name, string what)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
+        if (name is "." or "..")
+        {
+            throw new TopologyException($"The {what} cannot be '{name}'.");
+        }
+
         foreach (char c in name)
         {
             if (!char.IsAsciiLetterOrDigit(c) && c is not ('.' or '_' or '-'))
