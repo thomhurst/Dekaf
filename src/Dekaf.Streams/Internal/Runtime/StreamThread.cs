@@ -680,8 +680,19 @@ internal sealed partial class StreamThread
                 }
 
                 ReadOnlyMemory<byte>? value = record.Value;
-                plan.Task.Task.Restore(record.Topic, record.Key.Span, value.GetValueOrDefault().Span, value is null);
-                restored++;
+                IReadOnlyList<Header> headers = record.Headers;
+                var raw = new RawRecord(
+                    record.Key,
+                    keyIsNull: false,
+                    value.GetValueOrDefault(),
+                    value is null,
+                    record.TimestampMs,
+                    record.Offset,
+                    headers.Count == 0 ? null : new Headers(headers));
+                if (plan.Task.Task.Restore(record.Topic, in raw))
+                {
+                    restored++;
+                }
             }
         }
         finally

@@ -29,7 +29,7 @@ public sealed class StreamTaskTests
             {
                 // Changelog records are written to the task's own partition.
                 await Assert.That(record.Partition).IsEqualTo(3);
-                restored.Restore(record.Topic, record.Key, record.Value, record.Value is null);
+                restored.Restore(record.Topic, Raw(record));
             }
         }
 
@@ -44,7 +44,7 @@ public sealed class StreamTaskTests
         using var continued = new StreamTask(topology, subtopology: 0, partition: 3, output);
         foreach (Sent record in changelog.Records.Where(static r => r.Topic == "app-windowed-changelog"))
         {
-            continued.Restore(record.Topic, record.Key, record.Value, record.Value is null);
+            continued.Restore(record.Topic, Raw(record));
         }
 
         continued.Process("numbers", Raw(key: 1, value: 0, timestamp: 5_500));
@@ -67,7 +67,7 @@ public sealed class StreamTaskTests
         using var restored = new StreamTask(topology, 0, 0, output);
         foreach (Sent record in changelog.Records.Where(static r => r.Topic.EndsWith("-changelog", StringComparison.Ordinal)))
         {
-            restored.Restore(record.Topic, record.Key, record.Value, record.Value is null);
+            restored.Restore(record.Topic, Raw(record));
         }
 
         // The window [0s, 2s) closed before the restart. A record for it is late, not the start of a new window.
@@ -78,6 +78,78 @@ public sealed class StreamTaskTests
         restored.Process("numbers", Raw(key: 1, value: 0, timestamp: 20_500));
         Sent update = output.Records.Single(static r => r.Topic == "windowed-out");
         await Assert.That(BinaryPrimitives.ReadInt64BigEndian(update.Value)).IsEqualTo(2);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Restore_LeavesOutTableRecordsTheHandlerSkips(bool deadLetter)
+    {
+        var errors = new List<ProcessingError>();
+        Topology topology = BuildTableTopology(error =>
+        {
+            errors.Add(error);
+            return deadLetter ? ErrorResponse.DeadLetter("dead") : ErrorResponse.Continue;
+        });
+        var output = new RecordingCollector();
+        using var task = new StreamTask(topology, subtopology: 0, partition: 3, output);
+
+        await Assert.That(task.Restore("customers", Raw(key: 1, value: 42, timestamp: 0))).IsTrue();
+        await Assert.That(task.Restore("customers", Raw(key: 2, value: 43, timestamp: 0))).IsTrue();
+        await Assert.That(task.Restore("customers", Raw(Bytes(1), "bad"u8.ToArray(), offset: 7))).IsFalse();
+        await Assert.That(task.Restore("customers", Raw("bad"u8.ToArray(), Bytes(44), offset: 8))).IsFalse();
+        await Assert.That(task.Restore("customers", Raw("bad"u8.ToArray(), value: null, offset: 9))).IsFalse();
+        await Assert.That(task.Restore("customers", Raw(Bytes(2), value: null, offset: 10))).IsTrue();
+
+        var customers = (IReadOnlyKeyValueStore<long, long>)task.GetStore("customers-store")!;
+        await Assert.That(customers.Count).IsEqualTo(1);
+        await Assert.That(customers.TryGet(1, out long kept)).IsTrue();
+        await Assert.That(kept).IsEqualTo(42);
+        await Assert.That(errors.Select(static e => (e.Topic, e.Partition, e.Offset)))
+            .IsEquivalentTo([("customers", 3, 7L), ("customers", 3, 8L), ("customers", 3, 9L)]);
+
+        // The record was dead-lettered when it was processed. Restoring it must not do so again.
+        await Assert.That(output.Records).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Restore_FailsOnATableRecordTheHandlerDoesNotSkip(bool hasHandler)
+    {
+        Topology topology = BuildTableTopology(hasHandler ? static _ => ErrorResponse.Fail : null);
+        using var task = new StreamTask(topology, 0, 0, new RecordingCollector());
+
+        await Assert.That(() => task.Restore("customers", Raw(Bytes(1), "bad"u8.ToArray(), offset: 7)))
+            .Throws<StreamsException>();
+    }
+
+    [Test]
+    public async Task Restore_ReadsTableRecordsWithTheirHeadersAndDeletesOnANullResult()
+    {
+        var serde = new HeaderReadingSerde();
+        var builder = new StreamsBuilder("app");
+        builder.Table("customers", "customers-store", s_long, serde);
+        using var task = new StreamTask(builder.Build(), 0, 0, new RecordingCollector());
+        var headers = new Headers { { "format", "text" } };
+
+        task.Restore("customers", Raw(Bytes(1), "Ada"u8.ToArray(), offset: 0, headers));
+        var customers = (IReadOnlyKeyValueStore<long, string?>)task.GetStore("customers-store")!;
+        await Assert.That(serde.SeenFormat).IsEqualTo("text");
+        await Assert.That(customers.Count).IsEqualTo(1);
+
+        // Processing a value that reads as null deletes the key, so restoring it does too.
+        task.Restore("customers", Raw(Bytes(1), "null"u8.ToArray(), offset: 1, headers));
+        await Assert.That(customers.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Restore_DoesNotDeserializeAChangelog()
+    {
+        using var task = new StreamTask(BuildCountingTopology(), 0, 0, new RecordingCollector());
+
+        await Assert.That(task.Restore("app-counts-changelog", Raw("bad"u8.ToArray(), "bad"u8.ToArray(), offset: 0))).IsTrue();
+        await Assert.That(((IReadOnlyKeyValueStore<long, long>)task.GetStore("counts")!).Count).IsEqualTo(1);
     }
 
     [Test]
@@ -142,7 +214,7 @@ public sealed class StreamTaskTests
     {
         using var task = new StreamTask(BuildCountingTopology(), 0, 0, new RecordingCollector());
         await Assert.That(() => task.Process("elsewhere", Raw(1, 1, 0))).Throws<StreamsException>();
-        await Assert.That(() => task.Restore("elsewhere", default, default, true)).Throws<StreamsException>();
+        await Assert.That(() => task.Restore("elsewhere", Raw(1, 1, 0))).Throws<StreamsException>();
     }
 
     [Test]
@@ -201,13 +273,59 @@ public sealed class StreamTaskTests
         return builder.Build();
     }
 
+    private static Topology BuildTableTopology(Func<ProcessingError, ErrorResponse>? onError)
+    {
+        var builder = new StreamsBuilder("app");
+        builder.Table("customers", "customers-store", s_long, s_long);
+        if (onError is not null)
+        {
+            builder.OnError(onError);
+        }
+
+        return builder.Build();
+    }
+
     private static RawRecord Raw(long key, long value, long timestamp)
     {
-        byte[] keyBytes = new byte[sizeof(long)];
-        byte[] valueBytes = new byte[sizeof(long)];
-        BinaryPrimitives.WriteInt64BigEndian(keyBytes, key);
-        BinaryPrimitives.WriteInt64BigEndian(valueBytes, value);
-        return new RawRecord(keyBytes, false, valueBytes, false, timestamp, offset: 0, headers: null);
+        return new RawRecord(Bytes(key), false, Bytes(value), false, timestamp, offset: 0, headers: null);
+    }
+
+    private static RawRecord Raw(byte[] key, byte[]? value, long offset, Headers? headers = null)
+    {
+        return new RawRecord(key, false, value, value is null, timestamp: 0, offset, headers);
+    }
+
+    private static RawRecord Raw(Sent record)
+    {
+        return Raw(record.Key, record.Value, offset: 0);
+    }
+
+    private static byte[] Bytes(long value)
+    {
+        byte[] bytes = new byte[sizeof(long)];
+        BinaryPrimitives.WriteInt64BigEndian(bytes, value);
+        return bytes;
+    }
+
+    private sealed class HeaderReadingSerde : ISerde<string?>
+    {
+        public string? SeenFormat
+        {
+            get; private set;
+        }
+
+        public void Serialize<TWriter>(string? value, ref TWriter destination, SerializationContext context)
+            where TWriter : System.Buffers.IBufferWriter<byte>, allows ref struct
+        {
+            Serializers.String.Serialize(value!, ref destination, context);
+        }
+
+        public string? Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            SeenFormat = context.Headers?.GetFirstAsString("format");
+            string text = Serializers.String.Deserialize(data, context);
+            return text == "null" ? null : text;
+        }
     }
 
     private sealed record Sent(string Topic, int Partition, byte[] Key, byte[]? Value);

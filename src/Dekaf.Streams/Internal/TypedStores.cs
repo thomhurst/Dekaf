@@ -7,6 +7,15 @@ namespace Dekaf.Streams.Internal;
 
 internal interface IRestorableStore
 {
+    /// <summary>
+    /// Returns whether a record deletes its key. A store that is restored from a source topic deserializes
+    /// the record to tell, and throws when it cannot.
+    /// </summary>
+    bool IsDelete(in RawRecord record)
+    {
+        return record.ValueIsNull;
+    }
+
     void Restore(ReadOnlySpan<byte> key, ReadOnlySpan<byte> value, bool valueIsNull);
 }
 
@@ -27,6 +36,7 @@ internal sealed class KeyValueStore<TKey, TValue> : IKeyValueStore<TKey, TValue>
     private readonly ISerde<TValue> _valueSerde;
     private readonly TaskContext _context;
     private readonly string? _changelogTopic;
+    private readonly string? _sourceTopic;
     private readonly SerializationContext _keyContext;
     private readonly SerializationContext _valueContext;
     private readonly ReusableBufferWriter _keyBuffer = new();
@@ -47,6 +57,9 @@ internal sealed class KeyValueStore<TKey, TValue> : IKeyValueStore<TKey, TValue>
         _valueSerde = valueSerde;
         _context = context;
         _changelogTopic = changelogTopic;
+
+        // Without a changelog of its own, the store is restored from a topic that others write.
+        _sourceTopic = changelogTopic is null ? restoreTopic : null;
 
         // The bytes in the store are the bytes of the topic it is restored from, so serdes are given that
         // topic. A serde that encodes per topic then reads restored entries the way it wrote them.
@@ -110,6 +123,18 @@ internal sealed class KeyValueStore<TKey, TValue> : IKeyValueStore<TKey, TValue>
         }
 
         return existed;
+    }
+
+    public bool IsDelete(in RawRecord record)
+    {
+        if (_sourceTopic is null)
+        {
+            return record.ValueIsNull;
+        }
+
+        // Read like the table source does, so a record it could not read does not enter the store here.
+        Record<TKey, TValue> read = SourceReader.Read(_sourceTopic, _keySerde, _valueSerde, in record);
+        return record.ValueIsNull || read.Value is null;
     }
 
     public void Restore(ReadOnlySpan<byte> key, ReadOnlySpan<byte> value, bool valueIsNull)

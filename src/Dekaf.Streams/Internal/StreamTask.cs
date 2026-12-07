@@ -292,15 +292,31 @@ internal sealed class StreamTask : IDisposable
         }
     }
 
-    /// <summary>Applies one changelog record to the store it belongs to, without logging it again.</summary>
-    public void Restore(string changelogTopic, ReadOnlySpan<byte> key, ReadOnlySpan<byte> value, bool valueIsNull)
+    /// <summary>
+    /// Applies one changelog record to the store it belongs to, without logging it again. Returns false when
+    /// the record of a table's source topic cannot be deserialized and the error handler skips it.
+    /// </summary>
+    public bool Restore(string changelogTopic, in RawRecord record)
     {
         if (!_restoreTargets.TryGetValue(changelogTopic, out IRestorableStore? store))
         {
             throw new StreamsException($"No state store of subtopology {_context.SubtopologyId} restores from '{changelogTopic}'.");
         }
 
-        store.Restore(key, value, valueIsNull);
+        bool isDelete;
+        try
+        {
+            isDelete = store.IsDelete(in record);
+        }
+        catch (Exception exception)
+        {
+            // The record was dead-lettered when it was processed, so it is only left out here.
+            ResolveError(exception, changelogTopic, in record);
+            return false;
+        }
+
+        store.Restore(record.Key.Span, record.Value.Span, isDelete);
+        return true;
     }
 
     public object? GetStore(string name)
@@ -334,7 +350,8 @@ internal sealed class StreamTask : IDisposable
         CleanupFailures.ThrowIfAny(failures, initializationFailure);
     }
 
-    private void HandleError(Exception exception, string topic, in RawRecord record)
+    /// <summary>Asks the error handler about a failed record, and throws unless the record is to be skipped.</summary>
+    private ErrorResponse ResolveError(Exception exception, string topic, in RawRecord record)
     {
         ErrorResponse response = _errorHandler is null
             ? ErrorResponse.Fail
@@ -347,6 +364,12 @@ internal sealed class StreamTask : IDisposable
                 exception);
         }
 
+        return response;
+    }
+
+    private void HandleError(Exception exception, string topic, in RawRecord record)
+    {
+        ErrorResponse response = ResolveError(exception, topic, in record);
         if (response.DeadLetterTopic is { } deadLetterTopic)
         {
             _context.Collector.Send(
