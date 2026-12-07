@@ -178,7 +178,8 @@ public sealed class KafkaStreamsBuilder
 
     /// <summary>
     /// Sets how often output, state changes and offsets are committed. The default is 100 ms. Under
-    /// exactly-once, downstream read-committed consumers see output only after a commit.
+    /// exactly-once, downstream read-committed consumers see output only after a commit, and the interval
+    /// must not be longer than the transaction timeout (<see cref="WithTransactionTimeout"/>).
     /// </summary>
     public KafkaStreamsBuilder WithCommitInterval(TimeSpan interval)
     {
@@ -188,7 +189,8 @@ public sealed class KafkaStreamsBuilder
     }
 
     /// <summary>
-    /// Sets the transaction timeout for exactly-once processing. The default is 10 seconds. After a crash,
+    /// Sets the transaction timeout for exactly-once processing. The default is 10 seconds. It must not be
+    /// shorter than the commit interval (<see cref="WithCommitInterval"/>). After a crash,
     /// the broker aborts the instance's open transaction once this time has passed.
     /// </summary>
     public KafkaStreamsBuilder WithTransactionTimeout(TimeSpan timeout)
@@ -243,11 +245,24 @@ public sealed class KafkaStreamsBuilder
     }
 
     /// <summary>Builds the instance. Nothing connects until <see cref="KafkaStreams.RunAsync"/>.</summary>
+    /// <exception cref="InvalidOperationException">
+    /// The bootstrap servers are missing, or the commit interval is longer than the transaction timeout under
+    /// <see cref="ProcessingGuarantee.ExactlyOnce"/>.
+    /// </exception>
     public KafkaStreams Build()
     {
         if (_bootstrapServers is null)
         {
             throw new InvalidOperationException("Bootstrap servers are required. Call WithBootstrapServers.");
+        }
+
+        // The broker would abort each transaction before its commit. Only Build sees the final pair of values.
+        if (_guarantee == ProcessingGuarantee.ExactlyOnce && _commitInterval > _transactionTimeout)
+        {
+            throw new InvalidOperationException(
+                $"The commit interval ({_commitInterval}) must not be longer than the transaction timeout " +
+                $"({_transactionTimeout}) with exactly-once processing. Shorten WithCommitInterval or " +
+                "lengthen WithTransactionTimeout.");
         }
 
         return new KafkaStreams(_topology, new StreamsConfig
