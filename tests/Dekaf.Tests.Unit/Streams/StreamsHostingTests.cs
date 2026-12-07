@@ -55,6 +55,57 @@ public sealed class StreamsHostingTests
     }
 
     [Test]
+    [Arguments(10_001, null)]
+    [Arguments(5_001, 5_000)]
+    public async Task KafkaStreamsBuilder_ExactlyOnce_RejectsCommitIntervalLongerThanTransactionTimeout(
+        int commitIntervalMs, int? transactionTimeoutMs)
+    {
+        TimeSpan commitInterval = TimeSpan.FromMilliseconds(commitIntervalMs);
+        TimeSpan transactionTimeout = TimeSpan.FromMilliseconds(transactionTimeoutMs ?? 10_000);
+
+        KafkaStreamsBuilder intervalFirst = CreateStreamsBuilder().WithCommitInterval(commitInterval);
+        KafkaStreamsBuilder timeoutFirst = CreateStreamsBuilder();
+        if (transactionTimeoutMs is not null)
+        {
+            intervalFirst.WithTransactionTimeout(transactionTimeout);
+            timeoutFirst.WithTransactionTimeout(transactionTimeout);
+        }
+
+        timeoutFirst.WithCommitInterval(commitInterval);
+
+        foreach (KafkaStreamsBuilder builder in new[] { intervalFirst, timeoutFirst })
+        {
+            InvalidOperationException? exception = await Assert.That(() => builder.Build()).Throws<InvalidOperationException>();
+            await Assert.That(exception!.Message).Contains(nameof(KafkaStreamsBuilder.WithCommitInterval));
+            await Assert.That(exception.Message).Contains(nameof(KafkaStreamsBuilder.WithTransactionTimeout));
+            await Assert.That(exception.Message).Contains(commitInterval.ToString());
+            await Assert.That(exception.Message).Contains(transactionTimeout.ToString());
+        }
+    }
+
+    [Test]
+    [Arguments(ProcessingGuarantee.ExactlyOnce, 10_000, null)]
+    [Arguments(ProcessingGuarantee.ExactlyOnce, 9_999, null)]
+    [Arguments(ProcessingGuarantee.ExactlyOnce, 30_000, 30_000)]
+    [Arguments(ProcessingGuarantee.ExactlyOnce, 30_000, 60_000)]
+    [Arguments(ProcessingGuarantee.AtLeastOnce, 30_000, null)]
+    [Arguments(ProcessingGuarantee.AtLeastOnce, 30_000, 5_000)]
+    public async Task KafkaStreamsBuilder_AcceptsCompatibleCommitInterval(
+        ProcessingGuarantee guarantee, int commitIntervalMs, int? transactionTimeoutMs)
+    {
+        // The interval is set first, so it is longer than the default timeout until the next call in some cases.
+        KafkaStreamsBuilder builder = CreateStreamsBuilder()
+            .WithCommitInterval(TimeSpan.FromMilliseconds(commitIntervalMs))
+            .WithProcessingGuarantee(guarantee);
+        if (transactionTimeoutMs is { } timeoutMs)
+        {
+            builder.WithTransactionTimeout(TimeSpan.FromMilliseconds(timeoutMs));
+        }
+
+        await Assert.That(builder.Build().State).IsEqualTo(KafkaStreamsState.Created);
+    }
+
+    [Test]
     public async Task HostedService_StopsTheOtherApplicationsAndReportsTheFailure()
     {
         var failure = new TaskCompletionSource();
@@ -84,6 +135,13 @@ public sealed class StreamsHostingTests
         Task stopping = KafkaStreamsHostedService.RunAllAsync([Healthy, Healthy], shutdown.Token);
         await shutdown.CancelAsync();
         await stopping;
+    }
+
+    private static KafkaStreamsBuilder CreateStreamsBuilder()
+    {
+        var builder = new StreamsBuilder("app");
+        builder.Stream("in", Serializers.String, Serializers.String).ToTopic("out", Serializers.String, Serializers.String);
+        return KafkaStreams.Create(builder.Build()).WithBootstrapServers("localhost:9092");
     }
 
     private sealed record Marker(string Topic);

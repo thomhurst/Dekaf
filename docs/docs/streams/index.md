@@ -122,6 +122,8 @@ Under exactly-once, consumers of your output topics must read with `IsolationLev
 
 If an instance crashes with a transaction open, the broker aborts that transaction after the transaction timeout (`WithTransactionTimeout`, 10 seconds by default). Until then, read-committed consumers of the affected partitions wait.
 
+Under exactly-once, the commit interval must not be longer than the transaction timeout, because the broker would abort each transaction before its commit. `Build()` throws an `InvalidOperationException` in that case. To commit less often than every 10 seconds, raise `WithTransactionTimeout` as well.
+
 ## State
 
 Stores are in memory by default. When a task starts, its stores are rebuilt from their changelog topics before it processes anything, so in-memory state survives restarts and moves with the task. The cost is restore time: the whole changelog is read every time a task starts.
