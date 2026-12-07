@@ -27,6 +27,28 @@ public class DeadLetterQueueBuilderTests
     }
 
     [Test]
+    public async Task WithTopicSuffix_Null_ThrowsArgumentNullException()
+    {
+        var builder = new DeadLetterQueueBuilder();
+
+        await Assert.That(() => builder.WithTopicSuffix(null!)).Throws<ArgumentNullException>();
+    }
+
+    [Test]
+    [Arguments("")]
+    [Arguments(" ")]
+    public async Task Build_WithBlankSuffixAndNoExplicitServers_Throws(string suffix)
+    {
+        DeadLetterQueueBuilder builder = new DeadLetterQueueBuilder()
+            .WithTopicSuffix(suffix)
+            .WithProducerConfig(producer => producer.WithBootstrapServers("other:9092"));
+
+        await Assert.That(() => builder.Build())
+            .Throws<InvalidOperationException>()
+            .WithMessageContaining("WithTopicSuffix");
+    }
+
+    [Test]
     public async Task Build_WithMaxFailures_ReturnsConfiguredValue()
     {
         DeadLetterOptions options = new DeadLetterQueueBuilder()

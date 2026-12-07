@@ -10,6 +10,7 @@ public sealed class DeadLetterQueueBuilder
     private bool _includeExceptionInHeaders = true;
     private bool _awaitDelivery = true;
     private string? _bootstrapServers;
+    private string? _defaultBootstrapServers;
     private Action<ProducerBuilder<byte[]?, byte[]?>>? _configureProducer;
     private readonly List<TimeSpan> _retryTopicDelays = [];
     private string _retryTopicSuffixFormat = "-retry-{0}";
@@ -17,10 +18,19 @@ public sealed class DeadLetterQueueBuilder
     /// <summary>
     /// Sets the topic suffix for DLQ topic names. Default: ".DLQ".
     /// </summary>
+    /// <remarks>
+    /// An empty suffix makes the DLQ topic name the same as the source topic name. It is accepted only
+    /// when <see cref="WithBootstrapServers(string)"/> is also called, and those servers must belong to a
+    /// different cluster from the consumer's. On the same cluster, each failed record is written back to
+    /// its source topic and consumed again. Otherwise, registering or resolving the consumer throws
+    /// <see cref="InvalidOperationException"/>.
+    /// </remarks>
     /// <param name="suffix">The suffix to append to the source topic name.</param>
     /// <returns>The builder instance for method chaining.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="suffix"/> is null.</exception>
     public DeadLetterQueueBuilder WithTopicSuffix(string suffix)
     {
+        ArgumentNullException.ThrowIfNull(suffix);
         _topicSuffix = suffix;
         return this;
     }
@@ -73,6 +83,10 @@ public sealed class DeadLetterQueueBuilder
     /// Sets the bootstrap servers for the DLQ producer.
     /// If not set, uses the consumer's bootstrap servers.
     /// </summary>
+    /// <remarks>
+    /// With an empty <see cref="WithTopicSuffix(string)"/>, these servers must belong to a different
+    /// cluster from the consumer's.
+    /// </remarks>
     /// <param name="servers">The comma-separated list of bootstrap servers.</param>
     /// <returns>The builder instance for method chaining.</returns>
     public DeadLetterQueueBuilder WithBootstrapServers(string servers)
@@ -136,7 +150,7 @@ public sealed class DeadLetterQueueBuilder
     /// </summary>
     internal DeadLetterQueueBuilder WithDefaultBootstrapServers(string servers)
     {
-        _bootstrapServers ??= string.Join(",", BootstrapServerList.FromCommaSeparated(servers));
+        _defaultBootstrapServers = string.Join(",", BootstrapServerList.FromCommaSeparated(servers));
         return this;
     }
 
@@ -144,15 +158,27 @@ public sealed class DeadLetterQueueBuilder
     /// Builds the dead letter queue options.
     /// </summary>
     /// <returns>The configured <see cref="DeadLetterOptions"/> instance.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The topic suffix is blank and no DLQ bootstrap servers were explicitly configured.
+    /// </exception>
     internal DeadLetterOptions Build()
     {
+        if (_bootstrapServers is null && string.IsNullOrWhiteSpace(_topicSuffix))
+        {
+            throw new InvalidOperationException(
+                "The dead letter topic suffix set by WithTopicSuffix() cannot be empty or whitespace when the dead letter " +
+                "producer uses the consumer's bootstrap servers, because failed records would be written back to their " +
+                "source topic. Set a non-empty suffix, or call WithBootstrapServers() on the dead letter queue builder " +
+                "with the servers of a different cluster.");
+        }
+
         return new()
         {
             TopicSuffix = _topicSuffix,
             MaxFailures = _maxFailures,
             IncludeExceptionInHeaders = _includeExceptionInHeaders,
             AwaitDelivery = _awaitDelivery,
-            BootstrapServers = _bootstrapServers,
+            BootstrapServers = _bootstrapServers ?? _defaultBootstrapServers,
             ConfigureProducer = _configureProducer,
             RetryTopics = _retryTopicDelays.Count == 0
                 ? null

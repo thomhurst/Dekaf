@@ -65,6 +65,10 @@ Without DI, construct `DeadLetterOptions` directly — the same properties the b
 | `ConfigureProducer` | `WithProducerConfig` | — | Customize the internal `byte[]` DLQ producer (acks, compression, TLS, ...). |
 | `RetryTopics` | `WithRetryTopics` | disabled | Tiered retry topics tried before the DLQ (below). |
 
+An empty `TopicSuffix` gives the DLQ topic the same name as the source topic. To use one, call `WithBootstrapServers` on the `dlq` builder with the servers of a **different cluster**. On the same cluster, each failed record is written back to the topic it came from and consumed again, in an endless loop. Dekaf does not check that the servers belong to another cluster.
+
+Without that `WithBootstrapServers` call, an empty or whitespace suffix throws `InvalidOperationException` when the consumer is registered or resolved. Servers set through `WithProducerConfig` do not count. A null suffix always throws `ArgumentNullException`. `DeadLetterOptions` that you construct directly are not checked.
+
 ## What a Dead-Lettered Message Looks Like
 
 The DLQ copy carries the **original raw key and value bytes** — the service captures them from the fetch buffer on the first failure, so nothing is re-serialized and records that fail *because* their payload is malformed are preserved byte-for-byte. The original headers are kept, and DLQ metadata is appended:

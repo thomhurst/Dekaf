@@ -32,6 +32,102 @@ public class AddShareConsumerServiceTests
     }
 
     [Test]
+    [Arguments("")]
+    [Arguments(" ")]
+    public async Task AddShareConsumerService_BlankDeadLetterSuffixWithInheritedServers_Throws(string suffix)
+    {
+        var services = new ServiceCollection();
+
+        await Assert.That(async () =>
+        {
+            services.AddDekaf(builder => builder.AddShareConsumerService<Worker, string, string>(
+                Configure,
+                dlq => dlq.WithTopicSuffix(suffix)));
+            await using ServiceProvider provider = services.BuildServiceProvider();
+            _ = provider.GetServices<IHostedService>().ToList();
+        }).Throws<InvalidOperationException>()
+            .WithMessageContaining("WithTopicSuffix");
+    }
+
+    [Test]
+    [Arguments("")]
+    [Arguments(" ")]
+    public async Task AddShareConsumerService_ProviderConfigured_BlankDeadLetterSuffixWithInheritedServers_Throws(string suffix)
+    {
+        var services = new ServiceCollection();
+
+        await Assert.That(async () =>
+        {
+            services.AddDekaf(builder => builder.AddShareConsumerService<Worker, string, string>(
+                (_, consumer) => Configure(consumer),
+                dlq => dlq.WithTopicSuffix(suffix)));
+            await using ServiceProvider provider = services.BuildServiceProvider();
+            _ = provider.GetServices<IHostedService>().ToList();
+        }).Throws<InvalidOperationException>()
+            .WithMessageContaining("WithTopicSuffix");
+    }
+
+    [Test]
+    public async Task AddShareConsumerService_NullDeadLetterSuffix_Throws()
+    {
+        var services = new ServiceCollection();
+
+        await Assert.That(async () =>
+        {
+            services.AddDekaf(builder => builder.AddShareConsumerService<Worker, string, string>(
+                Configure,
+                dlq => dlq.WithTopicSuffix(null!).WithBootstrapServers("dlq:9092")));
+            await using ServiceProvider provider = services.BuildServiceProvider();
+            _ = provider.GetServices<IHostedService>().ToList();
+        }).Throws<ArgumentNullException>();
+    }
+
+    [Test]
+    public async Task AddShareConsumerService_EmptyDeadLetterSuffixWithExplicitServers_IsAccepted()
+    {
+        var services = new ServiceCollection();
+        services.AddDekaf(builder => builder.AddShareConsumerService<Worker, string, string>(
+            Configure,
+            dlq => dlq.WithTopicSuffix("").WithBootstrapServers("dlq:9092")));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        DeadLetterOptions options = provider.GetServices<IHostedService>().OfType<Worker>().Single().ConfiguredDeadLetterOptions!;
+
+        await Assert.That(options.TopicSuffix).IsEqualTo(string.Empty);
+        await Assert.That(options.BootstrapServers).IsEqualTo("dlq:9092");
+    }
+
+    [Test]
+    public async Task AddShareConsumerService_DefaultDeadLetterSuffix_InheritsServers()
+    {
+        var services = new ServiceCollection();
+        services.AddDekaf(builder => builder.AddShareConsumerService<Worker, string, string>(
+            Configure,
+            dlq => dlq.WithMaxFailures(3)));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        DeadLetterOptions options = provider.GetServices<IHostedService>().OfType<Worker>().Single().ConfiguredDeadLetterOptions!;
+
+        await Assert.That(options.TopicSuffix).IsEqualTo(".DLQ");
+        await Assert.That(options.BootstrapServers).IsEqualTo("localhost:9092");
+    }
+
+    [Test]
+    public async Task AddShareConsumerService_CustomDeadLetterSuffix_InheritsServers()
+    {
+        var services = new ServiceCollection();
+        services.AddDekaf(builder => builder.AddShareConsumerService<Worker, string, string>(
+            Configure,
+            dlq => dlq.WithTopicSuffix(".dead")));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        DeadLetterOptions options = provider.GetServices<IHostedService>().OfType<Worker>().Single().ConfiguredDeadLetterOptions!;
+
+        await Assert.That(options.TopicSuffix).IsEqualTo(".dead");
+        await Assert.That(options.BootstrapServers).IsEqualTo("localhost:9092");
+    }
+
+    [Test]
     public async Task RepeatedKeyedService_AllInstancesStartAndProcess()
     {
         var services = new ServiceCollection();

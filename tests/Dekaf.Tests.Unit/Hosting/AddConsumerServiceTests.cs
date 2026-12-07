@@ -125,6 +125,108 @@ public class AddConsumerServiceTests
     }
 
     [Test]
+    [Arguments("")]
+    [Arguments(" ")]
+    public async Task AddConsumerService_BlankDeadLetterSuffixWithInheritedServers_Throws(string suffix)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+
+        await Assert.That(async () =>
+        {
+            services.AddDekaf(builder => builder.AddConsumerService<DlqTestService, string, string>(
+                consumer => consumer.WithBootstrapServers("localhost:9092").WithGroupId("test-group"),
+                dlq => dlq.WithTopicSuffix(suffix)));
+            await using ServiceProvider provider = services.BuildServiceProvider();
+            _ = provider.GetServices<IHostedService>().ToList();
+        }).Throws<InvalidOperationException>()
+            .WithMessageContaining("WithTopicSuffix");
+    }
+
+    [Test]
+    [Arguments("")]
+    [Arguments(" ")]
+    public async Task AddConsumerService_ProviderConfigured_BlankDeadLetterSuffixWithInheritedServers_Throws(string suffix)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+
+        await Assert.That(async () =>
+        {
+            services.AddDekaf(builder => builder.AddConsumerService<DlqTestService, string, string>(
+                (_, consumer) => consumer.WithBootstrapServers("localhost:9092").WithGroupId("test-group"),
+                dlq => dlq.WithTopicSuffix(suffix)));
+            await using ServiceProvider provider = services.BuildServiceProvider();
+            _ = provider.GetServices<IHostedService>().ToList();
+        }).Throws<InvalidOperationException>()
+            .WithMessageContaining("WithTopicSuffix");
+    }
+
+    [Test]
+    public async Task AddConsumerService_NullDeadLetterSuffix_Throws()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+
+        await Assert.That(async () =>
+        {
+            services.AddDekaf(builder => builder.AddConsumerService<DlqTestService, string, string>(
+                consumer => consumer.WithBootstrapServers("localhost:9092").WithGroupId("test-group"),
+                dlq => dlq.WithTopicSuffix(null!).WithBootstrapServers("dlq:9092")));
+            await using ServiceProvider provider = services.BuildServiceProvider();
+            _ = provider.GetServices<IHostedService>().ToList();
+        }).Throws<ArgumentNullException>();
+    }
+
+    [Test]
+    public async Task AddConsumerService_EmptyDeadLetterSuffixWithExplicitServers_IsAccepted()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddDekaf(builder => builder.AddConsumerService<DlqTestService, string, string>(
+            consumer => consumer.WithBootstrapServers("localhost:9092").WithGroupId("test-group"),
+            dlq => dlq.WithTopicSuffix("").WithBootstrapServers("dlq:9092")));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        DeadLetterOptions options = provider.GetServices<IHostedService>().OfType<DlqTestService>().Single().ConfiguredDeadLetterOptions!;
+
+        await Assert.That(options.TopicSuffix).IsEqualTo(string.Empty);
+        await Assert.That(options.BootstrapServers).IsEqualTo("dlq:9092");
+    }
+
+    [Test]
+    public async Task AddConsumerService_DefaultDeadLetterSuffix_InheritsServers()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddDekaf(builder => builder.AddConsumerService<DlqTestService, string, string>(
+            consumer => consumer.WithBootstrapServers("localhost:9092").WithGroupId("test-group"),
+            dlq => dlq.WithMaxFailures(3)));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        DeadLetterOptions options = provider.GetServices<IHostedService>().OfType<DlqTestService>().Single().ConfiguredDeadLetterOptions!;
+
+        await Assert.That(options.TopicSuffix).IsEqualTo(".DLQ");
+        await Assert.That(options.BootstrapServers).IsEqualTo("localhost:9092");
+    }
+
+    [Test]
+    public async Task AddConsumerService_CustomDeadLetterSuffix_InheritsServers()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddDekaf(builder => builder.AddConsumerService<DlqTestService, string, string>(
+            consumer => consumer.WithBootstrapServers("localhost:9092").WithGroupId("test-group"),
+            dlq => dlq.WithTopicSuffix(".dead")));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        DeadLetterOptions options = provider.GetServices<IHostedService>().OfType<DlqTestService>().Single().ConfiguredDeadLetterOptions!;
+
+        await Assert.That(options.TopicSuffix).IsEqualTo(".dead");
+        await Assert.That(options.BootstrapServers).IsEqualTo("localhost:9092");
+    }
+
+    [Test]
     public async Task AddConsumerService_WithDeadLetterQueue_ServiceNotForwardingOptions_Throws()
     {
         var services = new ServiceCollection();
