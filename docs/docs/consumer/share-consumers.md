@@ -405,7 +405,7 @@ Common builder options beyond the connection/TLS/SASL settings shared with other
 | `WithMaxPollRecords` | 500 | Maximum records per poll |
 | `WithFetchMinBytes` / `WithFetchMaxBytes` | 1 / 50 MiB | Broker fetch accumulation bounds |
 | `WithMaxPartitionFetchBytes` | 1 MiB | Per-partition fetch cap |
-| `WithFetchMaxWaitMs` | 200 | Max broker wait for `FetchMinBytes` |
+| `WithFetchMaxWaitMs` | 200 | Max broker wait in milliseconds for `FetchMinBytes`; 0 makes the broker answer immediately |
 | `WithSessionTimeoutMs` | 45000 | Coordinator removes the member without a heartbeat within this window |
 | `WithHeartbeatIntervalMs` | 3000 | Initial heartbeat interval (broker may adjust) |
 

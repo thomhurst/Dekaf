@@ -4049,26 +4049,51 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
         return this;
     }
 
+    /// <summary>
+    /// Sets the minimum amount of data the broker accumulates before it answers a fetch request.
+    /// Equivalent to Kafka's <c>fetch.min.bytes</c>. Default is 1.
+    /// </summary>
+    /// <param name="fetchMinBytes">The minimum number of bytes. Must be at least 1.</param>
     public ShareConsumerBuilder<TKey, TValue> WithFetchMinBytes(int fetchMinBytes)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(fetchMinBytes, 1);
         _fetchMinBytes = fetchMinBytes;
         return this;
     }
 
+    /// <summary>
+    /// Sets the maximum amount of data the broker returns for a fetch request.
+    /// Equivalent to Kafka's <c>fetch.max.bytes</c>. Default is 52428800 (50 MiB).
+    /// </summary>
+    /// <param name="fetchMaxBytes">The maximum number of bytes. Must be at least 1.</param>
     public ShareConsumerBuilder<TKey, TValue> WithFetchMaxBytes(int fetchMaxBytes)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(fetchMaxBytes, 1);
         _fetchMaxBytes = fetchMaxBytes;
         return this;
     }
 
+    /// <summary>
+    /// Sets the maximum amount of data per partition in a fetch response.
+    /// Equivalent to Kafka's <c>max.partition.fetch.bytes</c>. Default is 1048576 (1 MiB).
+    /// </summary>
+    /// <param name="maxPartitionFetchBytes">The maximum number of bytes per partition. Must be at least 1.</param>
     public ShareConsumerBuilder<TKey, TValue> WithMaxPartitionFetchBytes(int maxPartitionFetchBytes)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxPartitionFetchBytes, 1);
         _maxPartitionFetchBytes = maxPartitionFetchBytes;
         return this;
     }
 
+    /// <summary>
+    /// Sets the maximum time the broker waits for <see cref="WithFetchMinBytes"/> to be satisfied.
+    /// Equivalent to Kafka's <c>fetch.max.wait.ms</c>. Default is 200 ms.
+    /// Zero makes the broker answer immediately, even when no records are available.
+    /// </summary>
+    /// <param name="fetchMaxWaitMs">The maximum wait in milliseconds. Cannot be negative.</param>
     public ShareConsumerBuilder<TKey, TValue> WithFetchMaxWaitMs(int fetchMaxWaitMs)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(fetchMaxWaitMs);
         _fetchMaxWaitMs = fetchMaxWaitMs;
         return this;
     }
@@ -4117,20 +4142,38 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
         return this;
     }
 
+    /// <summary>
+    /// Sets how long the consumer can go without a successful heartbeat before its membership is lost.
+    /// Also the deadline for joining the share group. Default is 45000 ms.
+    /// </summary>
+    /// <param name="sessionTimeoutMs">The session timeout in milliseconds. Must be at least 1.</param>
     public ShareConsumerBuilder<TKey, TValue> WithSessionTimeoutMs(int sessionTimeoutMs)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(sessionTimeoutMs, 1);
         _sessionTimeoutMs = sessionTimeoutMs;
         return this;
     }
 
+    /// <summary>
+    /// Sets the initial heartbeat interval. The broker can change it in heartbeat responses.
+    /// Default is 3000 ms.
+    /// </summary>
+    /// <param name="heartbeatIntervalMs">The heartbeat interval in milliseconds. Must be at least 1.</param>
     public ShareConsumerBuilder<TKey, TValue> WithHeartbeatIntervalMs(int heartbeatIntervalMs)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(heartbeatIntervalMs, 1);
         _heartbeatIntervalMs = heartbeatIntervalMs;
         return this;
     }
 
+    /// <summary>
+    /// Sets the timeout for broker requests. Equivalent to Kafka's <c>request.timeout.ms</c>.
+    /// Default is 30000 ms.
+    /// </summary>
+    /// <param name="requestTimeoutMs">The request timeout in milliseconds. Must be at least 1.</param>
     public ShareConsumerBuilder<TKey, TValue> WithRequestTimeoutMs(int requestTimeoutMs)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(requestTimeoutMs, 1);
         _requestTimeoutMs = requestTimeoutMs;
         return this;
     }

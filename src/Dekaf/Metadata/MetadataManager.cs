@@ -2649,8 +2649,14 @@ public sealed class MetadataOptions
     /// </summary>
     public bool AllowAutoTopicCreation
     {
-        get => ConfiguredAllowAutoTopicCreation ?? true;
-        init => ConfiguredAllowAutoTopicCreation = value;
+        get
+        {
+            return ConfiguredAllowAutoTopicCreation ?? true;
+        }
+        init
+        {
+            ConfiguredAllowAutoTopicCreation = value;
+        }
     }
 
     internal bool? ConfiguredAllowAutoTopicCreation
