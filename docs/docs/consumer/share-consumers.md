@@ -198,7 +198,8 @@ example by keying on group, topic, partition, and offset.
 | Dead-letter topic missing or without `errors.deadletterqueue.group.enable=true` | The broker logs the failure and archives the record anyway; nothing is written. |
 
 This is separate from Dekaf's client-side [dead letter queues](dead-letter-queues.md), which
-the hosted service for ordinary consumer groups produces itself. See
+the hosted consumer and [hosted share consumer](../hosted-services.md#hosted-share-consumers)
+services produce themselves. See
 [Share groups and broker dead-letter queues](dead-letter-queues.md#share-groups-and-broker-dead-letter-queues).
 
 ## Borrowed batch delivery

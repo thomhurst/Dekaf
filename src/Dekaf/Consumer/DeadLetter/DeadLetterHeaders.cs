@@ -32,7 +32,7 @@ public static class DeadLetterHeaders
     /// <param name="exception">The exception that caused the failure.</param>
     /// <param name="failureCount">The number of processing failures.</param>
     /// <param name="includeException">Whether to include exception details in headers.</param>
-    /// <returns>A Headers collection with original headers preserved and DLQ metadata appended.</returns>
+    /// <returns>A Headers collection with the original headers, except earlier DLQ metadata, followed by DLQ metadata for this failure.</returns>
     public static Headers Build<TKey, TValue>(
         ConsumeResult<TKey, TValue> result,
         Exception exception,
@@ -57,7 +57,7 @@ public static class DeadLetterHeaders
     /// <param name="exception">The record deserialization failure.</param>
     /// <param name="failureCount">The number of processing failures.</param>
     /// <param name="includeException">Whether to include exception details in headers.</param>
-    /// <returns>A Headers collection with original headers preserved and DLQ metadata appended.</returns>
+    /// <returns>A Headers collection with the original headers, except earlier DLQ metadata, followed by DLQ metadata for this failure.</returns>
     public static Headers Build(
         RecordDeserializationException exception,
         int failureCount,
@@ -86,10 +86,14 @@ public static class DeadLetterHeaders
         int dlqHeaderCount = includeException ? 7 : 5;
         var headers = new Headers(originalHeaders.Count + dlqHeaderCount);
 
-        // Preserve original headers first
+        // Preserve original headers first. A record replayed from a dead-letter topic still carries the
+        // metadata of its earlier failure, which must not be mistaken for this one.
         foreach (Header header in originalHeaders)
         {
-            headers.Add(header);
+            if (!IsDeadLetterHeader(header.Key))
+            {
+                headers.Add(header);
+            }
         }
 
         // Source metadata
@@ -110,5 +114,11 @@ public static class DeadLetterHeaders
         }
 
         return headers;
+    }
+
+    private static bool IsDeadLetterHeader(string key)
+    {
+        return key is SourceTopicKey or SourcePartitionKey or SourceOffsetKey or FailureCountKey or TimestampKey
+            or ErrorMessageKey or ErrorTypeKey;
     }
 }
