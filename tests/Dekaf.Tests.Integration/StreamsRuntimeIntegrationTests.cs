@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics.Metrics;
 using Dekaf.Consumer;
 using Dekaf.Networking;
 using Dekaf.Producer;
@@ -474,6 +476,95 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     }
 
     [Test]
+    public async Task DroppedRecordsMetric_CountsOperatorDropsOncePerCompletedCommit(CancellationToken cancellationToken)
+    {
+        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string applicationId = $"streams-dropped-{Guid.NewGuid():N}";
+        var builder = new StreamsBuilder(applicationId);
+        builder.OnError(static _ => ErrorResponse.Continue);
+        builder.Stream(input, Serializers.String, Serializers.String)
+            .Select(static (_, value) => value == "poison" ? throw new InvalidOperationException("poison") : value)
+            .GroupByKey()
+            .Count("counts");
+
+        await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await WaitForGroupCoordinatorAsync(admin, applicationId, cancellationToken);
+        using var metrics = new StreamsMetricRecorder();
+        await using RunningApp app = Start(builder.Build());
+
+        // The record skipped by OnError is processed but not dropped by an operator.
+        await ProduceAsync(input, (null!, "dropped"), ("k", "poison"), ("k", "counted"));
+        await metrics.WaitForProcessedAsync(3, app.Run);
+        await ProduceAsync(input, (null!, "dropped"));
+        await metrics.WaitForProcessedAsync(4, app.Run);
+        await app.StopAsync();
+
+        await Assert.That(metrics.Total("dekaf.streams.records.dropped")).IsEqualTo(2);
+        await Assert.That(metrics.Total("dekaf.streams.records.processed")).IsEqualTo(4);
+    }
+
+    [Test]
+    [Arguments(ProcessingGuarantee.ExactlyOnce)]
+    [Arguments(ProcessingGuarantee.AtLeastOnce)]
+    public async Task DroppedRecordsMetric_AbortedCommit_CountsTheReprocessedRecordOnce(
+        ProcessingGuarantee guarantee,
+        CancellationToken cancellationToken)
+    {
+        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string applicationId = $"streams-dropped-abort-{Guid.NewGuid():N}";
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        int attempts = 0;
+        var builder = new StreamsBuilder(applicationId);
+        builder.Stream(input, Serializers.String, Serializers.String)
+            .Select((_, value) =>
+            {
+                // Hold the first attempt until the member is removed, so the commit that follows it is aborted.
+                if (Interlocked.Increment(ref attempts) == 1)
+                {
+                    reached.SetResult();
+                    if (!release.Wait(s_timeout))
+                    {
+                        throw new TimeoutException("The test did not release the first attempt.");
+                    }
+                }
+
+                return value;
+            })
+            .GroupByKey()
+            .Count("counts");
+
+        await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await WaitForGroupCoordinatorAsync(admin, applicationId, cancellationToken);
+        using var metrics = new StreamsMetricRecorder();
+
+        // A commit is due as soon as the record is processed, before the thread looks at its membership again.
+        await using RunningApp app = Start(
+            builder.Build(),
+            b => b.WithProcessingGuarantee(guarantee).WithCommitInterval(TimeSpan.FromMilliseconds(1)));
+        try
+        {
+            await ProduceAsync(input, (null!, "dropped"));
+            await reached.Task.WaitAsync(s_timeout, cancellationToken);
+            string memberId = (await admin.DescribeStreamsGroupsAsync([applicationId], cancellationToken: cancellationToken))[applicationId].Members.Single().MemberId;
+            await ForceLeaveAsync(applicationId, memberId);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await metrics.WaitForProcessedAsync(1, app.Run);
+        await app.StopAsync();
+
+        // The rebuilt task can abort again until a heartbeat reports the removal, so only a minimum is known.
+        await Assert.That(Volatile.Read(ref attempts)).IsGreaterThanOrEqualTo(2);
+        await Assert.That(metrics.Total("dekaf.streams.commits.aborted")).IsGreaterThanOrEqualTo(1);
+        await Assert.That(metrics.Total("dekaf.streams.records.processed")).IsEqualTo(1);
+        await Assert.That(metrics.Total("dekaf.streams.records.dropped")).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task ProcessingFailure_StopsTheInstanceAndARestartCountsEveryRecordOnce()
     {
         string input = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
@@ -678,6 +769,62 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         {
             context.Headers!.Add("written", value);
             Serializers.String.Serialize(value, ref destination, context);
+        }
+    }
+
+    /// <summary>
+    /// Sums the counters of the application started after it in the same test. The meter is shared by the
+    /// process and its instruments have no tags, so other tests are told apart by their execution context.
+    /// </summary>
+    private sealed class StreamsMetricRecorder : IDisposable
+    {
+        private readonly AsyncLocal<bool> _inScope = new();
+        private readonly ConcurrentDictionary<string, long> _totals = new();
+        private readonly MeterListener _listener = new();
+
+        public StreamsMetricRecorder()
+        {
+            _inScope.Value = true;
+            _listener.InstrumentPublished = static (instrument, listener) =>
+            {
+                if (instrument.Meter.Name == "Dekaf.Streams")
+                {
+                    listener.EnableMeasurementEvents(instrument);
+                }
+            };
+            _listener.SetMeasurementEventCallback<long>((instrument, measurement, _, _) =>
+            {
+                if (_inScope.Value)
+                {
+                    _totals.AddOrUpdate(instrument.Name, measurement, (_, total) => total + measurement);
+                }
+            });
+            _listener.Start();
+        }
+
+        public long Total(string instrument)
+        {
+            return _totals.GetValueOrDefault(instrument);
+        }
+
+        public async Task WaitForProcessedAsync(long count, Task run)
+        {
+            using var timeout = new CancellationTokenSource(s_timeout);
+            while (Total("dekaf.streams.records.processed") < count)
+            {
+                if (run.IsCompleted)
+                {
+                    await run;
+                    throw new InvalidOperationException($"The application stopped before it committed {count} records.");
+                }
+
+                await Task.Delay(TimeSpan.FromMilliseconds(50), timeout.Token);
+            }
+        }
+
+        public void Dispose()
+        {
+            _listener.Dispose();
         }
     }
 

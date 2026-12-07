@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using Dekaf.Serialization;
 using Dekaf.Streams;
 using Dekaf.Streams.Internal;
+using Dekaf.Streams.Internal.Runtime;
 
 namespace Dekaf.Tests.Unit.Streams;
 
@@ -78,6 +79,26 @@ public sealed class StreamTaskTests
         restored.Process("numbers", Raw(key: 1, value: 0, timestamp: 20_500));
         Sent update = output.Records.Single(static r => r.Topic == "windowed-out");
         await Assert.That(BinaryPrimitives.ReadInt64BigEndian(update.Value)).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task TakeDroppedRecords_ReturnsOnlyTheDropsSinceTheLastCall()
+    {
+        using var task = new StreamTask(BuildCountingTopology(), 0, 0, new RecordingCollector());
+        var active = new ActiveTask(new TaskId(0, 0), task, directory: null);
+
+        task.Process("numbers", Raw(key: 1, value: 0, timestamp: 20_000));
+        await Assert.That(active.TakeDroppedRecords()).IsEqualTo(0);
+
+        // Both records are late for their window.
+        task.Process("numbers", Raw(key: 1, value: 0, timestamp: 1_000));
+        task.Process("numbers", Raw(key: 1, value: 0, timestamp: 1_500));
+        await Assert.That(active.TakeDroppedRecords()).IsEqualTo(2);
+        await Assert.That(active.TakeDroppedRecords()).IsEqualTo(0);
+
+        task.Process("numbers", Raw(key: 1, value: 0, timestamp: 1_500));
+        await Assert.That(active.TakeDroppedRecords()).IsEqualTo(1);
+        await Assert.That(task.DroppedRecords).IsEqualTo(3);
     }
 
     [Test]
