@@ -8,9 +8,13 @@ description: "Connect Dekaf clients to Kafka brokers through a SOCKS5 proxy, wit
 Use `WithProxy` when brokers are reachable only through a bastion host or an egress proxy. Every broker connection then goes through the proxy, including connections to brokers discovered from cluster metadata.
 
 ```csharp
+using System;
 using System.Net;
 using Dekaf;
 using Dekaf.Networking;
+
+var proxyPassword = Environment.GetEnvironmentVariable("KAFKA_PROXY_PASSWORD")
+    ?? throw new InvalidOperationException("KAFKA_PROXY_PASSWORD is not set.");
 
 var proxy = new ProxyConfig("socks5h://proxy.example:1080")
 {
@@ -28,6 +32,8 @@ Omit `Credentials` when the proxy does not require authentication. Producer, con
 Clients created from a shared `KafkaClient` use its connections, so set the proxy on the shared client's builder. Calling `WithProxy` on a child builder throws `InvalidOperationException`.
 
 ```csharp
+var proxy = new ProxyConfig("socks5h://proxy.example:1080");
+
 await using var client = Kafka.Connect("broker.internal:9092", builder => builder
     .WithProxy(proxy));
 
