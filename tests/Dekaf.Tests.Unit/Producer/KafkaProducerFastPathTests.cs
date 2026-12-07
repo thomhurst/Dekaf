@@ -127,6 +127,54 @@ public class KafkaProducerFastPathTests
     }
 
     [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    public async Task FireWithDeliveryHandler_KeepsTheTimestamp(bool useAsyncSerializer, bool useRecordHeaderSerializer)
+    {
+        // Microseconds where Kafka expects milliseconds: far after the year 9999, where DateTimeOffset ends.
+        const long Micros = 1_796_684_000_259_000;
+        var options = new ProducerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            ClientId = "test-producer",
+            BufferMemory = ulong.MaxValue,
+            BatchSize = 4096,
+            LingerMs = 10,
+            RequestTimeoutMs = 500,
+            DeliveryTimeoutMs = 1000,
+            CloseTimeoutMs = 1000
+        };
+
+        await using KafkaProducer<string, string> producer = useAsyncSerializer
+            ? new KafkaProducer<string, string>(
+                options, Serializers.String, Serializers.String, asyncValueSerializer: new AsyncStringSerializer())
+            : new KafkaProducer<string, string>(
+                options, Serializers.String, useRecordHeaderSerializer ? new RecordHeaderStringSerializer() : Serializers.String);
+        await StopProducerBackgroundLoopsAsync(producer);
+        SeedProducerMetadata(producer);
+        SetInstanceField(producer, "_initialized", true);
+        AccumulatorTestHelpers.KeepBatchesOpenDespiteAppLimitedBypass(producer.RecordAccumulator);
+
+        static void OnDelivery(RecordMetadata metadata, Exception? exception)
+        {
+        }
+
+        DateTimeOffset timestamp = DateTimeOffset.FromUnixTimeMilliseconds(5);
+        await producer.FireWithTimestampMsAsync(Topic, "k", "v", headers: null, partition: 0, Micros, OnDelivery);
+        await producer.FireAsync(Topic, "k", "v", headers: null, partition: 0, timestamp, OnDelivery);
+        await producer.FireAsync(
+            new ProducerMessage<string, string> { Topic = Topic, Key = "k", Value = "v", Partition = 0, Timestamp = timestamp },
+            OnDelivery);
+
+        Dekaf.Protocol.Records.RecordBatch batch =
+            CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0)).RecordBatch;
+        await Assert.That(batch.Records.Select(record => batch.GetRecordTimestamp(record.TimestampDelta)))
+            .IsEquivalentTo([Micros, 5L, 5L], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(batch.MaxTimestamp).IsEqualTo(Micros);
+    }
+
+    [Test]
     public async Task FireAsync_CustomPartitionerWithEmptyCallerHeaders_AppendsStagedKeyHeader()
     {
         var options = new ProducerOptions

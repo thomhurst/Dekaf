@@ -189,6 +189,12 @@ Failures that are not about one record are handled by the runtime:
 - A member that the coordinator fenced, for example after a long pause, discards its uncommitted work and rejoins.
 - A produce failure that a retry cannot fix, such as a record the broker rejects as too large, stops the application.
 
+### Timestamps far in the future
+
+Output, changelog, repartition and dead-letter records keep the timestamp of the input record. This includes a timestamp after the year 9999, for example from a producer that writes microseconds instead of milliseconds.
+
+By default, Kafka rejects a record whose timestamp is more than one hour ahead of the broker's clock. A rejected record is a produce failure: it stops the application and does not go to `OnError`. If an input topic accepts such timestamps because its `message.timestamp.after.max.ms` is higher, set the same value on the output and dead-letter topics, and on the application's internal topics (`<application id>-…-repartition` and `<application id>-…-changelog`). The group coordinator creates the internal topics with the broker's default. Change the setting on the topics after the first start, or raise the broker's `log.message.timestamp.after.max.ms`.
+
 ## Observability
 
 Logs go to the logger factory passed to `WithLoggerFactory`. Metrics are published on the `Dekaf.Streams` meter:

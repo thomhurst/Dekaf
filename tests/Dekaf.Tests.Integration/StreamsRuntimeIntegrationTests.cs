@@ -105,6 +105,61 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     }
 
     [Test]
+    public async Task TimestampAfterTheYear9999_IsKeptInOutputAndDeadLetterRecords()
+    {
+        string input = await CreateTopicForAnyTimestampAsync();
+        string output = await CreateTopicForAnyTimestampAsync();
+        string deadLetters = await CreateTopicForAnyTimestampAsync();
+        var builder = new StreamsBuilder($"streams-large-timestamp-{Guid.NewGuid():N}");
+        builder.OnError(_ => ErrorResponse.DeadLetter(deadLetters));
+        builder.Stream(input, Serializers.String, Serializers.String)
+            .Select(static (_, value) => value == "bad" ? throw new FormatException("bad") : value)
+            .ToTopic(output, Serializers.String, Serializers.String);
+
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        long micros = now * 1000;
+        await ProduceWithTimestampsAsync(
+            input, ("k", "before", now), ("k", "micros", micros), ("k", "bad", micros + 1), ("k", "after", now));
+
+        await using RunningApp app = Start(builder.Build());
+        await Assert.That(await ReadTimestampsAsync(output, 3, app.Run)).IsEquivalentTo(
+            [("before", now), ("micros", micros), ("after", now)], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(await ReadTimestampsAsync(deadLetters, 1, app.Run)).IsEquivalentTo([("bad", micros + 1)]);
+        await app.StopAsync();
+    }
+
+    [Test]
+    public async Task TimestampAfterTheYear9999_IsKeptInRepartitionAndChangelogRecords()
+    {
+        string input = await CreateTopicForAnyTimestampAsync();
+        string output = await CreateTopicForAnyTimestampAsync();
+        string applicationId = $"streams-large-internal-{Guid.NewGuid():N}";
+        // The coordinator creates internal topics with the broker's limit, so create them first.
+        await CreateTopicForAnyTimestampAsync($"{applicationId}-counts-repartition");
+        string changelog = await CreateTopicForAnyTimestampAsync($"{applicationId}-counts-changelog");
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        long micros = now * 1000;
+        await ProduceWithTimestampsAsync(input, ("a", "word", now), ("b", "word", micros), ("c", "word", now));
+
+        await using (RunningApp first = Start(WordCount(applicationId, input, output)))
+        {
+            // The count is read from the repartition topic, so its timestamp comes from there.
+            foreach (string topic in new[] { output, changelog })
+            {
+                await Assert.That((await ReadTimestampsAsync(topic, 3, first.Run)).Select(static r => r.TimestampMs))
+                    .IsEquivalentTo([now, micros, now], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+            }
+
+            await first.StopAsync();
+        }
+
+        await using RunningApp second = Start(WordCount(applicationId, input, output));
+        await ProduceWithTimestampsAsync(input, ("d", "word", micros));
+        await ReadLatestAsync(output, static latest => latest.GetValueOrDefault("word") == 4);
+        await second.StopAsync();
+    }
+
+    [Test]
     public async Task Restart_RestoresStateFromTheChangelogAndResumesAtTheCommittedOffsets()
     {
         string input = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
@@ -1250,6 +1305,92 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         {
             await producer.ProduceAsync(topic, key, value);
         }
+    }
+
+    /// <summary>Creates a topic that accepts every timestamp: Kafka 4.4 rejects one over an hour ahead by default.</summary>
+    private async Task<string> CreateTopicForAnyTimestampAsync(string? topic = null)
+    {
+        topic ??= $"any-timestamp-{Guid.NewGuid():N}";
+        await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await admin.CreateTopicsAsync([
+            new Admin.NewTopic
+            {
+                Name = topic,
+                NumPartitions = 1,
+                ReplicationFactor = 1,
+                Configs = new Dictionary<string, string>
+                {
+                    ["message.timestamp.after.max.ms"] = "9223372036854775807"
+                }
+            }
+        ]);
+        return topic;
+    }
+
+    private async Task ProduceWithTimestampsAsync(string topic, params (string Key, string Value, long TimestampMs)[] records)
+    {
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .BuildAsync();
+        var kafkaProducer = (KafkaProducer<string, string>)producer;
+        foreach ((string key, string value, long timestampMs) in records)
+        {
+            // The public API takes a DateTimeOffset, which cannot hold a timestamp after the year 9999.
+            var delivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            await kafkaProducer.FireWithTimestampMsAsync(topic, key, value, headers: null, partition: 0, timestampMs, (_, exception) =>
+            {
+                if (exception is null)
+                {
+                    delivered.TrySetResult();
+                }
+                else
+                {
+                    delivered.TrySetException(exception);
+                }
+            });
+            await delivered.Task.WaitAsync(s_timeout);
+        }
+    }
+
+    /// <summary>Reads <paramref name="count"/> committed records, or rethrows what the application failed with.</summary>
+    private async Task<List<(string Value, long TimestampMs)>> ReadTimestampsAsync(string topic, int count, Task run)
+    {
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId($"streams-reader-{Guid.NewGuid():N}")
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithIsolationLevel(IsolationLevel.ReadCommitted)
+            .BuildAsync();
+        consumer.Subscribe(topic);
+        var records = new List<(string Value, long TimestampMs)>();
+        using var timeout = new CancellationTokenSource(s_timeout);
+        Task read = Task.Run(async () =>
+        {
+            await foreach (ConsumeResult<string, string> record in consumer.ConsumeAsync(timeout.Token))
+            {
+                records.Add((record.Value, record.TimestampMs));
+                if (records.Count == count)
+                {
+                    return;
+                }
+            }
+        });
+        if (await Task.WhenAny(read, run) == run)
+        {
+            await timeout.CancelAsync();
+            try
+            {
+                await read;
+            }
+            catch (OperationCanceledException)
+            {
+            }
+
+            await run;
+        }
+
+        await read;
+        return records;
     }
 
     private async Task<long> FindOffsetAsync(string topic, string key)
