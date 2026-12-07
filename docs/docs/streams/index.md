@@ -188,11 +188,21 @@ Logs go to the logger factory passed to `WithLoggerFactory`. Metrics are publish
 | Instrument | Meaning |
 | --- | --- |
 | `dekaf.streams.records.processed` | Records processed, counted at commit |
+| `dekaf.streams.records.dropped` | Records that operators dropped, counted at commit |
 | `dekaf.streams.records.restored` | Changelog records applied while restoring state |
 | `dekaf.streams.commits` | Completed commits |
 | `dekaf.streams.commits.aborted` | Aborted commits |
 | `dekaf.streams.commit.duration` | Commit time in seconds |
 | `dekaf.streams.tasks.active` | Tasks currently owned |
+
+An operator drops a record, and `dekaf.streams.records.dropped` counts it, for one of these reasons:
+
+- The key is null and the operator needs one: a table, a join, an aggregation, or `Process` with per-key state.
+- The value is null and the aggregation skips null values.
+- Every window the record belongs to is closed. If this happens often, the grace period may be too short.
+- The timestamp is negative, or so large that the window end exceeds `long.MaxValue`, in a windowed aggregation.
+
+A record that several operators drop is counted once for each. Dropped records are also included in `dekaf.streams.records.processed`. Records that `OnError` skips, that `Where` filters out, or that find no match in a `Join` are not counted as dropped.
 
 The underlying producers and consumers publish the client metrics described in [Observability](../observability.md). The group itself can be inspected with the [streams group admin API](../admin/streams-group-management.md).
 

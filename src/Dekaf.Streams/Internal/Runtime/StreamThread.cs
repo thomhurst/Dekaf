@@ -782,9 +782,11 @@ internal sealed partial class StreamThread
             return false;
         }
 
+        long dropped = 0;
         foreach (ActiveTask task in _tasks.Values)
         {
             task.Dirty = false;
+            dropped += task.TakeDroppedRecords();
         }
 
         _collector.Reset();
@@ -793,6 +795,7 @@ internal sealed partial class StreamThread
         _lastCommit = Stopwatch.GetTimestamp();
         StreamsMetrics.RecordsProcessed.Add(_uncommittedRecords);
         _uncommittedRecords = 0;
+        StreamsMetrics.RecordsDropped.Add(dropped);
         StreamsMetrics.Commits.Add(1);
         StreamsMetrics.CommitDuration.Record(Stopwatch.GetElapsedTime(started).TotalSeconds);
 
@@ -1181,6 +1184,8 @@ internal sealed partial class StreamThread
 /// <summary>A task this thread owns, with its input partitions and how far it has read each.</summary>
 internal sealed class ActiveTask
 {
+    private long _reportedDroppedRecords;
+
     public ActiveTask(TaskId id, StreamTask task, TaskDirectory? directory)
     {
         Id = id;
@@ -1234,6 +1239,18 @@ internal sealed class ActiveTask
     public bool Dirty
     {
         get; set;
+    }
+
+    /// <summary>
+    /// Returns how many records the operators dropped since the last call. Called once per completed commit:
+    /// an aborted commit discards the task, and its uncommitted drops with it.
+    /// </summary>
+    public long TakeDroppedRecords()
+    {
+        long total = Task.DroppedRecords;
+        long dropped = total - _reportedDroppedRecords;
+        _reportedDroppedRecords = total;
+        return dropped;
     }
 
     public int SourceIndex(string topic)

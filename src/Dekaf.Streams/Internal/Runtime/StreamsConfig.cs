@@ -91,6 +91,9 @@ internal static class StreamsMetrics
     public static readonly Counter<long> RecordsProcessed =
         s_meter.CreateCounter<long>("dekaf.streams.records.processed", "{record}", "Records processed by tasks.");
 
+    public static readonly Counter<long> RecordsDropped =
+        s_meter.CreateCounter<long>("dekaf.streams.records.dropped", "{record}", "Records that operators dropped, for example for a null key or a closed window.");
+
     public static readonly Counter<long> RecordsRestored =
         s_meter.CreateCounter<long>("dekaf.streams.records.restored", "{record}", "Changelog records applied while restoring state.");
 
