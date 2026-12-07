@@ -134,6 +134,15 @@ internal sealed class TaskDirectory(string path, FileStream lockFile, Dictionary
     }
 
     /// <summary>
+    /// Releases a directory whose stores were never opened and puts its checkpoint back. A discarded store has
+    /// no entry in it.
+    /// </summary>
+    public void CloseUnopened()
+    {
+        Close(checkpoint);
+    }
+
+    /// <summary>
     /// Releases the directory. Call after the stores are closed. A non-null <paramref name="offsets"/>
     /// records that the stores match their restore topics up to those offsets.
     /// </summary>

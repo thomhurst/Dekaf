@@ -474,6 +474,7 @@ internal sealed partial class StreamThread
     {
         var directories = new List<TaskDirectory>(added.Count);
         var created = new List<ActiveTask>(added.Count);
+        int opened = 0;
         try
         {
             var sources = new List<TopicPartition>();
@@ -499,6 +500,7 @@ internal sealed partial class StreamThread
             {
                 TaskId id = added[i];
                 TaskDirectory? directory = _stateDirectory is null ? null : directories[i];
+                opened = i + 1;
                 var task = new StreamTask(
                     _topology, id.Subtopology, id.Partition, _collector, _config.StoreEngine, directory?.Path);
                 created.Add(new ActiveTask(id, task, directory));
@@ -523,7 +525,21 @@ internal sealed partial class StreamThread
             // A created task closes its own directory.
             for (int i = created.Count; i < directories.Count; i++)
             {
-                directories[i].Close(offsets: null);
+                if (i < opened)
+                {
+                    // The task failed while it opened its stores.
+                    directories[i].Close(offsets: null);
+                    continue;
+                }
+
+                try
+                {
+                    directories[i].CloseUnopened();
+                }
+                catch (Exception checkpointFailure) when (checkpointFailure is IOException or UnauthorizedAccessException)
+                {
+                    LogCheckpointSkipped(checkpointFailure, ThreadName);
+                }
             }
 
             CloseTasks(created, ends: null, exception);
@@ -576,7 +592,12 @@ internal sealed partial class StreamThread
                     // A table that is already at the group's committed offset misses nothing: later records
                     // are processed as input.
                     long checkpoint = directories[i].CheckpointOf(partition.Topic);
-                    if (checkpoint >= 0 && checkpoint < RestoreEndOf(partition, committed))
+                    if (checkpoint < 0)
+                    {
+                        // An earlier start can have failed while it deleted this store's files.
+                        directories[i].Discard(store.Name, partition.Topic);
+                    }
+                    else if (checkpoint < RestoreEndOf(partition, committed))
                     {
                         resumed.Add(partition, (i, store.Name));
                         specs.Add(new TopicPartitionOffsetSpec { TopicPartition = partition, Spec = OffsetSpec.Earliest });

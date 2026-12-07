@@ -449,6 +449,56 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     }
 
     [Test]
+    public async Task Start_FailureKeepsTheCheckpointOfATaskWhoseStoresWereNotOpened()
+    {
+        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string applicationId = $"streams-failed-start-{Guid.NewGuid():N}";
+        string root = Path.Combine(Path.GetTempPath(), applicationId);
+
+        Topology Build()
+        {
+            var builder = new StreamsBuilder(applicationId);
+            builder.Stream(input, Serializers.String, Serializers.String)
+                .GroupByKey().Count("counts").ToStream().ToTopic(output, Serializers.String, Serializers.Int64);
+            return builder.Build();
+        }
+
+        try
+        {
+            await using (RunningApp first = Start(Build(), b => b.UseZoneTreeState(root)))
+            {
+                await ProduceAsync(input, ("key", "value"));
+                await ReadLatestAsync(output, static latest => latest.GetValueOrDefault("key") == 1);
+                await first.StopAsync();
+            }
+
+            string[] checkpoints =
+            [
+                Path.Combine(root, applicationId, "0_0", ".checkpoint"),
+                Path.Combine(root, applicationId, "0_1", ".checkpoint")
+            ];
+            string[] before = [.. checkpoints.Select(File.ReadAllText)];
+
+            // The first task fails while it opens its store, so the second never opens one.
+            var engine = new FailingStoreEngine();
+            await using RunningApp second = Start(Build(), b => b.WithPersistentState(root, engine));
+            await Assert.That(async () => await second.Run.WaitAsync(s_timeout)).Throws<IOException>();
+
+            int failed = engine.FailedPartition;
+            await Assert.That(File.Exists(checkpoints[failed])).IsFalse();
+            await Assert.That(File.ReadAllText(checkpoints[1 - failed])).IsEqualTo(before[1 - failed]);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Test]
     public async Task TwoInstances_ShareTasksAndTheSurvivorTakesOver()
     {
         string input = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
@@ -1193,6 +1243,25 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         public void Dispose()
         {
             _listener.Dispose();
+        }
+    }
+
+    private sealed class FailingStoreEngine : IStateStoreEngine
+    {
+        public int FailedPartition
+        {
+            get; private set;
+        } = -1;
+
+        public IKeyValueBytesStore CreateKeyValueStore(StateStoreContext context)
+        {
+            FailedPartition = context.Partition;
+            throw new IOException("The store cannot be opened.");
+        }
+
+        public IWindowBytesStore CreateWindowStore(StateStoreContext context)
+        {
+            throw new NotSupportedException();
         }
     }
 

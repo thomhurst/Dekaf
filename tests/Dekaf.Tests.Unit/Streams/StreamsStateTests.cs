@@ -57,13 +57,34 @@ public sealed class StreamsStateTests
         first.Close(new Dictionary<string, long> { ["outdated-changelog"] = 42, ["current-topic"] = 7 });
 
         TaskDirectory second = await directory.OpenAsync(id, CancellationToken.None);
-        second.Discard("outdated", "outdated-changelog");
+        try
+        {
+            second.Discard("outdated", "outdated-changelog");
+            await AssertOnlyCurrentIsLeftAsync(second);
+        }
+        finally
+        {
+            second.CloseUnopened();
+        }
 
-        await Assert.That(second.CheckpointOf("outdated-changelog")).IsEqualTo(-1);
-        await Assert.That(second.CheckpointOf("current-topic")).IsEqualTo(7);
-        await Assert.That(Directory.Exists(Path.Combine(second.Path, "outdated"))).IsFalse();
-        await Assert.That(File.Exists(Path.Combine(second.Path, "current", "data"))).IsTrue();
-        second.Close(offsets: null);
+        // The stores were never opened, so the next start still resumes the store that was kept.
+        TaskDirectory third = await directory.OpenAsync(id, CancellationToken.None);
+        try
+        {
+            await AssertOnlyCurrentIsLeftAsync(third);
+        }
+        finally
+        {
+            third.Close(offsets: null);
+        }
+
+        static async Task AssertOnlyCurrentIsLeftAsync(TaskDirectory task)
+        {
+            await Assert.That(task.CheckpointOf("outdated-changelog")).IsEqualTo(-1);
+            await Assert.That(task.CheckpointOf("current-topic")).IsEqualTo(7);
+            await Assert.That(Directory.Exists(Path.Combine(task.Path, "outdated"))).IsFalse();
+            await Assert.That(File.Exists(Path.Combine(task.Path, "current", "data"))).IsTrue();
+        }
     }
 
     [Test]

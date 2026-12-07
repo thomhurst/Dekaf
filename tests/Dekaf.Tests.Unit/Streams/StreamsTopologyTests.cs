@@ -667,6 +667,9 @@ public sealed class StreamsTopologyTests
     public async Task Build_RejectsTopologiesThatCannotRun()
     {
         await Assert.That(() => new StreamsBuilder("bad name")).Throws<TopologyException>();
+        await Assert.That(() => new StreamsBuilder("..")).Throws<TopologyException>();
+        await Assert.That(() => new StreamsBuilder("app").Table("t", ".", s_text, s_text)).Throws<TopologyException>();
+        await Assert.That(() => new StreamsBuilder("app").Table("t", "..", s_text, s_text)).Throws<TopologyException>();
         await Assert.That(() => new StreamsBuilder("app").Build()).Throws<TopologyException>();
 
         var duplicateTopic = new StreamsBuilder("app");
