@@ -1717,6 +1717,11 @@ public sealed class AdaptiveScaleDownTests
         await using var accumulator = new RecordAccumulator(options);
         IConnectionPool pool = Substitute.For<IConnectionPool>();
         BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
+
+        // The send loop also calls MaybeDrainAndDisposeConnection. Stop it so that only this
+        // test takes the parked connection; otherwise both callers can start a drain for it.
+        await StopSendLoopAsync(sender);
+
         var removedConnection = new TestKafkaConnection();
         var retirableConnection = (IRetirableKafkaConnection)removedConnection;
         await Assert.That(retirableConnection.TryAcquireLease()).IsTrue();
@@ -1830,10 +1835,8 @@ public sealed class AdaptiveScaleDownTests
         await Assert.That(retirableConnection.TryAcquireLease()).IsTrue();
         retirableConnection.BeginRetirement();
 
-        var lifetimeCts = (CancellationTokenSource)typeof(BrokerSender).GetField(
-            "_cts",
-            BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(sender)!;
-        lifetimeCts.Cancel();
+        // Cancel the sender and wait for its loop to exit, so it cannot also drain the connection.
+        await StopSendLoopAsync(sender);
 
         typeof(BrokerSender).GetMethod(
             "ApplyScaleDown",
