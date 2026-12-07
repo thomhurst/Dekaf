@@ -127,6 +127,11 @@ public sealed class ShareConsumerOptions
     /// <summary>
     /// Maximum number of bytes per partition in a fetch response.
     /// </summary>
+    /// <remarks>
+    /// This limit applies only to ShareFetch version 0 (Kafka 4.0 early access). It has no effect on
+    /// Kafka 4.1 and later, where the request no longer has a per-partition limit.
+    /// Use <see cref="FetchMaxBytes"/> to limit the size of the whole fetch response.
+    /// </remarks>
     public int MaxPartitionFetchBytes
     {
         get; init;

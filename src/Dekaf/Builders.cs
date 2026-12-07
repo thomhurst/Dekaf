@@ -4115,6 +4115,11 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
     /// Sets the maximum amount of data per partition in a fetch response.
     /// Equivalent to Kafka's <c>max.partition.fetch.bytes</c>. Default is 1048576 (1 MiB).
     /// </summary>
+    /// <remarks>
+    /// This limit applies only to ShareFetch version 0 (Kafka 4.0 early access). It has no effect on
+    /// Kafka 4.1 and later, where the request no longer has a per-partition limit.
+    /// Use <see cref="WithFetchMaxBytes"/> to limit the size of the whole fetch response.
+    /// </remarks>
     /// <param name="maxPartitionFetchBytes">The maximum number of bytes per partition. Must be at least 1.</param>
     public ShareConsumerBuilder<TKey, TValue> WithMaxPartitionFetchBytes(int maxPartitionFetchBytes)
     {
