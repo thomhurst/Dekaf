@@ -186,6 +186,28 @@ services.AddDekafInMemory(options =>
 });
 ```
 
+These `InMemoryKafkaClusterOptions` settings control the shared cluster:
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `DefaultPartitionCount` | `1` | Number of partitions of an automatically created topic |
+| `AutoCreateTopics` | `true` | Creates a missing topic on first use, for example when a producer sends to it. When `false`, producing to a missing topic throws `InvalidOperationException`. Subscribing a share consumer never creates a topic |
+| `ClusterId` | `"dekaf-in-memory"` | Cluster ID that the in-memory admin client returns |
+| `DeliveryCountLimit` | `5` | Number of times a share group delivers a record before it stops redelivering it, like the broker's `group.share.delivery.count.limit`. Creating the cluster with a value below 1 throws `ArgumentOutOfRangeException` |
+
+`DeliveryCountLimit` can be set only in an object initializer, not in the `AddDekafInMemory` callback. To change it, register the options after `AddDekafInMemory()`. The registered options replace those from the callback, so set every option the test needs on them:
+
+```csharp
+using Dekaf.Testing;
+
+services.AddDekafInMemory();
+services.AddSingleton(new InMemoryKafkaClusterOptions
+{
+    DefaultPartitionCount = 3,
+    DeliveryCountLimit = 2
+});
+```
+
 Consumers registered with `AddConsumer` or `AddConsumerService` keep these builder settings, including keyed and hosted registrations:
 
 - the subscription from `SubscribeTo` or `SubscribeToPattern`
