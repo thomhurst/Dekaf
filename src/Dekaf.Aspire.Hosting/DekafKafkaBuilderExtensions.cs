@@ -17,6 +17,7 @@ public static class DekafKafkaBuilderExtensions
     private const int KafkaUIPort = 8080;
     private const string DataTarget = "/var/lib/kafka/data";
     private const string ManagesRelationship = "Manages";
+    private static readonly Version s_firstVersionWithStreamsGroups = new(4, 1);
 
     /// <summary>
     /// Adds an Apache Kafka broker. A single-node KRaft container is used for local development.
@@ -28,9 +29,9 @@ public static class DekafKafkaBuilderExtensions
     /// <remarks>
     /// <para>
     /// This version of the package defaults to the <inheritdoc cref="ContainerImageTags.KafkaTag"/> tag of the
-    /// <inheritdoc cref="ContainerImageTags.KafkaImage"/> image. Share groups (KIP-932) are enabled, and internal topics
-    /// use a replication factor of one. The health check describes the cluster with a Dekaf admin client, so the
-    /// AppHost does not load librdkafka.
+    /// <inheritdoc cref="ContainerImageTags.KafkaImage"/> image. Share groups (KIP-932) and Streams groups (KIP-1071) are
+    /// enabled, and internal topics use a replication factor of one. The health check describes the cluster with
+    /// a Dekaf admin client, so the AppHost does not load librdkafka.
     /// </para>
     /// <para>The connection string is a comma-separated bootstrap server list, as expected by Dekaf and other Kafka clients.</para>
     /// <code>
@@ -230,9 +231,22 @@ public static class DekafKafkaBuilderExtensions
         environment["KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR"] = "1";
         environment["KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS"] = "0";
 
-        // Enable share groups (KIP-932) so Dekaf share consumers work without broker changes.
+        // Enable share groups (KIP-932) and Streams groups (KIP-1071) so Dekaf share consumers and Dekaf.Streams
+        // applications work without broker changes.
         environment["KAFKA_GROUP_SHARE_ENABLE"] = "true";
-        environment["KAFKA_GROUP_COORDINATOR_REBALANCE_PROTOCOLS"] = "classic,consumer,share";
+        environment["KAFKA_GROUP_COORDINATOR_REBALANCE_PROTOCOLS"] =
+            SupportsStreamsGroups(resource) ? "classic,consumer,share,streams" : "classic,consumer,share";
+    }
+
+    /// <summary>
+    /// Kafka 4.0 does not start when the list of group protocols contains <c>streams</c>. A tag that is not a version,
+    /// such as <c>latest</c>, is assumed to be recent.
+    /// </summary>
+    private static bool SupportsStreamsGroups(DekafKafkaServerResource resource)
+    {
+        return !resource.TryGetLastAnnotation(out ContainerImageAnnotation? image)
+            || !Version.TryParse(image.Tag, out Version? version)
+            || version >= s_firstVersionWithStreamsGroups;
     }
 
     private static void ConfigureKafkaUIContainer(EnvironmentCallbackContext context, EndpointReference endpoint, int index)

@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <PackageId>Dekaf.Aspire.Hosting</PackageId>
-    <Description>Aspire hosting integration for Apache Kafka and Confluent Schema Registry, with share groups enabled and Dekaf-based health checks. The AppHost does not depend on librdkafka.</Description>
+    <Description>Aspire hosting integration for Apache Kafka and Confluent Schema Registry, with share groups and Streams groups enabled and Dekaf-based health checks. The AppHost does not depend on librdkafka.</Description>
     <PackageTags>kafka;aspire;integration;hosting;schema-registry</PackageTags>
     <!-- First release: there is no published baseline to validate against yet. -->
     <PackageValidationBaselineVersion></PackageValidationBaselineVersion>
