@@ -111,6 +111,12 @@ public class AdminDetailedConsumerGroupMutationTests(KafkaTestContainer kafka) :
             IReadOnlyDictionary<TopicPartition, long> offsets = await admin.ListConsumerGroupOffsetsAsync(group);
             await Assert.That(offsets).ContainsKey(subscribedPartition);
             await Assert.That(offsets).DoesNotContainKey(otherPartition);
+
+            // Manual assignment ends the group membership, so the topic no longer counts as subscribed.
+            consumer.Assign(subscribedPartition);
+            await consumer.CommitAsync([new TopicPartitionOffset(subscribed, 0, 1)]);
+            await admin.DeleteConsumerGroupOffsetsAsync(group, [subscribedPartition]);
+            await Assert.That(await admin.ListConsumerGroupOffsetsAsync(group)).DoesNotContainKey(subscribedPartition);
         }
 
         // A missing group is reported before an unknown partition, also when no partition is named.

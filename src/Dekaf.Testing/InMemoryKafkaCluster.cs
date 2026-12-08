@@ -271,7 +271,8 @@ public sealed partial class InMemoryKafkaCluster
         string groupId,
         string memberId,
         IEnumerable<TopicPartition> subscribedPartitions,
-        out long registrationId, string? groupInstanceId = null, long previousRegistrationId = 0)
+        out long registrationId, string? groupInstanceId = null, long previousRegistrationId = 0,
+        bool isManualAssignment = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
         ArgumentException.ThrowIfNullOrWhiteSpace(memberId);
@@ -318,7 +319,7 @@ public sealed partial class InMemoryKafkaCluster
                 previousMember = memberId;
             }
 
-            members[memberId] = new ConsumerGroupMemberState(registrationId, partitions, ownership);
+            members[memberId] = new ConsumerGroupMemberState(registrationId, partitions, ownership, isManualAssignment);
             int generation = ++_nextConsumerGroupGeneration;
             _consumerGroupGenerations[groupId] = generation;
             RefreshConsumerGroupOwnershipUnderLock(groupId);
@@ -1743,6 +1744,12 @@ public sealed partial class InMemoryKafkaCluster
                 {
                     foreach (ConsumerGroupMemberState member in members.Values)
                     {
+                        // A broker does not see a manually assigned consumer as a group member.
+                        if (member.IsManualAssignment)
+                        {
+                            continue;
+                        }
+
                         foreach (TopicPartition subscribedPartition in member.SubscribedPartitions)
                         {
                             if (subscribedPartition.Topic != partition.Topic)
@@ -2552,7 +2559,8 @@ public sealed partial class InMemoryKafkaCluster
         HashSet<TopicPartition> SubscribedPartitions,
         // Ownership survives retained assignments, but changes after any loss and regain, even
         // when the consumer does not poll between those two group transitions.
-        Dictionary<TopicPartition, int> Ownership)
+        Dictionary<TopicPartition, int> Ownership,
+        bool IsManualAssignment)
     {
         public string? GroupInstanceId => (SubscribedPartitions as StaticMemberPartitions)?.GroupInstanceId;
     }

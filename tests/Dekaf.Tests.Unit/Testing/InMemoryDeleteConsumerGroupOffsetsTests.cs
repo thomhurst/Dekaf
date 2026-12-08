@@ -35,6 +35,38 @@ public sealed class InMemoryDeleteConsumerGroupOffsetsTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
+    public async Task ManuallyAssignedTopic_DeletesOffset(bool incremental)
+    {
+        InMemoryKafkaCluster cluster = CreateCluster();
+        await using var admin = new InMemoryAdminClient(cluster);
+        await using var consumer = new InMemoryConsumer<string, string>(cluster, new InMemoryConsumerOptions { GroupId = Group });
+
+        // Manual assignment also ends an earlier subscription to the topic.
+        consumer.Subscribe(Subscribed.Topic);
+        if (incremental)
+        {
+            consumer.IncrementalAssign([new TopicPartitionOffset(Subscribed.Topic, Subscribed.Partition, 0)]);
+        }
+        else
+        {
+            consumer.Assign(Subscribed);
+        }
+
+        await consumer.CommitAsync([new TopicPartitionOffset(Subscribed.Topic, Subscribed.Partition, 1)]);
+        await Assert.That(await admin.ListConsumerGroupOffsetsAsync(Group)).ContainsKey(Subscribed);
+
+        await admin.DeleteConsumerGroupOffsetsAsync(Group, [Subscribed]);
+
+        await Assert.That(await admin.ListConsumerGroupOffsetsAsync(Group)).IsEmpty();
+
+        // Subscribing again makes the consumer a group member, so the deletion is rejected.
+        consumer.Subscribe(Subscribed.Topic);
+        await AssertDeleteFailsAsync(admin, Group, [Subscribed], ErrorCode.GroupSubscribedToTopic);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     public async Task UnknownPartition_ThrowsAndDeletesValidPartition(bool missingTopic)
     {
         await using var admin = new InMemoryAdminClient(CreateCluster());

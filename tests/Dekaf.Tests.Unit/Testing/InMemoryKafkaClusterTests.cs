@@ -329,7 +329,7 @@ public sealed class InMemoryKafkaClusterTests
         await using var consumer = new InMemoryConsumer<string, string>(
             cluster,
             new InMemoryConsumerOptions { GroupId = GroupId });
-        consumer.Assign(subscribed);
+        consumer.Subscribe(subscribed.Topic);
 
         IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult> deletion = await admin.DeleteStreamsGroupOffsetsAsync(GroupId, [subscribed, inactive]);
         IReadOnlyDictionary<string, StreamsGroupOffsetsResult> offsetsAfterRejection = await admin.ListStreamsGroupOffsetsAsync(
@@ -343,7 +343,7 @@ public sealed class InMemoryKafkaClusterTests
         await Assert.That(offsetsAfterRejection[GroupId].Offsets[subscribed].Offset).IsEqualTo(42);
         await Assert.That(offsetsAfterRejection[GroupId].Offsets[inactive].Offset).IsEqualTo(84);
 
-        consumer.Unassign();
+        consumer.Unsubscribe();
         IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult> inactiveDeletion = await admin.DeleteStreamsGroupOffsetsAsync(GroupId, [subscribed, inactive]);
         IReadOnlyDictionary<string, StreamsGroupOffsetsResult> offsetsAfterDeletion = await admin.ListStreamsGroupOffsetsAsync(
             new Dictionary<string, ListStreamsGroupOffsetsSpec> { [GroupId] = new() });
