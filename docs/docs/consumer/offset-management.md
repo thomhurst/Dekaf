@@ -288,6 +288,10 @@ var committedOffsets = await consumer.GetCommittedOffsetsAsync(
 long? position = consumer.Positions.GetPosition(new TopicPartition("my-topic", 0));
 ```
 
+`GetCommittedOffsetAsync` and `GetCommittedOffsetsAsync` ask the group coordinator on each call, so
+they also return offsets that another consumer, a transaction or an admin client committed. Each call
+is a network request: do not call them for each record.
+
 `GetPosition` returns `null` until the partition has a real offset. That includes the time between
 `SeekToBeginning` or `SeekToEnd` and the fetch that resolves the seek, so a position you read is
 always safe to pass to `CommitAsync`. `CommitAsync` with explicit offsets rejects a negative offset,

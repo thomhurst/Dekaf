@@ -25,10 +25,6 @@ public sealed partial class ConsumerAssignmentFastPathTests
         "_lastPollTimestamp",
         BindingFlags.NonPublic | BindingFlags.Instance)
         ?? throw new InvalidOperationException("_lastPollTimestamp field not found.");
-    private static readonly FieldInfo s_committedOffsetGenerationField = typeof(KafkaConsumer<string, string>).GetField(
-        "_committedOffsetGeneration",
-        BindingFlags.NonPublic | BindingFlags.Instance)
-        ?? throw new InvalidOperationException("_committedOffsetGeneration field not found.");
 
     [Test]
     [Timeout(120_000)]
@@ -1419,7 +1415,11 @@ public sealed partial class ConsumerAssignmentFastPathTests
     }
 
     [Test]
-    public async Task GetCommittedOffsetsAsync_PreservesActiveFetchLeaderEpoch()
+    [Arguments(false, -1)]
+    [Arguments(false, 9)]
+    [Arguments(true, -1)]
+    [Arguments(true, 9)]
+    public async Task GetCommittedOffsetQueries_DoNotChangeConsumedLeaderEpoch(bool bulk, int consumedEpoch)
     {
         IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
         IKafkaConnection connection = Substitute.For<IKafkaConnection>();
@@ -1435,103 +1435,17 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         var partition = new TopicPartition("test-topic", 0);
-        SetLastConsumedLeaderEpoch(consumer, partition, 9);
-
-        _ = await consumer.GetCommittedOffsetsAsync([partition], CancellationToken.None);
-
-        await Assert.That(GetLastConsumedLeaderEpoch(consumer, partition)).IsEqualTo(9);
-    }
-
-    [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task GetCommittedOffsetQueries_SeedLeaderEpochWithoutFetchProgress(bool bulk)
-    {
-        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
-        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
-        SetupConnectionPool(connectionPool, connection);
-
-        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
-        SetupFindCoordinator(connection);
-        connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
-                Arg.Any<OffsetFetchRequest>(),
-                Arg.Any<short>(),
-                Arg.Any<CancellationToken>())
-            .Returns(ValueTask.FromResult(CreateSuccessfulOffsetFetchResponse()));
-
-        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
-        var partition = new TopicPartition("test-topic", 0);
+        SetLastConsumedLeaderEpoch(consumer, partition, consumedEpoch);
 
         await (bulk
             ? (Task)consumer.GetCommittedOffsetsAsync([partition], CancellationToken.None).AsTask()
             : consumer.GetCommittedOffsetAsync(partition, CancellationToken.None).AsTask());
 
-        await Assert.That(GetLastConsumedLeaderEpoch(consumer, partition)).IsEqualTo(4);
+        await Assert.That(GetLastConsumedLeaderEpoch(consumer, partition)).IsEqualTo(consumedEpoch);
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task GetCommittedOffsetQueries_DoNotSeedEpochWithActiveFetchProgress(bool bulk)
-    {
-        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
-        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
-        SetupConnectionPool(connectionPool, connection);
-
-        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
-        SetupFindCoordinator(connection);
-        connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
-                Arg.Any<OffsetFetchRequest>(),
-                Arg.Any<short>(),
-                Arg.Any<CancellationToken>())
-            .Returns(ValueTask.FromResult(CreateSuccessfulOffsetFetchResponse()));
-
-        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
-        var partition = new TopicPartition("test-topic", 0);
-        GetFetchPositions(consumer)[partition] = 100;
-
-        await (bulk
-            ? (Task)consumer.GetCommittedOffsetsAsync([partition], CancellationToken.None).AsTask()
-            : consumer.GetCommittedOffsetAsync(partition, CancellationToken.None).AsTask());
-
-        await Assert.That(GetLastConsumedLeaderEpoch(consumer, partition)).IsEqualTo(-1);
-    }
-
-    [Test]
-    public async Task GetCommittedOffsetsAsync_MissingCommit_EvictsScalarCache()
-    {
-        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
-        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
-        SetupConnectionPool(connectionPool, connection);
-
-        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
-        SetupFindCoordinator(connection);
-        int callCount = 0;
-        connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
-                Arg.Any<OffsetFetchRequest>(),
-                Arg.Any<short>(),
-                Arg.Any<CancellationToken>())
-            .Returns(_ => Interlocked.Increment(ref callCount) switch
-            {
-                1 => ValueTask.FromResult(CreateOffsetFetchResponse((0, 10))),
-                2 => ValueTask.FromResult(CreateOffsetFetchResponse((0, -1))),
-                _ => ValueTask.FromResult(CreateOffsetFetchResponse((0, 30)))
-            });
-
-        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
-        var partition = new TopicPartition("test-topic", 0);
-
-        await Assert.That(await consumer.GetCommittedOffsetAsync(partition)).IsEqualTo(10);
-        await Assert.That(await consumer.GetCommittedOffsetsAsync([partition])).IsEmpty();
-        await Assert.That(await consumer.GetCommittedOffsetAsync(partition)).IsEqualTo(30);
-        await Assert.That(callCount).IsEqualTo(3);
-    }
-
-    [Test]
-    [Arguments(10L)]
-    [Arguments(-1L)]
-    public async Task GetCommittedOffsetsAsync_StaleResponse_DoesNotOverwriteOrRemoveNewerCommit(
-        long fetchedOffset)
+    public async Task GetCommittedOffsetAsync_OffsetChangedBetweenCalls_ReturnsBrokerOffset()
     {
         IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
         IKafkaConnection connection = Substitute.For<IKafkaConnection>();
@@ -1543,14 +1457,12 @@ public sealed partial class ConsumerAssignmentFastPathTests
             OffsetCommitRequest.LowestSupportedVersion,
             9);
         SetupFindCoordinator(connection);
-        var partition = new TopicPartition("test-topic", 0);
-        var fetchCaptured = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var releaseFetch = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        long brokerOffset = 3;
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
-            .Returns(call => CaptureOffsetFetchAsync(call.ArgAt<CancellationToken>(2)));
+            .Returns(_ => ValueTask.FromResult(CreateOffsetFetchResponse((0, brokerOffset))));
         connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                 Arg.Any<OffsetCommitRequest>(),
                 Arg.Any<short>(),
@@ -1558,94 +1470,20 @@ public sealed partial class ConsumerAssignmentFastPathTests
             .Returns(ValueTask.FromResult(new OffsetCommitResponse { Topics = [] }));
 
         await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
-        Task<IReadOnlyDictionary<TopicPartition, TopicPartitionOffset>> fetch = consumer.GetCommittedOffsetsAsync([partition]).AsTask();
-        await fetchCaptured.Task.WaitAsync(TimeSpan.FromSeconds(30));
-
-        try
-        {
-            await consumer.CommitAsync([new TopicPartitionOffset(partition.Topic, partition.Partition, 20)]);
-        }
-        finally
-        {
-            releaseFetch.TrySetResult();
-        }
-
-        IReadOnlyDictionary<TopicPartition, TopicPartitionOffset> fetched = await fetch;
-
-        if (fetchedOffset < 0)
-        {
-            await Assert.That(fetched).IsEmpty();
-        }
-        else
-        {
-            await Assert.That(fetched[partition].Offset).IsEqualTo(fetchedOffset);
-        }
-
-        await Assert.That(await consumer.GetCommittedOffsetAsync(partition)).IsEqualTo(20);
-
-        async ValueTask<OffsetFetchResponse> CaptureOffsetFetchAsync(CancellationToken cancellationToken)
-        {
-            OffsetFetchResponse captured = CreateOffsetFetchResponse((partition.Partition, fetchedOffset));
-            fetchCaptured.TrySetResult();
-            await releaseFetch.Task.WaitAsync(cancellationToken);
-            return captured;
-        }
-    }
-
-    [Test]
-    public async Task GetCommittedOffsetsAsync_OverlappingFetchesPublishInBrokerOrder()
-    {
-        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
-        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
-        SetupConnectionPool(connectionPool, connection);
-
-        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
-        SetupFindCoordinator(connection);
         var partition = new TopicPartition("test-topic", 0);
-        var firstFetchCaptured = new TaskCompletionSource(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        var releaseFirstFetch = new TaskCompletionSource(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        int fetchCount = 0;
-        connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
-                Arg.Any<OffsetFetchRequest>(),
-                Arg.Any<short>(),
-                Arg.Any<CancellationToken>())
-            .Returns(call => FetchOffsetsAsync(call.ArgAt<CancellationToken>(2)));
 
-        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
-        Task<IReadOnlyDictionary<TopicPartition, TopicPartitionOffset>> firstFetch = consumer.GetCommittedOffsetsAsync([partition]).AsTask();
-        await firstFetchCaptured.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        Task<IReadOnlyDictionary<TopicPartition, TopicPartitionOffset>> secondFetch = consumer.GetCommittedOffsetsAsync([partition]).AsTask();
+        await Assert.That(await consumer.GetCommittedOffsetAsync(partition)).IsEqualTo(3);
 
-        try
-        {
-            releaseFirstFetch.TrySetResult();
-            IReadOnlyDictionary<TopicPartition, TopicPartitionOffset> first = await firstFetch;
-            IReadOnlyDictionary<TopicPartition, TopicPartitionOffset> second = await secondFetch;
+        brokerOffset = 7;
+        await Assert.That(await consumer.GetCommittedOffsetAsync(partition)).IsEqualTo(7);
 
-            await Assert.That(first[partition].Offset).IsEqualTo(10);
-            await Assert.That(second[partition].Offset).IsEqualTo(20);
-            await Assert.That(await consumer.GetCommittedOffsetAsync(partition)).IsEqualTo(20);
-            await Assert.That((long)s_committedOffsetGenerationField.GetValue(consumer)!).IsEqualTo(2);
-            await Assert.That(fetchCount).IsEqualTo(2);
-        }
-        finally
-        {
-            releaseFirstFetch.TrySetResult();
-        }
+        // The consumer's own commit does not hide a later change either.
+        await consumer.CommitAsync([new TopicPartitionOffset(partition.Topic, partition.Partition, 20)]);
+        brokerOffset = 1;
+        await Assert.That(await consumer.GetCommittedOffsetAsync(partition)).IsEqualTo(1);
 
-        async ValueTask<OffsetFetchResponse> FetchOffsetsAsync(CancellationToken cancellationToken)
-        {
-            int fetch = Interlocked.Increment(ref fetchCount);
-            if (fetch == 1)
-            {
-                firstFetchCaptured.TrySetResult();
-                await releaseFirstFetch.Task.WaitAsync(cancellationToken);
-            }
-
-            return CreateOffsetFetchResponse((partition.Partition, fetch * 10L));
-        }
+        brokerOffset = -1;
+        await Assert.That(await consumer.GetCommittedOffsetAsync(partition)).IsNull();
     }
 
     [Test]

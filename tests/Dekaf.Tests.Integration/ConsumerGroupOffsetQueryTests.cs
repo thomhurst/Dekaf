@@ -1,4 +1,5 @@
 using Dekaf.Admin;
+using Dekaf.Consumer;
 using Dekaf.Errors;
 
 namespace Dekaf.Tests.Integration;
@@ -76,5 +77,50 @@ public sealed class ConsumerGroupOffsetQueryTests(KafkaTestContainer kafka) : Ka
         IReadOnlyDictionary<string, ConsumerGroupOffsetsResult> stable = await pending;
         await Assert.That(stable[group].Offsets[new(topic, 0)].Offset).IsEqualTo(commit ? after : before);
         await Assert.That(stable[group].Offsets[new(topic, 0)].ErrorCode).IsEqualTo(Protocol.ErrorCode.None);
+    }
+
+    [Test]
+    public async Task GetCommittedOffsetAsync_OffsetChangedByOtherClients_ReturnsCurrentOffset(CancellationToken cancellationToken)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string group = $"committed-offset-{Guid.NewGuid():N}";
+        var partition = new TopicPartition(topic, 0);
+        await using IAdminClient admin = Kafka.CreateAdminClient().WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
+        await WaitForGroupCoordinatorAsync(admin, group, cancellationToken);
+        await using IKafkaConsumer<string, string> committer = await CreateManualCommitConsumerAsync(group, cancellationToken);
+        await using IKafkaConsumer<string, string> reader = await CreateManualCommitConsumerAsync(group, cancellationToken);
+
+        await committer.CommitAsync([new TopicPartitionOffset(topic, 0, 3)], cancellationToken);
+        await Assert.That(await reader.GetCommittedOffsetAsync(partition, cancellationToken)).IsEqualTo(3);
+
+        await committer.CommitAsync([new TopicPartitionOffset(topic, 0, 7)], cancellationToken);
+        await Assert.That(await reader.GetCommittedOffsetAsync(partition, cancellationToken)).IsEqualTo(7);
+
+        await using Producer.IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithTransactionalId($"committed-offset-txn-{Guid.NewGuid():N}")
+            .BuildAsync(cancellationToken);
+        await producer.InitTransactionsAsync(cancellationToken);
+        await using (Producer.ITransaction<string, string> transaction = producer.BeginTransaction())
+        {
+            await transaction.SendOffsetsToTransactionAsync([new TopicPartitionOffset(topic, 0, 9)], group, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        await Assert.That(await reader.GetCommittedOffsetAsync(partition, cancellationToken)).IsEqualTo(9);
+
+        await admin.AlterConsumerGroupOffsetsAsync(group, [new TopicPartitionOffset(topic, 0, 1)], cancellationToken);
+        await Assert.That(await reader.GetCommittedOffsetAsync(partition, cancellationToken)).IsEqualTo(1);
+    }
+
+    private ValueTask<IKafkaConsumer<string, string>> CreateManualCommitConsumerAsync(
+        string group,
+        CancellationToken cancellationToken)
+    {
+        return Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId(group)
+            .WithOffsetCommitMode(OffsetCommitMode.Manual)
+            .BuildAsync(cancellationToken);
     }
 }

@@ -39,8 +39,8 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
         // competes for CI runner resources. Include this delivered record in both wave counts.
         await producer.ProduceAsync(topic, "warmup", "warmup", CancellationToken.None);
 
-        // Read fresh broker offsets without advancing the hosted consumer or triggering
-        // an explicit or shutdown commit. GetCommittedOffsetAsync on a consumer caches results.
+        // Read broker offsets without advancing the hosted consumer or triggering an explicit or
+        // shutdown commit.
         await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
 
         HostApplicationBuilder builder = Host.CreateApplicationBuilder();

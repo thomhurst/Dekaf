@@ -460,6 +460,11 @@ public interface IConsumerPositions
     /// <summary>
     /// Gets the committed offset for a partition.
     /// </summary>
+    /// <remarks>
+    /// The method asks the group coordinator on each call, so the result includes commits by other
+    /// consumers, transactions and admin clients. It is <see langword="null"/> when the partition
+    /// has no committed offset or the consumer has no group ID.
+    /// </remarks>
     /// <exception cref="KafkaTimeoutException">
     /// The operation exceeds <see cref="ConsumerOptions.DefaultApiTimeoutMs"/>.
     /// </exception>

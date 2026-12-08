@@ -270,7 +270,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         SetupOffsetFetch(firstErrorCode: ErrorCode.UnknownMemberId);
 
         // The fetch is fenced; its recovery rejoins and reports the loss, and the listener
-        // fetches committed offsets itself, as GetCommittedOffsetAsync does on a cache miss.
+        // fetches committed offsets itself, as GetCommittedOffsetAsync does.
         await coordinator.FetchOffsetsAsync([new TopicPartition("test-topic", 1)], CancellationToken.None);
 
         await Assert.That(nestedFetchFailure).IsNull();

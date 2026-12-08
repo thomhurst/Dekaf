@@ -75,7 +75,7 @@ public interface IRebalanceConsumer
     /// <summary>Stores an offset for the automatic commit loop.</summary>
     void StoreOffset(TopicPartitionOffset offset);
 
-    /// <summary>Gets the committed offset for a partition.</summary>
+    /// <summary>Gets the committed offset for a partition from the group coordinator.</summary>
     ValueTask<long?> GetCommittedOffsetAsync(
         TopicPartition partition,
         CancellationToken cancellationToken = default);
