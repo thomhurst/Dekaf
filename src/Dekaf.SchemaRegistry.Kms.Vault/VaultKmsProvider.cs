@@ -259,8 +259,8 @@ public sealed class VaultKmsProvider : ISchemaRegistryKmsProvider
 
     private static SchemaRegistryKmsFailure ClassifyUnwrapFailure(Exception exception)
     {
-        // The client throws FormatException for a wrapped key that is not Transit ciphertext.
-        return exception is VaultCiphertextRejectedException or FormatException
+        // Any other FormatException is about Vault's response, for example plaintext that is not Base64.
+        return exception is VaultCiphertextRejectedException or VaultCiphertextFormatException
             ? SchemaRegistryKmsFailure.InvalidKeyMaterial
             : SchemaRegistryKmsFailures.Classify(exception, static _ => null);
     }

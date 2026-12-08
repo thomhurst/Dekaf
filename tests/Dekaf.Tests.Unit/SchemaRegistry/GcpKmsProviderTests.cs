@@ -221,6 +221,7 @@ public class GcpKmsProviderTests
 
         await Assert.That(exception!.Message).IsEqualTo("Google Cloud KMS unwrap failed.");
         await Assert.That(exception.Message).DoesNotContain("sensitive");
+        await client.Received(2).DecryptAsync(Arg.Any<DecryptRequest>(), Arg.Any<CancellationToken>());
     }
 
     [Test]

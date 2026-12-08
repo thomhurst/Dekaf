@@ -36,6 +36,7 @@ namespace Dekaf.Tests.Unit.SchemaRegistry;
 public sealed class SchemaRegistryKmsFailureTests
 {
     private const string Sensitive = "sensitive";
+    private const string GcpKeyId = "projects/p/locations/l/keyRings/r/cryptoKeys/k";
     private static readonly byte[] s_wrappedKey = "vault:v1:wrapped"u8.ToArray();
 
     public enum Outcome
@@ -150,6 +151,28 @@ public sealed class SchemaRegistryKmsFailureTests
     }
 
     [Test]
+    public async Task Gcp_RequestDamagedOnce_IsSentAgain()
+    {
+        // Cloud KMS reports a checksum mismatch with the same status as a wrapped key that it cannot decrypt.
+        KeyManagementServiceClient client = Substitute.For<KeyManagementServiceClient>();
+        client.DecryptAsync(Arg.Any<GcpDecryptRequest>(), Arg.Any<CancellationToken>()).Returns(
+            _ => Task.FromException<GcpDecryptResponse>(Rpc(StatusCode.InvalidArgument)),
+            _ => Task.FromResult(new GcpDecryptResponse
+            {
+                Plaintext = Google.Protobuf.ByteString.CopyFromUtf8("123456789"),
+                // The standard check value of CRC-32C.
+                PlaintextCrc32C = 0xE3069283
+            }));
+        var provider = new GcpKmsProvider(client);
+        var key = new SchemaRegistryKmsKeyReference { KmsType = provider.Type, KmsKeyId = GcpKeyId };
+
+        byte[] material = await provider.UnwrapKeyAsync(s_wrappedKey, key);
+
+        await Assert.That(material).IsEquivalentTo("123456789"u8.ToArray());
+        await client.Received(2).DecryptAsync(Arg.Any<GcpDecryptRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
     public async Task Gcp_CorruptedResponse_IsReadAgain()
     {
         var response = new GcpDecryptResponse
@@ -218,6 +241,8 @@ public sealed class SchemaRegistryKmsFailureTests
     [Arguments(400, "", Outcome.Stops)]
     [Arguments(400, "<html>Bad Request</html>", Outcome.Stops)]
     [Arguments(200, "<html>", Outcome.Stops)]
+    // The response is damaged, not the wrapped key.
+    [Arguments(200, "{\"data\":{\"plaintext\":\"!\"}}", Outcome.Stops)]
     public async Task Vault_DecryptResponse(int status, string body, Outcome expected)
     {
         await AssertOutcomeAsync(
@@ -315,7 +340,7 @@ public sealed class SchemaRegistryKmsFailureTests
     {
         KeyManagementServiceClient client = Substitute.For<KeyManagementServiceClient>();
         client.DecryptAsync(Arg.Any<GcpDecryptRequest>(), Arg.Any<CancellationToken>()).Returns(_ => response);
-        return FailUnwrapAsync(new GcpKmsProvider(client), "projects/p/locations/l/keyRings/r/cryptoKeys/k");
+        return FailUnwrapAsync(new GcpKmsProvider(client), GcpKeyId);
     }
 
     private static Task<SchemaRegistryKmsException> FailVaultUnwrapAsync(

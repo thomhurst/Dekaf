@@ -234,7 +234,7 @@ A record whose key or value cannot be deserialized never reaches `ProcessAsync`.
 
 - The record is moved at the first failure. `MaxFailures`, the `IRetryPolicy`, retry topics, and `ShouldDeadLetter` of a custom policy do not apply, because the same bytes fail again. The policy still chooses the topic.
 - `OnErrorAsync` receives a `RecordDeserializationException` and a `null` result. If the DLQ write fails, `OnDeadLetterRoutingFailedAsync` and `GetFailureDispositionAsync` are called as usual, with a record whose key and value are the default values of their types.
-- A failure that the record did not cause, such as a network error, a timeout, an unavailable Schema Registry or KMS, or a rejected OAuth token request, does not move the record. With or without a DLQ, the service [polls again after a backoff](share-consumers.md#hosted-polling-retries) if the error is [temporary](#records-that-cannot-be-deserialized), and stops otherwise.
+- A failure that the record did not cause, such as a network error, a timeout, an unavailable Schema Registry or KMS, or a rejected OAuth token request, does not move the record. With or without a DLQ, the service [polls again after a backoff](share-consumers.md#hosted-polling-retries) if the error is [temporary](#records-that-cannot-be-deserialized), and stops otherwise. Each attempt releases the record and increases its delivery count. In a long outage the record can reach the group's delivery limit (`share.delivery.count.limit`, default 5). The broker then stops delivering it, and writes it to the [broker's dead-letter topic](share-consumers.md#broker-dead-letter-queues-kip-1191) if the group has one.
 
 ## Topic Provisioning
 

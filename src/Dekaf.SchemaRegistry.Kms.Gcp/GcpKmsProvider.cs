@@ -130,15 +130,20 @@ public sealed class GcpKmsProvider : ISchemaRegistryKmsProvider
         CryptoKeyName keyName = ResolveKeyName(keyReference);
         try
         {
-            var request = new DecryptRequest
+            DecryptResponse response;
+            try
             {
-                Name = keyName.ToString(),
-                Ciphertext = UnsafeByteOperations.UnsafeWrap(encryptedKeyMaterial),
-                CiphertextCrc32C = GcpCrc32C.Compute(encryptedKeyMaterial.Span)
-            };
-            DecryptResponse response = await _client
-                .DecryptAsync(request, cancellationToken)
-                .ConfigureAwait(false);
+                response = await SendDecryptAsync(keyName, encryptedKeyMaterial, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (RpcException ex) when (ex.StatusCode == StatusCode.InvalidArgument)
+            {
+                // Cloud KMS also answers this when the request was damaged on the way and its checksum does not
+                // match. Google recommends a limited retry, so only a second rejection is blamed on the wrapped key.
+                response = await SendDecryptAsync(keyName, encryptedKeyMaterial, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
             return CopyVerifyAndClearMaterial(
                 response.Plaintext,
                 response.PlaintextCrc32C,
@@ -156,6 +161,20 @@ public sealed class GcpKmsProvider : ISchemaRegistryKmsProvider
         {
             throw new SchemaRegistryKmsException("Google Cloud KMS unwrap failed.", ClassifyUnwrapFailure(ex));
         }
+    }
+
+    private Task<DecryptResponse> SendDecryptAsync(
+        CryptoKeyName keyName,
+        ReadOnlyMemory<byte> encryptedKeyMaterial,
+        CancellationToken cancellationToken)
+    {
+        var request = new DecryptRequest
+        {
+            Name = keyName.ToString(),
+            Ciphertext = UnsafeByteOperations.UnsafeWrap(encryptedKeyMaterial),
+            CiphertextCrc32C = GcpCrc32C.Compute(encryptedKeyMaterial.Span)
+        };
+        return _client.DecryptAsync(request, cancellationToken);
     }
 
     private static SchemaRegistryKmsFailure ClassifyUnwrapFailure(RpcException exception)

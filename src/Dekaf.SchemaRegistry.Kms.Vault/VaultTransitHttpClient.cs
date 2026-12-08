@@ -272,6 +272,10 @@ public sealed class VaultAppRoleTokenProvider : IVaultTokenProvider
 internal sealed class VaultCiphertextRejectedException(HttpStatusCode statusCode)
     : HttpRequestException($"Vault request failed with HTTP status {(int)statusCode}.", null, statusCode);
 
+/// <summary>Tells a wrapped key that is not Transit ciphertext from a response that cannot be decoded.</summary>
+internal sealed class VaultCiphertextFormatException()
+    : FormatException("Vault ciphertext is not valid ASCII Transit ciphertext.");
+
 /// <summary>
 /// Calls the HashiCorp Vault Transit HTTP API.
 /// </summary>
@@ -717,7 +721,7 @@ public sealed class VaultTransitHttpClient : IVaultTransitClient
         {
             if (value is < 0x20 or > 0x7e or (byte)'"' or (byte)'\\')
             {
-                throw new FormatException("Vault ciphertext is not valid ASCII Transit ciphertext.");
+                throw new VaultCiphertextFormatException();
             }
         }
 
