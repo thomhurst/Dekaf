@@ -10,6 +10,7 @@ using Dekaf.Retry;
 using Dekaf.SchemaRegistry;
 using Dekaf.Serialization;
 using Dekaf.ShareConsumer;
+using Dekaf.Tests.Unit.SchemaRegistry;
 using NSubstitute;
 
 namespace Dekaf.Tests.Unit.Hosting;
@@ -165,6 +166,9 @@ public sealed partial class KafkaShareConsumerServiceTests
     [Arguments("refused", true)]
     [Arguments("timeout", true)]
     [Arguments("unauthorized", false)]
+    [Arguments("token unavailable", true)]
+    [Arguments("token rejected", false)]
+    [Arguments("token html", false)]
     public async Task DependencyFailure_IsNotDeadLettered_AndTransientOneRestartsPoll(string kind, bool transient)
     {
         // An unavailable schema registry would otherwise move every readable record.
@@ -173,7 +177,8 @@ public sealed partial class KafkaShareConsumerServiceTests
             "unavailable" => new SchemaRegistryException(503, "registry unavailable"),
             "refused" => new HttpRequestException(HttpRequestError.ConnectionError, "refused", new SocketException()),
             "timeout" => new TimeoutException("registry timed out"),
-            _ => new SchemaRegistryException(401, "unauthorized")
+            "unauthorized" => new SchemaRegistryException(401, "unauthorized"),
+            _ => await SchemaRegistryTokenFailureTests.GetFailureAsync(kind["token ".Length..])
         };
         RecordDeserializationException failure = Undeserializable(0, cause);
         var consumer = new TestConsumer(Record(0), Record(1)) { Undeserializable = { [0] = failure } };

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -11,6 +12,7 @@ using Dekaf.Protocol;
 using Dekaf.Protocol.Records;
 using Dekaf.SchemaRegistry;
 using Dekaf.Serialization;
+using Dekaf.Tests.Unit.SchemaRegistry;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 
@@ -119,14 +121,20 @@ public sealed partial class KafkaConsumerServiceTests
     }
 
     [Test]
-    [Arguments(401)]
-    [Arguments(403)]
-    [Arguments(404)]
-    public async Task UndeserializableRecord_DependencyFailureNeedsOperator_FaultsServiceWithoutRouting(int errorCode)
+    [Arguments("401")]
+    [Arguments("403")]
+    [Arguments("404")]
+    [Arguments("token rejected")]
+    [Arguments("token html")]
+    public async Task UndeserializableRecord_DependencyFailureNeedsOperator_FaultsServiceWithoutRouting(string failure)
     {
+        Exception cause = failure.StartsWith("token ", StringComparison.Ordinal)
+            ? await SchemaRegistryTokenFailureTests.GetFailureAsync(failure["token ".Length..])
+            : new SchemaRegistryException(int.Parse(failure, CultureInfo.InvariantCulture), "refused");
+
         // Wrong credentials or a wrong URL would otherwise move every readable record to the dead-letter topic.
         IKafkaConsumer<string, string> consumer = CreateConsumerReading(
-            CreateMalformed(41, new SchemaRegistryException(errorCode, "refused")), CreateResult("orders", 0, 42));
+            CreateMalformed(41, cause), CreateResult("orders", 0, 42));
         IKafkaProducer<byte[]?, byte[]?> producer = CreateRoutingProducer();
         await using var service = new UndeserializableService(consumer, new DeadLetterOptions(), options: s_fastRestartOptions);
         SetDlqProducer(service, producer);
@@ -144,10 +152,13 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     [MatrixDataSource]
     public async Task TransientDependencyFailure_RecordIsReadAgain_NotSkippedCommittedOrRouted(
-        [Matrix("unavailable", "refused", "timeout")] string failure, [Matrix(true, false)] bool deadLetterQueue)
+        [Matrix("unavailable", "refused", "timeout", "token unavailable")] string failure, [Matrix(true, false)] bool deadLetterQueue)
     {
         IKafkaConsumer<string, string> consumer = CreateConsumerReading(
-            CreateTransientReadFailure(failure), CreateResult("orders", 0, 41));
+            failure == "token unavailable"
+                ? CreateMalformed(41, await SchemaRegistryTokenFailureTests.GetFailureAsync("unavailable"))
+                : CreateTransientReadFailure(failure),
+            CreateResult("orders", 0, 41));
         IKafkaProducer<byte[]?, byte[]?> producer = CreateRoutingProducer();
         await using var service = new UndeserializableService(
             consumer, deadLetterQueue ? new DeadLetterOptions() : null, options: s_fastRestartOptions);

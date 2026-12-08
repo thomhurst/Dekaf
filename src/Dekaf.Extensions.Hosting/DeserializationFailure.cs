@@ -8,7 +8,7 @@ namespace Dekaf.Extensions.Hosting;
 internal static class DeserializationFailure
 {
     /// <summary>
-    /// False when a dependency of the deserializer failed (network, timeout, schema registry), so that
+    /// False when a dependency of the deserializer failed (network, timeout, schema registry, login), so that
     /// the same record may be readable later. A plain <see cref="IOException"/> does not count as one:
     /// parsers throw it for truncated or invalid payloads, for example Google.Protobuf's
     /// InvalidProtocolBufferException.
@@ -35,6 +35,7 @@ internal static class DeserializationFailure
             or TimeoutException
             or OperationCanceledException
             or KafkaTimeoutException
+            or AuthenticationException
             or KafkaException { IsRetriable: true }
             or IRecordIndependentFailure { IsRecordIndependent: true })
         {
