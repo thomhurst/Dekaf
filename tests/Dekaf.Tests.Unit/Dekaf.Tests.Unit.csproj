@@ -11,6 +11,11 @@
       have this effect.
     -->
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <!--
+      BenchmarkDotNet rewrites the compiled assembly to prepare benchmark methods, which corrupts string
+      literals that contain an unpaired surrogate. These tests only inspect job selection and never run a benchmark.
+    -->
+    <BenchmarkDotNetShouldWeaveAssemblies>false</BenchmarkDotNetShouldWeaveAssemblies>
   </PropertyGroup>
 
   <ItemGroup>
@@ -62,6 +67,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="BenchmarkDotNet" />
     <PackageReference Include="Google.Protobuf" />
     <PackageReference Include="Grpc.Tools" PrivateAssets="All" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
