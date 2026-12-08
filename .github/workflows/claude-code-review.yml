@@ -107,7 +107,7 @@ jobs:
             - When you do find an issue, suggest a concrete better approach and explain WHY it is better, not just WHAT to change.
             - Review this exact head even when the change is trivial, the PR is a draft, or an earlier review exists.
             - Compare previous PR comments with the current code to see whether findings have been addressed.
-            - Return your Markdown explanation in the structured output's review field. End it with exactly one literal verdict marker on its own line, outside any code fence. Use `<!-- REVIEW_VERDICT: BLOCKING -->` for an actionable blocking finding and `<!-- REVIEW_VERDICT: CLEAR -->` when there are none.
+            - Return your Markdown explanation in the structured output's review field, and close every code fence in it. Set the verdict field to `BLOCKING` for an actionable blocking finding and to `CLEAR` when there are none. Do not write a verdict marker in the review; the publishing job adds it from the verdict field.
             - When you find issues, ALWAYS suggest better approaches or architectural improvements, not just minor optimizations.
             - Focus on:
               * Design patterns that could be improved
@@ -118,7 +118,7 @@ jobs:
             - Always explain WHY the suggested approach is better, not just WHAT to change.
           claude_args: |
             --allowedTools "Read,Glob,Grep,Bash(gh pr view:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*)"
-            --json-schema '{"type":"object","properties":{"review":{"type":"string"}},"required":["review"],"additionalProperties":false}'
+            --json-schema '{"type":"object","properties":{"review":{"type":"string"},"verdict":{"type":"string","enum":["CLEAR","BLOCKING"]}},"required":["review","verdict"],"additionalProperties":false}'
           allowed_bots: "dependabot[bot]"
 
   claude-review:
@@ -140,5 +140,6 @@ jobs:
           PR_NUMBER: ${{ needs.target.outputs.number }}
           REVIEW_HEAD_SHA: ${{ needs.target.outputs.head }}
           REVIEW_RECEIPT: ${{ runner.temp }}/claude-review-${{ github.run_id }}-${{ github.run_attempt }}.json
-          REVIEW_BODY: ${{ fromJSON(needs.review.outputs.result).review }}
-        run: .github/scripts/pr-review-comment.sh "$REVIEW_BODY"
+          # Can be empty or malformed. The helper reports those cases.
+          REVIEW_RESULT: ${{ needs.review.outputs.result }}
+        run: .github/scripts/pr-review-comment.sh "$REVIEW_RESULT"

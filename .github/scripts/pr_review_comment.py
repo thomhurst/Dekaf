@@ -9,6 +9,33 @@ import subprocess
 import sys
 
 
+# At least as broad as the marker pattern in scripts/AssertPrGreenReviewHeuristics.ps1,
+# which ignores case and accepts indentation and line breaks inside the comment.
+MARKER_IN_TEXT = re.compile(r'^[^\S\n]*<!--\s*REVIEW_VERDICT:\s*[^\n]*?\s*-->[^\S\n]*$', re.IGNORECASE | re.MULTILINE)
+
+
+def review_body(output):
+    """Build the comment from the structured output. Only its verdict field decides the marker."""
+    if not output.strip():
+        raise ValueError('no review was produced: the review action returned no structured output '
+                         '(see the review job for the reason)')
+    try:
+        data = json.loads(output)
+    except json.JSONDecodeError:
+        raise ValueError('the review action returned structured output that is not JSON') from None
+    if not isinstance(data, dict) or not isinstance(data.get('review'), str):
+        raise ValueError('the structured output has no review text')
+    if data.get('verdict') not in ('CLEAR', 'BLOCKING'):
+        raise ValueError('the structured output has no CLEAR or BLOCKING verdict')
+    review = '\n'.join(data['review'].splitlines())
+    # Removing a marker can join the text around it into another one.
+    while MARKER_IN_TEXT.search(review):
+        review = MARKER_IN_TEXT.sub('', review)
+    if not review.strip():
+        raise ValueError('the structured output has no review text')
+    return f'{review.rstrip()}\n\n<!-- REVIEW_VERDICT: {data["verdict"]} -->'
+
+
 def verdict(body):
     lines = body.rstrip().splitlines()
     marker = re.fullmatch(r'<!-- REVIEW_VERDICT: (CLEAR|BLOCKING) -->', lines[-1]) if lines else None
@@ -81,9 +108,9 @@ def main():
         return
     # An unsuccessful final attempt must not reuse an earlier successful receipt.
     receipt.unlink(missing_ok=True)
-    body = sys.argv[2] if len(sys.argv) == 3 and sys.argv[1] == 'post' else ''
+    body = review_body(sys.argv[2] if len(sys.argv) == 3 and sys.argv[1] == 'post' else '')
     result = verdict(body)
-    # Keep the original Markdown intact and bind the public evidence to this run.
+    # Bind the public evidence to this run.
     body = review_binding() + '\n\n' + body
     posted = subprocess.run(['gh', 'pr', 'comment', pr, '--repo', repo, '--body', body],
                             check=True, capture_output=True, text=True)
