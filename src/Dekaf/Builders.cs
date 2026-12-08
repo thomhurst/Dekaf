@@ -3385,6 +3385,39 @@ public sealed class ConsumerBuilder<TKey, TValue>
         ? null
         : string.Join(",", _bootstrapServers);
 
+    /// <summary>
+    /// Returns the settings an in-memory replacement keeps. Does not validate connection settings,
+    /// which the replacement does not use.
+    /// </summary>
+    internal ConsumerRegistrationConfiguration GetRegistrationConfiguration()
+    {
+        List<IRebalanceListener> listeners = [];
+        if (_rebalanceListener is not null)
+        {
+            listeners.Add(_rebalanceListener);
+        }
+
+        if (_additionalRebalanceListeners is not null)
+        {
+            listeners.AddRange(_additionalRebalanceListeners);
+        }
+
+        return new ConsumerRegistrationConfiguration
+        {
+            GroupId = _groupId,
+            GroupInstanceId = _groupInstanceId,
+            AutoOffsetReset = _autoOffsetReset,
+            AutoOffsetResetDuration = _autoOffsetResetDuration,
+            OffsetCommitMode = _offsetCommitMode,
+            EnableAutoOffsetStore = _enableAutoOffsetStore,
+            OffsetStoreTiming = _offsetStoreTiming,
+            IsolationLevel = _isolationLevel,
+            RebalanceListeners = listeners,
+            Topics = [.. _topicsToSubscribe],
+            TopicPattern = _topicPatternToSubscribe
+        };
+    }
+
     internal IKafkaConsumer<TKey, TValue> BuildForServiceProvider(
         ILoggerFactory? loggerFactory,
         IReadOnlyList<IConsumerInterceptor<TKey, TValue>>? globalInterceptors)

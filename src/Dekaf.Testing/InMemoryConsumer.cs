@@ -21,7 +21,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     IConsumerPartitions,
     IConsumerOffsets,
     IConsumerBatchOffsetStore,
-    IConsumerOffsetStoreTimingConfiguration
+    IConsumerOffsetStoreTimingConfiguration,
+    IInMemoryConsumerSubscription
 {
     private readonly record struct SnapshotPartitionBound(
         TopicPartition Partition,

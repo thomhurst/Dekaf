@@ -181,6 +181,31 @@ services.AddDekafInMemory(options =>
 });
 ```
 
+Consumers registered with `AddConsumer` or `AddConsumerService` keep these builder settings, including keyed and hosted registrations:
+
+- the subscription from `SubscribeTo` or `SubscribeToPattern`
+- the group ID and group instance ID
+- the offset reset policy and its duration
+- the offset commit mode, automatic offset storage and offset store timing
+- the isolation level
+- listeners added with `WithRebalanceListener(IRebalanceListener)` and `AddRebalanceListener`
+
+Other builder settings, including deserializers and `IConsumerAwareRebalanceListener`, are not used. A consumer with a configured subscription joins its group when it is resolved from the container.
+
+To override these settings in a test, register an `InMemoryConsumerOptions` before or after `AddDekafInMemory()`. Every consumer then uses those options instead of its builder settings, and you must call `Subscribe` yourself, because the builder's subscription is not applied either:
+
+```csharp
+using Dekaf.Consumer;
+using Dekaf.Testing;
+
+services.AddSingleton(new InMemoryConsumerOptions
+{
+    GroupId = "orders-test",
+    AutoOffsetReset = AutoOffsetReset.Earliest
+});
+services.AddDekafInMemory();
+```
+
 Register `ISerializer<T>` and `IDeserializer<T>` in DI when your application uses custom payload types. Built-in Dekaf serializers are used automatically for common primitive types.
 
 ## Partitioning
