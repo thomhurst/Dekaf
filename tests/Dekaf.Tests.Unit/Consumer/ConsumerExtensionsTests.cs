@@ -2,6 +2,8 @@ using Dekaf.Consumer;
 
 namespace Dekaf.Tests.Unit.Consumer;
 
+// Call the operators as static methods. For a call without a cancellation token, such as
+// source.Where(predicate), C# can choose the System.Linq.AsyncEnumerable method of the same name.
 public sealed class ConsumerExtensionsTests
 {
     #region Where
@@ -12,7 +14,7 @@ public sealed class ConsumerExtensionsTests
         IAsyncEnumerable<ConsumeResult<string, string>> source = CreateResults(("topic", 0, 0), ("topic", 0, 1), ("topic", 0, 2));
 
         var results = new List<ConsumeResult<string, string>>();
-        await foreach (ConsumeResult<string, string> item in source.Where(r => r.Offset % 2 == 0))
+        await foreach (ConsumeResult<string, string> item in ConsumerExtensions.Where(source, r => r.Offset % 2 == 0))
         {
             results.Add(item);
         }
@@ -28,7 +30,7 @@ public sealed class ConsumerExtensionsTests
         IAsyncEnumerable<ConsumeResult<string, string>> source = CreateResults(("topic", 0, 0), ("topic", 0, 1));
 
         var results = new List<ConsumeResult<string, string>>();
-        await foreach (ConsumeResult<string, string> item in source.Where(_ => false))
+        await foreach (ConsumeResult<string, string> item in ConsumerExtensions.Where(source, _ => false))
         {
             results.Add(item);
         }
@@ -43,7 +45,7 @@ public sealed class ConsumerExtensionsTests
 
         await Assert.ThrowsAsync<ArgumentNullException>(async () =>
         {
-            await foreach (ConsumeResult<string, string> _ in source!.Where(_ => true))
+            await foreach (ConsumeResult<string, string> _ in ConsumerExtensions.Where(source!, _ => true))
             {
             }
         });
@@ -57,7 +59,7 @@ public sealed class ConsumerExtensionsTests
 
         await Assert.ThrowsAsync<ArgumentNullException>(async () =>
         {
-            await foreach (ConsumeResult<string, string> _ in source.Where(predicate))
+            await foreach (ConsumeResult<string, string> _ in ConsumerExtensions.Where(source, predicate))
             {
             }
         });
@@ -70,7 +72,8 @@ public sealed class ConsumerExtensionsTests
         var filteredOffsets = new List<long>();
         var yieldedOffsets = new List<long>();
 
-        await foreach (ConsumeResult<string, string> item in source.Where(
+        await foreach (ConsumeResult<string, string> item in ConsumerExtensions.Where(
+            source,
             result => result.Offset % 2 == 0,
             result =>
             {
@@ -99,7 +102,8 @@ public sealed class ConsumerExtensionsTests
 
         async Task EnumerateAsync()
         {
-            await foreach (ConsumeResult<string, string> _ in source.Where(
+            await foreach (ConsumeResult<string, string> _ in ConsumerExtensions.Where(
+                source,
                 _ => false,
                 async _ =>
                 {
@@ -128,7 +132,8 @@ public sealed class ConsumerExtensionsTests
 
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
         {
-            await foreach (ConsumeResult<string, string> _ in source.Where(
+            await foreach (ConsumeResult<string, string> _ in ConsumerExtensions.Where(
+                source,
                 _ => false,
                 _ => ValueTask.FromException(failure)))
             {
@@ -144,7 +149,7 @@ public sealed class ConsumerExtensionsTests
 
         await Assert.ThrowsAsync<ArgumentNullException>(async () =>
         {
-            await foreach (ConsumeResult<string, string> _ in source.Where(_ => true, onFiltered))
+            await foreach (ConsumeResult<string, string> _ in ConsumerExtensions.Where(source, _ => true, onFiltered))
             {
             }
         });
@@ -160,7 +165,7 @@ public sealed class ConsumerExtensionsTests
         IAsyncEnumerable<ConsumeResult<string, string>> source = CreateResults(("topic", 0, 10), ("topic", 0, 20));
 
         var results = new List<long>();
-        await foreach (long offset in source.Select(r => r.Offset))
+        await foreach (long offset in ConsumerExtensions.Select(source, r => r.Offset))
         {
             results.Add(offset);
         }
@@ -177,7 +182,7 @@ public sealed class ConsumerExtensionsTests
 
         await Assert.ThrowsAsync<ArgumentNullException>(async () =>
         {
-            await foreach (long _ in source!.Select(r => r.Offset))
+            await foreach (long _ in ConsumerExtensions.Select(source!, r => r.Offset))
             {
             }
         });
@@ -190,7 +195,7 @@ public sealed class ConsumerExtensionsTests
 
         await Assert.ThrowsAsync<ArgumentNullException>(async () =>
         {
-            await foreach (long _ in source.Select<string, string, long>(null!))
+            await foreach (long _ in ConsumerExtensions.Select<string, string, long>(source, null!))
             {
             }
         });
@@ -206,7 +211,7 @@ public sealed class ConsumerExtensionsTests
         IAsyncEnumerable<ConsumeResult<string, string>> source = CreateResults(("topic", 0, 0), ("topic", 0, 1), ("topic", 0, 2), ("topic", 0, 3));
 
         var results = new List<ConsumeResult<string, string>>();
-        await foreach (ConsumeResult<string, string> item in source.Take(2))
+        await foreach (ConsumeResult<string, string> item in ConsumerExtensions.Take(source, 2))
         {
             results.Add(item);
         }
@@ -222,7 +227,7 @@ public sealed class ConsumerExtensionsTests
         IAsyncEnumerable<ConsumeResult<string, string>> source = CreateResults(("topic", 0, 0), ("topic", 0, 1));
 
         var results = new List<ConsumeResult<string, string>>();
-        await foreach (ConsumeResult<string, string> item in source.Take(0))
+        await foreach (ConsumeResult<string, string> item in ConsumerExtensions.Take(source, 0))
         {
             results.Add(item);
         }
@@ -236,7 +241,7 @@ public sealed class ConsumerExtensionsTests
         IAsyncEnumerable<ConsumeResult<string, string>> source = CreateResults(("topic", 0, 0), ("topic", 0, 1));
 
         var results = new List<ConsumeResult<string, string>>();
-        await foreach (ConsumeResult<string, string> item in source.Take(100))
+        await foreach (ConsumeResult<string, string> item in ConsumerExtensions.Take(source, 100))
         {
             results.Add(item);
         }
@@ -319,7 +324,7 @@ public sealed class ConsumerExtensionsTests
         IAsyncEnumerable<ConsumeResult<string, string>> source = CreateResults(("topic", 0, 0), ("topic", 0, 1), ("topic", 0, 2), ("topic", 0, 3));
 
         var results = new List<ConsumeResult<string, string>>();
-        await foreach (ConsumeResult<string, string> item in source.SkipWhile(r => r.Offset < 2))
+        await foreach (ConsumeResult<string, string> item in ConsumerExtensions.SkipWhile(source, r => r.Offset != 2))
         {
             results.Add(item);
         }
@@ -335,7 +340,7 @@ public sealed class ConsumerExtensionsTests
         IAsyncEnumerable<ConsumeResult<string, string>> source = CreateResults(("topic", 0, 0), ("topic", 0, 1));
 
         var results = new List<ConsumeResult<string, string>>();
-        await foreach (ConsumeResult<string, string> item in source.SkipWhile(_ => true))
+        await foreach (ConsumeResult<string, string> item in ConsumerExtensions.SkipWhile(source, _ => true))
         {
             results.Add(item);
         }
@@ -349,7 +354,7 @@ public sealed class ConsumerExtensionsTests
         IAsyncEnumerable<ConsumeResult<string, string>> source = CreateResults(("topic", 0, 0), ("topic", 0, 1));
 
         var results = new List<ConsumeResult<string, string>>();
-        await foreach (ConsumeResult<string, string> item in source.SkipWhile(_ => false))
+        await foreach (ConsumeResult<string, string> item in ConsumerExtensions.SkipWhile(source, _ => false))
         {
             results.Add(item);
         }
@@ -367,7 +372,7 @@ public sealed class ConsumerExtensionsTests
         IAsyncEnumerable<ConsumeResult<string, string>> source = CreateResults(("topic", 0, 0), ("topic", 0, 1), ("topic", 0, 2), ("topic", 0, 3));
 
         var results = new List<ConsumeResult<string, string>>();
-        await foreach (ConsumeResult<string, string> item in source.TakeWhile(r => r.Offset < 2))
+        await foreach (ConsumeResult<string, string> item in ConsumerExtensions.TakeWhile(source, r => r.Offset != 2))
         {
             results.Add(item);
         }
@@ -383,7 +388,7 @@ public sealed class ConsumerExtensionsTests
         IAsyncEnumerable<ConsumeResult<string, string>> source = CreateResults(("topic", 0, 0), ("topic", 0, 1));
 
         var results = new List<ConsumeResult<string, string>>();
-        await foreach (ConsumeResult<string, string> item in source.TakeWhile(_ => true))
+        await foreach (ConsumeResult<string, string> item in ConsumerExtensions.TakeWhile(source, _ => true))
         {
             results.Add(item);
         }
@@ -397,12 +402,34 @@ public sealed class ConsumerExtensionsTests
         IAsyncEnumerable<ConsumeResult<string, string>> source = CreateResults(("topic", 0, 0), ("topic", 0, 1));
 
         var results = new List<ConsumeResult<string, string>>();
-        await foreach (ConsumeResult<string, string> item in source.TakeWhile(_ => false))
+        await foreach (ConsumeResult<string, string> item in ConsumerExtensions.TakeWhile(source, _ => false))
         {
             results.Add(item);
         }
 
         await Assert.That(results).Count().IsEqualTo(0);
+    }
+
+    #endregion
+
+    #region Chaining
+
+    [Test]
+    public async Task Where_ThenTake_ReturnsFirstNMatchingItems()
+    {
+        IAsyncEnumerable<ConsumeResult<string, string>> source = CreateResults(
+            ("topic", 0, 0), ("topic", 0, 1), ("topic", 0, 2), ("topic", 0, 3), ("topic", 0, 4));
+        IAsyncEnumerable<ConsumeResult<string, string>> filtered = ConsumerExtensions.Where(source, r => r.Offset % 2 == 0);
+
+        var results = new List<ConsumeResult<string, string>>();
+        await foreach (ConsumeResult<string, string> item in ConsumerExtensions.Take(filtered, 2))
+        {
+            results.Add(item);
+        }
+
+        await Assert.That(results).Count().IsEqualTo(2);
+        await Assert.That(results[0].Offset).IsEqualTo(0);
+        await Assert.That(results[1].Offset).IsEqualTo(2);
     }
 
     #endregion
@@ -414,10 +441,9 @@ public sealed class ConsumerExtensionsTests
     {
         foreach ((string topic, int partition, long offset) in items)
         {
+            await Task.Yield(); // Make the operators await an incomplete source
             yield return CreateResult(topic, partition, offset);
         }
-
-        await Task.CompletedTask; // Ensure truly async
     }
 
     private static async IAsyncEnumerable<ConsumeResult<string, string>> CreateObservedResults(
