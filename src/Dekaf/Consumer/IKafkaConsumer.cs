@@ -17,6 +17,34 @@ namespace Dekaf.Consumer;
 /// <summary>
 /// Interface for Kafka consumer.
 /// </summary>
+/// <remarks>
+/// <para>
+/// A consumer supports one read at a time, and only some calls are safe while a read is pending.
+/// A read is pending from the call to <see cref="ConsumeOneAsync"/>, or to <c>MoveNextAsync</c> on a
+/// consume stream, until that call completes. The body of an <c>await foreach</c> loop runs between
+/// reads, so it can make any call except another read, if it awaits the call before the next iteration.
+/// </para>
+/// <para>
+/// <b>Safe while a read is pending, from any thread:</b> the properties,
+/// <see cref="CommitAsync(IEnumerable{TopicPartitionOffset}, CancellationToken)"/>, both
+/// <c>StoreOffset</c> overloads, <see cref="RegisterMetricForSubscription"/>,
+/// <see cref="UnregisterMetricFromSubscription"/>, and every <see cref="Offsets"/> method.
+/// <see cref="IConsumerPartitions"/> and <see cref="IConsumerPositions"/> list their own safe calls.
+/// </para>
+/// <para>
+/// <b>Not safe while a read is pending:</b> another read, <c>Subscribe</c>,
+/// <see cref="SubscribePattern"/>, <see cref="Unsubscribe"/>,
+/// <see cref="CommitAsync(CancellationToken)"/>, <c>CloseAsync</c> and <c>DisposeAsync</c>. They use
+/// the fetched records that the read uses, so the read or the call can throw. To make one of these
+/// calls from another thread, cancel the read, wait for it to end, make the call, and start a new read.
+/// </para>
+/// <para>
+/// Rebalance callbacks can run while a read is pending, so the same rules apply to the calls they
+/// make. To commit from a callback, pass the offsets to
+/// <see cref="CommitAsync(IEnumerable{TopicPartitionOffset}, CancellationToken)"/>. The one exception
+/// is the revocation that <see cref="Unsubscribe"/> describes.
+/// </para>
+/// </remarks>
 /// <typeparam name="TKey">Key type.</typeparam>
 /// <typeparam name="TValue">Value type.</typeparam>
 public interface IKafkaConsumer<TKey, TValue> : IInitializableKafkaClient, IAsyncDisposable
@@ -419,6 +447,15 @@ public interface IConsumerOffsetStoreTimingConfiguration : IConsumerCommitConfig
 /// <summary>
 /// Position and seek operations for a Kafka consumer.
 /// </summary>
+/// <remarks>
+/// <see cref="GetCommittedOffsetAsync"/> is safe to call from any thread while a read is pending.
+/// <see cref="GetPosition"/>, <see cref="Seek"/>, <see cref="SeekToBeginning"/> and
+/// <see cref="SeekToEnd"/> are not: they use the fetched records that the read uses, so the read or
+/// the call can throw. To make one of these calls from another thread, cancel the read, wait for it
+/// to end, make the call, and start a new read. The exception is a call from
+/// <c>OnPartitionsAssignedAsync</c> for a partition that the callback reports as assigned: it is safe
+/// during a read.
+/// </remarks>
 public interface IConsumerPositions
 {
     /// <summary>
@@ -482,6 +519,9 @@ public interface IConsumerCommittedOffsets
 /// Dekaf's built-in consumers implement this interface. The separate capability keeps existing
 /// <see cref="IKafkaConsumer{TKey,TValue}"/> implementations binary compatible while
 /// <c>ConsumerFacetExtensions</c> provides the API on every consumer.
+/// With <see cref="OffsetCommitMode.Manual"/>, these methods read the position from the fetched
+/// records that a pending read uses, so do not call them while a read is pending. With
+/// <see cref="OffsetCommitMode.Auto"/> they are safe to call from any thread during a read.
 /// </remarks>
 public interface IConsumerLag
 {
@@ -517,6 +557,13 @@ public interface IConsumerLag
 /// <summary>
 /// Assignment and pause/resume operations for a Kafka consumer.
 /// </summary>
+/// <remarks>
+/// <see cref="Assignment"/>, <see cref="Paused"/>, <see cref="Pause"/> and <see cref="Resume"/> are
+/// safe to use from any thread while a read is pending. <see cref="Assign"/>, <see cref="Unassign"/>,
+/// <see cref="IncrementalAssign"/> and <see cref="IncrementalUnassign"/> are not: they discard
+/// fetched records that the read uses, so the read can throw. To change the assignment from another
+/// thread, cancel the read, wait for it to end, change the assignment, and start a new read.
+/// </remarks>
 public interface IConsumerPartitions
 {
     /// <summary>

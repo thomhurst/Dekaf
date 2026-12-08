@@ -134,6 +134,8 @@ consumer.Partitions.IncrementalUnassign(new[]
 });
 ```
 
+Do not call these methods, or `Assign` and `Unassign`, from another thread while a read is pending: the read can throw. Cancel the read, wait for it to end, change the assignment, and start a new read. [Using a Consumer from Several Threads](basics.md#using-a-consumer-from-several-threads) has an example.
+
 Both methods are manual assignment. They do not accept or release partitions that a consumer group assigns:
 
 - `IncrementalAssign`, like `Assign`, replaces any subscription. A consumer that has joined its group leaves it, and the group moves its partitions to other members.

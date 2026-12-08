@@ -1644,10 +1644,12 @@ internal static class ConsumerFetchPools
 /// Kafka consumer implementation.
 /// </summary>
 /// <remarks>
-/// <para><b>Thread-safety:</b> User-facing API methods (<see cref="ConsumeAsync"/>,
-/// <see cref="Subscribe(string[])"/>, <see cref="Assign(TopicPartition[])"/>, <see cref="Seek"/>,
-/// <see cref="CommitAsync(CancellationToken)"/>, etc.) are NOT thread-safe and must be called from
-/// a single application thread. For parallel consumption, use multiple consumers in a consumer group.</para>
+/// <para><b>Thread-safety:</b> One read at a time. Methods that use the fetched records
+/// (<see cref="ConsumeAsync"/>, <see cref="Subscribe(string[])"/>, <see cref="Assign(TopicPartition[])"/>,
+/// <see cref="Seek"/>, <see cref="CommitAsync(CancellationToken)"/>, etc.) are NOT thread-safe and must
+/// not run while a read is pending. <see cref="IKafkaConsumer{TKey,TValue}"/>,
+/// <see cref="IConsumerPartitions"/> and <see cref="IConsumerPositions"/> list the calls that can.
+/// For parallel consumption, use multiple consumers in a consumer group.</para>
 /// <para>However, internal background tasks run concurrently with the user thread:</para>
 /// <list type="bullet">
 ///   <item><description><b>Prefetch loop</b> (<see cref="PrefetchLoopAsync"/>): Runs on a background
