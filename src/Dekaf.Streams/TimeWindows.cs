@@ -96,16 +96,24 @@ public static class WindowedSerde
         long sizeMs = (long)windowSize.TotalMilliseconds;
         ArgumentOutOfRangeException.ThrowIfLessThan(sizeMs, 1, nameof(windowSize));
 
+        if (keySerde is IRecordHeaderDeserializer<TKey>)
+        {
+            return new HeaderReadingSerde<TKey>(keySerde, sizeMs);
+        }
+
         return SerdeForwarding.CanPrepare(keySerde, keySerde)
             ? new PreparingSerde<TKey>(keySerde, sizeMs)
             : new Serde<TKey>(keySerde, sizeMs);
     }
 
-    private class Serde<TKey>(ISerde<TKey> inner, long sizeMs) : ISerde<Windowed<TKey>>, IRecordHeaderSerializer
+    private class Serde<TKey>(ISerde<TKey> inner, long sizeMs)
+        : ISerde<Windowed<TKey>>, IRecordHeaderSerializer, IRecordHeaderDeserializer
     {
         protected ISerde<TKey> Inner => inner;
 
         bool IRecordHeaderSerializer.ProducesRecordHeaders => inner is IRecordHeaderSerializer { ProducesRecordHeaders: true };
+
+        bool IRecordHeaderDeserializer.ConsumesRecordHeaders => inner is IRecordHeaderDeserializer { ConsumesRecordHeaders: true };
 
         public void Serialize<TWriter>(Windowed<TKey> value, ref TWriter destination, SerializationContext context)
             where TWriter : IBufferWriter<byte>
@@ -156,7 +164,7 @@ public static class WindowedSerde
     }
 
     /// <summary>Passes preparation on to the inner serde, with the inner key.</summary>
-    private sealed class PreparingSerde<TKey>(ISerde<TKey> inner, long sizeMs)
+    private class PreparingSerde<TKey>(ISerde<TKey> inner, long sizeMs)
         : Serde<TKey>(inner, sizeMs),
             IAsyncSerializerPreparationAdmission<Windowed<TKey>>,
             IPreparedSerializer<Windowed<TKey>>,
@@ -235,6 +243,63 @@ public static class WindowedSerde
             return Inner is IAsyncDeserializerPreparer<TKey> preparer
                 ? preparer.PrepareAsync(Split(data).Key, context, cancellationToken)
                 : default;
+        }
+    }
+
+    /// <summary>Passes the consumer's indexed record headers on to the inner serde, with the inner key.</summary>
+    private sealed class HeaderReadingSerde<TKey>(ISerde<TKey> inner, long sizeMs)
+        : PreparingSerde<TKey>(inner, sizeMs),
+            IRecordHeaderDeserializer<Windowed<TKey>>,
+            IRecordHeaderAsyncDeserializerPreparer<Windowed<TKey>>,
+            ICallerOwnedHeaderDeserializer<Windowed<TKey>>,
+            IRecordHeaderRoutingProvider
+    {
+        void IRecordHeaderRoutingProvider.CollectHeaderNames(List<string> names)
+        {
+            (Inner as IRecordHeaderRoutingProvider)?.CollectHeaderNames(names);
+        }
+
+        Windowed<TKey> IRecordHeaderDeserializer<Windowed<TKey>>.Deserialize(
+            ReadOnlyMemory<byte> data,
+            SerializationContext context,
+            in RecordHeaderRoutingLookup headers)
+        {
+            (ReadOnlyMemory<byte> key, long start) = Split(data);
+            return ToWindowed(RecordHeaderDeserializer.DeserializeChild(Inner, key, context, in headers), start);
+        }
+
+        Windowed<TKey> ICallerOwnedHeaderDeserializer<Windowed<TKey>>.DeserializeCallerOwned(
+            ReadOnlyMemory<byte> data,
+            SerializationContext context)
+        {
+            (ReadOnlyMemory<byte> key, long start) = Split(data);
+            return ToWindowed(RecordHeaderDeserializer.DeserializeCallerOwned(Inner, key, context), start);
+        }
+
+        bool IRecordHeaderAsyncDeserializerPreparer<Windowed<TKey>>.TryDeserialize(
+            ReadOnlyMemory<byte> data,
+            SerializationContext context,
+            in RecordHeaderRoutingLookup headers,
+            out Windowed<TKey> value)
+        {
+            (ReadOnlyMemory<byte> keyData, long start) = Split(data);
+            if (DeserializerPreparation.TryDeserialize(Inner, keyData, context, in headers, out TKey key))
+            {
+                value = ToWindowed(key, start);
+                return true;
+            }
+
+            value = default;
+            return false;
+        }
+
+        ValueTask IRecordHeaderAsyncDeserializerPreparer<Windowed<TKey>>.PrepareAsync(
+            ReadOnlyMemory<byte> data,
+            SerializationContext context,
+            RecordHeaderRoutingLookup headers,
+            CancellationToken cancellationToken)
+        {
+            return DeserializerPreparation.PrepareAsync(Inner, Split(data).Key, context, headers, cancellationToken);
         }
     }
 }

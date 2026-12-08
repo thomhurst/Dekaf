@@ -17,6 +17,11 @@ public static class Serde
         ArgumentNullException.ThrowIfNull(serializer);
         ArgumentNullException.ThrowIfNull(deserializer);
 
+        if (deserializer is IRecordHeaderDeserializer<T>)
+        {
+            return new HeaderReadingSerde<T>(serializer, deserializer);
+        }
+
         return SerdeForwarding.CanPrepare(serializer, deserializer)
             ? new PreparingSerde<T>(serializer, deserializer)
             : new CombinedSerde<T>(serializer, deserializer);
@@ -45,7 +50,7 @@ public static class Serde
         }
     }
 
-    private sealed class PreparingSerde<T>(ISerializer<T> serializer, IDeserializer<T> deserializer)
+    private class PreparingSerde<T>(ISerializer<T> serializer, IDeserializer<T> deserializer)
         : CombinedSerde<T>(serializer, deserializer),
             IAsyncSerializerPreparationAdmission<T>,
             IPreparedSerializer<T>,
@@ -103,6 +108,51 @@ public static class Serde
             return Deserializer is IAsyncDeserializerPreparer<T> preparer
                 ? preparer.PrepareAsync(data, context, cancellationToken)
                 : default;
+        }
+    }
+
+    /// <summary>Passes the consumer's indexed record headers on to the deserializer.</summary>
+    private sealed class HeaderReadingSerde<T>(ISerializer<T> serializer, IDeserializer<T> deserializer)
+        : PreparingSerde<T>(serializer, deserializer),
+            IRecordHeaderDeserializer<T>,
+            IRecordHeaderAsyncDeserializerPreparer<T>,
+            ICallerOwnedHeaderDeserializer<T>,
+            IRecordHeaderRoutingProvider
+    {
+        void IRecordHeaderRoutingProvider.CollectHeaderNames(List<string> names)
+        {
+            (Deserializer as IRecordHeaderRoutingProvider)?.CollectHeaderNames(names);
+        }
+
+        T IRecordHeaderDeserializer<T>.Deserialize(
+            ReadOnlyMemory<byte> data,
+            SerializationContext context,
+            in RecordHeaderRoutingLookup headers)
+        {
+            return RecordHeaderDeserializer.DeserializeChild(Deserializer, data, context, in headers);
+        }
+
+        T ICallerOwnedHeaderDeserializer<T>.DeserializeCallerOwned(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return RecordHeaderDeserializer.DeserializeCallerOwned(Deserializer, data, context);
+        }
+
+        bool IRecordHeaderAsyncDeserializerPreparer<T>.TryDeserialize(
+            ReadOnlyMemory<byte> data,
+            SerializationContext context,
+            in RecordHeaderRoutingLookup headers,
+            out T value)
+        {
+            return DeserializerPreparation.TryDeserialize(Deserializer, data, context, in headers, out value);
+        }
+
+        ValueTask IRecordHeaderAsyncDeserializerPreparer<T>.PrepareAsync(
+            ReadOnlyMemory<byte> data,
+            SerializationContext context,
+            RecordHeaderRoutingLookup headers,
+            CancellationToken cancellationToken)
+        {
+            return DeserializerPreparation.PrepareAsync(Deserializer, data, context, headers, cancellationToken);
         }
     }
 }

@@ -8,6 +8,7 @@ using Dekaf.SchemaRegistry.Avro.Poco;
 using Dekaf.Serialization;
 using Dekaf.Serialization.Routing;
 using Dekaf.ShareConsumer;
+using Dekaf.Streams;
 using AvroSchema = Avro.Schema;
 
 namespace Dekaf.Tests.Integration;
@@ -225,6 +226,58 @@ public sealed class SchemaIdentityFramingIntegrationTests(
         }
 
         Assert.Fail("No JSON Schema Registry record was consumed.");
+    }
+
+    [Test]
+    public async Task StreamsSerdes_HeaderFraming_RoundTripsWindowedKeysAndValues(CancellationToken cancellationToken)
+    {
+        string topic = await testInfra.CreateTestTopicAsync();
+        using SchemaRegistryClient producerRegistry = CreateRegistryClient();
+        using SchemaRegistryClient consumerRegistry = CreateRegistryClient();
+        await using var serializer = new JsonSchemaRegistrySerializer<TestOrder>(
+            producerRegistry,
+            JsonSchemaText,
+            JsonSchemaRegistryIntegrationJsonContext.Default.TestOrder,
+            new JsonSchemaSerializerConfig { SchemaIdStrategy = SchemaIdSerializerStrategy.Header });
+        await using var deserializer = new JsonSchemaRegistryDeserializer<TestOrder>(
+            consumerRegistry,
+            JsonSchemaRegistryIntegrationJsonContext.Default.TestOrder);
+        ISerde<TestOrder> orders = Serde.Create(serializer, deserializer);
+        ISerde<Windowed<TestOrder>> windowedOrders = WindowedSerde.Create(orders, TimeSpan.FromSeconds(1));
+        var key = new TestOrder { OrderId = 7, CustomerName = "Key", Amount = 1.5m };
+        var value = new TestOrder { OrderId = 8, CustomerName = "Value", Amount = 2.5m };
+
+        await using IKafkaProducer<Windowed<TestOrder>, TestOrder> producer = await Kafka.CreateProducer<Windowed<TestOrder>, TestOrder>()
+            .WithBootstrapServers(testInfra.BootstrapServers)
+            .WithKeySerializer(windowedOrders)
+            .WithValueSerializer(orders)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync(cancellationToken);
+        await producer.ProduceAsync(topic, new Windowed<TestOrder>(key, 5_000, 6_000), value, cancellationToken);
+
+        await using IKafkaConsumer<Windowed<TestOrder>, TestOrder> consumer = await Kafka.CreateConsumer<Windowed<TestOrder>, TestOrder>()
+            .WithBootstrapServers(testInfra.BootstrapServers)
+            .WithGroupId($"streams-serde-header-{Guid.NewGuid():N}")
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithKeyDeserializer(windowedOrders)
+            .WithValueDeserializer(orders)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync(cancellationToken);
+        consumer.Subscribe(topic);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+
+        await foreach (ConsumeResult<Windowed<TestOrder>, TestOrder> message in consumer.ConsumeAsync(timeout.Token))
+        {
+            await Assert.That(message.Key.Key.OrderId).IsEqualTo(7);
+            await Assert.That(message.Key.Start).IsEqualTo(5_000);
+            await Assert.That(message.Key.End).IsEqualTo(6_000);
+            await Assert.That(message.Value.OrderId).IsEqualTo(8);
+            await AssertIdentityHeaderAsync(message.Headers);
+            return;
+        }
+
+        Assert.Fail("No windowed Schema Registry record was consumed.");
     }
 
     [Test]
