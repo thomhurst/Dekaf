@@ -92,6 +92,47 @@ public sealed partial class OffsetStoreTimingTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Take_PauseThenSeekOtherPartitionOnLastRecord_StagesOnlyProcessedRecord(bool fail)
+    {
+        await using KafkaConsumer<string, string> consumer = CreateBufferedBatchConsumer(
+            BufferedFetch(0, 0, 5), BufferedFetch(1, 0, 5), BufferedFetch(2, 0, 5));
+        var tp = new TopicPartition(Topic, 0);
+
+        // The seek applies the pause, which moves the last record's fetch out of the active queue.
+        await TakeWithActionOnLastRecordAsync(consumer, fail, () =>
+        {
+            consumer.Pause(tp);
+            consumer.Seek(new TopicPartitionOffset(Topic, 1, 3));
+        });
+
+        await Assert.That(GetPositions(consumer)[tp]).IsEqualTo(3L);
+        await Assert.That(GetDirtyStoredOffsets(consumer)[tp]).IsEqualTo(fail ? 2L : 3L);
+        await Assert.That(GetDirtyStoredOffsets(consumer).ContainsKey(new TopicPartition(Topic, 2))).IsFalse();
+    }
+
+    [Test]
+    public async Task Take_ResumeThenSeekOtherPartitionOnLastRecord_StagesLastRecord()
+    {
+        await using KafkaConsumer<string, string> consumer = CreateBufferedBatchConsumer(
+            BufferedFetch(1, 0, 5), BufferedFetch(0, 0, 5), BufferedFetch(2, 0, 5));
+        var resumed = new TopicPartition(Topic, 1);
+        consumer.Pause(resumed);
+
+        // The seek applies the resume, which puts the resumed fetch ahead of the last record's fetch.
+        await TakeWithActionOnLastRecordAsync(consumer, fail: false, () =>
+        {
+            consumer.Resume(resumed);
+            consumer.Seek(new TopicPartitionOffset(Topic, 2, 3));
+        });
+
+        await Assert.That(GetPositions(consumer)[new TopicPartition(Topic, 0)]).IsEqualTo(3L);
+        await Assert.That(GetDirtyStoredOffsets(consumer)[new TopicPartition(Topic, 0)]).IsEqualTo(3L);
+        await Assert.That(GetDirtyStoredOffsets(consumer).ContainsKey(resumed)).IsFalse();
+    }
+
+    [Test]
     [Arguments(OffsetStoreTiming.AfterProcessing)]
     [Arguments(OffsetStoreTiming.OnDelivery)]
     public async Task Take_DisabledAutoStore_DoesNotStage(OffsetStoreTiming timing)
@@ -220,6 +261,30 @@ public sealed partial class OffsetStoreTimingTests
 
         await Assert.That(actual).IsSameReferenceAs(failure);
         await Assert.That(await GetJobsCommitAsync(cluster)).IsNull();
+    }
+
+    private static async Task TakeWithActionOnLastRecordAsync(
+        IKafkaConsumer<string, string> consumer, bool fail, Action action)
+    {
+        try
+        {
+            await foreach (ConsumeResult<string, string> record in consumer.ConsumeAsync().Take(3))
+            {
+                if (record.Offset != 2)
+                {
+                    continue;
+                }
+
+                action();
+                if (fail)
+                {
+                    throw new InvalidOperationException("processing failed");
+                }
+            }
+        }
+        catch (InvalidOperationException ex) when (fail && ex.Message == "processing failed")
+        {
+        }
     }
 
     private static async Task LeaveTakeLoopAsync(
