@@ -1936,6 +1936,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     internal Exception ReportBatchFailure(ReadyBatch batch, Exception exception)
     {
+        // Every failure path reports here: a caller that sees the failure must not still see the
+        // records as pending.
+        MarkBatchDeliveryComplete(batch);
+
         if (OnTransactionalBatchFailed is not { } report || batch.RecordBatch is not { } recordBatch)
         {
             return exception;
@@ -9079,8 +9083,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// <see cref="ReadyBatch.DeliveryAccountingArmed"/> decrements, and batches that never
     /// entered the pipeline are unarmed no-ops. The sender calls this immediately before
     /// CompleteSend on the ack path so a serial awaited caller's next append sees zero
-    /// undelivered records, and the failure paths call it before they fail the records;
-    /// OnBatchExitsPipeline calls it as the fallback covering every other path.
+    /// undelivered records, and <see cref="ReportBatchFailure"/> calls it before failed records
+    /// complete; OnBatchExitsPipeline calls it as the fallback covering every other path.
     /// </summary>
     internal void MarkBatchDeliveryComplete(ReadyBatch batch)
     {
@@ -9110,8 +9114,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return false;
         }
 
-        // Fallback for paths that never reached the sender's pre-CompleteSend call
-        // (failures, purge, sweeps, dispose). No-op when already marked.
+        // Fallback for paths that neither delivered nor failed the records (for example a split
+        // source, whose children now carry them). No-op when already marked.
         MarkBatchDeliveryComplete(batch);
 
         if (Interlocked.Exchange(ref batch.UnackedBudget, null) is { } unackedBudget)
@@ -10674,8 +10678,6 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         TopicPartition topicPartition = batch.TopicPartition;
         int recordCount = batch.RecordCount;
         Exception? deliveredException = exception;
-        // A caller that sees the failure must not still see the records as pending.
-        MarkBatchDeliveryComplete(batch);
         try
         {
             deliveredException = sendCompletionClaimed
@@ -11658,8 +11660,6 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
         foreach (ReadyBatch batch in batches)
         {
-            // A caller that sees the failure must not still see the records as pending.
-            MarkBatchDeliveryComplete(batch);
             batch.Fail(disposedException);
             ReleaseBatchMemory(batch);
             OnBatchExitsPipeline(batch);
@@ -13914,7 +13914,7 @@ internal sealed class ReadyBatch
     /// <summary>
     /// 1 while this flight is counted in the accumulator's undelivered-record count
     /// (app-limited bypass gate, #2510). Armed by OnBatchEntersPipeline; the first
-    /// MarkBatchDeliveryComplete call (sender pre-CompleteSend, or the
+    /// MarkBatchDeliveryComplete call (sender pre-CompleteSend, ReportBatchFailure, or the
     /// OnBatchExitsPipeline fallback) disarms it and decrements. Batches that never
     /// entered the pipeline (e.g. test harnesses enqueueing straight into a sender)
     /// stay at 0, so completion marking is a no-op for them.

@@ -1,4 +1,5 @@
 using System.Diagnostics.Metrics;
+using Dekaf.Compression;
 using Dekaf.Diagnostics;
 using Dekaf.Errors;
 using Dekaf.Metadata;
@@ -6,6 +7,7 @@ using Dekaf.Networking;
 using Dekaf.Producer;
 using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
+using Dekaf.Protocol.Records;
 using NSubstitute;
 
 namespace Dekaf.Tests.Unit.Producer;
@@ -58,6 +60,29 @@ public sealed class ProducerPendingRecordsTests : ScriptedProduceResponseFixture
         AccumulatorTestHelpers.PurgeUndelivered(accumulator);
 
         await Assert.That(pendingInCallback).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task RecordsThatFailToCompress_AreNotPendingInTheirDeliveryCallback(CancellationToken cancellationToken)
+    {
+        // No Zstd codec is registered, so the compression worker fails the sealed batch.
+        await using var accumulator = new RecordAccumulator(
+            CreateOptions(compressionType: CompressionType.Zstd), new CompressionCodecRegistry());
+        var failed = new TaskCompletionSource<(long Pending, ProducerPartitionBacklog Backlog, Exception? Exception)>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        await AppendAsync(accumulator, partition: 0, count: 2,
+            (_, exception) => failed.TrySetResult(
+                (accumulator.GetPendingRecordCount(), accumulator.GetPartitionBacklogs()[s_partition0], exception)));
+        await AccumulatorTestHelpers.SealAllAsync(accumulator);
+
+        (long pending, ProducerPartitionBacklog backlog, Exception? exception) = await failed.Task.WaitAsync(cancellationToken);
+
+        await Assert.That(exception).IsNotNull();
+        await Assert.That(pending).IsEqualTo(0);
+        await Assert.That(backlog).IsEqualTo(default(ProducerPartitionBacklog));
+
+        AccumulatorTestHelpers.PurgeUndelivered(accumulator);
+        await Assert.That(accumulator.GetPendingRecordCount()).IsEqualTo(0);
     }
 
     [Test]
@@ -270,7 +295,10 @@ public sealed class ProducerPendingRecordsTests : ScriptedProduceResponseFixture
         return AccumulatorTestHelpers.GetTag(measurement.Tags, DekafDiagnostics.MessagingDestinationPartitionId);
     }
 
-    private static ProducerOptions CreateOptions(int retryBackoffMs = 1, int batchSize = 1_048_576)
+    private static ProducerOptions CreateOptions(
+        int retryBackoffMs = 1,
+        int batchSize = 1_048_576,
+        CompressionType compressionType = CompressionType.None)
     {
         return new()
         {
@@ -279,6 +307,7 @@ public sealed class ProducerPendingRecordsTests : ScriptedProduceResponseFixture
             EnableAdaptiveConnections = false,
             EnableIdempotence = false,
             BatchSize = batchSize,
+            CompressionType = compressionType,
             LingerMs = 60_000,
             RetryBackoffMs = retryBackoffMs,
             RetryBackoffMaxMs = retryBackoffMs,

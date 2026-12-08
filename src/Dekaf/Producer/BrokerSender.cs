@@ -7643,8 +7643,6 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         TopicPartition topicPartition = batch.TopicPartition;
         int recordCount = batch.RecordCount;
         Exception? deliveredException = ex;
-        // A caller that sees the failure must not still see the records as pending.
-        _accumulator.MarkBatchDeliveryComplete(batch);
         try
         {
             deliveredException = sendCompletionClaimed
