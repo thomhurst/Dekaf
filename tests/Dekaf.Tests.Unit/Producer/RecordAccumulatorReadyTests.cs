@@ -1447,6 +1447,9 @@ public class RecordAccumulatorReadyTests
         await using var accumulator = new RecordAccumulator(options, compressionCodecs);
         await using var pool = new ValueTaskSourcePool<RecordMetadata>();
         await using MetadataManager metadataManager = CreateMetadataManager(Topic, partitionCount: 1, nodeId: 1);
+        var acknowledged = new List<(TopicPartition Partition, long Offset, int Count, Exception? Exception)>();
+        accumulator.OnRecordsFailed = (partition, offset, _, count, exception) =>
+            acknowledged.Add((partition, offset, count, exception));
         PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
         ValueTask<RecordMetadata> completionTask = completion.Task;
 
@@ -1487,6 +1490,7 @@ public class RecordAccumulatorReadyTests
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.MessageTooLarge);
         await Assert.That(exception.Topic).IsEqualTo(Topic);
         await Assert.That(exception.Partition).IsEqualTo(0);
+        await Assert.That(acknowledged).IsEquivalentTo([(new TopicPartition(Topic, 0), -1L, 1, (Exception?)exception)]);
         await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
         await Assert.That(accumulator.HasPendingWork()).IsFalse();
     }

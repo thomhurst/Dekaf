@@ -1908,10 +1908,11 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     }
 
     /// <summary>
-    /// Acknowledgement report (interceptors) for a batch whose delivery timeout ended before any
-    /// BrokerSender owned it. Same arguments as the BrokerSender report. Failure path only.
+    /// Acknowledgement report (interceptors) for awaited records that fail outside a BrokerSender,
+    /// for example in a purge. Same arguments as the BrokerSender report. Only the path that
+    /// completes a batch reports it, so each record is reported once. Failure paths only.
     /// </summary>
-    internal Action<TopicPartition, long, DateTimeOffset, int, Exception?>? OnUnsentBatchExpired
+    internal Action<TopicPartition, long, DateTimeOffset, int, Exception?>? OnRecordsFailed
     {
         get; set;
     }
@@ -2934,8 +2935,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     $"Delivery timeout exceeded for {topicPartition.Topic}-{topicPartition.Partition}: {reason}"),
                 beforeFailure: null,
                 removeFromPipeline: true,
-                returnToPool: true,
-                OnUnsentBatchExpired);
+                returnToPool: true);
         }
     }
 
@@ -4749,9 +4749,14 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     // could not reach it here (#3723).
                     if (workItem.QueuePurgeEpoch != Volatile.Read(ref _queuePurgeEpoch))
                     {
-                        deferredAppend.TryFail(
-                            Volatile.Read(ref _queuePurgeException)!,
-                            workItem.DeferredGeneration);
+                        // Read first: the instance can be reused once it has failed.
+                        bool awaited = deferredAppend.CompletionSource is not null;
+                        Exception purgeException = Volatile.Read(ref _queuePurgeException)!;
+                        if (deferredAppend.TryFail(purgeException, workItem.DeferredGeneration) && awaited)
+                        {
+                            ReportFailedRecords(
+                                new TopicPartition(workItem.Topic, workItem.Partition), awaitedCount: 1, purgeException);
+                        }
                     }
                     else
                     {
@@ -4790,9 +4795,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 if (workItem.QueuePurgeEpoch != Volatile.Read(ref _queuePurgeEpoch))
                 {
                     CleanupWorkItemResources(in workItem);
-                    PooledCompletionSource.TrySetException(
-                        workItem.Completion,
-                        Volatile.Read(ref _queuePurgeException)!);
+                    Exception purgeException = Volatile.Read(ref _queuePurgeException)!;
+                    PooledCompletionSource.TrySetException(workItem.Completion, purgeException);
+                    ReportFailedRecords(
+                        new TopicPartition(workItem.Topic, workItem.Partition), awaitedCount: 1, purgeException);
                     continue;
                 }
 
@@ -7928,7 +7934,15 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 return !readyBatch.IsSendCompleted && readyBatch.IsCurrentIncarnation(generation);
             }
 
-            return readyBatch.IsCurrentIncarnation(generation) && readyBatch.FailFromPreSerialization(failure);
+            if (!readyBatch.IsCurrentIncarnation(generation)
+                || readyBatch.FailFromPreSerialization(failure) is not { } deliveredException)
+            {
+                return false;
+            }
+
+            // The resource pin keeps the batch from being recycled.
+            ReportFailedRecords(readyBatch.TopicPartition, readyBatch.CompletionSourcesCount, deliveredException);
+            return true;
         }
         finally
         {
@@ -10300,13 +10314,23 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         // self-request (#2207); it commits or rejects the append at its commit point.
         long drainRequestVersion = Volatile.Read(ref _pendingAppendDrainRequestVersion);
         int failedCount = 0;
+        List<TopicPartition>? failedAwaitedRecords = null;
         try
         {
             while (_pendingAppends.TryDequeue(out QueuedPendingAppend entry))
             {
-                if (entry.Operation.TryFail(exception, entry.Generation))
+                // Read first: the instance can be reused once it has failed.
+                PendingAppend operation = entry.Operation;
+                bool report = OnRecordsFailed is not null && operation.CompletionSource is not null;
+                string topic = operation.Topic;
+                int partition = operation.Partition;
+                if (operation.TryFail(exception, entry.Generation))
                 {
                     failedCount++;
+                    if (report)
+                    {
+                        (failedAwaitedRecords ??= []).Add(new TopicPartition(topic, partition));
+                    }
                 }
             }
 
@@ -10322,6 +10346,15 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             && !_pendingAppends.IsEmpty)
         {
             DrainPendingAppends();
+        }
+
+        // After the guard is released: an interceptor is user code.
+        if (failedAwaitedRecords is not null)
+        {
+            foreach (TopicPartition topicPartition in failedAwaitedRecords)
+            {
+                ReportFailedRecords(topicPartition, awaitedCount: 1, exception);
+            }
         }
 
         return failedCount;
@@ -10373,13 +10406,56 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         return pd.Contains(batch);
     }
 
+    /// <summary>
+    /// Fails the batch and reports its awaited records to the interceptors, unless another path
+    /// completed the batch first. Does not throw.
+    /// </summary>
+    /// <param name="batch">The batch to fail.</param>
+    /// <param name="exception">The exception to fail the records with.</param>
+    /// <param name="sendCompletionClaimed">
+    /// True when the caller already won <see cref="ReadyBatch.TryClaimSendCompletion"/>.
+    /// </param>
+    internal void FailBatchAndReport(ReadyBatch batch, Exception exception, bool sendCompletionClaimed)
+    {
+        // Read first: once the batch has failed, a BrokerSender that still holds it can recycle it.
+        TopicPartition topicPartition = batch.TopicPartition;
+        int awaitedCount = batch.CompletionSourcesCount;
+        Exception? deliveredException = exception;
+        try
+        {
+            deliveredException = sendCompletionClaimed
+                ? batch.FailAfterSendCompletionClaimed(exception)
+                : batch.TryFail(exception);
+        }
+        catch (Exception failEx)
+        {
+            LogBatchCleanupStepFailed(failEx);
+        }
+
+        if (deliveredException is not null)
+        {
+            ReportFailedRecords(topicPartition, awaitedCount, deliveredException);
+        }
+    }
+
+    private void ReportFailedRecords(TopicPartition topicPartition, int awaitedCount, Exception exception)
+    {
+        try
+        {
+            OnRecordsFailed?.Invoke(topicPartition, -1, DateTimeOffset.UtcNow, awaitedCount, exception);
+        }
+        catch (Exception ackEx)
+        {
+            LogBatchCleanupStepFailed(ackEx);
+        }
+    }
+
     private void FailBatchAndCleanup(
         ReadyBatch batch,
         Exception exception,
         Action<ReadyBatch>? beforeFailure,
         bool removeFromPipeline,
-        bool returnToPool,
-        Action<TopicPartition, long, DateTimeOffset, int, Exception?>? onAcknowledgement = null)
+        bool returnToPool)
     {
         try
         {
@@ -10390,26 +10466,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             LogBatchCleanupStepFailed(cleanupEx);
         }
 
-        Exception deliveredException = exception;
-        try
-        {
-            // The failure report may replace the exception the records fail with.
-            deliveredException = batch.FailAndGetDeliveredException(exception);
-        }
-        catch (Exception failEx)
-        {
-            LogBatchCleanupStepFailed(failEx);
-        }
-
-        try
-        {
-            onAcknowledgement?.Invoke(
-                batch.TopicPartition, -1, DateTimeOffset.UtcNow, batch.CompletionSourcesCount, deliveredException);
-        }
-        catch (Exception ackEx)
-        {
-            LogBatchCleanupStepFailed(ackEx);
-        }
+        FailBatchAndReport(batch, exception, sendCompletionClaimed: false);
 
         try
         {
@@ -10455,14 +10512,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     private void FailAndRelease(ReadyBatch batch, Exception exception)
     {
-        try
-        {
-            batch.Fail(exception);
-        }
-        catch (Exception failEx)
-        {
-            LogBatchCleanupStepFailed(failEx);
-        }
+        FailBatchAndReport(batch, exception, sendCompletionClaimed: false);
 
         try
         {
@@ -14583,10 +14633,22 @@ internal sealed class ReadyBatch
     /// </summary>
     public void Fail(Exception exception)
     {
-        FailCore(exception, waitForPreSerialization: true);
+        TryFail(exception);
     }
 
-    internal bool FailFromPreSerialization(Exception exception)
+    /// <summary>
+    /// Fails the batch and returns the exception its records were failed with: the failure
+    /// observer (<see cref="RecordAccumulator.ReportBatchFailure"/>) may replace the one passed in.
+    /// Returns null when another path completed the batch first; that path reports the records.
+    /// Error paths only.
+    /// </summary>
+    internal Exception? TryFail(Exception exception)
+    {
+        return FailCore(exception, waitForPreSerialization: true);
+    }
+
+    /// <summary><see cref="TryFail"/>, for the pre-serialization worker itself.</summary>
+    internal Exception? FailFromPreSerialization(Exception exception)
     {
         return FailCore(exception, waitForPreSerialization: false);
     }
@@ -14658,44 +14720,22 @@ internal sealed class ReadyBatch
         while (Volatile.Read(ref _terminalBookkeepingCompleted) == 0);
     }
 
-    internal void FailAfterSendCompletionClaimed(Exception exception)
+    /// <summary>
+    /// Fails a batch whose completion the caller claimed (<see cref="TryClaimSendCompletion"/>) and
+    /// returns the exception its records were failed with (see <see cref="TryFail"/>).
+    /// </summary>
+    internal Exception FailAfterSendCompletionClaimed(Exception exception)
     {
-        CompleteFailure(exception, waitForPreSerialization: true);
+        return CompleteFailure(exception, waitForPreSerialization: true);
     }
 
-    private bool FailCore(Exception exception, bool waitForPreSerialization)
+    private Exception? FailCore(Exception exception, bool waitForPreSerialization)
     {
         // Atomic entry guard: only one thread can execute Fail/CompleteSend.
         // Separate from _cleanedUp so Cleanup() in the finally block still runs.
-        if (Interlocked.Exchange(ref _sendCompleted, 1) != 0)
-        {
-            return false;
-        }
-
-        CompleteFailure(exception, waitForPreSerialization);
-        return true;
-    }
-
-    /// <summary>
-    /// Fails the batch and returns the exception its records were failed with: the failure
-    /// observer (<see cref="RecordAccumulator.ReportBatchFailure"/>) may replace the one passed in.
-    /// Returns <paramref name="exception"/> unchanged when another path completed the batch first.
-    /// Error paths only.
-    /// </summary>
-    internal Exception FailAndGetDeliveredException(Exception exception)
-    {
         return Interlocked.Exchange(ref _sendCompleted, 1) != 0
-            ? exception
-            : CompleteFailure(exception, waitForPreSerialization: true);
-    }
-
-    /// <summary>
-    /// <see cref="FailAfterSendCompletionClaimed"/>, returning the exception the records were
-    /// failed with (see <see cref="FailAndGetDeliveredException"/>).
-    /// </summary>
-    internal Exception FailAfterSendCompletionClaimedAndGetDeliveredException(Exception exception)
-    {
-        return CompleteFailure(exception, waitForPreSerialization: true);
+            ? null
+            : CompleteFailure(exception, waitForPreSerialization);
     }
 
     private Exception CompleteFailure(Exception exception, bool waitForPreSerialization)

@@ -867,7 +867,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
             if (_interceptors is not null)
             {
-                _accumulator.OnUnsentBatchExpired = InvokeOnAcknowledgementForBatch;
+                _accumulator.OnRecordsFailed = InvokeOnAcknowledgementForBatch;
             }
 
             _uniformStickyPartitioner?.SetPartitionQueueByteProvider(_accumulator.GetPartitionQueueBytes);
@@ -6140,8 +6140,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// Every operation is wrapped in try/catch to guarantee cleanup completes even if
     /// earlier steps throw — preventing orphaned completion sources that cause producer hangs.
     /// Unlike BrokerSender.FailAndCleanupBatch, this handles pre-send failures (e.g., metadata
-    /// lookup timeout) where the batch never reached a BrokerSender — so no statistics recording
-    /// or acknowledgement callback is needed (those are BrokerSender responsibilities).
+    /// lookup timeout) where the batch never reached a BrokerSender, so the accumulator reports
+    /// the failure to the interceptors.
     /// </summary>
     private void FailAndCleanupBatch(ReadyBatch batch, Exception ex)
     {
@@ -6206,21 +6206,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             LogBatchCleanupStepFailed(cleanupEx);
         }
 
-        try
-        {
-            if (sendCompletionClaimed)
-            {
-                batch.FailAfterSendCompletionClaimed(ex);
-            }
-            else
-            {
-                batch.Fail(ex);
-            }
-        }
-        catch (Exception failEx)
-        {
-            LogBatchCleanupStepFailed(failEx);
-        }
+        _accumulator.FailBatchAndReport(batch, ex, sendCompletionClaimed);
 
         try
         {

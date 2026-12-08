@@ -1326,11 +1326,16 @@ public class RecordAccumulatorTests
 
             await accumulator.ExpireLingerAsync(CancellationToken.None);
 
+            var acknowledged = new List<(TopicPartition Partition, long Offset, int Count, Exception? Exception)>();
+            accumulator.OnRecordsFailed = (partition, offset, _, count, exception) =>
+                acknowledged.Add((partition, offset, count, exception));
+
             int purged = accumulator.Purge(PurgeOptions.Queue, CreatePurgedException());
 
             await Assert.That(purged).IsEqualTo(1);
             ProduceException? ex = await Assert.ThrowsAsync<ProduceException>(async () => await completionTask);
             await Assert.That(ex!.Kind).IsEqualTo(ProduceErrorKind.Purged);
+            await Assert.That(acknowledged).IsEquivalentTo([(topicPartition, -1L, 1, (Exception?)ex)]);
             await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
         }
         finally
@@ -1474,11 +1479,16 @@ public class RecordAccumulatorTests
             await accumulator.ExpireLingerAsync(CancellationToken.None);
             await Assert.That(accumulator.TryDrainBatch(out readyBatch)).IsTrue();
 
+            var acknowledged = new List<(TopicPartition Partition, long Offset, int Count, Exception? Exception)>();
+            accumulator.OnRecordsFailed = (partition, offset, _, count, exception) =>
+                acknowledged.Add((partition, offset, count, exception));
+
             int purged = accumulator.Purge(PurgeOptions.InFlight, CreatePurgedException());
 
             await Assert.That(purged).IsEqualTo(1);
             ProduceException? ex = await Assert.ThrowsAsync<ProduceException>(async () => await completionTask);
             await Assert.That(ex!.Kind).IsEqualTo(ProduceErrorKind.Purged);
+            await Assert.That(acknowledged).IsEquivalentTo([(topicPartition, -1L, 1, (Exception?)ex)]);
             await Assert.That(readyBatch!.IsReturnedToPool).IsFalse();
             await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
         }

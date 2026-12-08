@@ -4700,29 +4700,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     {
                         LogBatchCleanupStepFailed(cleanupEx, _brokerId);
                     }
-                    // The acknowledgement sees the exception the records were failed with: the
-                    // failure report can replace a fatal fence of an identity an abort has since
-                    // replaced with the non-fatal one.
-                    Exception deliveredException = failureException;
-                    try
-                    {
-                        deliveredException = batch.FailAndGetDeliveredException(failureException);
-                    }
-                    catch (Exception failEx)
-                    {
-                        LogBatchCleanupStepFailed(failEx, _brokerId);
-                    }
 
-                    try
-                    {
-                        _onAcknowledgement?.Invoke(batch.TopicPartition, -1, DateTimeOffset.UtcNow,
-                            batch.CompletionSourcesCount, deliveredException);
-                    }
-                    catch (Exception ackEx)
-                    {
-                        LogBatchCleanupStepFailed(ackEx, _brokerId);
-                    }
-
+                    FailAndAcknowledge(batch, failureException, sendCompletionClaimed: false);
                     CleanupBatch(batch);
                     batches[j] = null!;
                     continue;
@@ -7544,7 +7523,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         }
     }
 
-    /// <summary>Completes a delivered batch, then reports its awaited records to the interceptors.</summary>
+    /// <summary>
+    /// Completes a delivered batch, then reports its awaited records to the interceptors. When another
+    /// path (a purge, for example) failed the batch first, that path has reported them.
+    /// </summary>
     private void CompleteSendAndAcknowledge(ReadyBatch batch, long baseOffset, DateTimeOffset? logAppendTime)
     {
         if (_onAcknowledgement is null)
@@ -7564,19 +7546,6 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     baseOffset, logAppendTime, records.AsSpan(0, awaitedCount), out int count))
             {
                 InvokeAcknowledgements(topicPartition, baseOffset, logAppendTime, records.AsSpan(0, count));
-                return;
-            }
-
-            // A purge failed the records first and does not call the interceptors, so the broker's
-            // acknowledgement is still reported here. The records' own timestamps are gone.
-            try
-            {
-                _onAcknowledgement(
-                    topicPartition, baseOffset, logAppendTime ?? DateTimeOffset.UtcNow, awaitedCount, null);
-            }
-            catch (Exception ackEx)
-            {
-                LogBatchCleanupStepFailed(ackEx, _brokerId);
             }
         }
         finally
@@ -7643,24 +7612,40 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             LogBatchCleanupStepFailed(cleanupEx, _brokerId);
         }
 
-        Exception deliveredException = ex;
+        FailAndAcknowledge(batch, ex, sendCompletionClaimed);
+    }
+
+    /// <summary>
+    /// Fails the batch, then reports its awaited records to the interceptors with the exception they
+    /// failed with (the failure report may replace <paramref name="ex"/>). Reports nothing when another
+    /// path completed the batch first. Does not throw.
+    /// </summary>
+    private void FailAndAcknowledge(ReadyBatch batch, Exception ex, bool sendCompletionClaimed)
+    {
+        // Read first: once the batch has failed, another owner can recycle it.
+        TopicPartition topicPartition = batch.TopicPartition;
+        int awaitedCount = batch.CompletionSourcesCount;
+        Exception? deliveredException = ex;
         try
         {
-            // The acknowledgement sees the exception the records were failed with (the failure
-            // report may replace it).
             deliveredException = sendCompletionClaimed
-                ? batch.FailAfterSendCompletionClaimedAndGetDeliveredException(ex)
-                : batch.FailAndGetDeliveredException(ex);
+                ? batch.FailAfterSendCompletionClaimed(ex)
+                : batch.TryFail(ex);
         }
         catch (Exception failEx)
         {
             LogBatchCleanupStepFailed(failEx, _brokerId);
         }
 
+        if (deliveredException is null)
+        {
+            return;
+        }
+
         try
         {
-            _onAcknowledgement?.Invoke(batch.TopicPartition, -1, DateTimeOffset.UtcNow,
-            batch.CompletionSourcesCount, deliveredException);
+            _onAcknowledgement?.Invoke(
+                topicPartition, -1, DateTimeOffset.UtcNow, awaitedCount, deliveredException);
         }
         catch (Exception ackEx)
         {
