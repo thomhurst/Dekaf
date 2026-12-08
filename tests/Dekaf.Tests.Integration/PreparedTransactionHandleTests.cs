@@ -70,6 +70,62 @@ public class PreparedTransactionHandleTests(KafkaTestContainer kafka) : KafkaInt
         await Assert.That(messages[1].Value).IsEqualTo("second");
     }
 
+    /// <summary>
+    /// Completing an empty prepared transaction relies on the broker accepting EndTxn(abort) without a
+    /// transaction and bumping the epoch. That is transaction.version 2 behavior, so the test sets the
+    /// prepared state itself instead of needing a broker with two-phase commit.
+    /// </summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task EmptyPreparedTransaction_Commit_BumpsTheProducerEpoch(bool afterCommittedTransaction)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithTransactionalId($"txn-empty-prepared-{Guid.NewGuid():N}")
+            .WithAcks(Acks.All)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+        await producer.InitTransactionsAsync();
+
+        var kafkaProducer = (KafkaProducer<string, string>)producer;
+        if (!kafkaProducer._currentTransactionUsesTV2)
+        {
+            Skip.Test($"Kafka {KafkaContainerDefault.ImageTag} does not finalize transaction.version 2.");
+        }
+
+        if (afterCommittedTransaction)
+        {
+            await ProduceAndCommitAsync("first");
+        }
+
+        PreparedTransactionState before = CurrentIdentity();
+        await using (ITransaction<string, string> empty = producer.BeginTransaction())
+        {
+            kafkaProducer._preparedTransactionState = before;
+            await empty.CommitAsync();
+        }
+
+        await Assert.That(CurrentIdentity()).IsNotEqualTo(before);
+        await ProduceAndCommitAsync("last");
+
+        PreparedTransactionState CurrentIdentity()
+        {
+            return new PreparedTransactionState(
+                kafkaProducer.RecordAccumulator.ProducerId,
+                kafkaProducer.RecordAccumulator.ProducerEpoch);
+        }
+
+        async Task ProduceAndCommitAsync(string value)
+        {
+            await using ITransaction<string, string> transaction = producer.BeginTransaction();
+            await transaction.ProduceAsync(topic, "key", value, CancellationToken.None);
+            await transaction.CommitAsync();
+        }
+    }
+
     private static async Task InitTwoPhaseCommitOrSkipAsync(IKafkaProducer<string, string> producer)
     {
         try

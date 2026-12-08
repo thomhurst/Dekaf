@@ -125,6 +125,8 @@ are valid until the prepared transaction is finished.
 its commit, abort, prepare, and offset methods throw `InvalidOperationException`, and
 disposing it leaves any later transaction untouched. If the completion fails before it reaches
 the coordinator, the transaction stays open and abortable, and the handle can still abort it.
+Completing a prepared transaction that has no records or offsets still sends one request, so its
+saved state can never match a later transaction.
 
 ## Exactly-Once Processing (Consume-Transform-Produce)
 

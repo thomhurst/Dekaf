@@ -306,9 +306,14 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     // which may return a prepared transaction. Never set again before the next BeginTransaction, so
     // a repeated abort still sends EndTxn. See EndTransactionAsync.
     internal volatile bool _transactionHasNoBrokerState;
-    // A produce was admitted, or offsets were sent, in the current transaction, whether or not it
-    // succeeded. Written once per transaction.
-    private volatile bool _transactionWorkAttempted;
+    // The append generation BeginTransaction gave the current transaction. A produce admitted in this
+    // transaction holds exactly this value.
+    private int _transactionBeginGeneration;
+    // The newest append generation in which a produce was admitted or offsets were sent, whether or
+    // not it succeeded. Equal to _transactionBeginGeneration once the current transaction has
+    // attempted work. Only moves forward, so a produce that stalled in an earlier transaction cannot
+    // mark this one or erase its mark. See MarkTransactionWorkAttempted.
+    private int _transactionWorkAttemptedGeneration;
     private bool _partitionEnrollmentActive;
     private long _partitionEnrollmentGeneration;
     private readonly Func<IReadOnlyList<TopicPartition>, CancellationToken, ValueTask> _addPartitionsToTransaction;
@@ -1073,7 +1078,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         int transactionalGeneration,
         CancellationToken cancellationToken)
     {
-        ThrowIfProduceCannotStart();
+        ThrowIfProduceCannotStart(transactionalGeneration);
 
         // Check cancellation upfront before any work
         cancellationToken.ThrowIfCancellationRequested();
@@ -1375,7 +1380,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             }, continuationMode, transactionalGeneration, cancellationToken);
         }
 
-        ThrowIfProduceCannotStart();
+        ThrowIfProduceCannotStart(transactionalGeneration);
 
         // Check cancellation upfront before any work
         cancellationToken.ThrowIfCancellationRequested();
@@ -1973,7 +1978,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // record if a transaction abort or commit starts while serializers or interceptors run
         // (non-transactional: a constant).
         int transactionalGeneration = CaptureTransactionalAppendGeneration();
-        ThrowIfTransactionCannotProduce();
+        ThrowIfTransactionCannotProduce(transactionalGeneration);
         return FireMessageAsync(message, transactionalGeneration);
     }
 
@@ -2160,7 +2165,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // record if a transaction abort or commit starts while serializers or interceptors run
         // (non-transactional: a constant).
         int transactionalGeneration = CaptureTransactionalAppendGeneration();
-        ThrowIfTransactionCannotProduce();
+        ThrowIfTransactionCannotProduce(transactionalGeneration);
 
         // When interceptors are configured, fall back to ProducerMessage overload
         // so interceptors can inspect/modify the message before serialization.
@@ -2891,7 +2896,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 return false;
             }
 
-            MarkTransactionWorkAttempted();
+            MarkTransactionWorkAttempted(transactionalGeneration);
         }
 
         return true;
@@ -3642,7 +3647,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             // can never equal this transaction's: it is rejected at the append commit point
             // even if its state check runs after this transaction began.
             _accumulator.AdvanceTransactionalAppendGeneration();
-            _transactionWorkAttempted = false;
+            _transactionBeginGeneration = _accumulator.TransactionalAppendGeneration;
 
             // A send loop may have fenced the producer since the checks above.
             EnterTransactionState(TransactionState.InTransaction, "Cannot begin transaction", refuseAbortable: false);
@@ -5098,11 +5103,23 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         if (_transactionHasNoBrokerState)
         {
             // No partition or group offsets joined the transaction, so the coordinator has nothing
-            // to end and would answer InvalidTxnState. Java skips the request too
+            // to end and would answer InvalidTxnState to a commit. Java skips the request too
             // (TransactionManager.transactionStarted). Callers flush or drain first, so no batch
             // can still enroll.
-            LogEndTxnSkippedForEmptyTransaction(committed, _options.TransactionalId);
-            return;
+            if (!_preparedTransactionState.HasTransaction)
+            {
+                LogEndTxnSkippedForEmptyTransaction(committed, _options.TransactionalId);
+                return;
+            }
+
+            // The caller may have saved the prepared state, which is only the producer ID and epoch.
+            // Keeping that identity would give the next prepared transaction an equal state, and a
+            // replayed decision for this one would end that one. An abort is the one EndTxn the
+            // coordinator accepts without a transaction, and it bumps the epoch (two-phase commit
+            // implies TV2). Nothing was written, so abort and commit have the same outcome.
+            committed = false;
+            // A repeated abort after a failure must bump the epoch too.
+            _transactionHasNoBrokerState = false;
         }
 
         using CancellationTokenSource timeoutCts = CreateTransactionRetryCancellationSource(retryBudget, cancellationToken);
@@ -5373,6 +5390,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // to enroll offsets implicitly when that exact connection supports it. V6 uses
         // request-local topic IDs; a connection capped at v4 retains explicit enrollment.
         TransactionRetryBudget retryBudget = CreateTransactionRetryBudget();
+        int transactionalGeneration = ReadAdmissionTransactionalGeneration();
         bool tv2 = _currentTransactionUsesTV2;
         int attempt = 0;
         Exception? lastTransportException = null;
@@ -5384,21 +5402,30 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             // Materialize once so a lost response can retry safely even when the caller supplied
             // a single-use enumerable.
             var topicOffsets = new Dictionary<string, List<TxnOffsetCommitRequestPartition>>();
-            foreach (TopicPartitionOffset offset in offsets)
+            try
             {
-                if (!topicOffsets.TryGetValue(offset.Topic, out List<TxnOffsetCommitRequestPartition>? list))
+                foreach (TopicPartitionOffset offset in offsets)
                 {
-                    list = [];
-                    topicOffsets[offset.Topic] = list;
-                }
+                    if (!topicOffsets.TryGetValue(offset.Topic, out List<TxnOffsetCommitRequestPartition>? list))
+                    {
+                        list = [];
+                        topicOffsets[offset.Topic] = list;
+                    }
 
-                list.Add(new TxnOffsetCommitRequestPartition
-                {
-                    PartitionIndex = offset.Partition,
-                    CommittedOffset = offset.Offset,
-                    CommittedLeaderEpoch = offset.LeaderEpoch,
-                    CommittedMetadata = offset.Metadata
-                });
+                    list.Add(new TxnOffsetCommitRequestPartition
+                    {
+                        PartitionIndex = offset.Partition,
+                        CommittedOffset = offset.Offset,
+                        CommittedLeaderEpoch = offset.LeaderEpoch,
+                        CommittedMetadata = offset.Metadata
+                    });
+                }
+            }
+            catch
+            {
+                // The caller's enumerable failed, so its offsets are lost: the transaction is not empty.
+                MarkTransactionWorkAttempted(transactionalGeneration);
+                throw;
             }
 
             // Nothing to enroll, as in Java. A broker does not add the group to the transaction for
@@ -5408,7 +5435,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 return;
             }
 
-            MarkTransactionWorkAttempted();
+            MarkTransactionWorkAttempted(transactionalGeneration);
 
             while (true)
             {
@@ -6770,7 +6797,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// </summary>
     private void ThrowIfAllWorkFailedBeforeSend(string operation)
     {
-        if (!_transactionHasNoBrokerState || !_transactionWorkAttempted)
+        // A prepared transaction passed this check when its prepare published the state, and its
+        // contents are fixed: a produce that is refused after that must not fail its commit.
+        if (!_transactionHasNoBrokerState
+            || Volatile.Read(ref _transactionWorkAttemptedGeneration) != _transactionBeginGeneration
+            || _preparedTransactionState.HasTransaction)
         {
             return;
         }
@@ -7149,7 +7180,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void ThrowIfProduceCannotStart()
+    private void ThrowIfProduceCannotStart(int transactionalGeneration)
     {
         if (Volatile.Read(ref _disposed) != 0)
         {
@@ -7158,7 +7189,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         ThrowIfNotInitialized();
 
-        ThrowIfTransactionCannotProduce();
+        ThrowIfTransactionCannotProduce(transactionalGeneration);
     }
 
     /// <summary>
@@ -7171,7 +7202,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// only.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void ThrowIfTransactionCannotProduce()
+    private void ThrowIfTransactionCannotProduce(int transactionalGeneration)
     {
         if (_options.TransactionalId is null)
         {
@@ -7184,20 +7215,42 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             ThrowTransactionCannotProduce(txnState);
         }
 
-        MarkTransactionWorkAttempted();
+        MarkTransactionWorkAttempted(transactionalGeneration);
     }
 
     /// <summary>
-    /// Records that the transaction is not empty from the caller's side
-    /// (<see cref="ThrowIfAllWorkFailedBeforeSend"/>). One volatile read per message and one
-    /// write per transaction, so the field's cache line stays shared between produce threads.
+    /// Records that the transaction <paramref name="transactionalGeneration"/> was admitted in is not
+    /// empty from the caller's side (<see cref="ThrowIfAllWorkFailedBeforeSend"/>). One volatile read
+    /// per message and one write per transaction, so the field's cache line stays shared between
+    /// produce threads.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void MarkTransactionWorkAttempted()
+    internal void MarkTransactionWorkAttempted(int transactionalGeneration)
     {
-        if (!_transactionWorkAttempted)
+        if (Volatile.Read(ref _transactionWorkAttemptedGeneration) != transactionalGeneration)
         {
-            _transactionWorkAttempted = true;
+            AdvanceTransactionWorkAttemptedGeneration(transactionalGeneration);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AdvanceTransactionWorkAttemptedGeneration(int transactionalGeneration)
+    {
+        int observed = Volatile.Read(ref _transactionWorkAttemptedGeneration);
+
+        // Wrap-safe "newer than": a stale generation never replaces a later transaction's mark.
+        while (unchecked(transactionalGeneration - observed) > 0)
+        {
+            int previous = Interlocked.CompareExchange(
+                ref _transactionWorkAttemptedGeneration,
+                transactionalGeneration,
+                observed);
+            if (previous == observed)
+            {
+                return;
+            }
+
+            observed = previous;
         }
     }
 

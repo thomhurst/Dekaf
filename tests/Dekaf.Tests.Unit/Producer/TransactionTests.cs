@@ -2911,25 +2911,106 @@ public sealed class TransactionTests
         await Assert.That(harness.FindCoordinatorRequests).IsEqualTo(0);
     }
 
+    /// <summary>
+    /// A saved prepared state is only the producer ID and epoch. Completing an empty prepared
+    /// transaction must change that identity, or its state would equal the next transaction's and a
+    /// replayed decision would end that one. The coordinator refuses a commit without a transaction,
+    /// so the request is always an abort.
+    /// </summary>
     [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task EmptyPreparedTransaction_CompletesWithoutEndTxn(bool committed)
+    [Arguments(true, true)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    [Arguments(false, false)]
+    public async Task EmptyPreparedTransaction_StaleStateDoesNotMatchTheNextTransaction(bool committed, bool throughHandle)
     {
         await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             new PreparedTransactionState(42, 5),
             currentProducerId: 42,
-            currentProducerEpoch: 5,
-            endTxnError: ErrorCode.InvalidTxnState);
-        harness.Producer._preparedTransactionState = PreparedTransactionState.Empty;
+            currentProducerEpoch: 5);
+        KafkaProducer<string, string> producer = harness.Producer;
+        producer._preparedTransactionState = PreparedTransactionState.Empty;
+        producer._transactionState = TransactionState.Ready;
+
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
+        PreparedTransactionState stale = await transaction.PrepareAsync();
+        if (throughHandle)
+        {
+            await (committed ? transaction.CommitAsync() : transaction.AbortAsync());
+        }
+        else
+        {
+            await producer.CompletePreparedTransactionAsync(stale, committed);
+        }
+
+        await Assert.That(harness.EndTxnRequests).IsEqualTo(1);
+        await Assert.That(harness.CapturedRequest.Committed).IsFalse();
+        await Assert.That(producer._transactionState).IsEqualTo(TransactionState.Ready);
+
+        await using ITransaction<string, string> next = producer.BeginTransaction();
+        PreparedTransactionState prepared = await next.PrepareAsync();
+        await Assert.That(prepared).IsNotEqualTo(stale);
+        await Assert.That(() => producer.CompletePreparedTransactionAsync(stale, committed: true).AsTask())
+            .Throws<TransactionException>();
+        await Assert.That(harness.EndTxnRequests).IsEqualTo(1);
+        await Assert.That(producer._transactionState).IsEqualTo(TransactionState.PreparedTransaction);
+    }
+
+    /// <summary>
+    /// A produce can pass its state check, stall, and record its attempt after another thread ended
+    /// its transaction and began the next. It must neither mark the next transaction nor erase its mark.
+    /// </summary>
+    [Test]
+    public async Task CommitAsync_WorkAttemptedInAnEarlierTransaction_DoesNotCount()
+    {
+        var leader = new TestKafkaConnection { BrokerId = 2, Port = 9093 };
+        await using PreparedCompletionHarness harness = BuildAbortDrainHarness(leader);
+        KafkaProducer<string, string> producer = harness.Producer;
+
+        ITransaction<string, string> first = producer.BeginTransaction();
+        int staleGeneration = producer.RecordAccumulator.TransactionalAppendGeneration;
+        await first.AbortAsync();
+
+        ITransaction<string, string> empty = producer.BeginTransaction();
+        producer.MarkTransactionWorkAttempted(staleGeneration);
+        await empty.CommitAsync();
+
+        ITransaction<string, string> failed = producer.BeginTransaction();
+        await Assert.That(() => failed.ProduceAsync(
+                AbortDrainTopic, "key", "value", new CancellationToken(canceled: true)).AsTask())
+            .Throws<OperationCanceledException>();
+        producer.MarkTransactionWorkAttempted(staleGeneration);
+        await Assert.That(() => failed.CommitAsync().AsTask()).Throws<AbortableTransactionException>();
+    }
+
+    /// <summary>Offsets whose enumeration failed were lost, so the transaction is not empty.</summary>
+    [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    public async Task CommitAsync_AfterOffsetsEnumerationFailed_Throws(int offsetsBeforeFailure)
+    {
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
+            new PreparedTransactionState(42, 5),
+            currentProducerId: 42,
+            currentProducerEpoch: 5);
         harness.Producer._transactionState = TransactionState.Ready;
 
         await using ITransaction<string, string> transaction = harness.Producer.BeginTransaction();
-        PreparedTransactionState prepared = await transaction.PrepareAsync();
-        await harness.Producer.CompletePreparedTransactionAsync(prepared, committed);
+        await Assert.That(() => transaction.SendOffsetsToTransactionAsync(FailingOffsets(), "group-1").AsTask())
+            .Throws<FormatException>();
 
+        await Assert.That(() => transaction.CommitAsync().AsTask()).Throws<AbortableTransactionException>();
         await Assert.That(harness.EndTxnRequests).IsEqualTo(0);
-        await Assert.That(harness.Producer._transactionState).IsEqualTo(TransactionState.Ready);
+
+        IEnumerable<TopicPartitionOffset> FailingOffsets()
+        {
+            for (int i = 0; i < offsetsBeforeFailure; i++)
+            {
+                yield return new TopicPartitionOffset("orders", i, 10);
+            }
+
+            throw new FormatException("Offsets could not be read.");
+        }
     }
 
     /// <summary>
