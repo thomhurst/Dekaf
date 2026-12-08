@@ -1,5 +1,7 @@
 using Dekaf.Consumer;
 using Dekaf.Networking;
+using Dekaf.Protocol;
+using Dekaf.Protocol.Messages;
 using NSubstitute;
 
 namespace Dekaf.Tests.Unit.Consumer;
@@ -122,6 +124,49 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await Assert.That(consumer.GetRawPosition(s_partition0)).IsEqualTo(TopicPartitionTimestamp.Earliest);
         await Assert.That(consumer.GetRawPosition(s_partition1)).IsNull();
         await Assert.That(GetPendingRebalanceSeekCount(consumer)).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments(SeekKind.Beginning, false)]
+    [Arguments(SeekKind.Beginning, true)]
+    [Arguments(SeekKind.End, false)]
+    [Arguments(SeekKind.End, true)]
+    public async Task SeekWithoutPartitions_Resolved_KeepsStoredOffsetOnlyWhenApplicationStoresOffsets(
+        SeekKind kind,
+        bool enableAutoOffsetStore)
+    {
+        (IConnectionPool connectionPool, IKafkaConnection connection, List<OffsetCommitRequest> commits) =
+            CreateCommitCapturingConnection();
+        await using Dekaf.Metadata.MetadataManager metadataManager = CreateCommitMetadataManager(connectionPool);
+        metadataManager.SetApiVersion(
+            ApiKey.ListOffsets,
+            ListOffsetsRequest.LowestSupportedVersion,
+            ListOffsetsRequest.HighestSupportedVersion);
+        connection.SendAsync<ListOffsetsRequest, ListOffsetsResponse>(
+                Arg.Any<ListOffsetsRequest>(),
+                Arg.Any<short>(),
+                Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(CreateListOffsetsResponse(s_partition0.Partition, 40)));
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
+            connectionPool,
+            metadataManager,
+            enableAutoOffsetStore: enableAutoOffsetStore);
+        consumer.IncrementalAssign([new TopicPartitionOffset("test-topic", 0, 5)]);
+        consumer.StoreOffset(new TopicPartitionOffset("test-topic", 0, 10));
+
+        SeekWithoutPartitions(consumer.Positions, kind);
+        await InvokeResolveSpecialOffsetsAsync(consumer, [s_partition0]);
+        await consumer.CommitAsync(CancellationToken.None);
+
+        await Assert.That(consumer.GetPosition(s_partition0)).IsEqualTo(40L);
+        if (enableAutoOffsetStore)
+        {
+            await Assert.That(commits).IsEmpty();
+        }
+        else
+        {
+            await Assert.That(commits.Single().Topics.Single().Partitions.Single().CommittedOffset).IsEqualTo(10L);
+        }
     }
 
     private static void SeekWithoutPartitions(IConsumerPositions positions, SeekKind kind)

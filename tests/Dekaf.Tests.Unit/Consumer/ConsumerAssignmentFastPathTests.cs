@@ -3539,7 +3539,8 @@ public sealed partial class ConsumerAssignmentFastPathTests
         TimeSpan? autoOffsetResetDuration = null,
         IRebalanceListener? rebalanceListener = null,
         IConsumerAwareRebalanceListener? consumerAwareRebalanceListener = null,
-        IRebalanceListener[]? additionalRebalanceListeners = null)
+        IRebalanceListener[]? additionalRebalanceListeners = null,
+        bool enableAutoOffsetStore = true)
     {
         return new KafkaConsumer<string, string>(
             new ConsumerOptions
@@ -3547,6 +3548,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 BootstrapServers = ["localhost:9092"],
                 GroupId = "group-a",
                 OffsetCommitMode = offsetCommitMode,
+                EnableAutoOffsetStore = enableAutoOffsetStore,
                 QueuedMinMessages = queuedMinMessages,
                 MaxPollIntervalMs = maxPollIntervalMs,
                 RequestTimeoutMs = requestTimeoutMs,

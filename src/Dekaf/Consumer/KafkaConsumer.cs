@@ -14442,7 +14442,17 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                 long offset = resolution.Offset!.Value;
                 SetFetchPosition(partition, offset);
-                SetPosition(partition, offset, dirty: false);
+                if (_options.EnableAutoOffsetStore)
+                {
+                    SetPosition(partition, offset, dirty: false);
+                }
+                else
+                {
+                    // Only the application stores offsets in this mode, so an offset it stored
+                    // survives the resolution as it survives the seek itself.
+                    _positions[partition] = offset;
+                }
+
                 ClearLastConsumedLeaderEpoch(partition);
             }
         }
