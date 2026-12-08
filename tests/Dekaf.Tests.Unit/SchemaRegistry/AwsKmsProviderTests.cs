@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Net;
 using Amazon.KeyManagementService;
 using Amazon.KeyManagementService.Model;
@@ -12,6 +11,9 @@ namespace Dekaf.Tests.Unit.SchemaRegistry;
 public partial class AwsKmsProviderTests
 {
     private const string KeyArn = "arn:aws:kms:eu-west-2:123456789012:key/1234";
+
+    // Only ends a hung test. A tight limit would measure how busy the machine is.
+    private static readonly TimeSpan DisposeHangTimeout = TimeSpan.FromSeconds(30);
 
     [Test]
     public async Task WrapAndUnwrap_UseAwsKmsEnvelopeOperations()
@@ -290,12 +292,9 @@ public partial class AwsKmsProviderTests
 
         Task<byte[]> wrapTask = provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference()).AsTask();
         await operationStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        var elapsed = Stopwatch.StartNew();
 
-        provider.Dispose();
+        await Task.Run(provider.Dispose).WaitAsync(DisposeHangTimeout);
 
-        elapsed.Stop();
-        await Assert.That(elapsed.Elapsed).IsLessThan(TimeSpan.FromSeconds(2));
         await Assert.That(async () => await wrapTask).Throws<OperationCanceledException>();
         client.Received(1).Dispose();
     }
@@ -318,11 +317,10 @@ public partial class AwsKmsProviderTests
 
         try
         {
-            var elapsed = Stopwatch.StartNew();
-            provider.Dispose();
-            elapsed.Stop();
+            // The operation completes only after this returns, so Dispose cannot have waited for it.
+            await Task.Run(provider.Dispose).WaitAsync(DisposeHangTimeout);
 
-            await Assert.That(elapsed.Elapsed).IsLessThan(TimeSpan.FromSeconds(2));
+            await Assert.That(wrapTask.IsCompleted).IsFalse();
             client.Received(1).Dispose();
             operationCompletion.SetResult(CreateEncryptResponse());
             await Assert.That(await wrapTask.WaitAsync(TimeSpan.FromSeconds(5)))
@@ -362,7 +360,7 @@ public partial class AwsKmsProviderTests
         try
         {
             await callbackEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            await disposeTask.WaitAsync(TimeSpan.FromSeconds(2));
+            await disposeTask.WaitAsync(DisposeHangTimeout);
             client.Received(1).Dispose();
         }
         finally

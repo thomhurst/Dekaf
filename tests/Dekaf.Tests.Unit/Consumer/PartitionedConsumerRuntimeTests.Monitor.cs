@@ -224,6 +224,52 @@ public sealed partial class PartitionedConsumerRuntimeTests
     }
 
     [Test]
+    public async Task Monitor_HandlerStarts_RecordIsAlreadyOutstanding()
+    {
+        const int RecordCount = 20_000;
+        var partition = new TopicPartition("topic-a", 0);
+        var consumer = new TestConsumer();
+        consumer.SetAssignment(partition);
+        var monitor = new PartitionedProcessingMonitor();
+        TaskCompletionSource finished = NewCompletionSource();
+        int processed = 0;
+        int missing = 0;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+
+        Task runTask = consumer.RunPartitionedAsync(
+            (_, _, _) =>
+            {
+                // The handler keeps up with the runtime loop, so it often runs while the loop is
+                // still queuing the record. The record must be visible to the monitor by then.
+                if (monitor.OldestOutstandingRecordAt is null)
+                {
+                    Interlocked.Increment(ref missing);
+                }
+
+                if (Interlocked.Increment(ref processed) == RecordCount)
+                {
+                    finished.TrySetResult();
+                }
+
+                return ValueTask.CompletedTask;
+            },
+            new PartitionedProcessingOptions { Monitor = monitor },
+            cts.Token).AsTask();
+
+        try
+        {
+            consumer.Enqueue(Enumerable.Range(0, RecordCount).Select(offset => CreateResult(partition, offset)).ToArray());
+            await finished.Task.WaitAsync(cts.Token);
+
+            await Assert.That(Volatile.Read(ref missing)).IsEqualTo(0);
+        }
+        finally
+        {
+            await StopRuntimeAsync(cts, runTask).ConfigureAwait(false);
+        }
+    }
+
+    [Test]
     public async Task OutstandingRecordTimeline_ResolvesArrivalByBatchLastOffset()
     {
         var timeline = new OutstandingRecordTimeline();
