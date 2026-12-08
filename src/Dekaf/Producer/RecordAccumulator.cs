@@ -2914,14 +2914,18 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             TopicPartition topicPartition = batch.TopicPartition;
             TimeSpan elapsed = Stopwatch.GetElapsedTime(batch.StopwatchCreatedTicks);
             var configured = TimeSpan.FromMilliseconds(_options.DeliveryTimeoutMs);
+            string reason = DescribeUnknownLeader(metadataManager, topicPartition);
+
+            // The only failure signal for FireAsync records without a delivery handler.
+            LogUnsentBatchExpired(
+                topicPartition.Topic, topicPartition.Partition, batch.RecordCount, _options.DeliveryTimeoutMs, reason);
             FailBatchAndCleanup(
                 batch,
                 new KafkaTimeoutException(
                     TimeoutKind.Delivery,
                     elapsed,
                     configured,
-                    $"Delivery timeout exceeded for {topicPartition.Topic}-{topicPartition.Partition}: " +
-                    DescribeUnknownLeader(metadataManager, topicPartition)),
+                    $"Delivery timeout exceeded for {topicPartition.Topic}-{topicPartition.Partition}: {reason}"),
                 beforeFailure: null,
                 removeFromPipeline: true,
                 returnToPool: true,
@@ -11318,6 +11322,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Periodic sweep found {Count} orphaned in-flight batches past delivery timeout — failing them to prevent hangs")]
     private partial void LogOrphanedBatchesSweep(int count);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Delivery timeout ({DeliveryTimeoutMs} ms) exceeded for {Topic}-{Partition}, failing {RecordCount} records: {Reason}")]
+    private partial void LogUnsentBatchExpired(string topic, int partition, int recordCount, int deliveryTimeoutMs, string reason);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Closing accumulator: {PendingBatchCount} pending batches")]
     private partial void LogCloseStarted(int pendingBatchCount);

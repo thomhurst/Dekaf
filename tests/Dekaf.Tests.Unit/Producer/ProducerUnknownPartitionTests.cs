@@ -7,6 +7,7 @@ using Dekaf.Producer;
 using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
 using Dekaf.Serialization;
+using Microsoft.Extensions.Logging;
 
 namespace Dekaf.Tests.Unit.Producer;
 
@@ -77,6 +78,34 @@ public sealed class ProducerUnknownPartitionTests
 
         KafkaTimeoutException? failure = await Assert.ThrowsAsync<KafkaTimeoutException>(async () => await produce);
         await Assert.That(failure!.Message).Contains($"partition 0 of topic '{Topic}' has no known leader");
+    }
+
+    [Test]
+    public async Task Ready_FireAndForgetRecordPastDeliveryTimeout_LogsWarning()
+    {
+        var logger = new CapturingLogger();
+        await using var accumulator = new RecordAccumulator(CreateOptions(deliveryTimeoutMs: 1), logger: logger);
+        await using MetadataManager metadata = CreateMetadata(partitionCount: 1);
+
+        bool appended = await accumulator.AppendFromSpansAsync(
+            Topic, MissingPartition, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            keyData: default, keyIsNull: true, valueData: "value"u8, valueIsNull: false,
+            headers: null, headerCount: 0, callback: null, CancellationToken.None);
+        await Assert.That(appended).IsTrue();
+        WaitPastOneMillisecond();
+        await accumulator.ExpireLingerAsync(CancellationToken.None);
+        accumulator.Ready(metadata, []);
+
+        await Assert.That(accumulator.HasPendingWork()).IsFalse();
+        string[] warnings = logger.Messages
+            .Where(static entry => entry.Level == LogLevel.Warning)
+            .Select(static entry => entry.Message)
+            .ToArray();
+        await Assert.That(warnings).IsEquivalentTo(
+        [
+            $"Delivery timeout (1 ms) exceeded for {Topic}-{MissingPartition}, failing 1 records: " +
+            $"partition {MissingPartition} of topic '{Topic}' does not exist (partition count: 1)."
+        ]);
     }
 
     [Test]
