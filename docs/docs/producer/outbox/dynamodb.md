@@ -237,6 +237,8 @@ public sealed class OrderApplicationService(IAmazonDynamoDB dynamoDb, IDynamoDbO
 }
 ```
 
+With a Schema Registry serializer, create the message with [`OutboxMessage.CreateAsync`](./index.md#schema-registry-serializers) instead.
+
 If the transaction fails, the message does not exist. The business table and the outbox table can be different tables: a DynamoDB transaction spans tables in one region and account. Key and value are stored **pre-serialized**; the relay is a byte pass-through and never re-serializes.
 
 | Writer member | Use |

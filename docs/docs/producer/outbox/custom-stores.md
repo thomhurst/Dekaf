@@ -69,7 +69,7 @@ public sealed class MongoOutboxStore
 
 Subclassing was chosen over a generic `IOutboxStore<TMessage>` deliberately: a generic parameter would ripple through the relay, the publisher, and every DI registration for all users, while buying nothing the instance pass-back doesn't already provide.
 
-The enqueue side is equally storage-agnostic: `OutboxMessage.Create(...)` serializes with Dekaf serializers and computes the bucket; persist the result in your service's native transaction (a MongoDB session, a DynamoDB `TransactWriteItems`) alongside the business write.
+The enqueue side is equally storage-agnostic: `OutboxMessage.Create(...)` serializes with Dekaf serializers and computes the bucket; persist the result in your service's native transaction (a MongoDB session, a DynamoDB `TransactWriteItems`) alongside the business write. With a Schema Registry serializer, call [`OutboxMessage.CreateAsync(...)`](./index.md#schema-registry-serializers) before that transaction starts.
 
 Stores without an auto-increment primitive typically reserve a per-bucket sequence number with an atomic counter before the business transaction commits, as the [DynamoDB store](./dynamodb.md) does; sequence gaps from abandoned reservations are harmless — the ordering contract only needs monotonicity, not density.
 
