@@ -340,15 +340,16 @@ public sealed class AdminClientStreamsGroupManagementTests
     }
 
     [Test]
-    public async Task ListStreamsGroupOffsetsAsync_ReturnsSiblingAndEachFinalRetriableGroupError()
+    public async Task ListStreamsGroupOffsetsAsync_RetryLimitOfOneGroupDoesNotApplyToCoordinatorOfAnother()
     {
         (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         SetupFindCoordinator(connection);
+        int requests = 0;
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
-            .Returns(ValueTask.FromResult(new OffsetFetchResponse
+            .Returns(_ => ValueTask.FromResult(new OffsetFetchResponse
             {
                 Groups =
                 [
@@ -374,8 +375,15 @@ public sealed class AdminClientStreamsGroupManagementTests
                     new OffsetFetchResponseGroup
                     {
                         GroupId = ThirdGroup,
-                        ErrorCode = ErrorCode.CoordinatorLoadInProgress,
-                        Topics = []
+                        ErrorCode = ++requests <= 6 ? ErrorCode.CoordinatorLoadInProgress : ErrorCode.None,
+                        Topics =
+                        [
+                            new OffsetFetchResponseTopic
+                            {
+                                TopicId = s_topicId,
+                                Partitions = [Offset(0, 43, ErrorCode.None)]
+                            }
+                        ]
                     }
                 ]
             }));
@@ -392,10 +400,12 @@ public sealed class AdminClientStreamsGroupManagementTests
         await Assert.That(results[FirstGroup].Offsets[new TopicPartition(Topic, 0)].Offset).IsEqualTo(42);
         await Assert.That(results[SecondGroup].ErrorCode).IsEqualTo(ErrorCode.RequestTimedOut);
         await Assert.That(results[SecondGroup].Offsets).IsEmpty();
-        await Assert.That(results[ThirdGroup].ErrorCode).IsEqualTo(ErrorCode.CoordinatorLoadInProgress);
-        await Assert.That(results[ThirdGroup].Offsets).IsEmpty();
+        await Assert.That(results[ThirdGroup].ErrorCode).IsEqualTo(ErrorCode.None);
+        await Assert.That(results[ThirdGroup].Offsets[new TopicPartition(Topic, 0)].Offset).IsEqualTo(43);
+        await Assert.That(requests).IsEqualTo(7);
+        // The second group's error has a retry limit. The third group's coordinator needs longer.
         await connection.Received(4).SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
-            Arg.Any<OffsetFetchRequest>(),
+            Arg.Is<OffsetFetchRequest>(request => request.Groups!.Any(group => group.GroupId == SecondGroup)),
             10,
             Arg.Any<CancellationToken>());
     }
@@ -944,6 +954,25 @@ public sealed class AdminClientStreamsGroupManagementTests
     }
 
     [Test]
+    public async Task AlterStreamsGroupOffsetsAsync_SendFailurePreservesMappingErrorOfUnsentPartition()
+    {
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        SetupFindCoordinator(connection);
+        connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
+                Arg.Any<OffsetCommitRequest>(),
+                Arg.Any<short>(),
+                Arg.Any<CancellationToken>())
+            .Returns(_ => ValueTask.FromException<OffsetCommitResponse>(new IOException("Coordinator unavailable.")));
+
+        IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult> results = await admin.AlterStreamsGroupOffsetsAsync(
+            FirstGroup,
+            [new TopicPartitionOffset(Topic, 0, 42), new TopicPartitionOffset("missing", 0, 43)]);
+
+        await Assert.That(results[new TopicPartition(Topic, 0)].ErrorCode).IsEqualTo(ErrorCode.UnknownServerError);
+        await Assert.That(results[new TopicPartition("missing", 0)].ErrorCode).IsEqualTo(ErrorCode.UnknownTopicId);
+    }
+
+    [Test]
     public async Task AlterStreamsGroupOffsetsAsync_RetryExhaustionPreservesResponseMismatch()
     {
         (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
@@ -1102,6 +1131,98 @@ public sealed class AdminClientStreamsGroupManagementTests
             Arg.Any<OffsetDeleteRequest>(),
             Arg.Any<short>(),
             Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task ListStreamsGroupOffsetsAsync_CoordinatorLookupErrorOverlaysResponseSnapshotAtTimeout()
+    {
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        int lookups = 0;
+        connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
+                Arg.Any<FindCoordinatorRequest>(),
+                Arg.Any<short>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call => ValueTask.FromResult(CoordinatorResponse(
+                call.ArgAt<FindCoordinatorRequest>(0).Key,
+                ++lookups == 1 ? ErrorCode.None : ErrorCode.NotCoordinator)));
+        connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
+                Arg.Any<OffsetFetchRequest>(),
+                Arg.Any<short>(),
+                Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(ListResponse(
+                Offset(0, 42, ErrorCode.None),
+                Offset(1, -1, ErrorCode.RequestTimedOut))));
+        var firstPartition = new TopicPartition(Topic, 0);
+        var secondPartition = new TopicPartition(Topic, 1);
+
+        IReadOnlyDictionary<string, StreamsGroupOffsetsResult> results = await admin.ListStreamsGroupOffsetsAsync(
+            new Dictionary<string, ListStreamsGroupOffsetsSpec>
+            {
+                [FirstGroup] = new() { TopicPartitions = [firstPartition, secondPartition] }
+            },
+            new ListStreamsGroupOffsetsOptions { TimeoutMs = 1000 });
+
+        StreamsGroupOffsetsResult result = results[FirstGroup];
+        await Assert.That(result.ErrorCode).IsEqualTo(ErrorCode.NotCoordinator);
+        await Assert.That(result.Offsets[firstPartition].Offset).IsEqualTo(42);
+        await Assert.That(result.Offsets[secondPartition].ErrorCode).IsEqualTo(ErrorCode.RequestTimedOut);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task OffsetMutations_RequestFailuresCountTowardEachPartitionsRetryLimit(bool delete)
+    {
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        SetupFindCoordinator(connection);
+        var limited = new TopicPartition(Topic, 0);
+        var moved = new TopicPartition(Topic, 1);
+        int requests = 0;
+        int limitedRequests = 0;
+        connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
+                Arg.Any<OffsetCommitRequest>(),
+                Arg.Any<short>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                ErrorCode movedError = NextAnswer(call.ArgAt<OffsetCommitRequest>(0).Topics
+                    .Any(static topic => topic.Partitions.Any(static partition => partition.PartitionIndex == 0)));
+                return ValueTask.FromResult(CommitResponse(Commit(0, ErrorCode.RequestTimedOut), Commit(1, movedError)));
+            });
+        connection.SendAsync<OffsetDeleteRequest, OffsetDeleteResponse>(
+                Arg.Any<OffsetDeleteRequest>(),
+                Arg.Any<short>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                ErrorCode movedError = NextAnswer(call.ArgAt<OffsetDeleteRequest>(0).Topics
+                    .Any(static topic => topic.Partitions.Any(static partition => partition.PartitionIndex == 0)));
+                return ValueTask.FromResult(DeleteOffsetsResponse(Deleted(0, ErrorCode.RequestTimedOut), Deleted(1, movedError)));
+            });
+
+        IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult> results = delete
+            ? await admin.DeleteStreamsGroupOffsetsAsync(FirstGroup, [limited, moved])
+            : await admin.AlterStreamsGroupOffsetsAsync(
+                FirstGroup,
+                [new TopicPartitionOffset(Topic, 0, 42), new TopicPartitionOffset(Topic, 1, 43)]);
+
+        await Assert.That(results[limited].ErrorCode).IsEqualTo(ErrorCode.RequestTimedOut);
+        await Assert.That(results[moved].ErrorCode).IsEqualTo(ErrorCode.None);
+        await Assert.That(limitedRequests).IsEqualTo(4);
+        await Assert.That(requests).IsEqualTo(10);
+
+        // Three requests fail as a whole. Then the second partition's coordinator is not ready for six.
+        ErrorCode NextAnswer(bool includesLimited)
+        {
+            requests++;
+            limitedRequests += includesLimited ? 1 : 0;
+            if (requests <= 3)
+            {
+                throw new IOException("Coordinator unavailable.");
+            }
+
+            return requests < 10 ? ErrorCode.NotCoordinator : ErrorCode.None;
+        }
     }
 
     [Test]
@@ -1500,6 +1621,42 @@ public sealed class AdminClientStreamsGroupManagementTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task DeleteStreamsGroupsAsync_OmittedGroupHasRetryLimitWhileCoordinatorOfAnotherIsNotReady(bool deletedByFirstRequest)
+    {
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        SetupFindCoordinator(connection);
+        int requests = 0;
+        int omittedRequests = 0;
+        connection.SendAsync<DeleteGroupsRequest, DeleteGroupsResponse>(
+                Arg.Any<DeleteGroupsRequest>(),
+                Arg.Any<short>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                requests++;
+                omittedRequests += call.ArgAt<DeleteGroupsRequest>(0).GroupsNames.Contains(FirstGroup) ? 1 : 0;
+                DeleteGroupsResponseResult second = DeletedGroup(
+                    SecondGroup, requests <= 6 ? ErrorCode.NotCoordinator : ErrorCode.None);
+                return ValueTask.FromResult(new DeleteGroupsResponse
+                {
+                    Results = deletedByFirstRequest && requests == 2
+                        ? [DeletedGroup(FirstGroup, ErrorCode.GroupIdNotFound), second]
+                        : [second]
+                });
+            });
+
+        IReadOnlyDictionary<string, DeleteStreamsGroupResult> results = await admin.DeleteStreamsGroupsAsync([FirstGroup, SecondGroup]);
+
+        await Assert.That(results[FirstGroup].ErrorCode)
+            .IsEqualTo(deletedByFirstRequest ? ErrorCode.None : ErrorCode.UnknownServerError);
+        await Assert.That(results[SecondGroup].ErrorCode).IsEqualTo(ErrorCode.None);
+        await Assert.That(omittedRequests).IsEqualTo(deletedByFirstRequest ? 2 : 4);
+        await Assert.That(requests).IsEqualTo(7);
+    }
+
+    [Test]
     public async Task DeleteStreamsGroupsAsync_GroupMissingAfterTimeoutIsSuccess()
     {
         (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
@@ -1641,7 +1798,9 @@ public sealed class AdminClientStreamsGroupManagementTests
                 ]
             }));
 
-        IReadOnlyDictionary<string, DeleteStreamsGroupResult> results = await admin.DeleteStreamsGroupsAsync([FirstGroup]);
+        IReadOnlyDictionary<string, DeleteStreamsGroupResult> results = await admin.DeleteStreamsGroupsAsync(
+            [FirstGroup],
+            new DeleteStreamsGroupsOptions { TimeoutMs = 300 });
 
         await Assert.That(results[FirstGroup].ErrorCode).IsEqualTo(ErrorCode.CoordinatorLoadInProgress);
         await Assert.That(results[FirstGroup].ErrorMessage).IsEqualTo("coordinator is still loading");

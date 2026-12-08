@@ -3976,8 +3976,18 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
             ProcessingIndex = index,
             ProcessingBatch = completionBatch
         };
+        long previousEnqueuedOffset = _lastEnqueuedOffset;
+        if (!isEof)
+        {
+            // Publish before the write: the processor can receive the record before TryWrite returns,
+            // and the monitor must already report it. Monitor reads race this write; the volatile
+            // store keeps it atomic on 32-bit runtimes.
+            Volatile.Write(ref _lastEnqueuedOffset, result.Offset);
+        }
+
         if (!_channel.Writer.TryWrite(queued))
         {
+            Volatile.Write(ref _lastEnqueuedOffset, previousEnqueuedOffset);
             result.ReleaseStorage();
             budget?.Release();
             return false;
@@ -3990,8 +4000,6 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
             {
                 _firstEnqueuedOffset = result.Offset;
             }
-            // Monitor reads race this write; the volatile store keeps it atomic on 32-bit runtimes.
-            Volatile.Write(ref _lastEnqueuedOffset, result.Offset);
         }
 
         Interlocked.Increment(ref _bufferedCount);

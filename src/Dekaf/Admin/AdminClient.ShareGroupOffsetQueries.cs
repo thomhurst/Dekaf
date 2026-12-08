@@ -31,12 +31,12 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
         }
 
         ThrowIfShareOffsetQueryDeadlineExpired(opts.TimeoutMs);
-        return ExecuteWithTimeoutAsync(token => ListShareGroupOffsetsCoreAsync(requests, token),
+        return ExecuteWithTimeoutAsync(token => ListShareGroupOffsetsCoreAsync(requests, token, cancellationToken),
             opts.TimeoutMs, nameof(ListShareGroupOffsetsAsync), cancellationToken);
     }
 
     private async ValueTask<IReadOnlyDictionary<string, ShareGroupOffsetsResult>> ListShareGroupOffsetsCoreAsync(
-        Dictionary<string, IReadOnlyList<TopicPartition>?> requests, CancellationToken cancellationToken)
+        Dictionary<string, IReadOnlyList<TopicPartition>?> requests, CancellationToken cancellationToken, CancellationToken callerToken)
     {
         var results = new Dictionary<string, ShareGroupOffsetsResult>(requests.Count, StringComparer.Ordinal);
         var requestGroups = new Dictionary<string, DescribeShareGroupOffsetsRequestGroup>(requests.Count, StringComparer.Ordinal);
@@ -89,12 +89,12 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
         }
 
         await InitializeUntilDeadlineAsync(nameof(ListShareGroupOffsetsAsync), cancellationToken).ConfigureAwait(false);
-        var failures = new Dictionary<string, ShareGroupOffsetsResult>(StringComparer.Ordinal);
+        var retries = new BatchRetryTracker<string, ShareGroupOffsetsResult>(
+            results, CreateRetryDeadline(nameof(ListShareGroupOffsetsAsync), Timeout.Infinite));
         try
         {
             await WithRetryAsync(async attemptToken =>
             {
-                Exception? retryFailure = null;
                 var byCoordinator = new Dictionary<int, List<DescribeShareGroupOffsetsRequestGroup>>();
                 foreach ((string? groupId, DescribeShareGroupOffsetsRequestGroup? request) in requestGroups)
                 {
@@ -153,8 +153,10 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
 
                             if (found.ErrorCode.IsRetriable())
                             {
-                                failures[request.GroupId] = ShareGroupOffsetsError(request.GroupId, found.ErrorCode, found.ErrorMessage);
-                                retryFailure ??= new GroupException(found.ErrorCode, found.ErrorMessage ?? "Share-group offset query failed.") { GroupId = found.GroupId };
+                                retries.Fail(
+                                    request.GroupId,
+                                    new GroupException(found.ErrorCode, found.ErrorMessage ?? "Share-group offset query failed.") { GroupId = found.GroupId },
+                                    ShareGroupOffsetsError(request.GroupId, found.ErrorCode, found.ErrorMessage));
                             }
                             else
                             {
@@ -174,25 +176,26 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
                     }
                 }
 
-                if (retryFailure is not null)
-                {
-                    throw retryFailure;
-                }
+                retries.ThrowIfRetryNeeded();
 
                 void CaptureFailure(string groupId, Exception exception)
                 {
                     ShareGroupOffsetsResult error = ShareGroupOffsetsError(groupId, ShareOffsetQueryErrorCode(exception), exception.Message);
                     if (RetryHelper.IsRetriableRequestFailure(exception))
                     {
-                        failures[groupId] = error;
-                        retryFailure ??= exception;
+                        retries.Fail(groupId, exception, error);
                     }
                     else
                     {
                         results[groupId] = error;
                     }
                 }
-            }, cancellationToken, Timeout.Infinite, nameof(ListShareGroupOffsetsAsync)).ConfigureAwait(false);
+            }, cancellationToken, Timeout.Infinite, nameof(ListShareGroupOffsetsAsync), retries.IsCounted).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (retries.CanCompleteAtDeadline(exception, requests.Keys, cancellationToken, callerToken))
+        {
+            retries.CompleteWithLastFailures();
+            return OrderGroupResults(requests.Keys, results);
         }
         catch (Exception exception) when (cancellationToken.IsCancellationRequested &&
             (exception is KafkaException || RetryHelper.IsRetriableRequestFailure(exception)))
@@ -201,13 +204,10 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
         }
         catch (Exception exception) when (IsShareOffsetQueryFailure(exception, cancellationToken))
         {
+            retries.CompleteWithLastFailures();
             foreach (string groupId in requests.Keys)
             {
-                if (!results.ContainsKey(groupId))
-                {
-                    results[groupId] = failures.TryGetValue(groupId, out ShareGroupOffsetsResult? failure)
-                        ? failure : ShareGroupOffsetsError(groupId, ShareOffsetQueryErrorCode(exception), exception.Message);
-                }
+                results.TryAdd(groupId, ShareGroupOffsetsError(groupId, ShareOffsetQueryErrorCode(exception), exception.Message));
             }
         }
 

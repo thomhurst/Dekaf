@@ -54,6 +54,15 @@ expiration throws `KafkaTimeoutException`, while caller cancellation preserves
 `OperationCanceledException`. Ambiguous offset/group deletion retries treat a
 subsequent `GroupIdNotFound` as success.
 
+A coordinator that moved or is still loading (`NotCoordinator`,
+`CoordinatorNotAvailable`, `CoordinatorLoadInProgress`) is retried until `TimeoutMs`.
+If only such groups or partitions are left then, the call returns their last
+coordinator error with the finished results instead of throwing. This does not apply
+to a change that was sent again and has no answer yet: its outcome is unknown, so the
+call throws `KafkaTimeoutException`. Other retriable failures are retried up to three
+times and then reported in the result. If `TimeoutMs` ends before those retries do, the
+call throws `KafkaTimeoutException`.
+
 The four operations reuse protocol shapes already covered by golden wire
 snapshots: OffsetFetch v6–v10, OffsetCommit v8–v10, OffsetDelete v0, and
 DeleteGroups v2–v3.

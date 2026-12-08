@@ -222,7 +222,7 @@ public sealed class AdminClientTransportRetryTests
                     [
                         new ConsumerGroupDescribeGroup
                         {
-                            ErrorCode = ErrorCode.CoordinatorLoadInProgress,
+                            ErrorCode = ErrorCode.RequestTimedOut,
                             GroupId = GroupId,
                             GroupState = "",
                             AssignorName = "",
@@ -235,7 +235,7 @@ public sealed class AdminClientTransportRetryTests
         GroupException? exception = await Assert.ThrowsAsync<GroupException>(async () =>
             await admin.DescribeConsumerGroupsAsync([GroupId]));
 
-        await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.CoordinatorLoadInProgress);
+        await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.RequestTimedOut);
         await Assert.That(calls).IsEqualTo(4);
     }
 

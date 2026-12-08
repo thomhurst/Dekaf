@@ -186,7 +186,7 @@ var retryOffsets = offsets.Where(offset =>
 var retried = await admin.AlterConsumerGroupOffsetsDetailedAsync("maintenance", retryOffsets);
 ```
 
-The client already retries these confirmed rejections within its retry limit and deadline.
+The client already retries these confirmed rejections until the deadline.
 This example starts a new operation for remaining rejections. Inspect `Unknown` results before
 deciding whether replay is appropriate; never include confirmed successes in a retry batch.
 

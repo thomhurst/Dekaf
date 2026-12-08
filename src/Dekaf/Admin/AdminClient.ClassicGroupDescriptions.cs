@@ -22,7 +22,7 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
         }
 
         return ExecuteWithTimeoutAsync(
-            token => DescribeClassicGroupsCoreAsync(groups, opts.IncludeAuthorizedOperations, token),
+            token => DescribeClassicGroupsCoreAsync(groups, opts.IncludeAuthorizedOperations, token, cancellationToken),
             opts.TimeoutMs, nameof(DescribeClassicGroupsAsync), cancellationToken);
     }
 
@@ -46,7 +46,7 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
     }
 
     private async ValueTask<IReadOnlyDictionary<string, ClassicGroupDescriptionResult>> DescribeClassicGroupsCoreAsync(
-        string[] groupIds, bool includeAuthorizedOperations, CancellationToken cancellationToken)
+        string[] groupIds, bool includeAuthorizedOperations, CancellationToken cancellationToken, CancellationToken callerToken)
     {
         try
         {
@@ -60,13 +60,12 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
         }
 
         var results = new Dictionary<string, ClassicGroupDescriptionResult>(groupIds.Length, StringComparer.Ordinal);
-        var retryErrors = new Dictionary<string, ClassicGroupDescriptionResult>(StringComparer.Ordinal);
+        var retries = new BatchRetryTracker<string, ClassicGroupDescriptionResult>(
+            results, CreateRetryDeadline(nameof(DescribeClassicGroupsAsync), Timeout.Infinite));
         try
         {
             await WithRetryAsync(async attemptToken =>
             {
-                retryErrors.Clear();
-                Exception? retryFailure = null;
                 Exception? fatalFailure = null;
                 var batches = new Dictionary<int, List<string>>();
                 // Start independent requests together, then update shared outcomes on this
@@ -106,8 +105,7 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
                     catch (Exception exception) when (RetryHelper.IsRetriableRequestFailure(exception) &&
                         !attemptToken.IsCancellationRequested)
                     {
-                        retryErrors[groupId] = ClassicGroupError(groupId, GetRetryErrorCode(exception), exception.Message);
-                        retryFailure ??= exception;
+                        retries.Fail(groupId, exception, ClassicGroupError(groupId, GetRetryErrorCode(exception), exception.Message));
                     }
                     catch (Exception exception)
                     {
@@ -145,12 +143,12 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
 
                             if (group.ErrorCode.IsRetriable())
                             {
-                                retryErrors[group.GroupId] = ClassicGroupError(group.GroupId, group.ErrorCode, group.ErrorMessage);
-                                retryFailure ??= new GroupException(group.ErrorCode,
+                                var failure = new GroupException(group.ErrorCode,
                                     group.ErrorMessage ?? $"DescribeClassicGroups failed: {group.ErrorCode}")
                                 {
                                     GroupId = group.GroupId
                                 };
+                                retries.Fail(group.GroupId, failure, ClassicGroupError(group.GroupId, group.ErrorCode, group.ErrorMessage));
                             }
                             else
                             {
@@ -181,11 +179,9 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
                         {
                             if (!results.ContainsKey(groupId))
                             {
-                                retryErrors[groupId] = ClassicGroupError(groupId, GetRetryErrorCode(exception), exception.Message);
+                                retries.Fail(groupId, exception, ClassicGroupError(groupId, GetRetryErrorCode(exception), exception.Message));
                             }
                         }
-
-                        retryFailure ??= exception;
                     }
                     catch (Exception exception)
                     {
@@ -199,11 +195,13 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
                 }
 
                 attemptToken.ThrowIfCancellationRequested();
-                if (retryFailure is not null)
-                {
-                    throw retryFailure;
-                }
-            }, cancellationToken, Timeout.Infinite, nameof(DescribeClassicGroupsAsync)).ConfigureAwait(false);
+                retries.ThrowIfRetryNeeded();
+            }, cancellationToken, Timeout.Infinite, nameof(DescribeClassicGroupsAsync), retries.IsCounted).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (retries.CanCompleteAtDeadline(exception, groupIds, cancellationToken, callerToken))
+        {
+            retries.CompleteWithLastFailures();
+            return results;
         }
         catch (Exception exception) when (cancellationToken.IsCancellationRequested &&
             (exception is KafkaException or InvalidOperationException { InnerException: KafkaException } ||
@@ -214,13 +212,10 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
         catch (Exception exception) when (RetryHelper.IsRetriableRequestFailure(exception) &&
             !cancellationToken.IsCancellationRequested)
         {
+            retries.CompleteWithLastFailures();
             foreach (string groupId in groupIds)
             {
-                if (!results.ContainsKey(groupId))
-                {
-                    results[groupId] = retryErrors.TryGetValue(groupId, out ClassicGroupDescriptionResult? error)
-                        ? error : ClassicGroupError(groupId, GetRetryErrorCode(exception), exception.Message);
-                }
+                results.TryAdd(groupId, ClassicGroupError(groupId, GetRetryErrorCode(exception), exception.Message));
             }
         }
 

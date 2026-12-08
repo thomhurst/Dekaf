@@ -82,8 +82,8 @@ public sealed class AdminDetailedShareGroupOffsetTests(KafkaTestContainer kafka)
         await Assert.That(results.Count).IsEqualTo(2);
         foreach (AdminMutationResult result in results.Values)
         {
-            await Assert.That(result.Outcome).IsEqualTo(AdminMutationOutcome.Failed);
-            await Assert.That(result.ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
+            await Assert.That(result.Outcome).IsEqualTo(AdminMutationOutcome.Failed).Because($"the call reported: {result.Exception}");
+            await Assert.That(result.ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound).Because($"the call reported: {result.Exception}");
         }
     }
 }

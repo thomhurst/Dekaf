@@ -130,13 +130,16 @@ foreach (var outcome in outcomes.Values)
 
 Independent coordinator lookups and per-coordinator requests run concurrently.
 All started requests finish before an operation failure is returned.
-Each requested group gets an outcome. Authorization and exhausted coordinator errors
-leave successful groups available; only unresolved groups are retried. Duplicate,
+Each requested group gets an outcome. Authorization and coordinator errors
+leave successful groups available; only unresolved groups are retried. A coordinator
+that moved or is still loading is retried until the total deadline. Duplicate,
 null, or whitespace group IDs are rejected. Empty input performs no network work.
 An omitted group in a broker response gets `UnknownServerError`. Caller cancellation
 throws `OperationCanceledException`; the total deadline throws `KafkaTimeoutException`.
 Initialization failures and non-Kafka programming errors still fail the operation.
-Neither cancellation nor a deadline returns a partial dictionary.
+Neither cancellation nor a deadline returns a partial dictionary. When the deadline ends
+and the only unfinished groups are those whose coordinator is not ready, each of them gets
+its last coordinator error and the call returns instead of throwing.
 
 Descriptions include coordinator ID, state, protocol strings, member/client identity,
 and authorized-operation bits (null when not requested or unavailable). `ProtocolData`

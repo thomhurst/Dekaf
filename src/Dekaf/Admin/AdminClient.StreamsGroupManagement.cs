@@ -34,7 +34,7 @@ public sealed partial class AdminClient
         }
 
         return ExecuteWithTimeoutAsync(
-            token => ListStreamsGroupOffsetsCoreAsync(requests, opts.RequireStable, token),
+            token => ListStreamsGroupOffsetsCoreAsync(requests, opts.RequireStable, token, cancellationToken),
             opts.TimeoutMs,
             nameof(ListStreamsGroupOffsetsAsync),
             cancellationToken);
@@ -71,7 +71,7 @@ public sealed partial class AdminClient
         }
 
         return ExecuteWithTimeoutAsync(
-            token => AlterStreamsGroupOffsetsCoreAsync(groupId, offsetList, token),
+            token => AlterStreamsGroupOffsetsCoreAsync(groupId, offsetList, token, cancellationToken),
             opts.TimeoutMs,
             nameof(AlterStreamsGroupOffsetsAsync),
             cancellationToken);
@@ -96,7 +96,7 @@ public sealed partial class AdminClient
         }
 
         return ExecuteWithTimeoutAsync(
-            token => DeleteStreamsGroupOffsetsCoreAsync(groupId, partitionList, token),
+            token => DeleteStreamsGroupOffsetsCoreAsync(groupId, partitionList, token, cancellationToken),
             opts.TimeoutMs,
             nameof(DeleteStreamsGroupOffsetsAsync),
             cancellationToken);
@@ -130,7 +130,7 @@ public sealed partial class AdminClient
         }
 
         return ExecuteWithTimeoutAsync(
-            token => DeleteStreamsGroupsCoreAsync(groupIdList, token),
+            token => DeleteStreamsGroupsCoreAsync(groupIdList, token, cancellationToken),
             opts.TimeoutMs,
             nameof(DeleteStreamsGroupsAsync),
             cancellationToken);
@@ -140,11 +140,12 @@ public sealed partial class AdminClient
         IReadOnlyDictionary<string, IReadOnlyList<TopicPartition>?> requests,
         bool requireStable,
         CancellationToken cancellationToken,
+        CancellationToken callerToken,
         bool deferUnstableOffsets = false)
     {
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
         var results = new Dictionary<string, StreamsGroupOffsetsResult>(requests.Count, StringComparer.Ordinal);
-        var retryErrors = new Dictionary<string, Protocol.ErrorCode>(requests.Count, StringComparer.Ordinal);
+        var retries = new BatchRetryTracker<string, StreamsGroupOffsetsResult>(results, s_countedRetryDeadline);
         var retryResults = new Dictionary<string, StreamsGroupOffsetsResult>(requests.Count, StringComparer.Ordinal);
         var mappingRetryResults = new Dictionary<string, StreamsGroupOffsetsResult>(requests.Count, StringComparer.Ordinal);
         foreach ((string? groupId, IReadOnlyList<TopicPartition>? partitions) in requests)
@@ -159,8 +160,19 @@ public sealed partial class AdminClient
         {
             return await WithCountedRetryAsync<IReadOnlyDictionary<string, StreamsGroupOffsetsResult>>(async () =>
             {
-                retryErrors.Clear();
-                Exception? retryFailure = null;
+                if (deferUnstableOffsets)
+                {
+                    // Another group's retries can last until the deadline. Read unstable offsets
+                    // again with them, so that a transaction that ends meanwhile is seen.
+                    foreach (string groupId in requests.Keys)
+                    {
+                        if (results.TryGetValue(groupId, out StreamsGroupOffsetsResult? fetched) && HasUnstableOffsets(fetched))
+                        {
+                            results.Remove(groupId);
+                        }
+                    }
+                }
+
                 var groupsByCoordinator = new Dictionary<int, List<string>>();
                 foreach (string groupId in requests.Keys)
                 {
@@ -184,8 +196,16 @@ public sealed partial class AdminClient
                     catch (Exception exception) when (RetryHelper.IsRetriableRequestFailure(exception) &&
                         !cancellationToken.IsCancellationRequested)
                     {
-                        retryErrors[groupId] = GetRetryErrorCode(exception);
-                        retryFailure ??= exception;
+                        if (RetryHelper.IsCoordinatorUnavailable(exception))
+                        {
+                            OverlayRetriableGroupError(
+                                groupId,
+                                GetRetryErrorCode(exception),
+                                retryResults,
+                                mappingRetryResults);
+                        }
+
+                        Fail(groupId, exception);
                         continue;
                     }
 
@@ -224,87 +244,69 @@ public sealed partial class AdminClient
                             {
                                 try
                                 {
-                                    Exception? failure = await ListStreamsGroupOffsetsBatchAsync(
+                                    await ListStreamsGroupOffsetsBatchAsync(
                                         connection,
                                         [groupId],
                                         requests,
                                         requireStable,
                                         apiVersion,
                                         results,
-                                        retryErrors,
                                         retryResults,
                                         mappingRetryResults,
+                                        Fail,
                                         deferUnstableOffsets,
                                         cancellationToken).ConfigureAwait(false);
-                                    retryFailure ??= failure;
                                 }
                                 catch (Exception exception) when (RetryHelper.IsRetriableRequestFailure(exception) &&
                                     !cancellationToken.IsCancellationRequested)
                                 {
-                                    retryErrors[groupId] = GetRetryErrorCode(exception);
-                                    retryFailure ??= exception;
+                                    Fail(groupId, exception);
                                 }
                             }
                         }
                         else
                         {
-                            Exception? failure = await ListStreamsGroupOffsetsBatchAsync(
+                            await ListStreamsGroupOffsetsBatchAsync(
                                 connection,
                                 coordinatorGroups,
                                 requests,
                                 requireStable,
                                 apiVersion,
                                 results,
-                                retryErrors,
                                 retryResults,
                                 mappingRetryResults,
+                                Fail,
                                 deferUnstableOffsets,
                                 cancellationToken).ConfigureAwait(false);
-                            retryFailure ??= failure;
                         }
                     }
                     catch (Exception exception) when (RetryHelper.IsRetriableRequestFailure(exception) &&
                         !cancellationToken.IsCancellationRequested)
                     {
-                        ErrorCode errorCode = GetRetryErrorCode(exception);
                         foreach (string groupId in coordinatorGroups)
                         {
                             if (!results.ContainsKey(groupId))
                             {
-                                retryErrors[groupId] = errorCode;
+                                Fail(groupId, exception);
                             }
                         }
-
-                        retryFailure ??= exception;
                     }
                 }
 
-                if (retryFailure is not null)
-                {
-                    throw retryFailure;
-                }
-
+                retries.ThrowIfRetryNeeded();
                 return OrderGroupResults(requests.Keys, results);
-            }, cancellationToken).ConfigureAwait(false);
+            }, retries.IsCounted, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (retries.CanCompleteAtDeadline(exception, requests.Keys, cancellationToken, callerToken) &&
+            !(deferUnstableOffsets && results.Values.Any(HasUnstableOffsets)))
+        {
+            retries.CompleteWithLastFailures();
+            return OrderGroupResults(requests.Keys, results);
         }
         catch (Exception exception) when (RetryHelper.IsRetriableRequestFailure(exception) &&
             !cancellationToken.IsCancellationRequested)
         {
-            foreach ((string? groupId, StreamsGroupOffsetsResult? result) in mappingRetryResults)
-            {
-                results.TryAdd(groupId, result);
-            }
-
-            foreach ((string? groupId, StreamsGroupOffsetsResult? result) in retryResults)
-            {
-                results.TryAdd(groupId, result);
-            }
-
-            foreach ((string? groupId, ErrorCode errorCode) in retryErrors)
-            {
-                results.TryAdd(groupId, GroupOffsetsError(groupId, errorCode));
-            }
-
+            retries.CompleteWithLastFailures();
             ErrorCode fallbackError = GetRetryErrorCode(exception);
             foreach (string groupId in requests.Keys)
             {
@@ -313,18 +315,30 @@ public sealed partial class AdminClient
 
             return OrderGroupResults(requests.Keys, results);
         }
+
+        // Offsets already read for the group are reported with the failure.
+        void Fail(string groupId, Exception failure)
+        {
+            if (!mappingRetryResults.TryGetValue(groupId, out StreamsGroupOffsetsResult? result) &&
+                !retryResults.TryGetValue(groupId, out result))
+            {
+                result = GroupOffsetsError(groupId, GetRetryErrorCode(failure));
+            }
+
+            retries.Fail(groupId, failure, result);
+        }
     }
 
-    private async ValueTask<Exception?> ListStreamsGroupOffsetsBatchAsync(
+    private async ValueTask ListStreamsGroupOffsetsBatchAsync(
         IKafkaConnection connection,
         IReadOnlyList<string> groupIds,
         IReadOnlyDictionary<string, IReadOnlyList<TopicPartition>?> requests,
         bool requireStable,
         short apiVersion,
         Dictionary<string, StreamsGroupOffsetsResult> results,
-        Dictionary<string, Protocol.ErrorCode> retryErrors,
         Dictionary<string, StreamsGroupOffsetsResult> retryResults,
         Dictionary<string, StreamsGroupOffsetsResult> mappingRetryResults,
+        Action<string, Exception> fail,
         bool deferUnstableOffsets,
         CancellationToken cancellationToken)
     {
@@ -339,7 +353,7 @@ public sealed partial class AdminClient
             StringComparer.Ordinal);
         var mappingFailuresByGroup = new Dictionary<string, KafkaException?>(groupIds.Count, StringComparer.Ordinal);
         var requestGroups = new List<OffsetFetchRequestGroup>(groupIds.Count);
-        Exception? retryFailure = null;
+        bool anyFailed = false;
         foreach (string groupId in groupIds)
         {
             IReadOnlyList<OffsetFetchRequestTopic>? topics = BuildOffsetFetchTopics(
@@ -362,9 +376,14 @@ public sealed partial class AdminClient
                 mappingRetryResults.Remove(groupId);
             }
 
-            retryFailure ??= mappingFailure;
+            anyFailed |= mappingFailure is not null;
             if (topics is { Count: 0 })
             {
+                if (mappingFailure is not null)
+                {
+                    fail(groupId, mappingFailure);
+                }
+
                 continue;
             }
 
@@ -382,7 +401,7 @@ public sealed partial class AdminClient
 
         if (requestGroups.Count == 0)
         {
-            return retryFailure;
+            return;
         }
 
         string[] sentGroupIds = requestGroups.Select(static group => group.GroupId).ToArray();
@@ -415,7 +434,6 @@ public sealed partial class AdminClient
                 deferUnstableOffsets);
             if (failure is not null)
             {
-                retryErrors[groupId] = GetRetryErrorCode(failure);
                 if (mappingFailuresByGroup[groupId] is not null &&
                     retryResults.TryGetValue(groupId, out StreamsGroupOffsetsResult? retryResult))
                 {
@@ -427,10 +445,10 @@ public sealed partial class AdminClient
                     response.ErrorCode,
                     retryResults,
                     mappingRetryResults);
+                fail(groupId, failure);
             }
 
-            retryFailure ??= failure;
-            return retryFailure;
+            return;
         }
 
         var requestedGroupIds = new HashSet<string>(sentGroupIds, StringComparer.Ordinal);
@@ -456,7 +474,6 @@ public sealed partial class AdminClient
                 deferUnstableOffsets);
             if (failure is not null)
             {
-                retryErrors[group.GroupId] = GetRetryErrorCode(failure);
                 if (mappingFailuresByGroup[group.GroupId] is not null &&
                     retryResults.TryGetValue(group.GroupId, out StreamsGroupOffsetsResult? retryResult))
                 {
@@ -468,27 +485,37 @@ public sealed partial class AdminClient
                     group.ErrorCode,
                     retryResults,
                     mappingRetryResults);
+                fail(group.GroupId, failure);
+                anyFailed = true;
             }
-
-            retryFailure ??= failure;
         }
 
         foreach (string groupId in sentGroupIds)
         {
             if (!responseGroupIds.Contains(groupId))
             {
-                if (retryFailure is null)
+                if (!anyFailed)
                 {
                     results[groupId] = GroupOffsetsError(groupId, Protocol.ErrorCode.UnknownServerError);
                 }
                 else
                 {
-                    retryErrors[groupId] = Protocol.ErrorCode.UnknownServerError;
+                    fail(groupId, OmittedResult(groupId, "ListStreamsGroupOffsets"));
                 }
             }
         }
+    }
 
-        return retryFailure;
+    // The response left out an entity while others must be retried, so it is asked for again.
+    private static Errors.GroupException OmittedResult(string groupId, string operation)
+    {
+        return new(
+            Protocol.ErrorCode.UnknownServerError,
+            $"{operation} returned no result for a requested entity of group '{groupId}'.",
+            isRetriable: true)
+        {
+            GroupId = groupId
+        };
     }
 
     private static void OverlayRetriableGroupError(
@@ -659,182 +686,204 @@ public sealed partial class AdminClient
     private async ValueTask<IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult>> AlterStreamsGroupOffsetsCoreAsync(
         string groupId,
         IReadOnlyList<TopicPartitionOffset> offsets,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        CancellationToken callerToken)
     {
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
         var results = new Dictionary<TopicPartition, StreamsGroupOffsetOperationResult>(offsets.Count);
         TopicPartition[] requestedPartitions = offsets
             .Select(static offset => new TopicPartition(offset.Topic, offset.Partition))
             .ToArray();
-        var retryErrors = new Dictionary<TopicPartition, Protocol.ErrorCode>(offsets.Count);
+        var retries = new BatchRetryTracker<TopicPartition, StreamsGroupOffsetOperationResult>(results, s_countedRetryDeadline);
 
         try
         {
             return await WithCountedRetryAsync<IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult>>(async () =>
             {
-                retryErrors.Clear();
-                int coordinatorId;
                 try
                 {
-                    coordinatorId = await FindGroupCoordinatorAsync(groupId, cancellationToken).ConfigureAwait(false);
+                    await AlterPendingOffsetsAsync().ConfigureAwait(false);
                 }
-                catch (Errors.GroupException exception) when (exception.ErrorCode is { } errorCode &&
-                    !errorCode.IsRetriable() &&
-                    !errorCode.RequiresMetadataRefresh())
+                catch (Exception exception) when (RetryHelper.IsRetriableRequestFailure(exception))
                 {
-                    return CompletePartitionResults(requestedPartitions, results, errorCode);
-                }
-
-                using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, cancellationToken).ConfigureAwait(false);
-                IKafkaConnection connection = connectionLease.Connection;
-                short apiVersion = _metadataManager.GetNegotiatedApiVersion(
-                    connection,
-                    Protocol.ApiKey.OffsetCommit,
-                    OffsetCommitRequest.LowestSupportedVersion,
-                    OffsetCommitRequest.HighestSupportedVersion);
-
-                TopicPartitionOffset[] pendingOffsets = offsets
-                    .Where(offset => !results.ContainsKey(new TopicPartition(offset.Topic, offset.Partition)))
-                    .ToArray();
-                using IDisposable? interest = apiVersion >= OffsetCommitRequest.TopicIdVersion
-                    ? await RefreshRoutingMetadataAsync(pendingOffsets.Select(static offset => offset.Topic), cancellationToken).ConfigureAwait(false)
-                    : null;
-
-                IReadOnlyList<OffsetCommitRequestTopic> topics = BuildOffsetCommitTopics(
-                    pendingOffsets,
-                    apiVersion,
-                    nameof(AlterStreamsGroupOffsetsAsync),
-                    out OffsetTopicIdRequestMap? topicMap,
-                    out Dictionary<TopicPartition, ErrorCode>? mappingErrors,
-                    out Errors.KafkaException? mappingFailure);
-                if (mappingErrors is not null)
-                {
-                    foreach ((TopicPartition topicPartition, ErrorCode errorCode) in mappingErrors)
+                    // Nothing was answered per partition, so every partition that was to be sent failed.
+                    // One without a topic ID was not, and keeps that error.
+                    foreach (TopicPartition topicPartition in requestedPartitions)
                     {
-                        retryErrors[topicPartition] = errorCode;
-                    }
-                }
-
-                if (topics.Count == 0)
-                {
-                    if (mappingFailure is not null)
-                    {
-                        throw mappingFailure;
-                    }
-
-                    return OrderPartitionResults(requestedPartitions, results);
-                }
-
-                OffsetCommitResponse response = await connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
-                    new OffsetCommitRequest
-                    {
-                        GroupId = groupId,
-                        GenerationIdOrMemberEpoch = -1,
-                        MemberId = string.Empty,
-                        Topics = topics
-                    },
-                    apiVersion,
-                    cancellationToken).ConfigureAwait(false);
-
-                var pending = new HashSet<TopicPartition>();
-                foreach (TopicPartitionOffset offset in pendingOffsets)
-                {
-                    var partition = new TopicPartition(offset.Topic, offset.Partition);
-                    if (!results.ContainsKey(partition))
-                    {
-                        pending.Add(partition);
-                    }
-                }
-
-                ClusterMetadataSnapshot? responseSnapshot = topicMap?.CaptureResponseSnapshot();
-                Exception? retryFailure = mappingFailure;
-                Protocol.ErrorCode? responseMismatchError = null;
-                foreach (OffsetCommitResponseTopic topic in response.Topics)
-                {
-                    string topicName;
-                    try
-                    {
-                        topicName = topicMap is null
-                            ? topic.Name
-                            : topicMap.MatchResponseTopic(
-                                topic.TopicId,
-                                responseSnapshot!,
-                                nameof(AlterStreamsGroupOffsetsAsync),
-                                responseMismatchIsRetriable: false);
-                    }
-                    catch (KafkaException exception)
-                    {
-                        responseMismatchError ??= exception.ErrorCode ?? Protocol.ErrorCode.UnknownTopicId;
-                        continue;
-                    }
-
-                    foreach (OffsetCommitResponsePartition partition in topic.Partitions)
-                    {
-                        var topicPartition = new TopicPartition(topicName, partition.PartitionIndex);
-                        if (!pending.Remove(topicPartition))
+                        if (retries.IsUnanswered(topicPartition))
                         {
-                            continue;
+                            Fail(topicPartition, exception);
                         }
-
-                        if (partition.ErrorCode.IsRetriable() || partition.ErrorCode.RequiresMetadataRefresh())
-                        {
-                            retryErrors[topicPartition] = partition.ErrorCode;
-                            retryFailure ??= new Errors.GroupException(
-                                partition.ErrorCode,
-                                $"AlterStreamsGroupOffsets failed for {topicName}-{partition.PartitionIndex}: {partition.ErrorCode}",
-                                isRetriable: true)
-                            {
-                                GroupId = groupId
-                            };
-                            continue;
-                        }
-
-                        results[topicPartition] = PartitionResult(topicPartition, partition.ErrorCode);
                     }
                 }
 
-                if (retryFailure is not null)
-                {
-                    foreach (TopicPartition topicPartition in pending)
-                    {
-                        retryErrors.TryAdd(
-                            topicPartition,
-                            responseMismatchError ?? Protocol.ErrorCode.UnknownServerError);
-                    }
-
-                    throw retryFailure;
-                }
-
-                foreach (TopicPartition topicPartition in pending)
-                {
-                    results[topicPartition] = PartitionResult(
-                        topicPartition,
-                        responseMismatchError ?? Protocol.ErrorCode.UnknownServerError);
-                }
-
+                retries.ThrowIfRetryNeeded();
                 return OrderPartitionResults(requestedPartitions, results);
-            }, cancellationToken).ConfigureAwait(false);
+            }, retries.IsCounted, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (retries.CanCompleteAtDeadline(exception, requestedPartitions, cancellationToken, callerToken))
+        {
+            retries.CompleteWithLastFailures();
+            return OrderPartitionResults(requestedPartitions, results);
         }
         catch (Exception exception) when (RetryHelper.IsRetriableRequestFailure(exception) &&
             !cancellationToken.IsCancellationRequested)
         {
-            foreach ((TopicPartition topicPartition, ErrorCode errorCode) in retryErrors)
+            retries.CompleteWithLastFailures();
+            return CompletePartitionResults(requestedPartitions, results, GetRetryErrorCode(exception));
+        }
+
+        void Fail(TopicPartition topicPartition, Exception failure)
+        {
+            retries.Fail(topicPartition, failure, PartitionResult(topicPartition, GetRetryErrorCode(failure)));
+        }
+
+        async ValueTask AlterPendingOffsetsAsync()
+        {
+            int coordinatorId;
+            try
             {
-                results.TryAdd(topicPartition, PartitionResult(topicPartition, errorCode));
+                coordinatorId = await FindGroupCoordinatorAsync(groupId, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Errors.GroupException exception) when (exception.ErrorCode is { } errorCode &&
+                !errorCode.IsRetriable() &&
+                !errorCode.RequiresMetadataRefresh())
+            {
+                CompletePartitionResults(requestedPartitions, results, errorCode);
+                return;
             }
 
-            return CompletePartitionResults(requestedPartitions, results, GetRetryErrorCode(exception));
+            using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, cancellationToken).ConfigureAwait(false);
+            IKafkaConnection connection = connectionLease.Connection;
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
+                connection,
+                Protocol.ApiKey.OffsetCommit,
+                OffsetCommitRequest.LowestSupportedVersion,
+                OffsetCommitRequest.HighestSupportedVersion);
+
+            TopicPartitionOffset[] pendingOffsets = offsets
+                .Where(offset => !results.ContainsKey(new TopicPartition(offset.Topic, offset.Partition)))
+                .ToArray();
+            using IDisposable? interest = apiVersion >= OffsetCommitRequest.TopicIdVersion
+                ? await RefreshRoutingMetadataAsync(pendingOffsets.Select(static offset => offset.Topic), cancellationToken).ConfigureAwait(false)
+                : null;
+
+            IReadOnlyList<OffsetCommitRequestTopic> topics = BuildOffsetCommitTopics(
+                pendingOffsets,
+                apiVersion,
+                nameof(AlterStreamsGroupOffsetsAsync),
+                out OffsetTopicIdRequestMap? topicMap,
+                out Dictionary<TopicPartition, ErrorCode>? mappingErrors,
+                out Errors.KafkaException? mappingFailure);
+            if (mappingErrors is not null)
+            {
+                foreach (TopicPartition topicPartition in mappingErrors.Keys)
+                {
+                    Fail(topicPartition, mappingFailure!);
+                }
+            }
+
+            if (topics.Count == 0)
+            {
+                return;
+            }
+
+            retries.Sending(requestedPartitions.Where(partition =>
+                !results.ContainsKey(partition) && mappingErrors?.ContainsKey(partition) != true));
+            OffsetCommitResponse response = await connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
+                new OffsetCommitRequest
+                {
+                    GroupId = groupId,
+                    GenerationIdOrMemberEpoch = -1,
+                    MemberId = string.Empty,
+                    Topics = topics
+                },
+                apiVersion,
+                cancellationToken).ConfigureAwait(false);
+
+            var pending = new HashSet<TopicPartition>();
+            foreach (TopicPartitionOffset offset in pendingOffsets)
+            {
+                var partition = new TopicPartition(offset.Topic, offset.Partition);
+                if (!results.ContainsKey(partition) && mappingErrors?.ContainsKey(partition) != true)
+                {
+                    pending.Add(partition);
+                }
+            }
+
+            ClusterMetadataSnapshot? responseSnapshot = topicMap?.CaptureResponseSnapshot();
+            bool anyFailed = mappingFailure is not null;
+            Protocol.ErrorCode? responseMismatchError = null;
+            foreach (OffsetCommitResponseTopic topic in response.Topics)
+            {
+                string topicName;
+                try
+                {
+                    topicName = topicMap is null
+                        ? topic.Name
+                        : topicMap.MatchResponseTopic(
+                            topic.TopicId,
+                            responseSnapshot!,
+                            nameof(AlterStreamsGroupOffsetsAsync),
+                            responseMismatchIsRetriable: false);
+                }
+                catch (KafkaException exception)
+                {
+                    responseMismatchError ??= exception.ErrorCode ?? Protocol.ErrorCode.UnknownTopicId;
+                    continue;
+                }
+
+                foreach (OffsetCommitResponsePartition partition in topic.Partitions)
+                {
+                    var topicPartition = new TopicPartition(topicName, partition.PartitionIndex);
+                    if (!pending.Remove(topicPartition))
+                    {
+                        continue;
+                    }
+
+                    if (partition.ErrorCode.IsRetriable() || partition.ErrorCode.RequiresMetadataRefresh())
+                    {
+                        anyFailed = true;
+                        Fail(topicPartition, new Errors.GroupException(
+                            partition.ErrorCode,
+                            $"AlterStreamsGroupOffsets failed for {topicName}-{partition.PartitionIndex}: {partition.ErrorCode}",
+                            isRetriable: true)
+                        {
+                            GroupId = groupId
+                        });
+                        continue;
+                    }
+
+                    results[topicPartition] = PartitionResult(topicPartition, partition.ErrorCode);
+                }
+            }
+
+            foreach (TopicPartition topicPartition in pending)
+            {
+                StreamsGroupOffsetOperationResult omitted = PartitionResult(
+                    topicPartition,
+                    responseMismatchError ?? Protocol.ErrorCode.UnknownServerError);
+                if (anyFailed)
+                {
+                    retries.Fail(topicPartition, OmittedResult(groupId, "AlterStreamsGroupOffsets"), omitted);
+                }
+                else
+                {
+                    results[topicPartition] = omitted;
+                }
+            }
         }
     }
 
     private async ValueTask<IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult>> DeleteStreamsGroupOffsetsCoreAsync(
         string groupId,
         IReadOnlyList<TopicPartition> partitions,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        CancellationToken callerToken)
     {
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
         var results = new Dictionary<TopicPartition, StreamsGroupOffsetOperationResult>(partitions.Count);
-        var retryErrors = new Dictionary<TopicPartition, Protocol.ErrorCode>(partitions.Count);
+        var retries = new BatchRetryTracker<TopicPartition, StreamsGroupOffsetOperationResult>(results, s_countedRetryDeadline);
         var ambiguousPartitions = new HashSet<TopicPartition>();
         var writeContext = new KafkaRequestWriteContext(CancellationToken.None);
 
@@ -842,175 +891,187 @@ public sealed partial class AdminClient
         {
             return await WithCountedRetryAsync<IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult>>(async () =>
             {
-                retryErrors.Clear();
-                TopicPartition[] pending = partitions.Where(partition => !results.ContainsKey(partition)).ToArray();
-                int coordinatorId;
                 try
                 {
-                    coordinatorId = await FindGroupCoordinatorAsync(groupId, cancellationToken).ConfigureAwait(false);
+                    await DeletePendingOffsetsAsync().ConfigureAwait(false);
                 }
-                catch (Errors.GroupException exception) when (exception.ErrorCode is { } errorCode &&
-                    !errorCode.IsRetriable() &&
-                    !errorCode.RequiresMetadataRefresh())
+                catch (Exception exception) when (RetryHelper.IsRetriableRequestFailure(exception))
                 {
-                    return CompletePartitionResults(partitions, results, errorCode);
-                }
-
-                using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, cancellationToken).ConfigureAwait(false);
-                IKafkaConnection connection = connectionLease.Connection;
-                short apiVersion = _metadataManager.GetNegotiatedApiVersion(
-                    connection,
-                    Protocol.ApiKey.OffsetDelete,
-                    OffsetDeleteRequest.LowestSupportedVersion,
-                    OffsetDeleteRequest.HighestSupportedVersion);
-
-                OffsetDeleteResponse response;
-                try
-                {
-                    response = await SendObservingWriteAsync<OffsetDeleteRequest, OffsetDeleteResponse>(
-                        writeContext,
-                        connection,
-                        new OffsetDeleteRequest
+                    // Nothing was answered per partition, so every partition without a result failed.
+                    foreach (TopicPartition topicPartition in partitions)
+                    {
+                        if (retries.IsUnanswered(topicPartition))
                         {
-                            GroupId = groupId,
-                            Topics = BuildOffsetDeleteTopics(pending)
-                        },
-                        apiVersion,
-                        cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception exception) when (RetryHelper.IsRetriableRequestFailure(exception) &&
-                    !cancellationToken.IsCancellationRequested)
-                {
-                    if (writeContext.WriteStarted)
-                    {
-                        ambiguousPartitions.UnionWith(pending);
-                    }
-
-                    ErrorCode errorCode = GetRetryErrorCode(exception);
-                    foreach (TopicPartition topicPartition in pending)
-                    {
-                        retryErrors[topicPartition] = errorCode;
-                    }
-
-                    throw;
-                }
-
-                ErrorCode groupError = response.ErrorCode;
-                if (groupError.IsRetriable() || groupError.RequiresMetadataRefresh())
-                {
-                    if (MayHaveAppliedDespiteError(groupError))
-                    {
-                        ambiguousPartitions.UnionWith(pending);
-                    }
-
-                    foreach (TopicPartition topicPartition in pending)
-                    {
-                        retryErrors[topicPartition] = groupError;
-                    }
-
-                    throw new Errors.GroupException(
-                        groupError,
-                        $"DeleteStreamsGroupOffsets failed for group '{groupId}': {groupError}",
-                        isRetriable: true)
-                    {
-                        GroupId = groupId
-                    };
-                }
-
-                Exception? retryFailure = null;
-                if (groupError != Protocol.ErrorCode.None)
-                {
-                    foreach (TopicPartition topicPartition in pending)
-                    {
-                        ErrorCode errorCode = groupError == Protocol.ErrorCode.GroupIdNotFound &&
-                                        ambiguousPartitions.Contains(topicPartition)
-                            ? Protocol.ErrorCode.None
-                            : groupError;
-                        results[topicPartition] = PartitionResult(topicPartition, errorCode);
-                    }
-                }
-                else
-                {
-                    HashSet<TopicPartition> missing = pending.ToHashSet();
-                    foreach (OffsetDeleteResponseTopic topic in response.Topics)
-                    {
-                        foreach (OffsetDeleteResponsePartition partition in topic.Partitions)
-                        {
-                            var topicPartition = new TopicPartition(topic.Name, partition.PartitionIndex);
-                            if (!missing.Remove(topicPartition))
-                            {
-                                continue;
-                            }
-
-                            if (partition.ErrorCode.IsRetriable() || partition.ErrorCode.RequiresMetadataRefresh())
-                            {
-                                if (MayHaveAppliedDespiteError(partition.ErrorCode))
-                                {
-                                    ambiguousPartitions.Add(topicPartition);
-                                }
-
-                                retryErrors[topicPartition] = partition.ErrorCode;
-                                retryFailure ??= new Errors.GroupException(
-                                    partition.ErrorCode,
-                                    $"DeleteStreamsGroupOffsets failed for {topic.Name}-{partition.PartitionIndex}: {partition.ErrorCode}",
-                                    isRetriable: true)
-                                {
-                                    GroupId = groupId
-                                };
-                                continue;
-                            }
-
-                            results[topicPartition] = PartitionResult(topicPartition, partition.ErrorCode);
+                            Fail(topicPartition, exception);
                         }
                     }
-
-                    if (retryFailure is not null)
-                    {
-                        foreach (TopicPartition topicPartition in missing)
-                        {
-                            retryErrors[topicPartition] = Protocol.ErrorCode.UnknownServerError;
-                        }
-
-                        throw retryFailure;
-                    }
-
-                    foreach (TopicPartition topicPartition in missing)
-                    {
-                        results[topicPartition] = PartitionResult(topicPartition, Protocol.ErrorCode.UnknownServerError);
-                    }
                 }
 
+                retries.ThrowIfRetryNeeded();
                 return OrderPartitionResults(partitions, results);
-            }, cancellationToken).ConfigureAwait(false);
+            }, retries.IsCounted, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (retries.CanCompleteAtDeadline(exception, partitions, cancellationToken, callerToken))
+        {
+            retries.CompleteWithLastFailures();
+            return OrderPartitionResults(partitions, results);
         }
         catch (Exception exception) when (RetryHelper.IsRetriableRequestFailure(exception) &&
             !cancellationToken.IsCancellationRequested)
         {
-            foreach ((TopicPartition topicPartition, ErrorCode errorCode) in retryErrors)
+            retries.CompleteWithLastFailures();
+            return CompletePartitionResults(partitions, results, GetRetryErrorCode(exception));
+        }
+
+        void Fail(TopicPartition topicPartition, Exception failure)
+        {
+            retries.Fail(topicPartition, failure, PartitionResult(topicPartition, GetRetryErrorCode(failure)));
+        }
+
+        async ValueTask DeletePendingOffsetsAsync()
+        {
+            TopicPartition[] pending = partitions.Where(partition => !results.ContainsKey(partition)).ToArray();
+            int coordinatorId;
+            try
             {
-                results.TryAdd(topicPartition, PartitionResult(topicPartition, errorCode));
+                coordinatorId = await FindGroupCoordinatorAsync(groupId, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Errors.GroupException exception) when (exception.ErrorCode is { } errorCode &&
+                !errorCode.IsRetriable() &&
+                !errorCode.RequiresMetadataRefresh())
+            {
+                CompletePartitionResults(partitions, results, errorCode);
+                return;
             }
 
-            return CompletePartitionResults(partitions, results, GetRetryErrorCode(exception));
+            using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, cancellationToken).ConfigureAwait(false);
+            IKafkaConnection connection = connectionLease.Connection;
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
+                connection,
+                Protocol.ApiKey.OffsetDelete,
+                OffsetDeleteRequest.LowestSupportedVersion,
+                OffsetDeleteRequest.HighestSupportedVersion);
+
+            retries.Sending(pending);
+            OffsetDeleteResponse response;
+            try
+            {
+                response = await SendObservingWriteAsync<OffsetDeleteRequest, OffsetDeleteResponse>(
+                    writeContext,
+                    connection,
+                    new OffsetDeleteRequest
+                    {
+                        GroupId = groupId,
+                        Topics = BuildOffsetDeleteTopics(pending)
+                    },
+                    apiVersion,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (RetryHelper.IsRetriableRequestFailure(exception) &&
+                !cancellationToken.IsCancellationRequested)
+            {
+                if (writeContext.WriteStarted)
+                {
+                    ambiguousPartitions.UnionWith(pending);
+                }
+
+                throw;
+            }
+
+            ErrorCode groupError = response.ErrorCode;
+            if (groupError.IsRetriable() || groupError.RequiresMetadataRefresh())
+            {
+                if (MayHaveAppliedDespiteError(groupError))
+                {
+                    ambiguousPartitions.UnionWith(pending);
+                }
+
+                throw new Errors.GroupException(
+                    groupError,
+                    $"DeleteStreamsGroupOffsets failed for group '{groupId}': {groupError}",
+                    isRetriable: true)
+                {
+                    GroupId = groupId
+                };
+            }
+
+            bool anyFailed = false;
+            if (groupError != Protocol.ErrorCode.None)
+            {
+                foreach (TopicPartition topicPartition in pending)
+                {
+                    ErrorCode errorCode = groupError == Protocol.ErrorCode.GroupIdNotFound &&
+                                    ambiguousPartitions.Contains(topicPartition)
+                        ? Protocol.ErrorCode.None
+                        : groupError;
+                    results[topicPartition] = PartitionResult(topicPartition, errorCode);
+                }
+            }
+            else
+            {
+                HashSet<TopicPartition> missing = pending.ToHashSet();
+                foreach (OffsetDeleteResponseTopic topic in response.Topics)
+                {
+                    foreach (OffsetDeleteResponsePartition partition in topic.Partitions)
+                    {
+                        var topicPartition = new TopicPartition(topic.Name, partition.PartitionIndex);
+                        if (!missing.Remove(topicPartition))
+                        {
+                            continue;
+                        }
+
+                        if (partition.ErrorCode.IsRetriable() || partition.ErrorCode.RequiresMetadataRefresh())
+                        {
+                            if (MayHaveAppliedDespiteError(partition.ErrorCode))
+                            {
+                                ambiguousPartitions.Add(topicPartition);
+                            }
+
+                            anyFailed = true;
+                            Fail(topicPartition, new Errors.GroupException(
+                                partition.ErrorCode,
+                                $"DeleteStreamsGroupOffsets failed for {topic.Name}-{partition.PartitionIndex}: {partition.ErrorCode}",
+                                isRetriable: true)
+                            {
+                                GroupId = groupId
+                            });
+                            continue;
+                        }
+
+                        results[topicPartition] = PartitionResult(topicPartition, partition.ErrorCode);
+                    }
+                }
+
+                foreach (TopicPartition topicPartition in missing)
+                {
+                    if (anyFailed)
+                    {
+                        Fail(topicPartition, OmittedResult(groupId, "DeleteStreamsGroupOffsets"));
+                    }
+                    else
+                    {
+                        results[topicPartition] = PartitionResult(topicPartition, Protocol.ErrorCode.UnknownServerError);
+                    }
+                }
+            }
         }
     }
 
     private async ValueTask<IReadOnlyDictionary<string, DeleteStreamsGroupResult>> DeleteStreamsGroupsCoreAsync(
         IReadOnlyList<string> groupIds,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        CancellationToken callerToken)
     {
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
         var results = new Dictionary<string, DeleteStreamsGroupResult>(groupIds.Count, StringComparer.Ordinal);
         var ambiguousGroups = new HashSet<string>(StringComparer.Ordinal);
         var writeContext = new KafkaRequestWriteContext(CancellationToken.None);
-        var retryErrors = new Dictionary<string, DeleteStreamsGroupResult>(groupIds.Count, StringComparer.Ordinal);
+        var retries = new BatchRetryTracker<string, DeleteStreamsGroupResult>(results, s_countedRetryDeadline);
 
         try
         {
             return await WithCountedRetryAsync<IReadOnlyDictionary<string, DeleteStreamsGroupResult>>(async () =>
             {
-                retryErrors.Clear();
-                Exception? retryFailure = null;
                 var groupsByCoordinator = new Dictionary<int, List<string>>();
                 foreach (string groupId in groupIds)
                 {
@@ -1036,8 +1097,7 @@ public sealed partial class AdminClient
                     catch (Exception exception) when (RetryHelper.IsRetriableRequestFailure(exception) &&
                         !cancellationToken.IsCancellationRequested)
                     {
-                        retryErrors[groupId] = DeleteGroupResult(groupId, GetRetryErrorCode(exception));
-                        retryFailure ??= exception;
+                        retries.Fail(groupId, exception, DeleteGroupResult(groupId, GetRetryErrorCode(exception)));
                         continue;
                     }
 
@@ -1067,6 +1127,7 @@ public sealed partial class AdminClient
                             DeleteGroupsRequest.LowestSupportedVersion,
                             DeleteGroupsRequest.HighestSupportedVersion);
 
+                        retries.Sending(coordinatorGroups);
                         DeleteGroupsResponse response = await SendObservingWriteAsync<DeleteGroupsRequest, DeleteGroupsResponse>(
                             writeContext,
                             connection,
@@ -1090,17 +1151,17 @@ public sealed partial class AdminClient
                                     ambiguousGroups.Add(groupResult.GroupId);
                                 }
 
-                                retryErrors[groupResult.GroupId] = DeleteGroupResult(
-                                    groupResult.GroupId,
-                                    errorCode,
-                                    groupResult.ErrorMessage);
-                                retryFailure ??= new Errors.GroupException(
+                                var failure = new Errors.GroupException(
                                     errorCode,
                                     FormatDeleteGroupFailure("DeleteStreamsGroups", groupResult),
                                     isRetriable: true)
                                 {
                                     GroupId = groupResult.GroupId
                                 };
+                                retries.Fail(
+                                    groupResult.GroupId,
+                                    failure,
+                                    DeleteGroupResult(groupResult.GroupId, errorCode, groupResult.ErrorMessage));
                                 continue;
                             }
 
@@ -1127,29 +1188,36 @@ public sealed partial class AdminClient
                         ErrorCode errorCode = GetRetryErrorCode(exception);
                         foreach (string groupId in coordinatorGroups)
                         {
-                            retryErrors[groupId] = DeleteGroupResult(groupId, errorCode);
+                            retries.Fail(groupId, exception, DeleteGroupResult(groupId, errorCode));
                         }
-
-                        retryFailure ??= exception;
                     }
                 }
 
-                if (retryFailure is not null)
+                if (retries.AnyFailedInAttempt)
                 {
-                    throw retryFailure;
+                    // A group the response left out is sent again with the others, up to its own
+                    // retry limit. It may already be deleted.
+                    foreach (string groupId in groupIds)
+                    {
+                        if (retries.IsUnanswered(groupId))
+                        {
+                            ambiguousGroups.Add(groupId);
+                            retries.Fail(
+                                groupId,
+                                OmittedResult(groupId, "DeleteStreamsGroups"),
+                                DeleteGroupResult(groupId, Protocol.ErrorCode.UnknownServerError));
+                        }
+                    }
                 }
 
+                retries.ThrowIfRetryNeeded();
                 return CompleteDeleteGroupResults(groupIds, results);
-            }, cancellationToken).ConfigureAwait(false);
+            }, retries.IsCounted, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception exception) when (RetryHelper.IsRetriableRequestFailure(exception) &&
-            !cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (retries.CanCompleteAtDeadline(exception, groupIds, cancellationToken, callerToken) ||
+            (RetryHelper.IsRetriableRequestFailure(exception) && !cancellationToken.IsCancellationRequested))
         {
-            foreach ((string? groupId, DeleteStreamsGroupResult? result) in retryErrors)
-            {
-                results.TryAdd(groupId, result);
-            }
-
+            retries.CompleteWithLastFailures();
             return CompleteDeleteGroupResults(groupIds, results);
         }
     }
@@ -1310,11 +1378,11 @@ public sealed partial class AdminClient
         };
     }
 
-    private static IReadOnlyDictionary<string, StreamsGroupOffsetsResult> OrderGroupResults(
+    private static IReadOnlyDictionary<string, TResult> OrderGroupResults<TResult>(
         IEnumerable<string> groupIds,
-        IReadOnlyDictionary<string, StreamsGroupOffsetsResult> results)
+        IReadOnlyDictionary<string, TResult> results)
     {
-        var ordered = new Dictionary<string, StreamsGroupOffsetsResult>(results.Count, StringComparer.Ordinal);
+        var ordered = new Dictionary<string, TResult>(results.Count, StringComparer.Ordinal);
         foreach (string groupId in groupIds)
         {
             ordered[groupId] = results[groupId];

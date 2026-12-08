@@ -29,7 +29,7 @@ var outcomes = await admin.AlterShareGroupOffsetsDetailedAsync(
     "workers", requested, new ShareGroupOffsetMutationOptions { TimeoutMs = 10_000 });
 
 // Only confirmed coordinator rejections are safe to select for this retry.
-// The built-in client already performs bounded retries for these rejections.
+// The built-in client already retries these rejections until TimeoutMs.
 var retry = requested.Where(item =>
     outcomes[item.TopicPartition].Outcome == AdminMutationOutcome.Failed &&
     outcomes[item.TopicPartition].ErrorCode is ErrorCode.NotCoordinator
@@ -53,8 +53,8 @@ throws; cancellation during execution returns retained outcomes and `NotAttempte
 for entities that were never sent. `TimeoutMs` bounds discovery, sends and retries together;
 zero expires before discovery. Empty input performs no network operation.
 
-Existing convenience methods retain their existing exception and retry behavior. Existing
-member-removal, feature-update and Streams-offset result APIs are unchanged.
+The convenience methods throw on failure instead of returning an outcome per entity. They
+also retry a coordinator that moved or is still loading until their API timeout.
 
 `Dekaf.Testing` implements the same result shapes, validates inputs before applying mutations,
 and retains sibling successes when group/topic/partition fault scopes fail. Active groups

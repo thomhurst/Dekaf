@@ -40,17 +40,18 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
 
         CancellationToken token = deadline.Token;
         const string Operation = "DeleteConsumerGroupsDetailed";
-        HashSet<string>? stoppedGroups = null;
+        // Groups that are not sent again because a lookup or connection failure is final.
+        var stoppedGroups = new Dictionary<string, AdminMutationResult>(StringComparer.Ordinal);
+        var retries = new BatchRetryTracker<string, AdminMutationResult>(
+            stoppedGroups, CreateRetryDeadline(Operation, Timeout.Infinite));
 
-        void StopUnsentGroup(string group, Exception failure)
+        // Preserve a prior confirmed coordinator rejection if its retry cannot start.
+        AdminMutationResult UnsentResult(string group, Exception failure)
         {
-            (stoppedGroups ??= new(StringComparer.Ordinal)).Add(group);
-            // Preserve a prior confirmed coordinator rejection if its retry cannot start.
-            if (!results.ContainsKey(group))
-            {
-                results.Add(group, AdminMutationResult.Unconfirmed(AdminMutationOutcome.NotAttempted,
-                    "The operation stopped before this mutation was sent.", failure));
-            }
+            return results.TryGetValue(group, out AdminMutationResult? rejection)
+                ? rejection
+                : AdminMutationResult.Unconfirmed(AdminMutationOutcome.NotAttempted,
+                    "The operation stopped before this mutation was sent.", failure);
         }
 
         try
@@ -62,12 +63,11 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                 token.ThrowIfCancellationRequested();
                 await EnsureInitializedAsync(token, Operation).ConfigureAwait(false);
                 var byCoordinator = new Dictionary<int, List<string>>();
-                Exception? retryFailure = null;
                 foreach (string group in groups)
                 {
                     // A later discovery/lease failure must not replay groups completed by
                     // an earlier coordinator. Only unsent work and confirmed rejections remain.
-                    if (stoppedGroups?.Contains(group) == true ||
+                    if (stoppedGroups.ContainsKey(group) ||
                         (results.TryGetValue(group, out AdminMutationResult? prior) && !AdminMutationResult.IsSafeCoordinatorRetry(prior)))
                     {
                         continue;
@@ -84,11 +84,11 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                         token.ThrowIfCancellationRequested();
                         if (RetryHelper.IsRetriableRequestFailure(exception))
                         {
-                            retryFailure ??= exception;
+                            retries.Fail(group, exception, UnsentResult(group, exception));
                         }
                         else
                         {
-                            StopUnsentGroup(group, exception);
+                            stoppedGroups[group] = UnsentResult(group, exception);
                         }
 
                         continue;
@@ -117,15 +117,15 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                     {
                         acquiredLease.Dispose();
                         token.ThrowIfCancellationRequested();
-                        if (RetryHelper.IsRetriableRequestFailure(exception))
+                        foreach (string group in batch.Value)
                         {
-                            retryFailure ??= exception;
-                        }
-                        else
-                        {
-                            foreach (string group in batch.Value)
+                            if (RetryHelper.IsRetriableRequestFailure(exception))
                             {
-                                StopUnsentGroup(group, exception);
+                                retries.Fail(group, exception, UnsentResult(group, exception));
+                            }
+                            else
+                            {
+                                stoppedGroups[group] = UnsentResult(group, exception);
                             }
                         }
 
@@ -161,24 +161,31 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                         results[group] = result;
                         if (AdminMutationResult.IsSafeCoordinatorRetry(result))
                         {
-                            retryFailure ??= new KafkaException(result.ErrorCode!.Value, "The coordinator rejected the mutation.");
+                            retries.Fail(group, new KafkaException(result.ErrorCode!.Value, "The coordinator rejected the mutation."), result);
                         }
                     }
                 }
 
-                if (retryFailure is not null)
-                {
-                    throw retryFailure;
-                }
-            }, token, Timeout.Infinite, Operation).ConfigureAwait(false);
+                retries.ThrowIfRetryNeeded();
+            }, token, Timeout.Infinite, Operation, retries.IsCounted).ConfigureAwait(false);
         }
         catch (Exception exception) when (IsDetailedMutationFailure(exception) || exception is InvalidOperationException or MalformedProtocolDataException)
         {
+            AddStoppedGroups();
             AddNotAttemptedMutations(groups, static group => group, results,
                 MutationFailure(exception, deadline, timeoutMs, Operation, cancellationToken));
         }
 
+        AddStoppedGroups();
         return results;
+
+        void AddStoppedGroups()
+        {
+            foreach (KeyValuePair<string, AdminMutationResult> stopped in stoppedGroups)
+            {
+                results.TryAdd(stopped.Key, stopped.Value);
+            }
+        }
     }
 
     /// <inheritdoc />

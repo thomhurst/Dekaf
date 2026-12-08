@@ -31,7 +31,7 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
         // Inject cancellation after the public input snapshot, while the core materializes results.
         MethodInfo method = typeof(AdminClient).GetMethod("ListShareGroupOffsetsCoreAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var query = (ValueTask<IReadOnlyDictionary<string, ShareGroupOffsetsResult>>)method.Invoke(
-            admin, [requests, cancellation.Token])!;
+            admin, [requests, cancellation.Token, cancellation.Token])!;
 
         await Assert.That(async () => await query).Throws<OperationCanceledException>();
         await Assert.That(connection.ReceivedCalls()).IsEmpty();
@@ -171,7 +171,7 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
     }
 
     [Test]
-    public async Task Query_ExhaustedRetriesRetainSuccessAndBrokerErrorMessage()
+    public async Task Query_CoordinatorNotReadyAtDeadlineRetainsSuccessAndBrokerErrorMessage()
     {
         (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         await using AdminClient owned = admin;
@@ -187,7 +187,8 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
                     Group(group.GroupId, group.GroupId == "ok" ? ErrorCode.None : ErrorCode.CoordinatorLoadInProgress)).ToArray()
                 });
             });
-        IReadOnlyDictionary<string, ShareGroupOffsetsResult> result = await admin.ListShareGroupOffsetsAsync(Specs("ok", "retry"));
+        IReadOnlyDictionary<string, ShareGroupOffsetsResult> result = await admin.ListShareGroupOffsetsAsync(
+            Specs("ok", "retry"), new ListShareGroupOffsetsOptions { TimeoutMs = 300 });
         await Assert.That(completedRequests).IsEqualTo(1);
         await Assert.That(result["retry"].ErrorCode).IsEqualTo(ErrorCode.CoordinatorLoadInProgress);
         await Assert.That(result["retry"].ErrorMessage).IsEqualTo("group error");
