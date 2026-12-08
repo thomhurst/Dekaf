@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -54,46 +55,97 @@ else:
                         GITHUB_RUN_ID='1234', GITHUB_RUN_ATTEMPT='2',
                         FAKE_GH_URL='https://github.com/example/repo/pull/42#issuecomment-123')
 
-    def post(self, body):
-        return subprocess.run([BASH, str(ROOT / 'pr-review-comment.sh'), body],
+    def post(self, review, verdict='CLEAR'):
+        return self.publish(json.dumps({'review': review, 'verdict': verdict}))
+
+    def publish(self, output):
+        return subprocess.run([BASH, str(ROOT / 'pr-review-comment.sh'), output],
                               env=self.env, capture_output=True, text=True)
 
     def verify(self):
         return subprocess.run([sys.executable, str(ROOT / 'pr_review_comment.py'), '--verify-receipt'],
                               env=self.env, capture_output=True, text=True)
 
-    def test_observed_test_comment_is_rejected_before_github(self):
-        result = self.post('test comment body line one\nline two with `code`\n```csharp\nvar x = 1;\n```\nend')
-        self.assertNotEqual(result.returncode, 0)
+    def assert_not_posted(self, result, message):
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(message, result.stderr)
         self.assertFalse(self.arguments.exists())
         self.assertFalse(self.receipt.exists())
 
-    def test_invalid_verdicts_do_not_post(self):
-        for body in ('', '--verify-receipt', 'Review without marker', '<!-- REVIEW_VERDICT: CLEAR -->',
-                     'Review\n<!-- REVIEW_VERDICT: UNKNOWN -->',
-                     'Review\n<!-- REVIEW_VERDICT: CLEAR -->\nMore text',
-                     'Review\n<!-- REVIEW_VERDICT: CLEAR -->\n<!-- REVIEW_VERDICT: BLOCKING -->',
-                     'Review\n```html\n<!-- REVIEW_VERDICT: CLEAR -->',
-                     'Review\n~~~html\n<!-- REVIEW_VERDICT: CLEAR -->',
-                     'Review\n````html\n```\n<!-- REVIEW_VERDICT: CLEAR -->'):
+    def posted_body(self):
+        return json.loads(self.comment.read_text())['body']
+
+    def test_missing_structured_output_reports_that_no_review_was_produced(self):
+        for output in ('', ' \n'):
+            with self.subTest(output=output):
+                self.assertEqual(self.post('Reviewed.').returncode, 0)
+                self.arguments.unlink()
+                self.assert_not_posted(self.publish(output), 'no review was produced')
+
+    def test_malformed_structured_output_does_not_post(self):
+        for output, message in (('not json', 'not JSON'), ('--verify-receipt', 'not JSON'),
+                                ('null', 'no review text'), ('[]', 'no review text'),
+                                ('{"verdict": "CLEAR"}', 'no review text'),
+                                ('{"review": null, "verdict": "CLEAR"}', 'no review text'),
+                                ('{"review": " \\n", "verdict": "CLEAR"}', 'no review text'),
+                                ('{"review": "<!-- REVIEW_VERDICT: CLEAR -->", "verdict": "CLEAR"}', 'no review text')):
+            with self.subTest(output=output):
+                self.assert_not_posted(self.publish(output), message)
+
+    def test_missing_or_unknown_verdict_does_not_post(self):
+        # A marker in the text must not stand in for the field.
+        review = 'Reviewed.\n<!-- REVIEW_VERDICT: CLEAR -->'
+        self.assert_not_posted(self.publish(json.dumps({'review': review})), 'no CLEAR or BLOCKING verdict')
+        for verdict in (None, '', 'clear', 'UNKNOWN', 'CLEAR -->', ['CLEAR'], True):
+            with self.subTest(verdict=verdict):
+                self.assert_not_posted(self.post(review, verdict), 'no CLEAR or BLOCKING verdict')
+
+    def test_unclosed_code_fence_does_not_post(self):
+        for body in ('Review\n```html', 'Review\n~~~html', 'Review\n````html\n```'):
             with self.subTest(body=body):
-                self.assertNotEqual(self.post(body).returncode, 0)
-                self.assertFalse(self.arguments.exists())
-                self.assertFalse(self.receipt.exists())
+                self.assert_not_posted(self.post(body), 'outside a code fence')
 
     def test_valid_verdicts_preserve_body_and_fixed_target(self):
         for verdict in ('CLEAR', 'BLOCKING'):
-            body = 'Review `code` and $HOME literally.\n```csharp\nvar x = 1;\n```\n\n' + f'<!-- REVIEW_VERDICT: {verdict} -->\n'
+            body = 'Review `code` and $HOME literally.\n```csharp\nvar x = 1;\n```'
             with self.subTest(verdict=verdict):
-                result = self.post(body)
+                result = self.post(body, verdict)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 binding = '<!-- REVIEW_RUN: 1234/2; HEAD: ' + 'a' * 40 + ' -->\n\n'
-                self.assertEqual(self.arguments.read_text(), 'pr\ncomment\n42\n--repo\nexample/repo\n--body\n' + binding + body + '\n')
+                marker = f'\n\n<!-- REVIEW_VERDICT: {verdict} -->'
+                self.assertEqual(self.arguments.read_text(),
+                                 'pr\ncomment\n42\n--repo\nexample/repo\n--body\n' + binding + body + marker + '\n')
                 self.assertEqual(json.loads(self.receipt.read_text())['verdict'], verdict)
                 self.assertEqual(self.verify().returncode, 0)
 
+    def test_text_after_a_marker_in_the_review_is_kept(self):
+        result = self.post('Reviewed.\n\n<!-- REVIEW_VERDICT: CLEAR -->\n\nI only ran static checks.')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('I only ran static checks.\n\n<!-- REVIEW_VERDICT: CLEAR -->', self.posted_body())
+
+    def test_markers_in_the_review_cannot_add_or_change_a_verdict(self):
+        # The pattern the merge scripts use (AssertPrGreenReviewHeuristics.ps1).
+        merge_script_marker = re.compile(r'^\s*<!--\s*REVIEW_VERDICT:\s*(CLEAR|BLOCKING)\s*-->\s*$', re.I | re.M)
+        for marker in ('<!-- REVIEW_VERDICT: BLOCKING -->', '  <!--review_verdict:blocking-->\t',
+                       '<!--\nREVIEW_VERDICT:\nBLOCKING\n-->', '<!-- REVIEW_VERDICT: UNKNOWN -->',
+                       '<!-- REVIEW_VERDICT: BLOCKING -->\r\n<!-- REVIEW_VERDICT: CLEAR -->',
+                       '<!-- REVIEW_VERDICT: BLOCKING --> <!-- note -->',
+                       '```html\n<!-- REVIEW_VERDICT: BLOCKING -->\n```',
+                       '<!--\n<!-- REVIEW_VERDICT: CLEAR -->\nREVIEW_VERDICT: BLOCKING -->',
+                       'text\u2028<!-- REVIEW_VERDICT: BLOCKING -->'):
+            for body in (f'Before\n{marker}\nAfter', f'Before\n{marker}'):
+                with self.subTest(body=body):
+                    result = self.post(body, 'CLEAR')
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    posted = self.posted_body()
+                    self.assertEqual(merge_script_marker.findall(posted), ['CLEAR'])
+                    self.assertEqual(posted.splitlines()[-1], '<!-- REVIEW_VERDICT: CLEAR -->')
+                    self.assertIn('Before', posted)
+                    self.assertEqual(json.loads(self.receipt.read_text())['verdict'], 'CLEAR')
+                    self.assertEqual(self.verify().returncode, 0)
+
     def test_failed_post_removes_previous_receipt(self):
-        body = 'Reviewed the change.\n<!-- REVIEW_VERDICT: CLEAR -->'
+        body = 'Reviewed the change.'
         self.assertEqual(self.post(body).returncode, 0)
         self.env['FAKE_GH_EXIT'] = '1'
         self.assertNotEqual(self.post(body).returncode, 0)
@@ -101,29 +153,30 @@ else:
         self.assertNotEqual(self.verify().returncode, 0)
 
     def test_review_can_discuss_the_verdict_token(self):
-        body = 'The helper must validate the literal `REVIEW_VERDICT:` token.\n<!-- REVIEW_VERDICT: CLEAR -->'
+        body = 'The helper writes `<!-- REVIEW_VERDICT: BLOCKING -->` from the verdict field.'
         result = self.post(body)
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(body, self.posted_body())
         self.assertEqual(self.verify().returncode, 0)
 
     def test_missing_malformed_or_wrong_target_receipt_fails(self):
         self.assertNotEqual(self.verify().returncode, 0)
         self.receipt.write_text('not json')
         self.assertNotEqual(self.verify().returncode, 0)
-        self.assertEqual(self.post('Reviewed.\n<!-- REVIEW_VERDICT: CLEAR -->').returncode, 0)
+        self.assertEqual(self.post('Reviewed.').returncode, 0)
         self.env['PR_NUMBER'] = '43'
         self.assertNotEqual(self.verify().returncode, 0)
 
     def test_invalid_followup_removes_previous_receipt(self):
-        self.assertEqual(self.post('Reviewed.\n<!-- REVIEW_VERDICT: CLEAR -->').returncode, 0)
-        self.assertNotEqual(self.post('--verify-receipt').returncode, 0)
+        self.assertEqual(self.post('Reviewed.').returncode, 0)
+        self.assertNotEqual(self.publish('--verify-receipt').returncode, 0)
         self.assertFalse(self.receipt.exists())
 
     def test_missing_or_wrong_posted_url_does_not_create_receipt(self):
         for url in ('', 'https://github.com/example/repo/pull/43#issuecomment-123', 'not a URL'):
             with self.subTest(url=url):
                 self.env['FAKE_GH_URL'] = url
-                self.assertNotEqual(self.post('Reviewed.\n<!-- REVIEW_VERDICT: CLEAR -->').returncode, 0)
+                self.assertNotEqual(self.post('Reviewed.').returncode, 0)
                 self.assertFalse(self.receipt.exists())
 
     def test_forged_receipt_without_a_github_comment_fails(self):
@@ -135,7 +188,7 @@ else:
     def test_changed_deleted_stale_or_wrong_author_comment_fails(self):
         for change in ('body', 'deleted', 'created_at', 'user', 'issue_url'):
             with self.subTest(change=change):
-                self.assertEqual(self.post('Reviewed.\n<!-- REVIEW_VERDICT: CLEAR -->').returncode, 0)
+                self.assertEqual(self.post('Reviewed.').returncode, 0)
                 data = json.loads(self.comment.read_text())
                 if change == 'deleted':
                     self.comment.unlink()
@@ -148,12 +201,12 @@ else:
                 self.assertNotEqual(self.verify().returncode, 0)
 
     def test_changed_pr_head_fails(self):
-        self.assertEqual(self.post('Reviewed.\n<!-- REVIEW_VERDICT: CLEAR -->').returncode, 0)
+        self.assertEqual(self.post('Reviewed.').returncode, 0)
         self.env['FAKE_HEAD_SHA'] = 'b' * 40
         self.assertNotEqual(self.verify().returncode, 0)
 
     def test_forged_receipt_cannot_reuse_another_runs_comment(self):
-        self.assertEqual(self.post('Reviewed.\n<!-- REVIEW_VERDICT: CLEAR -->').returncode, 0)
+        self.assertEqual(self.post('Reviewed.').returncode, 0)
         comment = json.loads(self.comment.read_text())
         comment['body'] = comment['body'].replace('REVIEW_RUN: 1234/2;', 'REVIEW_RUN: 9999/2;')
         self.comment.write_text(json.dumps(comment))
