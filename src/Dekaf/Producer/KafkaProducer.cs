@@ -302,9 +302,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     // Ready.
     private Exception? _transactionBatchFailure;
     // True while the broker cannot know the current transaction: set by BeginTransaction, cleared
-    // before the first request that may enroll a partition or group offsets, and by InitProducerId,
-    // which may return a prepared transaction. Never set again before the next BeginTransaction, so
-    // a repeated abort still sends EndTxn. See EndTransactionAsync.
+    // before the first request that may enroll a partition or group offsets, by InitProducerId, which
+    // may return a prepared transaction, and when a prepared transaction is finalized. Never set again before
+    // the next BeginTransaction, so a repeated abort still sends EndTxn. See EndTransactionAsync.
     internal volatile bool _transactionHasNoBrokerState;
     // The append generation BeginTransaction gave the current transaction. A produce admitted in this
     // transaction holds exactly this value.
@@ -3958,7 +3958,14 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     {
         NotifyPartitionEnrollmentResetWaiters(ResetPartitionEnrollmentState());
 
-        _preparedTransactionState = PreparedTransactionState.Empty;
+        if (_preparedTransactionState.HasTransaction)
+        {
+            // A completion that failed before its EndTxn leaves the transaction abortable. The caller
+            // may have saved this state, so the abort that follows must send EndTxn to bump the epoch
+            // even if the transaction is empty (see EndTransactionAsync).
+            _transactionHasNoBrokerState = false;
+            _preparedTransactionState = PreparedTransactionState.Empty;
+        }
 
         // Atomic with the batch-failure report and every other error transition: a fatal report
         // either lands first and is preserved here, or lands after Ready is written.
@@ -4319,6 +4326,26 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         long remainingMs = Math.Max(0, retryBudget.DeadlineMs - GetTransactionTimestampMilliseconds());
         timeoutCts.CancelAfter(TimeSpan.FromMilliseconds(remainingMs));
         return timeoutCts;
+    }
+
+    /// <summary>
+    /// <see cref="CreateTransactionRetryCancellationSource"/> for a step that ends a transaction and has
+    /// not written EndTxn. A token that is already cancelled leaves the transaction abortable, like a
+    /// cancellation during the step: the broker may still have it open, so a new one must not begin.
+    /// </summary>
+    private CancellationTokenSource CreateEndTransactionCancellationSource(
+        TransactionRetryBudget retryBudget,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return CreateTransactionRetryCancellationSource(retryBudget, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            PreserveEndTransactionTimeoutState(requestInFlight: false);
+            throw;
+        }
     }
 
     private Exception CreateTransactionTimeoutException(
@@ -4871,7 +4898,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         CancellationToken cancellationToken)
     {
         TransactionRetryBudget retryBudget = CreateTransactionRetryBudget();
-        using (CancellationTokenSource timeoutCts = CreateTransactionRetryCancellationSource(retryBudget, cancellationToken))
+        using (CancellationTokenSource timeoutCts = CreateEndTransactionCancellationSource(retryBudget, cancellationToken))
         {
             try
             {
@@ -5023,7 +5050,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 sender.WakeForTransactionAbort();
             }
 
-            using CancellationTokenSource timeoutCts = CreateTransactionRetryCancellationSource(retryBudget, cancellationToken);
+            using CancellationTokenSource timeoutCts = CreateEndTransactionCancellationSource(retryBudget, cancellationToken);
             try
             {
                 await _accumulator.WaitForInFlightBatchesAsync(timeoutCts.Token).ConfigureAwait(false);
@@ -5117,12 +5144,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             // replayed decision for this one would end that one. An abort is the one EndTxn the
             // coordinator accepts without a transaction, and it bumps the epoch (two-phase commit
             // implies TV2). Nothing was written, so abort and commit have the same outcome.
+            // FinalizeCompletedTransactionState makes a repeated abort after a failure do the same.
             committed = false;
-            // A repeated abort after a failure must bump the epoch too.
-            _transactionHasNoBrokerState = false;
         }
 
-        using CancellationTokenSource timeoutCts = CreateTransactionRetryCancellationSource(retryBudget, cancellationToken);
+        using CancellationTokenSource timeoutCts = CreateEndTransactionCancellationSource(retryBudget, cancellationToken);
         CancellationToken retryCancellationToken = timeoutCts.Token;
         bool endTxnRequestInFlight = false;
         // An earlier attempt was written and its connection dropped before the answer. Sticky:

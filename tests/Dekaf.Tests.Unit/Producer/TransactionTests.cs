@@ -2957,6 +2957,45 @@ public sealed class TransactionTests
     }
 
     /// <summary>
+    /// A completion cancelled before its EndTxn was written leaves the transaction abortable. The abort
+    /// that follows must still change the identity the caller saved.
+    /// </summary>
+    [Test]
+    [Arguments(true, true)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    [Arguments(false, false)]
+    public async Task EmptyPreparedTransaction_AbortAfterCancelledCompletion_ChangesTheIdentity(
+        bool committed,
+        bool throughHandle)
+    {
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
+            new PreparedTransactionState(42, 5),
+            currentProducerId: 42,
+            currentProducerEpoch: 5);
+        KafkaProducer<string, string> producer = harness.Producer;
+        producer._preparedTransactionState = PreparedTransactionState.Empty;
+        producer._transactionState = TransactionState.Ready;
+        var cancelled = new CancellationToken(canceled: true);
+
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
+        PreparedTransactionState stale = await transaction.PrepareAsync();
+        await Assert.That(() => (throughHandle
+                ? committed ? transaction.CommitAsync(cancelled) : transaction.AbortAsync(cancelled)
+                : producer.CompletePreparedTransactionAsync(stale, committed, cancelled)).AsTask())
+            .Throws<OperationCanceledException>();
+        await Assert.That(harness.EndTxnRequests).IsEqualTo(0);
+        await Assert.That(producer._transactionState).IsEqualTo(TransactionState.AbortableError);
+
+        await transaction.AbortAsync();
+        await Assert.That(harness.EndTxnRequests).IsEqualTo(1);
+        await Assert.That(harness.CapturedRequest.Committed).IsFalse();
+
+        await using ITransaction<string, string> next = producer.BeginTransaction();
+        await Assert.That(await next.PrepareAsync()).IsNotEqualTo(stale);
+    }
+
+    /// <summary>
     /// A produce can pass its state check, stall, and record its attempt after another thread ended
     /// its transaction and began the next. It must neither mark the next transaction nor erase its mark.
     /// </summary>
@@ -3070,6 +3109,73 @@ public sealed class TransactionTests
 
         await Assert.That(() => transaction.CommitAsync().AsTask()).Throws<AbortableTransactionException>();
         await Assert.That(harness.EndTxnRequests).IsEqualTo(0);
+    }
+
+    /// <summary>
+    /// A commit with a token that is already cancelled sends no EndTxn, so the broker still has the
+    /// transaction. Returning to Ready would let its records join the next transaction.
+    /// </summary>
+    [Test]
+    public async Task CommitAsync_WithCancelledToken_LeavesTheTransactionAbortable(CancellationToken cancellationToken)
+    {
+        var leader = new TestKafkaConnection { BrokerId = 2, Port = 9093 };
+        leader.SendProducePipelinedAfterWriteForRequest = request =>
+            ValueTask.FromResult(Task.FromResult(CreateProduceSuccessResponse(request)));
+        await using PreparedCompletionHarness harness = BuildAbortDrainHarness(leader);
+
+        ITransaction<string, string> transaction = harness.Producer.BeginTransaction();
+        await transaction.ProduceAsync(AbortDrainTopic, "key", "value", cancellationToken);
+        await Assert.That(() => transaction.CommitAsync(new CancellationToken(canceled: true)).AsTask())
+            .Throws<OperationCanceledException>();
+        await Assert.That(harness.EndTxnRequests).IsEqualTo(0);
+        await Assert.That(harness.Producer._transactionState).IsEqualTo(TransactionState.AbortableError);
+
+        await transaction.AbortAsync(cancellationToken);
+
+        await Assert.That(harness.EndTxnRequests).IsEqualTo(1);
+        await Assert.That(harness.CapturedRequest.Committed).IsFalse();
+        await Assert.That(harness.Producer._transactionState).IsEqualTo(TransactionState.Ready);
+    }
+
+    /// <summary>
+    /// The same for an abort that still has to wait for an unanswered produce request.
+    /// </summary>
+    [Test]
+    public async Task AbortAsync_WithCancelledTokenAndProduceInFlight_LeavesTheTransactionAbortable(
+        CancellationToken cancellationToken)
+    {
+        var leader = new TestKafkaConnection { BrokerId = 2, Port = 9093 };
+        var written = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        leader.SendProducePipelinedAfterWriteForRequest = request =>
+        {
+            // Built now: the request is pooled and may be reused once it is written.
+            ProduceResponse response = CreateProduceSuccessResponse(request);
+            written.TrySetResult();
+            return ValueTask.FromResult(AnswerAsync(response));
+        };
+        await using PreparedCompletionHarness harness = BuildAbortDrainHarness(leader);
+
+        ITransaction<string, string> transaction = harness.Producer.BeginTransaction();
+        Task<RecordMetadata> produce = transaction.ProduceAsync(
+            AbortDrainTopic, "key", "value", cancellationToken).AsTask();
+        await written.Task.WaitAsync(cancellationToken);
+        await Assert.That(() => transaction.AbortAsync(new CancellationToken(canceled: true)).AsTask())
+            .Throws<OperationCanceledException>();
+        await Assert.That(harness.Producer._transactionState).IsEqualTo(TransactionState.AbortableError);
+
+        answer.SetResult();
+        await produce.WaitAsync(cancellationToken);
+        await transaction.AbortAsync(cancellationToken);
+
+        await Assert.That(harness.EndTxnRequests).IsEqualTo(1);
+        await Assert.That(harness.Producer._transactionState).IsEqualTo(TransactionState.Ready);
+
+        async Task<ProduceResponse> AnswerAsync(ProduceResponse response)
+        {
+            await answer.Task;
+            return response;
+        }
     }
 
     /// <summary>

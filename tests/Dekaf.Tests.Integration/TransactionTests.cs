@@ -673,6 +673,44 @@ public class TransactionTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
             cancellationToken);
     }
 
+    /// <summary>
+    /// A commit with a token that is already cancelled leaves the transaction open on the broker. The
+    /// caller must abort it, so its record cannot join the next transaction.
+    /// </summary>
+    [Test]
+    [Timeout(60_000)]
+    public async Task Transaction_CommitWithCancelledToken_RecordDoesNotJoinTheNextTransaction(
+        CancellationToken cancellationToken)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithTransactionalId($"txn-cancelled-commit-{Guid.NewGuid():N}")
+            .WithAcks(Acks.All)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync(cancellationToken);
+
+        await producer.InitTransactionsAsync(cancellationToken);
+
+        await using (ITransaction<string, string> cancelled = producer.BeginTransaction())
+        {
+            await cancelled.ProduceAsync(topic, "key", "cancelled", cancellationToken);
+            await Assert.That(() => cancelled.CommitAsync(new CancellationToken(canceled: true)).AsTask())
+                .Throws<OperationCanceledException>();
+            await Assert.That(() => producer.BeginTransaction()).Throws<InvalidOperationException>();
+            await cancelled.AbortAsync(cancellationToken);
+        }
+
+        await using (ITransaction<string, string> next = producer.BeginTransaction())
+        {
+            await next.ProduceAsync(topic, "key", "next", cancellationToken);
+            await next.CommitAsync(cancellationToken);
+        }
+
+        await AssertCommittedValuesAsync(topic, ["next"], cancellationToken);
+    }
+
     private async Task AssertCommittedValuesAsync(string topic, string[] expected, CancellationToken cancellationToken)
     {
         await using Consumer.IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
