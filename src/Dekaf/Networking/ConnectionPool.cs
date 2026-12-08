@@ -42,6 +42,8 @@ public sealed partial class ConnectionPool :
     private long _connectionCreationTotal;
     private readonly TimeSpan _idleReapDrainTimeout;
     private readonly OAuthBearerTokenProvider? _sharedOAuthBearerTokenProvider;
+    private readonly bool _idleReaperEnabled;
+    private readonly Lock _idleReaperLock = new();
     private CancellationTokenSource? _idleReaperCts;
     private Task? _idleReaperTask;
     private readonly object _connectionReapDiagnosticsLock = new();
@@ -155,10 +157,7 @@ public sealed partial class ConnectionPool :
         _sharedPipeMemoryPool = PipeMemoryPool.Create(maxArraysPerBucket: bucketCapacity);
         _currentPipeMemoryBucketCapacity = bucketCapacity;
         // Tests that drive reap passes explicitly must not race the background timer.
-        if (startIdleConnectionReaper)
-        {
-            StartIdleConnectionReaper();
-        }
+        _idleReaperEnabled = startIdleConnectionReaper && _connectionOptions.ConnectionsMaxIdleMs >= 0;
     }
 
     /// <summary>
@@ -198,7 +197,7 @@ public sealed partial class ConnectionPool :
         _statusTimestampProvider = statusTimestampProvider ??
             (static () => Dekaf.MonotonicClock.GetMilliseconds());
         // No shared pool needed: factory-created connections manage their own pools.
-        StartIdleConnectionReaper();
+        _idleReaperEnabled = _connectionOptions.ConnectionsMaxIdleMs >= 0;
     }
 
     /// <summary>
@@ -1759,6 +1758,7 @@ public sealed partial class ConnectionPool :
         TimeSpan? setupTimeoutOverride = null,
         bool recordFailure = true)
     {
+        EnsureIdleConnectionReaperStarted();
         var setupKey = new ConnectionSetupKey(brokerId, host, port);
         TimeSpan timeout = setupTimeoutOverride ?? GetConnectionSetupTimeout(setupKey);
         _connectionSetupTimeoutObserver?.Invoke(timeout);
@@ -3024,15 +3024,42 @@ public sealed partial class ConnectionPool :
         return connection;
     }
 
-    private void StartIdleConnectionReaper()
+    /// <summary>
+    /// Starts the idle reaper on the first connection attempt, not in the constructor. A client
+    /// constructor can throw after it creates its pool, and then nothing disposes the pool. The
+    /// running timer would keep the pool alive.
+    /// </summary>
+    private void EnsureIdleConnectionReaperStarted()
     {
-        if (_connectionOptions.ConnectionsMaxIdleMs < 0)
+        if (!_idleReaperEnabled || Volatile.Read(ref _idleReaperTask) is not null)
         {
             return;
         }
 
-        _idleReaperCts = new CancellationTokenSource();
-        _idleReaperTask = RunIdleConnectionReaperAsync(_idleReaperCts.Token);
+        lock (_idleReaperLock)
+        {
+            // DisposeAsync sets _disposed before it takes this lock, so a reaper is either
+            // visible to DisposeAsync or never started.
+            if (_idleReaperTask is not null || Volatile.Read(ref _disposed) != 0)
+            {
+                return;
+            }
+
+            // The reaper outlives the request that opens the first connection. Do not retain
+            // that request's AsyncLocal values, such as its Activity.
+            AsyncFlowControl? flowControl = ExecutionContext.IsFlowSuppressed()
+                ? null
+                : ExecutionContext.SuppressFlow();
+            try
+            {
+                _idleReaperCts = new CancellationTokenSource();
+                Volatile.Write(ref _idleReaperTask, RunIdleConnectionReaperAsync(_idleReaperCts.Token));
+            }
+            finally
+            {
+                flowControl?.Undo();
+            }
+        }
     }
 
     private async Task RunIdleConnectionReaperAsync(CancellationToken cancellationToken)
@@ -3235,13 +3262,21 @@ public sealed partial class ConnectionPool :
         }
 
         _disposeCts.Cancel();
-        _idleReaperCts?.Cancel();
-        if (_idleReaperTask is not null)
+        CancellationTokenSource? idleReaperCts;
+        Task? idleReaperTask;
+        lock (_idleReaperLock)
         {
-            await _idleReaperTask.ConfigureAwait(false);
+            idleReaperCts = _idleReaperCts;
+            idleReaperTask = _idleReaperTask;
         }
 
-        _idleReaperCts?.Dispose();
+        idleReaperCts?.Cancel();
+        if (idleReaperTask is not null)
+        {
+            await idleReaperTask.ConfigureAwait(false);
+        }
+
+        idleReaperCts?.Dispose();
 
         await CloseAllAsync().ConfigureAwait(false);
 
