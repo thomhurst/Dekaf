@@ -510,7 +510,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
         ThrowIfDisposed();
 
-        var regex = new Regex(pattern, RegexOptions.CultureInvariant);
+        Regex regex = CreateTopicRegex(pattern);
         lock (_gate)
         {
             ThrowIfAutoCommitAdvancementPendingUnderLock();
@@ -2859,10 +2859,12 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         return partitions.Length == 0 ? _assignment.ToArray() : partitions;
     }
 
-    private static bool IsFullMatch(Regex regex, string topic)
+    /// <summary>The broker matches a pattern against the whole topic name, so "a|ab" matches "ab".</summary>
+    private static Regex CreateTopicRegex(string pattern)
     {
-        Match match = regex.Match(topic);
-        return match.Success && match.Index == 0 && match.Length == topic.Length;
+        // Validates the caller's pattern: "a)|(b" is invalid, but would compile inside the group below.
+        _ = new Regex(pattern, RegexOptions.CultureInvariant);
+        return new Regex($@"\A(?:{pattern})\z", RegexOptions.CultureInvariant);
     }
 
     private void CommitStoredOffsets()
@@ -4473,7 +4475,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             bool matches;
             if (_subscriptionRegex is not null)
             {
-                matches = IsFullMatch(_subscriptionRegex, topic.Name);
+                matches = _subscriptionRegex.IsMatch(topic.Name);
             }
             else if (_topicFilter is not null)
             {

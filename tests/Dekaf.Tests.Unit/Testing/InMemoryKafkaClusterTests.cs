@@ -1233,6 +1233,25 @@ public sealed class InMemoryKafkaClusterTests
     }
 
     [Test]
+    [Arguments("a|ab")]
+    [Arguments("a??b??")]
+    public async Task Consumer_SubscribePattern_MatchesWholeTopicNames(string pattern)
+    {
+        var cluster = new InMemoryKafkaCluster();
+        cluster.CreateTopic("a");
+        cluster.CreateTopic("ab");
+        cluster.CreateTopic("abc");
+        await using var consumer = new InMemoryConsumer<string, string>(
+            cluster,
+            new InMemoryConsumerOptions { GroupId = "orders-service" });
+
+        consumer.SubscribePattern(pattern);
+
+        await Assert.That(consumer.Assignment).IsEquivalentTo(
+            [new TopicPartition("a", 0), new TopicPartition("ab", 0)]);
+    }
+
+    [Test]
     public async Task Admin_TransactionIntrospection_ReturnsEmptyInMemoryState()
     {
         var cluster = new InMemoryKafkaCluster();
