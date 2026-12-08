@@ -241,8 +241,8 @@ public sealed class InMemoryTopicMutationTests
     [Test]
     public async Task CreateTopics_LongestNameWithEveryAllowedCharacter_CreatesTopic()
     {
-        const string allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-";
-        string name = allowed.PadRight(249, 'a');
+        const string AllowedCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-";
+        string name = AllowedCharacters.PadRight(249, 'a');
         var cluster = new InMemoryKafkaCluster();
         await using var admin = new InMemoryAdminClient(cluster);
 
