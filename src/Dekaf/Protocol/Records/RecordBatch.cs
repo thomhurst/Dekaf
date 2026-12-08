@@ -987,6 +987,32 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         return materializedRecords;
     }
 
+    /// <summary>
+    /// Copies the Kafka timestamps of the first records of a producer batch, one for each slot. Reads
+    /// only the start of each encoded record. A batch without encoded records has its base timestamp.
+    /// </summary>
+    internal void CopyRecordTimestamps(Span<long> destination)
+    {
+        if (!_hasPreEncodedRecords)
+        {
+            destination.Fill(BaseTimestamp);
+            return;
+        }
+
+        KafkaProtocolReader reader = _hasSegmentedPreEncodedRecords
+            ? new KafkaProtocolReader(_segmentedPreEncodedRecords)
+            : new KafkaProtocolReader(_preEncodedRecords);
+        long baseTimestamp = BaseTimestamp;
+        for (int i = 0; i < destination.Length; i++)
+        {
+            int bodyLength = reader.ReadVarInt();
+            long bodyStart = reader.Consumed;
+            reader.Skip(1); // record attributes
+            destination[i] = baseTimestamp + reader.ReadVarLong();
+            reader.Skip(bodyLength - (int)(reader.Consumed - bodyStart));
+        }
+    }
+
     internal void SetPreEncodedRecords(ReadOnlyMemory<byte> records)
     {
         _preEncodedRecords = records;

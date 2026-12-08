@@ -1739,11 +1739,11 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
         var behindPredecessor = new EventLogger("LogOutOfOrderSequenceBehindRejectedPredecessor");
         BrokerSender sender = CreateSender(
             pool, options, accumulator,
-            (_, _, _, _, exception) =>
+            (_, _, _, count, exception) =>
             {
                 lock (acknowledgements)
                 {
-                    acknowledgements.Add(exception);
+                    acknowledgements.AddRange(Enumerable.Repeat(exception, count));
                 }
             },
             produceApiVersion: ProduceRequest.ImplicitTransactionPartitionEnrollmentVersion,
@@ -1788,7 +1788,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
                 {
                     lock (acknowledgements)
                     {
-                        return acknowledgements.Count == 3;
+                        return acknowledgements.Count == 10;
                     }
                 },
                 cancellationToken

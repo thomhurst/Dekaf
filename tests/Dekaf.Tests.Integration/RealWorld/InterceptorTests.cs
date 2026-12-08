@@ -83,6 +83,31 @@ public sealed class InterceptorTests(KafkaTestContainer kafka) : KafkaIntegratio
     }
 
     [Test]
+    public async Task ProducerInterceptor_OnAcknowledgement_ReportsFiredRecords()
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        var interceptor = new DeliveryTrackingInterceptor();
+
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .AddInterceptor(interceptor)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+
+        await producer.FireAsync(topic, "key", "fired");
+        Task<RecordMetadata> awaited = producer.ProduceAsync(topic, "key", "awaited", CancellationToken.None).AsTask();
+        await producer.FireAsync(topic, "key", "fired");
+        await producer.FlushAsync(CancellationToken.None);
+        await awaited;
+
+        await TestWait.WaitForConditionAsync(() => interceptor.Offsets.Count >= 3,
+            TimeSpan.FromSeconds(10), description: "interceptor sees every acknowledgement");
+        await Assert.That(interceptor.Offsets).IsEquivalentTo([0L, 1L, 2L]);
+        await Assert.That(interceptor.SendCount).IsEqualTo(3);
+        await Assert.That(interceptor.ErrorCount).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task ProducerInterceptor_MultipleInterceptors_ChainedInOrder()
     {
         string topic = await KafkaContainer.CreateTestTopicAsync();
@@ -298,6 +323,10 @@ public sealed class InterceptorTests(KafkaTestContainer kafka) : KafkaIntegratio
 
         public int SendCount => _sendCount;
         public int SuccessCount => _successCount;
+        public ConcurrentQueue<long> Offsets
+        {
+            get;
+        } = new();
         public int ErrorCount => _errorCount;
 
         public ProducerMessage<string, string> OnSend(ProducerMessage<string, string> message)
@@ -311,6 +340,7 @@ public sealed class InterceptorTests(KafkaTestContainer kafka) : KafkaIntegratio
             if (exception is null)
             {
                 Interlocked.Increment(ref _successCount);
+                Offsets.Enqueue(metadata.Offset);
             }
             else
             {

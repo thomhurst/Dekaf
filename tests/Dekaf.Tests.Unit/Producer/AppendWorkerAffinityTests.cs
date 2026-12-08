@@ -411,10 +411,11 @@ public class AppendWorkerAffinityTests
             .Throws<Dekaf.Errors.ProduceException>();
         await Assert.That(deferredException!.Kind).IsEqualTo(Dekaf.Errors.ProduceErrorKind.Purged);
 
-        // One report for each awaited record (#4668), wherever it waited. The worker handles the
-        // deferred append last, so every report has been made.
+        // One report for each record (#4666, #4668), wherever it waited.
+        // The worker fails the deferred append before it reports it.
+        await TestWait.UntilAsync(() => acknowledged.Count >= 4, cancellationToken, TimeSpan.FromMilliseconds(1));
         await Assert.That(acknowledged).IsEquivalentTo(
-            Enumerable.Repeat((tp, 1, (Exception?)purged), 3));
+            Enumerable.Repeat((tp, 1, (Exception?)purged), 4));
 
         await Assert.That(HasBatchForPartition(deques, tp)).IsFalse();
         await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);

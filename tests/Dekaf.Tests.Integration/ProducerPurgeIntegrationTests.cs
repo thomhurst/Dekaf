@@ -75,7 +75,7 @@ public sealed class ProducerPurgeIntegrationTests(ProducerHealthKafkaContainer k
             if (awaited is not null)
             {
                 ProduceException? awaitedFailure = await Assert.ThrowsAsync<ProduceException>(async () => await awaited);
-                await Assert.That(interceptor.Outcomes.Count).IsEqualTo(2);
+                await Assert.That(interceptor.Outcomes.Count).IsEqualTo(3);
                 await Assert.That(interceptor.Outcomes.Last()).IsSameReferenceAs(awaitedFailure);
             }
         }
@@ -97,12 +97,12 @@ public sealed class ProducerPurgeIntegrationTests(ProducerHealthKafkaContainer k
             TimeSpan.FromSeconds(10), description: "purged producer releases its reservations");
         await Assert.That(Volatile.Read(ref callbackCount)).IsEqualTo(1);
 
-        // Warmup, the purged awaited record and "after": the late response is not reported (#4668).
-        int purgedAwaitedCount = options == PurgeOptions.Queue ? 0 : 1;
-        await TestWait.WaitForConditionAsync(() => interceptor.Outcomes.Count >= 2 + purgedAwaitedCount,
+        // Warmup, the purged records and "after": the late response is not reported (#4668).
+        int purgedCount = options == PurgeOptions.Queue ? 1 : 2;
+        await TestWait.WaitForConditionAsync(() => interceptor.Outcomes.Count >= 2 + purgedCount,
             TimeSpan.FromSeconds(10), description: "interceptor sees the last acknowledgement");
-        await Assert.That(interceptor.Outcomes.Count).IsEqualTo(2 + purgedAwaitedCount);
-        await Assert.That(interceptor.Outcomes.Count(static outcome => outcome is not null)).IsEqualTo(purgedAwaitedCount);
+        await Assert.That(interceptor.Outcomes.Count).IsEqualTo(2 + purgedCount);
+        await Assert.That(interceptor.Outcomes.Count(static outcome => outcome is not null)).IsEqualTo(purgedCount);
 
         await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers).WithAutoOffsetReset(AutoOffsetReset.Earliest)

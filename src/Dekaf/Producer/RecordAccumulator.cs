@@ -524,9 +524,6 @@ internal static class ProducerContainerPools
 /// <summary>A record's delivery handler with the Kafka timestamp that its metadata reports.</summary>
 internal readonly record struct DeliveryCallback(Action<RecordMetadata, Exception?>? Handler, long TimestampMs);
 
-/// <summary>Position and Kafka timestamp of an awaited record, kept for the producer interceptors.</summary>
-internal readonly record struct AcknowledgedRecord(int RecordIndex, long TimestampMs);
-
 internal static class PooledCompletionSource
 {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -1908,7 +1905,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     }
 
     /// <summary>
-    /// Acknowledgement report (interceptors) for awaited records that fail outside a BrokerSender,
+    /// Acknowledgement report (interceptors) for records that fail outside a BrokerSender,
     /// for example in a purge. Same arguments as the BrokerSender report. Only the path that
     /// completes a batch reports it, so each record is reported once. Failure paths only.
     /// </summary>
@@ -4749,13 +4746,11 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     // could not reach it here (#3723).
                     if (workItem.QueuePurgeEpoch != Volatile.Read(ref _queuePurgeEpoch))
                     {
-                        // Read first: the instance can be reused once it has failed.
-                        bool awaited = deferredAppend.CompletionSource is not null;
                         Exception purgeException = Volatile.Read(ref _queuePurgeException)!;
-                        if (deferredAppend.TryFail(purgeException, workItem.DeferredGeneration) && awaited)
+                        if (deferredAppend.TryFail(purgeException, workItem.DeferredGeneration))
                         {
                             ReportFailedRecords(
-                                new TopicPartition(workItem.Topic, workItem.Partition), awaitedCount: 1, purgeException);
+                                new TopicPartition(workItem.Topic, workItem.Partition), recordCount: 1, purgeException);
                         }
                     }
                     else
@@ -4798,7 +4793,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     Exception purgeException = Volatile.Read(ref _queuePurgeException)!;
                     PooledCompletionSource.TrySetException(workItem.Completion, purgeException);
                     ReportFailedRecords(
-                        new TopicPartition(workItem.Topic, workItem.Partition), awaitedCount: 1, purgeException);
+                        new TopicPartition(workItem.Topic, workItem.Partition), recordCount: 1, purgeException);
                     continue;
                 }
 
@@ -7942,7 +7937,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
             // The resource pin keeps the batch from being recycled while its fields are read.
             QueueFailedRecordsReport(
-                readyBatch.TopicPartition, readyBatch.CompletionSourcesCount, deliveredException);
+                readyBatch.TopicPartition, readyBatch.RecordCount, deliveredException);
             return true;
         }
         finally
@@ -10315,22 +10310,21 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         // self-request (#2207); it commits or rejects the append at its commit point.
         long drainRequestVersion = Volatile.Read(ref _pendingAppendDrainRequestVersion);
         int failedCount = 0;
-        List<TopicPartition>? failedAwaitedRecords = null;
+        List<TopicPartition>? failedRecords = null;
         try
         {
             while (_pendingAppends.TryDequeue(out QueuedPendingAppend entry))
             {
                 // Read first: the instance can be reused once it has failed.
                 PendingAppend operation = entry.Operation;
-                bool report = OnRecordsFailed is not null && operation.CompletionSource is not null;
                 string topic = operation.Topic;
                 int partition = operation.Partition;
                 if (operation.TryFail(exception, entry.Generation))
                 {
                     failedCount++;
-                    if (report)
+                    if (OnRecordsFailed is not null)
                     {
-                        (failedAwaitedRecords ??= []).Add(new TopicPartition(topic, partition));
+                        (failedRecords ??= []).Add(new TopicPartition(topic, partition));
                     }
                 }
             }
@@ -10350,11 +10344,11 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         }
 
         // After the guard is released: an interceptor is user code.
-        if (failedAwaitedRecords is not null)
+        if (failedRecords is not null)
         {
-            foreach (TopicPartition topicPartition in failedAwaitedRecords)
+            foreach (TopicPartition topicPartition in failedRecords)
             {
-                ReportFailedRecords(topicPartition, awaitedCount: 1, exception);
+                ReportFailedRecords(topicPartition, recordCount: 1, exception);
             }
         }
 
@@ -10408,7 +10402,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     }
 
     /// <summary>
-    /// Fails the batch and reports its awaited records to the interceptors, unless another path
+    /// Fails the batch and reports its records to the interceptors, unless another path
     /// completed the batch first. Does not throw.
     /// </summary>
     /// <param name="batch">The batch to fail.</param>
@@ -10420,7 +10414,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     {
         // Read first: once the batch has failed, a BrokerSender that still holds it can recycle it.
         TopicPartition topicPartition = batch.TopicPartition;
-        int awaitedCount = batch.CompletionSourcesCount;
+        int recordCount = batch.RecordCount;
         Exception? deliveredException = exception;
         try
         {
@@ -10435,15 +10429,15 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
         if (deliveredException is not null)
         {
-            ReportFailedRecords(topicPartition, awaitedCount, deliveredException);
+            ReportFailedRecords(topicPartition, recordCount, deliveredException);
         }
     }
 
-    private void ReportFailedRecords(TopicPartition topicPartition, int awaitedCount, Exception exception)
+    private void ReportFailedRecords(TopicPartition topicPartition, int recordCount, Exception exception)
     {
         try
         {
-            OnRecordsFailed?.Invoke(topicPartition, -1, DateTimeOffset.UtcNow, awaitedCount, exception);
+            OnRecordsFailed?.Invoke(topicPartition, -1, DateTimeOffset.UtcNow, recordCount, exception);
         }
         catch (Exception ackEx)
         {
@@ -10456,9 +10450,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// A purge that takes the batch waits for that worker and its resource pin, so an interceptor
     /// that purges from the worker would wait for itself. Failure path only.
     /// </summary>
-    private void QueueFailedRecordsReport(TopicPartition topicPartition, int awaitedCount, Exception exception)
+    private void QueueFailedRecordsReport(TopicPartition topicPartition, int recordCount, Exception exception)
     {
-        if (OnRecordsFailed is null || awaitedCount == 0)
+        if (OnRecordsFailed is null)
         {
             return;
         }
@@ -10466,10 +10460,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         ThreadPool.UnsafeQueueUserWorkItem(
             static state =>
             {
-                var report = ((RecordAccumulator Accumulator, TopicPartition TopicPartition, int AwaitedCount, Exception Exception))state!;
-                report.Accumulator.ReportFailedRecords(report.TopicPartition, report.AwaitedCount, report.Exception);
+                var report = ((RecordAccumulator Accumulator, TopicPartition TopicPartition, int RecordCount, Exception Exception))state!;
+                report.Accumulator.ReportFailedRecords(report.TopicPartition, report.RecordCount, report.Exception);
             },
-            (this, topicPartition, awaitedCount, exception));
+            (this, topicPartition, recordCount, exception));
     }
 
     private void FailBatchAndCleanup(
@@ -14499,22 +14493,17 @@ internal sealed class ReadyBatch
     /// </param>
     public void CompleteSend(long baseOffset, DateTimeOffset? timestamp)
     {
-        TryCompleteSend(baseOffset, timestamp, awaitedRecords: default, out _);
+        TryCompleteSend(baseOffset, timestamp, recordTimestamps: default);
     }
 
     /// <summary>
-    /// <see cref="CompleteSend"/>, which first copies the position and timestamp of each awaited record
-    /// to <paramref name="awaitedRecords"/>. Returns false, with nothing copied, when another path (a
-    /// purge, for example) completed the batch first: its sources can then belong to other records.
+    /// <see cref="CompleteSend"/>, which first copies the Kafka timestamp of each record to
+    /// <paramref name="recordTimestamps"/>, which is empty or has one slot per record. Returns false,
+    /// with nothing copied, when another path (a purge, for example) completed the batch first: its
+    /// records can then already be released.
     /// </summary>
-    internal bool TryCompleteSend(
-        long baseOffset,
-        DateTimeOffset? timestamp,
-        Span<AcknowledgedRecord> awaitedRecords,
-        out int copiedCount)
+    internal bool TryCompleteSend(long baseOffset, DateTimeOffset? timestamp, Span<long> recordTimestamps)
     {
-        copiedCount = 0;
-
         // Atomic entry guard: only one thread can execute CompleteSend/Fail.
         // Separate from _cleanedUp so Cleanup() in the finally block still runs.
         if (Interlocked.Exchange(ref _sendCompleted, 1) != 0)
@@ -14524,9 +14513,10 @@ internal sealed class ReadyBatch
 
         try
         {
-            // After the claim and before any source completes: only then do the sources still
-            // belong to this batch.
-            copiedCount = CopyAwaitedRecords(awaitedRecords);
+            if (!recordTimestamps.IsEmpty)
+            {
+                _recordBatch.CopyRecordTimestamps(recordTimestamps);
+            }
 
             ProducerDebugCounters.RecordBatchSentSuccessfully();
 
@@ -14624,26 +14614,6 @@ internal sealed class ReadyBatch
         const long MaxTimestampMs = 253_402_300_799_999; // 9999-12-31T23:59:59.999Z
         return DateTimeOffset.FromUnixTimeMilliseconds(
             Math.Min(Math.Max(timestampMs, MinTimestampMs), MaxTimestampMs));
-    }
-
-    private int CopyAwaitedRecords(Span<AcknowledgedRecord> destination)
-    {
-        int count = 0;
-        if (_completionSourcesArray is null)
-        {
-            return count;
-        }
-
-        for (int deliveryIndex = 0; deliveryIndex < destination.Length; deliveryIndex++)
-        {
-            int recordIndex = GetCompletionSourceRecordIndex(deliveryIndex);
-            if (_completionSourcesArray[recordIndex] is { } source)
-            {
-                destination[count++] = new AcknowledgedRecord(recordIndex, source.RecordTimestampMs);
-            }
-        }
-
-        return count;
     }
 
     /// <summary>
