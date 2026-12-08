@@ -24,6 +24,9 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     IConsumerOffsetStoreTimingConfiguration,
     IInMemoryConsumerSubscription
 {
+    // Position of a partition without a committed offset under AutoOffsetReset.None.
+    private const long NoStartPosition = -3;
+
     private readonly record struct SnapshotPartitionBound(
         TopicPartition Partition,
         long EndOffset);
@@ -1598,13 +1601,17 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         {
             ThrowIfAutoCommitAdvancementPendingUnderLock();
             ObserveListenerMembershipLossUnderLock();
+            // Reconcile any unseen handoff first, so a partition lost and regained does not keep old state.
+            IReadOnlySet<TopicPartition>? retainable = _subscriptionTopologyVersion < 0
+                ? GetCurrentAssignmentUnderLock()
+                : null;
             _subscriptionPattern = null;
             _subscriptionRegex = null;
             _topicFilter = null;
             _subscriptionTopologyVersion = -1;
             _subscriptionTopicIds.Clear();
             _subscription.Clear();
-            ReplaceAssignment(partitions);
+            ReplaceAssignment(partitions, retainable: retainable);
             RegisterConsumerGroupMemberUnderLock();
         }
     }
@@ -1667,6 +1674,11 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             {
                 changed = true;
                 var partition = new TopicPartition(offset.Topic, offset.Partition);
+                if (offset.Offset < 0 && _assignment.Contains(partition) && HasStartPositionUnderLock(partition))
+                {
+                    continue;
+                }
+
                 long position = offset.Offset >= 0 ? offset.Offset : GetStartOffset(partition);
                 DiscardInDoubtRecordUnderLock(partition);
                 MarkRepositionedUnderLock(partition);
@@ -2758,12 +2770,34 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             innerException);
     }
 
-    private void ReplaceAssignment(IEnumerable<TopicPartition> partitions, bool initializePositions = true)
+    /// <summary>
+    /// Replaces the assignment. Partitions that are also in <paramref name="retainable"/> keep their
+    /// position, paused state and stored offset; all others start anew. Delivered records that are not
+    /// proven processed are dropped for every partition, as <c>KafkaConsumer.Assign</c> does.
+    /// </summary>
+    private void ReplaceAssignment(
+        IEnumerable<TopicPartition> partitions,
+        bool initializePositions = true,
+        IReadOnlySet<TopicPartition>? retainable = null)
     {
         var nextPositions = new Dictionary<TopicPartition, long>();
+        var retained = new HashSet<TopicPartition>();
         foreach (TopicPartition partition in partitions.Distinct())
         {
-            nextPositions[partition] = initializePositions ? GetStartOffset(partition) : 0;
+            bool isRetained = retainable is not null && retainable.Contains(partition);
+            if (isRetained)
+            {
+                retained.Add(partition);
+            }
+
+            if (isRetained && HasStartPositionUnderLock(partition))
+            {
+                nextPositions[partition] = _positions[partition];
+            }
+            else
+            {
+                nextPositions[partition] = initializePositions ? GetStartOffset(partition) : 0;
+            }
         }
 
         foreach (TopicPartition partition in _listenerAssignment)
@@ -2772,12 +2806,23 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         }
 
         _assignment.Clear();
-        _paused.Clear();
+        _paused.IntersectWith(retained);
         _positions.Clear();
         MarkAllRepositionedUnderLock();
-        _storedOffsets.Clear();
-        _assignmentOwnership = new Dictionary<TopicPartition, int>();
+        foreach (TopicPartition partition in _storedOffsets.Keys.ToArray())
+        {
+            if (!retained.Contains(partition))
+            {
+                _storedOffsets.Remove(partition);
+            }
+        }
+
         _storedOffsetsVersion++;
+        if (retainable is null)
+        {
+            _assignmentOwnership = new Dictionary<TopicPartition, int>();
+        }
+
         ClearInDoubtRecordUnderLock();
 
         foreach ((TopicPartition partition, long position) in nextPositions)
@@ -2793,6 +2838,11 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         _consumerStateVersion++;
     }
 
+    private bool HasStartPositionUnderLock(TopicPartition partition)
+    {
+        return _positions.TryGetValue(partition, out long position) && position != NoStartPosition;
+    }
+
     private long GetStartOffset(TopicPartition partition)
     {
         if (_groupId is not null &&
@@ -2802,7 +2852,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         }
 
         // Keep an unresolved position until consumption so None does not fail assignment.
-        return _options.AutoOffsetReset == AutoOffsetReset.None ? -3 : GetResetOffset(partition);
+        return _options.AutoOffsetReset == AutoOffsetReset.None ? NoStartPosition : GetResetOffset(partition);
     }
 
     private long GetResetOffset(TopicPartition partition)
