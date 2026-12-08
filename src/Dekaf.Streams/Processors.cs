@@ -74,16 +74,40 @@ public abstract class StoreDefinition
     }
 
     internal abstract void Create(TaskBuilder builder, string? changelogTopic);
+
+    /// <summary>Rejects serdes that write record headers: a store keeps only the key and value bytes.</summary>
+    internal static void ThrowIfWritesHeaders<TKey, TValue>(string name, ISerde<TKey> keySerde, ISerde<TValue> valueSerde)
+    {
+        string component;
+        if (keySerde is IRecordHeaderSerializer { ProducesRecordHeaders: true })
+        {
+            component = "key";
+        }
+        else if (valueSerde is IRecordHeaderSerializer { ProducesRecordHeaders: true })
+        {
+            component = "value";
+        }
+        else
+        {
+            return;
+        }
+
+        throw new TopologyException(
+            $"The {component} serde of store '{name}' writes record headers, but a store keeps only the key and value bytes. " +
+            "Use a serializer that writes only the payload. For Schema Registry, use SchemaIdSerializerStrategy.Prefix.");
+    }
 }
 
 /// <summary>Creates store definitions for <see cref="IStream{TKey, TValue}.Process{TKeyOut, TValueOut}"/>.</summary>
 public static class Stores
 {
     /// <summary>Declares a changelog-backed key-value store.</summary>
+    /// <exception cref="TopologyException">A serde writes record headers, which a store cannot keep.</exception>
     public static StoreDefinition KeyValue<TKey, TValue>(string name, ISerde<TKey> keySerde, ISerde<TValue> valueSerde)
     {
         ArgumentNullException.ThrowIfNull(keySerde);
         ArgumentNullException.ThrowIfNull(valueSerde);
+        StoreDefinition.ThrowIfWritesHeaders(name, keySerde, valueSerde);
         return new KeyValueStoreDefinition<TKey, TValue>(name, keySerde, valueSerde);
     }
 }

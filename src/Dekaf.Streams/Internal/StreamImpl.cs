@@ -239,7 +239,7 @@ internal sealed class GroupedStreamImpl<TKey, TValue>(
         ArgumentNullException.ThrowIfNull(initializer);
         ArgumentNullException.ThrowIfNull(aggregator);
         ArgumentNullException.ThrowIfNull(aggregateSerde);
-        StreamNode<TKey, TValue> input = Input(builder.RegisterName(name));
+        StreamNode<TKey, TValue> input = Input(builder.RegisterStore(name, keySerde, aggregateSerde));
         AggregateNode<TKey, TValue, TAggregate> node = builder.Add(new AggregateNode<TKey, TValue, TAggregate>(
             name, TopicNames.Changelog(builder.ApplicationId, name), keySerde, aggregateSerde, initializer, aggregator));
         input.AddDownstream(node);
@@ -250,7 +250,7 @@ internal sealed class GroupedStreamImpl<TKey, TValue>(
     {
         ArgumentNullException.ThrowIfNull(reducer);
         ArgumentNullException.ThrowIfNull(valueSerde);
-        StreamNode<TKey, TValue> input = Input(builder.RegisterName(name));
+        StreamNode<TKey, TValue> input = Input(builder.RegisterStore(name, keySerde, valueSerde));
         ReduceNode<TKey, TValue> node = builder.Add(new ReduceNode<TKey, TValue>(
             name, TopicNames.Changelog(builder.ApplicationId, name), keySerde, valueSerde, reducer));
         input.AddDownstream(node);
@@ -292,7 +292,7 @@ internal sealed class WindowedStreamImpl<TKey, TValue>(
         ArgumentNullException.ThrowIfNull(initializer);
         ArgumentNullException.ThrowIfNull(aggregator);
         ArgumentNullException.ThrowIfNull(aggregateSerde);
-        StreamNode<TKey, TValue> input = grouped.Input(builder.RegisterName(name));
+        StreamNode<TKey, TValue> input = grouped.Input(builder.RegisterStore(name, keySerde, aggregateSerde));
         WindowAggregateNode<TKey, TValue, TAggregate> node = builder.Add(new WindowAggregateNode<TKey, TValue, TAggregate>(
             name,
             TopicNames.Changelog(builder.ApplicationId, name),
