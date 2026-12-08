@@ -43,6 +43,7 @@ public sealed class AvroSchemaRegistrySerializer<
         DynamicallyAccessedMemberTypes.PublicFields |
         DynamicallyAccessedMemberTypes.PublicProperties)] T>
     : ISerializer<T>, IAsyncSerializerPreparer<T>, IAsyncSerializerPreparationAdmission<T>,
+      IPreparedSerializer<T>,
       IRecordHeaderSerializer, IAsyncDisposable
 {
     private const byte MagicByte = 0x00;
@@ -373,6 +374,35 @@ public sealed class AvroSchemaRegistrySerializer<
             context.Component == SerializationComponent.Key,
             admission);
         SerializeCore(value, ref destination, context, schemaEntry, avroSchema);
+    }
+
+    bool IPreparedSerializer<T>.TrySerializePrepared<TWriter>(
+        T value,
+        ref TWriter destination,
+        SerializationContext context)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+
+        // Inline validation is prepared per schema, which only PrepareAsync checks.
+        if (_inlineRuleValidators is not null)
+        {
+            return false;
+        }
+
+        bool isKey = context.Component == SerializationComponent.Key;
+        AvroSchema avroSchema = GetSchemaForValue(value);
+        if (!GetSubjectSchemaIdCache(avroSchema).TryGet(
+                context.Topic,
+                isKey,
+                out SubjectSchemaIdCache.SubjectSchemaIdCacheEntry schemaEntry)
+            && (_asyncSubjectNameStrategy is null
+                || !GetAssociatedSubjectSchemaIdCache(avroSchema).TryGet(context.Topic, isKey, out schemaEntry)))
+        {
+            return false;
+        }
+
+        SerializeCore(value, ref destination, context, schemaEntry, avroSchema);
+        return true;
     }
 
     // Keep the public Serialize body inline; routing it through this helper measured 5.5% slower.

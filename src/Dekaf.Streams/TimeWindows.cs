@@ -159,6 +159,7 @@ public static class WindowedSerde
     private sealed class PreparingSerde<TKey>(ISerde<TKey> inner, long sizeMs)
         : Serde<TKey>(inner, sizeMs),
             IAsyncSerializerPreparationAdmission<Windowed<TKey>>,
+            IPreparedSerializer<Windowed<TKey>>,
             IAsyncDeserializerPreparer<Windowed<TKey>>,
             IAsyncDeserializerPreparationRequirement
     {
@@ -178,6 +179,20 @@ public static class WindowedSerde
             CancellationToken cancellationToken)
         {
             return SerdeForwarding.PrepareForSerializationAsync(Inner, value.Key, context, cancellationToken);
+        }
+
+        bool IPreparedSerializer<Windowed<TKey>>.TrySerializePrepared<TWriter>(
+            Windowed<TKey> value,
+            ref TWriter destination,
+            SerializationContext context)
+        {
+            if (!SerdeForwarding.TrySerializePrepared(Inner, value.Key, ref destination, context))
+            {
+                return false;
+            }
+
+            WriteStart(value.Start, ref destination);
+            return true;
         }
 
         void IAsyncSerializerPreparationAdmission<Windowed<TKey>>.SerializePrepared<TWriter>(

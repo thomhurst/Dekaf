@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Dekaf.Serialization;
 
 namespace Dekaf.Streams.Internal;
@@ -61,9 +62,14 @@ internal sealed class SerdePreparation(CancellationToken stopping)
 /// <summary>A serializer as a node or store uses it: prepared first when it needs that.</summary>
 internal readonly struct TaskSerializer<T>(ISerializer<T> serializer, SerdePreparation preparation)
 {
+    // Cast once here: the casts to variant interfaces are measurable per record.
     private readonly IAsyncSerializerPreparer<T>? _preparer = serializer as IAsyncSerializerPreparer<T>;
+    private readonly IPreparedSerializer<T>? _prepared = serializer as IPreparedSerializer<T>;
+    private readonly IAsyncSerializerPreparationAdmission<T>? _admitting =
+        serializer as IAsyncSerializerPreparationAdmission<T>;
 
     /// <param name="value">The value, which must not be null.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Serialize(T value, ReusableBufferWriter destination, SerializationContext context)
     {
         if (_preparer is null)
@@ -72,30 +78,59 @@ internal readonly struct TaskSerializer<T>(ISerializer<T> serializer, SerdePrepa
             return;
         }
 
-        PrepareAndSerialize(_preparer, value, destination, context);
+        SerializeWithPreparation(_preparer, value, destination, context);
     }
 
-    private void PrepareAndSerialize(
+    // Out of line, and with the context by value, so that a serializer that needs no preparation does not pay
+    // for this: taking the context's address in Serialize would keep it out of registers.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void SerializeWithPreparation(
         IAsyncSerializerPreparer<T> preparer,
         T value,
         ReusableBufferWriter destination,
         SerializationContext context)
     {
-        // Carries the prepared schema into the serializer, which then works even if its cache is
-        // invalidated between the two calls.
-        var admitting = preparer as IAsyncSerializerPreparationAdmission<T>;
-        SerializerPreparationAdmission admission = default;
+        if (_prepared is not null && _prepared.TrySerializePrepared(value, ref destination, context))
+        {
+            return;
+        }
+
+        if (_admitting is not null)
+        {
+            SerializeWithAdmission(_admitting, value, destination, context);
+            return;
+        }
+
+        Prepare(preparer, value, in context);
+        serializer.Serialize(value, ref destination, context);
+    }
+
+    private void Prepare(IAsyncSerializerPreparer<T> preparer, T value, in SerializationContext context)
+    {
         try
         {
-            if (admitting is not null)
-            {
-                admission = SerdePreparation.Wait(
-                    admitting.PrepareForSerializationAsync(value, context, preparation.Stopping));
-            }
-            else
-            {
-                SerdePreparation.Wait(preparer.PrepareAsync(value, context, preparation.Stopping));
-            }
+            SerdePreparation.Wait(preparer.PrepareAsync(value, context, preparation.Stopping));
+        }
+        catch
+        {
+            preparation.OnFailed();
+            throw;
+        }
+    }
+
+    // Carries the prepared schema into the serializer, which then works even if its cache is invalidated
+    // between the two calls.
+    private void SerializeWithAdmission(
+        IAsyncSerializerPreparationAdmission<T> admitting,
+        T value,
+        ReusableBufferWriter destination,
+        SerializationContext context)
+    {
+        SerializerPreparationAdmission admission;
+        try
+        {
+            admission = SerdePreparation.Wait(
+                admitting.PrepareForSerializationAsync(value, context, preparation.Stopping));
         }
         catch
         {
@@ -103,7 +138,7 @@ internal readonly struct TaskSerializer<T>(ISerializer<T> serializer, SerdePrepa
             throw;
         }
 
-        if (admitting is not null && admission.IsPrepared)
+        if (admission.IsPrepared)
         {
             admitting.SerializePrepared(value, ref destination, context, in admission);
             return;
@@ -121,6 +156,7 @@ internal readonly struct TaskDeserializer<T>(IDeserializer<T> deserializer, Serd
 
     private readonly IAsyncDeserializerPreparer<T>? _preparer = SerdeForwarding.PreparerOf(deserializer);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public T Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
     {
         return _preparer is null
@@ -128,6 +164,7 @@ internal readonly struct TaskDeserializer<T>(IDeserializer<T> deserializer, Serd
             : PrepareAndDeserialize(_preparer, data, context);
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private T PrepareAndDeserialize(
         IAsyncDeserializerPreparer<T> preparer,
         ReadOnlyMemory<byte> data,
@@ -145,15 +182,21 @@ internal readonly struct TaskDeserializer<T>(IDeserializer<T> deserializer, Serd
                 throw new InvalidOperationException("Deserializer remained unprepared after PrepareAsync completed.");
             }
 
-            try
-            {
-                SerdePreparation.Wait(preparer.PrepareAsync(data, context, preparation.Stopping));
-            }
-            catch
-            {
-                preparation.OnFailed();
-                throw;
-            }
+            Prepare(preparer, data, in context);
+        }
+    }
+
+    // Separate, so that reading with a prepared deserializer does not run in a method with a try block.
+    private void Prepare(IAsyncDeserializerPreparer<T> preparer, ReadOnlyMemory<byte> data, in SerializationContext context)
+    {
+        try
+        {
+            SerdePreparation.Wait(preparer.PrepareAsync(data, context, preparation.Stopping));
+        }
+        catch
+        {
+            preparation.OnFailed();
+            throw;
         }
     }
 }
@@ -213,6 +256,27 @@ internal static class SerdeForwarding
             await pending.ConfigureAwait(false);
             return default;
         }
+    }
+
+    public static bool TrySerializePrepared<T, TWriter>(
+        ISerializer<T> serializer,
+        T value,
+        ref TWriter destination,
+        SerializationContext context)
+        where TWriter : System.Buffers.IBufferWriter<byte>, allows ref struct
+    {
+        if (value is not null && serializer is IPreparedSerializer<T> prepared)
+        {
+            return prepared.TrySerializePrepared(value, ref destination, context);
+        }
+
+        if (value is not null && serializer is IAsyncSerializerPreparer<T>)
+        {
+            return false;
+        }
+
+        serializer.Serialize(value, ref destination, context);
+        return true;
     }
 
     public static void SerializePrepared<T, TWriter>(

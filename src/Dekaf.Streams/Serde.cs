@@ -48,6 +48,7 @@ public static class Serde
     private sealed class PreparingSerde<T>(ISerializer<T> serializer, IDeserializer<T> deserializer)
         : CombinedSerde<T>(serializer, deserializer),
             IAsyncSerializerPreparationAdmission<T>,
+            IPreparedSerializer<T>,
             IAsyncDeserializerPreparer<T>,
             IAsyncDeserializerPreparationRequirement
     {
@@ -64,6 +65,14 @@ public static class Serde
             CancellationToken cancellationToken)
         {
             return SerdeForwarding.PrepareForSerializationAsync(Serializer, value, context, cancellationToken);
+        }
+
+        bool IPreparedSerializer<T>.TrySerializePrepared<TWriter>(
+            T value,
+            ref TWriter destination,
+            SerializationContext context)
+        {
+            return SerdeForwarding.TrySerializePrepared(Serializer, value, ref destination, context);
         }
 
         void IAsyncSerializerPreparationAdmission<T>.SerializePrepared<TWriter>(

@@ -31,6 +31,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
     IAsyncSerializerPreparer<T>,
     IRecordHeaderSerializer,
     IAsyncSerializerPreparationAdmission<T>,
+    IPreparedSerializer<T>,
     IAsyncDisposable
 {
     private const byte MagicByte = 0x00;
@@ -897,6 +898,23 @@ public sealed class JsonSchemaRegistrySerializer<T> :
             context.Component == SerializationComponent.Key,
             admission);
         SerializeCore(value, ref destination, context, schemaEntry);
+    }
+
+    bool IPreparedSerializer<T>.TrySerializePrepared<TWriter>(
+        T value,
+        ref TWriter destination,
+        SerializationContext context)
+    {
+        bool isKey = context.Component == SerializationComponent.Key;
+        if (!_subjectSchemaIdCache.TryGet(context.Topic, isKey, out SubjectSchemaIdCache.SubjectSchemaIdCacheEntry schemaEntry)
+            && (_asyncSubjectNameStrategy is not SerializerSubjectNameStrategyState state
+                || !Volatile.Read(ref state.Cache).TryGet(context.Topic, isKey, out schemaEntry)))
+        {
+            return false;
+        }
+
+        SerializeCore(value, ref destination, context, schemaEntry);
+        return true;
     }
 
     // Keep the public Serialize body inline; routing it through this helper measured 5.5% slower.

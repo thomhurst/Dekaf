@@ -113,8 +113,17 @@ public sealed class AvroPocoSchemaRegistryTests
             serializer.Serialize(value, ref destination, context));
         var admittedDestination = new ArrayBufferWriter<byte>();
         admissionSerializer.SerializePrepared(value, ref admittedDestination, context, in admission);
+        var preparedDestination = new ArrayBufferWriter<byte>();
+        bool serializedStale = serializer.TrySerializePreparedForTest(value, preparedDestination, context);
+        int staleCount = preparedDestination.WrittenCount;
         Dekaf.SchemaRegistry.ResolvedSchemaContext refreshed = await serializer.PrepareAsync("poco-orders");
         serializer.Serialize(value, ref destination, context);
+        bool serializedRefreshed = serializer.TrySerializePreparedForTest(value, preparedDestination, context);
+
+        await Assert.That(serializedStale).IsFalse();
+        await Assert.That(staleCount).IsEqualTo(0);
+        await Assert.That(serializedRefreshed).IsTrue();
+        await Assert.That(preparedDestination.WrittenSpan.SequenceEqual(destination.WrittenSpan)).IsTrue();
 
         await Assert.That(BinaryPrimitives.ReadInt32BigEndian(admittedDestination.WrittenSpan.Slice(1)))
             .IsEqualTo(prepared.SchemaId);

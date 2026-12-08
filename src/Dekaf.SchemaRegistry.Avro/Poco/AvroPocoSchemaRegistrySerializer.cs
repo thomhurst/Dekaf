@@ -12,6 +12,7 @@ namespace Dekaf.SchemaRegistry.Avro.Poco;
 /// <summary>Schema Registry serializer backed by a generated POCO Avro codec.</summary>
 public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
     : ISerializer<T>, IAsyncSerializerPreparer<T>, IAsyncSerializerPreparationAdmission<T>,
+      IPreparedSerializer<T>,
       IRecordHeaderSerializer, IAsyncDisposable
     where TCodec : struct, IAvroPocoCodec<T>
 {
@@ -399,6 +400,34 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
             context.Component == SerializationComponent.Key,
             admission);
         SerializeCore(value, ref destination, context, entry);
+    }
+
+    bool IPreparedSerializer<T>.TrySerializePrepared<TWriter>(
+        T value,
+        ref TWriter destination,
+        SerializationContext context)
+    {
+        if (default(T) is null && value is null)
+        {
+            throw new ArgumentNullException(nameof(value));
+        }
+
+        // Inline validation is prepared per schema, which only PrepareAsync checks.
+        if (AvroPocoRuleSupport.IsSupported && _inlineRuleValidators is not null)
+        {
+            return false;
+        }
+
+        bool isKey = context.Component == SerializationComponent.Key;
+        if (!_subjectCache.TryGet(context.Topic, isKey, out SubjectSchemaIdCache.SubjectSchemaIdCacheEntry entry)
+            && (_asyncSubjectNameStrategy is null
+                || !Volatile.Read(ref _associatedSubjectCache)!.TryGet(context.Topic, isKey, out entry)))
+        {
+            return false;
+        }
+
+        SerializeCore(value, ref destination, context, entry);
+        return true;
     }
 
     // Keep the public Serialize body inline; routing it through this helper measured 5.5% slower.

@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Text;
 using Dekaf.SchemaRegistry;
 using Dekaf.Serialization;
+using Dekaf.Serialization.Routing;
 using Dekaf.Streams;
 using Dekaf.Streams.Internal;
 using Dekaf.Streams.Testing;
@@ -293,6 +294,72 @@ public sealed class StreamsSerdePreparationTests
 
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         await Assert.That(allocated).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments("topic")]
+    [Arguments("type")]
+    [Arguments("nested")]
+    [Arguments("serde")]
+    [Arguments("windowed")]
+    public async Task Wrappers_SerializeInOneCallOncePrepared(string wrapper)
+    {
+        using var client = new MockSchemaRegistryClient();
+        await using var inner = new SchemaRegistrySerializer<string>(
+            client,
+            static (value, destination) => destination.Write(Encoding.UTF8.GetBytes(value)),
+            static () => new Schema { SchemaType = SchemaType.Json, SchemaString = "{\"type\":\"string\"}" });
+        TypeRoutingSerializer<string> typeRouter = new TypeRoutingSerializer<string>().Register(inner).Freeze();
+
+        if (wrapper == "windowed")
+        {
+            ISerde<Windowed<string>> windowed = WindowedSerde.Create(Serde.Create(inner, s_text), TimeSpan.FromSeconds(1));
+            await AssertSerializesOncePreparedAsync(windowed, new Windowed<string>("k", 0, 1_000));
+            return;
+        }
+
+        ISerializer<string> serializer = wrapper switch
+        {
+            "topic" => new TopicRoutingSerializer<string>().Register("out", inner).Freeze(),
+            "type" => typeRouter,
+            "nested" => new TopicRoutingSerializer<string>().Register("out", typeRouter).Freeze(),
+            _ => Serde.Create(inner, s_text)
+        };
+        await AssertSerializesOncePreparedAsync(serializer, "k");
+    }
+
+    [Test]
+    public async Task Router_PreparesARouteWithACustomPreparer()
+    {
+        var serde = new PreparedSerde();
+        var builder = new StreamsBuilder("app");
+        builder.Stream("in", s_text, s_text)
+            .ToTopic("out", s_text, new TopicRoutingSerializer<string>().Register("out", serde).Freeze());
+
+        using var driver = new TopologyTestDriver(builder.Build());
+        TestInputTopic<string, string> input = driver.CreateInputTopic("in", s_text, s_text);
+        input.Pipe("k", "first");
+        input.Pipe("k", "second");
+
+        await Assert.That(driver.CreateOutputTopic("out", s_text, s_text).ReadAll().Select(static r => r.Value))
+            .IsEquivalentTo(["first", "second"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(serde.Prepared).Contains(("out", SerializationComponent.Value, true));
+    }
+
+    private static async Task AssertSerializesOncePreparedAsync<T>(ISerializer<T> serializer, T value)
+    {
+        var context = new SerializationContext { Topic = "out", Component = SerializationComponent.Value };
+        var destination = new ArrayBufferWriter<byte>();
+
+        await Assert.That(serializer.TrySerializePreparedForTest(value, destination, context)).IsFalse();
+        await Assert.That(destination.WrittenCount).IsEqualTo(0);
+
+        await ((IAsyncSerializerPreparer<T>)serializer).PrepareAsync(value, context);
+        await Assert.That(serializer.TrySerializePreparedForTest(value, destination, context)).IsTrue();
+
+        var expected = new ArrayBufferWriter<byte>();
+        serializer.Serialize(value, ref expected, context);
+        await Assert.That(destination.WrittenSpan.SequenceEqual(expected.WrittenSpan)).IsTrue();
     }
 
     [Test]

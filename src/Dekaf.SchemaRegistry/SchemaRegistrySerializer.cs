@@ -27,6 +27,7 @@ public sealed class SchemaRegistrySerializer<T> :
     ISerializer<T>,
     IAsyncSerializerPreparer<T>,
     IAsyncSerializerPreparationAdmission<T>,
+    IPreparedSerializer<T>,
     IAsyncDisposable,
     IAssociatedNameCacheInvalidationTarget
 {
@@ -373,6 +374,23 @@ public sealed class SchemaRegistrySerializer<T> :
             context.Component == SerializationComponent.Key,
             admission);
         SerializeCore(value, ref destination, context, schemaEntry);
+    }
+
+    bool IPreparedSerializer<T>.TrySerializePrepared<TWriter>(
+        T value,
+        ref TWriter destination,
+        SerializationContext context)
+    {
+        if (!Volatile.Read(ref _subjectSchemaIdCache).TryGet(
+            context.Topic,
+            context.Component == SerializationComponent.Key,
+            out SubjectSchemaIdCache.SubjectSchemaIdCacheEntry schemaEntry))
+        {
+            return false;
+        }
+
+        SerializeCore(value, ref destination, context, schemaEntry);
+        return true;
     }
 
     // Keep the public Serialize body inline; routing it through this helper measured 5.5% slower.

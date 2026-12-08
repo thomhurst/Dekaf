@@ -11,6 +11,7 @@ public sealed class TopicRoutingSerializer<TBase> :
     ISerializer<TBase>,
     IRecordHeaderSerializer,
     IAsyncSerializerPreparationAdmission<TBase>,
+    IPreparedSerializer<TBase>,
     ISerializerPreparationRequirement
     where TBase : class
 {
@@ -105,6 +106,17 @@ public sealed class TopicRoutingSerializer<TBase> :
         Serialize(value!, ref destination, context);
     }
 
+    bool IPreparedSerializer<TBase>.TrySerializePrepared<TWriter>(
+        TBase value,
+        ref TWriter destination,
+        SerializationContext context)
+    {
+        // A missing route is reported by the following serialization call.
+        return value is not null
+            && _routes.TryGetRoute(context.Topic, out SerializerRoute<TBase> route)
+            && route.TrySerializePrepared(value, ref destination, context);
+    }
+
     private static SerializationException MissingRoute(
         string routeKind,
         string routeValue,
@@ -126,6 +138,7 @@ public sealed class TypeRoutingSerializer<TBase> :
     ISerializer<TBase>,
     IRecordHeaderSerializer,
     IAsyncSerializerPreparationAdmission<TBase>,
+    IPreparedSerializer<TBase>,
     ISerializerPreparationRequirement
     where TBase : class
 {
@@ -227,6 +240,17 @@ public sealed class TypeRoutingSerializer<TBase> :
 
         Serialize(value!, ref destination, context);
     }
+
+    bool IPreparedSerializer<TBase>.TrySerializePrepared<TWriter>(
+        TBase value,
+        ref TWriter destination,
+        SerializationContext context)
+    {
+        // A missing route is reported by the following serialization call.
+        return value is not null
+            && _routes.TryGetRoute(value.GetType(), out SerializerRoute<TBase> route)
+            && route.TrySerializePrepared(value, ref destination, context);
+    }
 }
 
 internal abstract class SerializerRoute<TBase> : IRecordHeaderSerializer, ISerializerPreparationRequirement
@@ -260,6 +284,13 @@ internal abstract class SerializerRoute<TBase> : IRecordHeaderSerializer, ISeria
         where TWriter : IBufferWriter<byte>
         , allows ref struct;
 
+    internal abstract bool TrySerializePrepared<TWriter>(
+        TBase value,
+        ref TWriter destination,
+        SerializationContext context)
+        where TWriter : IBufferWriter<byte>
+        , allows ref struct;
+
     internal abstract void Serialize<TWriter>(
         TBase value,
         ref TWriter destination,
@@ -276,6 +307,7 @@ internal sealed class SerializerRoute<TBase, TDerived>(ISerializer<TDerived> ser
     private readonly IAsyncSerializerPreparer<TDerived>? _preparer = serializer as IAsyncSerializerPreparer<TDerived>;
     private readonly IAsyncSerializerPreparationAdmission<TDerived>? _admission =
         serializer as IAsyncSerializerPreparationAdmission<TDerived>;
+    private readonly IPreparedSerializer<TDerived>? _prepared = serializer as IPreparedSerializer<TDerived>;
 
     public override bool ProducesRecordHeaders =>
         serializer is IRecordHeaderSerializer { ProducesRecordHeaders: true };
@@ -343,6 +375,22 @@ internal sealed class SerializerRoute<TBase, TDerived>(ISerializer<TDerived> ser
         }
 
         Serialize(value, ref destination, context);
+    }
+
+    internal override bool TrySerializePrepared<TWriter>(
+        TBase value,
+        ref TWriter destination,
+        SerializationContext context)
+    {
+        if (_preparer is null)
+        {
+            Serialize(value, ref destination, context);
+            return true;
+        }
+
+        return _prepared is not null
+            && value is TDerived typedValue
+            && _prepared.TrySerializePrepared(typedValue, ref destination, context);
     }
 
     internal override void Serialize<TWriter>(
