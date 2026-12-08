@@ -240,6 +240,8 @@ The optional collector runs separately from publication, with at most one outsta
 `AddDekafInstrumentation()` listens to the pending instruments, so it turns these queries on. To collect the other outbox metrics without them, drop the pending instruments with a view:
 
 ```csharp
+using OpenTelemetry.Metrics;
+
 metrics
     .AddDekafInstrumentation()
     .AddView("dekaf.outbox.pending.*", MetricStreamConfiguration.Drop);
