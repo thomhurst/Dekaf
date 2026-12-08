@@ -96,6 +96,33 @@ public sealed class AdaptiveFetchSizingIntegrationTests(KafkaTestContainer kafka
         await Assert.That(consumer.GetPosition(new TopicPartition(topic, 0))).IsEqualTo(Count);
     }
 
+    [Test]
+    [Arguments(512 * 1024)]
+    [Arguments(32 * 1024 * 1024)]
+    public async Task DefaultOptions_FetchSizeOutsideDefaultLimits_ConsumesRecord(
+        int maxPartitionFetchBytes,
+        CancellationToken cancellationToken)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .BuildAsync(cancellationToken);
+        await producer.ProduceAsync(topic, "key", "value", cancellationToken);
+
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithMaxPartitionFetchBytes(maxPartitionFetchBytes)
+            .WithAdaptiveFetchSizing()
+            .BuildAsync(cancellationToken);
+        consumer.Assign(new TopicPartition(topic, 0));
+
+        ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellationToken);
+
+        await Assert.That(record).IsNotNull();
+        await Assert.That(record!.Value.Value).IsEqualTo("value");
+    }
+
     private sealed class FetchObservingPool(ConnectionPool inner) : IConnectionPool
     {
         public ConcurrentQueue<(int TotalBytes, int PartitionBytes)> Requests

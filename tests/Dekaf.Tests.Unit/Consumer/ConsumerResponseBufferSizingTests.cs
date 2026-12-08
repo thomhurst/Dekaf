@@ -62,6 +62,68 @@ public sealed class ConsumerResponseBufferSizingTests
     }
 
     [Test]
+    [Arguments(512 * 1024, 512 * 1024, 16 * 1024 * 1024)]
+    [Arguments(1024 * 1024, 1024 * 1024, 16 * 1024 * 1024)]
+    [Arguments(8 * 1024 * 1024, 1024 * 1024, 16 * 1024 * 1024)]
+    [Arguments(16 * 1024 * 1024, 1024 * 1024, 16 * 1024 * 1024)]
+    [Arguments(32 * 1024 * 1024, 1024 * 1024, 32 * 1024 * 1024)]
+    public async Task AdaptiveDefaults_PartitionLimitsIncludeConfiguredSize(
+        int configured,
+        int expectedMinimum,
+        int expectedMaximum)
+    {
+        var options = new ConsumerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            MaxPartitionFetchBytes = configured,
+            EnableAdaptiveFetchSizing = true
+        };
+
+        AdaptiveFetchSizingOptions resolved = KafkaConsumer<string, string>
+            .ResolveAdaptiveFetchSizingOptions(options);
+        int maximumPayload = KafkaConsumer<string, string>
+            .CalculateMaximumFetchResponsePayloadBytes(options);
+
+        await Assert.That(resolved.InitialPartitionFetchBytes).IsEqualTo(configured);
+        await Assert.That(resolved.MinPartitionFetchBytes).IsEqualTo(expectedMinimum);
+        await Assert.That(resolved.MaxPartitionFetchBytes).IsEqualTo(expectedMaximum);
+        await Assert.That(resolved.MinFetchMaxBytes).IsEqualTo(1024 * 1024);
+        await Assert.That(resolved.MaxFetchMaxBytes).IsEqualTo(100 * 1024 * 1024);
+        await Assert.That(maximumPayload).IsEqualTo(100 * 1024 * 1024 + expectedMaximum);
+    }
+
+    [Test]
+    [Arguments(512 * 1024, 512 * 1024, 100 * 1024 * 1024)]
+    [Arguments(1024 * 1024, 1024 * 1024, 100 * 1024 * 1024)]
+    [Arguments(50 * 1024 * 1024, 1024 * 1024, 100 * 1024 * 1024)]
+    [Arguments(100 * 1024 * 1024, 1024 * 1024, 100 * 1024 * 1024)]
+    [Arguments(200 * 1024 * 1024, 1024 * 1024, 200 * 1024 * 1024)]
+    public async Task AdaptiveDefaults_TotalLimitsIncludeConfiguredSize(
+        int configured,
+        int expectedMinimum,
+        int expectedMaximum)
+    {
+        var options = new ConsumerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            FetchMaxBytes = configured,
+            EnableAdaptiveFetchSizing = true
+        };
+
+        AdaptiveFetchSizingOptions resolved = KafkaConsumer<string, string>
+            .ResolveAdaptiveFetchSizingOptions(options);
+        int maximumPayload = KafkaConsumer<string, string>
+            .CalculateMaximumFetchResponsePayloadBytes(options);
+
+        await Assert.That(resolved.InitialFetchMaxBytes).IsEqualTo(configured);
+        await Assert.That(resolved.MinFetchMaxBytes).IsEqualTo(expectedMinimum);
+        await Assert.That(resolved.MaxFetchMaxBytes).IsEqualTo(expectedMaximum);
+        await Assert.That(resolved.MinPartitionFetchBytes).IsEqualTo(1024 * 1024);
+        await Assert.That(resolved.MaxPartitionFetchBytes).IsEqualTo(16 * 1024 * 1024);
+        await Assert.That(maximumPayload).IsEqualTo(expectedMaximum + 16 * 1024 * 1024);
+    }
+
+    [Test]
     public async Task MaximumPayload_NearIntegerLimit_Saturates()
     {
         var options = new ConsumerOptions

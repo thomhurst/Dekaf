@@ -2633,12 +2633,23 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             int.MaxValue);
     }
 
-    private static AdaptiveFetchSizingOptions ResolveAdaptiveFetchSizingOptions(ConsumerOptions options)
+    internal static AdaptiveFetchSizingOptions ResolveAdaptiveFetchSizingOptions(ConsumerOptions options)
     {
-        return options.AdaptiveFetchSizingOptions ?? new AdaptiveFetchSizingOptions
+        if (options.AdaptiveFetchSizingOptions is { } configured)
         {
+            return configured;
+        }
+
+        // The configured fetch sizes are the starting point, so the default limits widen to include them.
+        var defaults = new AdaptiveFetchSizingOptions();
+        return new AdaptiveFetchSizingOptions
+        {
+            MinPartitionFetchBytes = Math.Min(defaults.MinPartitionFetchBytes, options.MaxPartitionFetchBytes),
             InitialPartitionFetchBytes = options.MaxPartitionFetchBytes,
-            InitialFetchMaxBytes = options.FetchMaxBytes
+            MaxPartitionFetchBytes = Math.Max(defaults.MaxPartitionFetchBytes, options.MaxPartitionFetchBytes),
+            MinFetchMaxBytes = Math.Min(defaults.MinFetchMaxBytes, options.FetchMaxBytes),
+            InitialFetchMaxBytes = options.FetchMaxBytes,
+            MaxFetchMaxBytes = Math.Max(defaults.MaxFetchMaxBytes, options.FetchMaxBytes)
         };
     }
 
