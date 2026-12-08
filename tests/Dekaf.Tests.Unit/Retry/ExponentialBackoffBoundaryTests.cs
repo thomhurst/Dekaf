@@ -5,6 +5,8 @@ namespace Dekaf.Tests.Unit.Retry;
 
 public class ExponentialBackoffBoundaryTests
 {
+    private const long MaxTaskDelayTicks = (uint.MaxValue - 1L) * TimeSpan.TicksPerMillisecond;
+
     private static readonly Exception s_failure = new InvalidOperationException("retry");
 
     [Test]
@@ -32,12 +34,16 @@ public class ExponentialBackoffBoundaryTests
     [Arguments(10L, 5L)]
     [Arguments(3L, 17L)]
     [Arguments(10000000L, 300000000L)]
+    [Arguments(1L, MaxTaskDelayTicks - 1)]
+    [Arguments(1L, MaxTaskDelayTicks)]
+    [Arguments(1L, MaxTaskDelayTicks + 1)]
+    [Arguments(MaxTaskDelayTicks + 1, MaxTaskDelayTicks + 1)]
     public async Task UnjitteredDelay_MatchesUnboundedIntegerFormula(long baseTicks, long maximumTicks)
     {
         ExponentialBackoffRetryPolicy policy = Create(baseTicks, maximumTicks);
         for (int attempt = 1; attempt <= 130; attempt++)
         {
-            long expected = (long)BigInteger.Min(maximumTicks, new BigInteger(baseTicks) << (attempt - 1));
+            long expected = ExpectedTicks(baseTicks, maximumTicks, attempt);
             await Assert.That(policy.GetNextDelay(attempt, s_failure)).IsEqualTo(TimeSpan.FromTicks(expected));
         }
     }
@@ -59,7 +65,7 @@ public class ExponentialBackoffBoundaryTests
 
         for (int attempt = 1; attempt <= 130; attempt++)
         {
-            long expected = (long)BigInteger.Min(maximumTicks, new BigInteger(baseTicks) << (attempt - 1));
+            long expected = ExpectedTicks(baseTicks, maximumTicks, attempt);
             await Assert.That(policy.GetNextDelay(attempt, s_failure)).IsEqualTo(TimeSpan.FromTicks(expected));
         }
     }
@@ -120,6 +126,8 @@ public class ExponentialBackoffBoundaryTests
     [Test]
     [Arguments(1L)]
     [Arguments(300000000L)]
+    [Arguments(MaxTaskDelayTicks)]
+    [Arguments(MaxTaskDelayTicks + 1)]
     [Arguments(long.MaxValue)]
     public async Task JitteredCap_StaysNonnegativeAndWithinDocumentedRange(long maximumTicks)
     {
@@ -131,12 +139,43 @@ public class ExponentialBackoffBoundaryTests
             Jitter = true
         };
 
+        long cap = Math.Min(maximumTicks, MaxTaskDelayTicks);
+
         for (int sample = 0; sample < 200; sample++)
         {
             long delay = policy.GetNextDelay(int.MaxValue, s_failure)!.Value.Ticks;
-            await Assert.That(delay).IsGreaterThanOrEqualTo(maximumTicks / 2);
-            await Assert.That(delay).IsLessThanOrEqualTo(maximumTicks);
+            await Assert.That(delay).IsGreaterThanOrEqualTo(cap / 2);
+            await Assert.That(delay).IsLessThanOrEqualTo(cap);
         }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task DelaysAboveTimerLimit_AreKeptInConfigurationAndAcceptedByTaskDelay(bool jitter)
+    {
+        var policy = new ExponentialBackoffRetryPolicy
+        {
+            BaseDelay = TimeSpan.MaxValue,
+            MaxDelay = TimeSpan.MaxValue,
+            MaxAttempts = 1,
+            Jitter = jitter
+        };
+        using var cancellation = new CancellationTokenSource();
+
+        await Assert.That(policy.BaseDelay).IsEqualTo(TimeSpan.MaxValue);
+        await Assert.That(policy.MaxDelay).IsEqualTo(TimeSpan.MaxValue);
+
+        var wait = Task.Delay(policy.GetNextDelay(1, s_failure)!.Value, cancellation.Token);
+        await cancellation.CancelAsync();
+
+        await Assert.That(async () => await wait).Throws<OperationCanceledException>();
+    }
+
+    private static long ExpectedTicks(long baseTicks, long maximumTicks, int attempt)
+    {
+        long cap = Math.Min(maximumTicks, MaxTaskDelayTicks);
+        return (long)BigInteger.Min(cap, new BigInteger(baseTicks) << (attempt - 1));
     }
 
     private static ExponentialBackoffRetryPolicy Create(long baseTicks, long maximumTicks)

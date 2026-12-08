@@ -266,6 +266,11 @@ at very large attempt numbers. The default `Jitter = true` multiplies the capped
 delay by a random factor from 0.5 up to 1.5, then caps it again at `MaxDelay`.
 Delays are truncated to whole ticks.
 
+A returned delay is never longer than 4,294,967,294 milliseconds (about 49.7 days),
+the longest delay that `Task.Delay` accepts. In the .NET Standard 2.0 build the limit
+is 2,147,483,647 milliseconds (about 24.8 days). `BaseDelay` and `MaxDelay` can be
+larger, but the limit still applies, with and without jitter.
+
 `BaseDelay`, `MaxDelay`, and `MaxAttempts` must be nonnegative; assigning a negative
 value throws `ArgumentOutOfRangeException`. A zero base or maximum delay means
 immediate retries, and `MaxAttempts = 0` disables retries. `BaseDelay` may exceed
