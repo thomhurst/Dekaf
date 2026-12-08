@@ -585,11 +585,15 @@ internal sealed partial class StreamThread
     }
 
     /// <summary>
-    /// Deletes the local state of each store whose restore topic lost, or may have lost, records after the
-    /// checkpoint: they are before the start of the topic, or compaction may have removed a delete. Lost
-    /// records can include deletes, so the state cannot be brought up to date from the records that are left,
-    /// and the store restores in full. The other stores of the task keep their state: the source topic of a
-    /// table may no longer hold all of its rows.
+    /// Deletes the local state of each store that cannot be brought up to date from its restore topic, so the
+    /// store restores in full. The other stores of the task keep their state: the source topic of a table may
+    /// no longer hold all of its rows. State is outdated when:
+    /// <list type="bullet">
+    /// <item>the restore topic was deleted and created again, as an application reset does with a changelog;</item>
+    /// <item>the store is a table and the group has no committed offset, so its topic is processed from the start;</item>
+    /// <item>the restore topic lost records after the checkpoint, which can include deletes;</item>
+    /// <item>compaction may have removed a delete after the checkpoint.</item>
+    /// </list>
     /// </summary>
     private async ValueTask DiscardOutdatedStateAsync(
         List<TaskId> ids,
@@ -597,8 +601,8 @@ internal sealed partial class StreamThread
         Dictionary<TopicPartition, (long Offset, bool HasCommitted)> committed,
         CancellationToken cancellationToken)
     {
-        var resumed = new Dictionary<TopicPartition, (int Index, string Store)>();
-        var specs = new List<TopicPartitionOffsetSpec>();
+        var restored = new List<(int Index, string Store, TopicPartition Partition)>();
+        var topics = new HashSet<string>(StringComparer.Ordinal);
         for (int i = 0; i < ids.Count; i++)
         {
             foreach (GraphNode node in _topology.NodesBySubtopology[ids[i].Subtopology])
@@ -607,21 +611,52 @@ internal sealed partial class StreamThread
                 {
                     // A store without a changelog is a table, which restores from the topic its node reads.
                     var partition = new TopicPartition(store.ChangelogTopic ?? node.SourceTopic!, ids[i].Partition);
-
-                    // A table that is already at the group's committed offset misses nothing: later records
-                    // are processed as input.
-                    long checkpoint = directories[i].CheckpointOf(partition.Topic);
-                    if (checkpoint < 0)
-                    {
-                        // An earlier start can have failed while it deleted this store's files.
-                        directories[i].Discard(store.Name, partition.Topic);
-                    }
-                    else if (checkpoint < RestoreEndOf(partition, committed))
-                    {
-                        resumed.Add(partition, (i, store.Name));
-                        specs.Add(new TopicPartitionOffsetSpec { TopicPartition = partition, Spec = OffsetSpec.Earliest });
-                    }
+                    restored.Add((i, store.Name, partition));
+                    topics.Add(partition.Topic);
                 }
+            }
+        }
+
+        if (restored.Count == 0)
+        {
+            return;
+        }
+
+        Dictionary<string, Guid> topicIds = await FetchTopicIdsAsync(topics, cancellationToken).ConfigureAwait(false);
+        var resumed = new Dictionary<TopicPartition, (int Index, string Store)>();
+        var specs = new List<TopicPartitionOffsetSpec>();
+        foreach ((int index, string store, TopicPartition partition) in restored)
+        {
+            TaskDirectory directory = directories[index];
+            long checkpoint = directory.CheckpointOf(partition.Topic);
+            bool sameTopic = directory.SetTopicId(partition.Topic, topicIds[partition.Topic]);
+            if (checkpoint < 0)
+            {
+                // An earlier start can have failed while it deleted this store's files.
+                directory.Discard(store, partition.Topic);
+            }
+            else if (!sameTopic)
+            {
+                LogStateOfDeletedTopicDiscarded(ThreadName, store, ids[index], partition.Topic);
+                directory.Discard(store, partition.Topic);
+            }
+            else if (committed.TryGetValue(partition, out (long Offset, bool HasCommitted) start) && !start.HasCommitted)
+            {
+                // A task that stopped before it read a record also has no committed offset. Its checkpoint is
+                // the start of the topic and its table is empty, which is not worth a warning.
+                if (checkpoint > start.Offset)
+                {
+                    LogUncommittedStateDiscarded(ThreadName, store, ids[index], partition.Topic, partition.Partition);
+                }
+
+                directory.Discard(store, partition.Topic);
+            }
+            else if (checkpoint < RestoreEndOf(partition, committed))
+            {
+                // A table that is already at the group's committed offset misses nothing: later records
+                // are processed as input.
+                resumed.Add(partition, (index, store));
+                specs.Add(new TopicPartitionOffsetSpec { TopicPartition = partition, Spec = OffsetSpec.Earliest });
             }
         }
 
@@ -765,6 +800,34 @@ internal sealed partial class StreamThread
         }
 
         return compacted ? retention : null;
+    }
+
+    /// <summary>Returns the id of each topic, which changes when a topic is deleted and created again.</summary>
+    private async ValueTask<Dictionary<string, Guid>> FetchTopicIdsAsync(HashSet<string> topics, CancellationToken cancellationToken)
+    {
+        IReadOnlyDictionary<string, TopicDescription> descriptions = await _admin.DescribeTopicsAsync(topics, cancellationToken).ConfigureAwait(false);
+        var result = new Dictionary<string, Guid>(topics.Count, StringComparer.Ordinal);
+        foreach (string topic in topics)
+        {
+            ErrorCode error = descriptions.TryGetValue(topic, out TopicDescription? description)
+                ? description.ErrorCode
+                : ErrorCode.UnknownTopicOrPartition;
+            if (error == ErrorCode.None && description!.TopicId == Guid.Empty)
+            {
+                error = ErrorCode.UnknownTopicId;
+            }
+
+            if (error != ErrorCode.None)
+            {
+                // Without the id the state can neither be trusted nor discarded. A retriable error, such as a
+                // new topic this broker does not know yet, is tried again by the next reconcile.
+                throw new KafkaException(error, $"Fetching the id of topic '{topic}' failed: {error}.");
+            }
+
+            result.Add(topic, description!.TopicId);
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -1406,6 +1469,12 @@ internal sealed partial class StreamThread
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Stream thread {Thread} may not read the configuration of its restore topics and assumes that they keep deletes for {RetentionMs} ms. Allow DescribeConfigs on them if delete.retention.ms is lower")]
     private partial void LogDeleteRetentionUnknown(Exception exception, string thread, long retentionMs);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Stream thread {Thread} discards the state on disk of store {Store} in task {Task} and restores it in full: topic {Topic} was deleted and created again since the state was written")]
+    private partial void LogStateOfDeletedTopicDiscarded(string thread, string store, TaskId task, string topic);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Stream thread {Thread} discards the state on disk of store {Store} in task {Task}: the group has no committed offset for {Topic}-{Partition}, so the table is built again from the start of the topic")]
+    private partial void LogUncommittedStateDiscarded(string thread, string store, TaskId task, string topic, int partition);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Stream thread {Thread} has no assignment yet because the group is not ready: {Status}")]
     private partial void LogGroupNotReady(string thread, string status);

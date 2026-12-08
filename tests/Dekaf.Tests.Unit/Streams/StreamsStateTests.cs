@@ -24,12 +24,17 @@ public sealed class StreamsStateTests
         await Assert.That(first.CheckpointOf("changelog")).IsEqualTo(-1);
         Directory.CreateDirectory(Path.Combine(first.Path, "store"));
         File.WriteAllText(Path.Combine(first.Path, "store", "data"), "state");
+        Guid changelogId = Guid.NewGuid();
+        first.SetTopicId("changelog", changelogId);
+        first.SetTopicId("topic with spaces", Guid.NewGuid());
         first.Close(new Dictionary<string, long> { ["changelog"] = 42, ["topic with spaces"] = 7 });
 
         // A clean close left a checkpoint: the state is kept and the offsets come back.
         TaskDirectory second = await directory.OpenAsync(id, CancellationToken.None);
         await Assert.That(second.CheckpointOf("changelog")).IsEqualTo(42);
         await Assert.That(second.CheckpointOf("topic with spaces")).IsEqualTo(7);
+        await Assert.That(second.SetTopicId("changelog", changelogId)).IsTrue();
+        await Assert.That(second.SetTopicId("topic with spaces", Guid.NewGuid())).IsFalse();
         await Assert.That(File.Exists(Path.Combine(second.Path, "store", "data"))).IsTrue();
 
         // The checkpoint was taken on open, so a crash from here on leaves none behind.
@@ -55,11 +60,16 @@ public sealed class StreamsStateTests
             File.WriteAllText(Path.Combine(first.Path, store, "data"), "state");
         }
 
+        Guid currentId = Guid.NewGuid();
+        first.SetTopicId("outdated-changelog", Guid.NewGuid());
+        first.SetTopicId("current-topic", currentId);
         first.Close(new Dictionary<string, long> { ["outdated-changelog"] = 42, ["current-topic"] = 7 });
 
         TaskDirectory second = await directory.OpenAsync(id, CancellationToken.None);
         try
         {
+            // The ids of the next checkpoint must not end up in the one that is put back.
+            await Assert.That(second.SetTopicId("current-topic", Guid.NewGuid())).IsFalse();
             second.Discard("outdated", "outdated-changelog");
             await AssertOnlyCurrentIsLeftAsync(second);
         }
@@ -73,6 +83,7 @@ public sealed class StreamsStateTests
         try
         {
             await AssertOnlyCurrentIsLeftAsync(third);
+            await Assert.That(third.SetTopicId("current-topic", currentId)).IsTrue();
         }
         finally
         {
@@ -97,6 +108,7 @@ public sealed class StreamsStateTests
         var id = new TaskId(0, 0);
         TaskDirectory first = await directory.OpenAsync(id, CancellationToken.None);
         first.CheckpointTimeMs = Written;
+        first.SetTopicId("changelog", Guid.NewGuid());
         first.Close(new Dictionary<string, long> { ["changelog"] = 42 });
 
         // A start that fails before the stores open must not make the checkpoint look newer.
@@ -118,7 +130,7 @@ public sealed class StreamsStateTests
         using var root = new TemporaryDirectory();
         string path = Path.Combine(root.Path, "app", "0_0");
         Directory.CreateDirectory(path);
-        File.WriteAllText(Path.Combine(path, TaskDirectory.CheckpointFile), "42 changelog\n");
+        File.WriteAllText(Path.Combine(path, TaskDirectory.CheckpointFile), $"{Guid.NewGuid():D} 42 changelog\n");
 
         TaskDirectory opened = await new StateDirectory(root.Path, "app").OpenAsync(new TaskId(0, 0), CancellationToken.None);
         opened.Close(offsets: null);
@@ -145,14 +157,18 @@ public sealed class StreamsStateTests
     }
 
     [Test]
-    public async Task StateDirectory_TreatsAnUnreadableCheckpointAsMissingAndLocksTheTask()
+    [Arguments("not-a-number changelog")]
+    [Arguments("42 changelog")] // Written by versions that did not store the topic id.
+    [Arguments("42 changelog with spaces")]
+    [Arguments("42 changelog\n1000000 checkpoint time")] // Written by versions that stored the time but not the topic id.
+    public async Task StateDirectory_TreatsAnUnreadableCheckpointAsMissingAndLocksTheTask(string checkpoint)
     {
         using var root = new TemporaryDirectory();
         var directory = new StateDirectory(root.Path, "app");
         var id = new TaskId(0, 0);
         string path = Path.Combine(root.Path, "app", "0_0");
         Directory.CreateDirectory(path);
-        File.WriteAllText(Path.Combine(path, TaskDirectory.CheckpointFile), "not-a-number changelog\n");
+        File.WriteAllText(Path.Combine(path, TaskDirectory.CheckpointFile), checkpoint + "\n");
         File.WriteAllText(Path.Combine(path, "leftover"), "state");
 
         TaskDirectory opened = await directory.OpenAsync(id, CancellationToken.None);
@@ -190,6 +206,7 @@ public sealed class StreamsStateTests
             {
                 var id = new TaskId(0, partition);
                 TaskDirectory opened = await directory.OpenAsync(id, CancellationToken.None);
+                opened.SetTopicId("numbers", Guid.NewGuid());
                 var task = new StreamTask(topology, 0, partition, new RecordingCollector(), engine, opened.Path);
                 tasks.Add(new ActiveTask(id, task, opened));
                 ends[new TopicPartition("numbers", partition)] = 42;

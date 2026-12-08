@@ -12,6 +12,7 @@ using Dekaf.Streams;
 using Dekaf.Streams.Storage.ZoneTree;
 using Microsoft.Extensions.Logging;
 using static Dekaf.Admin.AdminClientStreamsGroupDescriptionExtensions;
+using static Dekaf.Admin.AdminClientStreamsGroupManagementExtensions;
 
 namespace Dekaf.Tests.Integration;
 
@@ -599,15 +600,15 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
                 await elsewhere.StopAsync();
             }
 
-            // Make the checkpoint older, or write it as a version that did not store the time.
+            // Make the checkpoint older, or remove its time.
             string checkpoint = Directory.GetFiles(stateDirectory, ".checkpoint", SearchOption.AllDirectories).Single();
             string[] lines = await File.ReadAllLinesAsync(checkpoint);
             string timeLine = lines.Single(static line => line.EndsWith(" checkpoint time", StringComparison.Ordinal));
             var edited = lines.Where(line => line != timeLine).ToList();
             if (checkpointAgeDays is { } days)
             {
-                long time = long.Parse(timeLine.Split(' ')[0], System.Globalization.CultureInfo.InvariantCulture);
-                edited.Add($"{time - (long)TimeSpan.FromDays(days).TotalMilliseconds} checkpoint time");
+                long time = long.Parse(timeLine.Split(' ')[1], System.Globalization.CultureInfo.InvariantCulture);
+                edited.Add($"{Guid.Empty:D} {time - (long)TimeSpan.FromDays(days).TotalMilliseconds} checkpoint time");
             }
 
             await File.WriteAllLinesAsync(checkpoint, edited);
@@ -632,6 +633,185 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
                 .Where(static entry => entry.EventId.Name == "LogRestored")
                 .Sum(static entry => entry.TryGetProperty("Records", out long count) ? count : 0);
             await Assert.That(restored).IsEqualTo(expectedRestored);
+        }
+        finally
+        {
+            if (Directory.Exists(stateDirectory))
+            {
+                Directory.Delete(stateDirectory, recursive: true);
+            }
+        }
+    }
+
+    [Test]
+    public async Task PersistentState_RestartWithoutAReset_RestoresNothingItAlreadyHas()
+    {
+        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string applicationId = $"streams-resume-{Guid.NewGuid():N}";
+        string stateDirectory = Path.Combine(Path.GetTempPath(), applicationId);
+        try
+        {
+            await using (RunningApp first = Start(CountPerKey(applicationId, input, output), b => b.UseZoneTreeState(stateDirectory)))
+            {
+                await ProduceAsync(input, ("k", "a"), ("k", "b"), ("k", "c"));
+                await ReadLatestAsync(output, static latest => latest.GetValueOrDefault("k") == 3);
+                await first.StopAsync();
+            }
+
+            using var metrics = new StreamsMetricRecorder();
+            await using RunningApp second = Start(CountPerKey(applicationId, input, output), b => b.UseZoneTreeState(stateDirectory));
+            await ProduceAsync(input, ("k", "d"));
+            await ReadLatestAsync(output, static latest => latest.GetValueOrDefault("k") == 4);
+            await second.StopAsync();
+            await Assert.That(metrics.Total("dekaf.streams.records.processed")).IsEqualTo(1);
+            await Assert.That(metrics.Total("dekaf.streams.records.restored")).IsEqualTo(0);
+        }
+        finally
+        {
+            if (Directory.Exists(stateDirectory))
+            {
+                Directory.Delete(stateDirectory, recursive: true);
+            }
+        }
+    }
+
+    [Test]
+    public async Task PersistentState_AfterAnApplicationReset_CountsFromZero()
+    {
+        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string applicationId = $"streams-reset-{Guid.NewGuid():N}";
+        string stateDirectory = Path.Combine(Path.GetTempPath(), applicationId);
+        try
+        {
+            await using (RunningApp first = Start(CountPerKey(applicationId, input, output), b => b.UseZoneTreeState(stateDirectory)))
+            {
+                await ProduceAsync(input, ("k", "a"), ("k", "b"), ("k", "c"));
+                await ReadLatestAsync(output, static latest => latest.GetValueOrDefault("k") == 3);
+                await first.StopAsync();
+            }
+
+            await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+            await DeleteGroupAsync(admin, applicationId);
+            await DeleteTopicAsync(admin, $"{applicationId}-counts-changelog");
+
+            await using RunningApp second = Start(CountPerKey(applicationId, input, output), b => b.UseZoneTreeState(stateDirectory));
+            List<(string Key, long Value)> counts = await ReadAsync<long>(output, Serializers.Int64, static records => records.Count >= 6);
+            await Assert.That(string.Join(",", counts.Select(static r => r.Value))).IsEqualTo("1,2,3,1,2,3");
+            await second.StopAsync();
+        }
+        finally
+        {
+            if (Directory.Exists(stateDirectory))
+            {
+                Directory.Delete(stateDirectory, recursive: true);
+            }
+        }
+    }
+
+    [Test]
+    public async Task PersistentState_AfterAReset_IsDiscardedWhenTheNewChangelogIsLongerThanTheCheckpoint()
+    {
+        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string applicationId = $"streams-reset-longer-{Guid.NewGuid():N}";
+        string changelog = $"{applicationId}-counts-changelog";
+        string stateDirectory = Path.Combine(Path.GetTempPath(), applicationId);
+        try
+        {
+            await using (RunningApp first = Start(CountPerKey(applicationId, input, output), b => b.UseZoneTreeState(stateDirectory)))
+            {
+                await ProduceAsync(input, ("old", "a"), ("old", "b"), ("old", "c"));
+                await ReadLatestAsync(output, static latest => latest.GetValueOrDefault("old") == 3);
+                await first.StopAsync();
+            }
+
+            string checkpoint = File.ReadAllText(Path.Combine(stateDirectory, applicationId, "0_0", ".checkpoint"));
+            long checkpointOffset = long.Parse(checkpoint.Split(' ')[1], System.Globalization.CultureInfo.InvariantCulture);
+
+            // Only the state on disk still has "old" after this.
+            await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+            await DeleteGroupAsync(admin, applicationId);
+            await DeleteTopicAsync(admin, changelog);
+            await admin.DeleteRecordsAsync(new Dictionary<TopicPartition, long> { [new TopicPartition(input, 0)] = 3 });
+
+            // Another instance makes the new changelog longer than the old checkpoint.
+            await using (RunningApp elsewhere = Start(CountPerKey(applicationId, input, output)))
+            {
+                await ProduceAsync(input, [.. Enumerable.Range(0, 20).Select(static i => ("new", $"v{i}"))]);
+                await ReadLatestAsync(output, static latest => latest.GetValueOrDefault("new") == 20);
+                await elsewhere.StopAsync();
+            }
+
+            await Assert.That(await FindOffsetAsync(changelog, "new")).IsLessThan(checkpointOffset);
+            await Assert.That(checkpointOffset).IsLessThan(20);
+
+            await using RunningApp second = Start(CountPerKey(applicationId, input, output), b => b.UseZoneTreeState(stateDirectory));
+            await ProduceAsync(input, ("old", "d"), ("new", "d"));
+            List<(string Key, long Value)> counts = await ReadAsync<long>(output, Serializers.Int64, static records => records.Count >= 25);
+            await Assert.That(string.Join(",", counts.TakeLast(2).Select(static r => $"{r.Key}{r.Value}"))).IsEqualTo("old1,new21");
+            await second.StopAsync();
+        }
+        finally
+        {
+            if (Directory.Exists(stateDirectory))
+            {
+                Directory.Delete(stateDirectory, recursive: true);
+            }
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task PersistentTable_LosesItsOldRowsWhenItsGroupOrItsTopicWasDeleted(bool deleteTopic)
+    {
+        string orders = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string customers = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string loaded = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string applicationId = $"streams-table-reset-{Guid.NewGuid():N}";
+        string stateDirectory = Path.Combine(Path.GetTempPath(), applicationId);
+
+        Topology Build()
+        {
+            var builder = new StreamsBuilder(applicationId);
+            ITable<string, string> table = builder.Table(customers, "customers", Serializers.String, Serializers.String);
+            table.ToStream().ToTopic(loaded, Serializers.String, Serializers.String);
+            builder.Stream(orders, Serializers.String, Serializers.String)
+                .LeftJoin(table, static (order, customer, found) => found ? $"{order}:{customer}" : $"{order}:none")
+                .ToTopic(output, Serializers.String, Serializers.String);
+            return builder.Build();
+        }
+
+        try
+        {
+            await using (RunningApp first = Start(Build(), b => b.UseZoneTreeState(stateDirectory)))
+            {
+                await ProduceAsync(customers, ("k1", "Ada"));
+                await ReadAsync<string>(loaded, Serializers.String, static records => records.Count >= 1);
+                await first.StopAsync();
+            }
+
+            // Either way "Ada" is only on disk after this.
+            await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+            if (deleteTopic)
+            {
+                await DeleteTopicAsync(admin, customers);
+                await admin.CreateTopicsAsync([new Admin.NewTopic { Name = customers, NumPartitions = 1, ReplicationFactor = 1 }]);
+            }
+            else
+            {
+                await DeleteGroupAsync(admin, applicationId);
+                await admin.DeleteRecordsAsync(new Dictionary<TopicPartition, long> { [new TopicPartition(customers, 0)] = 1 });
+            }
+
+            await using RunningApp second = Start(Build(), b => b.UseZoneTreeState(stateDirectory));
+            await ProduceAsync(orders, ("k1", "o1"));
+            List<(string Key, string Value)> joined = await ReadAsync<string>(output, Serializers.String, static records => records.Count >= 1);
+            await Assert.That(joined[0].Value).IsEqualTo("o1:none");
+            await second.StopAsync();
         }
         finally
         {
@@ -1540,6 +1720,39 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
             .ToStream()
             .ToTopic(output, Serializers.String, Serializers.Int64);
         return builder.Build();
+    }
+
+    private static Topology CountPerKey(string applicationId, string input, string output)
+    {
+        var builder = new StreamsBuilder(applicationId);
+        builder.Stream(input, Serializers.String, Serializers.String)
+            .GroupByKey()
+            .Count("counts")
+            .ToStream()
+            .ToTopic(output, Serializers.String, Serializers.Int64);
+        return builder.Build();
+    }
+
+    private static async Task DeleteGroupAsync(Admin.IAdminClient admin, string groupId)
+    {
+        IReadOnlyDictionary<string, Admin.DeleteStreamsGroupResult> results = await admin.DeleteStreamsGroupsAsync([groupId]);
+        await Assert.That(results[groupId].ErrorCode).IsEqualTo(ErrorCode.None);
+    }
+
+    /// <summary>Deletes a topic and waits until the broker no longer knows it.</summary>
+    private static async Task DeleteTopicAsync(Admin.IAdminClient admin, string topic)
+    {
+        await admin.DeleteTopicsAsync([topic]);
+        await TestWait.WaitForConditionAsync(
+            async () =>
+            {
+                IReadOnlyDictionary<string, Admin.TopicDescription> topics = await admin.DescribeTopicsAsync([topic]);
+                return !topics.TryGetValue(topic, out Admin.TopicDescription? description)
+                    || description.ErrorCode == ErrorCode.UnknownTopicOrPartition;
+            },
+            static deleted => deleted,
+            maxRetries: 60,
+            description: $"topic '{topic}' is deleted");
     }
 
     // Every sentence adds one to "word" and one to its key's own word, spread over eight keys.

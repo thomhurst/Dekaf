@@ -44,7 +44,7 @@ internal sealed class StateDirectory(string root, string applicationId)
         try
         {
             string checkpointPath = Path.Combine(path, TaskDirectory.CheckpointFile);
-            Dictionary<string, long>? checkpoint = null;
+            Dictionary<string, (Guid TopicId, long Offset)>? checkpoint = null;
             if (File.Exists(checkpointPath))
             {
                 checkpoint = ReadCheckpoint(checkpointPath);
@@ -73,11 +73,10 @@ internal sealed class StateDirectory(string root, string applicationId)
                 }
             }
 
-            // A checkpoint from an earlier version has no time.
             long? checkpointTime = null;
-            if (checkpoint is not null && checkpoint.Remove(TaskDirectory.CheckpointTimeKey, out long time))
+            if (checkpoint is not null && checkpoint.Remove(TaskDirectory.CheckpointTimeKey, out (Guid TopicId, long Offset) time))
             {
-                checkpointTime = time;
+                checkpointTime = time.Offset;
             }
 
             return new TaskDirectory(path, lockFile, checkpoint ?? []) { CheckpointTimeMs = checkpointTime };
@@ -89,21 +88,24 @@ internal sealed class StateDirectory(string root, string applicationId)
         }
     }
 
-    // One "offset topic" line per restore topic, and one line with the time in place of an offset. A file
-    // that does not parse is treated as no checkpoint.
-    private static Dictionary<string, long>? ReadCheckpoint(string path)
+    // One "topic-id offset topic" line per restore topic, and one line with an empty id and the time in place of
+    // an offset. A file that does not parse is treated as no checkpoint. That includes the "offset topic" lines of
+    // earlier versions, which do not say which topic the state is from.
+    private static Dictionary<string, (Guid TopicId, long Offset)>? ReadCheckpoint(string path)
     {
-        var checkpoint = new Dictionary<string, long>(StringComparer.Ordinal);
+        var checkpoint = new Dictionary<string, (Guid TopicId, long Offset)>(StringComparer.Ordinal);
         foreach (string line in File.ReadAllLines(path))
         {
-            int separator = line.IndexOf(' ', StringComparison.Ordinal);
-            if (separator <= 0
-                || !long.TryParse(line.AsSpan(0, separator), NumberStyles.None, CultureInfo.InvariantCulture, out long offset))
+            // Topic last, so it is whatever follows the second space.
+            string[] fields = line.Split(' ', 3);
+            if (fields.Length != 3
+                || !Guid.TryParseExact(fields[0], "D", out Guid topicId)
+                || !long.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out long offset))
             {
                 return null;
             }
 
-            checkpoint[line[(separator + 1)..]] = offset;
+            checkpoint[fields[2]] = (topicId, offset);
         }
 
         return checkpoint;
@@ -111,12 +113,17 @@ internal sealed class StateDirectory(string root, string applicationId)
 }
 
 /// <summary>The locked directory of one task.</summary>
-internal sealed class TaskDirectory(string path, FileStream lockFile, Dictionary<string, long> checkpoint)
+internal sealed class TaskDirectory(
+    string path,
+    FileStream lockFile,
+    Dictionary<string, (Guid TopicId, long Offset)> checkpoint)
 {
+    private readonly Dictionary<string, Guid> _topicIds = new(StringComparer.Ordinal);
+
     public const string LockFile = ".lock";
     public const string CheckpointFile = ".checkpoint";
 
-    // Stored like an offset, so that earlier versions can read the file. A topic name cannot contain a space.
+    // Stored like the offset of a topic. A topic name cannot contain a space.
     public const string CheckpointTimeKey = "checkpoint time";
 
     public string Path
@@ -145,7 +152,18 @@ internal sealed class TaskDirectory(string path, FileStream lockFile, Dictionary
     /// <summary>The offset to resume restoring <paramref name="topic"/> from, or -1 to restore from the start.</summary>
     public long CheckpointOf(string topic)
     {
-        return checkpoint.GetValueOrDefault(topic, -1);
+        return checkpoint.TryGetValue(topic, out (Guid TopicId, long Offset) entry) ? entry.Offset : -1;
+    }
+
+    /// <summary>
+    /// Sets the id <paramref name="topic"/> has now, which <see cref="Close"/> writes to the next checkpoint.
+    /// Returns false when the current checkpoint is of another topic that had the same name. Call before the
+    /// stores are restored, so a topic that is created again later does not match the state.
+    /// </summary>
+    public bool SetTopicId(string topic, Guid topicId)
+    {
+        _topicIds[topic] = topicId;
+        return !checkpoint.TryGetValue(topic, out (Guid TopicId, long Offset) entry) || entry.TopicId == topicId;
     }
 
     /// <summary>
@@ -168,28 +186,51 @@ internal sealed class TaskDirectory(string path, FileStream lockFile, Dictionary
     /// </summary>
     public void CloseUnopened()
     {
-        Close(checkpoint);
+        Release(checkpoint);
     }
 
     /// <summary>
     /// Releases the directory. Call after the stores are closed. A non-null <paramref name="offsets"/>
-    /// records that the stores match their restore topics up to those offsets.
+    /// records that the stores match their restore topics up to those offsets. Each of those topics needs an
+    /// id from <see cref="SetTopicId"/>.
     /// </summary>
     public void Close(Dictionary<string, long>? offsets)
     {
+        Dictionary<string, (Guid TopicId, long Offset)>? next = null;
         try
         {
             if (offsets is not null)
             {
-                var lines = new List<string>(offsets.Count + 1);
+                var entries = new Dictionary<string, (Guid TopicId, long Offset)>(offsets.Count, StringComparer.Ordinal);
                 foreach (KeyValuePair<string, long> entry in offsets)
                 {
-                    lines.Add(string.Create(CultureInfo.InvariantCulture, $"{entry.Value} {entry.Key}"));
+                    entries.Add(entry.Key, (_topicIds[entry.Key], entry.Value));
+                }
+
+                next = entries;
+            }
+        }
+        finally
+        {
+            Release(next);
+        }
+    }
+
+    private void Release(Dictionary<string, (Guid TopicId, long Offset)>? next)
+    {
+        try
+        {
+            if (next is not null)
+            {
+                var lines = new List<string>(next.Count + 1);
+                foreach (KeyValuePair<string, (Guid TopicId, long Offset)> entry in next)
+                {
+                    lines.Add(string.Create(CultureInfo.InvariantCulture, $"{entry.Value.TopicId:D} {entry.Value.Offset} {entry.Key}"));
                 }
 
                 if (CheckpointTimeMs is { } time)
                 {
-                    lines.Add(string.Create(CultureInfo.InvariantCulture, $"{time} {CheckpointTimeKey}"));
+                    lines.Add(string.Create(CultureInfo.InvariantCulture, $"{Guid.Empty:D} {time} {CheckpointTimeKey}"));
                 }
 
                 // Written beside the target and renamed, so a crash never leaves half a checkpoint.
