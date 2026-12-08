@@ -30,6 +30,14 @@ internal sealed class ConnectionSetupExhaustedException(int maxRetries)
     : InvalidOperationException($"Failed to create connection after {maxRetries} retries");
 
 /// <summary>
+/// The connection was not open when a request was about to be sent, as happens when the peer
+/// closes it after the caller obtained it. Nothing was written, so the request is safe to send
+/// again on another connection.
+/// </summary>
+internal sealed class ConnectionClosedBeforeSendException()
+    : InvalidOperationException("Not connected");
+
+/// <summary>
 /// Metadata moved a broker to another endpoint while a connection to its previous endpoint was
 /// still being set up. The finished connection is retired instead of served; the next attempt
 /// resolves the current endpoint. New in this file and without callers that match on the

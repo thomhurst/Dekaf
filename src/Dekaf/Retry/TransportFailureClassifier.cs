@@ -103,13 +103,14 @@ internal static class TransportFailureClassifier
     /// <summary>
     /// Client-side routing failures that clear once metadata catches up or a broker finishes
     /// restarting: an unknown broker ID, connection setup that kept producing closed connections,
-    /// a broker that moved while a connection to it was being set up, and a metadata refresh
-    /// that failed against every endpoint.
+    /// a connection that closed before a request was written to it, a broker that moved while a
+    /// connection to it was being set up, and a metadata refresh that failed against every endpoint.
     /// </summary>
     internal static bool IsClientRoutingFailure(Exception exception)
     {
         return exception is UnknownBrokerException
             or ConnectionSetupExhaustedException
+            or ConnectionClosedBeforeSendException
             or BrokerEndpointChangedException
             or MetadataRefreshFailedException;
     }

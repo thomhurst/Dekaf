@@ -1127,7 +1127,7 @@ public sealed partial class KafkaConnection :
 
             if (requireReady ? !IsConnected : !(_socket?.Connected ?? false))
             {
-                throw new InvalidOperationException("Not connected");
+                throw new ConnectionClosedBeforeSendException();
             }
 
             await _brokerThrottleState.WaitAsync(cancellationToken, _pendingRequestSlotCts.Token)
@@ -1144,7 +1144,7 @@ public sealed partial class KafkaConnection :
 
                 if (requireReady ? !IsConnected : !(_socket?.Connected ?? false))
                 {
-                    throw new InvalidOperationException("Not connected");
+                    throw new ConnectionClosedBeforeSendException();
                 }
 
                 Touch();
@@ -1447,7 +1447,7 @@ public sealed partial class KafkaConnection :
 
         if (!IsConnected)
         {
-            throw new InvalidOperationException("Not connected");
+            throw new ConnectionClosedBeforeSendException();
         }
 
         await _brokerThrottleState.WaitAsync(cancellationToken, _pendingRequestSlotCts.Token)
@@ -1464,7 +1464,7 @@ public sealed partial class KafkaConnection :
 
             if (!IsConnected)
             {
-                throw new InvalidOperationException("Not connected");
+                throw new ConnectionClosedBeforeSendException();
             }
 
             Touch();
@@ -1635,7 +1635,7 @@ public sealed partial class KafkaConnection :
 
             if (!IsConnected)
             {
-                throw new InvalidOperationException("Not connected");
+                throw new ConnectionClosedBeforeSendException();
             }
 
             await _brokerThrottleState.WaitAsync(cancellationToken, _pendingRequestSlotCts.Token)
@@ -1654,7 +1654,7 @@ public sealed partial class KafkaConnection :
 
                 if (!IsConnected)
                 {
-                    throw new InvalidOperationException("Not connected");
+                    throw new ConnectionClosedBeforeSendException();
                 }
 
                 Touch();

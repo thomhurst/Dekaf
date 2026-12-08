@@ -1287,6 +1287,20 @@ public sealed partial class KafkaConnectionTests
     }
 
     [Test]
+    public async Task Send_ConnectionNotOpen_ReportsThatNothingWasSent()
+    {
+        await using var connection = new KafkaConnection(IPAddress.Loopback.ToString(), 9092);
+        var request = new ApiVersionsRequest();
+
+        await Assert.That(() => connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(request, 3).AsTask())
+            .Throws<ConnectionClosedBeforeSendException>();
+        await Assert.That(() => connection.SendFireAndForgetAsync<ApiVersionsRequest, ApiVersionsResponse>(request, 3).AsTask())
+            .Throws<ConnectionClosedBeforeSendException>();
+        await Assert.That(() => connection.SendPipelinedAsync<ApiVersionsRequest, ApiVersionsResponse>(request, 3))
+            .Throws<ConnectionClosedBeforeSendException>();
+    }
+
+    [Test]
     [Timeout(10_000)]
     public async Task ConnectAsync_AfterPipeSetup_IsConnectedTrue(CancellationToken cancellationToken)
     {

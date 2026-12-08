@@ -1296,8 +1296,8 @@ public sealed class StreamsGroupMemberTests
         // More failures than one heartbeat retries, so the failure reaches the background handler.
         for (int i = 0; i < 20; i++)
         {
-            connection.EnqueueHeartbeat(Task.FromException<StreamsGroupHeartbeatResponse>(
-                AuthenticationException.FromTemporaryTokenEndpointFailure("status ServiceUnavailable")));
+            connection.EnqueueHeartbeatFailure(
+                AuthenticationException.FromTemporaryTokenEndpointFailure("status ServiceUnavailable"));
         }
 
         await using Fixture fixture = CreateFixture(connection);
@@ -2833,7 +2833,7 @@ public sealed class StreamsGroupMemberTests
     private sealed class ScriptedConnection : IKafkaConnection, IKafkaRequestWriteObserverConnection
     {
         private readonly Queue<Task<FindCoordinatorResponse>> _findCoordinatorResponses = new();
-        private readonly Queue<Task<StreamsGroupHeartbeatResponse>> _heartbeatResponses = new();
+        private readonly Queue<Func<Task<StreamsGroupHeartbeatResponse>>> _heartbeatResponses = new();
         private readonly Queue<Exception> _preWriteHeartbeatFailures = new();
         private readonly ConcurrentQueue<Func<CancellationToken, Task<StreamsGroupTopologyDescriptionUpdateResponse>>>
             _publicationResponses = new();
@@ -2920,12 +2920,19 @@ public sealed class StreamsGroupMemberTests
 
         public void EnqueueHeartbeat(StreamsGroupHeartbeatResponse response)
         {
-            _heartbeatResponses.Enqueue(Task.FromResult(response));
+            _heartbeatResponses.Enqueue(() => Task.FromResult(response));
         }
 
         public void EnqueueHeartbeat(Task<StreamsGroupHeartbeatResponse> response)
         {
-            _heartbeatResponses.Enqueue(response);
+            _heartbeatResponses.Enqueue(() => response);
+        }
+
+        // Creates the faulted task only when a heartbeat uses it: one that stays in the queue
+        // would be reported as an unobserved task exception.
+        public void EnqueueHeartbeatFailure(Exception exception)
+        {
+            _heartbeatResponses.Enqueue(() => Task.FromException<StreamsGroupHeartbeatResponse>(exception));
         }
 
         public void EnqueuePreWriteHeartbeatFailure(Exception exception)
@@ -3038,7 +3045,7 @@ public sealed class StreamsGroupMemberTests
 
                 try
                 {
-                    StreamsGroupHeartbeatResponse response = await _heartbeatResponses.Dequeue().WaitAsync(cancellationToken);
+                    StreamsGroupHeartbeatResponse response = await _heartbeatResponses.Dequeue()().WaitAsync(cancellationToken);
                     return (TResponse)(IKafkaResponse)response;
                 }
                 finally

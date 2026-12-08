@@ -2003,13 +2003,18 @@ public sealed class TransactionTests
     }
 
     [Test]
-    public async Task InitTransactionsAsync_CoordinatorLookupSendFailure_RetriesAndSucceeds()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task InitTransactionsAsync_CoordinatorLookupSendFailure_RetriesAndSucceeds(bool closedBeforeSend)
     {
+        Exception failure = closedBeforeSend
+            ? new ConnectionClosedBeforeSendException()
+            : new IOException("Connection reset by peer");
         await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
-            findCoordinatorFailures: new Queue<Exception>([new IOException("Connection reset by peer")]),
+            findCoordinatorFailures: new Queue<Exception>([failure]),
             maxBlockMs: 60_000);
         harness.Producer._transactionState = TransactionState.Uninitialized;
 

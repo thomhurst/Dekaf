@@ -54,6 +54,7 @@ public sealed class TransportFailureClassifierTests
         // Client-side routing failures that clear once metadata catches up.
         yield return ("unknown broker", static () => new UnknownBrokerException(7), true, true, true);
         yield return ("connection setup exhausted", static () => new ConnectionSetupExhaustedException(3), true, true, true);
+        yield return ("connection closed before send", static () => new ConnectionClosedBeforeSendException(), true, true, true);
         yield return ("metadata refresh failed",
             static () => new MetadataRefreshFailedException(new SocketException((int)SocketError.ConnectionRefused)),
             true, true, true);
@@ -132,11 +133,13 @@ public sealed class TransportFailureClassifierTests
         // Existing catch sites and callers match these as InvalidOperationException.
         InvalidOperationException unknownBroker = new UnknownBrokerException(7);
         InvalidOperationException exhausted = new ConnectionSetupExhaustedException(3);
+        InvalidOperationException closedBeforeSend = new ConnectionClosedBeforeSendException();
         var cause = new SocketException((int)SocketError.ConnectionRefused);
         InvalidOperationException refreshFailed = new MetadataRefreshFailedException(cause);
 
         await Assert.That(unknownBroker.Message).IsEqualTo("Unknown broker ID: 7");
         await Assert.That(exhausted.Message).IsEqualTo("Failed to create connection after 3 retries");
+        await Assert.That(closedBeforeSend.Message).IsEqualTo("Not connected");
         await Assert.That(refreshFailed.Message).IsEqualTo("Failed to refresh metadata from any broker");
         await Assert.That(refreshFailed.InnerException).IsSameReferenceAs(cause);
         await Assert.That(TransportFailureClassifier.RequiresMetadataRefresh(unknownBroker)).IsTrue();
@@ -159,6 +162,7 @@ public sealed class TransportFailureClassifierTests
     {
         yield return ("unknown broker", static () => new UnknownBrokerException(7), false);
         yield return ("connection setup exhausted", static () => new ConnectionSetupExhaustedException(3), false);
+        yield return ("connection closed before send", static () => new ConnectionClosedBeforeSendException(), false);
         yield return ("metadata refresh failed without cause", static () => new MetadataRefreshFailedException(null), false);
         yield return ("metadata refresh failed with transport cause",
             static () => new MetadataRefreshFailedException(new IOException("transport")), true);
