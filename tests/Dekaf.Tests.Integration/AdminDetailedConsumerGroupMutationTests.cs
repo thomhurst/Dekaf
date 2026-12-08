@@ -1,4 +1,6 @@
 using Dekaf.Admin;
+using Dekaf.Consumer;
+using Dekaf.Errors;
 using Dekaf.Protocol;
 
 namespace Dekaf.Tests.Integration;
@@ -71,6 +73,52 @@ public class AdminDetailedConsumerGroupMutationTests(KafkaTestContainer kafka) :
         finally
         {
             await admin.DeleteConsumerGroupsDetailedAsync([group]);
+        }
+    }
+
+    [Test]
+    public async Task DeleteOffsets_RejectedPartitionsKeepOffsetsAndValidPartitionsAreDeleted()
+    {
+        // InMemoryDeleteConsumerGroupOffsetsTests expects the same results from the in-memory admin client.
+        string subscribed = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string other = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string group = $"delete-offsets-{Guid.NewGuid():N}";
+        var subscribedPartition = new TopicPartition(subscribed, 0);
+        var otherPartition = new TopicPartition(other, 0);
+        var missingPartition = new TopicPartition(other, 99);
+        await using IAdminClient admin = new AdminClientBuilder().WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
+        await admin.AlterConsumerGroupOffsetsAsync(group, [new(subscribed, 0, 1), new(other, 0, 2)]);
+
+        // An unknown partition is reported before a subscribed topic, whatever the request order.
+        await using (IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId(group)
+            .WithOffsetCommitMode(OffsetCommitMode.Manual)
+            .BuildAsync())
+        {
+            consumer.Subscribe(subscribed);
+            await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10));
+            await Assert.That(consumer.Assignment).Contains(subscribedPartition);
+
+            GroupException? mixed = await Assert.ThrowsAsync<GroupException>(async () =>
+                await admin.DeleteConsumerGroupOffsetsAsync(group, [subscribedPartition, missingPartition, otherPartition]));
+            await Assert.That(mixed!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
+
+            GroupException? rejected = await Assert.ThrowsAsync<GroupException>(async () =>
+                await admin.DeleteConsumerGroupOffsetsAsync(group, [subscribedPartition]));
+            await Assert.That(rejected!.ErrorCode).IsEqualTo(ErrorCode.GroupSubscribedToTopic);
+
+            IReadOnlyDictionary<TopicPartition, long> offsets = await admin.ListConsumerGroupOffsetsAsync(group);
+            await Assert.That(offsets).ContainsKey(subscribedPartition);
+            await Assert.That(offsets).DoesNotContainKey(otherPartition);
+        }
+
+        // A missing group is reported before an unknown partition, also when no partition is named.
+        foreach (TopicPartition[] partitions in new TopicPartition[][] { [subscribedPartition], [missingPartition], [] })
+        {
+            GroupException? missingGroup = await Assert.ThrowsAsync<GroupException>(async () =>
+                await admin.DeleteConsumerGroupOffsetsAsync($"missing-{Guid.NewGuid():N}", partitions));
+            await Assert.That(missingGroup!.ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
         }
     }
 

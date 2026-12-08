@@ -1636,24 +1636,6 @@ public sealed partial class InMemoryKafkaCluster
         }
     }
 
-    internal bool DeleteGroupOffsets(string groupId, IEnumerable<TopicPartition> partitions)
-    {
-        lock (_gate)
-        {
-            if (!_consumerGroupOffsets.TryGetValue(groupId, out Dictionary<TopicPartition, TopicPartitionOffset>? offsets))
-            {
-                return _consumerGroupGenerations.ContainsKey(groupId);
-            }
-
-            foreach (TopicPartition partition in partitions)
-            {
-                offsets.Remove(partition);
-            }
-
-            return true;
-        }
-    }
-
     internal void DeleteShareGroupOffsets(string groupId, string topicName)
     {
         lock (_gate)

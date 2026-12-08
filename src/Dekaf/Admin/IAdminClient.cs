@@ -396,7 +396,8 @@ public interface IAdminClient : IAsyncDisposable
 
     /// <summary>
     /// Deletes committed offsets for specific partitions in a consumer group.
-    /// The group must not be actively consuming from the specified partitions.
+    /// Throws a <see cref="Errors.GroupException"/> when a partition does not exist or a group member is
+    /// subscribed to its topic. The offsets of the other partitions are still deleted.
     /// </summary>
     /// <param name="groupId">The consumer group ID.</param>
     /// <param name="partitions">The partitions to delete offsets for.</param>

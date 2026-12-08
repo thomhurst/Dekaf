@@ -1001,23 +1001,26 @@ public sealed partial class InMemoryAdminClient :
             await ApplyAdminFaultAsync(cancellationToken, groupId: groupId).ConfigureAwait(false);
         }
 
-        for (int index = 0; index < partitionList.Length; index++)
+        foreach (TopicPartition partition in partitionList)
         {
-            TopicPartition partition = partitionList[index];
             await ApplyAdminFaultAsync(
                 cancellationToken,
                 partition.Topic,
                 partition.Partition,
                 groupId).ConfigureAwait(false);
-            if (!_cluster.DeleteGroupOffsets(groupId, [partition]))
+        }
+
+        // One request carries every partition, so a rejected partition does not stop the others.
+        ErrorCode error = _cluster.DeleteConsumerGroupOffsets(groupId, partitionList, out TopicPartition? failedPartition);
+        if (error != ErrorCode.None)
+        {
+            string target = failedPartition is { } failed
+                ? $"{failed.Topic}-{failed.Partition}"
+                : $"group '{groupId}'";
+            throw new GroupException(error, $"DeleteConsumerGroupOffsets failed for {target}: {error}")
             {
-                throw new GroupException(
-                    ErrorCode.GroupIdNotFound,
-                    $"DeleteConsumerGroupOffsets failed for group '{groupId}': {ErrorCode.GroupIdNotFound}")
-                {
-                    GroupId = groupId
-                };
-            }
+                GroupId = groupId
+            };
         }
     }
 
