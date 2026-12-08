@@ -586,6 +586,25 @@ public sealed partial class InMemoryKafkaCluster
         return failure;
     }
 
+    /// <summary>
+    /// Looks up the topic of a fire-and-forget record, creating it when the cluster allows that.
+    /// Returns false for an invalid name, which the append reports, and for a topic with a failure
+    /// from <c>FailProduces</c>, which takes precedence as it does in <see cref="AppendAsync"/>.
+    /// </summary>
+    internal bool IsTopicMissingForFire(string topic)
+    {
+        if (string.IsNullOrWhiteSpace(topic))
+        {
+            return false;
+        }
+
+        lock (_gate)
+        {
+            return !_produceFailures.ContainsKey(topic) &&
+                   GetOrAutoCreateTopicUnderLock(topic, out _) == ErrorCode.UnknownTopicOrPartition;
+        }
+    }
+
     internal ValueTask<RecordMetadata> AppendAsync(
         string topic,
         int? partition,

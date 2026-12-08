@@ -254,9 +254,10 @@ public sealed class InMemoryProducer<TKey, TValue> :
 
         if (!_cluster.TryGetTopicPartitionCount(topic, out int partitionCount))
         {
-            throw KafkaException.FromErrorCode(
-                InMemoryKafkaCluster.GetMissingTopicError(topic),
-                $"Topic '{topic}' does not exist.");
+            ErrorCode error = InMemoryKafkaCluster.GetMissingTopicError(topic);
+            throw error == ErrorCode.UnknownTopicOrPartition
+                ? CreateMissingTopicTimeoutException(topic)
+                : KafkaException.FromErrorCode(error, $"Topic '{topic}' does not exist.");
         }
 
         var result = new ProducerPartitionMetadata[partitionCount];
@@ -333,6 +334,11 @@ public sealed class InMemoryProducer<TKey, TValue> :
         RecordMetadata metadata;
         try
         {
+            ArgumentNullException.ThrowIfNull(message);
+            ThrowIfDisposed();
+            ThrowIfFatalTransactionError();
+            ThrowIfProducerCannotProduce();
+            ThrowIfTopicMissingForFire(message.Topic);
             metadata = await ProduceAsync(message).ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -786,6 +792,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
     {
         ThrowIfFatalTransactionError();
         ThrowIfProducerCannotProduce();
+        ThrowIfTopicMissingForFire(topic);
         try
         {
             await ProduceCoreAsync(topic, partition, key, value, headers, timestamp, CancellationToken.None)
@@ -795,6 +802,28 @@ public sealed class InMemoryProducer<TKey, TValue> :
         {
             // Matches IKafkaProducer fire-and-forget delivery semantics: failures are not surfaced.
         }
+    }
+
+    // The real producer looks up the topic before it queues a fire-and-forget record, and reports a
+    // missing topic as a metadata timeout. Failures after the lookup are delivery failures.
+    private void ThrowIfTopicMissingForFire(string topic)
+    {
+        if (_cluster.IsTopicMissingForFire(topic))
+        {
+            throw CreateMissingTopicTimeoutException(topic);
+        }
+    }
+
+    // Same type, error code and retriability as the real producer, but without the wait.
+    private static KafkaTimeoutException CreateMissingTopicTimeoutException(string topic)
+    {
+        return new KafkaTimeoutException(
+            TimeoutKind.Metadata,
+            elapsed: TimeSpan.Zero,
+            configured: TimeSpan.Zero,
+            ErrorCode.UnknownTopicOrPartition,
+            $"Topic '{topic}' does not exist.",
+            isRetriable: false);
     }
 
     /// <summary>

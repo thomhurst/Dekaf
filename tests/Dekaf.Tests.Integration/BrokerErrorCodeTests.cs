@@ -194,6 +194,40 @@ public sealed class BrokerErrorCodeTests(KafkaTestContainer kafka) : KafkaIntegr
     }
 
     [Test]
+    public async Task MissingTopic_FireAndPartitionLookupReportMetadataTimeout(CancellationToken cancellationToken)
+    {
+        // InMemoryMissingTopicTests pins the same results for the in-memory producer.
+        string missingTopic = $"missing-fire-{Guid.NewGuid():N}";
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithAllowAutoCreateTopics(false)
+            .WithMaxBlock(TimeSpan.FromSeconds(3))
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync(cancellationToken);
+
+        KafkaTimeoutException? fire = await Assert.That(async () => await producer.FireAsync(missingTopic, "key", "value"))
+            .Throws<KafkaTimeoutException>();
+        var delivery = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await producer.FireAsync(
+            new ProducerMessage<string, string> { Topic = missingTopic, Key = "key", Value = "value" },
+            (_, error) => delivery.TrySetResult(error));
+        var handler = await delivery.Task.WaitAsync(cancellationToken) as KafkaTimeoutException;
+        KafkaTimeoutException? partitions = await Assert.That(
+                async () => await producer.GetPartitionsForAsync(missingTopic, cancellationToken))
+            .Throws<KafkaTimeoutException>();
+
+        foreach (KafkaTimeoutException? exception in new[] { fire, handler, partitions })
+        {
+            await Assert.That(exception).IsNotNull();
+            await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
+            await Assert.That(exception.TimeoutKind).IsEqualTo(TimeoutKind.Metadata);
+            await Assert.That(exception.IsRetriable).IsFalse();
+        }
+
+        await Assert.That(await TopicExistsAsync(missingTopic)).IsFalse();
+    }
+
+    [Test]
     public async Task AutoCreate_NameCollidesWithExistingTopic_ReportsMissingTopicWithoutCreatingIt(CancellationToken cancellationToken)
     {
         string suffix = Guid.NewGuid().ToString("N");
