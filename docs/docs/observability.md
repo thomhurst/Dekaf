@@ -5,7 +5,7 @@ description: "Dekaf's built-in ActivitySource and Meter for OpenTelemetry tracin
 
 # Observability (OpenTelemetry)
 
-Dekaf is instrumented with the standard .NET diagnostics primitives — a `System.Diagnostics.ActivitySource` for tracing and a `System.Diagnostics.Metrics.Meter` for metrics, both named `"Dekaf"`. Instrumentation is zero-cost when nothing is listening: spans are guarded by `HasListeners()`, counters are ~3ns no-ops without a listener, and all internal state gauges are pull-based observable instruments that never touch the produce/consume hot paths.
+Dekaf is instrumented with the standard .NET diagnostics primitives — a `System.Diagnostics.ActivitySource` for tracing and a `System.Diagnostics.Metrics.Meter` for metrics, both named `"Dekaf"`. Kafka Streams and the transactional outbox publish their metrics on [their own meters](#meters). Instrumentation is zero-cost when nothing is listening: spans are guarded by `HasListeners()`, counters are ~3ns no-ops without a listener, and all internal state gauges are pull-based observable instruments that never touch the produce/consume hot paths.
 
 The `Dekaf.OpenTelemetry` package provides one-line registration extensions for the OpenTelemetry SDK.
 
@@ -31,13 +31,16 @@ builder.Services.AddOpenTelemetry()
         .AddOtlpExporter());
 ```
 
-The package is a thin convenience layer. If you prefer not to reference it, register the source names directly — they are exposed as constants on `Dekaf.Diagnostics.DekafDiagnostics`:
+The package is a thin convenience layer. If you prefer not to reference it, register the source and [meter names](#meters) directly:
 
 ```csharp
 using Dekaf.Diagnostics;
+using Dekaf.Outbox;
 
 tracing.AddSource(DekafDiagnostics.ActivitySourceName); // "Dekaf"
 metrics.AddMeter(DekafDiagnostics.MeterName);           // "Dekaf"
+metrics.AddMeter("Dekaf.Streams");                      // only with Dekaf.Streams
+metrics.AddMeter(OutboxDiagnostics.MeterName);          // "Dekaf.Outbox", only with Dekaf.Outbox
 ```
 
 ## Tracing
@@ -87,6 +90,18 @@ Both spans set `messaging.system = kafka` plus:
 Failures set the span status to `Error`, set `error.type` to the exception's fully-qualified type name, and record an `exception` event with `exception.type`, `exception.message`, and `exception.stacktrace`. Successful spans leave the status unset, per the OTel span-status guidance.
 
 ## Metrics
+
+### Meters
+
+`AddDekafInstrumentation()` on a `MeterProviderBuilder` collects all of these meters. A meter whose package the application does not use adds nothing, and calling `AddMeter` for one of them as well does not export its measurements twice.
+
+| Meter | Published by | Instruments |
+|-------|--------------|-------------|
+| `Dekaf` | Producers and consumers | [Standard messaging metrics](#standard-messaging-metrics) and [Dekaf internal metrics](#dekaf-internal-metrics) |
+| `Dekaf.Streams` | Kafka Streams applications | [Streams observability](./streams/index.md#observability) |
+| `Dekaf.Outbox` | The transactional outbox relay | [Outbox operational metrics](./producer/outbox/index.md#operational-metrics) |
+
+Collecting the `Dekaf.Outbox` backlog gauges makes the relay [query the outbox store periodically](./producer/outbox/index.md#backlog-sampling).
 
 ### Standard Messaging Metrics
 
