@@ -912,6 +912,21 @@ public sealed class RecordDeserializationException : SerializationException
         get; set;
     }
 
+    /// <summary>
+    /// The generation of the fetch the record came from, as in <c>ConsumeResult.FetchGeneration</c>,
+    /// or 0 when the consumer did not set it. Identifies the ownership the record was read under.
+    /// </summary>
+    internal int FetchGeneration
+    {
+        get; set;
+    }
+
+    /// <summary>The record's leader epoch, or <see langword="null"/> when unknown.</summary>
+    internal int? LeaderEpoch
+    {
+        get; set;
+    }
+
     private static string CreateMessage(
         DeserializationExceptionOrigin origin,
         TopicPartition topicPartition,

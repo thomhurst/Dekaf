@@ -71,7 +71,7 @@ Without that `WithBootstrapServers` call, an empty or whitespace suffix throws `
 
 ## What a Dead-Lettered Message Looks Like
 
-The DLQ copy carries the **original raw key and value bytes** — the service captures them from the fetch buffer on the first failure, so nothing is re-serialized and records that fail *because* their payload is malformed are preserved byte-for-byte. The original headers are kept, and DLQ metadata is appended:
+The DLQ copy carries the **original raw key and value bytes** — the service captures them from the fetch buffer on the first failure, so nothing is re-serialized. A record that [cannot be deserialized](#records-that-cannot-be-deserialized) keeps its original bytes too. The original headers are kept, and DLQ metadata is appended:
 
 | Header | Content |
 |---|---|
@@ -86,6 +86,18 @@ The DLQ copy carries the **original raw key and value bytes** — the service ca
 The header keys are available as constants on `DeadLetterHeaders`, so a DLQ inspector or replayer never needs magic strings.
 
 If you replay a dead-lettered record with its headers and it fails again, the headers in this table are replaced, so the new DLQ copy describes only the latest failure. Earlier `dlq.error.*` headers are removed even when exception details are excluded. All other headers keep their values and order.
+
+## Records That Cannot Be Deserialized
+
+A record whose key or value the deserializer rejects, for example invalid JSON, never reaches `ProcessAsync`. With a DLQ, the hosted consumer service moves it to the dead-letter topic and continues with the next record. Without a DLQ, the service stops at the record.
+
+- The record is moved at the **first failure**. `MaxFailures`, the `IRetryPolicy`, and retry topics do not apply, because reading the same bytes again gives the same result.
+- `OnErrorAsync` is called with a `RecordDeserializationException` and a `null` result. The exception has the topic, partition, offset, headers, and original bytes. `dlq.error.type` is `RecordDeserializationException`.
+- The [delivery guarantee](#delivery-guarantee) is the same as for other records: the offset is committed only after the DLQ write succeeds. If the write fails, `OnDeadLetterRoutingFailedAsync` and `GetFailureDispositionAsync` are called as usual, and by default the record is read again after a backoff. In both hooks, the key and value of the record are the default values of their types.
+
+Some deserialization failures are not caused by the record. When the deserializer reports a network error, a timeout, or a Schema Registry error, the record is not moved, because an outage would otherwise move every valid record to the DLQ. The service stops and leaves the record uncommitted. The exceptions are the registry's own "not found" (404xx) and "unprocessable" (422xx) error codes, for example for a schema ID that does not exist: they move the record. A plain HTTP 404 or 422, which a wrong URL or a proxy returns, does not. A custom deserializer gets the same behavior when it throws `HttpRequestException`, `SocketException`, `TimeoutException`, or a retriable `KafkaException`, directly or as an inner exception.
+
+[Hosted share consumers](#hosted-share-consumers) handle such a record in the same way, except that they poll again after a backoff when a failure that the record did not cause is transient.
 
 ## Delivery Guarantee
 
@@ -153,17 +165,20 @@ Retry-topic and DLQ writes use the same `AwaitDelivery` setting, and retry-topic
 
 ## Custom Routing Policy
 
-The default policy dead-letters after `MaxFailures` and maps `orders` → `orders{TopicSuffix}`. Implement `IDeadLetterPolicy<TKey, TValue>` to route on exception type or send everything to one shared topic, and pass it as the `deadLetterPolicy` parameter of the `KafkaConsumerService` base constructor (alongside `DeadLetterOptions`, which still controls the producer and delivery settings). The service consults `ShouldDeadLetter` on every failure and `GetDeadLetterTopic` when routing:
+The default policy dead-letters after `MaxFailures` and maps `orders` → `orders{TopicSuffix}`. Implement `IDeadLetterPolicy<TKey, TValue>` to route on exception type or send everything to one shared topic, and pass it as the `deadLetterPolicy` parameter of the `KafkaConsumerService` base constructor (alongside `DeadLetterOptions`, which still controls the producer and delivery settings). The service consults `ShouldDeadLetter` on every processing failure and `GetDeadLetterTopic` when routing:
 
 ```csharp
-public sealed class PoisonOnlyPolicy : IDeadLetterPolicy<string, Order>
+public sealed class InvalidOrderPolicy : IDeadLetterPolicy<string, Order>
 {
     public bool ShouldDeadLetter(ConsumeResult<string, Order> result, Exception exception, int failureCount)
-        => exception is JsonException || failureCount >= 5;
+        => exception is OrderValidationException || failureCount >= 5; // thrown by ProcessAsync
 
+    // Also chooses the topic for records that cannot be deserialized.
     public string GetDeadLetterTopic(string sourceTopic) => "poison-messages";
 }
 ```
+
+For a record that [cannot be deserialized](#records-that-cannot-be-deserialized), the policy chooses only the topic. `ShouldDeadLetter` is not called, so the policy cannot keep the record out of the DLQ or ask for more attempts, and a check for an exception of the deserializer, such as `JsonException`, has no effect on it.
 
 ```csharp
 public sealed class OrderProcessorService : KafkaConsumerService<string, Order>

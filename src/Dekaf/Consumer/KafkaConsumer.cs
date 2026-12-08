@@ -9125,10 +9125,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         LogRecordParsingError(ex, pending.Topic, pending.PartitionIndex);
                         break;
                     }
-                    catch (Exception) when (!readingProtocolData)
+                    catch (Exception ex) when (!readingProtocolData)
                     {
                         try
                         {
+                            SetFetchIdentity(ex, pending);
                             if (!HasPendingFetchClear(pending.TopicPartition))
                             {
                                 RewindAfterDeliveryFailure(pending, offset);
@@ -9223,6 +9224,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     exception);
             }
 
+            SetFetchIdentity(exception, pending);
             if (!HasPendingFetchClear(pending.TopicPartition))
             {
                 RewindAfterDeliveryFailure(pending, offset);
@@ -9234,6 +9236,21 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
 
         ExceptionDispatchInfo.Capture(exception).Throw();
+    }
+
+    /// <summary>
+    /// Records the fetch a rejected record came from, before the rewind releases that fetch, so the
+    /// hosted service can decide whether the member still owns the record.
+    /// </summary>
+    private static void SetFetchIdentity(Exception exception, PendingFetchData pending)
+    {
+        if (exception is RecordDeserializationException deserializationException)
+        {
+            deserializationException.FetchGeneration = pending.HeaderGeneration;
+            deserializationException.LeaderEpoch = pending.CurrentPartitionLeaderEpoch >= 0
+                ? pending.CurrentPartitionLeaderEpoch
+                : null;
+        }
     }
 
     private bool TryCreateResultAfterPreparation(
@@ -10472,6 +10489,39 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
             Pause(partition);
             Seek(rewindTo);
+            return ownership;
+        }
+    }
+
+    RecordOwnership IConsumerRecordOwnership<TKey, TValue>.SkipIfOwned(in ConsumeResult<TKey, TValue> result)
+    {
+        var partition = new TopicPartition(result.Topic, result.Partition);
+        // The same gate as RewindIfOwned: an ownership change cannot fall between check and seek.
+        lock (_snapshotStateGate)
+        {
+            RecordOwnership ownership = GetRecordOwnership(partition, result.ResolveFetchGeneration());
+            if (ownership != RecordOwnership.Owned)
+            {
+                return ownership;
+            }
+
+            // The lock Seek takes: a concurrent seek is seen here or applied after this one.
+            lock (_coordinatorRevokedPartitionsPendingFetchClearLock)
+            {
+                // The failed delivery left the position at the record.
+                if (_positions.TryGetValue(partition, out long position) && position == result.Offset)
+                {
+                    var next = new TopicPartitionOffset(
+                        result.Topic, result.Partition, checked(result.Offset + 1), result.LeaderEpoch ?? -1);
+                    Seek(next);
+                    // The seek stages the offset itself unless the application stores every offset.
+                    if (!_options.EnableAutoOffsetStore && _coordinator is not null)
+                    {
+                        StoreOffsetCore(partition, next.Offset, next.LeaderEpoch);
+                    }
+                }
+            }
+
             return ownership;
         }
     }
