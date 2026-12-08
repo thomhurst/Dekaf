@@ -89,7 +89,7 @@ Two kinds of failure leave the transaction open, as in Java:
 - A `SerializationException`, or an invalid argument such as a negative partition. If a serializer throws a Kafka timeout, authentication or authorization exception instead, for example because it could not get an OAuth token for Schema Registry, you must abort the transaction.
 - A `ProduceAsync` that you cancel before its record is queued. The record is not sent. If you cancel after the record is queued, it is still part of the transaction.
 
-`CommitAsync` then commits the other records. Abort the transaction if it must not commit without that one. If nothing else was sent, `CommitAsync` throws `AbortableTransactionException` and you must abort the transaction.
+`CommitAsync` then commits the other records, if any were sent. Abort the transaction if it must not commit without that one.
 
 ## Two-Phase Commit Participation
 

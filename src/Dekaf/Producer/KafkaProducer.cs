@@ -6947,9 +6947,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// <summary>
     /// Refuses to complete a transaction in which a produce or SendOffsets was attempted but no
     /// enrolling request was sent. After the flush, that means every produce failed before its record
-    /// was appended (topic metadata, serialization, record size, cancellation) and every SendOffsets
-    /// failed before its commit (group coordinator lookup), so this is not an empty transaction and
-    /// completing it would hide the loss. Runs after the flush that follows the append fence.
+    /// was appended, in a way that leaves the transaction open (serialization, invalid argument,
+    /// cancellation; <see cref="OnProduceFailedBeforeAppend"/> reports the others), and every
+    /// SendOffsets failed before its commit (group coordinator lookup), so this is not an empty
+    /// transaction and completing it would hide the loss. Runs after the flush that follows the
+    /// append fence.
     /// Once per commit or prepare.
     /// </summary>
     private void ThrowIfAllWorkFailedBeforeSend(string operation)
