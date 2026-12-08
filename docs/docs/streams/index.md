@@ -148,7 +148,7 @@ var streams = KafkaStreams.Create(topology)
 
 - After a **clean shutdown**, each task leaves a checkpoint, and the next start reads only the changelog records written since.
 - After a **crash**, there is no checkpoint. The local state may contain uncommitted writes, so it is discarded and rebuilt from the changelog.
-- If the changelog **now starts after the checkpoint**, for example because retention deleted the oldest records of a window store's changelog while the instance was stopped, the local state of that store is also discarded and rebuilt from the records that are left. The other stores of the task keep their state.
+- If the changelog **now starts after the checkpoint**, for example because records of the topic behind a table were deleted while the instance was stopped, the local state of that store is also discarded and rebuilt from the records that are left. The other stores of the task keep their state.
 - If the checkpoint is **older than the changelog's `delete.retention.ms`** (24 hours by default) and the changelog was written to since, the local state of that store is also discarded and rebuilt in full, and a warning is logged. Compaction may have removed a delete that the instance never read, and the deleted key would come back. This happens when an instance was stopped for longer than that, or when a task ran on another instance for longer. Raise `delete.retention.ms` on the changelog to keep local state for longer. A table read with `StreamsBuilder.Table` follows the same rule with its source topic, but keeps its state when the checkpoint is already at the group's committed offset.
 - Reading `delete.retention.ms` needs the `DescribeConfigs` permission on the topic. Without it, a warning is logged and 24 hours is assumed.
 - If the changelog **was deleted and created again**, as in an [application reset](#changing-a-topology), the local state of that store belongs to the old topic. It is discarded, a warning is logged, and the store is rebuilt from the new changelog. The same applies to a table when its source topic was created again, or when the group has no committed offset for that topic.
@@ -157,9 +157,39 @@ var streams = KafkaStreams.Create(topology)
 
 The changelog is always the source of truth; the directory is a cache of it. It is safe to delete while the instance is stopped.
 
+Changelog topics are created with `cleanup.policy=compact`, so Kafka keeps the last record of each key however old it is. A window stays open until later input closes it, even if that takes days. When a window closes, its entries are deleted from the store and the changelog. The changelog of a window store also has a `retention.ms`, which Kafka does not apply while `cleanup.policy` is only `compact`. It lets the group detect changed windows; do not add `delete` to the policy.
+
 A table read from a topic with `StreamsBuilder.Table` uses that topic as its changelog. Give such topics `cleanup.policy=compact`.
 
 When such a table is restored, its records are deserialized and written to the store with the table's serializers, the same as when they are processed. Two encodings of one key, for example JSON with and without a space, are therefore one row. Compaction compares the key bytes and treats them as two keys, so use one encoding per topic when you delete keys: after a delete in one encoding is compacted away, an older record in the other encoding is restored.
+
+### Window stores created by an earlier version
+
+Earlier prereleases created the changelog of a window store with `cleanup.policy=compact,delete` and a retention of the window size, the grace period and 24 hours. Kafka could then delete the state of a window that was still open. An existing application still starts, but its topics keep those settings, and each start logs a warning. Change every window store's changelog once:
+
+```bash
+kafka-configs.sh --bootstrap-server localhost:9092 --alter \
+  --topic <application id>-<store name>-changelog --add-config cleanup.policy=compact
+```
+
+The application can keep running while you do this. The warning continues, because the group keeps the settings it was created with. State that Kafka already deleted does not come back.
+
+During a rolling upgrade, old and new instances can share the existing group. A group that the new version created does not accept instances of the earlier version.
+
+### Settings of internal topics
+
+`WithInternalTopicConfig` sets a topic configuration on every repartition and changelog topic of the application. For example, a broker rejects records with a timestamp more than one hour in the future by default, which stops an application that writes such a record to an internal topic. To accept them:
+
+```csharp
+using Dekaf.Streams;
+
+var topology = new StreamsBuilder("orders");
+topology.WithInternalTopicConfig("message.timestamp.after.max.ms", "9223372036854775807");
+```
+
+The input and output topics need the same setting; create them with it. `cleanup.policy`, `retention.ms` and `retention.bytes` cannot be set, because Kafka could then delete state or unprocessed records.
+
+The settings are part of the topology, so on Kafka 4.4 they cannot be added to an existing group (see [Changing a topology](#changing-a-topology)). For an existing application, change the internal topics with `kafka-configs.sh` instead.
 
 ## Failures
 
@@ -236,6 +266,8 @@ Kafka 4.4 does not let a streams group change its topology. When a changed topol
 Deleting the group and its internal topics resets the application: the next start reads its input from the beginning with empty state. State on disk does not have to be deleted. The application detects that it belongs to the deleted topics and discards it. Records that are already on the output topics stay there.
 
 Operator and store names are part of the topology: they name the internal topics. Renaming a stateful operator starts it with empty state.
+
+For a window store, the coordinator compares only the sum of the window size and the grace period. It does not detect a change that keeps the sum, or a changed advance of hopping windows. Use a new application id for those changes too, because the stored windows no longer match.
 
 ## Current limits
 

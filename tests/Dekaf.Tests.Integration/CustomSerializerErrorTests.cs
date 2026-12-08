@@ -190,7 +190,7 @@ public class CustomSerializerErrorTests(KafkaTestContainer kafka) : KafkaIntegra
     public async Task Consumer_AfterDeserializerThrows_SubsequentMessagesCanBeConsumed()
     {
         // Arrange - produce two messages: one that triggers the error and one normal
-        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync(keepOldRecords: true);
         string deadLetterTopic = await KafkaContainer.CreateTestTopicAsync();
         var failedTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(1_700_000_000_123L);
 

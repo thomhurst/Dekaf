@@ -11,8 +11,8 @@ internal enum NodeKind
 
 /// <summary>A store a node owns, with the internal topic that logs it.</summary>
 /// <param name="ChangelogTopic">The internal changelog topic, or null when the store is rebuilt from a source topic.</param>
-/// <param name="RetentionMs">Changelog retention for window stores; zero for key-value stores.</param>
-internal sealed record StoreInfo(string Name, string? ChangelogTopic, long RetentionMs = 0);
+/// <param name="WindowDurationMs">Window size plus grace period for window stores; zero for key-value stores.</param>
+internal sealed record StoreInfo(string Name, string? ChangelogTopic, long WindowDurationMs = 0);
 
 /// <summary>A node of the topology graph. It is immutable once the topology is built and shared by all tasks.</summary>
 internal abstract class GraphNode(string name)

@@ -31,7 +31,7 @@ public sealed class CrossClientInteropTests(KafkaTestContainer kafka) : KafkaInt
     [Test]
     public async Task DekafProduce_ConfluentConsume_PreservesWireDataExactly()
     {
-        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3, keepOldRecords: true);
         WireRecord[] expectedRecords = CreateEdgeCaseRecords();
 
         await using IKafkaProducer<byte[]?, byte[]?> producer = await Kafka.CreateProducer<byte[]?, byte[]?>()
@@ -76,7 +76,7 @@ public sealed class CrossClientInteropTests(KafkaTestContainer kafka) : KafkaInt
     [Test]
     public async Task ConfluentProduce_DekafConsume_PreservesWireDataExactly()
     {
-        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3, keepOldRecords: true);
         WireRecord[] expectedRecords = CreateEdgeCaseRecords();
 
         using (ConfluentKafka.IProducer<byte[]?, byte[]?> producer = CreateConfluentProducer())

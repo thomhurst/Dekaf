@@ -885,12 +885,54 @@ public sealed class StreamsTopologyTests
         StreamsGroupTopicInfo changelog = group.Subtopologies[1].StateChangelogTopics.Single();
         await Assert.That(changelog.Name).IsEqualTo("app-per-page-changelog");
         await Assert.That(changelog.TopicConfigs.Select(static c => (c.Key, c.Value)))
+            .IsEquivalentTo([("cleanup.policy", "compact"), ("retention.ms", "86490000")]);
+
+        // A group that an earlier version created accepts only the settings it was created with.
+        await Assert.That(topology.HasWindowStores).IsTrue();
+        StreamsGroupSubtopology earlier = topology.ToStreamsGroupTopology(earlierWindowChangelogs: true).Subtopologies[1];
+        await Assert.That(earlier.StateChangelogTopics.Single().TopicConfigs.Select(static c => (c.Key, c.Value)))
             .IsEquivalentTo([("cleanup.policy", "compact,delete"), ("retention.ms", "86490000")]);
+        await Assert.That(earlier.RepartitionSourceTopics.Single().TopicConfigs.Select(static c => (c.Key, c.Value)))
+            .IsEquivalentTo([("cleanup.policy", "delete"), ("retention.ms", "-1")]);
 
         IReadOnlyList<Dekaf.Admin.StreamsGroupTopologyNode> graph = group.Description!.Subtopologies[1].Nodes;
         await Assert.That(graph.Single(static n => n.Name == "per-page").Stores).IsEquivalentTo(["per-page"]);
         await Assert.That(graph[^1].SinkTopic).IsEqualTo("out");
         await Assert.That(topology.Describe()).Contains("Processor per-page (stores: per-page) --> ");
+    }
+
+    [Test]
+    public async Task WithInternalTopicConfig_IsAddedToEveryInternalTopicInNameOrder()
+    {
+        var builder = new StreamsBuilder("app");
+        builder.WithInternalTopicConfig("segment.ms", "1")
+            .WithInternalTopicConfig("message.timestamp.after.max.ms", "5")
+            .WithInternalTopicConfig("segment.ms", "2");
+        builder.Stream("in", s_text, s_text)
+            .GroupBy(static (_, value) => value, s_text, s_text)
+            .Count("counts");
+        Topology topology = builder.Build();
+        StreamsGroupSubtopology subtopology = topology.ToStreamsGroupTopology().Subtopologies[1];
+
+        await Assert.That(topology.HasWindowStores).IsFalse();
+        await Assert.That(subtopology.RepartitionSourceTopics.Single().TopicConfigs.Select(static c => $"{c.Key}={c.Value}"))
+            .IsEquivalentTo(
+                ["cleanup.policy=delete", "retention.ms=-1", "message.timestamp.after.max.ms=5", "segment.ms=2"],
+                TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(subtopology.StateChangelogTopics.Single().TopicConfigs.Select(static c => $"{c.Key}={c.Value}"))
+            .IsEquivalentTo(
+                ["cleanup.policy=compact", "message.timestamp.after.max.ms=5", "segment.ms=2"],
+                TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(() => builder.WithInternalTopicConfig("segment.ms", "3")).Throws<TopologyException>();
+    }
+
+    [Test]
+    [Arguments("cleanup.policy")]
+    [Arguments("retention.ms")]
+    [Arguments("retention.bytes")]
+    public async Task WithInternalTopicConfig_RejectsSettingsThatDeleteRecords(string name)
+    {
+        await Assert.That(() => new StreamsBuilder("app").WithInternalTopicConfig(name, "1")).Throws<TopologyException>();
     }
 
     [Test]

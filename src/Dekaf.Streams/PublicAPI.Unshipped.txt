@@ -130,6 +130,7 @@ Dekaf.Streams.StreamsBuilder.OnError(System.Func<Dekaf.Streams.ProcessingError, 
 Dekaf.Streams.StreamsBuilder.Stream<TKey, TValue>(string! topic, Dekaf.Serialization.ISerde<TKey>! keySerde, Dekaf.Serialization.ISerde<TValue>! valueSerde) -> Dekaf.Streams.IStream<TKey, TValue>!
 Dekaf.Streams.StreamsBuilder.StreamsBuilder(string! applicationId) -> void
 Dekaf.Streams.StreamsBuilder.Table<TKey, TValue>(string! topic, string! storeName, Dekaf.Serialization.ISerde<TKey>! keySerde, Dekaf.Serialization.ISerde<TValue>! valueSerde) -> Dekaf.Streams.ITable<TKey, TValue>!
+Dekaf.Streams.StreamsBuilder.WithInternalTopicConfig(string! name, string! value) -> Dekaf.Streams.StreamsBuilder!
 Dekaf.Streams.StreamsException
 Dekaf.Streams.StreamsException.StreamsException(string! message) -> void
 Dekaf.Streams.StreamsException.StreamsException(string! message, System.Exception! innerException) -> void

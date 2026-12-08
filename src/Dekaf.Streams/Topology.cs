@@ -7,16 +7,22 @@ namespace Dekaf.Streams;
 /// <summary>A compiled, immutable topology.</summary>
 public sealed class Topology
 {
-    // Kept beyond the window so a restoring task still finds records of windows that have not closed.
+    // Part of the topology that existing groups were created with, so it cannot change.
     private const long WindowChangelogAdditionalRetentionMs = 24 * 60 * 60 * 1000;
 
     private readonly List<GraphNode> _nodes;
     private readonly List<List<string>> _copartitionGroups = [];
     private readonly Dictionary<string, int> _subtopologyBySourceTopic = new(StringComparer.Ordinal);
     private readonly HashSet<string> _repartitionTopics = new(StringComparer.Ordinal);
+    private readonly StreamsGroupKeyValue[] _internalTopicConfigs;
 
-    internal Topology(string applicationId, List<GraphNode> nodes, Func<ProcessingError, ErrorResponse>? errorHandler)
+    internal Topology(
+        string applicationId,
+        List<GraphNode> nodes,
+        Func<ProcessingError, ErrorResponse>? errorHandler,
+        IEnumerable<KeyValuePair<string, string>> internalTopicConfigs)
     {
+        _internalTopicConfigs = [.. internalTopicConfigs.Select(static config => Config(config.Key, config.Value))];
         ApplicationId = applicationId;
         ErrorHandler = errorHandler;
         _nodes = nodes;
@@ -67,6 +73,8 @@ public sealed class Topology
         get;
     }
 
+    internal bool HasWindowStores => _nodes.Exists(static node => node.Stores.Exists(static store => store.WindowDurationMs > 0));
+
     /// <summary>Whether <paramref name="topic"/> is an internal repartition topic of this topology.</summary>
     internal bool IsRepartitionTopic(string topic)
     {
@@ -85,6 +93,15 @@ public sealed class Topology
     /// </summary>
     public StreamsGroupTopology ToStreamsGroupTopology()
     {
+        return ToStreamsGroupTopology(earlierWindowChangelogs: false);
+    }
+
+    /// <param name="earlierWindowChangelogs">
+    /// Describes the changelogs of window stores as versions did that let Kafka delete their records by age.
+    /// A group created by one of them accepts no other topology.
+    /// </param>
+    internal StreamsGroupTopology ToStreamsGroupTopology(bool earlierWindowChangelogs)
+    {
         var subtopologies = new StreamsGroupSubtopology[Subtopologies.Count];
         var described = new StreamsGroupTopologyDescriptionSubtopology[Subtopologies.Count];
         for (int i = 0; i < subtopologies.Length; i++)
@@ -100,7 +117,7 @@ public sealed class Topology
                 {
                     if (store.ChangelogTopic is { } changelog)
                     {
-                        changelogs.Add(ChangelogTopic(changelog, store.RetentionMs));
+                        changelogs.Add(ChangelogTopic(changelog, store.WindowDurationMs, earlierWindowChangelogs));
                     }
                 }
 
@@ -373,29 +390,37 @@ public sealed class Topology
 
     // Partition count and replication factor stay unset: the coordinator derives the count from the
     // source topics and uses the broker's default replication factor.
-    private static StreamsGroupTopicInfo ChangelogTopic(string name, long windowRetentionMs)
+    //
+    // A changelog is only compacted. Kafka deletes by age against the current time, while a window closes by
+    // the timestamps of its input, so no retention is long enough for a window that is still open. A window
+    // store writes a delete for each entry of a closed window, which is what keeps its changelog small.
+    //
+    // A window changelog still has a retention. Kafka does not apply it to a topic that is only compacted, but
+    // the group compares it, and so rejects an application whose windows no longer match the stored state.
+    private StreamsGroupTopicInfo ChangelogTopic(string name, long windowDurationMs, bool earlierWindowChangelogs)
     {
         return new()
         {
             Name = name,
-            TopicConfigs = windowRetentionMs == 0
-                ? [Config("cleanup.policy", "compact")]
+            TopicConfigs = windowDurationMs == 0
+                ? [Config("cleanup.policy", "compact"), .. _internalTopicConfigs]
                 :
                 [
-                    Config("cleanup.policy", "compact,delete"),
-                Config("retention.ms", (windowRetentionMs + WindowChangelogAdditionalRetentionMs)
-                    .ToString(System.Globalization.CultureInfo.InvariantCulture))
+                    Config("cleanup.policy", earlierWindowChangelogs ? "compact,delete" : "compact"),
+                    Config("retention.ms", (windowDurationMs + WindowChangelogAdditionalRetentionMs)
+                        .ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                    .. _internalTopicConfigs
                 ]
         };
     }
 
     // Repartition records are deleted once consumed, never by age.
-    private static StreamsGroupTopicInfo RepartitionTopic(string name)
+    private StreamsGroupTopicInfo RepartitionTopic(string name)
     {
         return new()
         {
             Name = name,
-            TopicConfigs = [Config("cleanup.policy", "delete"), Config("retention.ms", "-1")]
+            TopicConfigs = [Config("cleanup.policy", "delete"), Config("retention.ms", "-1"), .. _internalTopicConfigs]
         };
     }
 
