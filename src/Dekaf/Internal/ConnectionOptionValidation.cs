@@ -4,9 +4,9 @@ internal static class ConnectionOptionValidation
 {
     // The longest delay Task.Delay accepts. .NET Framework runs the .NET Standard build and has the lower limit.
 #if NETSTANDARD2_0
-    private const long MaxTaskDelayMilliseconds = int.MaxValue;
+    public const long MaxTaskDelayMilliseconds = int.MaxValue;
 #else
-    private const long MaxTaskDelayMilliseconds = uint.MaxValue - 1L;
+    public const long MaxTaskDelayMilliseconds = uint.MaxValue - 1L;
 #endif
 
     /// <summary>
