@@ -7,8 +7,8 @@ namespace Dekaf.Streams;
 /// <summary>A compiled, immutable topology.</summary>
 public sealed class Topology
 {
-    // What earlier versions added to the window size and grace period as the retention of a window changelog.
-    private const long EarlierWindowChangelogAdditionalRetentionMs = 24 * 60 * 60 * 1000;
+    // Part of the topology that existing groups were created with, so it cannot change.
+    private const long WindowChangelogAdditionalRetentionMs = 24 * 60 * 60 * 1000;
 
     private readonly List<GraphNode> _nodes;
     private readonly List<List<string>> _copartitionGroups = [];
@@ -117,7 +117,7 @@ public sealed class Topology
                 {
                     if (store.ChangelogTopic is { } changelog)
                     {
-                        changelogs.Add(ChangelogTopic(changelog, earlierWindowChangelogs ? store.WindowDurationMs : 0));
+                        changelogs.Add(ChangelogTopic(changelog, store.WindowDurationMs, earlierWindowChangelogs));
                     }
                 }
 
@@ -394,17 +394,20 @@ public sealed class Topology
     // A changelog is only compacted. Kafka deletes by age against the current time, while a window closes by
     // the timestamps of its input, so no retention is long enough for a window that is still open. A window
     // store writes a delete for each entry of a closed window, which is what keeps its changelog small.
-    private StreamsGroupTopicInfo ChangelogTopic(string name, long earlierWindowDurationMs)
+    //
+    // A window changelog still has a retention. Kafka does not apply it to a topic that is only compacted, but
+    // the group compares it, and so rejects an application whose windows no longer match the stored state.
+    private StreamsGroupTopicInfo ChangelogTopic(string name, long windowDurationMs, bool earlierWindowChangelogs)
     {
         return new()
         {
             Name = name,
-            TopicConfigs = earlierWindowDurationMs == 0
+            TopicConfigs = windowDurationMs == 0
                 ? [Config("cleanup.policy", "compact"), .. _internalTopicConfigs]
                 :
                 [
-                    Config("cleanup.policy", "compact,delete"),
-                    Config("retention.ms", (earlierWindowDurationMs + EarlierWindowChangelogAdditionalRetentionMs)
+                    Config("cleanup.policy", earlierWindowChangelogs ? "compact,delete" : "compact"),
+                    Config("retention.ms", (windowDurationMs + WindowChangelogAdditionalRetentionMs)
                         .ToString(System.Globalization.CultureInfo.InvariantCulture)),
                     .. _internalTopicConfigs
                 ]

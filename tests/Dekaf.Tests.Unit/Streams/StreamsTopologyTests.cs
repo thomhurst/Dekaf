@@ -885,7 +885,7 @@ public sealed class StreamsTopologyTests
         StreamsGroupTopicInfo changelog = group.Subtopologies[1].StateChangelogTopics.Single();
         await Assert.That(changelog.Name).IsEqualTo("app-per-page-changelog");
         await Assert.That(changelog.TopicConfigs.Select(static c => (c.Key, c.Value)))
-            .IsEquivalentTo([("cleanup.policy", "compact")]);
+            .IsEquivalentTo([("cleanup.policy", "compact"), ("retention.ms", "86490000")]);
 
         // A group that an earlier version created accepts only the settings it was created with.
         await Assert.That(topology.HasWindowStores).IsTrue();

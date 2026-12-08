@@ -157,7 +157,7 @@ var streams = KafkaStreams.Create(topology)
 
 The changelog is always the source of truth; the directory is a cache of it. It is safe to delete while the instance is stopped.
 
-Changelog topics are created with `cleanup.policy=compact`, so Kafka keeps the last record of each key however old it is. A window stays open until later input closes it, even if that takes days. When a window closes, its entries are deleted from the store and the changelog.
+Changelog topics are created with `cleanup.policy=compact`, so Kafka keeps the last record of each key however old it is. A window stays open until later input closes it, even if that takes days. When a window closes, its entries are deleted from the store and the changelog. The changelog of a window store also has a `retention.ms`, which Kafka does not apply while `cleanup.policy` is only `compact`. It lets the group detect changed windows; do not add `delete` to the policy.
 
 A table read from a topic with `StreamsBuilder.Table` uses that topic as its changelog. Give such topics `cleanup.policy=compact`.
 
@@ -266,6 +266,8 @@ Kafka 4.4 does not let a streams group change its topology. When a changed topol
 Deleting the group and its internal topics resets the application: the next start reads its input from the beginning with empty state. State on disk does not have to be deleted. The application detects that it belongs to the deleted topics and discards it. Records that are already on the output topics stay there.
 
 Operator and store names are part of the topology: they name the internal topics. Renaming a stateful operator starts it with empty state.
+
+For a window store, the coordinator compares only the sum of the window size and the grace period. It does not detect a change that keeps the sum, or a changed advance of hopping windows. Use a new application id for those changes too, because the stored windows no longer match.
 
 ## Current limits
 

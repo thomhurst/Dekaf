@@ -1086,6 +1086,28 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     }
 
     [Test]
+    [Arguments(2, 0)]
+    [Arguments(1, 1)]
+    public async Task ChangedWindowDuration_UnderTheSameApplicationId_FailsWithAnExplanation(int sizeHours, int graceHours)
+    {
+        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string applicationId = $"streams-changed-window-{Guid.NewGuid():N}";
+        await using (RunningApp original = Start(WindowedCount(applicationId, input, output)))
+        {
+            await ProduceAsync(input, ("k", "1"));
+            await ReadAsync<long>(output, Serializers.Int64, static records => records.Count == 1);
+            await original.StopAsync();
+        }
+
+        TimeWindows windows = TimeWindows.Tumbling(TimeSpan.FromHours(sizeHours)).WithGrace(TimeSpan.FromHours(graceHours));
+        await using RunningApp changed = Start(WindowedCount(applicationId, input, output, windows));
+
+        StreamsException? failure = await Assert.That(async () => await changed.Run.WaitAsync(s_timeout)).Throws<StreamsException>();
+        await Assert.That(failure!.Message).Contains("rejected the topology");
+    }
+
+    [Test]
     public async Task InternalTopicConfig_LetsARecordFromTheFutureThrough(CancellationToken cancellationToken)
     {
         const string Setting = "message.timestamp.after.max.ms";
@@ -1935,12 +1957,12 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         builder.WithProcessingGuarantee(ProcessingGuarantee.AtLeastOnce);
     }
 
-    private static Topology WindowedCount(string applicationId, string input, string output)
+    private static Topology WindowedCount(string applicationId, string input, string output, TimeWindows? windows = null)
     {
         var builder = new StreamsBuilder(applicationId);
         builder.Stream(input, Serializers.String, Serializers.String)
             .GroupByKey()
-            .WindowedBy(TimeWindows.Tumbling(TimeSpan.FromHours(1)))
+            .WindowedBy(windows ?? TimeWindows.Tumbling(TimeSpan.FromHours(1)))
             .Count("counts")
             .ToStream()
             .SelectKey(static (key, _) => key.Key)
