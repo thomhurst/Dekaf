@@ -13,13 +13,13 @@ namespace Dekaf.Tests.Integration;
 [ClassDataSource<RackAwareKafkaContainer>(Shared = SharedType.PerTestSession)]
 public sealed class ProducerPartitionMetricsTests(RackAwareKafkaContainer kafka)
 {
-    private const string Queued = "dekaf.producer.partition.queued_records";
-    private const string QueuedBytes = "dekaf.producer.partition.queued_bytes";
-    private const string InFlight = "dekaf.producer.partition.in_flight_records";
-    private const string Leader = "dekaf.producer.partition.leader_id";
-    private const string Pending = "dekaf.producer.pending_records";
+    private const string Queued = "dekaf.producer.partition.record.queued";
+    private const string QueuedBytes = "dekaf.producer.partition.queue.size";
+    private const string InFlight = "dekaf.producer.partition.record.in_flight";
+    private const string Leader = "dekaf.producer.partition.leader.id";
+    private const string Pending = "dekaf.producer.record.pending";
     private const string EpochBumps = "dekaf.producer.epoch_bumps";
-    private const string Epoch = "dekaf.producer.producer_epoch";
+    private const string Epoch = "dekaf.producer.epoch";
 
     [Test]
     [Timeout(240_000)]
@@ -178,7 +178,7 @@ public sealed class ProducerPartitionMetricsTests(RackAwareKafkaContainer kafka)
 
                 if (instrument.Name == EpochBumps)
                 {
-                    EpochBumpReasons.Enqueue((string)byKey["dekaf.epoch_bump.reason"]!);
+                    EpochBumpReasons.Enqueue((string)byKey["dekaf.producer.epoch_bump.reason"]!);
                     return;
                 }
 

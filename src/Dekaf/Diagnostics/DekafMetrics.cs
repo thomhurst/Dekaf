@@ -496,38 +496,38 @@ internal static class DekafMetrics
             unit: "{event}",
             description: "Times ProduceAsync entered the buffer-full slow path.");
 
-    internal static readonly ObservableGauge<long> ProducerPendingRecords = ProducerGauge(
-        "dekaf.producer.pending_records", "{record}",
+    internal static readonly ObservableUpDownCounter<long> ProducerPendingRecords = ProducerUpDownCounter(
+        "dekaf.producer.record.pending", "{record}",
         "Records buffered or in flight, not yet delivered or failed.",
         static source => source.PendingRecords());
 
     internal static readonly ObservableGauge<long> ProducerId = ProducerValuesGauge(
-        "dekaf.producer.producer_id", "1",
+        "dekaf.producer.id", "1",
         "Current producer ID of an idempotent or transactional producer.",
         static source => source.ProducerId());
 
     internal static readonly ObservableGauge<long> ProducerEpoch = ProducerValuesGauge(
-        "dekaf.producer.producer_epoch", "1",
+        "dekaf.producer.epoch", "1",
         "Current producer epoch of an idempotent or transactional producer.",
         static source => source.ProducerEpoch());
 
-    internal static readonly ObservableGauge<long> ProducerPartitionQueuedRecords = ProducerValuesGauge(
-        "dekaf.producer.partition.queued_records", "{record}",
+    internal static readonly ObservableUpDownCounter<long> ProducerPartitionQueuedRecords = ProducerValuesUpDownCounter(
+        "dekaf.producer.partition.record.queued", "{record}",
         "Records of the partition waiting to be sent or retried.",
         static source => source.PartitionBacklogValues(static backlog => backlog.QueuedRecords));
 
-    internal static readonly ObservableGauge<long> ProducerPartitionQueuedBytes = ProducerValuesGauge(
-        "dekaf.producer.partition.queued_bytes", "By",
+    internal static readonly ObservableUpDownCounter<long> ProducerPartitionQueuedBytes = ProducerValuesUpDownCounter(
+        "dekaf.producer.partition.queue.size", "By",
         "Uncompressed encoded bytes of the partition's queued records.",
         static source => source.PartitionBacklogValues(static backlog => backlog.QueuedBytes));
 
-    internal static readonly ObservableGauge<long> ProducerPartitionInFlightRecords = ProducerValuesGauge(
-        "dekaf.producer.partition.in_flight_records", "{record}",
+    internal static readonly ObservableUpDownCounter<long> ProducerPartitionInFlightRecords = ProducerValuesUpDownCounter(
+        "dekaf.producer.partition.record.in_flight", "{record}",
         "Records of the partition sent to a broker that has not answered yet.",
         static source => source.PartitionBacklogValues(static backlog => backlog.InFlightRecords));
 
     internal static readonly ObservableGauge<long> ProducerPartitionLeaderId = ProducerValuesGauge(
-        "dekaf.producer.partition.leader_id", "1",
+        "dekaf.producer.partition.leader.id", "1",
         "Broker ID of the partition leader, or -1 when no leader is available.",
         static source => source.PartitionLeaderIds());
 
@@ -616,6 +616,22 @@ internal static class DekafMetrics
         string name, string unit, string description, Func<ProducerStateSource, Measurement<long>> selector)
     {
         return DekafDiagnostics.Meter.CreateObservableGauge(
+            name, () => ObserveProducers(selector), unit, description);
+    }
+
+    // Amounts that add up across producers and partitions are UpDownCounters; gauges are for values
+    // whose sum means nothing, such as IDs.
+    private static ObservableUpDownCounter<long> ProducerUpDownCounter(
+        string name, string unit, string description, Func<ProducerStateSource, Measurement<long>> selector)
+    {
+        return DekafDiagnostics.Meter.CreateObservableUpDownCounter(
+            name, () => ObserveProducers(selector), unit, description);
+    }
+
+    private static ObservableUpDownCounter<long> ProducerValuesUpDownCounter(
+        string name, string unit, string description, Func<ProducerStateSource, IEnumerable<Measurement<long>>> selector)
+    {
+        return DekafDiagnostics.Meter.CreateObservableUpDownCounter(
             name, () => ObserveProducers(selector), unit, description);
     }
 

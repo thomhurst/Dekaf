@@ -164,7 +164,7 @@ public sealed class ProducerPendingRecordsTests : ScriptedProduceResponseFixture
         var bumps = new List<string>();
         var gauges = new Dictionary<string, long>();
         using MeterListener listener = AccumulatorTestHelpers.StartMeterListener(
-            ["dekaf.producer.epoch_bumps", "dekaf.producer.producer_id", "dekaf.producer.producer_epoch"],
+            ["dekaf.producer.epoch_bumps", "dekaf.producer.id", "dekaf.producer.epoch"],
             (instrument, value, tags, _) =>
             {
                 if (AccumulatorTestHelpers.GetTag(tags, DekafDiagnostics.MessagingClientId) != clientId)
@@ -189,15 +189,15 @@ public sealed class ProducerPendingRecordsTests : ScriptedProduceResponseFixture
         await harness.Producer.InitializeAsync(cancellationToken);
         listener.RecordObservableInstruments();
         await Assert.That(bumps).IsEmpty();
-        await Assert.That(gauges["dekaf.producer.producer_id"]).IsEqualTo(1234);
-        await Assert.That(gauges["dekaf.producer.producer_epoch"]).IsEqualTo(7);
+        await Assert.That(gauges["dekaf.producer.id"]).IsEqualTo(1234);
+        await Assert.That(gauges["dekaf.producer.epoch"]).IsEqualTo(7);
 
         // Two brokers report the same stale epoch.
         await harness.Producer.BumpEpochForRecoveryAsync(7, ErrorCode.UnknownProducerId, cancellationToken);
         await harness.Producer.BumpEpochForRecoveryAsync(7, ErrorCode.OutOfOrderSequenceNumber, cancellationToken);
         listener.RecordObservableInstruments();
         await Assert.That(bumps).IsEquivalentTo(["unknown_producer_id"]);
-        await Assert.That(gauges["dekaf.producer.producer_epoch"]).IsEqualTo(8);
+        await Assert.That(gauges["dekaf.producer.epoch"]).IsEqualTo(8);
 
         while (harness.Producer.RecordAccumulator.ProducerEpoch < short.MaxValue)
         {
@@ -211,8 +211,8 @@ public sealed class ProducerPendingRecordsTests : ScriptedProduceResponseFixture
         await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, ErrorCode.InvalidProducerEpoch, cancellationToken);
         listener.RecordObservableInstruments();
         await Assert.That(bumps).IsEquivalentTo(["epoch_exhausted"]);
-        await Assert.That(gauges["dekaf.producer.producer_id"]).IsEqualTo(5678);
-        await Assert.That(gauges["dekaf.producer.producer_epoch"]).IsEqualTo(0);
+        await Assert.That(gauges["dekaf.producer.id"]).IsEqualTo(5678);
+        await Assert.That(gauges["dekaf.producer.epoch"]).IsEqualTo(0);
     }
 
     private static string? PartitionOf(Measurement<long> measurement)

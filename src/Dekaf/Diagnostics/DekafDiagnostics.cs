@@ -54,7 +54,7 @@ public static class DekafDiagnostics
     // (the registry models brokers as server.address/server.port), so it lives in
     // the dekaf.* namespace and is only attached to dekaf.* metrics.
     internal const string DekafBrokerId = "dekaf.broker.id";
-    internal const string DekafEpochBumpReason = "dekaf.epoch_bump.reason";
+    internal const string DekafEpochBumpReason = "dekaf.producer.epoch_bump.reason";
 
     // Tags of dekaf.consumer.offset_resets and the values of the reason tag.
     internal const string DekafOffsetResetReason = "dekaf.consumer.offset_reset.reason";
