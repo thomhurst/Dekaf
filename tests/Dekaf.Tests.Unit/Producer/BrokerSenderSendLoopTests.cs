@@ -3087,9 +3087,17 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             [firstResponse, secondResponse, firstRetryResponse, secondRetryResponse, thirdResponse]);
         TaskCompletionSource[] sends = Enumerable.Range(0, 5).Select(_ => new TaskCompletionSource()).ToArray();
         int sendCount = 0;
+        ReadyBatch? thirdBatch = null;
+        bool thirdSentBeforeLastRetry = false;
         (IConnectionPool pool, TestKafkaConnection _) = CreateMockConnection(responses, onSend: () =>
         {
             int index = Interlocked.Increment(ref sendCount) - 1;
+            if (index == 3)
+            {
+                // Runs on the send loop, so the loop cannot start another send during this read.
+                thirdSentBeforeLastRetry = Volatile.Read(ref thirdBatch)!.DiagTrace.Contains('S');
+            }
+
             if (index < sends.Length)
             {
                 sends[index].TrySetResult();
@@ -3124,7 +3132,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             await WaitUntilAsync(
                 () => accumulator.IsMuted(new TopicPartition("test-topic", 0)),
                 cancellationToken);
-            ReadyBatch thirdBatch = CreateTestBatch(valueTaskSourcePool, "test-topic", partition: 0);
+            thirdBatch = CreateTestBatch(valueTaskSourcePool, "test-topic", partition: 0);
             sender.Enqueue(thirdBatch);
 
             await WaitUntilAsync(() => thirdBatch.DiagTrace.Contains('O'), cancellationToken);
@@ -3136,7 +3144,10 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
 
             firstRetryResponse.SetResult(CreateSuccessResponse("test-topic", 0, baseOffset: 42));
             await sends[3].Task.WaitAsync(cancellationToken);
-            await Assert.That(Volatile.Read(ref sendCount)).IsEqualTo(4);
+
+            // Sending the last retry lifts the mute, so the third batch may already be pipelined
+            // behind it. Only their order is guaranteed, not that the third batch is still unsent.
+            await Assert.That(thirdSentBeforeLastRetry).IsFalse();
 
             secondRetryResponse.SetResult(CreateSuccessResponse("test-topic", 0, baseOffset: 43));
             await sends[4].Task.WaitAsync(cancellationToken);
