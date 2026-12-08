@@ -81,24 +81,22 @@ var results = await producer.ProduceAllAsync(messages);
 
 ## Error Handling
 
-If any message fails, the entire `ProduceAllAsync` throws an `AggregateException`:
+If a message fails, `ProduceAllAsync` still sends the other messages, waits for all of them, and then throws the exception of the first failed message in input order. If some messages were cancelled and others failed, it throws a failure, not the cancellation:
 
 ```csharp
 try
 {
     var results = await producer.ProduceAllAsync(messages);
 }
-catch (AggregateException ex)
+catch (ProduceException ex)
 {
-    foreach (var inner in ex.InnerExceptions)
-    {
-        if (inner is ProduceException produceEx)
-        {
-            Console.WriteLine($"Failed to produce: {produceEx.Message}");
-        }
-    }
+    Console.WriteLine($"Failed to produce to {ex.Topic}: {ex.Message}");
 }
 ```
+
+The exception does not tell you which other messages were written, so sending the whole list again can write duplicates. To retry only the failed messages, handle each result as shown below.
+
+If the producer does not accept a message, for example because it is disposed or the cancellation token is already cancelled, `ProduceAllAsync` does not send the messages after it.
 
 ## Partial Success Handling
 
