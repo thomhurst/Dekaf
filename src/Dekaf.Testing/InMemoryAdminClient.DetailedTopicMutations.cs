@@ -14,8 +14,9 @@ public sealed partial class InMemoryAdminClient : IDetailedTopicMutationAdminCli
     {
         cancellationToken.ThrowIfCancellationRequested();
         List<CreateTopicData> items = AdminClient.SnapshotDetailedTopics(topics);
+        var createdByRequest = new HashSet<string>(StringComparer.Ordinal);
         return ExecuteInMemoryMutationAsync(items, static item => item.Name, static item => (item.Name, null),
-            item => _cluster.CreateTopicDetailed(item, options?.ValidateOnly ?? false), options?.TimeoutMs ?? 30000, cancellationToken);
+            item => _cluster.CreateTopicDetailed(item, options?.ValidateOnly ?? false, createdByRequest), options?.TimeoutMs ?? 30000, cancellationToken);
     }
 
     /// <inheritdoc />

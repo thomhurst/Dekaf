@@ -71,6 +71,39 @@ public class AdminDetailedMutationTests(KafkaTestContainer kafka) : KafkaIntegra
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task CreateTopics_CollidingNames_AreComparedOnlyWithTopicsThatExistedBeforeTheRequest(bool validateOnly)
+    {
+        string suffix = Guid.NewGuid().ToString("N");
+        string existing = $"collision.existing.{suffix}";
+        string colliding = $"collision_existing.{suffix}";
+        string first = $"collision.request.{suffix}";
+        string second = $"collision_request.{suffix}";
+        await using IAdminClient admin = new AdminClientBuilder().WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
+        try
+        {
+            await admin.CreateTopicsAsync([new() { Name = existing }]);
+
+            IReadOnlyDictionary<string, AdminMutationResult> results = await admin.CreateTopicsDetailedAsync(
+                [new() { Name = existing }, new() { Name = colliding }, new() { Name = first }, new() { Name = second }],
+                new()
+                {
+                    ValidateOnly = validateOnly
+                });
+
+            await Assert.That(results[existing].ErrorCode).IsEqualTo(ErrorCode.TopicAlreadyExists);
+            await Assert.That(results[colliding].ErrorCode).IsEqualTo(ErrorCode.InvalidTopicException);
+            await Assert.That(results[first].ErrorCode).IsEqualTo(ErrorCode.None);
+            await Assert.That(results[second].ErrorCode).IsEqualTo(ErrorCode.None);
+        }
+        finally
+        {
+            await admin.DeleteTopicsDetailedAsync([existing, colliding, first, second]);
+        }
+    }
+
+    [Test]
     public async Task PartitionMutations_PreserveSuccessfulPartitionsAndMissingTopicErrors()
     {
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);

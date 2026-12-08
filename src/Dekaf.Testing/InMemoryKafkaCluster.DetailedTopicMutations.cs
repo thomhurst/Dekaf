@@ -7,7 +7,13 @@ public sealed partial class InMemoryKafkaCluster
 {
     private const int MaxTopicNameLength = 249;
 
-    internal ErrorCode CreateTopicDetailed(CreateTopicData topic, bool validateOnly)
+    /// <param name="topic">The topic to create.</param>
+    /// <param name="validateOnly">Whether to validate without creating the topic.</param>
+    /// <param name="createdByRequest">
+    /// The topics that the same request already created. Kafka compares a new name only with topics that
+    /// existed before the request, so these never collide. A created topic is added to the set.
+    /// </param>
+    internal ErrorCode CreateTopicDetailed(CreateTopicData topic, bool validateOnly, HashSet<string> createdByRequest)
     {
         lock (_gate)
         {
@@ -16,7 +22,7 @@ public sealed partial class InMemoryKafkaCluster
                 return ErrorCode.TopicAlreadyExists;
             }
 
-            if (!IsValidTopicName(topic.Name))
+            if (!IsValidTopicName(topic.Name) || CollidesWithExistingTopicUnderLock(topic.Name, createdByRequest))
             {
                 return ErrorCode.InvalidTopicException;
             }
@@ -48,10 +54,28 @@ public sealed partial class InMemoryKafkaCluster
             {
                 var configs = topic.Configs?.ToDictionary(static config => config.Name, static config => config.Value!);
                 EnsureTopic(topic.Name, partitions, configs);
+                createdByRequest.Add(topic.Name);
             }
 
             return ErrorCode.None;
         }
+    }
+
+    // Kafka treats '.' and '_' as the same character here, because metric names replace '.' with '_'.
+    private bool CollidesWithExistingTopicUnderLock(string name, HashSet<string> createdByRequest)
+    {
+        string normalizedName = name.Replace('.', '_');
+        foreach (string existing in _topics.Keys)
+        {
+            if (existing.Length == name.Length &&
+                existing.Replace('.', '_') == normalizedName &&
+                !createdByRequest.Contains(existing))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsValidTopicName(string name)
