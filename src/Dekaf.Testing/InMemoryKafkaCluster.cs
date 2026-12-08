@@ -1436,33 +1436,59 @@ public sealed partial class InMemoryKafkaCluster
         }
     }
 
-    internal void CommitOffsets(string groupId, IReadOnlyList<TopicPartitionOffset> offsets)
+    /// <summary>
+    /// Commits the offsets and returns true. Returns false without a change when a consumer that is not a
+    /// group member commits to a group that has members, which Kafka rejects with UnknownMemberId.
+    /// </summary>
+    internal bool CommitOffsets(string groupId, IReadOnlyList<TopicPartitionOffset> offsets, bool isMember = true)
     {
         lock (_gate)
         {
+            if (!isMember && HasConsumerGroupMembersUnderLock(groupId))
+            {
+                return false;
+            }
+
             Dictionary<TopicPartition, TopicPartitionOffset> groupOffsets = GetOrCreateConsumerGroupOffsetsUnderLock(groupId);
             for (int index = 0; index < offsets.Count; index++)
             {
                 TopicPartitionOffset offset = offsets[index];
                 groupOffsets[new TopicPartition(offset.Topic, offset.Partition)] = offset;
             }
+
+            return true;
         }
     }
 
-    internal void CommitOffsets(
+    /// <inheritdoc cref="CommitOffsets(string, IReadOnlyList{TopicPartitionOffset}, bool)"/>
+    internal bool CommitOffsets(
         string groupId,
         TopicPartitionOffset[] offsets,
-        int offsetCount)
+        int offsetCount,
+        bool isMember)
     {
         lock (_gate)
         {
+            if (!isMember && HasConsumerGroupMembersUnderLock(groupId))
+            {
+                return false;
+            }
+
             Dictionary<TopicPartition, TopicPartitionOffset> groupOffsets = GetOrCreateConsumerGroupOffsetsUnderLock(groupId);
             for (int index = 0; index < offsetCount; index++)
             {
                 TopicPartitionOffset offset = offsets[index];
                 groupOffsets[new TopicPartition(offset.Topic, offset.Partition)] = offset;
             }
+
+            return true;
         }
+    }
+
+    private bool HasConsumerGroupMembersUnderLock(string groupId)
+    {
+        return _consumerGroupMembers.TryGetValue(groupId, out Dictionary<string, ConsumerGroupMemberState>? members) &&
+               members.Count != 0;
     }
 
     internal IReadOnlyDictionary<TopicPartition, long> GetGroupOffsets(string groupId)
@@ -1622,7 +1648,7 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            if (_consumerGroupMembers.TryGetValue(groupId, out Dictionary<string, ConsumerGroupMemberState>? members) && members.Count != 0)
+            if (HasConsumerGroupMembersUnderLock(groupId))
             {
                 return ErrorCode.NonEmptyGroup;
             }
@@ -1683,7 +1709,7 @@ public sealed partial class InMemoryKafkaCluster
         lock (_gate)
         {
             var results = new Dictionary<TopicPartition, ErrorCode>(offsets.Count);
-            if (_consumerGroupMembers.TryGetValue(groupId, out Dictionary<string, ConsumerGroupMemberState>? members) && members.Count != 0)
+            if (HasConsumerGroupMembersUnderLock(groupId))
             {
                 foreach (TopicPartitionOffset offset in offsets)
                 {

@@ -1,6 +1,8 @@
 using Dekaf.Admin;
 using Dekaf.Consumer;
+using Dekaf.Errors;
 using Dekaf.Producer;
+using Dekaf.Protocol;
 using Dekaf.Testing;
 
 namespace Dekaf.Tests.Unit.Testing;
@@ -189,6 +191,103 @@ public sealed class InMemoryManualAssignmentGroupTests
         await Assert.That((await consume)!.Value.Partition).IsEqualTo(1);
     }
 
+    [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task Commit_WhileGroupHasMembers_ThrowsAndKeepsOffset(bool incremental, bool explicitOffsets)
+    {
+        InMemoryKafkaCluster cluster = CreateCluster();
+        await ProduceAsync(cluster, 0);
+        await using InMemoryConsumer<string, string> manual = CreateConsumer(cluster);
+        await using InMemoryConsumer<string, string> member = CreateConsumer(cluster);
+        AssignPartition(manual, s_first, incremental);
+        await manual.CommitAsync([new TopicPartitionOffset(Topic, 0, 0)]);
+        _ = await manual.ConsumeOneAsync(TimeSpan.Zero);
+        member.Subscribe(Topic);
+
+        GroupException? exception = await Assert.That(CommitAsync).Throws<GroupException>();
+
+        await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnknownMemberId);
+        await Assert.That(exception.GroupId).IsEqualTo(Group);
+        await Assert.That(exception.IsRetriable).IsFalse();
+        await Assert.That(cluster.GetCommittedOffset(Group, s_first)).IsEqualTo(0);
+
+        // The same commit succeeds after the last member leaves.
+        await member.CloseAsync();
+        await CommitAsync();
+        await Assert.That(cluster.GetCommittedOffset(Group, s_first)).IsEqualTo(1);
+
+        async Task CommitAsync()
+        {
+            if (explicitOffsets)
+            {
+                await manual.CommitAsync([new TopicPartitionOffset(Topic, 0, 1)]);
+            }
+            else
+            {
+                await manual.CommitAsync();
+            }
+        }
+    }
+
+    [Test]
+    public async Task CommitWithoutOffsets_WhileGroupHasMembers_Succeeds()
+    {
+        InMemoryKafkaCluster cluster = CreateCluster();
+        await using InMemoryConsumer<string, string> manual = CreateConsumer(cluster);
+        await using InMemoryConsumer<string, string> member = CreateConsumer(cluster);
+        manual.Assign(s_first);
+        member.Subscribe(Topic);
+
+        await manual.CommitAsync();
+        await manual.CommitAsync([]);
+
+        await Assert.That(cluster.GetCommittedOffset(Group, s_first)).IsNull();
+    }
+
+    [Test]
+    [Arguments(OffsetStoreTiming.OnDelivery)]
+    [Arguments(OffsetStoreTiming.AfterProcessing)]
+    public async Task AutomaticAndCloseCommit_WhileGroupHasMembers_AreIgnored(OffsetStoreTiming timing)
+    {
+        InMemoryKafkaCluster cluster = CreateCluster();
+        await ProduceAsync(cluster, 0);
+        await ProduceAsync(cluster, 0);
+        await using InMemoryConsumer<string, string> automatic = CreateConsumer(
+            cluster, mode: OffsetCommitMode.Auto, timing: timing);
+        await using InMemoryConsumer<string, string> member = CreateConsumer(cluster);
+        automatic.Assign(s_first);
+        member.Subscribe(Topic);
+
+        await Assert.That((await automatic.ConsumeOneAsync(TimeSpan.Zero))!.Value.Offset).IsEqualTo(0);
+        await Assert.That((await automatic.ConsumeOneAsync(TimeSpan.Zero))!.Value.Offset).IsEqualTo(1);
+        await Assert.That(cluster.GetCommittedOffset(Group, s_first)).IsNull();
+        await automatic.CloseAsync();
+
+        await Assert.That(cluster.GetCommittedOffset(Group, s_first)).IsNull();
+    }
+
+    [Test]
+    public async Task RejectedAutomaticCommit_IsCommittedOnCloseAfterMembersLeave()
+    {
+        InMemoryKafkaCluster cluster = CreateCluster();
+        await ProduceAsync(cluster, 0);
+        await ProduceAsync(cluster, 0);
+        await using InMemoryConsumer<string, string> automatic = CreateConsumer(cluster, mode: OffsetCommitMode.Auto);
+        await using InMemoryConsumer<string, string> member = CreateConsumer(cluster);
+        automatic.Assign(s_first);
+        member.Subscribe(Topic);
+        _ = await automatic.ConsumeOneAsync(TimeSpan.Zero);
+        _ = await automatic.ConsumeOneAsync(TimeSpan.Zero);
+        await member.CloseAsync();
+
+        await automatic.CloseAsync();
+
+        await Assert.That(cluster.GetCommittedOffset(Group, s_first)).IsEqualTo(1);
+    }
+
     private static InMemoryKafkaCluster CreateCluster()
     {
         var cluster = new InMemoryKafkaCluster();
@@ -199,14 +298,16 @@ public sealed class InMemoryManualAssignmentGroupTests
     private static InMemoryConsumer<string, string> CreateConsumer(
         InMemoryKafkaCluster cluster,
         string? memberId = null,
-        OffsetCommitMode mode = OffsetCommitMode.Manual)
+        OffsetCommitMode mode = OffsetCommitMode.Manual,
+        OffsetStoreTiming timing = OffsetStoreTiming.AfterProcessing)
     {
         return new(cluster, new InMemoryConsumerOptions
         {
             GroupId = Group,
             MemberId = memberId,
             AutoOffsetReset = AutoOffsetReset.Earliest,
-            OffsetCommitMode = mode
+            OffsetCommitMode = mode,
+            OffsetStoreTiming = timing
         });
     }
 

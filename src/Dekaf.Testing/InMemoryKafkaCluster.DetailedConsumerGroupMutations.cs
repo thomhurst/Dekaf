@@ -8,7 +8,7 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            if (_consumerGroupMembers.TryGetValue(groupId, out Dictionary<string, ConsumerGroupMemberState>? members) && members.Count != 0)
+            if (HasConsumerGroupMembersUnderLock(groupId))
             {
                 return ErrorCode.UnknownMemberId;
             }

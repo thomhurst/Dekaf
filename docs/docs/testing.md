@@ -145,8 +145,10 @@ As with `KafkaConsumer`, an exception other than cancellation thrown by a callba
 does not stop consumption. Removing the member through the admin client reports its partitions
 to `OnPartitionsLostAsync`. Manual assignment does not invoke the listener.
 
-A consumer that calls `Assign` or `IncrementalAssign` does not join its group, as in Kafka. It can still commit
-offsets to the group, and several consumers can read the same partition.
+A consumer that calls `Assign` or `IncrementalAssign` does not join its group, as in Kafka. Several
+consumers can read the same partition. It can commit offsets only while the group has no members. Otherwise
+`CommitAsync` throws `GroupException` with `ErrorCode.UnknownMemberId`, and automatic commits and the commit on
+close are ignored.
 
 ```csharp
 using Dekaf.Testing;
