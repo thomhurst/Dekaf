@@ -267,7 +267,8 @@ public sealed partial class ShareConsumerRenewalTests
             : new MalformedPreparer(kind == FailingDeserializer.FailedPreparation);
     }
 
-    private static CapturingConnection FailureConnection((string Key, string Value)[] records, int recordsPerBatch = int.MaxValue)
+    private static CapturingConnection FailureConnection(
+        (string Key, string Value)[] records, int recordsPerBatch = int.MaxValue, int offsetStep = 1)
     {
         var buffer = new ArrayBufferWriter<byte>();
         long baseOffset = 42L;
@@ -276,10 +277,10 @@ public sealed partial class ShareConsumerRenewalTests
             using var batch = new RecordBatch
             {
                 BaseOffset = baseOffset,
-                LastOffsetDelta = chunk.Length - 1,
+                LastOffsetDelta = (chunk.Length * offsetStep) - 1,
                 Records = chunk.Select((record, index) => new Record
                 {
-                    OffsetDelta = index,
+                    OffsetDelta = index * offsetStep,
                     Key = Encoding.UTF8.GetBytes(record.Key),
                     Value = Encoding.UTF8.GetBytes(record.Value),
                     Headers = [new Header("test", "header"u8.ToArray())],
@@ -287,7 +288,7 @@ public sealed partial class ShareConsumerRenewalTests
                 }).ToList()
             };
             batch.Write(buffer);
-            baseOffset += chunk.Length;
+            baseOffset += chunk.Length * offsetStep;
         }
 
         return new CapturingConnection(ApiKey.ShareFetch, 2, includeShareAcknowledge: true)
@@ -307,7 +308,7 @@ public sealed partial class ShareConsumerRenewalTests
                         AcquiredRecords = [new ShareFetchAcquiredRecords
                         {
                             FirstOffset = 42,
-                            LastOffset = 42 + records.Length - 1,
+                            LastOffset = 42 + (records.Length * offsetStep) - 1,
                             DeliveryCount = 1
                         }]
                     }]

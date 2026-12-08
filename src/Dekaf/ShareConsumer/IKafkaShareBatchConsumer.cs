@@ -16,7 +16,15 @@ public interface IKafkaShareBatchConsumer<TKey, TValue> : IKafkaShareConsumer<TK
     /// dispositions must be set on the batch before its lease ends; CommitAsync can run afterwards.
     /// MaxPollRecords limits each fetch request. Batch-optimized acquisition can exceed that
     /// budget; this stream delivers all acquired records from every broker before fetching again.
+    /// Batches left unread when the loop ends early or is cancelled are returned by the next call. Their
+    /// acquisition locks keep running, and closing or unsubscribing releases them.
     /// </remarks>
+    /// <exception cref="Dekaf.Errors.RecordDeserializationException">
+    /// The key or value of a record cannot be deserialized. The records before it were returned first. The record is
+    /// released for redelivery, unless
+    /// <see cref="ShareConsumerDeserializationExtensions.Acknowledge{TKey, TValue}(IKafkaShareConsumer{TKey, TValue}, Dekaf.Errors.RecordDeserializationException, AcknowledgeType)"/>
+    /// sets another outcome before the next poll or commit. Poll again to continue with the records after it.
+    /// </exception>
     IAsyncEnumerable<ShareConsumeBatch<TKey, TValue>> PollBatchesAsync(CancellationToken cancellationToken = default);
 }
 
