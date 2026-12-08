@@ -7,36 +7,9 @@ namespace Dekaf.Consumer;
 
 public sealed partial class KafkaConsumer<TKey, TValue>
 {
-    // One entry per assigned partition, replaced when a new ownership of it starts
-    // (StartOwnership/EndOwnership), so the fetch path only looks entries up.
+    // One entry per assigned partition, replaced when the partition is assigned again but kept
+    // while its position lookup is retried, so the fetch path only looks entries up.
     private readonly ConcurrentDictionary<TopicPartition, PartitionFetchState> _partitionFetchStates = new();
-
-    /// <summary>
-    /// Records a partition response without an error. Once per partition response. Returns the
-    /// state its records are counted in, or null when the partition was unassigned meanwhile.
-    /// </summary>
-    private PartitionFetchState? RecordPartitionFetchSuccess(
-        TopicPartition partition,
-        long visibleEndOffset,
-        bool hasRecords)
-    {
-        if (!_partitionFetchStates.TryGetValue(partition, out PartitionFetchState? state))
-        {
-            return null;
-        }
-
-        state.RecordSuccess(visibleEndOffset, hasRecords);
-        return state;
-    }
-
-    /// <summary>Records a partition error. Error path only.</summary>
-    private void RecordPartitionFetchFailure(TopicPartition partition)
-    {
-        if (_partitionFetchStates.TryGetValue(partition, out PartitionFetchState? state))
-        {
-            state.RecordFailure();
-        }
-    }
 
     /// <summary>
     /// Records a failed fetch request for every partition it carried, except those unassigned,

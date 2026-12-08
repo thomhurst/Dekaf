@@ -4,7 +4,7 @@ namespace Dekaf.Consumer;
 
 /// <summary>
 /// What the fetch path records about one assigned partition for the per-partition gauges. One
-/// instance per partition ownership: a fetch that outlives its ownership releases its records
+/// instance per assignment of the partition: a fetch that outlives it releases its records
 /// from the instance it was counted in, never from the next owner's.
 /// </summary>
 /// <remarks>

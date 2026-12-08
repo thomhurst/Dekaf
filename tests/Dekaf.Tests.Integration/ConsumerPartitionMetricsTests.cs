@@ -15,11 +15,13 @@ public sealed class ConsumerPartitionMetricsTests(KafkaTestContainer kafka) : Ka
     public async Task StalledConsumer_ReportsAFullBufferAndTheCommittedOffset()
     {
         const int TotalMessages = 4_000;
+        const int MaxPartitionFetchBytes = 64 * 1024;
         string topic = await KafkaContainer.CreateTestTopicAsync();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithBatchSize(16 * 1024)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cts.Token);
         string value = new('x', 1_000);
@@ -37,7 +39,7 @@ public sealed class ConsumerPartitionMetricsTests(KafkaTestContainer kafka) : Ka
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithOffsetCommitMode(OffsetCommitMode.Manual)
             .WithQueuedMaxMessagesKbytes(256)
-            .WithMaxPartitionFetchBytes(64 * 1024)
+            .WithMaxPartitionFetchBytes(MaxPartitionFetchBytes)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cts.Token);
         consumer.Subscribe(topic);
@@ -50,7 +52,8 @@ public sealed class ConsumerPartitionMetricsTests(KafkaTestContainer kafka) : Ka
 
         await consumer.CommitAsync([new TopicPartitionOffset(topic, 0, 1)], cts.Token);
 
-        // The consumer is no longer polled: prefetch fills the buffer, then stops.
+        // The consumer is no longer polled: prefetch fills the buffer, then stops. More than two
+        // fetches' worth of bytes shows that it kept fetching after the first response.
         var samples = new ConcurrentDictionary<string, double>();
         using MeterListener listener = CreateListener(topic, samples);
         double bufferedRecords = -1;
@@ -60,12 +63,12 @@ public sealed class ConsumerPartitionMetricsTests(KafkaTestContainer kafka) : Ka
             await Task.Delay(200, cts.Token);
             listener.RecordObservableInstruments();
             double current = samples[Prefix + "buffered_records"];
-            unchanged = current > 0 && current == bufferedRecords ? unchanged + 1 : 0;
+            bool filled = samples[Prefix + "buffered_bytes"] > 2 * MaxPartitionFetchBytes;
+            unchanged = filled && current == bufferedRecords ? unchanged + 1 : 0;
             bufferedRecords = current;
         }
 
         await Assert.That(bufferedRecords).IsLessThan(TotalMessages);
-        await Assert.That(samples[Prefix + "buffered_bytes"]).IsGreaterThan(0);
         await Assert.That(samples[Prefix + "fetch_state"]).IsEqualTo(1);
         await Assert.That(samples[Prefix + "committed_offset"]).IsEqualTo(1);
         await Assert.That(samples[Prefix + "leader_id"]).IsGreaterThanOrEqualTo(0);

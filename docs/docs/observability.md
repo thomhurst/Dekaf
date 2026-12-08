@@ -143,8 +143,8 @@ These gauges explain why a partition's lag grows: whether fetched records wait f
 |------------|------|-------------|------------------|
 | `dekaf.consumer.partition.fetch_state` | `1` | Fetch state code, see the table below | `fetch_state` |
 | `dekaf.consumer.partition.time_since_last_fetch` | `s` | Time since a fetch last returned records, or since the assignment when none has. It also grows while a partition has no new records, so read it together with the lag or the fetch state | none |
-| `dekaf.consumer.partition.buffered_records` | `{record}` | Fetched records not yet delivered. A fetched batch counts in full until its last record is consumed, and transaction markers and aborted records count too | `fetchq_cnt` |
-| `dekaf.consumer.partition.buffered_bytes` | `By` | Size of those records as received from the broker (compressed) | `fetchq_size` |
+| `dekaf.consumer.partition.buffered_records` | `{record}` | Fetched records not yet delivered. All records one fetch returned for the partition count until the last of them is consumed, even when they span several batches. Transaction markers and aborted records count too | `fetchq_cnt` |
+| `dekaf.consumer.partition.buffered_bytes` | `By` | Size of those records as received from the broker (compressed). It also drops only when the last record of a fetch is consumed | `fetchq_size` |
 | `dekaf.consumer.partition.committed_offset` | `{offset}` | Last committed offset this consumer knows: its latest successful commit, or before that the group offset it read when the partition was assigned. Not reported before either. Commits by other clients or in a transaction are not seen | `committed_offset` |
 | `dekaf.consumer.partition.leader_id` | `1` | Broker ID of the partition leader, `-1` when none is available | `leader` |
 

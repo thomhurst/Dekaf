@@ -3644,6 +3644,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     cancellationToken)
                 .ConfigureAwait(false);
 
+            // Only the gauge: a manual assignment may have kept these partitions, and their live
+            // stored offsets are its own.
+            foreach (TopicPartitionOffset offset in offsets)
+            {
+                RecordPartitionCommit(new TopicPartition(offset.Topic, offset.Partition), offset.Offset);
+            }
+
             RemoveCommittedDepartingOffsets(state, offsets, vouched);
             if (state.StoredRecordCounts is { } committedRecordCounts)
             {
@@ -6551,6 +6558,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     foreach (FetchResponsePartition partitionResponse in topicResponse.Partitions)
                     {
                         var tp = new TopicPartition(topic, partitionResponse.PartitionIndex);
+
+                        // Before the stale check: if the partition is reassigned after the lookup, this response
+                        // updates the old assignment's state. Once per partition response.
+                        _partitionFetchStates.TryGetValue(tp, out PartitionFetchState? fetchState);
                         if (ShouldDropStaleFetchPartition(tp, fetchBufferEpoch))
                         {
                             continue;
@@ -6567,7 +6578,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                         if (partitionResponse.RecordParseError is { } parseError)
                         {
-                            RecordPartitionFetchFailure(tp);
+                            fetchState?.RecordFailure();
                             pendingItems.Add(PendingFetchData.CreateError(
                                 topic,
                                 partitionResponse.PartitionIndex,
@@ -6594,7 +6605,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                         if (partitionResponse.ErrorCode != ErrorCode.None)
                         {
-                            RecordPartitionFetchFailure(tp);
+                            fetchState?.RecordFailure();
                             _stuckFetchPositionTracker.Reset(tp);
                             PendingFetchData? partitionError = null;
                             if (partitionResponse.ErrorCode == ErrorCode.OffsetOutOfRange)
@@ -6653,8 +6664,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                         // Cache Records reference to avoid repeated Volatile.Read from the pool guard
                         IReadOnlyList<RecordBatch>? records = partitionResponse.Records;
-                        PartitionFetchState? fetchState = RecordPartitionFetchSuccess(
-                            tp, visibleEndOffset, hasRecords: records is { Count: > 0 });
+                        fetchState?.RecordSuccess(visibleEndOffset, hasRecords: records is { Count: > 0 });
 
                         if (records is { Count: > 0 })
                         {
@@ -10725,7 +10735,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private void StartOwnership(TopicPartition partition, long generation)
     {
         _ownershipStartGenerations[partition] = generation;
-        _partitionFetchStates[partition] = new PartitionFetchState();
+        _partitionFetchStates.GetOrAdd(partition, static _ => new PartitionFetchState());
         WriteLatestOwnershipChange(generation);
     }
 
@@ -13777,7 +13787,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                     lock (_snapshotStateGate)
                     {
-                        PublishAssignmentSnapshotCore(newPartitions);
+                        PublishAssignmentSnapshotCore(newPartitions, reassignedPartitions);
                         AfterAssignmentSyncPublishedForTest?.Invoke(this);
 
                         // Position initialization replaces whatever was stored for a partition
@@ -14719,10 +14729,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// </summary>
     private void PublishAssignmentSnapshot()
     {
-        PublishAssignmentSnapshotCore(reassignedPartitions: null);
+        PublishAssignmentSnapshotCore(initializedPartitions: null, reassignedPartitions: null);
     }
 
-    private void PublishAssignmentSnapshotCore(IReadOnlyCollection<TopicPartition>? reassignedPartitions)
+    /// <param name="initializedPartitions">Partitions whose position is initialized after this call.</param>
+    /// <param name="reassignedPartitions">Those of them that were revoked and assigned again.</param>
+    private void PublishAssignmentSnapshotCore(
+        IReadOnlyCollection<TopicPartition>? initializedPartitions,
+        HashSet<TopicPartition>? reassignedPartitions)
     {
         var assignmentSnapshot = new HashSet<TopicPartition>(_assignment);
         lock (_snapshotStateGate)
@@ -14760,13 +14774,20 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 _watermarks.TryRemove(partition, out _);
             }
 
-            if (reassignedPartitions is not null)
+            if (initializedPartitions is not null)
             {
-                foreach (TopicPartition partition in reassignedPartitions)
+                foreach (TopicPartition partition in initializedPartitions)
                 {
                     if (!assignmentSnapshot.Contains(partition))
                     {
                         continue;
+                    }
+
+                    // A retried position lookup is still the same assignment to the gauges: the
+                    // time since the last fetch keeps growing.
+                    if (reassignedPartitions is not null && reassignedPartitions.Contains(partition))
+                    {
+                        _partitionFetchStates[partition] = new PartitionFetchState();
                     }
 
                     StartOwnership(partition, ownershipStart);
@@ -15666,6 +15687,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 foreach (FetchResponsePartition partitionResponse in topicResponse.Partitions)
                 {
                     var tp = new TopicPartition(topic, partitionResponse.PartitionIndex);
+
+                    // Before the stale check: if the partition is reassigned after the lookup, this response
+                    // updates the old assignment's state. Once per partition response.
+                    _partitionFetchStates.TryGetValue(tp, out PartitionFetchState? fetchState);
                     if (ShouldDropStaleFetchPartition(tp, fetchBufferEpoch))
                     {
                         continue;
@@ -15682,7 +15707,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                     if (partitionResponse.RecordParseError is { } parseError)
                     {
-                        RecordPartitionFetchFailure(tp);
+                        fetchState?.RecordFailure();
                         pendingItems ??= ConsumerFetchPools.RentPendingFetchDataList();
                         pendingItems.Add(PendingFetchData.CreateError(
                             topic,
@@ -15710,7 +15735,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                     if (partitionResponse.ErrorCode != ErrorCode.None)
                     {
-                        RecordPartitionFetchFailure(tp);
+                        fetchState?.RecordFailure();
                         _stuckFetchPositionTracker.Reset(tp);
                         PendingFetchData? partitionError = null;
                         if (partitionResponse.ErrorCode == ErrorCode.OffsetOutOfRange)
@@ -15770,8 +15795,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                     // Cache Records reference to avoid repeated Volatile.Read from the pool guard
                     IReadOnlyList<RecordBatch>? records = partitionResponse.Records;
-                    PartitionFetchState? fetchState = RecordPartitionFetchSuccess(
-                        tp, visibleEndOffset, hasRecords: records is { Count: > 0 });
+                    fetchState?.RecordSuccess(visibleEndOffset, hasRecords: records is { Count: > 0 });
 
                     if (records is { Count: > 0 })
                     {
