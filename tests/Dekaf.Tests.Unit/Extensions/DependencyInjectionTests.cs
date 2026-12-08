@@ -573,6 +573,7 @@ public class DependencyInjectionTests
             ["Aspire:Confluent:Kafka:Producer:Config:BatchSize"] = "65536",
             ["Aspire:Confluent:Kafka:Producer:Config:QueueBufferingMaxKbytes"] = "2048",
             ["Aspire:Confluent:Kafka:Producer:Config:MessageTimeoutMs"] = "45000",
+            ["Aspire:Confluent:Kafka:Producer:Config:TopicMetadataPropagationMaxMs"] = "9000",
             ["Aspire:Confluent:Kafka:Producer:Config:MessageSendMaxRetries"] = "12",
             ["Aspire:Confluent:Kafka:Producer:Config:MaxInFlight"] = "3",
             ["Aspire:Confluent:Kafka:Producer:Config:CompressionType"] = "Zstd",
@@ -605,6 +606,7 @@ public class DependencyInjectionTests
         await Assert.That(options.BatchSize).IsEqualTo(65536);
         await Assert.That(options.BufferMemory).IsEqualTo(2UL * 1024 * 1024);
         await Assert.That(options.DeliveryTimeoutMs).IsEqualTo(45000);
+        await Assert.That(options.TopicMetadataPropagationTimeoutMs).IsEqualTo(9000);
         await Assert.That(options.Retries).IsEqualTo(12);
         await Assert.That(options.MaxInFlightRequestsPerConnection).IsEqualTo(3);
         await Assert.That(options.CompressionType).IsEqualTo(CompressionType.Zstd);
@@ -2533,6 +2535,7 @@ public class DependencyInjectionTests
             ["Kafka:Producers:Orders:RetryBackoffMs"] = "25",
             ["Kafka:Producers:Orders:RetryBackoffMaxMs"] = "250",
             ["Kafka:Producers:Orders:MaxBlockMs"] = "1000",
+            ["Kafka:Producers:Orders:TopicMetadataPropagationTimeoutMs"] = "500",
             ["Kafka:Producers:Orders:DeliveryLatencyTargetMs"] = "17",
             ["Kafka:Producers:Orders:DeliveryTimeoutMs"] = "4000",
             ["Kafka:Producers:Orders:RequestTimeoutMs"] = "3000",
@@ -2593,6 +2596,7 @@ public class DependencyInjectionTests
         await Assert.That(options.RetryBackoffMs).IsEqualTo(25);
         await Assert.That(options.RetryBackoffMaxMs).IsEqualTo(250);
         await Assert.That(options.MaxBlockMs).IsEqualTo(1000);
+        await Assert.That(options.TopicMetadataPropagationTimeoutMs).IsEqualTo(500);
         await Assert.That(options.DeliveryLatencyTargetMs).IsEqualTo(17);
         await Assert.That(options.EnableTwoPhaseCommit).IsFalse();
         await Assert.That(options.InlineTransactionCompletions).IsTrue();

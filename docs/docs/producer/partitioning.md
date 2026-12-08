@@ -151,7 +151,9 @@ var partitionCount = partitions.Count;
 leader epoch, replicas, in-sync replicas, and offline replicas. Cached metadata completes
 synchronously. When the topic is absent from cache, Dekaf refreshes metadata over the network;
 the caller's cancellation token and producer `MaxBlockMs` both bound that work. Unknown topics
-therefore wait for metadata until cancellation or `MaxBlockMs` expires.
+therefore wait for metadata until cancellation or `MaxBlockMs` expires, and then fail with
+`ErrorCode.UnknownTopicOrPartition`. `WithTopicMetadataPropagationTimeout` shortens this wait for
+produce calls only.
 
 The snapshot reflects the latest metadata accepted by the producer. Dekaf refreshes metadata
 in the background and after routing failures, but a cache hit can briefly describe the prior

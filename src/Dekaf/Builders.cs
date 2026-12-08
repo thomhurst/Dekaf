@@ -71,6 +71,7 @@ public sealed class ProducerBuilder<TKey, TValue>
     private Microsoft.Extensions.Logging.ILoggerFactory? _loggerFactory;
     private ulong? _bufferMemory;
     private int? _maxBlockMs;
+    private int? _topicMetadataPropagationTimeoutMs;
     private int? _deliveryLatencyTargetMs;
     private MetadataRecoveryStrategy _metadataRecoveryStrategy = MetadataRecoveryStrategy.Rebootstrap;
     private bool _metadataClusterCheckEnabled = true;
@@ -232,6 +233,35 @@ public sealed class ProducerBuilder<TKey, TValue>
         ArgumentOutOfRangeException.ThrowIfGreaterThan(maxBlock.TotalMilliseconds, int.MaxValue, nameof(maxBlock));
 
         _maxBlockMs = (int)maxBlock.TotalMilliseconds;
+        return this;
+    }
+
+    /// <summary>
+    /// Sets the maximum time a produce call waits for a topic that brokers report as missing before
+    /// it fails with <see cref="Protocol.ErrorCode.UnknownTopicOrPartition"/>.
+    /// </summary>
+    /// <param name="timeout">
+    /// The maximum wait. Must be at least one millisecond, or <see cref="TimeSpan.Zero"/> to fail on the
+    /// first answer that the topic is missing.
+    /// </param>
+    /// <remarks>
+    /// <para>
+    /// Equivalent to librdkafka's <c>topic.metadata.propagation.max.ms</c>. By default a missing topic
+    /// is waited for until <see cref="WithMaxBlock"/> expires, which also caps this wait. Buffer
+    /// backpressure and an unreachable cluster are bounded by <see cref="WithMaxBlock"/> alone.
+    /// </para>
+    /// </remarks>
+    public ProducerBuilder<TKey, TValue> WithTopicMetadataPropagationTimeout(TimeSpan timeout)
+    {
+        // Zero fails on the first missing-topic answer, so a positive value must not truncate to 0 ms.
+        if (timeout != TimeSpan.Zero && timeout < TimeSpan.FromMilliseconds(1))
+        {
+            throw new ArgumentOutOfRangeException(nameof(timeout), "Topic metadata propagation timeout must be zero or at least one millisecond");
+        }
+
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout.TotalMilliseconds, int.MaxValue, nameof(timeout));
+
+        _topicMetadataPropagationTimeoutMs = (int)timeout.TotalMilliseconds;
         return this;
     }
 
@@ -1625,6 +1655,7 @@ public sealed class ProducerBuilder<TKey, TValue>
             RetryBackoffMs = _retryBackoffMs,
             RetryBackoffMaxMs = _retryBackoffMaxMs,
             MaxBlockMs = _maxBlockMs ?? 60000, // 60 seconds default
+            TopicMetadataPropagationTimeoutMs = _topicMetadataPropagationTimeoutMs,
             DeliveryLatencyTargetMs = _deliveryLatencyTargetMs ?? 10,
             DeliveryTimeoutMs = deliveryTimeoutMs,
             RequestTimeoutMs = requestTimeoutMs,

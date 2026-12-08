@@ -42,7 +42,7 @@ public sealed class BuilderMillisecondTimeoutTests
     }
 
     [Test]
-    public async Task DurationsThatZeroDisables_OutsideMillisecondRange_Throw()
+    public async Task DurationsThatAllowZero_OutsideMillisecondRange_Throw()
     {
         ProducerBuilder<string, string> producer = Kafka.CreateProducer<string, string>();
 
@@ -50,6 +50,7 @@ public sealed class BuilderMillisecondTimeoutTests
         {
             await Assert.That(() => producer.WithDeliveryLatencyTarget(value)).Throws<ArgumentOutOfRangeException>();
             await Assert.That(() => producer.WithPartitionerAvailabilityTimeout(value)).Throws<ArgumentOutOfRangeException>();
+            await Assert.That(() => producer.WithTopicMetadataPropagationTimeout(value)).Throws<ArgumentOutOfRangeException>();
         }
     }
 
@@ -78,18 +79,20 @@ public sealed class BuilderMillisecondTimeoutTests
     [Arguments(0)]
     [Arguments(1)]
     [Arguments(int.MaxValue)]
-    public async Task Producer_DurationsThatZeroDisables_ValidBoundary_SetsOptions(int milliseconds)
+    public async Task Producer_DurationsThatAllowZero_ValidBoundary_SetsOptions(int milliseconds)
     {
         var value = TimeSpan.FromMilliseconds(milliseconds);
         await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithDeliveryLatencyTarget(value)
             .WithPartitionerAvailabilityTimeout(value)
+            .WithTopicMetadataPropagationTimeout(value)
             .Build();
 
         ProducerOptions options = GetOptions<ProducerOptions>(producer);
         await Assert.That(options.DeliveryLatencyTargetMs).IsEqualTo(milliseconds);
         await Assert.That(options.PartitionerAvailabilityTimeoutMs).IsEqualTo(milliseconds);
+        await Assert.That(options.TopicMetadataPropagationTimeoutMs).IsEqualTo(milliseconds);
     }
 
     [Test]

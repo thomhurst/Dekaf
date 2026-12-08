@@ -283,6 +283,18 @@ public class ProducerOptionsDefaultsTests
     }
 
     [Test]
+    public async Task TopicMetadataPropagationTimeoutMs_DefaultsToNull_AndRejectsNegative()
+    {
+        ProducerOptions options = CreateOptions();
+        await Assert.That(options.TopicMetadataPropagationTimeoutMs).IsNull();
+        await Assert.That(() => new ProducerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            TopicMetadataPropagationTimeoutMs = -1
+        }).Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
     public async Task SocketSendBufferBytes_DefaultsTo_0()
     {
         ProducerOptions options = CreateOptions();

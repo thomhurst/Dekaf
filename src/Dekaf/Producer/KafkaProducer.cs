@@ -197,14 +197,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             topicInfo = await _metadataManager.GetTopicMetadataForInspectionAsync(topic, timeoutCts.Token)
                 .ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            var configured = TimeSpan.FromMilliseconds(_options.MaxBlockMs);
-            throw new KafkaTimeoutException(
-                TimeoutKind.Metadata,
-                configured,
-                configured,
-                $"Failed to fetch metadata for topic '{topic}' within max.block.ms ({_options.MaxBlockMs}ms).");
+            throw CreateMetadataTimeoutException(topic, ex);
         }
 
         if (topicInfo is null)
@@ -3035,8 +3030,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         timeoutCts.CancelAfter(_options.MaxBlockMs);
         try
         {
-            TopicInfo? topicInfo = await _metadataManager.GetTopicMetadataAsync(topic, timeoutCts.Token)
-                .ConfigureAwait(false);
+            TopicInfo? topicInfo = await _metadataManager.GetTopicMetadataAsync(
+                topic, _options.TopicMetadataPropagationTimeoutMs, timeoutCts.Token).ConfigureAwait(false);
             if (topicInfo is null)
             {
                 throw new ProduceException($"Topic '{topic}' not found") { Topic = topic };
@@ -3057,6 +3052,47 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
             throw CreateMetadataTimeoutProduceException(topic, ex);
+        }
+        catch (MissingTopicException)
+        {
+            throw new ProduceException(
+                ErrorCode.UnknownTopicOrPartition,
+                TopicPropagationTimeoutMessage(topic),
+                isRetriable: false)
+            {
+                Topic = topic
+            };
+        }
+    }
+
+    /// <summary>
+    /// Metadata-miss lookup of the fire-and-forget paths, bounded by max.block.ms and the topic
+    /// metadata propagation timeout. Both expiries surface as <see cref="KafkaTimeoutException"/>,
+    /// the type those paths propagate to the caller instead of logging.
+    /// </summary>
+    private async ValueTask<TopicInfo?> GetTopicForFireAsync(string topic)
+    {
+        using var timeoutCts = new CancellationTokenSource(_options.MaxBlockMs);
+        try
+        {
+            return await _metadataManager.GetTopicMetadataAsync(
+                topic, _options.TopicMetadataPropagationTimeoutMs, timeoutCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException ex)
+        {
+            throw CreateMetadataTimeoutException(topic, ex);
+        }
+        catch (MissingTopicException)
+        {
+            // Only thrown when the option is set.
+            var configured = TimeSpan.FromMilliseconds(_options.TopicMetadataPropagationTimeoutMs.GetValueOrDefault());
+            throw new KafkaTimeoutException(
+                TimeoutKind.Metadata,
+                configured,
+                configured,
+                ErrorCode.UnknownTopicOrPartition,
+                TopicPropagationTimeoutMessage(topic),
+                isRetriable: false);
         }
     }
 
@@ -6547,10 +6583,23 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// <summary>
     /// The max.block.ms metadata wait expired. The metadata manager reports the last transport
     /// failure it retried through as the cancellation's inner exception, so the caller can see
-    /// why the cluster was unreachable rather than only that the wait timed out.
+    /// why the cluster was unreachable rather than only that the wait timed out. A topic that
+    /// brokers still reported missing is reported by error code instead. That failure is not
+    /// retriable, so a configured retry policy does not repeat a wait that already used its budget.
     /// </summary>
     private ProduceException CreateMetadataTimeoutProduceException(string topic, OperationCanceledException timeout)
     {
+        if (timeout.InnerException is MissingTopicException)
+        {
+            return new ProduceException(
+                ErrorCode.UnknownTopicOrPartition,
+                MissingTopicMetadataTimeoutMessage(topic),
+                isRetriable: false)
+            {
+                Topic = topic
+            };
+        }
+
         string message = MetadataTimeoutMessage(topic) + " Ensure the topic exists and the Kafka cluster is reachable.";
         return timeout.InnerException is { } cause
             ? new ProduceException(message, cause) { Topic = topic }
@@ -6560,6 +6609,17 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     private KafkaTimeoutException CreateMetadataTimeoutException(string topic, OperationCanceledException timeout)
     {
         var configured = TimeSpan.FromMilliseconds(_options.MaxBlockMs);
+        if (timeout.InnerException is MissingTopicException)
+        {
+            return new KafkaTimeoutException(
+                TimeoutKind.Metadata,
+                configured,
+                configured,
+                ErrorCode.UnknownTopicOrPartition,
+                MissingTopicMetadataTimeoutMessage(topic),
+                isRetriable: false);
+        }
+
         string message = MetadataTimeoutMessage(topic);
         return timeout.InnerException is { } cause
             ? new KafkaTimeoutException(TimeoutKind.Metadata, configured, configured, message, cause)
@@ -6569,6 +6629,17 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     private string MetadataTimeoutMessage(string topic)
     {
         return $"Failed to fetch metadata for topic '{topic}' within max.block.ms ({_options.MaxBlockMs}ms).";
+    }
+
+    private string MissingTopicMetadataTimeoutMessage(string topic)
+    {
+        return MetadataTimeoutMessage(topic) + " Brokers still reported that the topic does not exist.";
+    }
+
+    private string TopicPropagationTimeoutMessage(string topic)
+    {
+        return $"Brokers still reported that topic '{topic}' does not exist after the topic metadata propagation timeout " +
+            $"({_options.TopicMetadataPropagationTimeoutMs}ms).";
     }
 
     /// <summary>
@@ -7220,19 +7291,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // fetch is pending rejects this record at the append commit point.
         try
         {
-            using var timeoutCts = new CancellationTokenSource(_options.MaxBlockMs);
-
-            TopicInfo? topicInfo;
-            try
-            {
-                topicInfo = await _metadataManager.GetTopicMetadataAsync(message.Topic, timeoutCts.Token)
-                    .ConfigureAwait(false);
-            }
-            catch (OperationCanceledException ex)
-            {
-                throw CreateMetadataTimeoutException(message.Topic, ex);
-            }
-
+            TopicInfo? topicInfo = await GetTopicForFireAsync(message.Topic).ConfigureAwait(false);
             if (topicInfo is null || topicInfo.PartitionCount == 0)
             {
                 Exception ex = NoUsablePartitionsException(message.Topic, topicInfo);
@@ -7324,19 +7383,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // fetch is pending rejects this record at the append commit point.
         try
         {
-            using var timeoutCts = new CancellationTokenSource(_options.MaxBlockMs);
-
-            TopicInfo? topicInfo;
-            try
-            {
-                topicInfo = await _metadataManager.GetTopicMetadataAsync(message.Topic, timeoutCts.Token)
-                    .ConfigureAwait(false);
-            }
-            catch (OperationCanceledException ex)
-            {
-                throw CreateMetadataTimeoutException(message.Topic, ex);
-            }
-
+            TopicInfo? topicInfo = await GetTopicForFireAsync(message.Topic).ConfigureAwait(false);
             if (topicInfo is null || topicInfo.PartitionCount == 0)
             {
                 throw NoUsablePartitionsException(message.Topic, topicInfo);
@@ -8362,16 +8409,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             if (!TryGetCachedTopicInfo(message.Topic, cache, out topicInfo) &&
                 !_metadataManager.TryGetCachedTopicMetadata(message.Topic, out topicInfo))
             {
-                using var timeoutCts = new CancellationTokenSource(_options.MaxBlockMs);
-                try
-                {
-                    topicInfo = await _metadataManager.GetTopicMetadataAsync(message.Topic, timeoutCts.Token)
-                        .ConfigureAwait(false);
-                }
-                catch (OperationCanceledException ex)
-                {
-                    throw CreateMetadataTimeoutException(message.Topic, ex);
-                }
+                topicInfo = await GetTopicForFireAsync(message.Topic).ConfigureAwait(false);
             }
 
             if (topicInfo is null || topicInfo.PartitionCount == 0)

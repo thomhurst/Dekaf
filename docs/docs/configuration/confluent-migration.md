@@ -182,7 +182,7 @@ TLS properties require `SecurityProtocol=Ssl` or `SaslSsl`. SASL properties requ
 
 | Status | Properties or behavior |
 | --- | --- |
-| Translated | `Acks`, `BatchSize`, `CompressionLevel`, `CompressionType`, `EnableIdempotence`, `LingerMs`, `MaxInFlight`, `MessageMaxBytes`, `MessageSendMaxRetries`, `MessageTimeoutMs`, `Partitioner`, `QueueBufferingMaxKbytes`, `RequestTimeoutMs`, `TransactionTimeoutMs`, `TransactionalId` |
+| Translated | `Acks`, `BatchSize`, `CompressionLevel`, `CompressionType`, `EnableIdempotence`, `LingerMs`, `MaxInFlight`, `MessageMaxBytes`, `MessageSendMaxRetries`, `MessageTimeoutMs`, `Partitioner`, `QueueBufferingMaxKbytes`, `RequestTimeoutMs`, `TopicMetadataPropagationMaxMs`, `TransactionTimeoutMs`, `TransactionalId` |
 | Native-only | Key/value serializers, producer interceptors, retry policy, presets, custom codecs, explicit partitioner implementations, and connection-pool controls |
 | Rejected property | Any producer property absent from the translated rows, including `EnableBackgroundPoll`, `QueueBufferingMaxMessages`, `DeliveryReportFields`, `EnableDeliveryReports`, `StatisticsIntervalMs`, and `Debug` |
 | Rejected value | `MessageTimeoutMs=0` (infinite), a fractional `LingerMs`, or a `CompressionType`/`Partitioner` enum without an exact Dekaf mapping |
@@ -191,6 +191,11 @@ TLS properties require `SecurityProtocol=Ssl` or `SaslSsl`. SASL properties requ
 request that reached the broker; `MessageTimeoutMs` still bounds the total time. A send that fails
 before the request is written, such as while a broker is unreachable, does not use up a retry.
 With `EnableIdempotence=true` it must be at least 1.
+
+`TopicMetadataPropagationMaxMs` limits how long a produce waits for a topic that brokers report as
+missing. Confluent defaults to 30 seconds; when the configuration omits it, Dekaf waits for up to
+`MaxBlockMs` (60 seconds by default). The produce then fails with `ErrorCode.UnknownTopicOrPartition`
+instead of Confluent's `Local_UnknownTopic`.
 
 Supported compression values are `None`, `Gzip`, `Snappy`, `Lz4`, and `Zstd`. Supported
 partitioner values are `Random`, `Consistent`, `ConsistentRandom`, `Murmur2`, `Murmur2Random`,
