@@ -613,7 +613,7 @@ public sealed class ConsumerRecordFilterTests
         initialized.SetValue(consumer, true);
         consumer.Assign(fetch.TopicPartition);
         GetFetchPositions(consumer)[fetch.TopicPartition] = 0;
-        GetPendingFetches(consumer).Enqueue(fetch);
+        EnqueuePendingFetch(consumer, fetch);
         return consumer;
     }
 
@@ -624,6 +624,14 @@ public sealed class ConsumerRecordFilterTests
             .GetField("_fetchPositions", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_fetchPositions field not found."))
         .GetValue(consumer)!;
+    }
+
+    private static void EnqueuePendingFetch(KafkaConsumer<string, string> consumer, PendingFetchData fetch)
+    {
+        MethodInfo method = typeof(KafkaConsumer<string, string>)
+            .GetMethod("EnqueuePendingFetch", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException("EnqueuePendingFetch method not found.");
+        method.Invoke(consumer, [fetch]);
     }
 
     private static Queue<PendingFetchData> GetPendingFetches(KafkaConsumer<string, string> consumer)

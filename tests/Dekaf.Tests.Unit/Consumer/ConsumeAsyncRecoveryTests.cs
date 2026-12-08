@@ -270,15 +270,14 @@ public sealed class ConsumeAsyncRecoveryTests
         var fetchPositions = (ConcurrentDictionary<TopicPartition, long>)fetchPositionsField.GetValue(consumer)!;
         fetchPositions[new TopicPartition(topic, partition)] = 0;
 
-        // Inject PendingFetchData into _pendingFetches queue
-        FieldInfo pendingFetchesField = typeof(KafkaConsumer<string, string>)
-            .GetField("_pendingFetches", BindingFlags.NonPublic | BindingFlags.Instance)
-            ?? throw new InvalidOperationException("_pendingFetches field not found — was it renamed?");
-        var pendingFetches = (Queue<PendingFetchData>)pendingFetchesField.GetValue(consumer)!;
+        // Queue the fetches as the read does, which also publishes the head fetch
+        MethodInfo enqueueMethod = typeof(KafkaConsumer<string, string>)
+            .GetMethod("EnqueuePendingFetch", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException("EnqueuePendingFetch method not found — was it renamed?");
 
         foreach (PendingFetchData fetch in fetches)
         {
-            pendingFetches.Enqueue(fetch);
+            enqueueMethod.Invoke(consumer, [fetch]);
         }
 
         return consumer;

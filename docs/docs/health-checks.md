@@ -66,6 +66,8 @@ Earlier descriptions claimed that a successful producer health check proved conn
 
 `AddDekafConsumerHealthCheck<TKey, TValue>()` evaluates consumer liveness and lag using its configured thresholds. A live group member with no assignment can be a healthy standby. See [Consumer Groups](./consumer/consumer-groups) and [Observability](./observability) for the related signals.
 
+The check can run while your application reads. It does not change the consumer's position or use its fetched records, with automatic or manual commits.
+
 ## Share consumer checks
 
 `AddDekafShareConsumerHealthCheck<TKey, TValue>()` reports Healthy while a share consumer is a stable member of its share group and its heartbeat is no older than three broker-directed heartbeat intervals. It reads a local status snapshot; it never polls, acquires, or acknowledges records. A share group can have more members than partitions, so an idle member is healthy.

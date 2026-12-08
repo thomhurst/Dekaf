@@ -299,9 +299,11 @@ consume method, has not completed.
 
 | | Calls |
 |---|---|
-| Safe during a read | `Pause`, `Resume`, `StoreOffset`, `StoreOffsets`, `CommitAsync(offsets)`, `GetCommittedOffsetAsync`, `GetCommittedOffsetsAsync`, `GetOffsetsForTimesAsync`, `GetWatermarkOffsets`, `QueryWatermarkOffsetsAsync`, and properties such as `Assignment` and `Paused` |
-| Safe during a read in auto-commit mode only | `GetCurrentLag`, `QueryCurrentLagAsync` |
-| Not safe during a read | Another read, `Subscribe`, `SubscribePattern`, `Unsubscribe`, `Assign`, `Unassign`, `IncrementalAssign`, `IncrementalUnassign`, `Seek`, `SeekToBeginning`, `SeekToEnd`, `SeekToTailAsync`, `GetPosition`, `CommitAsync()` without offsets, `CloseAsync`, `DisposeAsync` |
+| Safe during a read | `Pause`, `Resume`, `StoreOffset`, `StoreOffsets`, `CommitAsync(offsets)`, `GetCommittedOffsetAsync`, `GetCommittedOffsetsAsync`, `GetPosition`, `GetCurrentLag`, `QueryCurrentLagAsync`, `GetOffsetsForTimesAsync`, `GetWatermarkOffsets`, `QueryWatermarkOffsetsAsync`, and properties such as `Assignment` and `Paused` |
+| Not safe during a read | Another read, `Subscribe`, `SubscribePattern`, `Unsubscribe`, `Assign`, `Unassign`, `IncrementalAssign`, `IncrementalUnassign`, `Seek`, `SeekToBeginning`, `SeekToEnd`, `SeekToTailAsync`, `CommitAsync()` without offsets, `CloseAsync`, `DisposeAsync` |
+
+`GetPosition` and the lag calls do not change the consumer. During a read, they count a record that
+your application is still processing as consumed.
 
 The unsafe calls use the fetched records that the read uses, so the read can throw
 `ObjectDisposedException` or `InvalidOperationException`.

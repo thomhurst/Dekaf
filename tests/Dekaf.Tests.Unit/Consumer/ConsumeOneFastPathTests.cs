@@ -1382,10 +1382,9 @@ public sealed partial class ConsumeOneFastPathTests
             fetchPositions[partition] = 0;
         }
 
-        Queue<PendingFetchData> pendingFetches = GetPendingFetches(consumer);
         foreach (PendingFetchData fetch in fetches)
         {
-            pendingFetches.Enqueue(fetch);
+            EnqueuePendingFetch(consumer, fetch);
         }
 
         return consumer;
@@ -1414,7 +1413,7 @@ public sealed partial class ConsumeOneFastPathTests
         SetInitialized(consumer);
         consumer.Assign(fetch.TopicPartition);
         GetFetchPositions(consumer)[fetch.TopicPartition] = 0;
-        GetPendingFetches(consumer).Enqueue(fetch);
+        EnqueuePendingFetch(consumer, fetch);
         return consumer;
     }
 
@@ -1455,7 +1454,7 @@ public sealed partial class ConsumeOneFastPathTests
 
         SetInitialized(consumer);
         AssignTestPartition(consumer);
-        GetPendingFetches(consumer).Enqueue(fetch);
+        EnqueuePendingFetch(consumer, fetch);
         return consumer;
     }
 
@@ -1947,6 +1946,14 @@ public sealed partial class ConsumeOneFastPathTests
             ?? throw new InvalidOperationException("_fetchPositions field not found.");
 
         return (ConcurrentDictionary<TopicPartition, long>)field.GetValue(consumer)!;
+    }
+
+    private static void EnqueuePendingFetch(KafkaConsumer<string, string> consumer, PendingFetchData fetch)
+    {
+        MethodInfo method = typeof(KafkaConsumer<string, string>)
+            .GetMethod("EnqueuePendingFetch", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException("EnqueuePendingFetch method not found.");
+        method.Invoke(consumer, [fetch]);
     }
 
     private static Queue<PendingFetchData> GetPendingFetches(KafkaConsumer<string, string> consumer)
