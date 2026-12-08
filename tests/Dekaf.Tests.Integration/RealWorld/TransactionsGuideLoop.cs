@@ -11,7 +11,7 @@ namespace Dekaf.Tests.Integration.RealWorld;
 internal static class TransactionsGuideLoop
 {
     /// <summary>
-    /// Processes one batch in one transaction.
+    /// Processes one batch in one transaction. Throws if a record cannot be read, which ends the loop.
     /// </summary>
     /// <param name="consumer">The consumer that returned the batch.</param>
     /// <param name="producer">A producer with initialized transactions.</param>
@@ -30,17 +30,14 @@ internal static class TransactionsGuideLoop
         Func<Task>? afterProcessing = null,
         Func<Task>? afterOwnershipCheck = null)
     {
+        List<ConsumeResult<string, string>> messages = batch.ToList();
         await using ITransaction<string, string> transaction = producer.BeginTransaction();
-        TopicPartitionOffset? firstMessage = null;
-        int count = 0;
 
         try
         {
-            foreach (ConsumeResult<string, string> message in batch)
+            foreach (ConsumeResult<string, string> message in messages)
             {
-                firstMessage ??= new TopicPartitionOffset(message.Topic, message.Partition, message.Offset);
                 await transaction.ProduceAsync(outputTopic, message.Key, message.Value.ToUpperInvariant(), cancellationToken);
-                count++;
             }
 
             if (afterProcessing is not null)
@@ -61,13 +58,13 @@ internal static class TransactionsGuideLoop
 
             await transaction.SendOffsetsToTransactionAsync([nextOffset], groupMetadata, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            return (count, null);
+            return (messages.Count, null);
         }
         catch (Exception exception) when (exception is not FatalTransactionException and not OperationCanceledException)
         {
-            if (firstMessage is { } first && batch.TryGetNextOffset(out _))
+            if (messages.Count > 0 && batch.TryGetNextOffset(out _))
             {
-                consumer.Seek(first);
+                consumer.Seek(new TopicPartitionOffset(messages[0].Topic, messages[0].Partition, messages[0].Offset));
             }
 
             return (0, exception);

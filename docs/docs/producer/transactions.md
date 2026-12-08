@@ -149,16 +149,16 @@ await producer.InitTransactionsAsync();
 // Each batch holds messages of one partition
 await foreach (var batch in consumer.ConsumeBatchAsync(ct))
 {
-    // Outside the try block: if the producer cannot begin a transaction, the loop stops
+    // Both lines are outside the try block: if a message cannot be read, or the producer cannot
+    // begin a transaction, the loop stops
+    var messages = batch.ToList();
     await using var transaction = producer.BeginTransaction();
-    TopicPartitionOffset? firstMessage = null;
 
     try
     {
         // Process and produce output
-        foreach (var message in batch)
+        foreach (var message in messages)
         {
-            firstMessage ??= new TopicPartitionOffset(message.Topic, message.Partition, message.Offset);
             var result = message.Value.ToUpperInvariant();
             await transaction.ProduceAsync("output-topic", message.Key, result);
         }
@@ -180,9 +180,9 @@ await foreach (var batch in consumer.ConsumeBatchAsync(ct))
         _logger.LogError(ex, "Transaction failed; it will be aborted");
 
         // Only a seek makes the consumer read the messages again. Skip it if the partition has moved
-        if (firstMessage is { } first && batch.TryGetNextOffset(out _))
+        if (messages.Count > 0 && batch.TryGetNextOffset(out _))
         {
-            consumer.Seek(first);
+            consumer.Seek(new TopicPartitionOffset(messages[0].Topic, messages[0].Partition, messages[0].Offset));
         }
     }
 }
@@ -227,9 +227,16 @@ A message that always fails is retried until your application handles it, and th
 in the same partition wait. To continue past it, limit the number of attempts, then produce the
 message to a dead-letter topic and commit its offset in one transaction.
 
-Do not retry after a `FatalTransactionException`. Both examples let it end the loop. Dispose the
-producer and the consumer and create new ones: the new consumer continues from the last committed
-offsets.
+Read the whole batch before you produce output, as `batch.ToList()` does. If a deserializer or a record
+filter throws, the consumer moves back only to the message that it could not read, and
+`TryGetNextOffset` returns `false` although the partition has not moved. If your code had already
+produced output for earlier messages in the batch, the abort would discard that output and the next
+transaction would commit past those messages.
+
+Both examples let a read failure and a `FatalTransactionException` end the loop. Do not start the loop
+again with the same clients. Dispose the producer and the consumer and create new ones: the new
+consumer continues from the last committed offsets. A message that can never be read stops the new
+consumer too, until you fix the deserializer or move the committed offset past the message.
 
 This loop processes one batch per transaction. To process partitions and keys in
 parallel with the same guarantee, use `RunPartitionedAsync` with
@@ -372,15 +379,15 @@ public class ExactlyOnceProcessor
 
         await foreach (var batch in _consumer.ConsumeBatchAsync(ct))
         {
-            // Outside the try block: if the producer cannot begin a transaction, the loop stops
+            // Both lines are outside the try block: if a message cannot be read, or the producer cannot
+            // begin a transaction, the loop stops
+            var messages = batch.ToList();
             await using var transaction = _producer.BeginTransaction();
-            TopicPartitionOffset? firstMessage = null;
 
             try
             {
-                foreach (var msg in batch)
+                foreach (var msg in messages)
                 {
-                    firstMessage ??= new TopicPartitionOffset(msg.Topic, msg.Partition, msg.Offset);
                     await transaction.ProduceAsync("output", msg.Key, Transform(msg.Value));
                 }
 
@@ -394,16 +401,16 @@ public class ExactlyOnceProcessor
 
                 await transaction.SendOffsetsToTransactionAsync(new[] { nextOffset }, groupMetadata);
                 await transaction.CommitAsync();
-                _logger.LogInformation("Committed batch of {Count} messages", batch.Count);
+                _logger.LogInformation("Committed batch of {Count} messages", messages.Count);
             }
             catch (Exception ex) when (ex is not FatalTransactionException)
             {
                 _logger.LogError(ex, "Transaction failed; it will be aborted");
 
                 // Only a seek makes the consumer read the messages again. Skip it if the partition has moved
-                if (firstMessage is { } first && batch.TryGetNextOffset(out _))
+                if (messages.Count > 0 && batch.TryGetNextOffset(out _))
                 {
-                    _consumer.Seek(first);
+                    _consumer.Seek(new TopicPartitionOffset(messages[0].Topic, messages[0].Partition, messages[0].Offset));
                 }
             }
         }

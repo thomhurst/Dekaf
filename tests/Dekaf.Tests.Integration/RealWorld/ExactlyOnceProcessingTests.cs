@@ -1,6 +1,8 @@
 using Dekaf.Consumer;
+using Dekaf.Errors;
 using Dekaf.Producer;
 using Dekaf.Protocol.Messages;
+using Dekaf.Serialization;
 
 namespace Dekaf.Tests.Integration.RealWorld;
 
@@ -211,22 +213,115 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Kafka
             await Assert.That(committedOffset).IsEqualTo(MessagesPerPartition);
         }
 
+        List<string> output = await ReadCommittedOutputAsync(sourceProducer, outputTopic, cts.Token);
+        await Assert.That(output).IsEquivalentTo(expected);
+    }
+
+    /// <summary>
+    /// A record that cannot be read moves the consumer back to that record only. The loop must stop
+    /// before it produces output for the earlier records of the batch, or the next transaction skips them.
+    /// </summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task BatchConsumeTransformProduce_RecordCannotBeRead_NewConsumerProcessesEveryRecord(bool failInFilter)
+    {
+        const int MessageCount = 4;
+
+        string inputTopic = await KafkaContainer.CreateTestTopicAsync();
+        string outputTopic = await KafkaContainer.CreateTestTopicAsync();
+        string consumerGroupId = $"eo-read-failure-{Guid.NewGuid():N}";
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+
+        // One transaction writes the input, so the first fetch returns every record.
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithTransactionalId($"eo-read-failure-txn-{Guid.NewGuid():N}")
+            .WithAcks(Acks.All)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+        await producer.InitTransactionsAsync(cts.Token);
+
+        await using (ITransaction<string, string> transaction = producer.BeginTransaction())
+        {
+            for (int i = 0; i < MessageCount; i++)
+            {
+                await transaction.ProduceAsync(inputTopic, $"k{i}", $"v{i}", cts.Token);
+            }
+
+            await transaction.CommitAsync(cts.Token);
+        }
+
+        // The third record fails once, after two records of the same batch were read.
+        var failure = new FailOnce("v2"u8.ToArray());
+        int readFailures = 0;
+        int committed = 0;
+
+        while (committed < MessageCount)
+        {
+            ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
+                .WithBootstrapServers(KafkaContainer.BootstrapServers)
+                .WithGroupId(consumerGroupId)
+                .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+                .WithOffsetCommitMode(OffsetCommitMode.Manual)
+                .WithIsolationLevel(IsolationLevel.ReadCommitted)
+                .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory());
+            builder = failInFilter
+                ? builder.WithRecordFilter(failure)
+                : builder.WithValueDeserializer(failure);
+
+            await using IKafkaConsumer<string, string> consumer = await builder.BuildAsync();
+            consumer.Subscribe(inputTopic);
+
+            try
+            {
+                await foreach (ConsumeBatch<string, string> batch in consumer.ConsumeBatchAsync(cts.Token))
+                {
+                    (int batchCommitted, Exception? _) = await TransactionsGuideLoop.ProcessAsync(
+                        consumer, producer, batch, outputTopic, cts.Token);
+                    committed += batchCommitted;
+                    if (committed >= MessageCount)
+                    {
+                        break;
+                    }
+                }
+            }
+            catch (Exception exception) when (exception is IOException or RecordDeserializationException)
+            {
+                readFailures++;
+            }
+        }
+
+        await Assert.That(readFailures).IsEqualTo(1);
+
+        await using IKafkaProducer<string, string> markerProducer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+        List<string> output = await ReadCommittedOutputAsync(markerProducer, outputTopic, cts.Token);
+        await Assert.That(output).IsEquivalentTo(["V0", "V1", "V2", "V3"]);
+    }
+
+    private async Task<List<string>> ReadCommittedOutputAsync(
+        IKafkaProducer<string, string> markerProducer,
+        string outputTopic,
+        CancellationToken cancellationToken)
+    {
         // A marker after the output bounds the read, so a duplicate record cannot go unnoticed.
         const string Marker = "end-of-output";
-        await sourceProducer.ProduceAsync(outputTopic, Marker, Marker, cts.Token);
+        await markerProducer.ProduceAsync(outputTopic, Marker, Marker, cancellationToken);
 
-        await using IKafkaConsumer<string, string> outputConsumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
-            .WithGroupId($"eo-batch-retry-verify-{Guid.NewGuid():N}")
+            .WithGroupId($"eo-verify-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithIsolationLevel(IsolationLevel.ReadCommitted)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
-            .BuildAsync();
-
-        outputConsumer.Subscribe(outputTopic);
+            .BuildAsync(cancellationToken);
+        consumer.Subscribe(outputTopic);
 
         var output = new List<string>();
-        await foreach (ConsumeResult<string, string> message in outputConsumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> message in consumer.ConsumeAsync(cancellationToken))
         {
             if (message.Key == Marker)
             {
@@ -236,7 +331,36 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Kafka
             output.Add(message.Value);
         }
 
-        await Assert.That(output).IsEquivalentTo(expected);
+        return output;
+    }
+
+    /// <summary>
+    /// Fails the first time it reads the given value, as a record filter or as a deserializer.
+    /// </summary>
+    private sealed class FailOnce(byte[] failingValue) : IConsumerRecordFilter, IDeserializer<string>
+    {
+        private bool _failed;
+
+        public bool ShouldDeserialize(in ConsumerRecordFilterContext context)
+        {
+            ThrowOnFirstRead(context.Value.Span);
+            return true;
+        }
+
+        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            ThrowOnFirstRead(data.Span);
+            return Serializers.String.Deserialize(data, context);
+        }
+
+        private void ThrowOnFirstRead(ReadOnlySpan<byte> value)
+        {
+            if (!_failed && value.SequenceEqual(failingValue))
+            {
+                _failed = true;
+                throw new IOException("Injected read failure");
+            }
+        }
     }
 
     [Test]
