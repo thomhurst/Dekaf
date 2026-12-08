@@ -126,6 +126,9 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     // version they were computed at, and an Unsubscribe revocation that completed asynchronously.
     private readonly IRebalanceListener? _rebalanceListener;
     private readonly HashSet<TopicPartition> _listenerAssignment = [];
+    // Partitions of an interrupted assignment that some of several listeners already completed.
+    // They are assigned again to the other listeners, or revoked if they leave first.
+    private readonly HashSet<TopicPartition> _partialListenerAssignment = [];
     // Ownership token each reported partition had, so a partition lost and regained between consume calls is reported again.
     private readonly Dictionary<TopicPartition, int> _listenerOwnership = [];
     // The consumer whose rebalance callback is running on this async flow, so a callback that
@@ -3997,6 +4000,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             _listenerConsumerStateVersion = _consumerStateVersion;
             lost = _listenerAssignmentLost || IsGroupMembershipLostUnderLock();
             _listenerAssignmentLost = false;
+            var composite = listener as CompositeRebalanceListener;
             foreach (TopicPartition partition in _listenerAssignment)
             {
                 if (current is null || !current.Contains(partition))
@@ -4015,17 +4019,39 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 }
             }
 
+            foreach (TopicPartition partition in _partialListenerAssignment)
+            {
+                if (current is null || !current.Contains(partition))
+                {
+                    (revoked ??= []).Add(partition);
+                }
+                else if (_listenerOwnership.TryGetValue(partition, out int reportedOwnership) &&
+                         _assignmentOwnership.TryGetValue(partition, out int ownership) &&
+                         reportedOwnership != ownership)
+                {
+                    // Lost and regained since the interrupted assignment; assigned again below.
+                    (revoked ??= []).Add(partition);
+                    (regained ??= []).Add((partition, reportedOwnership));
+                }
+            }
+
             if (current is not null)
             {
                 foreach (TopicPartition partition in current)
                 {
                     if (!_listenerAssignment.Contains(partition))
                     {
+                        if (!_partialListenerAssignment.Contains(partition))
+                        {
+                            composite?.Forget(partition);
+                        }
+
                         (assigned ??= []).Add(partition);
                     }
                 }
             }
 
+            _partialListenerAssignment.Clear();
             if (revoked is not null)
             {
                 _listenerAssignment.ExceptWith(revoked);
@@ -4038,14 +4064,6 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 {
                     if (_assignmentOwnership.TryGetValue(partition, out int ownership))
                     {
-                        // Lost and regained since an interrupted assigned callback: this is a new
-                        // assignment, not a retry. A revocation delivered first may be a retry.
-                        if (revoked is null && _listenerOwnership.TryGetValue(partition, out int reportedOwnership) &&
-                            reportedOwnership != ownership)
-                        {
-                            (listener as CompositeRebalanceListener)?.ForgetInterruptedNotification();
-                        }
-
                         _listenerOwnership[partition] = ownership;
                     }
                 }
@@ -4147,6 +4165,17 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                     }
                 }
 
+                if (assigned is not null && listener is CompositeRebalanceListener composite)
+                {
+                    foreach (TopicPartition partition in assigned)
+                    {
+                        if (!_listenerAssignment.Contains(partition) && composite.IsAssignedToAnyListener(partition))
+                        {
+                            _partialListenerAssignment.Add(partition);
+                        }
+                    }
+                }
+
                 _listenerConsumerStateVersion = -1;
             }
 
@@ -4217,7 +4246,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     /// </summary>
     private void ObserveListenerMembershipLossUnderLock()
     {
-        if (_listenerAssignment.Count == 0 || _subscriptionTopologyVersion < 0)
+        if ((_listenerAssignment.Count == 0 && _partialListenerAssignment.Count == 0) || _subscriptionTopologyVersion < 0)
         {
             return;
         }
@@ -4299,8 +4328,9 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 }
             }
 
-            revoked = _listenerAssignment.ToArray();
+            revoked = [.. _listenerAssignment, .. _partialListenerAssignment];
             _listenerAssignment.Clear();
+            _partialListenerAssignment.Clear();
             _listenerConsumerStateVersion = -1;
             _listenerLeaveVersion++;
             // Captured with the snapshot: a delivery that ends after this hands its unfinished
@@ -4327,7 +4357,9 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                     if (outcome.Restored is not null || outcome.Unreported is not null)
                     {
                         var partitions = new HashSet<TopicPartition>(revoked);
-                        if (outcome.Unreported is not null)
+                        // Several listeners: some may have completed an earlier, interrupted delivery
+                        // of these partitions. The composite skips the listeners that never saw them.
+                        if (outcome.Unreported is not null && listener is not CompositeRebalanceListener)
                         {
                             partitions.ExceptWith(outcome.Unreported);
                         }
@@ -4352,8 +4384,6 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
             if (revoked.Length == 0)
             {
-                // An assigned callback interrupted before leaving is not retried.
-                (listener as CompositeRebalanceListener)?.ForgetInterruptedNotification();
                 return;
             }
 

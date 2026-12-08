@@ -5,91 +5,191 @@ namespace Dekaf.Testing;
 /// <summary>
 /// Runs several listeners in order. As in <c>KafkaConsumer</c>, an exception other than
 /// cancellation does not prevent later listeners from running, and repeating a notification that
-/// cancellation interrupted resumes at the interrupted listener.
+/// cancellation interrupted resumes at the interrupted listener. Each listener is told about a
+/// revocation or loss only for partitions whose assignment it was told about.
 /// </summary>
-internal sealed class CompositeRebalanceListener(IReadOnlyList<IRebalanceListener> listeners) : IRebalanceListener
+internal sealed class CompositeRebalanceListener : IRebalanceListener
 {
-    // The notification that started last. A callback that closes or unsubscribes starts another
-    // one, so the notification it interrupts is replaced here and can no longer be resumed.
-    private Notification? _latest;
+    private readonly IReadOnlyList<IRebalanceListener> _listeners;
 
-    public ValueTask OnPartitionsAssignedAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
+    // Guards the fields below: a callback can start work that leaves the group concurrently.
+    private readonly Lock _gate = new();
+
+    // Per listener, the partitions it was told it owns; true once its assigned callback completed.
+    private readonly Dictionary<TopicPartition, bool>[] _assignments;
+
+    // The assignment being delivered. A callback that closes or unsubscribes removes the
+    // partitions it revokes, so later listeners are not told about them.
+    private HashSet<TopicPartition>? _assigning;
+
+    public CompositeRebalanceListener(IReadOnlyList<IRebalanceListener> listeners)
     {
-        return InvokeAsync(nameof(OnPartitionsAssignedAsync), partitions, static (listener, values, token) =>
-            listener.OnPartitionsAssignedAsync(values, token), cancellationToken);
+        _listeners = listeners;
+        _assignments = new Dictionary<TopicPartition, bool>[listeners.Count];
+        for (int index = 0; index < _assignments.Length; index++)
+        {
+            _assignments[index] = [];
+        }
+    }
+
+    public async ValueTask OnPartitionsAssignedAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
+    {
+        TopicPartition[] assigned = [.. partitions];
+        var assigning = new HashSet<TopicPartition>(assigned);
+        lock (_gate)
+        {
+            _assigning = assigning;
+        }
+
+        for (int index = 0; index < _listeners.Count; index++)
+        {
+            Dictionary<TopicPartition, bool> assignment = _assignments[index];
+            var pending = new List<TopicPartition>(assigned.Length);
+            lock (_gate)
+            {
+                foreach (TopicPartition partition in assigned)
+                {
+                    if (assigning.Contains(partition) && !assignment.GetValueOrDefault(partition))
+                    {
+                        assignment[partition] = false;
+                        pending.Add(partition);
+                    }
+                }
+            }
+
+            await InvokeAsync(
+                static (listener, values, token) => listener.OnPartitionsAssignedAsync(values, token),
+                _listeners[index], pending, cancellationToken).ConfigureAwait(false);
+
+            lock (_gate)
+            {
+                foreach (TopicPartition partition in pending)
+                {
+                    // Absent when the callback itself left the group.
+                    if (assignment.ContainsKey(partition))
+                    {
+                        assignment[partition] = true;
+                    }
+                }
+            }
+        }
     }
 
     public ValueTask OnPartitionsRevokedAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
     {
-        return InvokeAsync(nameof(OnPartitionsRevokedAsync), partitions, static (listener, values, token) =>
-            listener.OnPartitionsRevokedAsync(values, token), cancellationToken);
+        return RemoveAsync(
+            static (listener, values, token) => listener.OnPartitionsRevokedAsync(values, token),
+            partitions, cancellationToken);
     }
 
     public ValueTask OnPartitionsLostAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
     {
-        return InvokeAsync(nameof(OnPartitionsLostAsync), partitions, static (listener, values, token) =>
-            listener.OnPartitionsLostAsync(values, token), cancellationToken);
+        return RemoveAsync(
+            static (listener, values, token) => listener.OnPartitionsLostAsync(values, token),
+            partitions, cancellationToken);
     }
 
     /// <summary>
-    /// Makes the next notification start at the first listener, because it does not repeat the
-    /// interrupted one even if it names the same partitions.
+    /// Whether any listener completed its assigned callback for the partition and has not been
+    /// told since that the partition was revoked or lost.
     /// </summary>
-    public void ForgetInterruptedNotification()
+    public bool IsAssignedToAnyListener(TopicPartition partition)
     {
-        Volatile.Write(ref _latest, null);
+        lock (_gate)
+        {
+            foreach (Dictionary<TopicPartition, bool> assignment in _assignments)
+            {
+                if (assignment.GetValueOrDefault(partition))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
     }
 
-    private async ValueTask InvokeAsync(
-        string callbackName,
-        IEnumerable<TopicPartition> partitions,
+    /// <summary>
+    /// Makes the next assignment of the partition reach every listener, because it is a new
+    /// assignment and does not repeat an interrupted one.
+    /// </summary>
+    public void Forget(TopicPartition partition)
+    {
+        lock (_gate)
+        {
+            foreach (Dictionary<TopicPartition, bool> assignment in _assignments)
+            {
+                assignment.Remove(partition);
+            }
+        }
+    }
+
+    private async ValueTask RemoveAsync(
         Func<IRebalanceListener, IEnumerable<TopicPartition>, CancellationToken, ValueTask> callback,
+        IEnumerable<TopicPartition> partitions,
         CancellationToken cancellationToken)
     {
-        Notification? notification = Volatile.Read(ref _latest);
-        if (notification is not { Interrupted: true } ||
-            notification.CallbackName != callbackName ||
-            !notification.Partitions.SetEquals(partitions))
+        TopicPartition[] removed = [.. partitions];
+        lock (_gate)
         {
-            notification = new Notification(callbackName, [.. partitions]);
-            Volatile.Write(ref _latest, notification);
+            _assigning?.ExceptWith(removed);
         }
 
-        notification.Interrupted = false;
-        while (notification.ListenersCompleted < listeners.Count)
+        for (int index = 0; index < _listeners.Count; index++)
         {
+            Dictionary<TopicPartition, bool> assignment = _assignments[index];
+            var pending = new List<TopicPartition>(removed.Length);
+            var completed = new List<bool>(removed.Length);
+            lock (_gate)
+            {
+                foreach (TopicPartition partition in removed)
+                {
+                    if (assignment.Remove(partition, out bool assignedCompleted))
+                    {
+                        pending.Add(partition);
+                        completed.Add(assignedCompleted);
+                    }
+                }
+            }
+
             try
             {
-                await callback(listeners[notification.ListenersCompleted], partitions, cancellationToken).ConfigureAwait(false);
+                await InvokeAsync(callback, _listeners[index], pending, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
-                notification.Interrupted = true;
+                // The retry repeats the callback for this listener.
+                lock (_gate)
+                {
+                    for (int item = 0; item < pending.Count; item++)
+                    {
+                        assignment.TryAdd(pending[item], completed[item]);
+                    }
+                }
+
                 throw;
             }
-            catch (Exception)
-            {
-                // KafkaConsumer logs the failure and continues with the next listener.
-            }
-
-            notification.ListenersCompleted++;
         }
     }
 
-    private sealed class Notification(string callbackName, HashSet<TopicPartition> partitions)
+    private static async ValueTask InvokeAsync(
+        Func<IRebalanceListener, IEnumerable<TopicPartition>, CancellationToken, ValueTask> callback,
+        IRebalanceListener listener,
+        List<TopicPartition> partitions,
+        CancellationToken cancellationToken)
     {
-        public string CallbackName
+        if (partitions.Count == 0)
         {
-            get;
-        } = callbackName;
+            return;
+        }
 
-        public HashSet<TopicPartition> Partitions
+        try
         {
-            get;
-        } = partitions;
-
-        public int ListenersCompleted;
-
-        public bool Interrupted;
+            await callback(listener, partitions, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // KafkaConsumer logs the failure and continues with the next listener.
+        }
     }
 }
