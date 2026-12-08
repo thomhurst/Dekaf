@@ -278,6 +278,8 @@ For maintained create/alter/describe examples and assertions on changed override
 
 Group configuration models only `share.isolation.level` (`read_committed` or `read_uncommitted`, defaulting to `read_uncommitted`); other group settings are ignored. Broker configuration is not modeled: reads return empty results and mutations are accepted as no-ops. Stored topic overrides do not simulate broker behavior such as retention or compaction. ACL and SCRAM APIs also remain no-ops or return empty results.
 
+`ListOffsetsAsync` on the admin client, and `QueryWatermarkOffsetsAsync` and `SeekToTailAsync` on the consumer, throw `KafkaException` with `ErrorCode.LeaderNotAvailable` for a missing topic or partition, as the real clients do. They never create the topic, even when `AutoCreateTopics` is `true`.
+
 Use Testcontainers or another real broker for protocol compatibility and integration coverage.
 
 ## Protocol capability regression tests

@@ -1,3 +1,4 @@
+using Dekaf.Admin;
 using Dekaf.Consumer;
 using Dekaf.Protocol.Messages;
 
@@ -5,6 +6,36 @@ namespace Dekaf.Testing;
 
 public sealed partial class InMemoryKafkaCluster
 {
+    /// <summary>
+    /// Finds the offset for an admin offset query. Throws when the partition does not exist.
+    /// </summary>
+    internal OffsetAndTimestamp FindOffset(TopicPartitionOffsetSpec spec, IsolationLevel isolationLevel)
+    {
+        TopicPartition partition = spec.TopicPartition;
+
+        // One lock covers the check and the read, so a concurrent delete cannot look like an empty partition.
+        lock (_gate)
+        {
+            if (!ContainsTopicPartitionUnderLock(partition))
+            {
+                throw CreateNoLeaderException(partition);
+            }
+
+            return spec.Spec switch
+            {
+                // Without tiered storage, the local log is the whole log.
+                OffsetSpec.Earliest or OffsetSpec.EarliestLocal => FindOffsetForTimestamp(
+                    partition, TopicPartitionTimestamp.Earliest, isolationLevel),
+                OffsetSpec.Latest => FindOffsetForTimestamp(
+                    partition, TopicPartitionTimestamp.Latest, isolationLevel),
+                OffsetSpec.MaxTimestamp => FindMaxTimestamp(partition, isolationLevel),
+                OffsetSpec.Timestamp => FindOffsetForTimestamp(
+                    partition, spec.Timestamp ?? 0, isolationLevel),
+                _ => OffsetAndTimestamp.NotFound
+            };
+        }
+    }
+
     /// <summary>
     /// Finds the first record, including transaction control records, at or after a timestamp.
     /// The earliest and latest sentinels return an offset without a timestamp, as a broker does.

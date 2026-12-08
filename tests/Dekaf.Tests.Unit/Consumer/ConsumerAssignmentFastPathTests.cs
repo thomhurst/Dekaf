@@ -1058,7 +1058,12 @@ public sealed partial class ConsumerAssignmentFastPathTests
         SetupConsumerGroupHeartbeat(connection, CreateAssignment(0));
         SetupOffsetFetch(connection);
 
-        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager, maxPollIntervalMs: 100);
+        // Only the rewound timestamp below may exceed the interval. With a short interval, a delay between
+        // the end of the poll and the final assertions expires the member for real.
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
+            connectionPool,
+            metadataManager,
+            maxPollIntervalMs: 60_000);
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(CancellationToken.None);
 
@@ -1080,7 +1085,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             await offsetFetchStarted.Task.WaitAsync(testTimeout);
             s_lastPollTimestampField.SetValue(
                 coordinator,
-                Stopwatch.GetTimestamp() - Stopwatch.Frequency);
+                Stopwatch.GetTimestamp() - (61 * Stopwatch.Frequency));
             await coordinator.RecordPollAsync(CancellationToken.None);
             stateDuringInitialization = coordinator.State;
         }

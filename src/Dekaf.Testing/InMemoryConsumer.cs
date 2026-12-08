@@ -961,7 +961,12 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        WatermarkOffsets watermarks = _cluster.GetWatermarks(partition, _options.IsolationLevel);
+        if (!_cluster.TryGetWatermarks(partition, _options.IsolationLevel, out WatermarkOffsets watermarks))
+        {
+            return ValueTask.FromException<TopicPartitionOffset>(
+                InMemoryKafkaCluster.CreateNoLeaderException(partition));
+        }
+
         var resolved = new TopicPartitionOffset(
             partition.Topic,
             partition.Partition,
@@ -1927,7 +1932,10 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     {
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        return ValueTask.FromResult(_cluster.GetWatermarks(topicPartition, _options.IsolationLevel));
+        return _cluster.TryGetWatermarks(topicPartition, _options.IsolationLevel, out WatermarkOffsets watermarks)
+            ? ValueTask.FromResult(watermarks)
+            : ValueTask.FromException<WatermarkOffsets>(
+                InMemoryKafkaCluster.CreateNoLeaderException(topicPartition));
     }
 
     private bool TryConsumeOne(

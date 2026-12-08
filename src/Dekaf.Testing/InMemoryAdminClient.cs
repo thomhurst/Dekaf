@@ -1054,18 +1054,7 @@ public sealed partial class InMemoryAdminClient :
         foreach (TopicPartitionOffsetSpec spec in specList)
         {
             TopicPartition partition = spec.TopicPartition;
-            InMemoryKafkaCluster.OffsetAndTimestamp found = spec.Spec switch
-            {
-                // Without tiered storage, the local log is the whole log.
-                OffsetSpec.Earliest or OffsetSpec.EarliestLocal => _cluster.FindOffsetForTimestamp(
-                    partition, TopicPartitionTimestamp.Earliest, isolationLevel),
-                OffsetSpec.Latest => _cluster.FindOffsetForTimestamp(
-                    partition, TopicPartitionTimestamp.Latest, isolationLevel),
-                OffsetSpec.MaxTimestamp => _cluster.FindMaxTimestamp(partition, isolationLevel),
-                OffsetSpec.Timestamp => _cluster.FindOffsetForTimestamp(
-                    partition, spec.Timestamp ?? 0, isolationLevel),
-                _ => InMemoryKafkaCluster.OffsetAndTimestamp.NotFound
-            };
+            InMemoryKafkaCluster.OffsetAndTimestamp found = _cluster.FindOffset(spec, isolationLevel);
 
             result[partition] = new ListOffsetsResultInfo
             {

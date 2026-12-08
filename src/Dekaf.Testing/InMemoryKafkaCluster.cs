@@ -1304,12 +1304,23 @@ public sealed partial class InMemoryKafkaCluster
         TopicPartition topicPartition,
         IsolationLevel isolationLevel)
     {
+        return TryGetWatermarks(topicPartition, isolationLevel, out WatermarkOffsets watermarks)
+            ? watermarks
+            : new WatermarkOffsets(0, 0);
+    }
+
+    internal bool TryGetWatermarks(
+        TopicPartition topicPartition,
+        IsolationLevel isolationLevel,
+        out WatermarkOffsets watermarks)
+    {
         lock (_gate)
         {
             if (!_topics.TryGetValue(topicPartition.Topic, out TopicState? topic) ||
                 (uint)topicPartition.Partition >= (uint)topic.Partitions.Count)
             {
-                return new WatermarkOffsets(0, 0);
+                watermarks = default;
+                return false;
             }
 
             PartitionState partition = topic.Partitions[topicPartition.Partition];
@@ -1318,8 +1329,22 @@ public sealed partial class InMemoryKafkaCluster
                     ? Math.Min(partition.HighWatermark, partition.FirstUnstableOffset)
                     : partition.HighWatermark;
             // Deletion can move the log start past an open transaction's first offset.
-            return new WatermarkOffsets(partition.LogStartOffset, Math.Max(partition.LogStartOffset, highWatermark));
+            watermarks = new WatermarkOffsets(
+                partition.LogStartOffset,
+                Math.Max(partition.LogStartOffset, highWatermark));
+            return true;
         }
+    }
+
+    /// <summary>
+    /// Creates the error that the real clients report when metadata has no leader for a partition,
+    /// which includes a missing topic and a partition number that is too high.
+    /// </summary>
+    internal static KafkaException CreateNoLeaderException(TopicPartition topicPartition)
+    {
+        return new KafkaException(
+            ErrorCode.LeaderNotAvailable,
+            $"No leader available for {topicPartition.Topic}-{topicPartition.Partition}");
     }
 
     internal long GetOffsetForTimestamp(
