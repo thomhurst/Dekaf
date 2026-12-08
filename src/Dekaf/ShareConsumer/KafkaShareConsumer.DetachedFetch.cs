@@ -215,5 +215,10 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         {
             get; set;
         }
+        // Set when PollBatchesAsync stopped inside the responses.
+        internal BatchFetchCursor? BatchCursor
+        {
+            get; init;
+        }
     }
 }

@@ -916,8 +916,9 @@ public sealed class RecordDeserializationException : SerializationException
     }
 
     /// <summary>
-    /// The <c>ShareConsumeResult</c> that identifies the record's acquisition when a share consumer threw this
-    /// exception, otherwise <see langword="null"/>. Its key and value are the types' defaults.
+    /// Identifies the record's acquisition when a share consumer threw this exception, otherwise
+    /// <see langword="null"/>. <c>PollAsync</c> sets a <c>ShareConsumeResult</c> whose key and value are the types'
+    /// defaults, and <c>PollBatchesAsync</c> sets the <c>ShareBatchStorage</c> that tracks the record's outcome.
     /// </summary>
     internal object? ShareRecord
     {

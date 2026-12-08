@@ -311,11 +311,11 @@ if (record.DeliveryCount >= 5)
 
 ## Records That Cannot Be Deserialized
 
-When the key or value of a record cannot be deserialized, `PollAsync` first returns the valid records
-before it and then throws `RecordDeserializationException`. The exception has the topic, partition,
+When the key or value of a record cannot be deserialized, `PollAsync` and `PollBatchesAsync` first return
+the valid records before it and then throw `RecordDeserializationException`. The exception has the topic, partition,
 offset, headers and original bytes of the record, and the deserializer's exception as its inner exception.
 
-The exception ends that enumeration, not the consumer. Call `PollAsync` again to continue with the
+The exception ends that enumeration, not the consumer. Poll again to continue with the
 records after the failed one. Pass the exception to `Acknowledge` first to set the outcome of the record:
 
 ```csharp
@@ -343,7 +343,9 @@ can never be read, and `Accept` after you have stored a copy of it elsewhere. `R
 
 In implicit mode, the records returned before the exception are accepted by the next poll as usual.
 
-`PollBatchesAsync` does not have this behavior: it throws the deserializer's own exception.
+With `PollBatchesAsync`, the valid records before and after the failed one arrive in separate batches. Pass
+the exception to `Acknowledge` on the consumer, as above. After the outcome has been sent, that call throws
+`InvalidOperationException`.
 
 ## Acknowledgement Modes
 
@@ -453,7 +455,7 @@ Share consumers publish the KIP-932 client metrics under `org.apache.kafka.consu
 
 The built-in metrics cover poll intervals and idle ratio; coordinator heartbeat latency, activity and rebalances; fetch latency, throttling, request counts, serialized bytes and records; and acknowledgement sends and errors. Totals use monotonic OTLP sums with the broker's requested cumulative or delta temporality. Rates measure activity since the previous export of that rate, while averages and maxima retain their observation history. Record and byte averages divide by requests observed while record metrics were selected; fetch-only subscription periods do not dilute those averages. Age gauges report `-1` before the first observed poll or heartbeat. Metric points have no partition or group attributes; the broker associates the push with its assigned client instance identity.
 
-For streaming polling, a poll is one acquisition round. Time between rounds includes application processing; the idle ratio includes coordination, fetching and record preparation, excluding time spent in application code between yields. Record and byte totals count successfully deserialized acquired records, including the prepared portion of a partially consumed batch. A record that cannot be deserialized is not counted; with `PollAsync`, the records returned before it are. With `PollBatchesAsync`, a failed batch contributes no records or bytes. Bytes include the encoded record and its length prefix, excluding record-batch headers and unacquired offsets. Local renewal replay does not increment fetched totals. Acknowledgement totals count submitted records per request attempt, excluding gap placeholders; retry attempts and failed partitions contribute their own send/error counts.
+For streaming polling, a poll is one acquisition round. Time between rounds includes application processing; the idle ratio includes coordination, fetching and record preparation, excluding time spent in application code between yields. Record and byte totals count successfully deserialized acquired records, including the prepared portion of a partially consumed batch. A record that cannot be deserialized is not counted; the records returned before it are. Bytes include the encoded record and its length prefix, excluding record-batch headers and unacquired offsets. Local renewal replay does not increment fetched totals. Acknowledgement totals count submitted records per request attempt, excluding gap placeholders; retry attempts and failed partitions contribute their own send/error counts.
 
 Measurements aggregate per request, partition parsing window or record batch. The recorder keeps a reusable sample per broker and creates exported metric objects only at telemetry collection. Existing classic polling allocations still apply; enabling telemetry does not make the classic API allocation-free.
 

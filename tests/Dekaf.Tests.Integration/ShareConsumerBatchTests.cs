@@ -1,4 +1,5 @@
 using Dekaf.Admin;
+using Dekaf.Errors;
 using Dekaf.Producer;
 using Dekaf.Serialization;
 using Dekaf.ShareConsumer;
@@ -557,6 +558,80 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
         IEnumerable<string?> expected = terminal ? producedValues.Where(value => value != firstValue) : producedValues;
         await Assert.That(values).IsEquivalentTo(expected);
         await second.CommitAsync(timeout.Token);
+    }
+
+    [Test]
+    public async Task UnreadableRecord_IsRejected_AndTheRestOfTheFetchIsDelivered()
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string group = $"share-batch-unreadable-{Guid.NewGuid():N}";
+        await ConfigureEarliestAsync(group);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        string[] values = ["1", "not a number", "3", "4"];
+        await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithLinger(TimeSpan.FromMinutes(1)).BuildAsync(timeout.Token))
+        {
+            // One producer batch holds the unreadable record and the readable ones around it.
+            foreach (string value in values)
+            {
+                await producer.FireAsync(new ProducerMessage<string, string> { Topic = topic, Partition = 0, Key = "key", Value = value });
+            }
+
+            await producer.FlushAsync(timeout.Token);
+        }
+
+        var received = new List<(int Value, int DeliveryCount)>();
+        var failures = new List<RecordDeserializationException>();
+        await using (IKafkaShareConsumer<string, int> consumer = await Kafka.CreateShareConsumer<string, int>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
+            .WithValueDeserializer(new NumberTextDeserializer())
+            .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit)
+            .BuildAsync(timeout.Token))
+        {
+            consumer.Subscribe(topic);
+            while (received.Count < 3)
+            {
+                try
+                {
+                    await foreach (ShareConsumeBatch<string, int> batch in consumer.PollBatchesAsync(timeout.Token))
+                    {
+                        foreach (ShareBatchRecord<string, int> record in batch)
+                        {
+                            received.Add((record.Value, record.DeliveryCount));
+                            batch.Acknowledge(record);
+                        }
+
+                        if (received.Count >= 3)
+                        {
+                            break;
+                        }
+                    }
+                }
+                catch (RecordDeserializationException exception)
+                {
+                    failures.Add(exception);
+                    consumer.Acknowledge(exception, AcknowledgeType.Reject);
+                }
+            }
+
+            await consumer.CommitAsync(timeout.Token);
+        }
+
+        // A delivery count of 1 shows that no record waited for its acquisition lock to expire.
+        await Assert.That(received).IsEquivalentTo([(1, 1), (3, 1), (4, 1)]);
+        await Assert.That(failures.Count).IsEqualTo(1);
+        await Assert.That(failures[0].TopicPartition).IsEqualTo(new TopicPartition(topic, 0));
+        await Assert.That(failures[0].Offset).IsEqualTo(1L);
+        await Assert.That(System.Text.Encoding.UTF8.GetString(failures[0].ValueData!)).IsEqualTo("not a number");
+    }
+
+    private sealed class NumberTextDeserializer : IDeserializer<int>
+    {
+        public int Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return int.Parse(System.Text.Encoding.UTF8.GetString(data.Span), System.Globalization.CultureInfo.InvariantCulture);
+        }
     }
 
     private sealed class UnexpectedRouteDeserializer : IDeserializer<int>

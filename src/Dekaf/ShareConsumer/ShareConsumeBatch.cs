@@ -461,6 +461,18 @@ internal sealed class ShareBatchStorage<TKey, TValue>
         }
     }
 
+    // The storage of a record that could not be deserialized outlives its lease through the exception.
+    // Once the outcome is settled, the pooled entry no longer belongs to this record.
+    internal void AcknowledgeFailure(AcknowledgeType type)
+    {
+        if (Tracker is null)
+        {
+            throw new InvalidOperationException("The record acquisition is no longer active.");
+        }
+
+        Acknowledge(0, type);
+    }
+
     internal void Submit(int index, byte type, byte[] acknowledgements)
     {
         ref ShareBatchEntry<TKey, TValue> entry = ref Entries[index];

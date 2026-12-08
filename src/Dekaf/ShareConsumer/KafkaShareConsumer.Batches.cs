@@ -162,8 +162,24 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             {
                 await RefreshMetadataForPartitionErrorsAsync(cancellationToken).ConfigureAwait(false);
             }
+            else if (_detachedFetch.BatchCursor is not null && acknowledgements.HasPending)
+            {
+                // As in PollAsync, send the outcomes of a partly delivered fetch before its remaining
+                // records. The fetch stays detached if this is cancelled or fails.
+                try
+                {
+                    await CommitCoreAsync(cancellationToken, holdWithoutSession: true, reportPartitionErrors: true)
+                        .ConfigureAwait(false);
+                }
+                catch
+                {
+                    ShareMetrics?.PollWaitCompleted(fetchWaitStarted);
+                    throw;
+                }
+            }
 
             DetachedShareFetch? detached = TakeDetachedFetch();
+            BatchFetchCursor? resume = detached?.BatchCursor;
             List<Task<ShareFetchBrokerResult>> fetchTasks;
             Dictionary<TopicPartition, List<AcknowledgementBatchData>>? pendingAcks;
             int sentAcknowledgementPartitionCount;
@@ -224,8 +240,9 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 continue;
             }
 
-            foreach (ShareFetchBrokerResult result in fetchResults)
+            for (int brokerIndex = resume?.BrokerIndex ?? 0; brokerIndex < fetchResults.Length; brokerIndex++)
             {
+                ShareFetchBrokerResult result = fetchResults[brokerIndex];
                 _activeTelemetryFetch = ShareMetrics?.GetFetchSample(result.BrokerId);
                 ShareFetchResponse? response = result.Response;
                 if (response is null || response.ErrorCode != ErrorCode.None)
@@ -233,16 +250,20 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                     continue;
                 }
 
-                foreach (ShareFetchResponseTopic topic in response.Responses)
+                for (int topicIndex = resume?.BrokerIndex == brokerIndex ? resume.TopicIndex : 0;
+                    topicIndex < response.Responses.Count; topicIndex++)
                 {
+                    ShareFetchResponseTopic topic = response.Responses[topicIndex];
                     Metadata.TopicInfo? topicInfo = _metadataManager.Metadata.GetTopic(topic.TopicId);
                     if (topicInfo is null)
                     {
                         continue;
                     }
 
-                    foreach (ShareFetchResponsePartition partition in topic.Partitions)
+                    for (int partitionIndex = resume?.IsAt(brokerIndex, topicIndex) == true ? resume.PartitionIndex : 0;
+                        partitionIndex < topic.Partitions.Count; partitionIndex++)
                     {
+                        ShareFetchResponsePartition partition = topic.Partitions[partitionIndex];
                         // CompletePollFetch already handled partition errors once per response.
                         if (partition.ErrorCode != ErrorCode.None || partition.AcquiredRecords.Count == 0)
                         {
@@ -263,6 +284,15 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                         // Acquired offsets below this cursor without a delivered record are gaps.
                         long nextGapOffset = 0L;
                         int gapRangeIndex = 0;
+                        BatchParserPosition position = BatchParserPosition.Start;
+                        if (resume?.IsAt(brokerIndex, topicIndex, partitionIndex) == true)
+                        {
+                            byteOffset = resume.BatchByteOffset;
+                            position = resume.Position;
+                            nextGapOffset = resume.NextGapOffset;
+                            gapRangeIndex = resume.GapRangeIndex;
+                        }
+
                         // Batch-optimized acquisition and independent broker responses may
                         // exceed the request budget. Drain every acquired batch while its
                         // response frame is owned, before starting another fetch.
@@ -288,15 +318,38 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                                 acquiredIndex++;
                             }
 
-                            ShareConsumeBatch<TKey, TValue> batch = await ParseRecordBatchAsync(
-                                topicPartition, source!, partition.AcquiredRecords, source!.UnparsedLazyRecordCount,
-                                acquiredIndex, cancellationToken).ConfigureAwait(false);
+                            // The parser and the batch lease own the source, so read its position first.
+                            int batchByteOffset = byteOffset - RecordBatch.BatchBodyOffset - source.BatchLength;
+                            int batchRecordCount = source.UnparsedLazyRecordCount;
+                            ShareConsumeBatch<TKey, TValue> batch;
+                            try
+                            {
+                                batch = await ParseRecordBatchAsync(
+                                    topicPartition, source, partition.AcquiredRecords, batchRecordCount,
+                                    acquiredIndex, position, cancellationToken).ConfigureAwait(false);
+                            }
+                            catch (OperationCanceledException)
+                            {
+                                // Nothing of this batch was delivered. The next poll parses it again.
+                                DetachFetchAt(fetchTasks, fetchResults, new BatchFetchCursor(brokerIndex, topicIndex,
+                                    partitionIndex, batchByteOffset, position, nextGapOffset, gapRangeIndex));
+                                throw;
+                            }
+
+                            position = BatchParserPosition.Start;
+                            BatchDeserializationFailure? failure = TakeBatchDeserializationFailure();
                             try
                             {
                                 if (batch.Count != 0)
                                 {
                                     nextGapOffset = TrackBatchGaps(topicPartition, topicInfo, partition.AcquiredRecords,
                                         ref gapRangeIndex, batch.Storage, nextGapOffset);
+                                }
+
+                                if (failure is not null)
+                                {
+                                    nextGapOffset = TrackGapsBeforeFailure(topicPartition, topicInfo, partition.AcquiredRecords,
+                                        ref gapRangeIndex, failure.Exception.Offset, nextGapOffset);
                                 }
                                 // Offsets past a record cut short may hold data records, so no
                                 // later acquired offset of this partition is a gap. Offsets
@@ -313,14 +366,16 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                                     nextGapOffset = long.MaxValue;
                                 }
 
-                                if (batch.Count == 0)
+                                if (batch.Count != 0)
+                                {
+                                    acknowledgements.Register(batch, topicInfo);
+                                    _activeShareBatch = batch;
+                                    yield return batch;
+                                }
+                                else if (failure is null)
                                 {
                                     continue;
                                 }
-
-                                acknowledgements.Register(batch, topicInfo);
-                                _activeShareBatch = batch;
-                                yield return batch;
                             }
                             finally
                             {
@@ -331,6 +386,17 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                             if (Volatile.Read(ref _closed) != 0 || _subscriptionSnapshot.Count == 0)
                             {
                                 yield break;
+                            }
+
+                            if (failure is not null)
+                            {
+                                // A failed last record leaves nothing of its batch to decode again.
+                                bool batchParsed = failure.Next.ParsedCount == batchRecordCount;
+                                ReleaseBatchDeserializationFailure(failure.Exception, topicInfo);
+                                DetachFetchAt(fetchTasks, fetchResults, new BatchFetchCursor(brokerIndex, topicIndex,
+                                    partitionIndex, batchParsed ? byteOffset : batchByteOffset,
+                                    batchParsed ? BatchParserPosition.Start : failure.Next, nextGapOffset, gapRangeIndex));
+                                throw failure.Exception;
                             }
 
                             cancellationToken.ThrowIfCancellationRequested();
@@ -424,7 +490,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         int maxRecords,
         CancellationToken cancellationToken)
     {
-        return ParseRecordBatchAsync(partition, source, acquiredRecords, maxRecords, 0, cancellationToken);
+        return ParseRecordBatchAsync(partition, source, acquiredRecords, maxRecords, 0, BatchParserPosition.Start, cancellationToken);
     }
 
 #if NET
@@ -437,6 +503,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         IReadOnlyList<ShareFetchAcquiredRecords> acquiredRecords,
         int maxRecords,
         int acquiredIndex,
+        BatchParserPosition position,
         CancellationToken cancellationToken)
     {
         ShareBatchStorage<TKey, TValue>? storage = null;
@@ -444,7 +511,9 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         ShareConsumerTelemetryMetrics.FetchSample? telemetryFetch = _activeTelemetryFetch;
         var state = new BorrowedParserState
         {
-            PreviousOffsetDelta = -1,
+            ByteOffset = position.ByteOffset,
+            ParsedCount = position.ParsedCount,
+            PreviousOffsetDelta = position.PreviousOffsetDelta,
             AcquiredIndex = acquiredIndex,
             MeasureBytes = telemetryFetch is not null
         };
@@ -457,53 +526,62 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             while (ParseBorrowedRecords(partition, source, storage, acquiredRecords, capacity,
                 cancellationToken, ref state, out BorrowedRecordPreparation pending))
             {
-                bool keyWasPending = pending.Context.Component == SerializationComponent.Key;
-                if (keyWasPending)
-                {
-                    IAsyncDeserializerPreparer<TKey> keyPreparer = _keyDeserializerPreparer!;
-                    int attempts = 0;
-                    do
-                    {
-                        if (attempts++ == MaxDeserializerPreparationAttempts)
-                        {
-                            throw new InvalidOperationException("Deserializer remained unprepared after PrepareAsync completed.");
-                        }
-
-                        await PrepareDeserializerAsync(keyPreparer, pending.Raw.Key, pending.Context, pending.Routing, cancellationToken)
-                            .ConfigureAwait(false);
-                        cancellationToken.ThrowIfCancellationRequested();
-                    } while (!TryDeserializePrepared(keyPreparer, pending.Raw.Key, pending.Context, in pending.Routing, out pending.Key));
-                }
-
-                pending.Context.Component = SerializationComponent.Value;
-                pending.Context.KeyData = SerializationContext.NormalizeKeyData(pending.Raw.Key, pending.Raw.IsKeyNull);
-                pending.Context.IsNull = pending.Raw.IsValueNull;
-                pending.Context.Headers = pending.Routing.ValueRequiresMaterializedHeaders ? _recordHeaderDeserializationHeaders : null;
                 TValue value = default!;
-                if (!pending.Raw.IsValueNull)
+                try
                 {
-                    if (_valueDeserializerPreparer is { } valuePreparer)
+                    bool keyWasPending = pending.Context.Component == SerializationComponent.Key;
+                    if (keyWasPending)
                     {
-                        bool prepared = keyWasPending
-                            && TryDeserializePrepared(valuePreparer, pending.Raw.Value, pending.Context, in pending.Routing, out value);
+                        IAsyncDeserializerPreparer<TKey> keyPreparer = _keyDeserializerPreparer!;
                         int attempts = 0;
-                        while (!prepared)
+                        do
                         {
                             if (attempts++ == MaxDeserializerPreparationAttempts)
                             {
                                 throw new InvalidOperationException("Deserializer remained unprepared after PrepareAsync completed.");
                             }
 
-                            await PrepareDeserializerAsync(valuePreparer, pending.Raw.Value, pending.Context, pending.Routing, cancellationToken)
+                            await PrepareDeserializerAsync(keyPreparer, pending.Raw.Key, pending.Context, pending.Routing, cancellationToken)
                                 .ConfigureAwait(false);
                             cancellationToken.ThrowIfCancellationRequested();
-                            prepared = TryDeserializePrepared(valuePreparer, pending.Raw.Value, pending.Context, in pending.Routing, out value);
+                        } while (!TryDeserializePrepared(keyPreparer, pending.Raw.Key, pending.Context, in pending.Routing, out pending.Key));
+                    }
+
+                    pending.Context.Component = SerializationComponent.Value;
+                    pending.Context.KeyData = SerializationContext.NormalizeKeyData(pending.Raw.Key, pending.Raw.IsKeyNull);
+                    pending.Context.IsNull = pending.Raw.IsValueNull;
+                    pending.Context.Headers = pending.Routing.ValueRequiresMaterializedHeaders ? _recordHeaderDeserializationHeaders : null;
+                    if (!pending.Raw.IsValueNull)
+                    {
+                        if (_valueDeserializerPreparer is { } valuePreparer)
+                        {
+                            bool prepared = keyWasPending
+                                && TryDeserializePrepared(valuePreparer, pending.Raw.Value, pending.Context, in pending.Routing, out value);
+                            int attempts = 0;
+                            while (!prepared)
+                            {
+                                if (attempts++ == MaxDeserializerPreparationAttempts)
+                                {
+                                    throw new InvalidOperationException("Deserializer remained unprepared after PrepareAsync completed.");
+                                }
+
+                                await PrepareDeserializerAsync(valuePreparer, pending.Raw.Value, pending.Context, pending.Routing, cancellationToken)
+                                    .ConfigureAwait(false);
+                                cancellationToken.ThrowIfCancellationRequested();
+                                prepared = TryDeserializePrepared(valuePreparer, pending.Raw.Value, pending.Context, in pending.Routing, out value);
+                            }
+                        }
+                        else
+                        {
+                            value = RecordHeaderDeserializer.Deserialize(_valueDeserializer, pending.Raw.Value, pending.Context, in pending.Routing);
                         }
                     }
-                    else
-                    {
-                        value = RecordHeaderDeserializer.Deserialize(_valueDeserializer, pending.Raw.Value, pending.Context, in pending.Routing);
-                    }
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    CaptureBatchDeserializationFailure(
+                        pending.Context.Component, partition, source, in pending.Raw, in state, exception);
+                    break;
                 }
 
                 storage.Entries[storage.Count++] = new ShareBatchEntry<TKey, TValue>
@@ -519,7 +597,9 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 }
             }
 
-            storage.TruncatedRecords = state.ParsedCount < source.UnparsedLazyRecordCount;
+            // A deserialization failure also stops early, but the records after it are intact.
+            storage.TruncatedRecords = _batchDeserializationFailure is null
+                && state.ParsedCount < source.UnparsedLazyRecordCount;
             var batch = new ShareConsumeBatch<TKey, TValue>(storage);
             if (telemetryFetch is not null)
             {
@@ -635,41 +715,49 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 Headers = routing.KeyRequiresMaterializedHeaders ? _recordHeaderDeserializationHeaders : null
             };
             TKey? key = default;
-            if (!raw.IsKeyNull)
+            TValue value = default!;
+            try
             {
-                if (_keyDeserializerPreparer is { } keyPreparer)
+                if (!raw.IsKeyNull)
                 {
-                    if (!TryDeserializePrepared(keyPreparer, raw.Key, context, in routing, out key))
+                    if (_keyDeserializerPreparer is { } keyPreparer)
                     {
-                        pending = new(raw, routing, context, default, deliveryCount);
-                        return true;
+                        if (!TryDeserializePrepared(keyPreparer, raw.Key, context, in routing, out key))
+                        {
+                            pending = new(raw, routing, context, default, deliveryCount);
+                            return true;
+                        }
+                    }
+                    else
+                    {
+                        key = RecordHeaderDeserializer.Deserialize(_keyDeserializer, raw.Key, context, in routing);
                     }
                 }
-                else
+
+                context.Component = SerializationComponent.Value;
+                context.KeyData = SerializationContext.NormalizeKeyData(raw.Key, raw.IsKeyNull);
+                context.IsNull = raw.IsValueNull;
+                context.Headers = routing.ValueRequiresMaterializedHeaders ? _recordHeaderDeserializationHeaders : null;
+                if (!raw.IsValueNull)
                 {
-                    key = RecordHeaderDeserializer.Deserialize(_keyDeserializer, raw.Key, context, in routing);
+                    if (_valueDeserializerPreparer is { } valuePreparer)
+                    {
+                        if (!TryDeserializePrepared(valuePreparer, raw.Value, context, in routing, out value))
+                        {
+                            pending = new(raw, routing, context, key, deliveryCount);
+                            return true;
+                        }
+                    }
+                    else
+                    {
+                        value = RecordHeaderDeserializer.Deserialize(_valueDeserializer, raw.Value, context, in routing);
+                    }
                 }
             }
-
-            context.Component = SerializationComponent.Value;
-            context.KeyData = SerializationContext.NormalizeKeyData(raw.Key, raw.IsKeyNull);
-            context.IsNull = raw.IsValueNull;
-            context.Headers = routing.ValueRequiresMaterializedHeaders ? _recordHeaderDeserializationHeaders : null;
-            TValue value = default!;
-            if (!raw.IsValueNull)
+            catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                if (_valueDeserializerPreparer is { } valuePreparer)
-                {
-                    if (!TryDeserializePrepared(valuePreparer, raw.Value, context, in routing, out value))
-                    {
-                        pending = new(raw, routing, context, key, deliveryCount);
-                        return true;
-                    }
-                }
-                else
-                {
-                    value = RecordHeaderDeserializer.Deserialize(_valueDeserializer, raw.Value, context, in routing);
-                }
+                CaptureBatchDeserializationFailure(context.Component, partition, source, in raw, in state, exception);
+                break;
             }
 
             storage.Entries[storage.Count++] = new ShareBatchEntry<TKey, TValue>
