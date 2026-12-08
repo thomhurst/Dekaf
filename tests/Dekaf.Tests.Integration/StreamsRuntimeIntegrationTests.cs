@@ -1922,6 +1922,220 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         await app.StopAsync();
     }
 
+    [Test]
+    public async Task StaticInstance_RestartedWithinTheSessionTimeout_KeepsItsTasks(CancellationToken cancellationToken)
+    {
+        const int Partitions = 6;
+        const int RecordsPerRound = 10;
+        string input = await CreateTopicAsync(Partitions);
+        string output = await CreateTopicAsync();
+        string applicationId = $"streams-static-{Guid.NewGuid():N}";
+        var processedByOther = new ConcurrentQueue<string>();
+
+        Topology Build(Action<string> process)
+        {
+            var builder = new StreamsBuilder(applicationId);
+            builder.Stream(input, Serializers.String, Serializers.String)
+                .Peek((key, _) => process(key))
+                .GroupByKey()
+                .Count("counts")
+                .ToStream()
+                .ToTopic(output, Serializers.String, Serializers.Int64);
+            return builder.Build();
+        }
+
+        RunningApp StartRestarting()
+        {
+            return Start(
+                Build(static _ =>
+                {
+                }),
+                static b => b.WithInstanceId("restarting").WithThreads(2)
+            );
+        }
+
+        // The key names the partition, so the records an instance processes show which tasks it ran.
+        async Task ProduceRoundAsync()
+        {
+            for (int partition = 0; partition < Partitions; partition++)
+            {
+                await ProduceToPartitionAsync(input, partition, [.. Enumerable.Repeat("v", RecordsPerRound)], $"p{partition}");
+            }
+        }
+
+        Task ReadCountsAsync(int rounds, IEnumerable<string> keys)
+        {
+            return ReadLatestAsync(output, latest => keys.All(key => latest.GetValueOrDefault(key) == rounds * RecordsPerRound));
+        }
+
+        string[] allKeys = [.. Enumerable.Range(0, Partitions).Select(static partition => $"p{partition}")];
+        await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await WaitForGroupCoordinatorAsync(admin, applicationId, cancellationToken);
+        // The test broker expires a streams member after two seconds, which a restart on a busy machine can exceed.
+        await SetSessionTimeoutAsync(admin, applicationId, TimeSpan.FromSeconds(60), cancellationToken);
+
+        await using RunningApp other = Start(Build(processedByOther.Enqueue), static b => b.WithInstanceId("other"));
+        await using RunningApp beforeRestart = StartRestarting();
+        await ProduceRoundAsync();
+        await ReadCountsAsync(1, allKeys);
+
+        // Each thread is a static member of its own, named after the instance and the thread number.
+        string[] members = ["other-0", "restarting-0", "restarting-1"];
+        Admin.StreamsGroupDescription settled = await WaitForSettledTasksAsync(admin, applicationId, members, Partitions);
+        Dictionary<string, string> tasks = ActiveTasksByInstance(settled);
+        await Assert.That(tasks.Values.All(static owned => owned.Length > 0)).IsTrue();
+        string[] otherKeys = [.. settled.Members.Single(static member => member.InstanceId == "other-0")
+            .Assignment.ActiveTasks.SelectMany(static set => set.Partitions).Select(static partition => $"p{partition}")];
+        // Until the group settled, the other instance could own any task. From here on it must keep to its own.
+        processedByOther.Clear();
+
+        await beforeRestart.StopAsync();
+        await ProduceRoundAsync();
+        await ReadCountsAsync(2, otherKeys);
+
+        // A task can only move in a new group epoch, so an unchanged one means that none moved and came back.
+        Admin.StreamsGroupDescription whileStopped = (await admin.DescribeStreamsGroupsAsync([applicationId], cancellationToken: cancellationToken))[applicationId];
+        await Assert.That(whileStopped.GroupEpoch).IsEqualTo(settled.GroupEpoch);
+        await Assert.That(ActiveTasksByInstance(whileStopped)).IsEquivalentTo(tasks);
+
+        await using RunningApp afterRestart = StartRestarting();
+        await ProduceRoundAsync();
+        await ReadCountsAsync(3, allKeys);
+        Admin.StreamsGroupDescription restarted = await WaitForSettledTasksAsync(admin, applicationId, members, Partitions);
+        await Assert.That(ActiveTasksByInstance(restarted)).IsEquivalentTo(tasks);
+
+        await afterRestart.StopAsync();
+        await other.StopAsync();
+        await Assert.That(processedByOther.Distinct()).IsEquivalentTo(otherKeys);
+
+        // Both instances have stopped, so the marker is the last record. Every count before it appears once.
+        await using (IKafkaProducer<string, long> producer = await Kafka.CreateProducer<string, long>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .BuildAsync(cancellationToken))
+        {
+            await producer.ProduceAsync(output, "end", 0, cancellationToken);
+        }
+
+        List<(string Key, long Value)> counts = await ReadAsync(output, Serializers.Int64, static records => records[^1].Key == "end");
+        foreach (string key in allKeys)
+        {
+            await Assert.That(counts.Where(record => record.Key == key).Select(static record => record.Value))
+                .IsEquivalentTo(Enumerable.Range(1, 3 * RecordsPerRound).Select(static count => (long)count));
+        }
+    }
+
+    [Test]
+    public async Task StaticInstance_RestartedAfterACrash_WaitsUntilItsInstanceIdIsReleased(CancellationToken cancellationToken)
+    {
+        string input = await CreateTopicAsync();
+        string output = await CreateTopicAsync();
+        string applicationId = $"streams-static-crash-{Guid.NewGuid():N}";
+        Topology topology = CountPerKey(applicationId, input, output);
+        await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await WaitForGroupCoordinatorAsync(admin, applicationId, cancellationToken);
+        await SetSessionTimeoutAsync(admin, applicationId, TimeSpan.FromSeconds(10), cancellationToken);
+        await ProduceAsync(input, ("a", "v"));
+
+        // Like a crashed process, this member stops its heartbeats without telling the coordinator.
+        await using KafkaClient client = Kafka.Connect(KafkaContainer.BootstrapServers);
+        await using IStreamsGroupMember crashed = client.CreateStreamsGroupMember(new StreamsGroupMemberOptions
+        {
+            GroupId = applicationId,
+            InstanceId = "crashed-0"
+        });
+        await crashed.InitializeAsync(cancellationToken);
+        await crashed.JoinAsync(
+            new StreamsGroupMemberUpdate
+            {
+                Topology = topology.ToStreamsGroupTopology(),
+                ActiveTasks = [],
+                StandbyTasks = [],
+                WarmupTasks = [],
+                ProcessId = "crashed-process",
+                ClientTags = []
+            },
+            cancellationToken);
+        await crashed.CloseAsync(
+            new StreamsGroupCloseOptions { GroupMembershipOperation = StreamsGroupMembershipOperation.RemainInGroup },
+            cancellationToken);
+
+        // One join attempt ends long before the session does, as with the defaults: 30 against 45 seconds.
+        using var logs = new CapturingLoggerProvider();
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(logs));
+        var streams = new KafkaStreams(topology, new StreamsConfig
+        {
+            BootstrapServers = KafkaContainer.BootstrapServers,
+            InstanceId = "crashed",
+            RebalanceTimeout = TimeSpan.FromSeconds(1),
+            LoggerFactory = loggerFactory
+        });
+        var stop = new CancellationTokenSource();
+        await using var app = new RunningApp(streams, streams.RunAsync(stop.Token), stop);
+        Task<Dictionary<string, long>> read = ReadLatestAsync(output, static latest => latest.GetValueOrDefault("a") == 1);
+        if (await Task.WhenAny(read, app.Run) == app.Run)
+        {
+            await app.Run;
+        }
+
+        await read;
+        await app.StopAsync();
+        await Assert.That(logs.Entries.Any(static entry => entry.LogLevel == LogLevel.Warning
+            && entry.Message.Contains("instance id crashed-0", StringComparison.Ordinal))).IsTrue();
+    }
+
+    /// <summary>Sets the session timeout of one streams group, and waits until the broker uses it.</summary>
+    private static async Task SetSessionTimeoutAsync(
+        Admin.IAdminClient admin,
+        string groupId,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        const string Name = "streams.session.timeout.ms";
+        string value = ((long)timeout.TotalMilliseconds).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var resource = new Admin.ConfigResource { Type = Admin.ConfigResourceType.Group, Name = groupId };
+        await admin.IncrementalAlterConfigsAsync(
+            new Dictionary<Admin.ConfigResource, IReadOnlyList<Admin.ConfigAlter>> { [resource] = [Admin.ConfigAlter.Set(Name, value)] },
+            cancellationToken: cancellationToken);
+        await TestWait.WaitForConditionAsync(
+            async () => (await admin.DescribeConfigsAsync([resource], cancellationToken: cancellationToken))[resource]
+                .FirstOrDefault(static entry => entry.Name == Name)?.Value,
+            observed => observed == value,
+            description: $"group '{groupId}' has a session timeout of {timeout}");
+    }
+
+    /// <summary>Waits until exactly these static members own all tasks and the coordinator plans no further move.</summary>
+    private static Task<Admin.StreamsGroupDescription> WaitForSettledTasksAsync(
+        Admin.IAdminClient admin,
+        string groupId,
+        string[] instanceIds,
+        int taskCount)
+    {
+        return TestWait.WaitForConditionAsync(
+            async () => (await admin.DescribeStreamsGroupsAsync([groupId]))[groupId],
+            group => group.GroupState == "Stable"
+                && group.Members.Select(static member => member.InstanceId).Order().SequenceEqual(instanceIds)
+                && group.Members.Sum(static member => member.Assignment.ActiveTasks.Sum(static set => set.Partitions.Count)) == taskCount
+                && group.Members.All(member => member.MemberEpoch == group.GroupEpoch
+                    && Describe(member.Assignment) == Describe(member.TargetAssignment)),
+            maxRetries: 60,
+            description: "the static members own all tasks",
+            formatObserved: static group => $"{group.GroupState} epoch {group.GroupEpoch}: " + string.Join(
+                ", ",
+                group.Members.Select(static member => $"{member.InstanceId} epoch {member.MemberEpoch} [{Describe(member.Assignment)}]")));
+    }
+
+    private static Dictionary<string, string> ActiveTasksByInstance(Admin.StreamsGroupDescription group)
+    {
+        return group.Members.ToDictionary(static member => member.InstanceId!, static member => Describe(member.Assignment));
+    }
+
+    private static string Describe(Admin.StreamsGroupMemberAssignment assignment)
+    {
+        return string.Join(", ", assignment.ActiveTasks
+            .SelectMany(static set => set.Partitions.Select(partition => $"{set.SubtopologyId}_{partition}"))
+            .Order());
+    }
+
     /// <summary>Sends the leave heartbeat for a member from outside it, which removes it from the group.</summary>
     private async Task ForceLeaveAsync(string groupId, string memberId)
     {
@@ -2306,7 +2520,7 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
             description: "the broker accepts deleting records");
     }
 
-    private async Task ProduceToPartitionAsync(string topic, int partition, string[] values)
+    private async Task ProduceToPartitionAsync(string topic, int partition, string[] values, string key = "k")
     {
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -2317,7 +2531,7 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
             {
                 Topic = topic,
                 Partition = partition,
-                Key = "k",
+                Key = key,
                 Value = value
             });
         }

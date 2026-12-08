@@ -65,7 +65,8 @@ public sealed class KafkaStreams
 
     /// <summary>
     /// Runs until <paramref name="cancellationToken"/> is cancelled, then commits, closes its tasks and
-    /// leaves the group. Throws when a thread fails; the other threads are stopped first. An instance runs once.
+    /// leaves the group. With <see cref="KafkaStreamsBuilder.WithInstanceId"/> it keeps its place in the group until
+    /// the session timeout instead. Throws when a thread fails; the other threads are stopped first. An instance runs once.
     /// A thread that is waiting for a serializer or deserializer to be prepared does not commit: it gives up the
     /// wait, and its input since the last commit is processed again after a restart.
     /// </summary>
@@ -225,8 +226,14 @@ public sealed class KafkaStreamsBuilder
 
     /// <summary>
     /// Makes the instance a static group member, so a restart within the session timeout keeps its tasks.
-    /// The id must be unique among the running instances of the application.
+    /// The id must be unique among the running instances of the application, and the same after a restart.
+    /// Nobody processes the tasks while the instance is stopped. They move to other instances when the broker's
+    /// <c>group.streams.session.timeout.ms</c> (45 seconds by default) has passed.
     /// </summary>
+    /// <remarks>
+    /// Each processing thread is a member of its own, with the id <c>{instanceId}-{thread number}</c>. After a crash
+    /// the id stays in use until the session timeout, and the restarted instance waits for that.
+    /// </remarks>
     public KafkaStreamsBuilder WithInstanceId(string instanceId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(instanceId);

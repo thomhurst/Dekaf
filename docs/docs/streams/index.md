@@ -59,7 +59,7 @@ Console.CancelKeyPress += (_, e) =>
 await streams.RunAsync(shutdown.Token);
 ```
 
-When the token is cancelled, `RunAsync` finishes the record that each thread is processing, commits, closes its tasks, leaves the group and returns. It throws when the application fails.
+When the token is cancelled, `RunAsync` finishes the record that each thread is processing, commits, closes its tasks, leaves the group and returns. It throws when the application fails. An instance with an [instance ID](#keeping-tasks-during-a-restart) keeps its place in the group instead of leaving.
 
 The application id (`word-count`) is the streams group id and the prefix of every internal topic. This topology creates two:
 
@@ -98,6 +98,33 @@ The group coordinator assigns tasks to the members of the group. Each processing
 A new application starts at the beginning of its input topics: a partition without a committed offset is read from its oldest record. After a restart, each partition continues at its committed offset. If retention deleted the record at that offset, processing continues at the oldest record that is still on the topic. The deleted records are not processed, and a warning is logged.
 
 `Topology.Describe()` prints the subtopologies, their topics and their stores.
+
+## Keeping tasks during a restart
+
+By default, an instance that stops leaves the group. Its tasks move to the other instances, which restore their state, and some tasks move again when the instance comes back. To avoid this during a short restart, such as a rolling deployment, give each instance an ID:
+
+```csharp
+using Dekaf.Streams;
+
+Topology topology = null!;
+
+var streams = KafkaStreams.Create(topology)
+    .WithBootstrapServers("localhost:9092")
+    .WithInstanceId(Environment.GetEnvironmentVariable("POD_NAME")!) // for example word-count-0
+    .WithThreads(2)
+    .Build();
+```
+
+The instance is then a static member of the group. If it stops and starts again with the same ID before the session timeout, it gets its previous tasks back, and the other instances keep theirs.
+
+- **The ID must be unique** among the running instances of the application, and **the same after each restart**. The pod name of a Kubernetes `StatefulSet` fits; the pod name of a `Deployment` does not, because it changes.
+- **While the instance is down, nobody processes its tasks.** Their input waits in Kafka and is processed after the restart.
+- **The broker limits that time** with `group.streams.session.timeout.ms`, 45 seconds by default. If the instance is not back by then, its tasks move to the other instances. To change the timeout for one application, set `streams.session.timeout.ms` on its group. The broker rejects a value above `group.streams.max.session.timeout.ms`, which is 60 seconds by default.
+- **Stopping an instance for good has the same delay.** Its tasks also wait for the session timeout before they move.
+- **Each thread is a member of its own.** Its ID is the instance ID and the thread number: `word-count-0-0` and `word-count-0-1` in the example. If you restart with fewer threads, the tasks of the missing threads wait for the session timeout.
+- **After a crash, the ID stays in use until the session timeout.** The restarted instance waits for that and logs a warning. The tasks may have moved by then, so it does not always get the same ones back. The same warning, repeated without end, means that two running instances have the same ID.
+
+An instance ID keeps the tasks in place, not their state. Stores in memory are still restored in full after each restart. To restart quickly with large stores, also keep the [state on disk](#state).
 
 ## Processing guarantees
 
