@@ -7,7 +7,8 @@ public sealed class KafkaConsumerServiceOptions
 {
     /// <summary>
     /// Maximum time to wait for in-flight work to complete during shutdown.
-    /// Default: 30 seconds.
+    /// Must be between <see cref="TimeSpan.Zero"/> and 4,294,967,294 milliseconds (about 49.7 days),
+    /// or <see cref="Timeout.InfiniteTimeSpan"/> for no limit. Default: 30 seconds.
     /// </summary>
     public TimeSpan ShutdownTimeout
     {

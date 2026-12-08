@@ -104,6 +104,13 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
         ArgumentOutOfRangeException.ThrowIfLessThan(_serviceOptions.MaxPollRetryBackoff, _serviceOptions.PollRetryBackoff);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(_serviceOptions.MaxPollRetryBackoff.TotalMilliseconds, int.MaxValue - 1);
 
+        // CancellationTokenSource.CancelAfter and Task.WaitAsync reject values outside this range.
+        if (_serviceOptions.ShutdownTimeout != Timeout.InfiniteTimeSpan)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(_serviceOptions.ShutdownTimeout, TimeSpan.Zero);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(_serviceOptions.ShutdownTimeout.TotalMilliseconds, uint.MaxValue - 1);
+        }
+
         if (deadLetterOptions is not null)
         {
             _deadLetterPolicy = deadLetterPolicy ?? new DefaultDeadLetterPolicy<TKey, TValue>(deadLetterOptions);
