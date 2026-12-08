@@ -12,7 +12,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
     private BufferedBatchProof? _bufferedBatchProof;
 
     internal sealed class ConsumeStream(KafkaConsumer<TKey, TValue> consumer, CancellationToken sourceToken)
-        : IAsyncEnumerable<ConsumeResult<TKey, TValue>>, IProcessedRecordStream
+        : IAsyncEnumerable<ConsumeResult<TKey, TValue>>, IProcessedRecordStream, IBufferedBatchStream<TKey, TValue>
     {
         public IAsyncEnumerator<ConsumeResult<TKey, TValue>> GetAsyncEnumerator(CancellationToken cancellationToken = default)
         {
@@ -29,7 +29,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
             return consumer.SelectConsumeCore<RecordProofMode>(sourceToken).GetAsyncEnumerator(cancellationToken);
         }
 
-        internal IAsyncEnumerable<IReadOnlyList<ConsumeResult<TKey, TValue>>> Batch(int batchSize)
+        public IAsyncEnumerable<IReadOnlyList<ConsumeResult<TKey, TValue>>> Batch(int batchSize)
         {
             return consumer.ConsumeBufferedBatchesAsync(batchSize, sourceToken);
         }

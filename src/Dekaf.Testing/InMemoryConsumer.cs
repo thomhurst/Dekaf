@@ -665,11 +665,17 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     }
 
     private sealed class ConsumeStream(InMemoryConsumer<TKey, TValue> consumer, CancellationToken sourceToken)
-        : IAsyncEnumerable<ConsumeResult<TKey, TValue>>, IProcessedRecordStream
+        : IAsyncEnumerable<ConsumeResult<TKey, TValue>>, IProcessedRecordStream, IBufferedBatchStream<TKey, TValue>
     {
         public IAsyncEnumerator<ConsumeResult<TKey, TValue>> GetAsyncEnumerator(CancellationToken cancellationToken = default)
         {
+            consumer.ThrowIfBufferedBatchActive();
             return consumer.ConsumeCoreAsync(sourceToken).GetAsyncEnumerator(cancellationToken);
+        }
+
+        public IAsyncEnumerable<IReadOnlyList<ConsumeResult<TKey, TValue>>> Batch(int batchSize)
+        {
+            return consumer.ConsumeBufferedBatchesAsync(batchSize, sourceToken);
         }
 
         public async ValueTask MarkLastRecordProcessedAsync()
@@ -1082,6 +1088,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         lock (_gate)
         {
             _ = GetCurrentAssignmentUnderLock();
+            StageBufferedBatchesUnderLock();
             StageUnprovenBatchUnderLock();
             inDoubtRecord = _inDoubtNextOffset >= 0
                 ? new TopicPartitionOffset(
@@ -2035,7 +2042,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 _positions[bound.Partition] = bound.EndOffset;
                 if (_options.EnableAutoOffsetStore)
                 {
-                    StoreOffsetUnderLock(bound.Partition, bound.EndOffset);
+                    StoreSkippedOffsetUnderLock(bound.Partition, bound.EndOffset);
                 }
             }
 
@@ -2343,7 +2350,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                         _positions[partition] = nextReadableOffset;
                         if (_options.EnableAutoOffsetStore)
                         {
-                            StoreOffsetUnderLock(partition, nextReadableOffset);
+                            StoreSkippedOffsetUnderLock(partition, nextReadableOffset);
                         }
                     }
 
@@ -2693,6 +2700,12 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
     private void SetInDoubtRecordUnderLock(TopicPartition partition, long nextOffset)
     {
+        if (_bufferedBatch is { } buffered)
+        {
+            buffered.Add(partition, nextOffset);
+            return;
+        }
+
         _inDoubtPartition = partition;
         _inDoubtNextOffset = nextOffset;
     }
@@ -3986,6 +3999,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
         _storedOffsets[partition] = offset;
         _storedOffsetsVersion++;
+        DropCoveredBatchOffsetUnderLock(partition, offset.Offset);
     }
 
     private void StoreOffsetUnderLock(TopicPartition partition, long offset)
@@ -3995,6 +4009,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             partition.Partition,
             offset);
         _storedOffsetsVersion++;
+        DropCoveredBatchOffsetUnderLock(partition, offset);
     }
 
     private IReadOnlySet<TopicPartition> GetCurrentAssignmentUnderLock()
@@ -4398,6 +4413,10 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         else if (_options.EnableAutoOffsetStore && _inDoubtNextOffset >= 0 && _inDoubtPartition.Equals(partition))
         {
             _departingOffsets[partition] = new TopicPartitionOffset(partition.Topic, partition.Partition, _inDoubtNextOffset);
+        }
+        else if (_options.EnableAutoOffsetStore && TryGetReturnedBatchOffsetUnderLock(partition, out long returnedOffset))
+        {
+            _departingOffsets[partition] = new TopicPartitionOffset(partition.Topic, partition.Partition, returnedOffset);
         }
         else if (_storedOffsets.TryGetValue(partition, out TopicPartitionOffset stored))
         {

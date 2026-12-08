@@ -2933,7 +2933,7 @@ public sealed class ConnectionPoolTests
             connectionOptions: new ConnectionOptions
             {
                 ConnectionTimeout = TimeSpan.FromMilliseconds(20),
-                ConnectionTimeoutMax = TimeSpan.FromMilliseconds(500),
+                ConnectionTimeoutMax = TimeSpan.FromSeconds(30),
                 ReconnectBackoff = TimeSpan.FromMilliseconds(100),
                 ReconnectBackoffMax = TimeSpan.FromMilliseconds(100)
             },
@@ -2970,7 +2970,7 @@ public sealed class ConnectionPoolTests
             connectionOptions: new ConnectionOptions
             {
                 ConnectionTimeout = TimeSpan.FromMilliseconds(20),
-                ConnectionTimeoutMax = TimeSpan.FromMilliseconds(500),
+                ConnectionTimeoutMax = TimeSpan.FromSeconds(30),
                 ReconnectBackoff = TimeSpan.FromMilliseconds(100),
                 ReconnectBackoffMax = TimeSpan.FromMilliseconds(100)
             },
