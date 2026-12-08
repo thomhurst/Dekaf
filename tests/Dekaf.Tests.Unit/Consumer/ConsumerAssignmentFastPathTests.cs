@@ -82,18 +82,18 @@ public sealed partial class ConsumerAssignmentFastPathTests
     {
         await using KafkaConsumer<string, string> consumer = CreatePausedGroupConsumer();
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(testTimeout);
-        cts.CancelAfter(TimeSpan.FromSeconds(3));
         await using IAsyncEnumerator<T> enumerator = consume(consumer, cts.Token).GetAsyncEnumerator(testTimeout);
         Task<bool> moveNext = enumerator.MoveNextAsync().AsTask();
 
         try
         {
             // Poll progress is driven by the consume loop, but its continuation can be delayed
-            // by full-suite ThreadPool contention. Wait for the state transition directly;
-            // TUnit's test timeout remains the backstop for a genuine stalled loop.
+            // by full-suite ThreadPool contention. Wait for the state transition directly, or for
+            // the loop to end early; TUnit's test timeout remains the backstop for a stalled loop.
             await TestWait.UntilAsync(
-                () => GetPollVersion(consumer) >= 3,
+                () => GetPollVersion(consumer) >= 3 || moveNext.IsCompleted,
                 testTimeout);
+            await Assert.That(GetPollVersion(consumer)).IsGreaterThanOrEqualTo(3);
         }
         finally
         {
@@ -1082,7 +1082,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             // The mock is the deterministic synchronization point. A wall-clock cap here races
             // the assignment continuation under full-suite ThreadPool contention; TUnit's test
             // timeout remains the backstop for a genuine failure to start position initialization.
-            await offsetFetchStarted.Task.WaitAsync(testTimeout);
+            await TestWait.ForSignalAsync(offsetFetchStarted.Task, assignment, testTimeout);
             s_lastPollTimestampField.SetValue(
                 coordinator,
                 Stopwatch.GetTimestamp() - (61 * Stopwatch.Frequency));

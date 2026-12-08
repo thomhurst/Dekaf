@@ -176,11 +176,18 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
         (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         await using AdminClient owned = admin;
         int completedRequests = 0;
+        int requests = 0;
         connection.SendAsync<DescribeShareGroupOffsetsRequest, DescribeShareGroupOffsetsResponse>(Arg.Any<DescribeShareGroupOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 IReadOnlyList<DescribeShareGroupOffsetsRequestGroup> groups = call.ArgAt<DescribeShareGroupOffsetsRequest>(0).Groups;
                 completedRequests += groups.Count(group => group.GroupId == "ok");
+                if (++requests == 2)
+                {
+                    // The first response is processed: "ok" has its result and "retry" its error.
+                    AdminDeadline.Expire(call.ArgAt<CancellationToken>(2));
+                }
+
                 return ValueTask.FromResult(new DescribeShareGroupOffsetsResponse
                 {
                     Groups = groups.Select(group =>
@@ -188,8 +195,10 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
                 });
             });
         IReadOnlyDictionary<string, ShareGroupOffsetsResult> result = await admin.ListShareGroupOffsetsAsync(
-            Specs("ok", "retry"), new ListShareGroupOffsetsOptions { TimeoutMs = 300 });
+            Specs("ok", "retry"), new ListShareGroupOffsetsOptions { TimeoutMs = 30_000 });
+        await Assert.That(requests).IsEqualTo(2);
         await Assert.That(completedRequests).IsEqualTo(1);
+        await Assert.That(result["ok"].ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(result["retry"].ErrorCode).IsEqualTo(ErrorCode.CoordinatorLoadInProgress);
         await Assert.That(result["retry"].ErrorMessage).IsEqualTo("group error");
     }
