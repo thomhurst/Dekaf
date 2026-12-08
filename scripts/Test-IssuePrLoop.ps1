@@ -1,5 +1,5 @@
 #!/usr/bin/env pwsh
-# Exercises the loop driver's PR survey and deferral fingerprints without GitHub, Redis or an agent.
+# Exercises the loop driver's PR survey, deferral fingerprints and checkout update without GitHub, Redis or an agent.
 $ErrorActionPreference = 'Stop'
 
 $parseErrors = $null
@@ -252,4 +252,89 @@ if (((Get-ReasonReferences 'blocked by #12; run #45983690868' 7) -join ',') -ne 
     throw 'Workflow run IDs must not become issue references.'
 }
 
-Write-Host 'Issue/PR loop survey and fingerprint tests passed.'
+# Each unit must start from origin/main, or stop when the agent files cannot be updated.
+$checkoutRoot = Join-Path ([IO.Path]::GetTempPath()) "issue-pr-loop-test-$([guid]::NewGuid().ToString('N'))"
+$upstream = Join-Path $checkoutRoot 'upstream'
+$clone = Join-Path $checkoutRoot 'clone'
+function Invoke-TestGit {
+    $output = @(git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false @args 2>&1)
+    if ($LASTEXITCODE -ne 0) { throw "git $args failed: $output" }
+    return $output
+}
+function Push-TestChange([string]$File) {
+    Add-Content -LiteralPath (Join-Path $upstream $File) -Value 'changed'
+    $null = Invoke-TestGit -C $upstream commit --quiet -am "Change $File"
+}
+function Get-TestHead([string]$Path) { [string](Invoke-TestGit -C $Path rev-parse HEAD) }
+try {
+    New-Item -ItemType Directory -Force (Join-Path $upstream 'scripts') | Out-Null
+    $null = Invoke-TestGit init --quiet --initial-branch=main $upstream
+    foreach ($file in 'scripts/tool.ps1', 'AGENTS.md', 'code.cs') { Set-Content -LiteralPath (Join-Path $upstream $file) -Value 'first' }
+    $null = Invoke-TestGit -C $upstream add .
+    $null = Invoke-TestGit -C $upstream commit --quiet -m 'First'
+    $null = Invoke-TestGit clone --quiet $upstream $clone
+
+    Push-TestChange 'scripts/tool.ps1'
+    Set-Content -LiteralPath (Join-Path $clone 'notes.txt') -Value 'untracked'
+    Assert-Equal (Update-Checkout $clone) $null 'A clean main checkout must not stop the loop'
+    Assert-Equal (Get-TestHead $clone) (Get-TestHead $upstream) 'A clean main checkout must fast-forward'
+
+    # A checkout that cannot move is left alone, and stops the loop only for agent files.
+    Add-Content -LiteralPath (Join-Path $clone 'code.cs') -Value 'local edit'
+    $before = Get-TestHead $clone
+    Push-TestChange 'code.cs'
+    Assert-Equal (Update-Checkout $clone) $null 'A stale checkout with current agent files must not stop the loop'
+    Push-TestChange 'AGENTS.md'
+    $reason = Update-Checkout $clone
+    Assert-Equal ($reason -like '*uncommitted changes*AGENTS.md*') $true "Local changes must stop the loop, got '$reason'"
+    # Another copy's fast-forward looks like local changes until it finishes, so wait for it.
+    $heldLock = [IO.File]::Open((Join-Path $clone '.git/issue-pr-loop-checkout.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    try { $thrown = try { $null = Update-Checkout $clone -LockTimeoutSeconds 0; '' } catch { $_.Exception.Message } }
+    finally { $heldLock.Dispose() }
+    Assert-Equal ($thrown -like '*could not lock*') $true "An update by another copy must be retried, got '$thrown'"
+    Assert-Equal (Get-TestHead $clone) $before 'Local changes must leave the checkout on its commit'
+    Assert-Equal @(Get-Content -LiteralPath (Join-Path $clone 'code.cs'))[-1] 'local edit' 'Local changes must survive'
+
+    $null = Invoke-TestGit -C $clone commit --quiet -am 'Local commit'
+    $before = Get-TestHead $clone
+    $reason = Update-Checkout $clone
+    Assert-Equal ($reason -like '*1 local commit*AGENTS.md*') $true "Local commits must stop the loop, got '$reason'"
+    Assert-Equal (Get-TestHead $clone) $before 'Local commits must stay in place'
+
+    $null = Invoke-TestGit -C $clone switch --quiet -c topic
+    $reason = Update-Checkout $clone
+    Assert-Equal ($reason -like '*on branch topic*AGENTS.md*') $true "Another branch must stop the loop, got '$reason'"
+    $null = Invoke-TestGit -C $clone switch --quiet --detach
+    $reason = Update-Checkout $clone
+    Assert-Equal ($reason -like '*detached HEAD*AGENTS.md*') $true "A detached HEAD must stop the loop, got '$reason'"
+
+    # A single-branch clone has no fetch refspec for main, so the update must name origin/main itself.
+    $singleBranch = Join-Path $checkoutRoot 'single-branch'
+    $null = Invoke-TestGit -C $upstream branch topic HEAD~1
+    $null = Invoke-TestGit clone --quiet --single-branch --branch topic $upstream $singleBranch
+    $reason = Update-Checkout $singleBranch
+    Assert-Equal ($reason -like '*on branch topic*AGENTS.md*') $true "A single-branch clone must compare with origin/main, got '$reason'"
+    # Git branch names are case-sensitive, so Main is another branch.
+    $before = Get-TestHead $singleBranch
+    $null = Invoke-TestGit -C $singleBranch branch -M Main
+    $reason = Update-Checkout $singleBranch
+    Assert-Equal ($reason -clike '*on branch Main*AGENTS.md*') $true "A branch named Main must stop the loop, got '$reason'"
+    Assert-Equal (Get-TestHead $singleBranch) $before 'A branch named Main must stay on its commit'
+
+    # A failed merge or fetch is retried, so it throws instead of stopping the loop.
+    $null = Invoke-TestGit -C $clone switch --quiet main
+    $null = Invoke-TestGit -C $clone reset --quiet --hard HEAD~1
+    $indexLock = Join-Path $clone '.git/index.lock'
+    New-Item -ItemType File $indexLock | Out-Null
+    $thrown = try { $null = Update-Checkout $clone; '' } catch { $_.Exception.Message }
+    Assert-Equal ($thrown -like '*merge --ff-only*') $true "A failed merge must be retried, got '$thrown'"
+    Remove-Item -LiteralPath $indexLock
+    $null = Invoke-TestGit -C $clone remote set-url origin (Join-Path $checkoutRoot 'missing')
+    $thrown = try { $null = Update-Checkout $clone; '' } catch { $_.Exception.Message }
+    Assert-Equal ($thrown -like '*git fetch failed*') $true "A failed fetch must be retried, got '$thrown'"
+}
+finally { Remove-Item -LiteralPath $checkoutRoot -Recurse -Force -ErrorAction SilentlyContinue }
+
+Write-Host 'Issue/PR loop survey, fingerprint and checkout tests passed.'
+# The failed fetch above leaves a nonzero $LASTEXITCODE, which GitHub Actions would report as a failed step.
+exit 0
