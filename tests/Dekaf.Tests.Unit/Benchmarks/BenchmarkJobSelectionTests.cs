@@ -1,4 +1,9 @@
+using BenchmarkDotNet.Attributes;
+using BenchmarkDotNet.Configs;
+using BenchmarkDotNet.Jobs;
+using BenchmarkDotNet.Running;
 using Dekaf.Benchmarks.Infrastructure;
+using ArgumentsAttribute = TUnit.Core.ArgumentsAttribute;
 
 namespace Dekaf.Tests.Unit.Benchmarks;
 
@@ -77,4 +82,80 @@ public sealed class BenchmarkJobSelectionTests
             File.Delete(responseFile);
         }
     }
+
+    [Test]
+    [Arguments(typeof(CustomizedShortJobBenchmark))]
+    [Arguments(typeof(ShortJobBenchmark))]
+    [Arguments(typeof(OtherJobBenchmark))]
+    public async Task ApplyExplicitJob_ShortJob_RunsOnlyPlainShortJob(Type benchmarkType)
+    {
+        Job[] jobs = GetJobs(benchmarkType, "--job", "short");
+
+        await Assert.That(jobs).Count().IsEqualTo(1);
+        await Assert.That(jobs[0].DisplayInfo).IsEqualTo(Job.ShortRun.DisplayInfo);
+        await Assert.That(jobs[0].HasValue(EnvironmentMode.EnvironmentVariablesCharacteristic)).IsFalse();
+    }
+
+    [Test]
+    public async Task ApplyExplicitJob_ClassWithJobSetting_KeepsSettingOnSelectedJob()
+    {
+        Job[] jobs = GetJobs(typeof(ShortJobWithInvocationCountBenchmark), "--job", "short");
+
+        await Assert.That(jobs).Count().IsEqualTo(1);
+        await Assert.That(jobs[0].ResolvedId).IsEqualTo(Job.ShortRun.ResolvedId);
+        await Assert.That(jobs[0].Run.InvocationCount).IsEqualTo(256);
+    }
+
+    [Test]
+    public async Task ApplyExplicitJob_NoJobOption_KeepsClassJob()
+    {
+        Job[] jobs = GetJobs(typeof(CustomizedShortJobBenchmark), "--filter", "*");
+
+        await Assert.That(jobs).Count().IsEqualTo(1);
+        await Assert.That(jobs[0].DisplayInfo).IsEqualTo(CustomizedShortJobConfig.CustomizedJob.DisplayInfo);
+        await Assert.That(jobs[0].Environment.EnvironmentVariables!.Single().Key).IsEqualTo("DOTNET_GCgen0size");
+        await Assert.That(jobs[0].Environment.EnvironmentVariables!.Single().Value).IsEqualTo("0x400000");
+    }
+
+    private static Job[] GetJobs(Type benchmarkType, params string[] arguments)
+    {
+        ManualConfig config = BenchmarkJobSelection.ApplyExplicitJob(ManualConfig.CreateEmpty(), arguments);
+
+        return BenchmarkConverter.TypeToBenchmarks(benchmarkType, config)
+            .BenchmarksCases
+            .Select(benchmarkCase => benchmarkCase.Job)
+            .ToArray();
+    }
+
+    private sealed class CustomizedShortJobConfig : ManualConfig
+    {
+        internal static readonly Job CustomizedJob =
+            Job.ShortRun.WithEnvironmentVariable("DOTNET_GCgen0size", "0x400000");
+
+        public CustomizedShortJobConfig()
+        {
+            AddJob(CustomizedJob);
+        }
+    }
+
+    public abstract class BenchmarkBase
+    {
+        private int _value;
+
+        [Benchmark]
+        public int Run() => ++_value;
+    }
+
+    [Config(typeof(CustomizedShortJobConfig))]
+    public class CustomizedShortJobBenchmark : BenchmarkBase;
+
+    [ShortRunJob]
+    public class ShortJobBenchmark : BenchmarkBase;
+
+    [SimpleJob(launchCount: 1, warmupCount: 5, iterationCount: 10)]
+    public class OtherJobBenchmark : BenchmarkBase;
+
+    [ShortRunJob]
+    [InvocationCount(256)]
+    public class ShortJobWithInvocationCountBenchmark : BenchmarkBase;
 }

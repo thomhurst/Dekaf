@@ -1,4 +1,10 @@
+using System.Diagnostics;
 using System.Text;
+using BenchmarkDotNet.Configs;
+using BenchmarkDotNet.ConsoleArguments;
+using BenchmarkDotNet.Filters;
+using BenchmarkDotNet.Jobs;
+using BenchmarkDotNet.Loggers;
 
 namespace Dekaf.Benchmarks.Infrastructure;
 
@@ -14,6 +20,8 @@ internal enum BenchmarkJob
 
 internal static class BenchmarkJobSelection
 {
+    private const string SelectedJobCategory = "Dekaf.CommandLineJob";
+
     internal static string[] ExpandResponseFiles(string[] arguments)
     {
         var expanded = new List<string>(arguments.Length);
@@ -59,6 +67,47 @@ internal static class BenchmarkJobSelection
         }
 
         return null;
+    }
+
+    internal static ManualConfig ApplyExplicitJob(ManualConfig config, string[] arguments)
+    {
+        if (GetExplicitJob(arguments) is not { } selectedJob)
+        {
+            return config;
+        }
+
+        (bool parsed, IConfig? commandLineConfig, _) = ConfigParser.Parse(arguments, NullLogger.Instance);
+        Job[] configuredJobs = parsed && commandLineConfig is not null ? commandLineConfig.GetJobs().ToArray() : [];
+
+        // BenchmarkDotNet applies customized CLI jobs as mutators to class jobs, so injecting the
+        // unmodified preset in that case would duplicate cases and discard the requested settings.
+        if (!parsed || configuredJobs.Any(job => job.Meta.IsMutator))
+        {
+            return config;
+        }
+
+        Job[] jobs = configuredJobs.Length == 0 ? [GetPreset(selectedJob)] : configuredJobs;
+
+        // A customized class job keeps the preset's ID, and class settings such as [InvocationCount] change the
+        // selected job, so neither the ID nor the job's values identify it. BenchmarkDotNet keeps the category when
+        // it applies those settings or merges equal jobs, and does not show it in reports.
+        return config
+            .AddJob(jobs.Select(job => job.WithCategory(SelectedJobCategory)).ToArray())
+            .AddFilter(new SimpleFilter(benchmarkCase => benchmarkCase.Job.Meta.HasCategory(SelectedJobCategory)));
+    }
+
+    private static Job GetPreset(BenchmarkJob job)
+    {
+        return job switch
+        {
+            BenchmarkJob.Dry => Job.Dry,
+            BenchmarkJob.Short => Job.ShortRun,
+            BenchmarkJob.Medium => Job.MediumRun,
+            BenchmarkJob.Long => Job.LongRun,
+            BenchmarkJob.VeryLong => Job.VeryLongRun,
+            BenchmarkJob.Default => Job.Default,
+            _ => throw new UnreachableException()
+        };
     }
 
     private static BenchmarkJob? Resolve(string value)
