@@ -264,6 +264,8 @@ The cluster calls `IPartitioner.Partition` only. It does not simulate producer b
 
 `InMemoryAdminClient` supports common unit-test operations such as creating, deleting, listing, and describing topics, altering/listing group offsets, deleting records, creating partitions, and listing offsets.
 
+Deleting a topic also deletes the offsets that consumer groups committed for it, including offsets in a transaction that is still open. If the topic is created again, its groups start from their offset reset policy. As with a broker, a group that has no offsets left is still listed.
+
 `ListOffsetsAsync` honors `ListOffsetsOptions.IsolationLevel` and, like a broker:
 
 - returns the timestamp of the matching record for `OffsetSpec.Timestamp` and `OffsetSpec.MaxTimestamp`, or offset and timestamp `-1` when no record matches.

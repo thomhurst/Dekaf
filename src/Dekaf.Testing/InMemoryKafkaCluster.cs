@@ -184,6 +184,13 @@ public sealed partial class InMemoryKafkaCluster
             RemoveTopicPartitions(offsets, name);
         }
 
+        // Like a broker, keep a group whose last offset is removed here. It is still listed and described.
+        foreach (Dictionary<TopicPartition, TopicPartitionOffset> offsets in _consumerGroupOffsets.Values)
+        {
+            RemoveTopicPartitions(offsets, name);
+        }
+
+        RemovePendingConsumerGroupOffsetsUnderLock(name);
         OnTopologyChangedUnderLock();
         return true;
     }

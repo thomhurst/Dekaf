@@ -64,7 +64,7 @@ public sealed class InMemoryConsumerGroupOffsetQueryTests
     }
 
     [Test]
-    public async Task StreamsQuery_DeletedTopicHidesStoredCheckpoint()
+    public async Task StreamsQuery_DeletedTopicReturnsUnknownTopicWithoutCheckpoint()
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("orders");
@@ -72,7 +72,10 @@ public sealed class InMemoryConsumerGroupOffsetQueryTests
         await admin.AlterConsumerGroupOffsetsAsync("group", [new("orders", 0, 17, 9) { Metadata = "old" }]);
         cluster.DeleteTopic("orders");
         IReadOnlyDictionary<string, StreamsGroupOffsetsResult> results = await admin.ListStreamsGroupOffsetsAsync(
-            new Dictionary<string, ListStreamsGroupOffsetsSpec> { ["group"] = new() });
+            new Dictionary<string, ListStreamsGroupOffsetsSpec>
+            {
+                ["group"] = new() { TopicPartitions = [new("orders", 0)] }
+            });
         StreamsGroupOffsetDescription offset = results["group"].Offsets[new("orders", 0)];
         await Assert.That(offset.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicId);
         await Assert.That(offset.Offset).IsEqualTo(-1);
