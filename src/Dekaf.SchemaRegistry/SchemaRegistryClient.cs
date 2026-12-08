@@ -4,12 +4,14 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.Security;
+using System.Runtime.ExceptionServices;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Dekaf.Errors;
+using Dekaf.Retry;
 using Dekaf.Security.Sasl;
 
 namespace Dekaf.SchemaRegistry;
@@ -32,7 +34,10 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
     private readonly int _maxCachedSchemas;
     private readonly Uri[] _baseUris;
     private int _activeBaseUriIndex;
-    private bool _disposed;
+    private readonly TimeProvider _timeProvider;
+    private readonly CancellationTokenSource _disposeSource = new();
+    private readonly CancellationToken _disposeToken;
+    private int _disposed;
 
     public SchemaRegistryClient(SchemaRegistryConfig config)
         : this(config, CreateConfiguredHttpHandler(config), oauthBearerTokenProviderFactory: null)
@@ -60,7 +65,8 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
     internal SchemaRegistryClient(
         SchemaRegistryConfig config,
         HttpMessageHandler handler,
-        Func<OAuthBearerConfig, Func<CancellationToken, ValueTask<OAuthBearerToken>>>? oauthBearerTokenProviderFactory)
+        Func<OAuthBearerConfig, Func<CancellationToken, ValueTask<OAuthBearerToken>>>? oauthBearerTokenProviderFactory,
+        TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(handler);
@@ -71,6 +77,8 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         {
             ValidateConfig(config);
             _config = config;
+            _timeProvider = timeProvider ?? TimeProvider.System;
+            _disposeToken = _disposeSource.Token;
             _maxCachedSchemas = Math.Max(0, config.MaxCachedSchemas);
             _baseUris = ResolveBaseUris(config);
 
@@ -192,6 +200,25 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             throw new ArgumentOutOfRangeException(
                 nameof(config),
                 "LatestCacheTtlSecs must be non-negative or -1 for no expiry.");
+        }
+
+        if (config.MaxRetries < 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(config),
+                "MaxRetries must be non-negative. Use 0 to turn retries off.");
+        }
+
+        if (config.RetryBackoffMs < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(config), "RetryBackoffMs must be non-negative.");
+        }
+
+        if (config.RetryBackoffMaxMs < config.RetryBackoffMs)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(config),
+                "RetryBackoffMaxMs must not be less than RetryBackoffMs.");
         }
 
         if (!config.UseProxy && config.Proxy is not null)
@@ -444,12 +471,12 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
     private Task<HttpResponseMessage> GetWithFailoverAsync(string path, CancellationToken cancellationToken)
     {
-        return SendWithFailoverAsync(baseUri => _httpClient.GetAsync(new Uri(baseUri, path), cancellationToken), cancellationToken);
+        return SendWithRetriesAsync(baseUri => _httpClient.GetAsync(new Uri(baseUri, path), cancellationToken), cancellationToken);
     }
 
     private Task<HttpResponseMessage> DeleteWithFailoverAsync(string path, CancellationToken cancellationToken)
     {
-        return SendWithFailoverAsync(baseUri => _httpClient.DeleteAsync(new Uri(baseUri, path), cancellationToken), cancellationToken);
+        return SendWithRetriesAsync(baseUri => _httpClient.DeleteAsync(new Uri(baseUri, path), cancellationToken), cancellationToken);
     }
 
     private Task<HttpResponseMessage> PostAsJsonWithFailoverAsync<T>(
@@ -458,7 +485,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         JsonTypeInfo<T> jsonTypeInfo,
         CancellationToken cancellationToken)
     {
-        return SendWithFailoverAsync(
+        return SendWithRetriesAsync(
             baseUri => _httpClient.PostAsJsonAsync(new Uri(baseUri, path), value, jsonTypeInfo, cancellationToken),
             cancellationToken);
     }
@@ -469,9 +496,79 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         JsonTypeInfo<T> jsonTypeInfo,
         CancellationToken cancellationToken)
     {
-        return SendWithFailoverAsync(
+        return SendWithRetriesAsync(
             baseUri => _httpClient.PutAsJsonAsync(new Uri(baseUri, path), value, jsonTypeInfo, cancellationToken),
             cancellationToken);
+    }
+
+    private async Task<HttpResponseMessage> SendWithRetriesAsync(
+        Func<Uri, Task<HttpResponseMessage>> sendAsync,
+        CancellationToken cancellationToken)
+    {
+        for (int retries = 0; ; retries++)
+        {
+            HttpResponseMessage? response = null;
+            ExceptionDispatchInfo? failure = null;
+            try
+            {
+                response = await SendWithFailoverAsync(sendAsync, cancellationToken).ConfigureAwait(false);
+                if (!IsRetriableStatus(response.StatusCode) || !CanRetry(retries))
+                {
+                    return response;
+                }
+            }
+            catch (Exception ex) when (CanRetry(retries) && IsRetriableException(ex, cancellationToken))
+            {
+                failure = ExceptionDispatchInfo.Capture(ex);
+            }
+
+            bool disposed;
+            try
+            {
+                disposed = !await WaitBeforeRetryAsync(retries, cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                response?.Dispose();
+                throw;
+            }
+
+            if (disposed)
+            {
+                // No request can follow, so the caller gets the failure that the wait was for.
+                failure?.Throw();
+                return response!;
+            }
+
+            response?.Dispose();
+        }
+    }
+
+    private bool CanRetry(int retries)
+    {
+        // Disposing the client cancels its requests, which looks like a request timeout.
+        return retries < _config.MaxRetries && !_disposeToken.IsCancellationRequested;
+    }
+
+    /// <summary>Returns false when the client was disposed before the wait ended.</summary>
+    private async Task<bool> WaitBeforeRetryAsync(int retries, CancellationToken cancellationToken)
+    {
+        double delayMs = ExponentialRetryBackoff.CalculateHardCappedDelayMilliseconds(
+            _config.RetryBackoffMs,
+            _config.RetryBackoffMaxMs,
+            retries,
+            Random.Shared.NextDouble());
+        using var waitSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposeToken);
+        try
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(delayMs), _timeProvider, waitSource.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return false;
+        }
     }
 
     private async Task<HttpResponseMessage> SendWithFailoverAsync(
@@ -2021,13 +2118,15 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
     public void Dispose()
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
             return;
         }
 
-        _disposed = true;
+        // Before the HTTP client, so that a request it cancels is not sent again.
+        _disposeSource.Cancel();
         _httpClient.Dispose();
+        _disposeSource.Dispose();
     }
 }
 
@@ -2141,12 +2240,41 @@ public sealed class SchemaRegistryConfig
     }
 
     /// <summary>
-    /// Request timeout in milliseconds. Use -1 for an infinite timeout.
+    /// Timeout in milliseconds for each HTTP request. Use -1 for an infinite timeout.
+    /// Every failover URL and every retry has its own timeout.
     /// </summary>
     public int RequestTimeoutMs
     {
         get; init;
     } = 30000;
+
+    /// <summary>
+    /// How many times a request is tried again after every URL has failed temporarily: a connection error,
+    /// a request timeout, or HTTP 408, 429 or 5xx. Default is 3. Use 0 to turn retries off, for example when
+    /// a custom HTTP handler already retries.
+    /// </summary>
+    public int MaxRetries
+    {
+        get; init;
+    } = 3;
+
+    /// <summary>
+    /// Wait in milliseconds before the first retry. It doubles for each further retry, up to
+    /// <see cref="RetryBackoffMaxMs"/>, and varies randomly by up to 20%. Default is 1000.
+    /// </summary>
+    public int RetryBackoffMs
+    {
+        get; init;
+    } = 1000;
+
+    /// <summary>
+    /// Longest wait in milliseconds before a retry, including the random variation. Must not be less than
+    /// <see cref="RetryBackoffMs"/>. Default is 20000.
+    /// </summary>
+    public int RetryBackoffMaxMs
+    {
+        get; init;
+    } = 20000;
 
     /// <summary>
     /// Maximum number of schemas to cache.

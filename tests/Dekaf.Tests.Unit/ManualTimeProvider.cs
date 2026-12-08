@@ -39,6 +39,13 @@ internal sealed class ManualTimeProvider : TimeProvider
         }
     }
 
+    /// <summary>Waits until the next timer is scheduled and returns its due time.</summary>
+    public async Task<TimeSpan> WaitForNextTimerAsync()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        return await _scheduled.Reader.ReadAsync(timeout.Token);
+    }
+
     /// <summary>
     /// Waits until a live timer is due exactly <paramref name="dueIn"/> from now. Unlike
     /// <see cref="WaitForTimerAsync"/>, which reads every schedule ever made, including those

@@ -505,6 +505,40 @@ var config = new SchemaRegistryConfig
 using var schemaRegistry = new SchemaRegistryClient(config);
 ```
 
+### Retries after temporary failures
+
+When a request fails temporarily, `SchemaRegistryClient` tries the next configured URL at once. After
+every URL has failed, it waits and tries them again. Temporary failures are connection errors, request
+timeouts, and HTTP 408, 429 and 5xx. Other errors, such as 401, 404, 409 and 422, are returned at once.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `MaxRetries` | `3` | Retries after the first attempt. `0` turns retries off |
+| `RetryBackoffMs` | `1000` | Wait before the first retry. The wait doubles for each further retry |
+| `RetryBackoffMaxMs` | `20000` | Longest wait. Must not be less than `RetryBackoffMs` |
+
+```csharp
+var config = new SchemaRegistryConfig
+{
+    Url = "https://schema-registry.example.com",
+    MaxRetries = 5,
+    RetryBackoffMs = 200,
+    RetryBackoffMaxMs = 5000
+};
+```
+
+Each wait varies randomly by up to 20%, so that clients do not all return at the same moment. When the
+last retry fails, the caller gets that failure. Cancelling the call ends the wait.
+
+`RequestTimeoutMs` applies to each HTTP request, not to the whole call. With the defaults, a registry that
+refuses requests delays the error by about 7 seconds. A direct call to a registry that never answers
+takes about 2 minutes for each URL. Pass a cancellation token to limit the whole call. Serialization that
+waits synchronously for the registry still stops after 30 seconds, including retries. Serializers also
+apply this limit when they look up or register a schema asynchronously, as `ProduceAsync` does.
+
+A request that timed out may have reached the registry. Registering a schema twice returns the same ID,
+but a repeated delete can return 404 because the first one succeeded.
+
 ### Deleting and restoring subjects
 
 After `SchemaRegistryClient.DeleteSubjectAsync` receives a successful HTTP response,
@@ -553,12 +587,16 @@ using var schemaRegistry = new SchemaRegistryClient(
 
 Disposing `SchemaRegistryClient` never disposes a directly supplied `HttpMessageHandler`. The
 `Func<HttpMessageHandler>` overload transfers ownership of the returned handler to Dekaf.
-Authentication, timeout, failover, default headers, and the Schema Registry
+Authentication, timeout, failover, retries, default headers, and the Schema Registry
 `Accept` header remain active around every custom pipeline. Content headers such as `Content-Type`
 cannot be configured as default request headers. `Accept` and `User-Agent` are also managed by
 Dekaf and cannot be supplied through `DefaultHeaders`. When `UserAgent` is not set, Dekaf sends a
 versioned `Dekaf.SchemaRegistry/{version}` value. `RequestTimeoutMs` must be positive, or `-1` for
 an infinite timeout.
+
+[Retries](#retries-after-temporary-failures) are also active around a custom pipeline. If your handler
+already retries, set `MaxRetries` to `0`. Otherwise every retry of the client repeats all retries of the
+handler.
 
 A custom handler owns proxy and TLS behavior completely. Therefore `Tls`, `Proxy`,
 `UseProxy = false`, and the legacy `ClientCertificate` property cannot be combined with a custom
