@@ -28,6 +28,8 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
     private readonly HashSet<string> _subscription = new(StringComparer.Ordinal);
     private readonly HashSet<TopicPartition> _assignment = [];
     private readonly Dictionary<ShareConsumeResult<TKey, TValue>, PendingShareRecord> _pending = [];
+    // First offset to offer after a record that could not be deserialized, until no other record is left.
+    private readonly Dictionary<TopicPartition, long> _offsetsAfterFailure = [];
     private readonly SemaphoreSlim _commitSemaphore = new(1, 1);
     private KeyValuePair<ShareConsumeResult<TKey, TValue>, PendingShareRecord>[] _commitSnapshot = [];
     private PendingShareRecord[] _commitRecords = [];
@@ -321,7 +323,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
 
         int recordCount = 0;
         // Reserve the poll budget for fresh records before replaying renewed acquisitions.
-        for (; recordCount < _options.MaxPollRecords; recordCount++)
+        while (recordCount < _options.MaxPollRecords)
         {
             cancellationToken.ThrowIfCancellationRequested();
             ShareConsumeResult<TKey, TValue>? record = HasPotentialFault(KafkaFaultOperation.ShareConsume)
@@ -331,9 +333,15 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
                 : TryTakeAvailableRecord();
             if (record is null)
             {
+                if (OfferFailedRecordsAgain())
+                {
+                    continue;
+                }
+
                 break;
             }
 
+            recordCount++;
             yield return record;
         }
 
@@ -922,6 +930,25 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
         }
     }
 
+    // A broker hands out a batch, so a released record comes back only after the records fetched with it.
+    private long GetFirstOffset(TopicPartition partition)
+    {
+        lock (_gate)
+        {
+            return _offsetsAfterFailure.GetValueOrDefault(partition);
+        }
+    }
+
+    private bool OfferFailedRecordsAgain()
+    {
+        lock (_gate)
+        {
+            bool skipped = _offsetsAfterFailure.Count != 0;
+            _offsetsAfterFailure.Clear();
+            return skipped;
+        }
+    }
+
     private bool TryAcquireRecord(
         TopicPartition partition,
         ShareGroupMemberRegistration? registration,
@@ -943,7 +970,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
             _memberId,
             registration,
             partition,
-            offset: 0,
+            GetFirstOffset(partition),
             out record,
             out deliveryCount);
     }
@@ -967,7 +994,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
             _memberId,
             registration,
             partition,
-            offset: 0,
+            GetFirstOffset(partition),
             out record);
     }
 
@@ -1007,6 +1034,11 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
 
         var result = ShareConsumeResult<TKey, TValue>.CreateUndeserialized(failure, deliveryCount, acquisitionTopic: null);
         failure.ShareRecord = result;
+        lock (_gate)
+        {
+            _offsetsAfterFailure[partition] = record.Offset + 1;
+        }
+
         _ = RegisterPending(partition, record, deliveryCount, result, registration, AcknowledgeType.Release);
     }
 
@@ -1199,6 +1231,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
 
     private void ReleasePendingUnderLock()
     {
+        _offsetsAfterFailure.Clear();
         if (_pending.Count == 0)
         {
             return;

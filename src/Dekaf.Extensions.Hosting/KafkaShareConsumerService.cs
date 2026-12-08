@@ -512,8 +512,13 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
     // A deserializer can fail because of a dependency, such as a schema registry that times out.
     private static bool CanRestartPollAfter(Exception exception)
     {
-        return ServiceRestartPolicy.CanRestartAfter(
-            exception is RecordDeserializationException { InnerException: { } cause } ? cause : exception);
+        return exception switch
+        {
+            RecordDeserializationException failure => DeserializationFailure.IsTransient(failure),
+            // The consumer does not wrap a cancellation, and HttpClient reports its own timeout as one.
+            OperationCanceledException { InnerException: TimeoutException } => true,
+            _ => ServiceRestartPolicy.CanRestartAfter(exception)
+        };
     }
 
     /// <summary>
@@ -526,6 +531,12 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
         return _deadLetterPolicy is not null
             && exception.ShareRecord is ShareConsumeResult<TKey, TValue>
             && DeserializationFailure.IsCausedByRecord(exception);
+    }
+
+    // The previous count comes from a record header, so it can be any positive value.
+    private static int AddFailures(int previousFailures, int failures)
+    {
+        return (int)Math.Min(int.MaxValue, (long)previousFailures + failures);
     }
 
     private async Task DelayBeforeRestartAsync(Exception exception, int restartAttempt)
@@ -748,7 +759,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                 }
             }
 
-            int failureCount = checked(previousFailures + attempt);
+            int failureCount = AddFailures(previousFailures, attempt);
             Serialization.Headers routingHeaders = BuildRoutingHeaders(record, sourceTopic, isRetryTopic);
             var converted = new ConsumeResult<TKey, TValue>(record.Topic, record.Partition, record.Offset,
                 record.Key, record.Value, routingHeaders, record.TimestampMs, TimestampType.CreateTime, null);
@@ -757,7 +768,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
             bool exhausted = false;
             if (undeserialized is null && retryTopics?.IsEnabled == true)
             {
-                if (retryTopics.TryGetRetryTopic(sourceTopic, checked(previousFailures + 1), out string topic, out TimeSpan retryDelay))
+                if (retryTopics.TryGetRetryTopic(sourceTopic, AddFailures(previousFailures, 1), out string topic, out TimeSpan retryDelay))
                 {
                     // Each routing write and the disposition start only while the lock is held. A write
                     // already in flight is not cancelled: a cancelled produce may still be delivered, so

@@ -715,6 +715,38 @@ public sealed class InMemoryAsyncSerdeTests
     }
 
     [Test]
+    [Arguments(ShareAcknowledgementMode.Implicit)]
+    [Arguments(ShareAcknowledgementMode.Explicit)]
+    public async Task ShareConsumer_ReleasedDeserializationFailure_IsOfferedAgainAfterOtherRecords(ShareAcknowledgementMode mode)
+    {
+        var cluster = new InMemoryKafkaCluster();
+        var producer = new InMemoryProducer<string, string>(cluster);
+        await using var consumer = new InMemoryShareConsumer<string, string>(
+            cluster,
+            Serializers.String,
+            new AsyncPrefixSerde(string.Empty) { FailDeserializeOnCall = 1 },
+            new InMemoryShareConsumerOptions
+            {
+                AutoOffsetReset = AutoOffsetReset.Earliest,
+                GroupId = "share-release",
+                AcknowledgementMode = mode
+            });
+        await producer.ProduceAsync("shared", "k", "failed-once");
+        await producer.ProduceAsync("shared", "k", "second");
+        await producer.ProduceAsync("shared", "k", "third");
+        consumer.Subscribe("shared");
+        await Assert.That(async () => await consumer.PollAsync().FirstAsync()).Throws<RecordDeserializationException>();
+
+        var values = new List<string>();
+        await foreach (ShareConsumeResult<string, string> record in consumer.PollAsync())
+        {
+            values.Add(record.Value);
+        }
+
+        await Assert.That(string.Join(',', values)).IsEqualTo("second,third,failed-once");
+    }
+
+    [Test]
     public async Task AsyncSerdeConstructors_RejectNullSerdes()
     {
         var cluster = new InMemoryKafkaCluster();

@@ -588,8 +588,8 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        GetSchemaResponse? result = await response.Content.ReadFromJsonAsync<GetSchemaResponse>(
-            SchemaRegistryJsonContext.Default.GetSchemaResponse, cancellationToken).ConfigureAwait(false);
+        GetSchemaResponse? result = await ReadResponseAsync(
+            response, SchemaRegistryJsonContext.Default.GetSchemaResponse, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
             throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty schema response");
@@ -627,8 +627,8 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        GetSchemaResponse? result = await response.Content.ReadFromJsonAsync<GetSchemaResponse>(
-            SchemaRegistryJsonContext.Default.GetSchemaResponse, cancellationToken).ConfigureAwait(false);
+        GetSchemaResponse? result = await ReadResponseAsync(
+            response, SchemaRegistryJsonContext.Default.GetSchemaResponse, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
             throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty schema response");
@@ -690,8 +690,8 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        GetSchemaResponse? result = await response.Content.ReadFromJsonAsync<GetSchemaResponse>(
-            SchemaRegistryJsonContext.Default.GetSchemaResponse, cancellationToken).ConfigureAwait(false);
+        GetSchemaResponse? result = await ReadResponseAsync(
+            response, SchemaRegistryJsonContext.Default.GetSchemaResponse, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
             throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty schema response");
@@ -759,8 +759,8 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        GetSubjectVersionResponse? result = await response.Content.ReadFromJsonAsync<GetSubjectVersionResponse>(
-            SchemaRegistryJsonContext.Default.GetSubjectVersionResponse, cancellationToken).ConfigureAwait(false);
+        GetSubjectVersionResponse? result = await ReadResponseAsync(
+            response, SchemaRegistryJsonContext.Default.GetSubjectVersionResponse, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
             throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty schema response");
@@ -820,9 +820,8 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        GetSubjectVersionResponse? result = await response.Content.ReadFromJsonAsync<GetSubjectVersionResponse>(
-            SchemaRegistryJsonContext.Default.GetSubjectVersionResponse,
-            cancellationToken).ConfigureAwait(false);
+        GetSubjectVersionResponse? result = await ReadResponseAsync(
+            response, SchemaRegistryJsonContext.Default.GetSubjectVersionResponse, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
             throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty schema response");
@@ -892,8 +891,8 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        GetSubjectVersionResponse? result = await response.Content.ReadFromJsonAsync<GetSubjectVersionResponse>(
-            SchemaRegistryJsonContext.Default.GetSubjectVersionResponse, cancellationToken).ConfigureAwait(false);
+        GetSubjectVersionResponse? result = await ReadResponseAsync(
+            response, SchemaRegistryJsonContext.Default.GetSubjectVersionResponse, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
             throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty schema response");
@@ -1191,9 +1190,8 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         using HttpResponseMessage response = await GetWithFailoverAsync(path, cancellationToken).ConfigureAwait(false);
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        List<AssociationDto>? result = await response.Content.ReadFromJsonAsync<List<AssociationDto>>(
-            SchemaRegistryJsonContext.Default.ListAssociationDto,
-            cancellationToken).ConfigureAwait(false);
+        List<AssociationDto>? result = await ReadResponseAsync(
+            response, SchemaRegistryJsonContext.Default.ListAssociationDto, cancellationToken).ConfigureAwait(false);
         if (result is null or { Count: 0 })
         {
             return [];
@@ -1337,8 +1335,8 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        KekDto? result = await response.Content.ReadFromJsonAsync<KekDto>(
-            SchemaRegistryJsonContext.Default.KekDto, cancellationToken).ConfigureAwait(false);
+        KekDto? result = await ReadResponseAsync(
+            response, SchemaRegistryJsonContext.Default.KekDto, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
             throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty KEK response");
@@ -1360,8 +1358,8 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        KekDto? result = await response.Content.ReadFromJsonAsync<KekDto>(
-            SchemaRegistryJsonContext.Default.KekDto, cancellationToken).ConfigureAwait(false);
+        KekDto? result = await ReadResponseAsync(
+            response, SchemaRegistryJsonContext.Default.KekDto, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
             throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty KEK response");
@@ -1420,8 +1418,8 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        DekDto? result = await response.Content.ReadFromJsonAsync<DekDto>(
-            SchemaRegistryJsonContext.Default.DekDto, cancellationToken).ConfigureAwait(false);
+        DekDto? result = await ReadResponseAsync(
+            response, SchemaRegistryJsonContext.Default.DekDto, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
             throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty DEK response");
@@ -1446,8 +1444,8 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        DekDto? result = await response.Content.ReadFromJsonAsync<DekDto>(
-            SchemaRegistryJsonContext.Default.DekDto, cancellationToken).ConfigureAwait(false);
+        DekDto? result = await ReadResponseAsync(
+            response, SchemaRegistryJsonContext.Default.DekDto, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
             throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty DEK response");
@@ -1471,8 +1469,8 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        DekDto? result = await response.Content.ReadFromJsonAsync<DekDto>(
-            SchemaRegistryJsonContext.Default.DekDto, cancellationToken).ConfigureAwait(false);
+        DekDto? result = await ReadResponseAsync(
+            response, SchemaRegistryJsonContext.Default.DekDto, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
             throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty DEK response");
@@ -1498,8 +1496,8 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        DekDto? result = await response.Content.ReadFromJsonAsync<DekDto>(
-            SchemaRegistryJsonContext.Default.DekDto, cancellationToken).ConfigureAwait(false);
+        DekDto? result = await ReadResponseAsync(
+            response, SchemaRegistryJsonContext.Default.DekDto, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
             throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty DEK response");
@@ -1977,6 +1975,22 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         return null;
     }
 
+    // A response that is not JSON, for example a proxy's page, must not look like an unreadable record
+    // to the deserializer that asked for the schema or key.
+    private static async Task<T?> ReadResponseAsync<T>(
+        HttpResponseMessage response, JsonTypeInfo<T> typeInfo, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await response.Content.ReadFromJsonAsync(typeInfo, cancellationToken).ConfigureAwait(false);
+        }
+        catch (JsonException exception)
+        {
+            throw new SchemaRegistryException(
+                (int)response.StatusCode, "Schema Registry returned a response that could not be read", exception);
+        }
+    }
+
     private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
         if (response.IsSuccessStatusCode)
@@ -2165,10 +2179,10 @@ public sealed class SchemaRegistryConfig
 /// </summary>
 public sealed class SchemaRegistryException : Exception, IRecordIndependentFailure
 {
-    // Not found (404, 404xx) and unprocessable (422, 422xx) answer what the record asked for, for
-    // example a schema ID that does not exist. Anything else is the registry's or the client's state.
-    bool IRecordIndependentFailure.IsRecordIndependent =>
-        (ErrorCode >= 1000 ? ErrorCode / 100 : ErrorCode) is not (404 or 422);
+    // The registry's own not found (404xx) and unprocessable (422xx) codes answer what the record asked
+    // for, for example a schema ID that does not exist. Anything else is the registry's or the client's
+    // state. That includes a plain 404, which a wrong URL or a proxy returns.
+    bool IRecordIndependentFailure.IsRecordIndependent => ErrorCode / 100 is not (404 or 422);
 
     /// <summary>
     /// The Schema Registry error code.

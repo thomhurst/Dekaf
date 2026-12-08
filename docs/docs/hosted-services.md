@@ -424,7 +424,8 @@ follows confirmed delivery to a retry topic or DLQ. A crash between durable rout
 acknowledgement can still produce duplicates; routing is not a transaction across topics.
 
 A record that cannot be deserialized goes directly to the DLQ, and the service continues with the
-next record. Without a DLQ, the service stops at that record. See
+next record. Without a DLQ, the service stops at that record. A temporary failure of something the
+deserializer depends on, such as a timeout, restarts polling instead. See
 [Hosted share consumers](consumer/dead-letter-queues.md#hosted-share-consumers) in the DLQ guide.
 
 Override `OnErrorAsync`, `OnRetryTopicRoutingFailedAsync`, or `OnDeadLetterRoutingFailedAsync` for

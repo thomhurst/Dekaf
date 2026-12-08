@@ -569,7 +569,8 @@ keeps the acknowledgement pending and resends it, or the broker redelivers the r
 lock expires. The service logs a warning and keeps running. Every other failure, such as
 misconfiguration, authentication errors, or a non-retriable Kafka error, stops the service. A record
 that cannot be deserialized also stops it, unless a
-[dead-letter queue](dead-letter-queues.md#hosted-share-consumers) is configured.
+[dead-letter queue](dead-letter-queues.md#hosted-share-consumers) is configured. If a dependency of the
+deserializer failed instead, such as a schema registry request that timed out, the service polls again.
 
 Repeated join timeouts need investigation. On a single-broker development cluster, verify
 that `share.coordinator.state.topic.replication.factor` and

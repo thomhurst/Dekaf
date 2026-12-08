@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using Dekaf.Consumer;
 using Dekaf.Consumer.DeadLetter;
@@ -186,6 +188,83 @@ public sealed partial class KafkaShareConsumerServiceTests
         await Assert.That(consumer.PollAttempts).IsEqualTo(transient ? 2 : 1);
         await Assert.That(service.Errors.Single()).IsSameReferenceAs(failure);
         await producer.DidNotReceive().ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>());
+    }
+
+    public static IEnumerable<Func<(Exception Cause, bool CausedByRecord, bool Transient)>> Causes()
+    {
+        yield return () => (new FormatException(), true, false);
+        // Google.Protobuf throws an IOException for a malformed payload.
+        yield return () => (new IOException("truncated"), true, false);
+        yield return () => (new AggregateException(new FormatException(), new InvalidDataException()), true, false);
+        yield return () => (new SchemaRegistryException(40403, "schema not found"), true, false);
+        yield return () => (new SchemaRegistryException(42201, "invalid schema"), true, false);
+        yield return () => (new SchemaRegistryException(404, "wrong URL"), false, false);
+        yield return () => (new SchemaRegistryException(422, "proxy"), false, false);
+        yield return () => (new SchemaRegistryException(401, "unauthorized"), false, false);
+        yield return () => (new KafkaTimeoutException("dependency timed out"), false, true);
+        yield return () => (new FormatException("wrapper", new TimeoutException()), false, true);
+        yield return () => (new AggregateException(new TimeoutException(), new SocketException()), false, true);
+        yield return () => (new AggregateException(new FormatException(), new TimeoutException()), false, false);
+        yield return () => (new AggregateException(new TimeoutException(), new FormatException()), false, false);
+        yield return () => (new HttpIOException(HttpRequestError.ResponseEnded), false, true);
+        yield return () => (new HttpRequestException("refused", new SocketException()), false, true);
+        yield return () => (new HttpRequestException(HttpRequestError.NameResolutionError), false, true);
+        yield return () => (new HttpRequestException("busy", null, HttpStatusCode.ServiceUnavailable), false, true);
+        yield return () => (new HttpRequestException("denied", null, HttpStatusCode.Forbidden), false, false);
+    }
+
+    [Test]
+    [MethodDataSource(nameof(Causes))]
+    public async Task DeserializationFailure_ClassifiesCause(Exception cause, bool causedByRecord, bool transient)
+    {
+        RecordDeserializationException failure = Undeserializable(0, cause);
+
+        await Assert.That(DeserializationFailure.IsCausedByRecord(failure)).IsEqualTo(causedByRecord);
+        await Assert.That(DeserializationFailure.IsTransient(failure)).IsEqualTo(transient);
+    }
+
+    [Test]
+    public async Task HttpClientTimeoutDuringPoll_RestartsPoll()
+    {
+        var consumer = new TestConsumer(Record(0))
+        {
+            PollFailure = new TaskCanceledException("HttpClient.Timeout elapsed", new TimeoutException())
+        };
+        await using var service = new TestService(consumer,
+            options: new KafkaShareConsumerServiceOptions { PollRetryBackoff = TimeSpan.FromMilliseconds(1) });
+
+        await RunAsync(service);
+
+        await Assert.That(consumer.PollAttempts).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task UndeserializableRetryRecord_WithMaximumFailureCount_IsDeadLettered()
+    {
+        var retryTopics = new RetryTopicOptions { Delays = [TimeSpan.FromHours(1)] };
+        await Assert.That(retryTopics.TryGetRetryTopic("orders", 1, out string retryTopic, out _)).IsTrue();
+        var failure = new RecordDeserializationException(DeserializationExceptionOrigin.Value, new TopicPartition(retryTopic, 0), 0, 0,
+            TimestampType.CreateTime, null, "raw"u8.ToArray(),
+            [new Header(RetryTopicHeaders.FailureCountKey, "2147483647"u8.ToArray())], new FormatException());
+        var record = ShareConsumeResult<string, string>.CreateUndeserialized(failure, deliveryCount: 1, acquisitionTopic: null);
+        failure.ShareRecord = record;
+        var consumer = new TestConsumer(record) { Undeserializable = { [0] = failure } };
+        ProducerMessage<byte[]?, byte[]?>? sent = null;
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                sent = call.ArgAt<ProducerMessage<byte[]?, byte[]?>>(0);
+                return new ValueTask<RecordMetadata>(default(RecordMetadata));
+            });
+        await using var service = new TestService(consumer,
+            deadLetterOptions: new DeadLetterOptions { RetryTopics = retryTopics })
+        { Producer = producer };
+
+        await RunAsync(service);
+
+        await Assert.That(HeaderValue(sent!, DeadLetterHeaders.FailureCountKey)).IsEqualTo("2147483647");
+        await Assert.That(consumer.Acknowledgements.Single().Type).IsEqualTo(AcknowledgeType.Accept);
     }
 
     private static string? HeaderValue(ProducerMessage<byte[]?, byte[]?> message, string key)

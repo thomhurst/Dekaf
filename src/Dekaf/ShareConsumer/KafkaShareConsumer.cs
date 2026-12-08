@@ -624,6 +624,10 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                     }
 
                     RemoveBufferedRenewalDuplicates(_options.MaxPollRecords);
+                    if (_bufferedRecordCount < _options.MaxPollRecords)
+                    {
+                        RemoveRenewedDeserializationFailure();
+                    }
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -670,11 +674,6 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                     !await BufferNextPartitionAsync(assignment, _options.MaxPollRecords - recordCount,
                         cancellationToken).ConfigureAwait(false))
                 {
-                    if (_deserializationFailure is not null && !cancellationToken.IsCancellationRequested)
-                    {
-                        ThrowDeserializationFailure();
-                    }
-
                     break;
                 }
 
@@ -695,6 +694,12 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
 
                 recordCount++;
                 yield return record;
+            }
+
+            // Independent of the record budget, which renewal replays can use up in every round.
+            if (_deserializationFailure is not null && _bufferedRecordCount == 0 && !cancellationToken.IsCancellationRequested)
+            {
+                ThrowDeserializationFailure();
             }
 
             // If this poll round returned nothing, the broker's MaxWaitMs already

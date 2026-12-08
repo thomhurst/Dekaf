@@ -76,12 +76,19 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     private void ThrowDeserializationFailure()
     {
         RecordDeserializationException failure = _deserializationFailure!;
-        var record = (ShareConsumeResult<TKey, TValue>)failure.ShareRecord!;
         _acquisitionStartedTimestamp = _deserializationFailureReceivedTimestamp;
-        // The broker delivered the record again, which ends an earlier renewal of it.
-        RemoveRenewedRecord(record.AcquiredPartition, record.Offset);
+        RemoveRenewedDeserializationFailure();
         ReleaseDeserializationFailure();
         throw failure;
+    }
+
+    // The broker delivered the record again, which ends an earlier renewal of it.
+    private void RemoveRenewedDeserializationFailure()
+    {
+        if (_deserializationFailure?.ShareRecord is ShareConsumeResult<TKey, TValue> record)
+        {
+            RemoveRenewedRecord(record.AcquiredPartition, record.Offset);
+        }
     }
 
     // Release is the outcome unless the application acknowledges the record before the next poll or

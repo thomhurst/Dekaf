@@ -182,6 +182,38 @@ public sealed partial class ShareConsumerRenewalTests
         await Assert.That(() => fixture.Consumer.Acknowledge(foreign, AcknowledgeType.Reject)).Throws<ArgumentException>();
     }
 
+    [Test]
+    [Arguments(40L, 1)]
+    [Arguments(42L, 500)]
+    public async Task Poll_MalformedRecord_WithActiveRenewal_IsThrownOnce(long renewedOffset, int maxPollRecords)
+    {
+        // 40: the replay uses the whole record budget. 42: the failed delivery supersedes the renewed one.
+        CapturingConnection connection = FailureConnection([("k0", Malformed)]);
+        await using Fixture fixture = CreateFailureFixture(
+            connection, FailingDeserializer.Synchronous, ShareAcknowledgementMode.Explicit, maxPollRecords);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        fixture.Consumer.Acknowledge(
+            CreateRecord(offset: renewedOffset, acquisitionTopic: fixture.MetadataManager.Metadata.GetTopic("topic")),
+            AcknowledgeType.Renew);
+        ApplySuccessfulAcknowledgements(fixture.Consumer, FlushPendingAcknowledgements(fixture.Consumer));
+        var offsets = new List<long>();
+
+        RecordDeserializationException? failure = await Assert.That(async () =>
+        {
+            await foreach (ShareConsumeResult<string, string> record in fixture.Consumer.PollAsync(stop.Token))
+            {
+                offsets.Add(record.Offset);
+                if (offsets.Count > 1)
+                {
+                    break;
+                }
+            }
+        }).Throws<RecordDeserializationException>();
+
+        await Assert.That(failure!.Offset).IsEqualTo(42L);
+        await Assert.That(offsets).IsEquivalentTo(renewedOffset == 42L ? Array.Empty<long>() : [renewedOffset]);
+    }
+
     private static async Task<(List<long> Offsets, RecordDeserializationException Failure)> PollUntilFailureAsync(
         KafkaShareConsumer<string, string> consumer, CancellationToken cancellationToken)
     {
@@ -219,9 +251,9 @@ public sealed partial class ShareConsumerRenewalTests
     }
 
     private static Fixture CreateFailureFixture(CapturingConnection connection, FailingDeserializer kind,
-        ShareAcknowledgementMode mode)
+        ShareAcknowledgementMode mode, int maxPollRecords = 500)
     {
-        Fixture fixture = CreateFixture(connection, mode,
+        Fixture fixture = CreateFixture(connection, mode, maxPollRecords,
             valueDeserializer: CreateMalformedDeserializer(kind), keyDeserializer: CreateMalformedDeserializer(kind));
         PrepareForPoll(fixture.Consumer);
         fixture.Consumer.Subscribe("topic");

@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Security;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
+using Dekaf.Errors;
 using Dekaf.SchemaRegistry;
 using Dekaf.Tests.Unit.Security;
 
@@ -272,6 +274,19 @@ public sealed class SchemaRegistryHttpPipelineTests
                 socketsHandler,
             _ => throw new InvalidOperationException($"Unexpected handler type {handler.GetType().Name}.")
         };
+    }
+
+    [Test]
+    public async Task SchemaLookup_UnreadableResponse_IsNotCausedByRecord()
+    {
+        // The handler answers with a JSON array instead of a schema.
+        using var client = new SchemaRegistryClient(NewConfig(), new TrackingHandler());
+
+        SchemaRegistryException? exception = await Assert.That(async () => await client.GetSchemaAsync(1))
+            .Throws<SchemaRegistryException>();
+
+        await Assert.That(exception!.InnerException).IsTypeOf<JsonException>();
+        await Assert.That(((IRecordIndependentFailure)exception).IsRecordIndependent).IsTrue();
     }
 
     private sealed class TrackingHandler : HttpMessageHandler
