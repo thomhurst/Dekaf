@@ -493,32 +493,105 @@ public sealed class StreamsGroupMemberTests
     }
 
     [Test]
-    public async Task JoinAsync_FinalCoordinatorErrorPreservesBrokerResponse()
+    public async Task JoinAsync_CoordinatorErrorAfterRebalanceTimeoutPreservesBrokerResponse()
     {
         var connection = new ScriptedConnection();
-        for (int attempt = 0; attempt < 4; attempt++)
+        connection.EnqueueHeartbeat(CoordinatorError(ErrorCode.CoordinatorLoadInProgress));
+        connection.EnqueueHeartbeat(async () =>
         {
-            connection.EnqueueHeartbeat(new StreamsGroupHeartbeatResponse
+            // Longer than the rebalance timeout, which starts at the first coordinator error.
+            await Task.Delay(400);
+            return new StreamsGroupHeartbeatResponse
             {
-                ErrorCode = ErrorCode.CoordinatorLoadInProgress,
+                ErrorCode = ErrorCode.NotCoordinator,
+                ErrorMessage = "final coordinator response",
                 MemberId = "member-1"
-            });
-        }
-
-        connection.EnqueueHeartbeat(new StreamsGroupHeartbeatResponse
-        {
-            ErrorCode = ErrorCode.NotCoordinator,
-            ErrorMessage = "final coordinator response",
-            MemberId = "member-1"
+            };
         });
-        await using Fixture fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection, rebalanceTimeout: TimeSpan.FromMilliseconds(200));
 
         GroupException? exception = await Assert.ThrowsAsync<GroupException>(
             async () => await fixture.Member.JoinAsync(CreateInitialUpdate()));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.NotCoordinator);
         await Assert.That(exception.Message).Contains("final coordinator response");
-        await Assert.That(connection.HeartbeatRequests).Count().IsEqualTo(5);
+        await Assert.That(connection.HeartbeatRequests).Count().IsEqualTo(2);
+    }
+
+    [Arguments(ErrorCode.NotCoordinator)]
+    [Arguments(ErrorCode.CoordinatorNotAvailable)]
+    [Arguments(ErrorCode.CoordinatorLoadInProgress)]
+    [Test]
+    public async Task JoinAsync_CoordinatorNotReadyForLongerThanTheAttemptLimit_Joins(ErrorCode errorCode)
+    {
+        var connection = new ScriptedConnection();
+        for (int attempt = 0; attempt < 12; attempt++)
+        {
+            connection.EnqueueHeartbeat(CoordinatorError(errorCode));
+        }
+
+        connection.EnqueueHeartbeat(Success(epoch: 1));
+        await using Fixture fixture = CreateFixture(connection);
+
+        StreamsGroupHeartbeatResult result = await fixture.Member.JoinAsync(CreateInitialUpdate());
+
+        await Assert.That(result.MemberEpoch).IsEqualTo(1);
+        await Assert.That(connection.HeartbeatRequests).Count().IsEqualTo(13);
+        // The other two errors look the coordinator up again.
+        await Assert.That(connection.FindCoordinatorRequestCount)
+            .IsEqualTo(errorCode == ErrorCode.CoordinatorLoadInProgress ? 1 : 13);
+    }
+
+    [Test]
+    public async Task JoinAsync_CoordinatorLookupNotReadyForLongerThanTheAttemptLimit_Joins()
+    {
+        var connection = new ScriptedConnection();
+        for (int attempt = 0; attempt < 12; attempt++)
+        {
+            connection.EnqueueFindCoordinator(new FindCoordinatorResponse
+            {
+                Coordinators =
+                [
+                    new Coordinator
+                    {
+                        Key = "streams-group",
+                        NodeId = -1,
+                        Host = "",
+                        Port = -1,
+                        ErrorCode = ErrorCode.CoordinatorNotAvailable
+                    }
+                ]
+            });
+        }
+
+        connection.EnqueueFindCoordinator(ScriptedConnection.SuccessfulCoordinator());
+        connection.EnqueueHeartbeat(Success(epoch: 1));
+        await using Fixture fixture = CreateFixture(connection);
+
+        StreamsGroupHeartbeatResult result = await fixture.Member.JoinAsync(CreateInitialUpdate());
+
+        await Assert.That(result.MemberEpoch).IsEqualTo(1);
+        await Assert.That(connection.FindCoordinatorRequestCount).IsEqualTo(13);
+    }
+
+    [Test]
+    public async Task CloseAsync_CoordinatorNotReady_StopsAtTheAttemptLimit()
+    {
+        var connection = new ScriptedConnection();
+        connection.EnqueueHeartbeat(Success(epoch: 1));
+        for (int attempt = 0; attempt < 6; attempt++)
+        {
+            connection.EnqueueHeartbeat(CoordinatorError(ErrorCode.NotCoordinator));
+        }
+
+        await using Fixture fixture = CreateFixture(connection);
+        await fixture.Member.JoinAsync(CreateInitialUpdate());
+
+        GroupException? exception = await Assert.ThrowsAsync<GroupException>(
+            async () => await fixture.Member.CloseAsync());
+
+        await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.NotCoordinator);
+        await Assert.That(connection.HeartbeatRequests).Count().IsEqualTo(6);
     }
 
     [Test]
@@ -2546,12 +2619,18 @@ public sealed class StreamsGroupMemberTests
         }
     }
 
+    private static StreamsGroupHeartbeatResponse CoordinatorError(ErrorCode errorCode)
+    {
+        return new StreamsGroupHeartbeatResponse { ErrorCode = errorCode, MemberId = "member-1" };
+    }
+
     private static Fixture CreateFixture(
         ScriptedConnection connection,
         string? instanceId = null,
         short? brokerHeartbeatMaxVersion = null,
         ILogger? logger = null,
-        IStreamsGroupAssignmentListener? assignmentListener = null)
+        IStreamsGroupAssignmentListener? assignmentListener = null,
+        TimeSpan? rebalanceTimeout = null)
     {
         IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
@@ -2584,6 +2663,7 @@ public sealed class StreamsGroupMemberTests
                 GroupId = "streams-group",
                 InstanceId = instanceId,
                 RackId = "rack-a",
+                RebalanceTimeout = rebalanceTimeout ?? TimeSpan.FromSeconds(30),
                 AssignmentListener = assignmentListener
             },
             pool,
@@ -2926,6 +3006,11 @@ public sealed class StreamsGroupMemberTests
         public void EnqueueHeartbeat(Task<StreamsGroupHeartbeatResponse> response)
         {
             _heartbeatResponses.Enqueue(() => response);
+        }
+
+        public void EnqueueHeartbeat(Func<Task<StreamsGroupHeartbeatResponse>> response)
+        {
+            _heartbeatResponses.Enqueue(response);
         }
 
         // Creates the faulted task only when a heartbeat uses it: one that stays in the queue

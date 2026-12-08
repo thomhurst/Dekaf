@@ -737,7 +737,8 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                     request,
                     cancellationToken,
                     recoveryRejoins: recoveryRejoins,
-                    trackAmbiguousRequestFailure: true)
+                    trackAmbiguousRequestFailure: true,
+                    retryCoordinatorUntilTimeout: true)
                 .ConfigureAwait(false);
         }
         catch (AmbiguousHeartbeatException exception)
@@ -1055,13 +1056,20 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         }
     }
 
+    // A freshly started or moved coordinator can answer with a coordinator error for longer than the attempt
+    // limit while it loads its offsets partition. With retryCoordinatorUntilTimeout, those answers are retried
+    // until the rebalance timeout and do not use an attempt. A background heartbeat is sent again on the next
+    // interval and a close must not wait that long, so both keep the attempt limit.
     private async ValueTask<StreamsGroupHeartbeatResponse> SendWithRecoveryAsync(
         StreamsGroupHeartbeatRequest request,
         CancellationToken cancellationToken,
         bool recoveryRejoins = false,
         bool recoverFencing = true,
-        bool trackAmbiguousRequestFailure = false)
+        bool trackAmbiguousRequestFailure = false,
+        bool retryCoordinatorUntilTimeout = false)
     {
+        int coordinatorFailureCount = 0;
+        long coordinatorFailingSince = -1;
         bool fencedRecoveryAttempted = false;
         bool shutdownApplication = request.ShutdownApplication;
         int unreleasedFailureCount = 0;
@@ -1075,7 +1083,23 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
             {
                 if (_coordinatorId < 0)
                 {
-                    _coordinatorId = await FindCoordinatorAsync(cancellationToken).ConfigureAwait(false);
+                    try
+                    {
+                        _coordinatorId = await FindCoordinatorAsync(cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (GroupException exception) when (retryCoordinatorUntilTimeout
+                        // An inner exception is a transport failure, which discovery already retried.
+                        && exception.InnerException is null
+                        && IsCoordinatorUnavailable(exception.ErrorCode)
+                        && IsWithinRebalanceTimeout(ref coordinatorFailingSince))
+                    {
+                        await DelayWithinRebalanceTimeoutAsync(
+                            coordinatorFailingSince,
+                            ++coordinatorFailureCount,
+                            cancellationToken).ConfigureAwait(false);
+                        attempt--;
+                        continue;
+                    }
                 }
 
                 StreamsGroupHeartbeatResponse response;
@@ -1180,36 +1204,24 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                     && InstanceId is not null
                     && request.MemberEpoch == 0)
                 {
-                    if (unreleasedStartedAt < 0)
-                    {
-                        unreleasedStartedAt = Stopwatch.GetTimestamp();
-                    }
-
-                    TimeSpan elapsed = Stopwatch.GetElapsedTime(unreleasedStartedAt);
-                    if (elapsed >= _options.RebalanceTimeout)
+                    if (!IsWithinRebalanceTimeout(ref unreleasedStartedAt))
                     {
                         throw CreateGroupException(response);
                     }
 
-                    int remainingMs = Math.Max(
-                        1,
-                        (int)Math.Ceiling((_options.RebalanceTimeout - elapsed).TotalMilliseconds));
-                    int delayMs = Math.Min(
-                        remainingMs,
-                        Math.Max(1, ExponentialRetryBackoff.CalculateDelayMilliseconds(
-                            _retryBackoffMs,
-                            _retryBackoffMaxMs,
-                            ++unreleasedFailureCount)));
-                    await Task.Delay(delayMs, cancellationToken).ConfigureAwait(false);
+                    await DelayWithinRebalanceTimeoutAsync(
+                        unreleasedStartedAt,
+                        ++unreleasedFailureCount,
+                        cancellationToken).ConfigureAwait(false);
                     attempt--;
                     continue;
                 }
 
-                if (response.ErrorCode is ErrorCode.NotCoordinator
-                    or ErrorCode.CoordinatorNotAvailable
-                    or ErrorCode.CoordinatorLoadInProgress)
+                if (IsCoordinatorUnavailable(response.ErrorCode))
                 {
-                    if (attempt == attemptLimit - 1)
+                    if (retryCoordinatorUntilTimeout
+                        ? !IsWithinRebalanceTimeout(ref coordinatorFailingSince)
+                        : attempt == attemptLimit - 1)
                     {
                         throw CreateGroupException(response);
                     }
@@ -1222,6 +1234,16 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                     if (recoverFencing)
                     {
                         request = CreateRecoveryRequest(recoveryRejoins, shutdownApplication);
+                    }
+
+                    if (retryCoordinatorUntilTimeout)
+                    {
+                        await DelayWithinRebalanceTimeoutAsync(
+                            coordinatorFailingSince,
+                            ++coordinatorFailureCount,
+                            cancellationToken).ConfigureAwait(false);
+                        attempt--;
+                        continue;
                     }
 
                     await DelayForRetryAsync(attempt + 1, cancellationToken).ConfigureAwait(false);
@@ -1424,6 +1446,38 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                 _retryBackoffMaxMs,
                 failureCount),
             cancellationToken);
+    }
+
+    // Starts the clock on the first failure.
+    private bool IsWithinRebalanceTimeout(ref long failingSince)
+    {
+        if (failingSince < 0)
+        {
+            failingSince = Stopwatch.GetTimestamp();
+        }
+
+        return Stopwatch.GetElapsedTime(failingSince) < _options.RebalanceTimeout;
+    }
+
+    private Task DelayWithinRebalanceTimeoutAsync(
+        long failingSince,
+        int failureCount,
+        CancellationToken cancellationToken)
+    {
+        TimeSpan remaining = _options.RebalanceTimeout - Stopwatch.GetElapsedTime(failingSince);
+        int remainingMs = Math.Max(1, (int)Math.Ceiling(remaining.TotalMilliseconds));
+        int delayMs = Math.Max(1, ExponentialRetryBackoff.CalculateDelayMilliseconds(
+            _retryBackoffMs,
+            _retryBackoffMaxMs,
+            failureCount));
+        return Task.Delay(Math.Min(remainingMs, delayMs), cancellationToken);
+    }
+
+    private static bool IsCoordinatorUnavailable(ErrorCode? errorCode)
+    {
+        return errorCode is ErrorCode.NotCoordinator
+            or ErrorCode.CoordinatorNotAvailable
+            or ErrorCode.CoordinatorLoadInProgress;
     }
 
     private static bool IsFatalHeartbeatFailure(Exception? exception)

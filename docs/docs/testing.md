@@ -68,6 +68,10 @@ enumerated record. An explicit
 partition during iteration holds the rest of the batch; revoking or seeking it stops the batch.
 `ConsumeBatchAsync` rejects asynchronous deserializers, like the real consumer.
 
+`ConsumeAsync().Batch(n)` also commits the same offsets as the real consumer: a batch whose handler fails
+stays uncommitted, and a batch cancelled while it is being filled is read again. See
+[Batch](./consumer/linq-extensions.md#batch---grouping-messages).
+
 ## Transactions
 
 Call `InitTransactionsAsync()` successfully on each in-memory producer before `BeginTransaction()`.

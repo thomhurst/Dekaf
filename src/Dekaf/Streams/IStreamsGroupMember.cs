@@ -144,7 +144,10 @@ public sealed class StreamsGroupMemberOptions
         get; init;
     }
 
-    /// <summary>Gets the maximum time allowed for a rebalance.</summary>
+    /// <summary>
+    /// Gets the maximum time allowed for a rebalance. A join, update or offset report also retries a group
+    /// coordinator that moved or is still loading for this long before it throws the coordinator's error.
+    /// </summary>
     public TimeSpan RebalanceTimeout
     {
         get; init;

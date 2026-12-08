@@ -228,7 +228,7 @@ public static class ConsumerExtensions
         ArgumentNullException.ThrowIfNull(source);
         ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
 
-        if (source is KafkaConsumer<TKey, TValue>.ConsumeStream stream)
+        if (source is IBufferedBatchStream<TKey, TValue> stream)
         {
             await foreach (IReadOnlyList<ConsumeResult<TKey, TValue>> buffered in stream.Batch(batchSize).WithCancellation(cancellationToken).ConfigureAwait(false))
             {
