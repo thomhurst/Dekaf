@@ -162,14 +162,15 @@ public static class ConsumerExtensions
     /// and multiple partitions. Explicit commits still vouch for every returned batch.
     /// </para>
     /// <para>
-    /// When cancellation or an error ends the stream while a batch is still being filled, that
+    /// When cancellation or an error ends that direct stream while a batch is still being filled, the
     /// batch is not returned. An explicit commit does not include its records, and the consumer
     /// moves back to the first of them, so the next read returns them again. This does not apply
     /// to <see cref="OffsetStoreTiming.OnDelivery"/>, which stores each record as it is read.
     /// </para>
     /// <para>
     /// Intervening operators or other source implementations may request records ahead of the
-    /// batch handler and prove them early. For those sources, disable
+    /// batch handler and prove them early. After cancellation, an explicit commit without offsets
+    /// can then include records of a batch that was not returned. For those sources, disable
     /// <see cref="ConsumerOptions.EnableAutoOffsetStore"/> and store offsets after success, or
     /// use <see cref="OffsetCommitMode.Manual"/> and commit after success.
     /// </para>
