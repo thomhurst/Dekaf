@@ -4871,12 +4871,13 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     partitionCount: workItem.PartitionCount,
                     transactionalGeneration: workItem.TransactionalGeneration);
 
+                // AppendAsync has already returned the record's pooled resources.
                 if (!await appendTask.ConfigureAwait(false))
                 {
-                    CleanupWorkItemResources(in workItem);
-                    PooledCompletionSource.TrySetException(
-                        workItem.Completion,
-                        new ObjectDisposedException(nameof(RecordAccumulator)));
+                    var disposedException = new ObjectDisposedException(nameof(RecordAccumulator));
+                    PooledCompletionSource.TrySetException(workItem.Completion, disposedException);
+                    ReportFailedRecords(
+                        new TopicPartition(workItem.Topic, workItem.Partition), recordCount: 1, disposedException);
                 }
             }
             catch (OperationCanceledException) when (workItem.CancellationToken.IsCancellationRequested)
@@ -4990,9 +4991,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             ReleaseAppendWorkItem(in workItem, workerIndex);
             CleanupWorkItemResources(in workItem);
-            PooledCompletionSource.TrySetException(
-                completion,
-                new ObjectDisposedException(nameof(RecordAccumulator)));
+            var disposedException = new ObjectDisposedException(nameof(RecordAccumulator));
+            PooledCompletionSource.TrySetException(completion, disposedException);
+            ReportFailedRecords(new TopicPartition(topic, partition), recordCount: 1, disposedException);
         }
     }
 
@@ -5594,7 +5595,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// Hot path: if <see cref="TryReserveMemory"/> succeeds, completes synchronously with no async state machine.
     /// Cold path: awaits <see cref="ReserveMemoryAsync"/> when buffer memory is exhausted (backpressure).
     /// </summary>
-    /// <returns>true if appended successfully, false if the accumulator is disposed.</returns>
+    /// <returns>
+    /// true if appended successfully, false if the accumulator is disposed. Takes ownership of the
+    /// key, value and headers in every case.
+    /// </returns>
     internal ValueTask<bool> AppendAsync(
         string topic,
         int partition,
@@ -5611,6 +5615,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     {
         if (Volatile.Read(ref _disposed) != 0)
         {
+            key.Return();
+            value.Return();
+            ReturnPooledHeaders(headers, headerCount);
             return new ValueTask<bool>(false);
         }
 
@@ -6055,7 +6062,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             key.Return();
             value.Return();
             ReturnPooledHeaders(headers, headerCount);
-            return new ValueTask<bool>(Task.FromException<bool>(new ObjectDisposedException(nameof(RecordAccumulator))));
+            var alreadyDisposedException = new ObjectDisposedException(nameof(RecordAccumulator));
+            ReportFailedRecords(new TopicPartition(topic, partition), recordCount: 1, alreadyDisposedException);
+            return new ValueTask<bool>(Task.FromException<bool>(alreadyDisposedException));
         }
 
         if (cancellationToken.IsCancellationRequested)
@@ -6120,6 +6129,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 // Caller gets a pre-built exception ValueTask, so nobody will call GetResult
                 // on this op. Manually return it to the pool to avoid leaking.
                 op.ReturnToPoolAfterTryFail();
+                ReportFailedRecords(new TopicPartition(topic, partition), recordCount: 1, disposedException);
                 return new ValueTask<bool>(Task.FromException<bool>(disposedException));
             }
         }
@@ -6193,7 +6203,13 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         // Disposal's final drain may already have run; the caller still awaits this rental.
         if (enqueueRejected)
         {
-            op.TryFail(new ObjectDisposedException(nameof(RecordAccumulator)), generation);
+            // Read first: the instance can be reused once it has failed.
+            var topicPartition = new TopicPartition(op.Topic, op.Partition);
+            var disposedException = new ObjectDisposedException(nameof(RecordAccumulator));
+            if (op.TryFail(disposedException, generation))
+            {
+                ReportFailedRecords(topicPartition, recordCount: 1, disposedException);
+            }
         }
         else if (wasQueueEmpty)
         {
@@ -10497,12 +10513,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                             currentBatches.Add(currentBatch);
                         }
 
-                        while (pd.Count > 0)
+                        if (pd.Count > 0)
                         {
-                            ReadyBatch queuedBatch = pd.PollFirst()!;
-                            queuedBatch.IsFailingAfterQueueRemoval = true;
-                            readyBatches ??= new List<ReadyBatch>();
-                            readyBatches.Add(queuedBatch);
+                            DetachQueuedBatchesUnderLock(pd, readyBatches ??= []);
                         }
                     }
                 }
@@ -10584,17 +10597,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             while (_pendingAppends.TryDequeue(out QueuedPendingAppend entry))
             {
-                // Read first: the instance can be reused once it has failed.
-                PendingAppend operation = entry.Operation;
-                string topic = operation.Topic;
-                int partition = operation.Partition;
-                if (operation.TryFail(exception, entry.Generation))
+                if (TryFailPendingAppend(entry, exception, ref failedRecords))
                 {
                     failedCount++;
-                    if (OnRecordsFailed is not null)
-                    {
-                        (failedRecords ??= []).Add(new TopicPartition(topic, partition));
-                    }
                 }
             }
 
@@ -10612,16 +10617,46 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             DrainPendingAppends();
         }
 
-        // After the guard is released: an interceptor is user code.
-        if (failedRecords is not null)
+        ReportFailedPendingAppends(failedRecords, exception);
+        return failedCount;
+    }
+
+    /// <summary>
+    /// Fails a queued append and notes its partition for <see cref="ReportFailedPendingAppends"/>.
+    /// Returns false when another path completed the append first.
+    /// </summary>
+    private bool TryFailPendingAppend(
+        QueuedPendingAppend entry, Exception exception, ref List<TopicPartition>? failedRecords)
+    {
+        // Read first: the instance can be reused once it has failed.
+        PendingAppend operation = entry.Operation;
+        string topic = operation.Topic;
+        int partition = operation.Partition;
+        if (!operation.TryFail(exception, entry.Generation))
         {
-            foreach (TopicPartition topicPartition in failedRecords)
-            {
-                ReportFailedRecords(topicPartition, recordCount: 1, exception);
-            }
+            return false;
         }
 
-        return failedCount;
+        if (OnRecordsFailed is not null)
+        {
+            (failedRecords ??= []).Add(new TopicPartition(topic, partition));
+        }
+
+        return true;
+    }
+
+    /// <summary>Call after the drain guard is released: an interceptor is user code.</summary>
+    private void ReportFailedPendingAppends(List<TopicPartition>? failedRecords, Exception exception)
+    {
+        if (failedRecords is null)
+        {
+            return;
+        }
+
+        foreach (TopicPartition topicPartition in failedRecords)
+        {
+            ReportFailedRecords(topicPartition, recordCount: 1, exception);
+        }
     }
 
     private int PurgeInFlightBatches(Exception exception, Action<ReadyBatch>? onPurgingBatch)
@@ -11422,6 +11457,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             spinWait.SpinOnce();
         }
 
+        var disposedException = new ObjectDisposedException(nameof(RecordAccumulator));
+        List<TopicPartition>? failedRecords = null;
         try
         {
             lock (_pendingAppendQueueLock)
@@ -11436,7 +11473,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             // an in-flight cancellation callback may be waiting to inspect this queue.
             foreach (QueuedPendingAppend entry in _pendingAppendScan)
             {
-                entry.Operation.TryFail(new ObjectDisposedException(nameof(RecordAccumulator)), entry.Generation);
+                TryFailPendingAppend(entry, disposedException, ref failedRecords);
             }
         }
         finally
@@ -11444,6 +11481,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             _pendingAppendScan.Clear();
             Volatile.Write(ref _draining, 0);
         }
+
+        ReportFailedPendingAppends(failedRecords, disposedException);
 
         // Cancel the disposal token to interrupt any remaining blocked operations
         // (e.g., append workers, metadata waits). Do this AFTER graceful shutdown attempt
@@ -11474,18 +11513,17 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             }
         }
 
-        var disposedException = new ObjectDisposedException(nameof(RecordAccumulator));
-
         // Drain append worker channels and fail any unprocessed work items
         for (int workerIndex = 0; workerIndex < _appendWorkerChannels.Length; workerIndex++)
         {
             while (_appendWorkerChannels[workerIndex].Reader.TryRead(out AppendWorkItem workItem))
             {
+                bool failed = true;
                 try
                 {
                     if (workItem.DeferredAppend is { } deferredAppend)
                     {
-                        deferredAppend.TryFail(disposedException, workItem.DeferredGeneration);
+                        failed = deferredAppend.TryFail(disposedException, workItem.DeferredGeneration);
                     }
                     else
                     {
@@ -11497,10 +11535,19 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 {
                     ReleaseAppendWorkItem(in workItem, workerIndex);
                 }
+
+                if (failed)
+                {
+                    ReportFailedRecords(
+                        new TopicPartition(workItem.Topic, workItem.Partition), recordCount: 1, disposedException);
+                }
             }
         }
 
-        // Fail unsealed current batches and drain sealed batches from partition deques
+        // Fail unsealed current batches and drain sealed batches from partition deques. Batches are
+        // only detached under the partition lock: failing one runs delivery handlers and
+        // interceptors, which are user code.
+        var queuedBatches = new List<ReadyBatch>();
         foreach (KeyValuePair<TopicPartition, PartitionDeque> kvp in _partitionDeques)
         {
             PartitionDeque pd = kvp.Value;
@@ -11511,8 +11558,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             {
                 bool waitForAppend = false;
                 bool appendWaitTimedOut = false;
-                PartitionBatch? openBatch = null;
-                List<ReadyBatch>? sealedBatches = null;
+                PartitionBatch? currentBatch = null;
 
                 {
                     using var guard = new SpinLockGuard(ref pd.Lock);
@@ -11526,26 +11572,19 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
                     if (!waitForAppend)
                     {
-                        // After a timed-out wait, the appender may still write to the open batch.
+                        // After a timeout, an append may still be writing to the current batch.
                         if (!appendWaitTimedOut && pd.CurrentBatch is { } current)
                         {
-                            openBatch = current;
+                            currentBatch = current;
                             pd.CurrentBatch = null;
                             ClearLingerPartitionTracking(pd);
                             ClearAdmissionFlushRequestUnderLock(pd);
                             Interlocked.Decrement(ref _unsealedBatchCount);
                         }
 
-                        sealedBatches = DetachSealedBatchesUnderLock(pd);
+                        DetachQueuedBatchesUnderLock(pd, queuedBatches);
                     }
                 }
-
-                if (openBatch is not null)
-                {
-                    FailOpenBatchForDispose(openBatch, disposedException);
-                }
-
-                FailSealedBatchesForDispose(sealedBatches, disposedException);
 
                 if (waitForAppend)
                 {
@@ -11558,6 +11597,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     LogAppendInProgressDisposalTimeout(kvp.Key.Topic, kvp.Key.Partition);
                 }
 
+                FailDetachedBatchesForDispose(queuedBatches, currentBatch, disposedException);
                 break;
             }
         }
@@ -11586,13 +11626,12 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         foreach (KeyValuePair<TopicPartition, PartitionDeque> kvp in _partitionDeques)
         {
             PartitionDeque pd = kvp.Value;
-            List<ReadyBatch>? sealedBatches;
             {
                 using var guard = new SpinLockGuard(ref pd.Lock);
-                sealedBatches = DetachSealedBatchesUnderLock(pd);
+                DetachQueuedBatchesUnderLock(pd, queuedBatches);
             }
 
-            FailSealedBatchesForDispose(sealedBatches, disposedException);
+            FailDetachedBatchesForDispose(queuedBatches, currentBatch: null, disposedException);
         }
 
         // Signal wakeup so the sender loop can exit if still waiting
@@ -11623,58 +11662,64 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         return Stopwatch.GetTimestamp() - startTicks >= s_disposeAppendInProgressWaitTicks;
     }
 
-    private static List<ReadyBatch>? DetachSealedBatchesUnderLock(PartitionDeque pd)
+    /// <summary>
+    /// Takes every queued batch for the caller to fail after it releases the partition lock. An
+    /// in-flight purge skips them (<see cref="ReadyBatch.IsFailingAfterQueueRemoval"/>).
+    /// </summary>
+    private static void DetachQueuedBatchesUnderLock(PartitionDeque pd, List<ReadyBatch> queuedBatches)
     {
-        List<ReadyBatch>? batches = null;
         while (pd.Count > 0)
         {
-            batches ??= new List<ReadyBatch>();
-            batches.Add(pd.PollFirst()!);
+            ReadyBatch queuedBatch = pd.PollFirst()!;
+            queuedBatch.IsFailingAfterQueueRemoval = true;
+            queuedBatches.Add(queuedBatch);
         }
-
-        return batches;
     }
 
     /// <summary>
-    /// Fails an open batch that disposal detached. Runs delivery callbacks inline, so it must not be
-    /// called under pd.Lock: a callback that reads the client status takes that lock.
+    /// Fails and reports the batches that disposal detached from one partition, oldest first, and
+    /// clears <paramref name="queuedBatches"/>. Runs delivery handlers and interceptors inline, so it
+    /// must not be called under the partition lock: one that reads the client status takes that lock.
     /// </summary>
-    private void FailOpenBatchForDispose(PartitionBatch openBatch, Exception disposedException)
+    private void FailDetachedBatchesForDispose(
+        List<ReadyBatch> queuedBatches, PartitionBatch? currentBatch, Exception disposedException)
     {
-        if (!TryCompleteDetachedBatchForCleanup(openBatch, out ReadyBatch? readyBatch, out int bytesToRelease))
+        foreach (ReadyBatch batch in queuedBatches)
+        {
+            FailBatchAndCleanup(
+                batch,
+                disposedException,
+                beforeFailure: null,
+                removeFromPipeline: true,
+                returnToPool: false);
+        }
+
+        queuedBatches.Clear();
+
+        if (currentBatch is null
+            || !TryCompleteDetachedBatchForCleanup(
+                currentBatch,
+                out ReadyBatch? readyBatch,
+                out int bytesToRelease))
         {
             return;
         }
 
         if (readyBatch is not null)
         {
-            readyBatch.Fail(disposedException);
+            // This batch never entered the in-flight list, so it has no pipeline entry to remove.
             ReleaseUntrackedBudget(readyBatch);
-            ReleaseBatchMemory(readyBatch);
+            FailBatchAndCleanup(
+                readyBatch,
+                disposedException,
+                beforeFailure: null,
+                removeFromPipeline: false,
+                returnToPool: false);
         }
 
         if (bytesToRelease > 0)
         {
             ReleaseMemory(bytesToRelease);
-        }
-    }
-
-    /// <summary>
-    /// Fails sealed batches that disposal detached. Must not be called under pd.Lock, for the same
-    /// reason as <see cref="FailOpenBatchForDispose"/>.
-    /// </summary>
-    private void FailSealedBatchesForDispose(List<ReadyBatch>? batches, Exception disposedException)
-    {
-        if (batches is null)
-        {
-            return;
-        }
-
-        foreach (ReadyBatch batch in batches)
-        {
-            batch.Fail(disposedException);
-            ReleaseBatchMemory(batch);
-            OnBatchExitsPipeline(batch);
         }
     }
 
@@ -13935,8 +13980,8 @@ internal sealed class ReadyBatch
 
     /// <summary>
     /// True from when <see cref="RecordAccumulator"/> takes a batch out of its partition queue to
-    /// fail it (compression failure, queue purge, delivery timeout without a leader, or one record
-    /// over the request size limit) until the batch is recycled. An in-flight purge must not take
+    /// fail it (compression failure, queue purge, disposal, delivery timeout without a leader, or one
+    /// record over the request size limit) until the batch is recycled. An in-flight purge must not take
     /// the batch: its delivery handlers can still be running, and <c>FlushAsync</c> waits for them.
     /// Set and read under the partition lock; cleared in <see cref="Reset"/>.
     /// </summary>

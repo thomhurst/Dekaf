@@ -472,11 +472,35 @@ public class AppendWorkerAffinityTests
             completion: secondCompletion,
             cancellationToken: CancellationToken.None);
 
+        // Waits in the worker's channel behind the second record.
+        Task<bool> deferredTask = accumulator.AppendFromSpansAsync(
+            "test-topic",
+            partition: 0,
+            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            keyData: default,
+            keyIsNull: true,
+            valueData: new byte[128],
+            valueIsNull: false,
+            headers: null,
+            headerCount: 0,
+            callback: null,
+            CancellationToken.None).AsTask();
+
+        var acknowledged = new System.Collections.Concurrent.ConcurrentQueue<(TopicPartition, int, Exception?)>();
+        accumulator.OnRecordsFailed = (partition, _, _, count, exception) =>
+            acknowledged.Enqueue((partition, count, exception));
+
         await producer.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
         accumulator.ReleaseMemory(4_096); // The synthetic reservation belongs to this test.
 
-        await Assert.That(async () => await firstTask).Throws<ObjectDisposedException>();
-        await Assert.That(async () => await secondTask).Throws<ObjectDisposedException>();
+        ObjectDisposedException? first = await Assert.That(async () => await firstTask).Throws<ObjectDisposedException>();
+        ObjectDisposedException? second = await Assert.That(async () => await secondTask).Throws<ObjectDisposedException>();
+        ObjectDisposedException? deferred = await Assert.That(async () => await deferredTask).Throws<ObjectDisposedException>();
+
+        // One report for each record (#4679), wherever it waited, with the caller's exception.
+        var tp = new TopicPartition("test-topic", 0);
+        await Assert.That(acknowledged).IsEquivalentTo(
+            [(tp, 1, (Exception?)first), (tp, 1, (Exception?)second), (tp, 1, (Exception?)deferred)]);
         await Assert.That(accumulator.PendingAppendCountForTest).IsEqualTo(0);
         await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
         await Assert.That(GetSlowPathAppendCount(
@@ -586,6 +610,57 @@ public class AppendWorkerAffinityTests
 
         cts.Cancel();
         await accumulator.DisposeAsync();
+    }
+
+    [Test]
+    [Timeout(120_000)]
+    public async Task DisposeAsync_WhileWorkerStartsAppend_ReportsRecordOnce(CancellationToken cancellationToken)
+    {
+        var accumulator = new RecordAccumulator(CreateTestOptions());
+        await using var pool = new ValueTaskSourcePool<RecordMetadata>();
+        using var workerCts = new CancellationTokenSource();
+        using var releaseWorker = new ManualResetEventSlim();
+        var workerEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var acknowledged = new System.Collections.Concurrent.ConcurrentQueue<(TopicPartition, int, Exception?)>();
+        accumulator.OnRecordsFailed = (partition, _, _, count, exception) =>
+            acknowledged.Enqueue((partition, count, exception));
+        accumulator.BeforeAppendWorkerAppendForTest = () =>
+        {
+            workerEntered.TrySetResult();
+            releaseWorker.Wait(cancellationToken);
+        };
+        accumulator.StartAppendWorkers(workerCts.Token);
+
+        try
+        {
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+            Task<RecordMetadata> task = completion.Task.AsTask();
+            accumulator.EnqueueAppend(
+                "test-topic",
+                partition: 0,
+                timestamp: DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                key: PooledMemory.Null,
+                value: LeakGateHarness.RentPooled(128, seed: 1),
+                headers: null,
+                headerCount: 0,
+                completion: completion,
+                cancellationToken: CancellationToken.None);
+            await workerEntered.Task.WaitAsync(cancellationToken);
+
+            // DisposeAsync marks the accumulator disposed before it first waits.
+            Task disposeTask = accumulator.DisposeAsync().AsTask();
+            releaseWorker.Set();
+
+            ObjectDisposedException? exception = await Assert.That(async () => await task).Throws<ObjectDisposedException>();
+            await disposeTask.WaitAsync(cancellationToken);
+            await Assert.That(acknowledged).IsEquivalentTo(
+                [(new TopicPartition("test-topic", 0), 1, (Exception?)exception)]);
+        }
+        finally
+        {
+            releaseWorker.Set();
+            await accumulator.DisposeAsync();
+        }
     }
 
     [Test]

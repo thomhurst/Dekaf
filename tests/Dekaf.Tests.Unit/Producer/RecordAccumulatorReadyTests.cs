@@ -1793,6 +1793,34 @@ public class RecordAccumulatorReadyTests
             cancellationToken);
     }
 
+    [Test]
+    [Timeout(60_000)]
+    public async Task DisposeAsync_QueuedBatch_PurgeFromDeliveryHandlerLeavesItInPipeline(
+        CancellationToken cancellationToken)
+    {
+        var accumulator = new RecordAccumulator(CreateTestOptions(batchSize: 100_000, lingerMs: 0));
+        var handlerCalls = new List<(int PurgedCount, long InFlightCount)>();
+        await AppendWithHandlerAsync(
+            accumulator,
+            (_, _) =>
+            {
+                int purgedCount = accumulator.Purge(
+                    PurgeOptions.InFlight, new ProduceException(ProduceErrorKind.Purged, "purged"));
+                handlerCalls.Add((purgedCount, accumulator.InFlightBatchCount));
+            },
+            cancellationToken);
+        await accumulator.ExpireLingerAsync(cancellationToken);
+
+        // There is no sender, so the close cannot deliver the batch and disposal fails it.
+        await Assert.ThrowsAsync<OperationCanceledException>(async () =>
+            await accumulator.CloseAsync(new CancellationToken(canceled: true)));
+        await accumulator.DisposeAsync();
+
+        await Assert.That(handlerCalls).IsEquivalentTo([(0, 1L)]);
+        await Assert.That(accumulator.InFlightBatchCount).IsEqualTo(0);
+        await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
+    }
+
     /// <summary>The records of a split batch are not failing, so an in-flight purge must still take them.</summary>
     [Test]
     [Timeout(60_000)]
