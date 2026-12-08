@@ -1133,7 +1133,6 @@ public sealed partial class KafkaConnectionTests
         // Issue #3816: a fetch response the broker already sent waits for fetch-buffer
         // memory while the application drains records. Neither the connection receive
         // timeout nor the request timeout may treat that local backpressure as silence.
-        var requestTimeout = TimeSpan.FromMilliseconds(200);
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
 
@@ -1145,7 +1144,7 @@ public sealed partial class KafkaConnectionTests
                 IPAddress.Loopback.ToString(),
                 port,
                 clientId: null,
-                new ConnectionOptions { RequestTimeout = requestTimeout },
+                new ConnectionOptions { RequestTimeout = s_unreachableRequestTimeout },
                 logger: null,
                 ResponseBufferPool.Default,
                 responseMemoryAdmissionsEnabled: true);
@@ -1167,18 +1166,14 @@ public sealed partial class KafkaConnectionTests
             int correlationId = BinaryPrimitives.ReadInt32BigEndian(requestFrame.AsSpan(4));
             await serverStream.WriteAsync(BuildEmptyFetchV16ResponseFrame(correlationId), cancellationToken);
 
-            while (GetPrivateField<int>(connection, "_responseAdmissionWaiting") == 0)
-            {
-                await Task.Delay(10, cancellationToken);
-            }
+            await WaitForResponseAdmissionWaitAsync(connection, sendTask, cancellationToken);
 
-            // Let both timers fire several times over while the frame waits for admission.
-            await Task.Delay(requestTimeout * 5, cancellationToken);
+            // Expire both timeouts while the frame waits for admission.
+            await ExpireRequestTimeoutDuringAdmissionWaitAsync(connection, correlationId, sendTask, cancellationToken);
+            await ExpireReceiveTimeoutDuringAdmissionWaitAsync(connection);
             await Assert.That(sendTask.IsCompleted).IsFalse();
             await Assert.That(connection.IsConnected).IsTrue();
-            await Assert.That(GetPrivateField<int>(connection, "_receiveTimeoutExpired")).IsEqualTo(0);
 
-            UseLongReceiveTimeout(connection);
             buffered.Dispose();
 
             FetchResponse response = await sendTask.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
@@ -1969,16 +1964,6 @@ public sealed partial class KafkaConnectionTests
         }
 
         return (RemoteCertificateValidationCallback?)method.Invoke(connection, null);
-    }
-
-    /// <summary>
-    /// Lengthens the deadline that the end of an admission wait stamps. A request stays pending
-    /// until its continuation runs, so with a short timeout a busy thread pool can let the
-    /// receive timeout close the connection after the response has already arrived.
-    /// </summary>
-    private static void UseLongReceiveTimeout(KafkaConnection connection)
-    {
-        SetPrivateField(connection, "_receiveTimeoutStopwatchTicks", Stopwatch.Frequency * 60);
     }
 
     private static void InvokeReceiveTimeout(KafkaConnection connection)

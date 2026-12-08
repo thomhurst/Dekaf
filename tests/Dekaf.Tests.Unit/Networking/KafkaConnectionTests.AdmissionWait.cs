@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
@@ -7,11 +8,18 @@ using Dekaf.Errors;
 using Dekaf.Networking;
 using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
+using Dekaf.Tests.Unit.Admin;
 
 namespace Dekaf.Tests.Unit.Networking;
 
 public sealed partial class KafkaConnectionTests
 {
+    /// <summary>
+    /// Longer than any admission-wait test may run, so a delay in the test cannot expire a request.
+    /// The tests expire the timeouts themselves once the connection waits for buffer memory.
+    /// </summary>
+    private static readonly TimeSpan s_unreachableRequestTimeout = TimeSpan.FromMinutes(1);
+
     [Test]
     [Arguments(false)]
     [Arguments(true)]
@@ -25,7 +33,7 @@ public sealed partial class KafkaConnectionTests
         Task<TcpClient> accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
         await using var connection = new KafkaConnection(
             IPAddress.Loopback.ToString(), port, clientId: null,
-            new ConnectionOptions { RequestTimeout = TimeSpan.FromSeconds(5) }, logger: null,
+            new ConnectionOptions { RequestTimeout = s_unreachableRequestTimeout }, logger: null,
             ResponseBufferPool.Default, responseMemoryAdmissionsEnabled: true);
         await connection.ConnectAsync(cancellationToken);
         using TcpClient server = await accept;
@@ -98,7 +106,7 @@ public sealed partial class KafkaConnectionTests
         Task<TcpClient> accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
         await using var connection = new KafkaConnection(
             IPAddress.Loopback.ToString(), port, clientId: null,
-            new ConnectionOptions { RequestTimeout = TimeSpan.FromSeconds(5) }, logger: null,
+            new ConnectionOptions { RequestTimeout = s_unreachableRequestTimeout }, logger: null,
             ResponseBufferPool.Default, responseMemoryAdmissionsEnabled: true);
         await connection.ConnectAsync(cancellationToken);
         using TcpClient server = await accept;
@@ -112,10 +120,7 @@ public sealed partial class KafkaConnectionTests
         byte[] request = await ReadRequestFrameAsync(stream, cancellationToken);
         await stream.WriteAsync(BuildEmptyFetchV16ResponseFrame(
             BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4))), cancellationToken);
-        while (!connection.IsResponseAdmissionWaiting)
-        {
-            await Task.Delay(1, cancellationToken);
-        }
+        await WaitForResponseAdmissionWaitAsync(connection, fetch, cancellationToken);
 
         Task drain = StartDrain(renewal.Token);
         await Assert.That(drain.IsCompleted).IsFalse();
@@ -162,14 +167,13 @@ public sealed partial class KafkaConnectionTests
     public async Task FetchAdmissionWait_QueuedControlResponse_SurvivesRequestTimeout(
         bool pipelined, bool sendBeforeWait, string outcome, CancellationToken cancellationToken)
     {
-        var requestTimeout = TimeSpan.FromMilliseconds(300);
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         int port = ((IPEndPoint)listener.LocalEndpoint).Port;
         Task<TcpClient> accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
         await using var connection = new KafkaConnection(
             IPAddress.Loopback.ToString(), port, clientId: null,
-            new ConnectionOptions { RequestTimeout = requestTimeout }, logger: null,
+            new ConnectionOptions { RequestTimeout = s_unreachableRequestTimeout }, logger: null,
             ResponseBufferPool.Default, responseMemoryAdmissionsEnabled: true);
         await connection.ConnectAsync(cancellationToken);
         using TcpClient server = await accept;
@@ -187,22 +191,28 @@ public sealed partial class KafkaConnectionTests
             control = SendControl();
         }
 
-        await stream.WriteAsync(BuildEmptyFetchV16ResponseFrame(
-            BinaryPrimitives.ReadInt32BigEndian(fetchRequest.AsSpan(4))), cancellationToken);
-        while (!connection.IsResponseAdmissionWaiting)
-        {
-            await Task.Delay(1, cancellationToken);
-        }
+        int fetchCorrelationId = BinaryPrimitives.ReadInt32BigEndian(fetchRequest.AsSpan(4));
+        await stream.WriteAsync(BuildEmptyFetchV16ResponseFrame(fetchCorrelationId), cancellationToken);
+        await WaitForResponseAdmissionWaitAsync(connection, fetch, cancellationToken);
 
         control ??= SendControl();
         byte[] controlRequest = await ReadRequestFrameAsync(stream, cancellationToken);
+        int controlCorrelationId = BinaryPrimitives.ReadInt32BigEndian(controlRequest.AsSpan(4));
         if (outcome != "silent")
         {
-            await stream.WriteAsync(BuildApiVersionsV3ResponseFrame(
-                BinaryPrimitives.ReadInt32BigEndian(controlRequest.AsSpan(4))), cancellationToken);
+            await stream.WriteAsync(BuildApiVersionsV3ResponseFrame(controlCorrelationId), cancellationToken);
         }
 
-        await Task.Delay(requestTimeout * 4, cancellationToken);
+        await ExpireRequestTimeoutDuringAdmissionWaitAsync(connection, fetchCorrelationId, fetch, cancellationToken);
+        await ExpireRequestTimeoutDuringAdmissionWaitAsync(connection, controlCorrelationId, control, cancellationToken);
+        if (outcome == "silent")
+        {
+            // Both requests are sent and their own timeouts are spent, so only the receive
+            // timeout is left. The real timer must close the connection after the wait ends.
+            UseShortReceiveTimeout(connection);
+        }
+
+        await ExpireReceiveTimeoutDuringAdmissionWaitAsync(connection);
         await Assert.That(fetch.IsCompleted).IsFalse();
         await Assert.That(control.IsCompleted).IsFalse();
         await Assert.That(connection.IsConnected).IsTrue();
@@ -212,11 +222,6 @@ public sealed partial class KafkaConnectionTests
             await caller.CancelAsync();
             OperationCanceledException? exception = await Assert.ThrowsAsync<OperationCanceledException>(async () => await control);
             await Assert.That(exception!.CancellationToken).IsEqualTo(caller.Token);
-        }
-
-        if (outcome != "silent")
-        {
-            UseLongReceiveTimeout(connection);
         }
 
         memoryPool.Release(64);
@@ -248,5 +253,95 @@ public sealed partial class KafkaConnectionTests
                 ? connection.SendPipelinedAsync<ApiVersionsRequest, ApiVersionsResponse>(request, 3, caller.Token)
                 : connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(request, 3, caller.Token).AsTask();
         }
+    }
+
+    /// <summary>
+    /// Waits until the receive loop holds a response that waits for buffer memory. Reports the
+    /// error of <paramref name="fetch"/> if it ends first, because the wait can then never start.
+    /// </summary>
+    private static async Task WaitForResponseAdmissionWaitAsync(
+        KafkaConnection connection, Task fetch, CancellationToken cancellationToken)
+    {
+        while (!connection.IsResponseAdmissionWaiting)
+        {
+            await ThrowIfCompletedAsync(fetch);
+            await Task.Delay(1, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Expires the timeout of one pending request and waits until the request has deferred it.
+    /// </summary>
+    private static async Task ExpireRequestTimeoutDuringAdmissionWaitAsync(
+        KafkaConnection connection, int correlationId, Task response, CancellationToken cancellationToken)
+    {
+        const int AdmissionTimeoutDeferred = 2;
+        PooledPendingRequest request = GetPendingRequest(connection, correlationId);
+
+        // The broker can read a request before the sender registers its timeout. Until then the
+        // request holds the caller's token, which must not be cancelled here.
+        CancellationToken timeoutToken;
+        while ((timeoutToken = GetPendingRequestField<CancellationToken>(request, "_cancellationToken"))
+            == GetPendingRequestField<CancellationToken>(request, "_callerCancellationToken"))
+        {
+            await ThrowIfCompletedAsync(response);
+            await Task.Delay(1, cancellationToken);
+        }
+
+        AdminDeadline.Expire(timeoutToken);
+        while ((GetPendingRequestField<int>(request, "_admissionState") & 0xffff) != AdmissionTimeoutDeferred)
+        {
+            await ThrowIfCompletedAsync(response);
+            await Task.Delay(1, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Runs the receive-timeout callback with a deadline in the past. It must not expire the connection.
+    /// </summary>
+    private static async Task ExpireReceiveTimeoutDuringAdmissionWaitAsync(KafkaConnection connection)
+    {
+        SetPrivateField(connection, "_receiveTimeoutDeadlineTimestamp", 1L);
+        InvokeReceiveTimeout(connection);
+        await Assert.That(GetPrivateField<int>(connection, "_receiveTimeoutExpired")).IsEqualTo(0);
+    }
+
+    private static async Task ThrowIfCompletedAsync(Task response)
+    {
+        if (response.IsCompleted)
+        {
+            await response;
+            throw new InvalidOperationException("The request completed before the expected admission wait state.");
+        }
+    }
+
+    private static void UseShortReceiveTimeout(KafkaConnection connection)
+    {
+        var timeout = TimeSpan.FromMilliseconds(300);
+        typeof(ConnectionOptions).GetProperty(nameof(ConnectionOptions.RequestTimeout))!
+            .SetValue(GetPrivateField<ConnectionOptions>(connection, "_options"), timeout);
+        SetPrivateField(connection, "_receiveTimeoutStopwatchTicks", (long)(timeout.TotalSeconds * Stopwatch.Frequency));
+    }
+
+    private static PooledPendingRequest GetPendingRequest(KafkaConnection connection, int correlationId)
+    {
+        object?[] arguments = [correlationId, null];
+        bool found = (bool)typeof(KafkaConnection)
+            .GetMethod("TryGetPendingRequest", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(connection, arguments)!;
+        if (!found)
+        {
+            throw new InvalidOperationException($"Request {correlationId} is not pending.");
+        }
+
+        object entry = arguments[1]!;
+        return (PooledPendingRequest)entry.GetType().GetProperty("Request")!.GetValue(entry)!;
+    }
+
+    private static T GetPendingRequestField<T>(PooledPendingRequest request, string name)
+    {
+        FieldInfo field = typeof(PooledPendingRequest).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new MissingFieldException(nameof(PooledPendingRequest), name);
+        return (T)field.GetValue(request)!;
     }
 }
