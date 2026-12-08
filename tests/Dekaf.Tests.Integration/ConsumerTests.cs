@@ -1877,7 +1877,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     [Test]
     public async Task Consumer_AutoOffsetResetByDuration_StartsFromMatchingTimestamp()
     {
-        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync(keepOldRecords: true);
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -1923,7 +1923,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     [Test]
     public async Task Consumer_AutoOffsetResetByDuration_OlderThanLogStart_StartsFromBeginning()
     {
-        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync(keepOldRecords: true);
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)

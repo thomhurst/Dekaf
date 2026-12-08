@@ -1050,8 +1050,8 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     public async Task WindowedCount_JoinsAGroupThatAnEarlierVersionCreated(CancellationToken cancellationToken)
     {
         await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
-        string input = await CreateTopicAsync(admin);
-        string output = await CreateTopicAsync(admin);
+        string input = await CreateTopicAsync();
+        string output = await CreateTopicAsync();
         string applicationId = $"streams-earlier-{Guid.NewGuid():N}";
         string changelog = $"{applicationId}-counts-changelog";
         Topology topology = WindowedCount(applicationId, input, output);
@@ -1090,8 +1090,8 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     [Arguments(1, 1)]
     public async Task ChangedWindowDuration_UnderTheSameApplicationId_FailsWithAnExplanation(int sizeHours, int graceHours)
     {
-        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string input = await CreateTopicAsync();
+        string output = await CreateTopicAsync();
         string applicationId = $"streams-changed-window-{Guid.NewGuid():N}";
         await using (RunningApp original = Start(WindowedCount(applicationId, input, output)))
         {

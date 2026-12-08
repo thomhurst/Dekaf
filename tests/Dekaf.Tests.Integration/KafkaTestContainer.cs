@@ -158,17 +158,23 @@ public abstract class KafkaTestContainer : IAsyncInitializer, IAsyncDisposable
     /// <summary>
     /// Creates a unique topic for a test and returns the topic name.
     /// </summary>
-    public async Task<string> CreateTestTopicAsync(int partitions = 1)
+    /// <param name="partitions">The number of partitions.</param>
+    /// <param name="keepOldRecords">
+    /// Turns off retention by age. Set it when the test reads back records whose timestamps are in the past. The
+    /// broker deletes records older than 30 seconds, by their timestamp, every 10 seconds.
+    /// </param>
+    public async Task<string> CreateTestTopicAsync(int partitions = 1, bool keepOldRecords = false)
     {
         string topicName = $"test-topic-{Guid.NewGuid():N}";
-        await CreateTopicAsync(topicName, partitions).ConfigureAwait(false);
+        await CreateTopicAsync(topicName, partitions, keepOldRecords: keepOldRecords).ConfigureAwait(false);
         return topicName;
     }
 
     /// <summary>
     /// Creates a topic with the specified name.
     /// </summary>
-    public async Task CreateTopicAsync(string topicName, int partitions = 1, int replicationFactor = 1)
+    public async Task CreateTopicAsync(
+        string topicName, int partitions = 1, int replicationFactor = 1, bool keepOldRecords = false)
     {
         // Use TryAdd for thread-safe check-and-add operation
         // If already exists, TryAdd returns false and we skip creation
@@ -180,12 +186,13 @@ public abstract class KafkaTestContainer : IAsyncInitializer, IAsyncDisposable
 
         Console.WriteLine($"[KafkaTestContainer] Creating topic '{topicName}' with {partitions} partition(s)...");
 
-        await CreateTopicViaAdminClientAsync(topicName, partitions, replicationFactor).ConfigureAwait(false);
+        await CreateTopicViaAdminClientAsync(topicName, partitions, replicationFactor, keepOldRecords).ConfigureAwait(false);
 
         Console.WriteLine($"[KafkaTestContainer] Topic '{topicName}' created");
     }
 
-    private async Task CreateTopicViaAdminClientAsync(string topicName, int partitions, int replicationFactor)
+    private async Task CreateTopicViaAdminClientAsync(
+        string topicName, int partitions, int replicationFactor, bool keepOldRecords)
     {
         await using IAdminClient adminClient = CreateAdminClient();
 
@@ -196,7 +203,8 @@ public abstract class KafkaTestContainer : IAsyncInitializer, IAsyncDisposable
             {
                 Name = topicName,
                 NumPartitions = partitions,
-                ReplicationFactor = (short)replicationFactor
+                ReplicationFactor = (short)replicationFactor,
+                Configs = keepOldRecords ? new Dictionary<string, string> { ["retention.ms"] = "-1" } : null
             }
         ]).ConfigureAwait(false);
     }

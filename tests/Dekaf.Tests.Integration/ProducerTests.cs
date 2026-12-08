@@ -1482,7 +1482,7 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     [Test]
     public async Task Producer_FireAsyncWithFields_DeliversToPartitionWithTimestampAndHeaders()
     {
-        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3, keepOldRecords: true);
         var timestamp = DateTimeOffset.FromUnixTimeMilliseconds(
             DateTimeOffset.UtcNow.AddHours(-1).ToUnixTimeMilliseconds());
         var delivered = new TaskCompletionSource<(RecordMetadata Metadata, Exception? Error)>(
