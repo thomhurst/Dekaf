@@ -71,6 +71,34 @@ public sealed partial class InMemoryKafkaCluster
         }
     }
 
+    /// <summary>
+    /// Removes a deleted topic's offsets from open transactions. Kafka does not commit them later, even when the
+    /// topic is created again first. The transaction still commits its offsets for other topics.
+    /// </summary>
+    private void RemovePendingConsumerGroupOffsetsUnderLock(string topicName)
+    {
+        if (_pendingConsumerGroupOffsets is null)
+        {
+            return;
+        }
+
+        int removed = 0;
+        foreach (Dictionary<string, InMemoryPendingGroupOffsets> groups in _pendingConsumerGroupOffsets.Values)
+        {
+            foreach (InMemoryPendingGroupOffsets pending in groups.Values)
+            {
+                removed += pending.Offsets.RemoveAll(offset => StringComparer.Ordinal.Equals(offset.Topic, topicName));
+            }
+        }
+
+        if (removed != 0)
+        {
+            // Queries that wait for stable offsets check again. They may have waited only for this topic.
+            _groupOffsetsChanged?.TrySetResult();
+            _groupOffsetsChanged = null;
+        }
+    }
+
     private bool HasPendingConsumerGroupOffsetsUnderLock(string groupId, TopicPartition[]? selectedPartitions)
     {
         if (_pendingConsumerGroupOffsets is null || selectedPartitions is { Length: 0 })
