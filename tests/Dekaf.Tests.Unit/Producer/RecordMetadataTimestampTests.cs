@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Dekaf.Errors;
 using Dekaf.Networking;
 using Dekaf.Producer;
 using Dekaf.Protocol;
@@ -140,6 +141,111 @@ public sealed class RecordMetadataTimestampTests : ScriptedProduceResponseFixtur
             await accumulator.DisposeAsync();
             await sourcePool.DisposeAsync();
         }
+    }
+
+    [Test]
+    [Timeout(30_000)]
+    public async Task PurgedBatch_LaterAcknowledged_StillReportsItsAwaitedRecordsOnce(
+        CancellationToken cancellationToken)
+    {
+        var options = new ProducerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            Acks = Acks.All,
+            EnableIdempotence = false,
+            LingerMs = 0
+        };
+        var accumulator = new RecordAccumulator(options);
+        var sourcePool = new ValueTaskSourcePool<RecordMetadata>();
+        (ReadyBatch batch, ValueTask<RecordMetadata>?[] awaited, _) = CreateBatch(options, sourcePool);
+        var connection = new TestKafkaConnection
+        {
+            SendProducePipelinedAfterWrite = () =>
+            {
+                // The purge wins while the request is in flight, then the broker acknowledges it.
+                batch.Fail(new ProduceException(ProduceErrorKind.Purged, "purged"));
+                return new ValueTask<Task<ProduceResponse>>(Task.FromResult(new ProduceResponse
+                {
+                    TopicCount = 1,
+                    Responses =
+                    [
+                        new ProduceResponseTopicData
+                        {
+                            Name = Topic,
+                            PartitionCount = 1,
+                            PartitionResponses =
+                            [
+                                new ProduceResponsePartitionData
+                                {
+                                    Index = 0,
+                                    ErrorCode = ErrorCode.None,
+                                    BaseOffset = 70,
+                                    LogAppendTimeMs = AppendTimeMs
+                                }
+                            ]
+                        }
+                    ]
+                }));
+            }
+        };
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        connectionPool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(connection);
+        connectionPool.GetConnectionByIndexAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(connection);
+
+        var acknowledged = new ConcurrentQueue<(long Offset, long TimestampMs, int Count)>();
+        var firstAcknowledged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        BrokerSender sender = CreateSender(
+            connectionPool, options, accumulator,
+            onAcknowledgement: (_, offset, timestamp, count, _) =>
+            {
+                acknowledged.Enqueue((offset, timestamp.ToUnixTimeMilliseconds(), count));
+                firstAcknowledged.TrySetResult();
+            });
+
+        try
+        {
+            batch.TrySetMemoryReleased();
+            batch.MarkPreSerialized();
+            sender.Enqueue(batch);
+            await firstAcknowledged.Task.WaitAsync(cancellationToken);
+
+            foreach (int i in (int[])[0, 3, 5])
+            {
+                await Assert.That(async () => await awaited[i]!.Value).Throws<ProduceException>();
+            }
+        }
+        finally
+        {
+            await sender.DisposeAsync();
+            await accumulator.DisposeAsync();
+            await sourcePool.DisposeAsync();
+        }
+
+        await Assert.That(acknowledged).IsEquivalentTo([(70L, AppendTimeMs, 3)]);
+    }
+
+    [Test]
+    public async Task TryCompleteSend_BatchAlreadyFailed_DoesNotCopyReusedSources()
+    {
+        var options = new ProducerOptions { BootstrapServers = ["localhost:9092"], BatchSize = 4096 };
+        var sourcePool = new ValueTaskSourcePool<RecordMetadata>();
+        (ReadyBatch batch, ValueTask<RecordMetadata>?[] awaited, _) = CreateBatch(options, sourcePool);
+        batch.TrySetMemoryReleased();
+        batch.Fail(new ProduceException(ProduceErrorKind.Purged, "purged"));
+        foreach (int i in (int[])[0, 3, 5])
+        {
+            // Observing the failure returns the source to the pool, where another record can take it.
+            await Assert.That(async () => await awaited[i]!.Value).Throws<ProduceException>();
+        }
+
+        var records = new AcknowledgedRecord[batch.CompletionSourcesCount];
+        bool completed = batch.TryCompleteSend(baseOffset: 70, timestamp: null, records, out int copiedCount);
+
+        await Assert.That(completed).IsFalse();
+        await Assert.That(copiedCount).IsEqualTo(0);
+        await Assert.That(records).IsEquivalentTo(new AcknowledgedRecord[3]);
+        await sourcePool.DisposeAsync();
     }
 
     [Test]

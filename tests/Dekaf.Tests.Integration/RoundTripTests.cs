@@ -473,7 +473,7 @@ public class RoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kaf
     [Test]
     public async Task RoundTrip_CreateTimeTopic_MetadataCarriesStoredTimestamps()
     {
-        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync(keepOldRecords: true);
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)

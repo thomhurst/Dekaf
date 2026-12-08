@@ -14322,15 +14322,35 @@ internal sealed class ReadyBatch
     /// </param>
     public void CompleteSend(long baseOffset, DateTimeOffset? timestamp)
     {
+        TryCompleteSend(baseOffset, timestamp, awaitedRecords: default, out _);
+    }
+
+    /// <summary>
+    /// <see cref="CompleteSend"/>, which first copies the position and timestamp of each awaited record
+    /// to <paramref name="awaitedRecords"/>. Returns false, with nothing copied, when another path (a
+    /// purge, for example) completed the batch first: its sources can then belong to other records.
+    /// </summary>
+    internal bool TryCompleteSend(
+        long baseOffset,
+        DateTimeOffset? timestamp,
+        Span<AcknowledgedRecord> awaitedRecords,
+        out int copiedCount)
+    {
+        copiedCount = 0;
+
         // Atomic entry guard: only one thread can execute CompleteSend/Fail.
         // Separate from _cleanedUp so Cleanup() in the finally block still runs.
         if (Interlocked.Exchange(ref _sendCompleted, 1) != 0)
         {
-            return;
+            return false;
         }
 
         try
         {
+            // After the claim and before any source completes: only then do the sources still
+            // belong to this batch.
+            copiedCount = CopyAwaitedRecords(awaitedRecords);
+
             ProducerDebugCounters.RecordBatchSentSuccessfully();
 
             // Counted exactly once here — see DekafMetrics.RecordBatchDelivered.
@@ -14405,6 +14425,8 @@ internal sealed class ReadyBatch
         {
             Cleanup();
         }
+
+        return true;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -14427,11 +14449,7 @@ internal sealed class ReadyBatch
             Math.Min(Math.Max(timestampMs, MinTimestampMs), MaxTimestampMs));
     }
 
-    /// <summary>
-    /// Copies the position and timestamp of each awaited record and returns their count. Call before
-    /// <see cref="CompleteSend"/>: a completed source can already belong to another record.
-    /// </summary>
-    internal int CopyAwaitedRecords(Span<AcknowledgedRecord> destination)
+    private int CopyAwaitedRecords(Span<AcknowledgedRecord> destination)
     {
         int count = 0;
         if (_completionSourcesArray is null)

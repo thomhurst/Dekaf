@@ -7554,15 +7554,30 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         }
 
         // Interceptors run after the callers complete, when the sources that hold the timestamps can
-        // already be reused, so the records are copied first. Rented and returned on this thread.
+        // already be reused, so the batch copies the records first. Rented and returned on this thread.
         int awaitedCount = batch.CompletionSourcesCount;
         AcknowledgedRecord[] records = ArrayPool<AcknowledgedRecord>.Shared.Rent(awaitedCount);
         try
         {
             TopicPartition topicPartition = batch.TopicPartition;
-            int count = batch.CopyAwaitedRecords(records.AsSpan(0, awaitedCount));
-            batch.CompleteSend(baseOffset, logAppendTime);
-            InvokeAcknowledgements(topicPartition, baseOffset, logAppendTime, records.AsSpan(0, count));
+            if (batch.TryCompleteSend(
+                    baseOffset, logAppendTime, records.AsSpan(0, awaitedCount), out int count))
+            {
+                InvokeAcknowledgements(topicPartition, baseOffset, logAppendTime, records.AsSpan(0, count));
+                return;
+            }
+
+            // A purge failed the records first and does not call the interceptors, so the broker's
+            // acknowledgement is still reported here. The records' own timestamps are gone.
+            try
+            {
+                _onAcknowledgement(
+                    topicPartition, baseOffset, logAppendTime ?? DateTimeOffset.UtcNow, awaitedCount, null);
+            }
+            catch (Exception ackEx)
+            {
+                LogBatchCleanupStepFailed(ackEx, _brokerId);
+            }
         }
         finally
         {

@@ -95,21 +95,34 @@ public class DeliveryTimestampBenchmarks
 
     private void CompleteBatches()
     {
-        ValueTask expire = _accumulator.ExpireLingerAsync(CancellationToken.None);
-        if (!expire.IsCompletedSuccessfully)
+        // The first append seals a batch at once, and the partial batch behind it stays open until
+        // that batch leaves the pipeline, so one sweep does not complete every record.
+        int remaining = RecordsPerInvoke;
+        while (remaining > 0)
         {
-            expire.AsTask().GetAwaiter().GetResult();
-        }
+            ValueTask expire = _accumulator.ExpireLingerAsync(CancellationToken.None);
+            if (!expire.IsCompletedSuccessfully)
+            {
+                expire.AsTask().GetAwaiter().GetResult();
+            }
 
-        while (_accumulator.TryDrainPublishedBatch(out ReadyBatch? batch))
-        {
-            _accumulator.MarkBatchDeliveryComplete(batch);
-            // A literal default compiles for the older DateTimeOffset parameter too, so the gate can
-            // build this fixture against a baseline that copies one timestamp to every record.
-            batch.CompleteSend(0, default);
-            _accumulator.ReleaseBatchMemory(batch);
-            _accumulator.OnBatchExitsPipeline(batch);
-            _accumulator.ReturnReadyBatch(batch);
+            int before = remaining;
+            while (_accumulator.TryDrainPublishedBatch(out ReadyBatch? batch))
+            {
+                remaining -= batch.RecordCount;
+                _accumulator.MarkBatchDeliveryComplete(batch);
+                // A literal default compiles for the older DateTimeOffset parameter too, so the gate can
+                // build this fixture against a baseline that copies one timestamp to every record.
+                batch.CompleteSend(0, default);
+                _accumulator.ReleaseBatchMemory(batch);
+                _accumulator.OnBatchExitsPipeline(batch);
+                _accumulator.ReturnReadyBatch(batch);
+            }
+
+            if (remaining == before)
+            {
+                throw new InvalidOperationException($"{remaining} records did not complete.");
+            }
         }
     }
 }
