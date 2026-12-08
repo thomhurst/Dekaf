@@ -72,6 +72,30 @@ public sealed class InMemoryMissingPartitionOffsetTests
     }
 
     [Test]
+    public async Task ListOffsetsAsync_TopicDeletedDuringLaterPartitionFault_Throws()
+    {
+        var cluster = new InMemoryKafkaCluster();
+        await using var admin = new InMemoryAdminClient(cluster);
+        await admin.CreateTopicsAsync([
+            new NewTopic { Name = "deleted", NumPartitions = 1 },
+            new NewTopic { Name = "events", NumPartitions = 1 }
+        ]);
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
+            new KafkaFaultScope(KafkaFaultOperation.Admin, "events", 0));
+
+        Task<IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo>> query = admin.ListOffsetsAsync([
+            new TopicPartitionOffsetSpec { TopicPartition = new TopicPartition("deleted", 0), Spec = OffsetSpec.Latest },
+            new TopicPartitionOffsetSpec { TopicPartition = s_emptyPartition, Spec = OffsetSpec.Latest }
+        ]).AsTask();
+        await barrier.WaitUntilEnteredAsync();
+        await admin.DeleteTopicsAsync(["deleted"]);
+        barrier.Release();
+
+        KafkaException? error = await Assert.That(async () => await query).Throws<KafkaException>();
+        await Assert.That(error!.ErrorCode).IsEqualTo(ErrorCode.LeaderNotAvailable);
+    }
+
+    [Test]
     public async Task OffsetQueries_EmptyPartition_ReturnZero()
     {
         InMemoryKafkaCluster cluster = await CreateClusterAsync(autoCreateTopics: false);
