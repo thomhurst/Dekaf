@@ -268,13 +268,16 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
         if (!string.Equals(Type, keyReference.KmsType, StringComparison.OrdinalIgnoreCase))
         {
             throw new SchemaRegistryKmsException(
-                $"Azure Key Vault provider '{Type}' cannot resolve KMS type '{keyReference.KmsType}'.");
+                $"Azure Key Vault provider '{Type}' cannot resolve KMS type '{keyReference.KmsType}'.",
+                SchemaRegistryKmsFailure.NeedsOperator);
         }
 
         string keyId = keyReference.KmsKeyId;
         if (string.IsNullOrWhiteSpace(keyId))
         {
-            throw new SchemaRegistryKmsException("Azure Key Vault key identifier cannot be null or whitespace.");
+            throw new SchemaRegistryKmsException(
+                "Azure Key Vault key identifier cannot be null or whitespace.",
+                SchemaRegistryKmsFailure.NeedsOperator);
         }
 
         if (keyId.StartsWith(KeyUriPrefix, StringComparison.OrdinalIgnoreCase))
@@ -298,14 +301,17 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
             || keyId.Query.Length != 0
             || keyId.Fragment.Length != 0)
         {
-            throw new SchemaRegistryKmsException($"{description} is not a valid absolute key URI.");
+            throw new SchemaRegistryKmsException(
+                $"{description} is not a valid absolute key URI.",
+                SchemaRegistryKmsFailure.NeedsOperator);
         }
 
         string[] segments = keyId.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
         if (segments.Length is < 2 or > 3 || !string.Equals(segments[0], "keys", StringComparison.Ordinal))
         {
             throw new SchemaRegistryKmsException(
-                $"{description} must use the path '/keys/<name>[/<version>]'.");
+                $"{description} must use the path '/keys/<name>[/<version>]'.",
+                SchemaRegistryKmsFailure.NeedsOperator);
         }
 
         var vaultUri = new Uri(keyId.GetLeftPart(UriPartial.Authority), UriKind.Absolute);

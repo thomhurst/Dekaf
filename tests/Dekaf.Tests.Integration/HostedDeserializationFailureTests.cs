@@ -213,7 +213,7 @@ public sealed class HostedDeserializationFailureTests(KafkaTestContainer kafka) 
         });
 
         await AssertEveryRecordProcessedInOrderAsync(
-            new KmsOrderDeserializer(kms), deadLetterQueue, cancellationToken);
+            new KmsOrderDeserializer(new SchemaRegistryKmsProviderRegistry([kms])), deadLetterQueue, cancellationToken);
 
         await Assert.That(handler.Requests).IsEqualTo(4);
     }
@@ -270,18 +270,6 @@ public sealed class HostedDeserializationFailureTests(KafkaTestContainer kafka) 
     public async Task SchemaRegistryTokenRequestFails_ServiceStops_RecordIsNotMovedOrCommitted(
         HttpStatusCode status, string body, CancellationToken cancellationToken)
     {
-        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string deadLetterTopic = topic + ".DLQ";
-        await KafkaContainer.CreateTopicAsync(deadLetterTopic, partitions: 1);
-        string groupId = $"hosted-token-{Guid.NewGuid():N}";
-        var processed = new ConcurrentQueue<int>();
-        await using (IKafkaProducer<string, byte[]> producer = await Kafka.CreateProducer<string, byte[]>()
-                         .WithBootstrapServers(KafkaContainer.BootstrapServers)
-                         .BuildAsync(cancellationToken))
-        {
-            await producer.ProduceAsync(topic, ValidKey, CreateRegistryPayload(1), cancellationToken);
-        }
-
         using var tokenClient = new HttpClient(new TokenEndpointHandler(status, body));
         using var tokenProvider = new OAuthBearerTokenProvider(
             new OAuthBearerConfig { TokenEndpointUrl = "http://auth.invalid/token", ClientId = "orders", ClientSecret = "expired" },
@@ -295,6 +283,32 @@ public sealed class HostedDeserializationFailureTests(KafkaTestContainer kafka) 
             },
             handler);
         await using var deserializer = new JsonSchemaRegistryDeserializer<Order>(registry, HostedOrderJsonContext.Default.Order);
+
+        await AssertServiceStopsAsync(deserializer, cancellationToken);
+    }
+
+    [Test]
+    [Timeout(120_000)]
+    public async Task KmsProviderMissing_ServiceStops_RecordIsNotMovedOrCommitted(CancellationToken cancellationToken)
+    {
+        await AssertServiceStopsAsync(
+            new KmsOrderDeserializer(new SchemaRegistryKmsProviderRegistry([])), cancellationToken);
+    }
+
+    private async Task AssertServiceStopsAsync(IDeserializer<Order> deserializer, CancellationToken cancellationToken)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string deadLetterTopic = topic + ".DLQ";
+        await KafkaContainer.CreateTopicAsync(deadLetterTopic, partitions: 1);
+        string groupId = $"hosted-stop-{Guid.NewGuid():N}";
+        var processed = new ConcurrentQueue<int>();
+        await using (IKafkaProducer<string, byte[]> producer = await Kafka.CreateProducer<string, byte[]>()
+                         .WithBootstrapServers(KafkaContainer.BootstrapServers)
+                         .BuildAsync(cancellationToken))
+        {
+            await producer.ProduceAsync(topic, ValidKey, CreateRegistryPayload(1), cancellationToken);
+        }
+
         IKafkaConsumer<string, Order> consumer = await Kafka.CreateConsumer<string, Order>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
@@ -447,7 +461,7 @@ public sealed class HostedDeserializationFailureTests(KafkaTestContainer kafka) 
     }
 
     /// <summary>Unwraps a key for every record, as the first record with an uncached key does.</summary>
-    private sealed class KmsOrderDeserializer(AwsKmsProvider kms) : IDeserializer<Order>
+    private sealed class KmsOrderDeserializer(SchemaRegistryKmsProviderRegistry kms) : IDeserializer<Order>
     {
         private static readonly SchemaRegistryKmsKeyReference s_key = new()
         {

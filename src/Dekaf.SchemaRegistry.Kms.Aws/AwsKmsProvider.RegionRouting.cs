@@ -19,7 +19,9 @@ public sealed partial class AwsKmsProvider
         if (string.IsNullOrEmpty(region) || region.Length > 64 ||
             region.AsSpan().ContainsAnyExcept(s_regionCharacters))
         {
-            throw new SchemaRegistryKmsException("AWS KMS key ARN has an invalid region.");
+            throw new SchemaRegistryKmsException(
+                "AWS KMS key ARN has an invalid region.",
+                SchemaRegistryKmsFailure.NeedsOperator);
         }
 
         return _regionalClients.Rent(region, _client);

@@ -153,9 +153,13 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     [Arguments(HttpStatusCode.ServiceUnavailable, true)]
     [Arguments(HttpStatusCode.Forbidden, false)]
-    public async Task KmsFailure_IsNotDeadLettered_AndTemporaryOneIsReadAgain(HttpStatusCode status, bool temporary)
+    // No KMS provider is registered, so there is no response.
+    [Arguments(null, false)]
+    public async Task KmsFailure_IsNotDeadLettered_AndTemporaryOneIsReadAgain(HttpStatusCode? status, bool temporary)
     {
-        Exception cause = await SchemaRegistryKmsFailureTests.FailAwsUnwrapAsync(status);
+        Exception cause = status is { } response
+            ? await SchemaRegistryKmsFailureTests.FailAwsUnwrapAsync(response)
+            : await SchemaRegistryKmsFailureTests.FailMissingProviderAsync();
         IKafkaConsumer<string, string> consumer = CreateConsumerReading(
             CreateMalformed(41, cause), CreateResult("orders", 0, 41));
         IKafkaProducer<byte[]?, byte[]?> producer = CreateRoutingProducer();
