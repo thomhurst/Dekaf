@@ -9,6 +9,7 @@ namespace Dekaf.Tests.Integration.RealWorld;
 /// ownership rule of the exactly-once examples in docs/docs/producer/transactions.md.
 /// </summary>
 [Category("Transaction")]
+[SupportsKafka(400)]
 public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     private const int MessageCount = 3;
@@ -113,6 +114,44 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
             await Assert.That(failures.All(static failure => failure is IOException)).IsTrue();
             // Moving back to the batch would set the position to offset 0.
             await Assert.That(scenario.Consumer.Positions.GetPosition(partition)).IsNotEqualTo(0L);
+            break;
+        }
+
+        List<string> output = await scenario.ReadCommittedOutputAsync();
+        await Assert.That(output).IsEquivalentTo(s_expectedOutput);
+    }
+
+    /// <summary>
+    /// Processing that always fails never reaches the check before the commit, so the loop must also
+    /// check before each retry. Otherwise it stays on a batch that another consumer has committed.
+    /// </summary>
+    [Test]
+    public async Task GuideLoop_PartitionRevokedWhileProcessingKeepsFailing_StopsRetrying()
+    {
+        await using Scenario scenario = await StartScenarioAsync();
+
+        await foreach (ConsumeBatch<string, string> batch in scenario.Consumer.ConsumeBatchAsync(scenario.Token))
+        {
+            (int committed, IReadOnlyList<Exception> failures) = await TransactionsGuideLoop.ProcessAsync(
+                scenario.Consumer,
+                scenario.Producer,
+                batch,
+                scenario.OutputTopic,
+                scenario.Token,
+                afterProcessing: async attempt =>
+                {
+                    // The first retry runs because the partition has not moved yet.
+                    if (attempt == 1)
+                    {
+                        await scenario.MovePartitionAsync();
+                    }
+
+                    throw new IOException("Injected processing failure");
+                });
+
+            await Assert.That(committed).IsEqualTo(0);
+            await Assert.That(failures).Count().IsEqualTo(2);
+            await Assert.That(failures.All(static failure => failure is IOException)).IsTrue();
             break;
         }
 

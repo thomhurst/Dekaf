@@ -45,6 +45,11 @@ internal static class TransactionsGuideLoop
             if (attempt > 0)
             {
                 await Task.Delay(s_retryDelay, cancellationToken);
+
+                if (!batch.TryGetNextOffset(out _))
+                {
+                    return (0, failures);
+                }
             }
 
             await using ITransaction<string, string> transaction = producer.BeginTransaction();

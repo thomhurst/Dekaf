@@ -157,6 +157,12 @@ await foreach (var batch in consumer.ConsumeBatchAsync(ct))
         if (attempt > 0)
         {
             await Task.Delay(TimeSpan.FromSeconds(1), ct);
+
+            // Do not retry a batch whose partition has moved
+            if (!batch.TryGetNextOffset(out _))
+            {
+                break;
+            }
         }
 
         // Outside the try block: if the producer cannot begin a transaction, the loop stops
@@ -229,9 +235,12 @@ never be processed. The examples therefore process the same batch again in a new
 request the next batch only after a commit or after the partition has moved.
 
 Each attempt reads the group metadata and calls `TryGetNextOffset` again, so a rebalance between two
-attempts is safe. Do not call `consumer.Seek` to retry instead. The partition can move away and come
-back just before the seek, which then moves the consumer back to messages that another consumer has
-already committed.
+attempts is safe. The examples also call `TryGetNextOffset` before each retry. Without that call, a
+message that always fails would keep the loop on a batch whose partition has moved, because processing
+would never reach the check before the commit.
+
+Do not call `consumer.Seek` to retry instead. The partition can move away and come back just before the
+seek, which then moves the consumer back to messages that another consumer has already committed.
 
 A message that always fails is retried until your application handles it, and the consumer reads no
 other messages in the meantime. If the retries take longer than the maximum poll interval, the consumer
@@ -398,6 +407,12 @@ public class ExactlyOnceProcessor
                 if (attempt > 0)
                 {
                     await Task.Delay(TimeSpan.FromSeconds(1), ct);
+
+                    // Do not retry a batch whose partition has moved
+                    if (!batch.TryGetNextOffset(out _))
+                    {
+                        break;
+                    }
                 }
 
                 // Outside the try block: if the producer cannot begin a transaction, the loop stops
