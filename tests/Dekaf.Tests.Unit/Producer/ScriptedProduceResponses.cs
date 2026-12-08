@@ -288,7 +288,7 @@ public abstract class ScriptedProduceResponseFixture
         bool usesTransactionV2 = false,
         Func<ReadyBatch[], int, Action<Exception?>, HashSet<TopicPartition>, HashSet<TopicPartition>,
             TransactionPartitionEnrollmentResult>? tryEnsurePartitionsInTransaction = null,
-        Func<short, CancellationToken, ValueTask<ProducerIdAndEpoch>>? bumpEpoch = null,
+        Func<short, ErrorCode, CancellationToken, ValueTask<ProducerIdAndEpoch>>? bumpEpoch = null,
         Func<ProducerIdAndEpoch>? getProducerState = null,
         Action<TopicPartition>? onSequenceRestartHeld = null,
         Microsoft.Extensions.Logging.ILogger? logger = null,

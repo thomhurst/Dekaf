@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using Dekaf.Diagnostics;
+using Dekaf.Metadata;
 
 namespace Dekaf.Producer;
 
@@ -20,15 +21,18 @@ internal sealed class ProducerStateSource
 {
     private readonly RecordAccumulator _accumulator;
     private readonly ConcurrentDictionary<int, BrokerSender> _brokerSenders;
+    private readonly MetadataManager _metadataManager;
     private readonly KeyValuePair<string, object?> _clientIdTag;
 
     internal ProducerStateSource(
         string? clientId,
         RecordAccumulator accumulator,
-        ConcurrentDictionary<int, BrokerSender> brokerSenders)
+        ConcurrentDictionary<int, BrokerSender> brokerSenders,
+        MetadataManager metadataManager)
     {
         _accumulator = accumulator;
         _brokerSenders = brokerSenders;
+        _metadataManager = metadataManager;
         _clientIdTag = new KeyValuePair<string, object?>(DekafDiagnostics.MessagingClientId, clientId);
     }
 
@@ -45,6 +49,59 @@ internal sealed class ProducerStateSource
     internal Measurement<long> BufferPressureEvents()
     {
         return new(_accumulator.BufferPressureEvents, _clientIdTag);
+    }
+
+    internal Measurement<long> PendingRecords()
+    {
+        return new(_accumulator.GetPendingRecordCount(), _clientIdTag);
+    }
+
+    /// <summary>Reports nothing until the producer has a producer ID.</summary>
+    internal IEnumerable<Measurement<long>> ProducerId()
+    {
+        return Assigned(_accumulator.ProducerId);
+    }
+
+    /// <summary>Reports nothing until the producer has a producer ID.</summary>
+    internal IEnumerable<Measurement<long>> ProducerEpoch()
+    {
+        return Assigned(_accumulator.ProducerEpoch);
+    }
+
+    private IEnumerable<Measurement<long>> Assigned(long value)
+    {
+        if (value >= 0)
+        {
+            yield return new Measurement<long>(value, _clientIdTag);
+        }
+    }
+
+    internal IEnumerable<Measurement<long>> PartitionBacklogValues(Func<ProducerPartitionBacklog, long> selector)
+    {
+        foreach ((TopicPartition partition, ProducerPartitionBacklog backlog) in _accumulator.GetPartitionBacklogs())
+        {
+            yield return PartitionMeasurement(selector(backlog), partition);
+        }
+    }
+
+    internal IEnumerable<Measurement<long>> PartitionLeaderIds()
+    {
+        foreach (TopicPartition partition in _accumulator.GetTrackedPartitions())
+        {
+            int leaderId = _metadataManager.TryGetCachedPartitionLeader(partition.Topic, partition.Partition)?.NodeId ?? -1;
+            yield return PartitionMeasurement(leaderId, partition);
+        }
+    }
+
+    private Measurement<long> PartitionMeasurement(long value, TopicPartition partition)
+    {
+        return new(
+            value,
+            _clientIdTag,
+            new KeyValuePair<string, object?>(DekafDiagnostics.MessagingDestinationName, partition.Topic),
+            new KeyValuePair<string, object?>(
+                DekafDiagnostics.MessagingDestinationPartitionId,
+                DekafDiagnostics.PartitionIdTagValue(partition.Partition)));
     }
 
     internal IEnumerable<Measurement<T>> BudgetValues<T>(Func<BrokerUnackedByteBudget, T> selector)
@@ -69,3 +126,9 @@ internal sealed class ProducerStateSource
         return new(DekafDiagnostics.DekafBrokerId, brokerId);
     }
 }
+
+/// <summary>
+/// Undelivered records of one partition at the time metrics are collected. Queued records are in
+/// open and sealed batches that are not in an unanswered request, retries included.
+/// </summary>
+internal readonly record struct ProducerPartitionBacklog(long QueuedRecords, long QueuedBytes, long InFlightRecords);

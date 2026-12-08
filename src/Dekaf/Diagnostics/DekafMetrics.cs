@@ -3,6 +3,7 @@ using System.Diagnostics.Metrics;
 using System.Runtime.CompilerServices;
 using Dekaf.Consumer;
 using Dekaf.Producer;
+using Dekaf.Protocol;
 
 namespace Dekaf.Diagnostics;
 
@@ -152,6 +153,51 @@ internal static class DekafMetrics
             "dekaf.producer.batch.splits",
             unit: "{split}",
             description: "Number of oversized produce batches split for KIP-126 retry.");
+
+    internal static readonly Counter<long> EpochBumps =
+        DekafDiagnostics.Meter.CreateCounter<long>(
+            "dekaf.producer.epoch_bumps",
+            unit: "{bump}",
+            description: "Times an idempotent producer bumped its epoch or replaced its producer ID to recover from a broker error.");
+
+    /// <summary>Records a local epoch bump after <paramref name="error"/> (KIP-360). Recovery path only.</summary>
+    internal static void RecordEpochBump(string? clientId, ErrorCode error)
+    {
+        EmitEpochBump(clientId, error switch
+        {
+            ErrorCode.OutOfOrderSequenceNumber => "out_of_order_sequence_number",
+            ErrorCode.InvalidProducerEpoch => "invalid_producer_epoch",
+            ErrorCode.UnknownProducerId => "unknown_producer_id",
+            _ => "other"
+        });
+    }
+
+    /// <summary>Records that a producer ID without epochs left was replaced. Recovery path only.</summary>
+    internal static void RecordProducerIdReset(string? clientId)
+    {
+        EmitEpochBump(clientId, "epoch_exhausted");
+    }
+
+    private static void EmitEpochBump(string? clientId, string reason)
+    {
+        if (!EpochBumps.Enabled)
+        {
+            return;
+        }
+
+        try
+        {
+            EpochBumps.Add(1, new System.Diagnostics.TagList
+            {
+                { DekafDiagnostics.MessagingClientId, clientId },
+                { DekafDiagnostics.DekafEpochBumpReason, reason }
+            });
+        }
+        catch
+        {
+            // A throwing listener must not fail the recovery.
+        }
+    }
 
     internal static readonly Counter<long> InlineContinuationExceptions =
         DekafDiagnostics.Meter.CreateCounter<long>(
@@ -450,6 +496,41 @@ internal static class DekafMetrics
             unit: "{event}",
             description: "Times ProduceAsync entered the buffer-full slow path.");
 
+    internal static readonly ObservableGauge<long> ProducerPendingRecords = ProducerGauge(
+        "dekaf.producer.pending_records", "{record}",
+        "Records buffered or in flight, not yet delivered or failed.",
+        static source => source.PendingRecords());
+
+    internal static readonly ObservableGauge<long> ProducerId = ProducerValuesGauge(
+        "dekaf.producer.producer_id", "1",
+        "Current producer ID of an idempotent or transactional producer.",
+        static source => source.ProducerId());
+
+    internal static readonly ObservableGauge<long> ProducerEpoch = ProducerValuesGauge(
+        "dekaf.producer.producer_epoch", "1",
+        "Current producer epoch of an idempotent or transactional producer.",
+        static source => source.ProducerEpoch());
+
+    internal static readonly ObservableGauge<long> ProducerPartitionQueuedRecords = ProducerValuesGauge(
+        "dekaf.producer.partition.queued_records", "{record}",
+        "Records of the partition waiting to be sent or retried.",
+        static source => source.PartitionBacklogValues(static backlog => backlog.QueuedRecords));
+
+    internal static readonly ObservableGauge<long> ProducerPartitionQueuedBytes = ProducerValuesGauge(
+        "dekaf.producer.partition.queued_bytes", "By",
+        "Uncompressed encoded bytes of the partition's queued records.",
+        static source => source.PartitionBacklogValues(static backlog => backlog.QueuedBytes));
+
+    internal static readonly ObservableGauge<long> ProducerPartitionInFlightRecords = ProducerValuesGauge(
+        "dekaf.producer.partition.in_flight_records", "{record}",
+        "Records of the partition sent to a broker that has not answered yet.",
+        static source => source.PartitionBacklogValues(static backlog => backlog.InFlightRecords));
+
+    internal static readonly ObservableGauge<long> ProducerPartitionLeaderId = ProducerValuesGauge(
+        "dekaf.producer.partition.leader_id", "1",
+        "Broker ID of the partition leader, or -1 when no leader is available.",
+        static source => source.PartitionLeaderIds());
+
     // Per-broker budget stats: keep this selector set in sync with
     // RecordAccumulator.CreateBrokerBudgetDiagnostic, which exports the same
     // state into the opt-in delivery-diagnostics snapshot.
@@ -533,6 +614,13 @@ internal static class DekafMetrics
 
     private static ObservableGauge<long> ProducerGauge(
         string name, string unit, string description, Func<ProducerStateSource, Measurement<long>> selector)
+    {
+        return DekafDiagnostics.Meter.CreateObservableGauge(
+            name, () => ObserveProducers(selector), unit, description);
+    }
+
+    private static ObservableGauge<long> ProducerValuesGauge(
+        string name, string unit, string description, Func<ProducerStateSource, IEnumerable<Measurement<long>>> selector)
     {
         return DekafDiagnostics.Meter.CreateObservableGauge(
             name, () => ObserveProducers(selector), unit, description);

@@ -170,6 +170,34 @@ How to read these counters:
 | `dekaf.producer.broker.in_flight_bytes` / `in_flight_requests` | Written-but-unacknowledged bytes/requests |
 | `dekaf.producer.batch.splits` | Oversized batches split for retry (KIP-126) |
 
+**Producer, pending records and producer ID:**
+
+These instruments carry `messaging.client.id`. The last column names the matching [librdkafka statistics](https://github.com/confluentinc/librdkafka/blob/master/STATISTICS.md) field.
+
+| Instrument | Type | Unit | Description | librdkafka field |
+|------------|------|------|-------------|------------------|
+| `dekaf.producer.pending_records` | ObservableGauge | `{record}` | Records buffered or in flight, not yet delivered or failed. Records whose produce call still waits for metadata or buffer space are not included. `GetStatus().Producer.PendingRecordCount` returns the same count | `msg_cnt` |
+| `dekaf.producer.epoch_bumps` | Counter | `{bump}` | Recoveries of an idempotent producer from a broker error, with the reason in `dekaf.epoch_bump.reason` | `eos.epoch_cnt`, which also counts the first producer ID |
+| `dekaf.producer.producer_id` | ObservableGauge | `1` | Current producer ID. Not reported before the broker assigned one | `eos.producer_id` |
+| `dekaf.producer.producer_epoch` | ObservableGauge | `1` | Current producer epoch. Not reported before the broker assigned one | `eos.producer_epoch` |
+
+`dekaf.epoch_bump.reason` is the broker error that made the producer bump its epoch: `out_of_order_sequence_number`, `invalid_producer_epoch` or `unknown_producer_id`. The value `epoch_exhausted` means that no epochs were left, so the producer replaced its producer ID. Several brokers can report the same error, but each bump counts once, and the first producer ID does not count. An occasional bump is harmless; alert when the counter keeps growing. Epoch changes that belong to normal transaction handling are not counted, although the two gauges show them.
+
+In Confluent.Kafka, `Flush(TimeSpan.Zero)` returns the number of pending records. In Dekaf, read `PendingRecordCount`, for example after a `FlushAsync` that was cancelled during shutdown.
+
+**Producer, per partition:**
+
+These gauges show which partition holds the backlog. Each reports one value per partition, with the tags `messaging.client.id`, `messaging.destination.name` and `messaging.destination.partition.id`. A partition that the producer no longer uses stops being reported after a while.
+
+| Instrument | Unit | Description | librdkafka field |
+|------------|------|-------------|------------------|
+| `dekaf.producer.partition.queued_records` | `{record}` | Records waiting to be sent, including records that wait for a retry | `msgq_cnt` + `xmit_msgq_cnt` |
+| `dekaf.producer.partition.queued_bytes` | `By` | Encoded size of those records before compression | `msgq_bytes` + `xmit_msgq_bytes` |
+| `dekaf.producer.partition.in_flight_records` | `{record}` | Records sent in a request that the broker has not answered. Always zero with `Acks.None` | `msgs_inflight` |
+| `dekaf.producer.partition.leader_id` | `1` | Broker ID of the partition leader, `-1` when none is available | `leader` |
+
+When `queued_records` grows on some partitions only, compare their `leader_id`: a shared leader points to a slow or unavailable broker.
+
 **Consumer:**
 
 | Instrument | Description |

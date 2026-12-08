@@ -161,7 +161,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             _accumulator.UnsealedBatchCount,
             _accumulator.DispatchQueuedBatchCount,
             _accumulator.InFlightBatchCount,
-            _accumulator.BufferPressureEvents));
+            _accumulator.BufferPressureEvents)
+        {
+            PendingRecordCount = _accumulator.GetPendingRecordCount()
+        });
     }
 
     /// <inheritdoc />
@@ -922,7 +925,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             _appendWorkerCts = CancellationTokenSource.CreateLinkedTokenSource(_accumulator.DisposalToken);
             _accumulator.StartAppendWorkers(_appendWorkerCts.Token);
 
-            _stateSource = new ProducerStateSource(options.ClientId, _accumulator, _brokerSenders);
+            _stateSource = new ProducerStateSource(options.ClientId, _accumulator, _brokerSenders, _metadataManager);
             DekafMetrics.RegisterProducerState(_stateSource);
         }
         catch
@@ -8513,8 +8516,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// </summary>
     internal ValueTask<ProducerIdAndEpoch> BumpEpochForRecoveryAsync(
         short expectedEpoch,
+        ErrorCode reason,
         CancellationToken cancellationToken)
     {
+        ProducerIdAndEpoch? bumped = null;
+
         // Multiple BrokerSenders can call this concurrently when different brokers
         // return OutOfOrderSequenceNumber simultaneously. Use lock to make the
         // check-and-increment atomic and prevent double epoch bumps.
@@ -8531,11 +8537,18 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             {
                 PublishIdempotentProducerId(_producerId, (short)(_producerEpoch + 1));
                 LogProducerEpochBumped(_producerId, _producerEpoch);
-                return new ValueTask<ProducerIdAndEpoch>(_idempotentProducerState);
+                bumped = _idempotentProducerState;
             }
         } // lock (_epochBumpLock)
 
-        return ResetIdempotentProducerIdAsync(expectedEpoch, cancellationToken);
+        if (bumped is null)
+        {
+            return ResetIdempotentProducerIdAsync(expectedEpoch, cancellationToken);
+        }
+
+        // Outside the lock: a metrics listener runs inline.
+        DekafMetrics.RecordEpochBump(_options.ClientId, reason);
+        return new ValueTask<ProducerIdAndEpoch>(bumped);
     }
 
     /// <summary>
@@ -8563,6 +8576,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             LogIdempotentProducerEpochExhausted(exhaustedProducerId);
             await RequestIdempotentProducerIdAsync(cancellationToken).ConfigureAwait(false);
             LogIdempotentProducerIdReset(exhaustedProducerId, _producerId, _producerEpoch);
+            DekafMetrics.RecordProducerIdReset(_options.ClientId);
             return _idempotentProducerState;
         }
         finally

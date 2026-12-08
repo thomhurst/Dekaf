@@ -68,6 +68,14 @@ public sealed class DekafMetricInstrumentTests
         await Assert.That(instrumentNames).Contains("dekaf.producer.buffer.used_bytes");
         await Assert.That(instrumentNames).Contains("dekaf.producer.buffer.limit_bytes");
         await Assert.That(instrumentNames).Contains("dekaf.producer.buffer.pressure_events");
+        await Assert.That(instrumentNames).Contains("dekaf.producer.pending_records");
+        await Assert.That(instrumentNames).Contains("dekaf.producer.epoch_bumps");
+        await Assert.That(instrumentNames).Contains("dekaf.producer.producer_id");
+        await Assert.That(instrumentNames).Contains("dekaf.producer.producer_epoch");
+        await Assert.That(instrumentNames).Contains("dekaf.producer.partition.queued_records");
+        await Assert.That(instrumentNames).Contains("dekaf.producer.partition.queued_bytes");
+        await Assert.That(instrumentNames).Contains("dekaf.producer.partition.in_flight_records");
+        await Assert.That(instrumentNames).Contains("dekaf.producer.partition.leader_id");
         await Assert.That(instrumentNames).Contains("dekaf.producer.broker.budget_bytes");
         await Assert.That(instrumentNames).Contains("dekaf.producer.broker.unacked_bytes");
         await Assert.That(instrumentNames).Contains("dekaf.producer.broker.min_rtt");

@@ -40,15 +40,17 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
         var state = new ProducerIdAndEpoch(1234, 5);
         accumulator.PublishProducerState(state);
         var bumpRequests = new List<short>();
+        var bumpReasons = new List<ErrorCode>();
         BrokerSender sender = CreateSender(
             pool, options, accumulator, (_, _, _, _, _) =>
             {
             },
-            bumpEpoch: (expectedEpoch, _) =>
+            bumpEpoch: (expectedEpoch, reason, _) =>
             {
                 lock (bumpRequests)
                 {
                     bumpRequests.Add(expectedEpoch);
+                    bumpReasons.Add(reason);
                 }
 
                 throw new InvalidOperationException("injected epoch bump failure");
@@ -75,6 +77,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             }
 
             await Assert.That(observedBumpRequests).IsEquivalentTo([(short)5]);
+            await Assert.That(bumpReasons).IsEquivalentTo([ErrorCode.OutOfOrderSequenceNumber]);
             await Assert.That(GetEpochBumpRequestedForEpoch(sender)).IsEqualTo(-1);
         }
         finally
@@ -106,7 +109,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             pool, options, accumulator, (_, _, _, _, _) =>
             {
             },
-            bumpEpoch: (expectedEpoch, _) =>
+            bumpEpoch: (expectedEpoch, _, _) =>
             {
                 lock (bumpRequests)
                 {
@@ -180,7 +183,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             pool, options, accumulator, (_, _, _, _, _) =>
             {
             },
-            bumpEpoch: (expectedEpoch, _) =>
+            bumpEpoch: (expectedEpoch, _, _) =>
             {
                 bumpStarted.TrySetResult(expectedEpoch);
                 return new ValueTask<ProducerIdAndEpoch>(resetCompleted.Task);
@@ -251,7 +254,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             pool, options, accumulator, (_, _, _, _, _) =>
             {
             },
-            bumpEpoch: (_, _) =>
+            bumpEpoch: (_, _, _) =>
             {
                 resetStarted.TrySetResult();
                 return new ValueTask<ProducerIdAndEpoch>(resetNeverCompletes.Task);
@@ -303,7 +306,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             pool, options, accumulator, (_, _, _, _, _) =>
             {
             },
-            bumpEpoch: (_, _) => new ValueTask<ProducerIdAndEpoch>(state),
+            bumpEpoch: (_, _, _) => new ValueTask<ProducerIdAndEpoch>(state),
             getProducerState: () => state);
 
         try
@@ -1199,7 +1202,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             pool, options, accumulator, (_, _, _, _, _) =>
             {
             },
-            bumpEpoch: (_, _) =>
+            bumpEpoch: (_, _, _) =>
             {
                 // The producer replaces its exhausted ID (KafkaProducer.PublishIdempotentProducerId).
                 var replaced = new ProducerIdAndEpoch(5678, 0);
@@ -1291,7 +1294,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             pool, options, accumulator, (_, _, _, _, _) =>
             {
             },
-            bumpEpoch: (expectedEpoch, _) =>
+            bumpEpoch: (expectedEpoch, _, _) =>
             {
                 // Like KafkaProducer.BumpEpochForRecoveryAsync: only the first request for an epoch bumps.
                 ProducerIdAndEpoch current = state.Read();
@@ -1395,7 +1398,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             pool, options, accumulator, (_, _, _, _, _) =>
             {
             },
-            bumpEpoch: (_, _) => new ValueTask<ProducerIdAndEpoch>(state),
+            bumpEpoch: (_, _, _) => new ValueTask<ProducerIdAndEpoch>(state),
             getProducerState: () => state);
 
         try
@@ -1855,13 +1858,13 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
     /// and to <paramref name="state"/>, with <paramref name="afterBump"/> run before the send loop
     /// continues.
     /// </summary>
-    private static Func<short, CancellationToken, ValueTask<ProducerIdAndEpoch>> LocalBump(
+    private static Func<short, ErrorCode, CancellationToken, ValueTask<ProducerIdAndEpoch>> LocalBump(
         RecordAccumulator accumulator,
         List<short> bumpRequests,
         ProducerStateHolder state,
         Action? afterBump = null)
     {
-        return (expectedEpoch, _) =>
+        return (expectedEpoch, _, _) =>
         {
             lock (bumpRequests)
             {
