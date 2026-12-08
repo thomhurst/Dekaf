@@ -609,27 +609,36 @@ public sealed partial class InMemoryKafkaCluster
         RecordMetadata metadata = default;
         bool hasMatchingFault = FaultPlan is not KafkaFaultPlan indexedPlan ||
                                indexedPlan.HasPotentialProduceMatch(faultOperation, topic);
+        ErrorCode topicError = ErrorCode.None;
         lock (_gate)
         {
             failure = _produceFailures.GetValueOrDefault(topic);
             latency = _produceLatency;
             if (latency == TimeSpan.Zero && failure is null && !hasMatchingFault)
             {
-                TopicState state = GetOrAutoCreateTopic(topic);
-                int selectedPartition = SelectPartition(state, partition, key, isKeyNull);
-                metadata = AppendRecordUnderLock(
-                    topic,
-                    state,
-                    selectedPartition,
-                    key,
-                    isKeyNull,
-                    value,
-                    isValueNull,
-                    headers,
-                    timestamp,
-                    transactionMarker,
-                    out signal);
+                topicError = GetOrAutoCreateTopicUnderLock(topic, out TopicState? state);
+                if (state is not null)
+                {
+                    int selectedPartition = SelectPartition(state, partition, key, isKeyNull);
+                    metadata = AppendRecordUnderLock(
+                        topic,
+                        state,
+                        selectedPartition,
+                        key,
+                        isKeyNull,
+                        value,
+                        isValueNull,
+                        headers,
+                        timestamp,
+                        transactionMarker,
+                        out signal);
+                }
             }
+        }
+
+        if (topicError != ErrorCode.None)
+        {
+            return ValueTask.FromException<RecordMetadata>(CreateTopicProduceException(topic, topicError));
         }
 
         if (signal is not null)
@@ -681,11 +690,16 @@ public sealed partial class InMemoryKafkaCluster
             throw failure;
         }
 
-        TopicState selectedTopic;
+        TopicState? selectedTopic;
         int selectedPartition;
         lock (_gate)
         {
-            selectedTopic = GetOrAutoCreateTopic(topic);
+            ErrorCode topicError = GetOrAutoCreateTopicUnderLock(topic, out selectedTopic);
+            if (selectedTopic is null)
+            {
+                throw CreateTopicProduceException(topic, topicError);
+            }
+
             selectedPartition = SelectPartition(selectedTopic, partition, key, isKeyNull);
         }
 
@@ -1856,23 +1870,15 @@ public sealed partial class InMemoryKafkaCluster
             var result = new Dictionary<string, TopicDescription>(StringComparer.Ordinal);
             foreach (string name in topicNames)
             {
-                if (!_topics.TryGetValue(name, out TopicState? topic))
-                {
-                    if (!allowAutoCreate || !_options.AutoCreateTopics)
+                ErrorCode error = GetOrAutoCreateTopicUnderLock(name, out TopicState? topic, allowAutoCreate);
+                result[name] = topic is not null
+                    ? DescribeTopic(topic)
+                    : new TopicDescription
                     {
-                        result[name] = new TopicDescription
-                        {
-                            Name = name,
-                            Partitions = [],
-                            ErrorCode = ErrorCode.UnknownTopicOrPartition
-                        };
-                        continue;
-                    }
-
-                    topic = EnsureTopic(name, _options.DefaultPartitionCount, configs: null);
-                }
-
-                result[name] = DescribeTopic(topic);
+                        Name = name,
+                        Partitions = [],
+                        ErrorCode = error
+                    };
             }
 
             return result;
@@ -1940,17 +1946,63 @@ public sealed partial class InMemoryKafkaCluster
 
     private TopicState GetOrAutoCreateTopic(string name)
     {
-        if (_topics.TryGetValue(name, out TopicState? state))
+        return GetOrAutoCreateTopicUnderLock(name, out TopicState? state) == ErrorCode.None
+            ? state!
+            : throw new InvalidOperationException($"Topic '{name}' does not exist.");
+    }
+
+    /// <summary>
+    /// Finds a topic, or creates it when the cluster allows that and a broker would accept the name.
+    /// Otherwise returns the error that a broker reports for the topic, and <paramref name="state"/> is null.
+    /// </summary>
+    private ErrorCode GetOrAutoCreateTopicUnderLock(string name, out TopicState? state, bool allowAutoCreate = true)
+    {
+        if (_topics.TryGetValue(name, out state))
         {
-            return state;
+            return ErrorCode.None;
         }
 
-        if (!_options.AutoCreateTopics)
+        ErrorCode error = GetMissingTopicError(name);
+        if (error == ErrorCode.InvalidTopicException ||
+            !allowAutoCreate ||
+            !_options.AutoCreateTopics ||
+            CollidesWithExistingTopicUnderLock(name))
         {
-            throw new InvalidOperationException($"Topic '{name}' does not exist.");
+            return error;
         }
 
-        return EnsureTopic(name, _options.DefaultPartitionCount, configs: null);
+        state = EnsureTopic(name, _options.DefaultPartitionCount, configs: null);
+        return ErrorCode.None;
+    }
+
+    /// <summary>Returns the error that a broker's metadata response has for a topic that does not exist.</summary>
+    internal static ErrorCode GetMissingTopicError(string name)
+    {
+        return IsValidTopicName(name) ? ErrorCode.UnknownTopicOrPartition : ErrorCode.InvalidTopicException;
+    }
+
+    // Kafka does not create a topic whose name differs from an existing one only in '.' and '_'.
+    private bool CollidesWithExistingTopicUnderLock(string name)
+    {
+        string normalizedName = name.Replace('.', '_');
+        foreach (string existing in _topics.Keys)
+        {
+            if (existing.Length == name.Length && existing.Replace('.', '_') == normalizedName)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Not retriable, like the real producer, which reports these only after its own metadata lookup gave up.
+    private static ProduceException CreateTopicProduceException(string topic, ErrorCode error)
+    {
+        return new ProduceException(error, $"Cannot produce to topic '{topic}': {error}", isRetriable: false)
+        {
+            Topic = topic
+        };
     }
 
     private bool TryReadRecordUnderLock(

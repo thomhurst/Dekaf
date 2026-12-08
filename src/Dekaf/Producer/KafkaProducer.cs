@@ -7359,7 +7359,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// Builds the exception to throw when a topic has no usable partition metadata. When the cause
     /// is an authorization error, returns an <see cref="AuthorizationException"/> (via
     /// <see cref="KafkaException.FromErrorCode"/>) so callers can catch it specifically; otherwise a
-    /// generic <see cref="ProduceException"/>.
+    /// <see cref="ProduceException"/> with the topic's error code, if the broker reported one.
     /// </summary>
     private static Exception NoUsablePartitionsException(string topic, TopicInfo? topicInfo)
     {
@@ -7368,6 +7368,17 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         {
             return KafkaException.FromErrorCode(topicInfo.ErrorCode,
                 $"Cannot produce to topic '{topic}': {topicInfo.ErrorCode}");
+        }
+
+        if (topicInfo is not null && topicInfo.ErrorCode != ErrorCode.None)
+        {
+            return new ProduceException(
+                topicInfo.ErrorCode,
+                $"Cannot produce to topic '{topic}': {topicInfo.ErrorCode}",
+                isRetriable: false)
+            {
+                Topic = topic
+            };
         }
 
         return new ProduceException($"Topic '{topic}' not found or has no partitions") { Topic = topic };
