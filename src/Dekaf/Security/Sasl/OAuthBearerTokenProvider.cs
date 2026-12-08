@@ -16,10 +16,19 @@ public sealed class OAuthBearerTokenProvider : IDisposable
     private static readonly string[] s_tokenResponsePrincipalClaims = ["sub", "client_id", "object_id", "oid"];
     private static readonly string[] s_jwtPrincipalClaims = ["sub", "azp", "client_id", "appid", "oid"];
 
+    // Limits a refresh while the current token can still be used. Connection setup passes its own
+    // timeout (30 seconds by default) as the caller's cancellation, so this must be well below it.
+    internal static readonly TimeSpan DefaultRefreshTimeout = TimeSpan.FromSeconds(5);
+
+    // Time between refresh attempts after a temporary failure, while the current token can still be used.
+    internal static readonly TimeSpan RefreshRetryInterval = TimeSpan.FromSeconds(10);
+
     private readonly OAuthBearerConfig _config;
     private readonly HttpClient _httpClient;
     private readonly bool _ownsHttpClient;
-    private OAuthBearerToken? _cachedToken;
+    private readonly Func<DateTimeOffset> _utcNow;
+    private readonly TimeSpan _refreshTimeout;
+    private CachedToken? _cachedToken;
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
 
     /// <summary>
@@ -39,6 +48,17 @@ public sealed class OAuthBearerTokenProvider : IDisposable
     public OAuthBearerTokenProvider(OAuthBearerConfig config, HttpClient httpClient)
         : this(config, httpClient, ownsHttpClient: false)
     {
+    }
+
+    internal OAuthBearerTokenProvider(
+        OAuthBearerConfig config,
+        HttpClient httpClient,
+        Func<DateTimeOffset> utcNow,
+        TimeSpan refreshTimeout)
+        : this(config, httpClient, ownsHttpClient: false)
+    {
+        _utcNow = utcNow;
+        _refreshTimeout = refreshTimeout;
     }
 
     internal static HttpMessageHandler CreateHttpHandler(bool useProxy = true)
@@ -78,6 +98,8 @@ public sealed class OAuthBearerTokenProvider : IDisposable
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
         _ownsHttpClient = ownsHttpClient;
+        _utcNow = static () => DateTimeOffset.UtcNow;
+        _refreshTimeout = DefaultRefreshTimeout;
     }
 
     private static HttpClient CreateDefaultHttpClient(OAuthBearerConfig config)
@@ -92,36 +114,36 @@ public sealed class OAuthBearerTokenProvider : IDisposable
     /// Gets a valid OAuth token, fetching a new one if the cached token is expired or about to expire.
     /// </summary>
     /// <remarks>
-    /// If the refresh fails temporarily, the cached token is returned until it expires, and the next
-    /// call tries to refresh again.
+    /// If the refresh fails temporarily or gets no answer within a few seconds, the cached token is
+    /// returned until it expires. Calls try to refresh again after a short interval.
     /// </remarks>
     public async ValueTask<OAuthBearerToken> GetTokenAsync(CancellationToken cancellationToken = default)
     {
-        // Fast path: return cached token if still valid
-        if (_cachedToken is not null && !_cachedToken.IsExpired(_config.TokenRefreshBufferSeconds))
+        // Fast path: return cached token if no refresh is due
+        CachedToken? cached = Volatile.Read(ref _cachedToken);
+        if (cached is not null && _utcNow() < cached.RefreshAt)
         {
-            return _cachedToken;
+            return cached.Token;
         }
 
         // Slow path: fetch new token with synchronization
         await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            // Double-check after acquiring lock
-            if (_cachedToken is not null && !_cachedToken.IsExpired(_config.TokenRefreshBufferSeconds))
+            // Double-check after acquiring lock. A failed refresh also moves RefreshAt, so callers
+            // that waited for it do not repeat the request.
+            cached = _cachedToken;
+            DateTimeOffset now = _utcNow();
+            if (cached is not null && now < cached.RefreshAt)
             {
-                return _cachedToken;
+                return cached.Token;
             }
 
-            _cachedToken = await FetchTokenAsync(cancellationToken).ConfigureAwait(false);
-            return _cachedToken;
-        }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested
-            && IsTemporaryRefreshFailure(exception)
-            && _cachedToken is not null
-            && !_cachedToken.IsExpired())
-        {
-            return _cachedToken;
+            CachedToken updated = cached is not null && now < cached.Token.Expiration
+                ? await RefreshUnexpiredTokenAsync(cached.Token, cancellationToken).ConfigureAwait(false)
+                : await FetchAsync(cancellationToken).ConfigureAwait(false);
+            Volatile.Write(ref _cachedToken, updated);
+            return updated.Token;
         }
         finally
         {
@@ -129,8 +151,49 @@ public sealed class OAuthBearerTokenProvider : IDisposable
         }
     }
 
-    // HttpClient reports its own timeout as a cancellation. The caller's cancellation is excluded
-    // before this check. A temporary HTTP status is a retriable AuthenticationException.
+    private async Task<CachedToken> RefreshUnexpiredTokenAsync(
+        OAuthBearerToken currentToken,
+        CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(_refreshTimeout);
+        try
+        {
+            return await FetchAsync(timeout.Token).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested
+            && IsTemporaryRefreshFailure(exception))
+        {
+            // Read the clock again: the failed request may have outlasted the token.
+            DateTimeOffset now = _utcNow();
+            if (now < currentToken.Expiration)
+            {
+                DateTimeOffset retryAt = now + RefreshRetryInterval;
+                return new CachedToken(
+                    currentToken,
+                    retryAt < currentToken.Expiration ? retryAt : currentToken.Expiration);
+            }
+
+            if (exception is not OperationCanceledException || !timeout.IsCancellationRequested)
+            {
+                throw;
+            }
+        }
+
+        // The token expired during the short refresh timeout. Without a usable token, the request
+        // gets the full HTTP timeout.
+        return await FetchAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<CachedToken> FetchAsync(CancellationToken cancellationToken)
+    {
+        OAuthBearerToken token = await FetchTokenAsync(cancellationToken).ConfigureAwait(false);
+        return new CachedToken(token, token.Expiration.AddSeconds(-(double)_config.TokenRefreshBufferSeconds));
+    }
+
+    // HttpClient reports its own timeout as a cancellation, like the refresh timeout. The caller's
+    // cancellation is excluded before this check. A temporary HTTP status is a retriable
+    // AuthenticationException.
     private static bool IsTemporaryRefreshFailure(Exception exception)
     {
         return exception is HttpRequestException
@@ -345,7 +408,7 @@ public sealed class OAuthBearerTokenProvider : IDisposable
         };
     }
 
-    private static OAuthBearerToken ParseTokenResponse(string responseContent)
+    private OAuthBearerToken ParseTokenResponse(string responseContent)
     {
         using var document = JsonDocument.Parse(responseContent);
         JsonElement root = document.RootElement;
@@ -363,12 +426,12 @@ public sealed class OAuthBearerTokenProvider : IDisposable
         if (root.TryGetProperty("expires_in", out JsonElement expiresInElement)
             && TryGetExpiresInSeconds(expiresInElement, out int expiresIn))
         {
-            expiration = DateTimeOffset.UtcNow.AddSeconds(expiresIn);
+            expiration = _utcNow().AddSeconds(expiresIn);
         }
         else
         {
             // Default to 1 hour if not specified
-            expiration = DateTimeOffset.UtcNow.AddHours(1);
+            expiration = _utcNow().AddHours(1);
         }
 
         // Try to extract principal name from various claims
@@ -481,5 +544,18 @@ public sealed class OAuthBearerTokenProvider : IDisposable
         {
             _httpClient.Dispose();
         }
+    }
+
+    private sealed class CachedToken(OAuthBearerToken token, DateTimeOffset refreshAt)
+    {
+        public OAuthBearerToken Token
+        {
+            get;
+        } = token;
+
+        public DateTimeOffset RefreshAt
+        {
+            get;
+        } = refreshAt;
     }
 }

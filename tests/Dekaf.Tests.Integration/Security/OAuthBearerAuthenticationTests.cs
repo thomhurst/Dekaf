@@ -265,7 +265,11 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
     }
 
     [Test]
-    public async Task Consumer_TokenRefreshFailsTemporarily_ReconnectsWithCurrentToken(CancellationToken cancellationToken)
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Consumer_TokenRefreshFailsTemporarily_ReconnectsWithCurrentToken(
+        bool endpointHangs,
+        CancellationToken cancellationToken)
     {
         string topic = await oauthKafka.CreateTestTopicAsync();
         await using var tokenEndpoint = JwtBearerTokenEndpoint.Start(
@@ -289,7 +293,15 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
         await Assert.That(first!.Value.Value).IsEqualTo("before");
 
         // The endpoint does not recover, so only the current token can authenticate new connections.
-        tokenEndpoint.FailWith(HttpStatusCode.ServiceUnavailable);
+        if (endpointHangs)
+        {
+            tokenEndpoint.StopAnswering();
+        }
+        else
+        {
+            tokenEndpoint.FailWith(HttpStatusCode.ServiceUnavailable);
+        }
+
         await GetConnectionPool(consumer).CloseAllAsync();
         await producer.ProduceAsync(topic, "key", "after", cancellationToken);
 
@@ -342,6 +354,8 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
 
     internal sealed class JwtBearerTokenEndpoint : IAsyncDisposable
     {
+        private const int NoAnswer = -1;
+
         private readonly TcpListener _listener;
         private readonly CancellationTokenSource _cts = new();
         private readonly Task _acceptLoop;
@@ -375,6 +389,15 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
         {
             Volatile.Write(ref _failureCount, 0);
             Volatile.Write(ref _failureStatus, (int)status);
+        }
+
+        /// <summary>
+        /// Accepts requests without answering them, until the client closes the connection.
+        /// </summary>
+        public void StopAnswering()
+        {
+            Volatile.Write(ref _failureCount, 0);
+            Volatile.Write(ref _failureStatus, NoAnswer);
         }
 
         public void Recover()
@@ -466,9 +489,16 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
                 _lastForm = ParseForm(request.Body);
                 Interlocked.Increment(ref _requestCount);
 
+                int failureStatus = Volatile.Read(ref _failureStatus);
+                if (failureStatus == NoAnswer)
+                {
+                    Interlocked.Increment(ref _failureCount);
+                    _ = await stream.ReadAsync(new byte[1], cancellationToken);
+                    return;
+                }
+
                 string body = $$"""{"access_token":"{{_token.TokenValue}}","expires_in":{{(int)TokenLifetime.TotalSeconds}},"sub":"{{_token.PrincipalName}}"}""";
                 byte[] bodyBytes = Encoding.UTF8.GetBytes(body);
-                int failureStatus = Volatile.Read(ref _failureStatus);
                 string statusLine = failureStatus == 0 ? "200 OK" : $"{failureStatus} {(HttpStatusCode)failureStatus}";
                 byte[] headers = Encoding.ASCII.GetBytes(
                     $"HTTP/1.1 {statusLine}\r\n" +

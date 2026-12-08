@@ -240,11 +240,16 @@ inside the refresh buffer can trigger another refresh on the next call.
 When Dekaf requests the token itself (`WithOAuthBearer(OAuthBearerConfig)`, the JWT-bearer
 grant, client assertions, and Azure IMDS), it starts to refresh `TokenRefreshBufferSeconds`
 before the token expires (60 seconds by default). If that refresh fails temporarily, Dekaf
-keeps using the current token until it expires, and tries to refresh again the next time a
-token is needed. Temporary failures are a failed connection, an HTTP request timeout, and
-HTTP 408, 429, or 5xx. A larger buffer gives the token endpoint more time to recover.
-Other HTTP errors, such as 400 or 401, and cancellation are reported at once. This fallback
-does not apply to a custom token provider.
+keeps using the current token until it expires. Temporary failures are a failed connection,
+no answer within 5 seconds, and HTTP 408, 429, or 5xx. For the next 10 seconds, or until the
+token expires if that is sooner, Dekaf uses the current token without a new request. After that,
+it tries to refresh again the next time a token is needed. A larger buffer gives the token
+endpoint more time to recover.
+
+The 5-second limit applies only while the current token can still be used. Without an unexpired
+token, the request can take as long as the HTTP client and the connection timeout allow, and its
+failure is reported. Other HTTP errors, such as 400 or 401, and cancellation are reported at once.
+This fallback does not apply to a custom token provider.
 
 ### Token Endpoint Failures
 
