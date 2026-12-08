@@ -246,6 +246,11 @@ Enumeration is forward-only. A new enumerator resumes at the next record, and on
 records count as delivered. Breaking the inner loop does not acknowledge the remaining records.
 `Count` reports available records; `DeliveredCount` reports how many this lease delivered.
 
+You can leave the outer loop, or cancel it, before you have read every batch of a fetch. The consumer keeps
+the unread batches, and the next `PollBatchesAsync` call sends pending outcomes and then returns those batches
+without another fetch. Their acquisition locks keep running in the meantime, so poll again before the locks
+expire. `CloseAsync` and `Unsubscribe` release the unread records.
+
 Call `batch.Acknowledge(record, type)` before the lease ends. `CommitAsync` can send those stored
 dispositions afterwards. Disposing a batch releases local ownership without sending or accepting
 records. In implicit mode, the next poll or commit accepts delivered records without an explicit

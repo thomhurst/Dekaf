@@ -35,6 +35,11 @@ public static class ShareConsumerDeserializationExtensions
 
         if (exception.ShareRecord is ShareBatchStorage<TKey, TValue> batchRecord)
         {
+            if (consumer is KafkaShareConsumer<TKey, TValue> polled && polled.IsTrackedByAnotherConsumer(batchRecord))
+            {
+                throw new ArgumentException("The exception was not thrown by a poll of this share consumer.", nameof(exception));
+            }
+
             batchRecord.AcknowledgeFailure(type);
             return;
         }

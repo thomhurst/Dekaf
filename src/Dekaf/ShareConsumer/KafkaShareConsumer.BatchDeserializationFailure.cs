@@ -87,21 +87,9 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         failure.ShareRecord = storage;
     }
 
-    // Keeps the responses for the next poll, which continues at the cursor. Close and Unsubscribe
-    // abandon a detached fetch, so a consumer that already stopped must not detach another one.
-    private void DetachFetchAt(
-        List<Task<ShareFetchBrokerResult>> fetchTasks, ShareFetchBrokerResult[] fetchResults, BatchFetchCursor cursor)
+    internal bool IsTrackedByAnotherConsumer(ShareBatchStorage<TKey, TValue> storage)
     {
-        if (Volatile.Read(ref _closed) != 0 || Volatile.Read(ref _disposed) != 0 || _subscriptionSnapshot.Count == 0)
-        {
-            return;
-        }
-
-        _detachedFetch = new DetachedShareFetch(fetchTasks, null, 0)
-        {
-            Results = fetchResults,
-            BatchCursor = cursor
-        };
+        return storage.Tracker is { } tracker && !ReferenceEquals(tracker, _batchAcknowledgements);
     }
 
     /// <summary>The first record of a producer batch that is not parsed yet.</summary>
@@ -111,23 +99,4 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     }
 
     private sealed record BatchDeserializationFailure(RecordDeserializationException Exception, BatchParserPosition Next);
-
-    /// <summary>
-    /// Where the next poll continues in a fetch. The producer batch is decoded again from the response,
-    /// because the batch delivered before the failure owns the decoded one.
-    /// </summary>
-    private sealed record BatchFetchCursor(
-        int BrokerIndex, int TopicIndex, int PartitionIndex,
-        int BatchByteOffset, BatchParserPosition Position, long NextGapOffset, int GapRangeIndex)
-    {
-        internal bool IsAt(int brokerIndex, int topicIndex)
-        {
-            return BrokerIndex == brokerIndex && TopicIndex == topicIndex;
-        }
-
-        internal bool IsAt(int brokerIndex, int topicIndex, int partitionIndex)
-        {
-            return IsAt(brokerIndex, topicIndex) && PartitionIndex == partitionIndex;
-        }
-    }
 }

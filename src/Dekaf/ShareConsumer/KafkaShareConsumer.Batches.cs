@@ -291,6 +291,15 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                             position = resume.Position;
                             nextGapOffset = resume.NextGapOffset;
                             gapRangeIndex = resume.GapRangeIndex;
+                            if (resume.UnreportedFailure is { } unreported)
+                            {
+                                ReleaseBatchDeserializationFailure(unreported, topicInfo);
+                                DetachFetchAt(fetchTasks, fetchResults, resume with
+                                {
+                                    UnreportedFailure = null
+                                });
+                                throw unreported;
+                            }
                         }
 
                         // Batch-optimized acquisition and independent broker responses may
@@ -338,6 +347,8 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
 
                             position = BatchParserPosition.Start;
                             BatchDeserializationFailure? failure = TakeBatchDeserializationFailure();
+                            // Stays set when the application leaves the loop while it holds the batch.
+                            bool yielded = false;
                             try
                             {
                                 if (batch.Count != 0)
@@ -370,7 +381,9 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                                 {
                                     acknowledgements.Register(batch, topicInfo);
                                     _activeShareBatch = batch;
+                                    yielded = true;
                                     yield return batch;
+                                    yielded = false;
                                 }
                                 else if (failure is null)
                                 {
@@ -381,6 +394,15 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                             {
                                 batch.Dispose();
                                 _activeShareBatch = null;
+                                if (yielded)
+                                {
+                                    DetachUnreadFetch(fetchTasks, fetchResults, BatchFetchCursor.After(
+                                        brokerIndex, topicIndex, partitionIndex, batchByteOffset, batchRecordCount,
+                                        byteOffset, nextGapOffset, gapRangeIndex, failure) with
+                                    {
+                                        UnreportedFailure = failure?.Exception
+                                    });
+                                }
                             }
 
                             if (Volatile.Read(ref _closed) != 0 || _subscriptionSnapshot.Count == 0)
@@ -390,16 +412,20 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
 
                             if (failure is not null)
                             {
-                                // A failed last record leaves nothing of its batch to decode again.
-                                bool batchParsed = failure.Next.ParsedCount == batchRecordCount;
                                 ReleaseBatchDeserializationFailure(failure.Exception, topicInfo);
-                                DetachFetchAt(fetchTasks, fetchResults, new BatchFetchCursor(brokerIndex, topicIndex,
-                                    partitionIndex, batchParsed ? byteOffset : batchByteOffset,
-                                    batchParsed ? BatchParserPosition.Start : failure.Next, nextGapOffset, gapRangeIndex));
+                                DetachFetchAt(fetchTasks, fetchResults, BatchFetchCursor.After(
+                                    brokerIndex, topicIndex, partitionIndex, batchByteOffset, batchRecordCount,
+                                    byteOffset, nextGapOffset, gapRangeIndex, failure));
                                 throw failure.Exception;
                             }
 
-                            cancellationToken.ThrowIfCancellationRequested();
+                            if (cancellationToken.IsCancellationRequested)
+                            {
+                                DetachUnreadFetch(fetchTasks, fetchResults, BatchFetchCursor.After(
+                                    brokerIndex, topicIndex, partitionIndex, batchByteOffset, batchRecordCount,
+                                    byteOffset, nextGapOffset, gapRangeIndex, failure: null));
+                                cancellationToken.ThrowIfCancellationRequested();
+                            }
                         }
                         // Every complete batch is walked; the remaining acquired offsets below a
                         // truncated last batch have no data record.

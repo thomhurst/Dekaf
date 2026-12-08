@@ -626,6 +626,66 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
         await Assert.That(System.Text.Encoding.UTF8.GetString(failures[0].ValueData!)).IsEqualTo("not a number");
     }
 
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task StoppingBetweenBatches_KeepsTheUnreadBatchesForTheNextPoll(bool cancel)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string group = $"share-batch-unread-{Guid.NewGuid():N}";
+        await ConfigureEarliestAsync(group);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync(timeout.Token))
+        {
+            // Awaiting each record puts it in its own producer batch.
+            for (int value = 0; value < 3; value++)
+            {
+                await producer.ProduceAsync(new ProducerMessage<string, string> { Topic = topic, Partition = 0, Key = "key", Value = $"{value}" }, timeout.Token);
+            }
+        }
+
+        var received = new List<(string Value, int DeliveryCount)>();
+        await using (IKafkaShareConsumer<string, string> consumer = await Kafka.CreateShareConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
+            .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit)
+            .BuildAsync(timeout.Token))
+        {
+            consumer.Subscribe(topic);
+            while (received.Count < 3)
+            {
+                using var stop = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+                try
+                {
+                    await foreach (ShareConsumeBatch<string, string> batch in consumer.PollBatchesAsync(stop.Token))
+                    {
+                        foreach (ShareBatchRecord<string, string> record in batch)
+                        {
+                            received.Add((record.Value, record.DeliveryCount));
+                            batch.Acknowledge(record);
+                        }
+
+                        if (!cancel)
+                        {
+                            break;
+                        }
+
+                        await stop.CancelAsync();
+                    }
+                }
+                catch (OperationCanceledException) when (!timeout.IsCancellationRequested)
+                {
+                    // Expected: the next iteration polls with a new token.
+                }
+            }
+
+            await consumer.CommitAsync(timeout.Token);
+        }
+
+        // A delivery count of 1 shows that no record waited for its acquisition lock to expire.
+        await Assert.That(received).IsEquivalentTo([("0", 1), ("1", 1), ("2", 1)]);
+    }
+
     private sealed class NumberTextDeserializer : IDeserializer<int>
     {
         public int Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)

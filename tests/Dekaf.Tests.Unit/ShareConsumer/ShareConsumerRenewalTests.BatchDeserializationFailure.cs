@@ -63,6 +63,22 @@ public sealed partial class ShareConsumerRenewalTests
     }
 
     [Test]
+    public async Task PollBatches_MalformedRecord_CannotBeAcknowledgedThroughAnotherConsumer()
+    {
+        CapturingConnection connection = FailureConnection([("k0", Malformed)]);
+        await using Fixture fixture = CreateFailureFixture(connection, FailingDeserializer.Synchronous, ShareAcknowledgementMode.Explicit);
+        await using Fixture other = CreateFailureFixture(
+            FailureConnection([("k0", "v0")]), FailingDeserializer.Synchronous, ShareAcknowledgementMode.Explicit);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        (_, RecordDeserializationException failure) = await PollBatchesUntilFailureAsync(fixture.Consumer, stop.Token);
+
+        await Assert.That(() => other.Consumer.Acknowledge(failure, AcknowledgeType.Reject)).Throws<ArgumentException>();
+
+        await fixture.Consumer.CommitAsync(stop.Token);
+        await Assert.That(SentOutcomes(connection)).IsEquivalentTo(new Dictionary<long, AcknowledgeType> { [42L] = AcknowledgeType.Release });
+    }
+
+    [Test]
     [Arguments(FailingDeserializer.Synchronous, 1)]
     [Arguments(FailingDeserializer.Synchronous, 10)]
     [Arguments(FailingDeserializer.FailedPreparation, 1)]
