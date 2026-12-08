@@ -1356,7 +1356,22 @@ public sealed class ProducerBuilder<TKey, TValue>
         return this;
     }
 
-    internal ProducerBuilder<TKey, TValue> WithMaxInFlightRequestsPerConnection(int maxInFlightRequestsPerConnection)
+    /// <summary>
+    /// Sets the maximum number of in-flight produce requests per broker connection, Kafka's
+    /// <c>max.in.flight.requests.per.connection</c>. Default is 5 with idempotence enabled and
+    /// 100 with idempotence disabled.
+    /// </summary>
+    /// <remarks>
+    /// Idempotent and transactional producers cap this value at 5. With idempotence disabled and a
+    /// value greater than 1, a retry can reorder records within a partition; enable idempotence or
+    /// use 1 when retry-safe ordering is required.
+    /// </remarks>
+    /// <param name="maxInFlightRequestsPerConnection">The limit, from 1 to 1,000,000.</param>
+    /// <exception cref="InvalidOperationException">
+    /// The producer is created from a shared <see cref="KafkaClient"/>. Use
+    /// <see cref="KafkaClientBuilder.WithMaxInFlightRequestsPerConnection"/> instead.
+    /// </exception>
+    public ProducerBuilder<TKey, TValue> WithMaxInFlightRequestsPerConnection(int maxInFlightRequestsPerConnection)
     {
         ThrowIfClientOwnedConnectionSettings();
         ArgumentOutOfRangeException.ThrowIfLessThan(maxInFlightRequestsPerConnection, 1);
@@ -1367,7 +1382,21 @@ public sealed class ProducerBuilder<TKey, TValue>
         return this;
     }
 
-    internal ProducerBuilder<TKey, TValue> WithRetries(int retries)
+    /// <summary>
+    /// Sets how many times a batch is resent after a retriable failure of a request that reached
+    /// the broker, Kafka's <c>retries</c>. Default is <see cref="int.MaxValue"/>, which leaves the
+    /// delivery timeout (<see cref="WithDeliveryTimeout"/>) as the only bound.
+    /// </summary>
+    /// <remarks>
+    /// When the retries are used up, the batch fails with a <see cref="Errors.ProduceException"/>
+    /// that carries the last error. The delivery timeout still bounds the total time. A send that
+    /// fails before the request is written does not count as a retry.
+    /// </remarks>
+    /// <param name="retries">
+    /// The maximum number of resends. Cannot be negative, and must be at least 1 when idempotence is
+    /// enabled (the default); building the producer fails otherwise.
+    /// </param>
+    public ProducerBuilder<TKey, TValue> WithRetries(int retries)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(retries);
         _retries = retries;
@@ -1410,11 +1439,25 @@ public sealed class ProducerBuilder<TKey, TValue>
         return this;
     }
 
-    internal ProducerBuilder<TKey, TValue> WithCloseTimeout(TimeSpan timeout)
+    /// <summary>
+    /// Sets the time budget for disposing the producer. Default is 30 seconds.
+    /// </summary>
+    /// <remarks>
+    /// Disposal spends up to 40% of this time flushing pending messages. It then cancels the work
+    /// that is still in flight and releases resources in the time that is left, so messages that
+    /// were not delivered in the first phase can fail. The budget is a target, not a strict
+    /// deadline: cleanup still runs when the budget is used up, so disposal can take longer.
+    /// </remarks>
+    /// <param name="timeout">
+    /// The close timeout. Must be at least one millisecond, or <see cref="TimeSpan.Zero"/> to wait
+    /// without a limit.
+    /// </param>
+    public ProducerBuilder<TKey, TValue> WithCloseTimeout(TimeSpan timeout)
     {
-        if (timeout < TimeSpan.Zero)
+        // Zero disables the limit, so a positive value must not truncate to 0 ms.
+        if (timeout != TimeSpan.Zero && timeout < TimeSpan.FromMilliseconds(1))
         {
-            throw new ArgumentOutOfRangeException(nameof(timeout), "Close timeout cannot be negative");
+            throw new ArgumentOutOfRangeException(nameof(timeout), "Close timeout must be zero (no limit) or at least one millisecond");
         }
 
         ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout.TotalMilliseconds, int.MaxValue, nameof(timeout));
@@ -1423,7 +1466,19 @@ public sealed class ProducerBuilder<TKey, TValue>
         return this;
     }
 
-    internal ProducerBuilder<TKey, TValue> WithMaxRequestSize(int maxRequestSize)
+    /// <summary>
+    /// Sets the maximum size of a produce request in bytes, Kafka's <c>max.request.size</c>.
+    /// Default is 1048576 (1 MiB).
+    /// </summary>
+    /// <remarks>
+    /// This also limits the size of a single record, measured before compression: a record whose
+    /// request would be larger fails with <see cref="Protocol.ErrorCode.MessageTooLarge"/>. To send
+    /// larger records, raise this value and the topic's <c>max.message.bytes</c>. The batch size
+    /// (<see cref="WithBatchSize"/>) does not have to be raised, because a record larger than the
+    /// batch size is sent in a batch of its own.
+    /// </remarks>
+    /// <param name="maxRequestSize">The maximum request size in bytes. Must be at least 1.</param>
+    public ProducerBuilder<TKey, TValue> WithMaxRequestSize(int maxRequestSize)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxRequestSize, 1);
         _maxRequestSize = maxRequestSize;

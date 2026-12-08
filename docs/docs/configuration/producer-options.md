@@ -83,6 +83,7 @@ Configuration is applied before the optional fluent callback, so fluent calls ca
 | `WithAcks(...)` | `Acks` | `None`, `Leader`, `All` |
 | `WithLinger(...)` | `LingerMs` | Milliseconds |
 | `WithBatchSize(...)` | `BatchSize` | Bytes |
+| `WithMaxRequestSize(...)` | `MaxRequestSize` | Bytes; Kafka `max.request.size`, default 1048576 |
 | `WithBufferMemory(...)` | `BufferMemory` | Bytes; omit to keep auto-tuning |
 | `WithBufferMemoryAllocationStrategy(...)` | `BufferMemoryAllocationStrategy` | `Full` or `Incremental` |
 | `WithMaxBlock(...)` | `MaxBlockMs` | Milliseconds |
@@ -90,8 +91,10 @@ Configuration is applied before the optional fluent callback, so fluent calls ca
 | `WithDeliveryLatencyTarget(...)` | `DeliveryLatencyTargetMs` | Milliseconds; `0` disables; default 10 |
 | `WithDeliveryTimeout(...)` | `DeliveryTimeoutMs` | Milliseconds |
 | `WithRequestTimeout(...)` | `RequestTimeoutMs` | Milliseconds |
+| `WithCloseTimeout(...)` | `CloseTimeoutMs` | Milliseconds; `0` waits without a limit; default 30000 |
 | `WithIdempotence(...)` | `EnableIdempotence` | Boolean |
-| Configuration only | `Retries` | Maximum resends of a batch after a retriable failure; default unlimited, bounded by `DeliveryTimeoutMs`. Must be at least 1 with idempotence |
+| `WithMaxInFlightRequestsPerConnection(...)` | `MaxInFlightRequestsPerConnection` | Integer; default 5 with idempotence (also the cap), 100 without |
+| `WithRetries(...)` | `Retries` | Maximum resends of a batch after a retriable failure; default unlimited, bounded by `DeliveryTimeoutMs`. Must be at least 1 with idempotence |
 | `WithConnectionsMaxIdle(...)` | `ConnectionsMaxIdleMs` | Milliseconds; `-1` disables |
 | `WithConnectionTimeout(...)` | `ConnectionTimeout` | TimeSpan |
 | `WithConnectionTimeoutMax(...)` | `ConnectionTimeoutMax` | TimeSpan; Kafka `socket.connection.setup.timeout.max.ms` |
@@ -183,6 +186,38 @@ Idempotence is enabled by default. The producer uses sequence numbers so the bro
 
 With idempotence enabled, the builder promotes `Acks.Leader` to `Acks.All` and rejects `Acks.None`. Disabling idempotence allows retries to write duplicate records.
 
+### WithMaxInFlightRequestsPerConnection
+
+Maximum number of produce requests outstanding on one broker connection:
+
+```csharp
+.WithIdempotence(false)
+.WithMaxInFlightRequestsPerConnection(1) // Keep partition order across retries
+```
+
+The default is 5 with idempotence enabled, which is also the cap, and 100 with idempotence disabled. See [In-Flight Requests and Ordering](../producer/basics.md#in-flight-requests-and-ordering). For producers created from a shared `KafkaClient`, set it on the client builder instead.
+
+### WithRetries
+
+Maximum number of times a batch is resent after a retriable failure of a request that reached the broker:
+
+```csharp
+.WithRetries(5)
+```
+
+By default the number of retries is unlimited and `WithDeliveryTimeout` bounds the total time. The delivery timeout still applies when you set a limit. With idempotence enabled, the value must be at least 1.
+
+### WithCloseTimeout
+
+Time budget for disposing the producer:
+
+```csharp
+.WithCloseTimeout(TimeSpan.FromSeconds(30)) // Default
+.WithCloseTimeout(TimeSpan.Zero)            // Wait without a limit
+```
+
+Disposal spends up to 40% of this time flushing pending messages, then cancels what is still in flight. The budget is a target, not a strict deadline: cleanup still runs when the budget is used up, so disposal can take longer. Call `FlushAsync` before disposing when delivery needs more time.
+
 ## Batching Settings
 
 ### WithLinger
@@ -202,6 +237,16 @@ Maximum batch size in bytes:
 ```csharp
 .WithBatchSize(65536)  // 64KB batches
 ```
+
+### WithMaxRequestSize
+
+Maximum size of a produce request in bytes:
+
+```csharp
+.WithMaxRequestSize(8 * 1024 * 1024) // 8 MiB; default is 1 MiB
+```
+
+This also limits the size of a single record, measured before compression. A larger record fails with `MessageTooLarge`. To send larger records, raise this value and the topic's `max.message.bytes`. You do not have to raise `WithBatchSize`: a record larger than the batch size is sent in a batch of its own.
 
 ## Compression
 
@@ -483,7 +528,10 @@ Enable logging:
 | `WithAcks` | All | Acknowledgment mode |
 | `WithLinger` | 0ms | Batch wait time |
 | `WithBatchSize` | 1048576 | Max batch size in bytes |
+| `WithMaxRequestSize` | 1048576 | Max produce request size in bytes; also limits a single record |
 | `WithIdempotence` | true | Prevent duplicates |
+| `WithMaxInFlightRequestsPerConnection` | 5 (100 without idempotence) | Max outstanding requests per connection |
+| `WithRetries` | unlimited | Max resends of a batch, within the delivery timeout |
 | `WithTransactionalId` | null | Transaction ID |
 | `WithTransactionTimeout` | 60000ms | Transaction timeout |
 | `UseCompression` | None | Compression codec |
@@ -508,6 +556,7 @@ Enable logging:
 | `WithTopicMetadataPropagationTimeout` | Same as `WithMaxBlock` | Max time produce calls wait for a topic that brokers report as missing, before failing with `ErrorCode.UnknownTopicOrPartition` |
 | `WithDeliveryTimeout` | 120000ms | Max time for delivery success or failure |
 | `WithRequestTimeout` | 15000ms (the client's request timeout for a producer created from a shared `KafkaClient`) | Per-request timeout; a timed-out batch is retried until the delivery timeout or the retry limit |
+| `WithCloseTimeout` | 30000ms | Time budget for disposal, not a strict deadline; `TimeSpan.Zero` waits without a limit |
 | `WithSocketSendBufferBytes` | OS default | TCP send buffer size |
 | `WithSocketReceiveBufferBytes` | OS default | TCP receive buffer size |
 | `UseTls` | false | Enable TLS |

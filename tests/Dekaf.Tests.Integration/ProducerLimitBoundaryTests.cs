@@ -186,6 +186,65 @@ public sealed class ProducerLimitBoundaryTests(KafkaTestContainer kafka) : Kafka
         await AssertOnlyExpectedRecords(topic, exactPayload, sentinel);
     }
 
+    [Test]
+    public async Task MaxRequestSize_RaisedAboveDefault_DeliversRecordLargerThanBatchSize()
+    {
+        const int PayloadSize = 3 * 1024 * 1024;
+        string topic = $"large-record-{Guid.NewGuid():N}";
+        await using IAdminClient admin = Kafka.CreateAdminClient()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .Build();
+
+        await admin.CreateTopicsAsync([
+            new NewTopic
+            {
+                Name = topic,
+                NumPartitions = 1,
+                ReplicationFactor = 1,
+                Configs = new Dictionary<string, string>
+                {
+                    ["max.message.bytes"] = (PayloadSize * 2).ToString(),
+
+                    // The test broker uses 1 MiB segments, and a batch cannot be larger than a segment.
+                    ["segment.bytes"] = (PayloadSize * 4).ToString()
+                }
+            }
+        ]);
+
+        byte[] largePayload = new byte[PayloadSize];
+        largePayload.AsSpan().Fill(0x3B);
+        byte[] sentinel = [0x6E];
+
+        // The batch size stays at its 1 MiB default: only the request limit has to be raised.
+        await using IKafkaProducer<byte[], byte[]> producer = await Kafka.CreateProducer<byte[], byte[]>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithClientId("large-record-producer")
+            .WithMaxRequestSize(PayloadSize * 2)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+
+        RecordMetadata largeResult = await producer.ProduceAsync(topic, null, largePayload);
+        RecordMetadata sentinelResult = await producer.ProduceAsync(topic, null, sentinel);
+
+        await Assert.That(largeResult.Offset).IsEqualTo(0);
+        await Assert.That(sentinelResult.Offset).IsEqualTo(1);
+
+        await using IKafkaConsumer<byte[], byte[]> consumer = await Kafka.CreateConsumer<byte[], byte[]>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId($"large-record-consumer-{Guid.NewGuid():N}")
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+
+        consumer.Subscribe(topic);
+
+        ConsumeResult<byte[], byte[]>? consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30));
+
+        await Assert.That(consumed).IsNotNull();
+        await Assert.That(consumed!.Value.Value.AsSpan().SequenceEqual(largePayload)).IsTrue();
+    }
+
     private async Task AssertOnlyExpectedRecords(string topic, byte[] firstValue, byte[] secondValue)
     {
         await using IKafkaConsumer<byte[], byte[]> consumer = await Kafka.CreateConsumer<byte[], byte[]>()
