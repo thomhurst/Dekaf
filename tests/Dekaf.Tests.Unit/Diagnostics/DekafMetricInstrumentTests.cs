@@ -35,6 +35,7 @@ public sealed class DekafMetricInstrumentTests
         DekafMetrics.BytesReceived.Add(0);
         DekafMetrics.RebalanceDuration.Record(0);
         DekafMetrics.FetchDuration.Record(0);
+        BrokerMetrics.ConnectionAttempts.Add(0);
 
         await Assert.That(instrumentNames).Contains("messaging.client.sent.messages");
         await Assert.That(instrumentNames).Contains("dekaf.producer.sent.bytes");
@@ -78,5 +79,11 @@ public sealed class DekafMetricInstrumentTests
         await Assert.That(instrumentNames).Contains("dekaf.producer.broker.connections");
         await Assert.That(instrumentNames).Contains("dekaf.producer.broker.in_flight_bytes");
         await Assert.That(instrumentNames).Contains("dekaf.producer.broker.in_flight_requests");
+
+        // Connection and request health, shared by every client type
+        await Assert.That(instrumentNames).Contains("dekaf.broker.connection.attempts");
+        await Assert.That(instrumentNames).Contains("dekaf.broker.disconnects");
+        await Assert.That(instrumentNames).Contains("dekaf.broker.request.failures");
+        await Assert.That(instrumentNames).Contains("dekaf.broker.throttle.duration");
     }
 }

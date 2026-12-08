@@ -1390,7 +1390,8 @@ public sealed partial class ConnectionPool :
                 _responseMemoryAdmissionsEnabled,
                 GetBrokerThrottleState(brokerId, new EndpointKey(host, port)),
                 Volatile.Read(ref _capabilityObserver),
-                _metadataClusterIdentity);
+                _metadataClusterIdentity,
+                ResolveMetricBrokerId);
 
             await connection.ConnectAsync(connectionSetupTimeout, cancellationToken).ConfigureAwait(false);
 
@@ -1723,7 +1724,8 @@ public sealed partial class ConnectionPool :
                 _responseMemoryAdmissionsEnabled,
                 GetBrokerThrottleState(brokerId, new EndpointKey(host, port)),
                 Volatile.Read(ref _capabilityObserver),
-                _metadataClusterIdentity);
+                _metadataClusterIdentity,
+                ResolveMetricBrokerId);
 
             await connection.ConnectAsync(connectionSetupTimeout, cancellationToken).ConfigureAwait(false);
 
@@ -1779,6 +1781,7 @@ public sealed partial class ConnectionPool :
                 RecordConnectionSetupFailure(setupKey);
             }
 
+            BrokerMetrics.RecordConnectionSuccess(GetMetricBrokerId(brokerId, host, port), _clientId);
             return connection;
         }
         catch (TimeoutException)
@@ -1786,6 +1789,7 @@ public sealed partial class ConnectionPool :
             timeoutCts.Cancel();
             ObserveLateConnectionSetup(connectionTask);
             Errors.KafkaException exception = CreateConnectionSetupTimeoutException(timeout, brokerId, host, port);
+            RecordConnectionFailureMetric(brokerId, host, port, exception);
             if (recordFailure)
             {
                 RecordConnectionAttemptFailure(setupKey, brokerId, host, port, exception.Message);
@@ -1797,6 +1801,7 @@ public sealed partial class ConnectionPool :
         {
             ObserveLateConnectionSetup(connectionTask);
             Errors.KafkaException exception = CreateConnectionSetupTimeoutException(timeout, brokerId, host, port);
+            RecordConnectionFailureMetric(brokerId, host, port, exception);
             if (recordFailure)
             {
                 RecordConnectionAttemptFailure(setupKey, brokerId, host, port, exception.Message);
@@ -1807,6 +1812,7 @@ public sealed partial class ConnectionPool :
         catch (OperationCanceledException ex) when (operationCancellationToken.IsCancellationRequested && !IsSetupCallerGone(callerCancellationToken))
         {
             ObserveLateConnectionSetup(connectionTask);
+            RecordConnectionFailureMetric(brokerId, host, port, ex);
             if (recordFailure)
             {
                 RecordConnectionAttemptFailure(setupKey, brokerId, host, port, ex.Message);
@@ -1824,6 +1830,7 @@ public sealed partial class ConnectionPool :
         catch (Exception ex)
         {
             ObserveLateConnectionSetup(connectionTask);
+            RecordConnectionFailureMetric(brokerId, host, port, ex);
             if (recordFailure)
             {
                 RecordConnectionAttemptFailure(setupKey, brokerId, host, port, ex.Message);
@@ -1947,6 +1954,50 @@ public sealed partial class ConnectionPool :
     {
         RecordConnectionSetupFailure(setupKey);
         RecordReconnectFailure(setupKey, brokerId, host, port, error);
+    }
+
+    /// <summary>
+    /// Counts one failed physical attempt. Group setups retry and back off once per round
+    /// (recordFailure: false), but each of their sockets is an attempt of its own.
+    /// </summary>
+    private void RecordConnectionFailureMetric(int brokerId, string host, int port, Exception exception)
+    {
+        if (Volatile.Read(ref _disposed) == 0)
+        {
+            BrokerMetrics.RecordConnectionFailure(GetMetricBrokerId(brokerId, host, port), _clientId, exception);
+        }
+    }
+
+    private int GetMetricBrokerId(int brokerId, string host, int port)
+    {
+        return brokerId >= 0 ? brokerId : ResolveMetricBrokerId(host, port);
+    }
+
+    /// <summary>
+    /// The broker registered at an endpoint, so a bootstrap connection counts for its broker once
+    /// metadata names it. Several brokers behind one endpoint (a proxy) cannot be told apart and
+    /// stay unknown. Linear in the broker count, and only reached when a metric is recorded for a
+    /// bootstrap connection.
+    /// </summary>
+    private int ResolveMetricBrokerId(string host, int port)
+    {
+        int resolved = BrokerMetrics.UnknownBrokerId;
+        foreach ((int brokerId, BrokerInfo broker) in _brokers)
+        {
+            if (broker.Port != port || !StringComparer.OrdinalIgnoreCase.Equals(broker.Host, host))
+            {
+                continue;
+            }
+
+            if (resolved != BrokerMetrics.UnknownBrokerId)
+            {
+                return BrokerMetrics.UnknownBrokerId;
+            }
+
+            resolved = brokerId;
+        }
+
+        return resolved;
     }
 
     private void ResetConnectionSetupTimeout(ConnectionSetupKey setupKey)
@@ -2340,6 +2391,8 @@ public sealed partial class ConnectionPool :
                 retirableConnection.BeginRetirement();
                 retirementBegun = true;
             }
+
+            (connection as KafkaConnection)?.MarkIdleClose();
 
             Task drainTask = DrainAndRecordIdleConnectionAsync(connection, connectionIndex, now);
             try

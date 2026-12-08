@@ -4674,9 +4674,14 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.IsConnected.Returns(true);
         connection.BrokerId.Returns(1);
+        CancellationToken senderShutdownToken = default;
         connection.SendFireAndForgetWithCallerTimeoutAsync<ProduceRequest, ProduceResponse>(
                 Arg.Any<ProduceRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
-            .Returns(ValueTask.CompletedTask);
+            .Returns(call =>
+            {
+                senderShutdownToken = call.Arg<ProduceRequest>().SenderShutdownToken;
+                return ValueTask.CompletedTask;
+            });
 
         IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
@@ -4698,6 +4703,12 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             // Fire-and-forget should complete quickly without waiting for a response
             long offset = await acknowledged.Task.WaitAsync(cancellationToken);
             await Assert.That(offset).IsEqualTo(-1); // Fire-and-forget offset is -1
+
+            // The connection needs this token to tell a shutdown from an expired send deadline.
+            await Assert.That(senderShutdownToken.CanBeCanceled).IsTrue();
+            await Assert.That(senderShutdownToken.IsCancellationRequested).IsFalse();
+            await sender.DisposeAsync();
+            await Assert.That(senderShutdownToken.IsCancellationRequested).IsTrue();
         }
         finally
         {

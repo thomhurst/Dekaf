@@ -12,6 +12,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading.Tasks.Sources;
+using Dekaf.Diagnostics;
 using Dekaf.Errors;
 using Dekaf.Internal;
 using Dekaf.Metadata;
@@ -200,6 +201,12 @@ public sealed partial class KafkaConnection :
     private Task? _disposeTask;
     private int _disposed;
     private int _connected;
+    // The first DisconnectReason wins: teardown re-enters MarkDisposed from several paths.
+    private int _disconnectReason;
+    private int _disconnectRecorded;
+    private int _idleClose;
+    // Maps a bootstrap connection's endpoint to the broker that metadata later registered there.
+    private readonly Func<string, int, int>? _brokerIdResolver;
     private KafkaConnectionCapabilities? _capabilities;
     private readonly Action<KafkaConnectionCapabilities>? _capabilitiesObserver;
     private bool _hasReceivedResponse;
@@ -340,7 +347,8 @@ public sealed partial class KafkaConnection :
         bool responseMemoryAdmissionsEnabled = false,
         BrokerThrottleState? brokerThrottleState = null,
         Action<KafkaConnectionCapabilities>? capabilitiesObserver = null,
-        MetadataClusterIdentity? metadataClusterIdentity = null)
+        MetadataClusterIdentity? metadataClusterIdentity = null,
+        Func<string, int, int>? brokerIdResolver = null)
     {
         _host = host;
         _port = port;
@@ -361,6 +369,7 @@ public sealed partial class KafkaConnection :
         _waitForAbandonedWriteAsync = waitForAbandonedWriteAsync ?? WaitForAbandonedWriteAsync;
         _capabilitiesObserver = capabilitiesObserver;
         _metadataClusterIdentity = metadataClusterIdentity;
+        _brokerIdResolver = brokerIdResolver;
         _receiveTimeoutStopwatchTicks =
             (long)(_options.RequestTimeout.Ticks * (double)Stopwatch.Frequency / TimeSpan.TicksPerSecond);
     }
@@ -401,7 +410,8 @@ public sealed partial class KafkaConnection :
         bool responseMemoryAdmissionsEnabled = false,
         BrokerThrottleState? brokerThrottleState = null,
         Action<KafkaConnectionCapabilities>? capabilitiesObserver = null,
-        MetadataClusterIdentity? metadataClusterIdentity = null)
+        MetadataClusterIdentity? metadataClusterIdentity = null,
+        Func<string, int, int>? brokerIdResolver = null)
         : this(
             host,
             port,
@@ -413,7 +423,8 @@ public sealed partial class KafkaConnection :
             responseMemoryAdmissionsEnabled: responseMemoryAdmissionsEnabled,
             brokerThrottleState: brokerThrottleState,
             capabilitiesObserver: capabilitiesObserver,
-            metadataClusterIdentity: metadataClusterIdentity)
+            metadataClusterIdentity: metadataClusterIdentity,
+            brokerIdResolver: brokerIdResolver)
     {
         BrokerId = brokerId;
         _sharedPipeMemoryPool = sharedPipeMemoryPool;
@@ -608,7 +619,13 @@ public sealed partial class KafkaConnection :
         long connectedTimestampMs = Dekaf.MonotonicClock.GetMilliseconds();
         Touch(connectedTimestampMs);
         Volatile.Write(ref _lastConnectionStateChangeTimestampMs, connectedTimestampMs);
-        Volatile.Write(ref _connected, 1);
+        Interlocked.Exchange(ref _connected, 1);
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            // The connection died before it was marked connected, so MarkDisposed did not count it.
+            RecordDisconnectOnce();
+        }
+
         _telemetryMetricCollector?.RecordConnectionCreated();
 
         LogConnected(_host, _port);
@@ -1208,8 +1225,14 @@ public sealed partial class KafkaConnection :
                         response, apiVersion, telemetryStartTimestamp);
                     return response;
                 }
-                catch
+                catch (Exception ex)
                 {
+                    // A handshake request is part of a connection attempt, which the pool counts.
+                    if (requireReady)
+                    {
+                        RecordRequestFailure(ex, cancellationToken);
+                    }
+
                     // Clean up pending request on any failure (write lock cancelled, write failed,
                     // or response error). AwaitAndParseResponseAsync has its own finally that also
                     // tries TryRemove — the second attempt harmlessly returns false.
@@ -1411,6 +1434,8 @@ public sealed partial class KafkaConnection :
     /// The caller's token MUST be exclusively a timeout token (e.g., from a CancellationTokenSource
     /// configured with only CancelAfter). Do NOT pass a linked user-cancellation token;
     /// use the standard Send methods instead, which correctly distinguish timeout from explicit cancellation.
+    /// BrokerSender's token is also linked to its shutdown, which it identifies through
+    /// <c>ProduceRequest.SenderShutdownToken</c>.
     /// If the token does not carry a timeout, flush operations may block indefinitely.
     /// </remarks>
     public ValueTask SendFireAndForgetWithCallerTimeoutAsync<
@@ -1475,8 +1500,16 @@ public sealed partial class KafkaConnection :
 
             LogSendingFireAndForgetRequest(KafkaMessageMetadata<TRequest, TResponse>.ApiKey, correlationId, apiVersion, _host, _port);
 
-            await PreSerializeAndWriteAsync<TRequest, TResponse>(request, correlationId, apiVersion, headerVersion, cancellationToken, callerOwnsTimeout)
-                .ConfigureAwait(false);
+            try
+            {
+                await PreSerializeAndWriteAsync<TRequest, TResponse>(request, correlationId, apiVersion, headerVersion, cancellationToken, callerOwnsTimeout)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                RecordRequestFailure(ex, cancellationToken);
+                throw;
+            }
 
             TouchSuccessful();
             LogFireAndForgetRequestSent(correlationId);
@@ -1714,8 +1747,10 @@ public sealed partial class KafkaConnection :
                         GetTelemetryMetricCollector(request, observation.TelemetryMetricCollector),
                         cancellationToken);
                 }
-                catch
+                catch (Exception ex)
                 {
+                    RecordRequestFailure(ex, cancellationToken);
+
                     // On failure, ensure we clean up the pending request
                     if (TryRemovePendingRequest(correlationId, out PendingRequestEntry removed))
                     {
@@ -1935,20 +1970,36 @@ public sealed partial class KafkaConnection :
             }
             catch (OperationCanceledException) when (_cancellationToken.IsCancellationRequested)
             {
+                if (_callerOwnsTimeout)
+                {
+                    connection.RecordRequestFailure(BrokerMetrics.ErrorTimeout);
+                }
+
                 exception = _callerOwnsTimeout
                     ? connection.CreateResponseTimeoutException(
                         KafkaMessageMetadata<TRequest, TResponse>.ApiKey,
                         _correlationId)
                     : new OperationCanceledException(_cancellationToken);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException canceledException)
             {
+                // A closing connection cancels its pending requests too; only the timer is a timeout.
+                if (_timeoutCts is { IsCancellationRequested: true })
+                {
+                    connection.RecordRequestFailure(BrokerMetrics.ErrorTimeout);
+                }
+                else
+                {
+                    connection.RecordRequestFailure(canceledException, _cancellationToken);
+                }
+
                 exception = connection.CreateResponseTimeoutException(
                     KafkaMessageMetadata<TRequest, TResponse>.ApiKey,
                     _correlationId);
             }
             catch (Exception responseException)
             {
+                connection.RecordRequestFailure(responseException, _cancellationToken);
                 exception = responseException;
             }
             finally
@@ -2346,12 +2397,19 @@ public sealed partial class KafkaConnection :
         where TRequest : IKafkaRequest<TResponse>
         where TResponse : IKafkaResponse
     {
+        int throttleTimeMs = KafkaMessageMetadata<TRequest, TResponse>.GetThrottleTimeMs(response);
         if (BrokerThrottlePolicy.ShouldClientThrottle(
                 KafkaMessageMetadata<TRequest, TResponse>.ApiKey,
                 apiVersion))
         {
-            _brokerThrottleState.Observe(
-                KafkaMessageMetadata<TRequest, TResponse>.GetThrottleTimeMs(response));
+            _brokerThrottleState.Observe(throttleTimeMs);
+        }
+
+        // The policy decides who waits. Older versions report a delay the broker already applied,
+        // and the client was throttled either way.
+        if (throttleTimeMs > 0)
+        {
+            BrokerMetrics.RecordThrottle(GetMetricBrokerId(), _clientId, throttleTimeMs);
         }
     }
 
@@ -2428,6 +2486,49 @@ public sealed partial class KafkaConnection :
                 reservation?.Dispose();
             }
         }
+    }
+
+    private int GetMetricBrokerId()
+    {
+        return BrokerId >= 0 || _brokerIdResolver is null ? BrokerId : _brokerIdResolver(_host, _port);
+    }
+
+    private void RecordRequestFailure(Exception exception, CancellationToken callerCancellationToken)
+    {
+        if (exception is OperationCanceledException && callerCancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        string? errorType = BrokerMetrics.ClassifyRequestFailure(
+            exception,
+            (DisconnectReason)Volatile.Read(ref _disconnectReason));
+        if (errorType is not null)
+        {
+            RecordRequestFailure(errorType);
+        }
+    }
+
+    private void RecordRequestFailure(string errorType)
+    {
+        BrokerMetrics.RecordRequestFailure(GetMetricBrokerId(), _clientId, errorType);
+    }
+
+    private void RecordDisconnectOnce()
+    {
+        if (Interlocked.Exchange(ref _disconnectRecorded, 1) == 0)
+        {
+            BrokerMetrics.RecordDisconnect(
+                GetMetricBrokerId(),
+                _clientId,
+                (DisconnectReason)Volatile.Read(ref _disconnectReason));
+        }
+    }
+
+    /// <summary>Attributes the coming disposal to the idle reaper.</summary>
+    internal void MarkIdleClose()
+    {
+        Volatile.Write(ref _idleClose, 1);
     }
 
     private TimeoutException CreateResponseTimeoutException(ApiKey apiKey, int correlationId)
@@ -2576,7 +2677,8 @@ public sealed partial class KafkaConnection :
                     segmentedWriteTask,
                     correlationId,
                     callerOwnsTimeout,
-                    observation.WhileWriting(cancellationToken))
+                    observation.WhileWriting(cancellationToken),
+                    produceRequest.SenderShutdownToken)
                 .ConfigureAwait(false);
             return;
         }
@@ -2604,7 +2706,8 @@ public sealed partial class KafkaConnection :
             clearSerializedArray,
             observation.WriteStartedCallback);
         await AwaitFrameWriteAsync(writeTask, correlationId, callerOwnsTimeout,
-            observation.WhileWriting(cancellationToken)).ConfigureAwait(false);
+            observation.WhileWriting(cancellationToken),
+            (request as ProduceRequest)?.SenderShutdownToken ?? CancellationToken.None).ConfigureAwait(false);
     }
 
     internal bool TryPreSerializeSingleBatchProduceRequest(
@@ -2827,7 +2930,7 @@ public sealed partial class KafkaConnection :
         }
         catch
         {
-            AbortAfterWriteFailure();
+            AbortConnection(DisconnectReason.IoError);
             throw;
         }
         finally
@@ -2881,7 +2984,7 @@ public sealed partial class KafkaConnection :
         {
             // The write faulted (or the connection was already unusable): part of the frame may
             // have been transmitted, so the outgoing stream can no longer be trusted.
-            AbortAfterWriteFailure();
+            AbortConnection(DisconnectReason.IoError);
             throw;
         }
         finally
@@ -2903,119 +3006,130 @@ public sealed partial class KafkaConnection :
         Task writeTask,
         int correlationId,
         bool callerOwnsTimeout,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        CancellationToken shutdownToken)
     {
-        return AwaitFrameWriteCoreAsync(
-            writeTask,
-            correlationId,
-            callerOwnsTimeout,
-            payloadIsBorrowed: false,
-            cancellationToken);
+        return callerOwnsTimeout
+            ? AwaitCallerTimedFrameWriteAsync(
+                writeTask, correlationId, payloadIsBorrowed: false, cancellationToken, shutdownToken)
+            : AwaitFrameWriteCoreAsync(
+                writeTask, correlationId, payloadIsBorrowed: false, cancellationToken);
     }
 
     private ValueTask AwaitBorrowedFrameWriteAsync(
         Task writeTask,
         int correlationId,
         bool callerOwnsTimeout,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        CancellationToken shutdownToken)
     {
-        return AwaitFrameWriteCoreAsync(
-            writeTask,
-            correlationId,
-            callerOwnsTimeout,
-            payloadIsBorrowed: true,
-            cancellationToken);
+        return callerOwnsTimeout
+            ? AwaitCallerTimedFrameWriteAsync(
+                writeTask, correlationId, payloadIsBorrowed: true, cancellationToken, shutdownToken)
+            : AwaitFrameWriteCoreAsync(
+                writeTask, correlationId, payloadIsBorrowed: true, cancellationToken);
+    }
+
+    /// <summary>
+    /// Waits for a write whose deadline is in the caller's token (e.g. BrokerSender's
+    /// sendTimeoutCts), which avoids the WaitAsync timer allocation. That token also fires when the
+    /// sender shuts down; <paramref name="shutdownToken"/> tells the two apart, so a shutdown is
+    /// neither reported nor counted as a broker timeout.
+    /// </summary>
+    private async ValueTask AwaitCallerTimedFrameWriteAsync(
+        Task writeTask,
+        int correlationId,
+        bool payloadIsBorrowed,
+        CancellationToken cancellationToken,
+        CancellationToken shutdownToken)
+    {
+#if DEBUG
+        System.Diagnostics.Debug.Assert(cancellationToken.CanBeCanceled,
+            "callerOwnsTimeout path requires a timeout-bearing token");
+#endif
+
+        try
+        {
+            await writeTask.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            bool isShutdown = shutdownToken.IsCancellationRequested;
+            if (payloadIsBorrowed)
+            {
+                await AbortAndObserveFrameWriteAsync(
+                    writeTask,
+                    isShutdown ? DisconnectReason.ClientClose : DisconnectReason.Timeout).ConfigureAwait(false);
+            }
+            else
+            {
+                AbandonFrameWrite(writeTask, correlationId);
+            }
+
+            if (isShutdown)
+            {
+                throw new OperationCanceledException(cancellationToken);
+            }
+
+            throw CreateFlushTimeoutException(correlationId);
+        }
     }
 
     private async ValueTask AwaitFrameWriteCoreAsync(
         Task writeTask,
         int correlationId,
-        bool callerOwnsTimeout,
         bool payloadIsBorrowed,
         CancellationToken cancellationToken)
     {
-#if DEBUG
-        System.Diagnostics.Debug.Assert(!callerOwnsTimeout || cancellationToken.CanBeCanceled,
-            "callerOwnsTimeout path requires a timeout-bearing token");
-#endif
-
-        // When callerOwnsTimeout is true, the caller's cancellationToken already carries
-        // a timeout (e.g. BrokerSender's sendTimeoutCts), so we skip the WaitAsync timer
-        // allocation — a hot-path optimization.
-        if (callerOwnsTimeout)
+        try
         {
-            try
-            {
-                await writeTask.WaitAsync(cancellationToken).ConfigureAwait(false);
-            }
-            // callerOwnsTimeout contract: token fires only on timeout, never explicit user cancellation.
-            // Any OperationCanceledException here means the caller's timeout elapsed.
-            catch (OperationCanceledException)
-            {
-                if (payloadIsBorrowed)
-                {
-                    await AbortAndObserveFrameWriteAsync(writeTask).ConfigureAwait(false);
-                }
-                else
-                {
-                    AbandonFrameWrite(writeTask, correlationId);
-                }
-
-                LogFlushTimeout(_options.RequestTimeout.TotalMilliseconds, correlationId, BrokerId);
-
-                throw new KafkaException(
-                    ErrorCode.RequestTimedOut,
-                    $"Flush timeout after {(int)_options.RequestTimeout.TotalMilliseconds}ms on connection to broker {BrokerId}");
-            }
+            await writeTask.WaitAsync(_options.RequestTimeout, cancellationToken).ConfigureAwait(false);
         }
-        else
+        catch (OperationCanceledException)
         {
-            try
+            if (payloadIsBorrowed)
             {
-                await writeTask.WaitAsync(_options.RequestTimeout, cancellationToken).ConfigureAwait(false);
+                await AbortAndObserveFrameWriteAsync(writeTask, DisconnectReason.ClientClose).ConfigureAwait(false);
             }
-            catch (OperationCanceledException)
+            else
             {
-                if (payloadIsBorrowed)
-                {
-                    await AbortAndObserveFrameWriteAsync(writeTask).ConfigureAwait(false);
-                }
-                else
-                {
-                    AbandonFrameWrite(writeTask, correlationId);
-                }
-
-                throw new OperationCanceledException(cancellationToken);
+                AbandonFrameWrite(writeTask, correlationId);
             }
-            catch (TimeoutException)
-            {
-                if (payloadIsBorrowed)
-                {
-                    await AbortAndObserveFrameWriteAsync(writeTask).ConfigureAwait(false);
-                }
-                else
-                {
-                    AbandonFrameWrite(writeTask, correlationId);
-                }
 
-                LogFlushTimeout(_options.RequestTimeout.TotalMilliseconds, correlationId, BrokerId);
-
-                throw new KafkaException(
-                    ErrorCode.RequestTimedOut,
-                    $"Flush timeout after {(int)_options.RequestTimeout.TotalMilliseconds}ms on connection to broker {BrokerId}");
-            }
+            throw new OperationCanceledException(cancellationToken);
         }
+        catch (TimeoutException)
+        {
+            if (payloadIsBorrowed)
+            {
+                await AbortAndObserveFrameWriteAsync(writeTask, DisconnectReason.Timeout).ConfigureAwait(false);
+            }
+            else
+            {
+                AbandonFrameWrite(writeTask, correlationId);
+            }
+
+            throw CreateFlushTimeoutException(correlationId);
+        }
+    }
+
+    private KafkaException CreateFlushTimeoutException(int correlationId)
+    {
+        LogFlushTimeout(_options.RequestTimeout.TotalMilliseconds, correlationId, BrokerId);
+        return new KafkaException(
+            ErrorCode.RequestTimedOut,
+            $"Flush timeout after {(int)_options.RequestTimeout.TotalMilliseconds}ms on connection to broker {BrokerId}");
     }
 
     /// <summary>
     /// Borrowed producer buffers cannot outlive their caller. Abort a stalled socket write and
     /// observe its completion before the caller can release or recycle the batch resources.
     /// </summary>
-    private async Task AbortAndObserveFrameWriteAsync(Task writeTask)
+    private async Task AbortAndObserveFrameWriteAsync(Task writeTask, DisconnectReason reason)
     {
         if (!writeTask.IsCompleted)
         {
-            AbortAfterWriteFailure();
+            AbortConnection(reason);
         }
 
         try
@@ -3050,7 +3164,7 @@ public sealed partial class KafkaConnection :
             // Abort the connection; disposing the socket unblocks the pending write, which then
             // faults and is observed below.
             LogAbandonedWriteStuck(_options.RequestTimeout.TotalMilliseconds, correlationId, BrokerId);
-            AbortAfterWriteFailure();
+            AbortConnection(DisconnectReason.Timeout);
             try
             {
                 await writeTask.ConfigureAwait(false);
@@ -3083,9 +3197,9 @@ public sealed partial class KafkaConnection :
     /// unblocks the receive loop so in-flight requests fail promptly instead of each waiting
     /// out its request timeout.
     /// </summary>
-    private void AbortAfterWriteFailure()
+    private void AbortConnection(DisconnectReason reason)
     {
-        Task disposeTask = EnsureDisposeStarted();
+        Task disposeTask = EnsureDisposeStarted(reason);
         _ = ObserveWriteAbortDisposeAsync(disposeTask);
     }
 
@@ -3152,7 +3266,7 @@ public sealed partial class KafkaConnection :
                 if (frame.IsEndOfStream)
                 {
                     LogReceiveLoopCompleted(_host, _port);
-                    MarkDisposed(); // Prevent new requests from being queued on a dead connection
+                    MarkDisposed(DisconnectReason.PeerClosed); // Prevent new requests from being queued on a dead connection
                     FailAllPendingRequests(CreateConnectionClosedException());
                     break;
                 }
@@ -3164,14 +3278,14 @@ public sealed partial class KafkaConnection :
             // Two cases: cancellation between iterations, or EOF break (already handled above).
             if (cancellationToken.IsCancellationRequested)
             {
-                MarkDisposed();
+                MarkDisposed(DisconnectReason.ClientClose);
                 FailAllPendingRequests(new OperationCanceledException("Connection closing", cancellationToken));
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             // Expected during shutdown — fail any pending requests so callers don't hang
-            MarkDisposed();
+            MarkDisposed(DisconnectReason.ClientClose);
             FailAllPendingRequests(new OperationCanceledException("Connection closing", cancellationToken));
         }
         catch (Exception ex)
@@ -3185,7 +3299,7 @@ public sealed partial class KafkaConnection :
                 LogReceiveLoopError(ex);
             }
 
-            MarkDisposed(); // Prevent new requests from being queued on a dead connection
+            MarkDisposed(DisconnectReason.IoError); // Prevent new requests from being queued on a dead connection
             FailAllPendingRequests(ex);
         }
         finally
@@ -3230,7 +3344,7 @@ public sealed partial class KafkaConnection :
                 if (frame.IsEndOfStream)
                 {
                     LogReceiveLoopCompleted(_host, _port);
-                    MarkDisposed();
+                    MarkDisposed(DisconnectReason.PeerClosed);
                     FailAllPendingRequests(CreateConnectionClosedException());
                     break;
                 }
@@ -3246,13 +3360,13 @@ public sealed partial class KafkaConnection :
 
             if (cancellationToken.IsCancellationRequested)
             {
-                MarkDisposed();
+                MarkDisposed(DisconnectReason.ClientClose);
                 FailAllPendingRequests(new OperationCanceledException("Connection closing", cancellationToken));
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            MarkDisposed();
+            MarkDisposed(DisconnectReason.ClientClose);
             FailAllPendingRequests(new OperationCanceledException("Connection closing", cancellationToken));
         }
         catch (Exception ex)
@@ -3266,7 +3380,7 @@ public sealed partial class KafkaConnection :
                 LogReceiveLoopError(ex);
             }
 
-            MarkDisposed();
+            MarkDisposed(DisconnectReason.IoError);
             FailAllPendingRequests(ex);
         }
         finally
@@ -3297,7 +3411,7 @@ public sealed partial class KafkaConnection :
     private KafkaException CreateReceiveTimeoutException()
     {
         LogReceiveTimeout(_options.RequestTimeout.TotalMilliseconds, BrokerId);
-        MarkDisposed();
+        MarkDisposed(DisconnectReason.Timeout);
 
         return new KafkaException(
             ErrorCode.RequestTimedOut,
@@ -3519,13 +3633,19 @@ public sealed partial class KafkaConnection :
         }
     }
 
-    private void MarkDisposed()
+    private void MarkDisposed(DisconnectReason reason)
     {
+        Interlocked.CompareExchange(ref _disconnectReason, (int)reason, (int)DisconnectReason.None);
         if (Interlocked.Exchange(ref _disposed, 1) == 0)
         {
             Volatile.Write(
                 ref _lastConnectionStateChangeTimestampMs,
                 Dekaf.MonotonicClock.GetMilliseconds());
+        }
+
+        if (Volatile.Read(ref _connected) != 0)
+        {
+            RecordDisconnectOnce();
         }
 
         _reauthenticationGate?.Close();
@@ -4616,7 +4736,7 @@ public sealed partial class KafkaConnection :
         if (delayMs < 0)
         {
             LogRetiringConnectionAfterReauthenticationFailures(BrokerId, failures, remainingMs);
-            AbortAfterWriteFailure();
+            AbortConnection(DisconnectReason.Authentication);
             return 0;
         }
 
@@ -4829,7 +4949,7 @@ public sealed partial class KafkaConnection :
             // Failed or interrupted exchanges cannot safely resume application traffic.
             // Abort marks the connection disposed, so the outer catch will not log this failure.
             LogSaslReauthenticationFailed(ex, BrokerId);
-            AbortAfterWriteFailure();
+            AbortConnection(RecordReauthenticationFailure(ex));
             throw;
         }
         finally
@@ -4839,6 +4959,30 @@ public sealed partial class KafkaConnection :
         }
 
         return sessionLifetimeMs;
+    }
+
+    /// <summary>
+    /// Counts the failures of an exchange that the send path cannot see: a rejection
+    /// in the broker's answer, and the exchange deadline, which reaches it as caller cancellation.
+    /// </summary>
+    private DisconnectReason RecordReauthenticationFailure(Exception exception)
+    {
+        switch (exception)
+        {
+            case AuthenticationException:
+                RecordRequestFailure(BrokerMetrics.ErrorAuthentication);
+                return DisconnectReason.Authentication;
+            case OperationCanceledException when Volatile.Read(ref _disposed) == 0:
+                RecordRequestFailure(BrokerMetrics.ErrorTimeout);
+                return DisconnectReason.Timeout;
+            default:
+                return BrokerMetrics.ClassifyRequestFailure(exception, DisconnectReason.None) switch
+                {
+                    BrokerMetrics.ErrorTimeout => DisconnectReason.Timeout,
+                    BrokerMetrics.ErrorTransport => DisconnectReason.IoError,
+                    _ => DisconnectReason.Authentication
+                };
+        }
     }
 
     private OAuthBearerAuthenticator CreateOAuthBearerAuthenticator()
@@ -5166,20 +5310,21 @@ public sealed partial class KafkaConnection :
 
     public ValueTask DisposeAsync()
     {
-        return new(EnsureDisposeStarted());
+        return new(EnsureDisposeStarted(
+            Volatile.Read(ref _idleClose) != 0 ? DisconnectReason.Idle : DisconnectReason.ClientClose));
     }
 
-    private Task EnsureDisposeStarted()
+    private Task EnsureDisposeStarted(DisconnectReason reason)
     {
         lock (_disposeGate)
         {
-            return _disposeTask ??= DisposeCoreAsync();
+            return _disposeTask ??= DisposeCoreAsync(reason);
         }
     }
 
-    private async Task DisposeCoreAsync()
+    private async Task DisposeCoreAsync(DisconnectReason reason)
     {
-        MarkDisposed();
+        MarkDisposed(reason);
         Volatile.Write(ref _connected, 0);
         Task pendingRequestSlotOperationsDrained = ClosePendingRequestSlotsAsync();
         CancelPendingRequestSlotWaiters();

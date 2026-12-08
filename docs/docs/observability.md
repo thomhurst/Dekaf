@@ -119,6 +119,38 @@ All three carry the spec-required `messaging.system = kafka` and `messaging.oper
 
 Dekaf-specific instruments live under the `dekaf.*` prefix — the `messaging.*` namespace is reserved for spec-defined instruments. These cover throughput detail beyond the spec metrics plus internal controller state, useful for diagnosing backpressure, buffer exhaustion, and adaptive-connection behavior. Per-broker instruments carry a `dekaf.broker.id` tag.
 
+**Broker connections and requests (all client types):**
+
+Producers, consumers, share consumers and admin clients record these per broker. Every measurement carries `dekaf.broker.id`, and `messaging.client.id` when the client has a client ID. The last column names the closest field in the [librdkafka statistics](https://github.com/confluentinc/librdkafka/blob/master/STATISTICS.md#brokers) that Confluent.Kafka reports.
+
+| Instrument | Type | Unit | Description | librdkafka field |
+|------------|------|------|-------------|------------------|
+| `dekaf.broker.connection.attempts` | Counter | `{attempt}` | Completed connection attempts. `error.type` is set only on attempts that failed before the connection was ready | `connects`; failed attempts are part of `disconnects` |
+| `dekaf.broker.disconnects` | Counter | `{connection}` | Established connections that ended, by `dekaf.broker.disconnect.reason` | `disconnects` |
+| `dekaf.broker.request.failures` | Counter | `{request}` | Requests that failed without a usable response, by `error.type`. `timeout` means that the broker did not answer within the request timeout | `req_timeouts` for `timeout`, otherwise `txerrs` + `rxerrs` |
+| `dekaf.broker.throttle.duration` | Histogram | `s` | Nonzero throttle time reported in a response | `throttle` |
+
+`dekaf.broker.disconnect.reason` is one of:
+
+| Value | Meaning |
+|-------|---------|
+| `peer_closed` | The broker, or a proxy in front of it, closed the connection |
+| `io_error` | A socket read or write failed, for example after a connection reset |
+| `timeout` | The client dropped a connection on which the broker stopped responding |
+| `authentication` | SASL re-authentication failed |
+| `idle` | The client closed a connection that was idle for longer than its maximum idle time |
+| `client_close` | The client closed the connection: shutdown, fewer connections per broker, or a broker that moved to another address |
+
+`error.type` is `transport`, `timeout`, `authentication` (SASL or TLS), `dns`, `unsupported_version`, `protocol` (an unreadable response) or `_OTHER`. Requests use only `timeout`, `transport`, `authentication` and `protocol`.
+
+How to read these counters:
+
+- To alert on a flapping connection, use the rate of `dekaf.broker.disconnects` with reason `peer_closed`, `io_error` or `timeout`, plus the rate of `dekaf.broker.connection.attempts` where `error.type` is set.
+- A client reconnects only when it needs the broker. After a broker stops, an idle producer counts the disconnect at once and the first failed attempt at its next metadata refresh; a consumer in a group retries with its next heartbeat or fetch.
+- A broker that accepts the TCP connection but does not complete the handshake counts as a failed connection attempt with `error.type = timeout`, not as a failed request.
+- Connection attempts and requests that your code cancels, or that are cut off because the client shuts down, are not counted. An error code in a broker response is not a failed request either.
+- `dekaf.broker.id` is `-1` for a bootstrap connection until metadata names the one broker at that address.
+
 **Producer:**
 
 | Instrument | Description |

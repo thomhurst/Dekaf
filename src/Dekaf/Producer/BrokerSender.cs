@@ -5575,6 +5575,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     // Use the caller-timeout overload to avoid per-write
                     // CancellationTokenSource + CancellationTokenRegistration allocations.
                     // The cancellationToken already carries BrokerSender's sendTimeoutCts timeout.
+                    request.SenderShutdownToken = _cts.Token;
                     await connection.SendFireAndForgetWithCallerTimeoutAsync<ProduceRequest, ProduceResponse>(
                         request, (short)apiVersion, cancellationToken).ConfigureAwait(false);
 
