@@ -7,6 +7,7 @@ namespace Dekaf.Tests.Unit.Outbox;
 public class OutboxRelayServiceTests
 {
     private static readonly TimeSpan s_signalTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_maximumTimerDuration = TimeSpan.FromMilliseconds(uint.MaxValue - 1L);
 
     [Test]
     public async Task Restart_DrainsPersistedRowsWithoutNotification()
@@ -157,14 +158,16 @@ public class OutboxRelayServiceTests
     }
 
     [Test]
-    public async Task IdleRelay_ConfiguredPollingPreservesLeaseRenewalDeadline()
+    [Arguments(1)]
+    [Arguments(60 * 24 * 60)] // 60 days, longer than a timer accepts
+    public async Task IdleRelay_ConfiguredPollingPreservesLeaseRenewalDeadline(int pollMinutes)
     {
         var time = new ManualTimeProvider();
         using var notifier = new OutboxNotifier(time);
         var store = new FakeStore();
         var options = new OutboxRelayOptions
         {
-            PollInterval = TimeSpan.FromMinutes(1),
+            PollInterval = TimeSpan.FromMinutes(pollMinutes),
             MaxPublishDuration = TimeSpan.FromSeconds(5)
         };
         using var relay = new OutboxRelayService(store, new FakePublisher(), options,
@@ -265,6 +268,49 @@ public class OutboxRelayServiceTests
                 new FakeStore(), new FakePublisher(), options,
                 NullLogger<OutboxRelayService>.Instance))
             .Throws<ArgumentException>();
+    }
+
+    [Test]
+    [Arguments(nameof(OutboxRelayOptions.ErrorBackoff))]
+    [Arguments(nameof(OutboxRelayOptions.LeaseRenewInterval))]
+    public async Task Constructor_DelayBeyondTimerLimit_Throws(string option)
+    {
+        TimeSpan tooLong = s_maximumTimerDuration + TimeSpan.FromTicks(1);
+
+        ArgumentOutOfRangeException? exception = await Assert.That(() => new OutboxRelayService(
+            new FakeStore(), new FakePublisher(), CreateDelayOptions(option, tooLong),
+            NullLogger<OutboxRelayService>.Instance)).Throws<ArgumentOutOfRangeException>();
+
+        await Assert.That(exception!.ParamName).IsEqualTo(option);
+    }
+
+    [Test]
+    [Arguments(nameof(OutboxRelayOptions.ErrorBackoff))]
+    [Arguments(nameof(OutboxRelayOptions.LeaseRenewInterval))]
+    public async Task Options_MaximumDelayCanCreateRuntimeTimer(string option)
+    {
+        OutboxRelayOptions options = CreateDelayOptions(option, s_maximumTimerDuration);
+        options.Validate();
+
+        using var cancellation = new CancellationTokenSource();
+        TimeSpan configured = option == nameof(OutboxRelayOptions.ErrorBackoff)
+            ? options.ErrorBackoff
+            : options.LeaseRenewInterval;
+        Task delay = Task.Delay(configured, TimeProvider.System, cancellation.Token);
+        cancellation.Cancel();
+        await Assert.That(async () => await delay).Throws<OperationCanceledException>();
+    }
+
+    private static OutboxRelayOptions CreateDelayOptions(string option, TimeSpan value)
+    {
+        return option == nameof(OutboxRelayOptions.ErrorBackoff)
+            ? new OutboxRelayOptions { ErrorBackoff = value, MaxPublishDuration = TimeSpan.FromSeconds(1) }
+            : new OutboxRelayOptions
+            {
+                LeaseRenewInterval = value,
+                LeaseDuration = TimeSpan.FromDays(120),
+                MaxPublishDuration = TimeSpan.FromSeconds(1)
+            };
     }
 
     [Test]
