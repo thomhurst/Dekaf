@@ -169,13 +169,33 @@ internal sealed class PendingFetchData : IDisposable
     /// Inspired by librdkafka's batch-level position tracking.
     /// </summary>
     /// <remarks>
-    /// Thread-safety: Not required. PendingFetchData is consumed sequentially by the single
-    /// consumer poll loop thread. Each instance handles one partition's fetch response.
+    /// Written only by the read that owns this fetch. A rebalance callback can read it meanwhile
+    /// (see <see cref="IsStillInUse"/>), so a 32-bit process must not tear it. The JIT removes the
+    /// size check: a 64-bit process uses a plain load and store.
     /// </remarks>
     public long LastYieldedOffset
     {
-        get; private set;
-    } = -1;
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get
+        {
+            return IntPtr.Size == 8 ? _lastYieldedOffset : Interlocked.Read(ref _lastYieldedOffset);
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private set
+        {
+            if (IntPtr.Size == 8)
+            {
+                _lastYieldedOffset = value;
+            }
+            else
+            {
+                Interlocked.Exchange(ref _lastYieldedOffset, value);
+            }
+        }
+    }
+
+    private long _lastYieldedOffset = -1;
+
     public int LastYieldedLeaderEpoch
     {
         get; private set;
@@ -11091,7 +11111,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             foreach (KeyValuePair<TopicPartition, TopicPartitionOffset> seek in _pendingCallbackSeeks)
             {
-                // Clearing the partition's fetches also removes the entry.
+                // Clearing the partition's fetches also removes the entry. The early return above
+                // cannot miss one: a callback seek sets the marker under this lock, and the owner
+                // clears the marker only after it applied or dropped the seek.
                 SeekLocked(seek.Value);
             }
         }

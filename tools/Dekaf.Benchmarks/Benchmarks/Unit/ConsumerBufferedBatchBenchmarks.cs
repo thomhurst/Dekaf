@@ -1,3 +1,4 @@
+using System.Reflection;
 using BenchmarkDotNet.Attributes;
 using Dekaf.Benchmarks.Infrastructure;
 using Dekaf.Consumer;
@@ -18,8 +19,11 @@ public class ConsumerBufferedBatchBenchmarks
     private const int RecordsPerFetch = 1025;
     private const int FetchCount = 65;
     private const int MessageCount = RecordsPerFetch * FetchCount;
+    private const int SingleRecordFetchCount = 1024;
     private KafkaConsumer<Ignore, ReadOnlyMemory<byte>> _consumer = null!;
     private Record[][] _records = null!;
+    private Record[] _singleRecord = null!;
+    private Action<PendingFetchData> _enqueuePendingFetch = null!;
 
     [Params(65, 1025)]
     public int BatchSize
@@ -50,6 +54,11 @@ public class ConsumerBufferedBatchBenchmarks
             QueuedMinMessages = 1
         }, Serializers.Ignore, Serializers.RawBytes);
         BufferedConsumerHarness.InitializeForBufferedFastPath(_consumer, Topic, 0);
+
+        _singleRecord = [_records[0][0]];
+        _enqueuePendingFetch = _consumer.GetType()
+            .GetMethod("EnqueuePendingFetch", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .CreateDelegate<Action<PendingFetchData>>(_consumer);
     }
 
     private void Seed()
@@ -97,6 +106,35 @@ public class ConsumerBufferedBatchBenchmarks
         }
 
         return count;
+    }
+
+    /// <summary>One record per fetch, so the cost of queueing and releasing a fetch is not amortized.</summary>
+    [Benchmark(OperationsPerInvoke = SingleRecordFetchCount)]
+    public async Task<long> SingleRecordFetches()
+    {
+        BufferedConsumerHarness.DrainPendingFetches(_consumer);
+        for (int i = 0; i < SingleRecordFetchCount; i++)
+        {
+            var batch = RecordBatch.RentFromPool();
+            batch.BaseOffset = i;
+            batch.LastOffsetDelta = 0;
+            batch.Records = _singleRecord;
+            _enqueuePendingFetch(PendingFetchData.Create(Topic, 0, [batch]));
+        }
+
+        long lastOffset = -1;
+        for (int i = 0; i < SingleRecordFetchCount; i++)
+        {
+            ConsumeResult<Ignore, ReadOnlyMemory<byte>>? record = await _consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
+            lastOffset = record!.Value.Offset;
+        }
+
+        if (lastOffset != SingleRecordFetchCount - 1)
+        {
+            throw new InvalidOperationException("The queued fetches were not fully consumed.");
+        }
+
+        return lastOffset;
     }
 
     [GlobalCleanup]
