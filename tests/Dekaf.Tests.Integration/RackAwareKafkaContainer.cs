@@ -176,7 +176,11 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
                 },
                 Configs = new Dictionary<string, string>
                 {
-                    ["min.insync.replicas"] = minInSyncReplicas.ToString()
+                    ["min.insync.replicas"] = minInSyncReplicas.ToString(),
+
+                    // A slow broker restart can outlast the 30-second broker default, which
+                    // deletes records the test still has to read.
+                    ["retention.ms"] = "-1"
                 }
             }).ConfigureAwait(false);
 
@@ -222,7 +226,11 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
                 ReplicaAssignments = assignments,
                 Configs = new Dictionary<string, string>
                 {
-                    ["min.insync.replicas"] = minInSyncReplicas.ToString()
+                    ["min.insync.replicas"] = minInSyncReplicas.ToString(),
+
+                    // A slow broker restart can outlast the 30-second broker default, which
+                    // deletes records the test still has to read.
+                    ["retention.ms"] = "-1"
                 }
             }).ConfigureAwait(false);
 

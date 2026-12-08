@@ -50,6 +50,10 @@ var message = new ProducerMessage<string, string>
 await producer.ProduceAsync(message);
 ```
 
+A negative partition is rejected immediately with `ArgumentOutOfRangeException`. If the topic does not have the partition yet, the record waits for it to be added. When the delivery timeout (`WithDeliveryTimeout`, two minutes by default) ends first, the record fails with a `KafkaTimeoutException` that names the topic and partition.
+
+`FireAsync` without a delivery handler logs these failures instead of throwing them.
+
 :::warning
 Using explicit partitions couples your code to the topic's partition count. If the topic is re-partitioned, your code may break.
 :::
