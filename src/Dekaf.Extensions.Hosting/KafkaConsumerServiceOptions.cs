@@ -18,6 +18,7 @@ public sealed class KafkaConsumerServiceOptions
     /// Whether to continue processing remaining buffered messages before stopping.
     /// When true, the service will process messages that have already been fetched
     /// until the buffer is empty or <see cref="ShutdownTimeout"/> is reached.
+    /// Fetching stops when the stop begins, so messages that arrive later are not processed.
     /// Default: true.
     /// </summary>
     public bool DrainOnShutdown

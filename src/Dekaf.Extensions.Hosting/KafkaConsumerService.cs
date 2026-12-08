@@ -31,6 +31,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
     // was fetched in (the consumer compares the record's fetch generation with the partition's
     // ownership). Null for a decorated consumer, whose failure paths act as before.
     private readonly IConsumerRecordOwnership<TKey, TValue>? _recordOwnership;
+    private readonly IConsumerFetchControl? _fetchControl;
     // Counts rebalance callbacks: distinguishes an identical postponement replayed after a
     // reassignment. Guarded by _postponementsLock.
     private int _rebalanceEpoch;
@@ -92,6 +93,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
 
         _consumer = consumer;
         _recordOwnership = consumer as IConsumerRecordOwnership<TKey, TValue>;
+        _fetchControl = consumer as IConsumerFetchControl;
         _logger = logger;
         _deadLetterOptions = deadLetterOptions;
         _retryPolicy = retryPolicy;
@@ -377,7 +379,13 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
     {
         LogStoppingConsumerService();
 
-        // First, cancel ExecuteAsync to stop the normal consume loop
+        // The drain covers what is fetched now, not what arrives while the current handler ends.
+        if (_serviceOptions.DrainOnShutdown)
+        {
+            _fetchControl?.StopFetching();
+        }
+
+        // Then cancel ExecuteAsync to stop the normal consume loop
         await base.StopAsync(cancellationToken).ConfigureAwait(false);
 
         // Stopped before initialization succeeded: nothing was consumed, so there is nothing
@@ -454,8 +462,12 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
 
         try
         {
-            // Use ConsumeOneAsync to drain remaining buffered messages
-            // with a short timeout to avoid blocking if the buffer is empty
+            // Again: a consume loop that restarted during the stop resumed fetching.
+            _fetchControl?.StopFetching();
+
+            // Fetching has stopped, so ConsumeOneAsync returns null once the buffer is empty. The
+            // timeout bounds a poll that waits for a rebalance, and is the only end of the drain for
+            // a consumer without fetch control (a wrapper).
             while (!drainCts.Token.IsCancellationRequested)
             {
                 ConsumeResult<TKey, TValue>? result = await _consumer.ConsumeOneAsync(

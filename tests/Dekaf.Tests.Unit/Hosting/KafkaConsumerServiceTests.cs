@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Dekaf.Consumer;
@@ -1071,6 +1072,38 @@ public sealed partial class KafkaConsumerServiceTests
 
         // The drain should have processed 2 messages via ConsumeOneAsync
         await Assert.That(service.ProcessedMessages).Count().IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task StopAsync_DrainOnShutdownTrue_StopsFetchingBeforeItEndsTheConsumeLoopAndDrains()
+    {
+        var events = new ConcurrentQueue<string>();
+        var consumer = new RebalanceTestConsumer
+        {
+            Register = _ => Substitute.For<IDisposable>(),
+            FetchingStopped = () => events.Enqueue("stop-fetching")
+        };
+        consumer.Inner.ConsumeAsync(Arg.Any<CancellationToken>()).Returns(callInfo =>
+        {
+            CancellationToken token = callInfo.ArgAt<CancellationToken>(0);
+            token.Register(() => events.Enqueue("loop-cancelled"));
+            return WaitForCancellation(token);
+        });
+        consumer.Inner.ConsumeOneAsync(Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            events.Enqueue("drain");
+            return new ValueTask<ConsumeResult<string, string>?>((ConsumeResult<string, string>?)null);
+        });
+        var service = new TestConsumerService(consumer, ["topic-a"]);
+
+        await service.StartAsync(CancellationToken.None);
+        await WaitForSubscribeAsync(consumer.Inner);
+        await service.StopAsync(CancellationToken.None);
+
+        string[] order = [.. events];
+        await Assert.That(order[0]).IsEqualTo("stop-fetching");
+        await Assert.That(order[^2]).IsEqualTo("stop-fetching");
+        await Assert.That(order[^1]).IsEqualTo("drain");
     }
 
     [Test]

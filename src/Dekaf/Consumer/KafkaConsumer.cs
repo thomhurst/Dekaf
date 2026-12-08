@@ -1683,6 +1683,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     IConsumerOffsets,
     IConsumerRebalanceEventSource,
     IConsumerRecordOwnership<TKey, TValue>,
+    IConsumerFetchControl,
     IConsumerLoggerFactorySource,
     IConsumerOffsetStoreTimingConfiguration,
     IConsumerConfigurationInfo,
@@ -2190,6 +2191,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private int _closed;
     private volatile bool _initialized;
     private volatile bool _prefetchEnabled;
+    // Set by StopFetching, cleared when a streaming consume call starts. Read per fetch, not per record.
+    private int _fetchingStopped;
 
     // CancellationTokenSource pool to avoid allocations in hot paths
     private readonly CancellationTokenSourcePool _ctsPool;
@@ -4251,6 +4254,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // Start background prefetch if enabled (QueuedMinMessages > 1)
         bool prefetchEnabled = _options.QueuedMinMessages > 1;
         _prefetchEnabled = prefetchEnabled;
+        Volatile.Write(ref _fetchingStopped, 0);
         if (prefetchEnabled && !cancellationToken.IsCancellationRequested)
         {
             StartPrefetch();
@@ -4956,6 +4960,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // Start background prefetch if enabled (QueuedMinMessages > 1)
         bool prefetchEnabled = _options.QueuedMinMessages > 1;
         _prefetchEnabled = prefetchEnabled;
+        Volatile.Write(ref _fetchingStopped, 0);
         if (prefetchEnabled && !cancellationToken.IsCancellationRequested)
         {
             StartPrefetch();
@@ -5168,6 +5173,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // Start background prefetch if enabled (QueuedMinMessages > 1)
         bool prefetchEnabled = _options.QueuedMinMessages > 1;
         _prefetchEnabled = prefetchEnabled;
+        Volatile.Write(ref _fetchingStopped, 0);
         if (prefetchEnabled && !cancellationToken.IsCancellationRequested)
         {
             StartPrefetch();
@@ -5788,6 +5794,22 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         return true;
     }
 
+    private bool IsFetchingStopped => Volatile.Read(ref _fetchingStopped) != 0;
+
+    void IConsumerFetchControl.StopFetching()
+    {
+        // A full fence between this write and the enumeration below: a broker fetch that starts
+        // concurrently either is cancelled here or sees the flag after it registers.
+        Interlocked.Exchange(ref _fetchingStopped, 1);
+
+        // Without prefetch, only the caller's own consume call fetches, and its token stops it.
+        // A cancelled fetch is safe to drop: the fetch position advances only on publication.
+        if (_prefetchEnabled)
+        {
+            CancelActiveConsumeOperations();
+        }
+    }
+
     private void StartPrefetch()
     {
         if (Volatile.Read(ref _consumerDisposed) != 0 || Volatile.Read(ref _closed) != 0)
@@ -5849,6 +5871,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     if (PrefetchLoopControl.ShouldResetConsecutiveErrors(drained))
                     {
                         consecutiveErrors = 0;
+                    }
+
+                    if (IsFetchingStopped)
+                    {
+                        await Task.Delay(AllPartitionsPausedDelayMs, cancellationToken).ConfigureAwait(false);
+                        continue;
                     }
 
                     if (_assignmentSnapshot.Count == 0)
@@ -6147,7 +6175,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 ? cancellationToken.Register(static s => ((CancellationTokenSource)s!).Cancel(), consumeCts)
                 : default;
 
-            if (cancellationToken.IsCancellationRequested)
+            if (cancellationToken.IsCancellationRequested || IsFetchingStopped)
             {
                 consumeCts.Cancel();
             }
@@ -8149,7 +8177,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         bool prefetchEnabled = _options.QueuedMinMessages > 1;
         _prefetchEnabled = prefetchEnabled;
-        if (prefetchEnabled && !cancellationToken.IsCancellationRequested)
+        if (prefetchEnabled && !IsFetchingStopped && !cancellationToken.IsCancellationRequested)
         {
             StartPrefetch();
         }
@@ -8170,6 +8198,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
             if (_assignmentSnapshot.Count == 0)
             {
+                if (IsFetchingStopped)
+                {
+                    return null;
+                }
+
                 await DelayForForegroundPollAsync(100, cancellationToken).ConfigureAwait(false);
                 continue;
             }
@@ -8179,7 +8212,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 if (!await FillPendingFetchesForSingleConsumeAsync(prefetchEnabled, cancellationToken)
                     .ConfigureAwait(false))
                 {
-                    return null;
+                    return IsFetchingStopped && TryDequeuePendingEofResult(out ConsumeResult<TKey, TValue> bufferedEof)
+                        ? bufferedEof
+                        : null;
                 }
             }
 
@@ -8228,6 +8263,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     private async ValueTask<bool> FillPendingFetchesForSingleConsumeAsync(bool prefetchEnabled, CancellationToken cancellationToken)
     {
+        if (IsFetchingStopped && !_prefetchBuffer.HasDataAvailable())
+        {
+            return false;
+        }
+
         if (!prefetchEnabled)
         {
             await FetchRecordsAsync(cancellationToken).ConfigureAwait(false);
