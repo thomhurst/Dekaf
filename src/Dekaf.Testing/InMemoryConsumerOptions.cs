@@ -1,5 +1,6 @@
 using Dekaf.Consumer;
 using Dekaf.Protocol.Messages;
+using Dekaf.Retry;
 
 namespace Dekaf.Testing;
 
@@ -94,6 +95,12 @@ public sealed class InMemoryConsumerOptions
     /// Manual assignment does not invoke the listener.
     /// </remarks>
     public IRebalanceListener? RebalanceListener
+    {
+        get; init;
+    }
+
+    /// <summary>The builder's policy for hosted services. Set when a registered client is replaced.</summary>
+    internal IRetryPolicy? RetryPolicy
     {
         get; init;
     }

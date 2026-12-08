@@ -1,5 +1,6 @@
 using Dekaf.Consumer;
 using Dekaf.Protocol.Messages;
+using Dekaf.Retry;
 
 namespace Dekaf.Internal;
 
@@ -48,6 +49,11 @@ internal sealed class ConsumerRegistrationConfiguration
     }
 
     public required IsolationLevel IsolationLevel
+    {
+        get; init;
+    }
+
+    public required IRetryPolicy? RetryPolicy
     {
         get; init;
     }

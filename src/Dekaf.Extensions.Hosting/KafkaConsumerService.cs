@@ -54,7 +54,8 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
     /// <param name="consumer">The Kafka consumer instance.</param>
     /// <param name="logger">The logger instance.</param>
     /// <param name="deadLetterOptions">Optional dead letter queue configuration.</param>
-    /// <param name="retryPolicy">Optional retry policy for message processing failures.</param>
+    /// <param name="retryPolicy">Optional retry policy for message processing failures. Defaults to the policy
+    /// set with <c>WithRetryPolicy</c> on the consumer's builder.</param>
     /// <param name="serviceOptions">Optional shutdown and service behavior configuration.</param>
     protected KafkaConsumerService(
         IKafkaConsumer<TKey, TValue> consumer,
@@ -72,7 +73,8 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
     /// <param name="consumer">The Kafka consumer instance.</param>
     /// <param name="logger">The logger instance.</param>
     /// <param name="deadLetterOptions">Optional dead letter queue configuration.</param>
-    /// <param name="retryPolicy">Optional retry policy for message processing failures.</param>
+    /// <param name="retryPolicy">Optional retry policy for message processing failures. Defaults to the policy
+    /// set with <c>WithRetryPolicy</c> on the consumer's builder.</param>
     /// <param name="serviceOptions">Optional shutdown and service behavior configuration.</param>
     /// <param name="deadLetterPolicy">Optional custom routing policy. Defaults to
     /// <see cref="DefaultDeadLetterPolicy{TKey, TValue}"/> built from <paramref name="deadLetterOptions"/>.
@@ -97,7 +99,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
         _fetchControl = consumer as IConsumerFetchControl;
         _logger = logger;
         _deadLetterOptions = deadLetterOptions;
-        _retryPolicy = retryPolicy;
+        _retryPolicy = retryPolicy ?? (consumer as IProcessingRetryPolicySource)?.RetryPolicy;
         _retryTopicOptions = deadLetterOptions?.RetryTopics;
         _serviceOptions = serviceOptions ?? new KafkaConsumerServiceOptions();
         ArgumentOutOfRangeException.ThrowIfLessThan(_serviceOptions.PollRetryBackoff, TimeSpan.FromMilliseconds(1));

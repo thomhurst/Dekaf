@@ -64,6 +64,41 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
 
     [Test]
     [Timeout(90_000)]
+    public async Task Consumer_BuilderRetryPolicy_RetriesFailedRecordInPlace(CancellationToken cancellationToken)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        await using Producer.IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync(cancellationToken);
+        for (int index = 0; index < 3; index++)
+        {
+            await producer.ProduceAsync(topic, "key", $"value-{index}", cancellationToken);
+        }
+
+        IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId($"hosted-builder-retry-{Guid.NewGuid():N}")
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithRetryPolicy(new ImmediateRetryPolicy(retries: 2))
+            .BuildAsync(cancellationToken);
+        // Redelivery would wait an hour, so only the policy's in-place retries can finish the record.
+        var service = new RedeliveringConsumerService(consumer, topic, failuresBeforeSuccess: 2, expected: 3,
+            pollRetryBackoff: TimeSpan.FromHours(1));
+        await service.StartAsync(cancellationToken);
+        try
+        {
+            await service.Completed.Task.WaitAsync(cancellationToken);
+            await Assert.That(service.Successes).IsEquivalentTo(["value-0", "value-1", "value-2"]);
+            await Assert.That(service.Attempts["value-1"]).IsEqualTo(3);
+        }
+        finally
+        {
+            await service.StopAsync(cancellationToken);
+            await service.DisposeAsync();
+        }
+    }
+
+    [Test]
+    [Timeout(90_000)]
     public async Task Consumer_StopDuringRedeliveryBackoff_OnDeliveryManualCommit_DoesNotCommitPastFailedRecord(
         CancellationToken cancellationToken)
     {
@@ -335,6 +370,39 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
     [Timeout(90_000)]
     [Category("ShareConsumer")]
     [SupportsKafka(420)]
+    public async Task ShareConsumer_BuilderRetryPolicy_RetriesFailedRecordInPlace(CancellationToken cancellationToken)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        await using Producer.IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync(cancellationToken);
+        await producer.ProduceAsync(topic, "key", "value", cancellationToken);
+
+        IKafkaShareConsumer<string, string> consumer = Kafka.CreateShareConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId($"hosted-share-builder-retry-{Guid.NewGuid():N}")
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit)
+            .WithRetryPolicy(new ImmediateRetryPolicy(retries: 2))
+            .Build();
+        var service = new InPlaceRetryShareConsumerService(consumer, topic);
+        await service.StartAsync(cancellationToken);
+        try
+        {
+            // The third attempt is still the first delivery: the record was not released in between.
+            await Assert.That(await service.SucceededAttempt.Task.WaitAsync(cancellationToken)).IsEqualTo(3);
+            await Assert.That(service.DeliveryCounts).IsEquivalentTo([1, 1, 1]);
+        }
+        finally
+        {
+            await service.StopAsync(cancellationToken);
+            await service.DisposeAsync();
+        }
+    }
+
+    [Test]
+    [Timeout(90_000)]
+    [Category("ShareConsumer")]
+    [SupportsKafka(420)]
     public async Task ShareConsumer_DefaultDisposition_ReleasesAndReprocessesWithoutStopping(CancellationToken cancellationToken)
     {
         string topic = await KafkaContainer.CreateTestTopicAsync();
@@ -525,6 +593,34 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
             MessageFailureDisposition disposition = await base.GetFailureDispositionAsync(context, cancellationToken);
             FailureResolved.TrySetResult();
             return disposition;
+        }
+    }
+
+    /// <summary>Fails the first two attempts and records the delivery count of each attempt.</summary>
+    private sealed class InPlaceRetryShareConsumerService(IKafkaShareConsumer<string, string> consumer, string topic)
+        : KafkaShareConsumerService<string, string>(consumer, NullLogger.Instance,
+            serviceOptions: new KafkaShareConsumerServiceOptions { DrainOnShutdown = false })
+    {
+        public ConcurrentQueue<int> DeliveryCounts
+        {
+            get;
+        } = new();
+        public TaskCompletionSource<int> SucceededAttempt
+        {
+            get;
+        } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        protected override IEnumerable<string> Topics => [topic];
+
+        protected override ValueTask ProcessAsync(ShareConsumeResult<string, string> result, CancellationToken cancellationToken)
+        {
+            DeliveryCounts.Enqueue(result.DeliveryCount);
+            if (DeliveryCounts.Count <= 2)
+            {
+                throw new InvalidOperationException("Transient handler failure.");
+            }
+
+            SucceededAttempt.TrySetResult(DeliveryCounts.Count);
+            return ValueTask.CompletedTask;
         }
     }
 

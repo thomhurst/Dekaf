@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Dekaf.Consumer;
 using Dekaf.Errors;
+using Dekaf.Retry;
 using Dekaf.Serialization;
 using Dekaf.ShareConsumer;
 using Dekaf.Telemetry;
@@ -10,7 +11,7 @@ namespace Dekaf.Testing;
 /// <summary>
 /// In-memory <see cref="IKafkaShareConsumer{TKey,TValue}"/> backed by an <see cref="InMemoryKafkaCluster"/>.
 /// </summary>
-public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TKey, TValue>, IApplicationTelemetryShareConsumer, IShareConsumerConfiguration, IInMemoryShareConsumerSubscription
+public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TKey, TValue>, IApplicationTelemetryShareConsumer, IShareConsumerConfiguration, IInMemoryShareConsumerSubscription, IProcessingRetryPolicySource
 {
     private readonly object _gate = new();
     private readonly InMemoryKafkaCluster _cluster;
@@ -244,6 +245,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
     public string? MemberId => _memberId;
     public int? AcquisitionLockTimeoutMs => null;
     ShareAcknowledgementMode IShareConsumerConfiguration.AcknowledgementMode => _options.AcknowledgementMode;
+    IRetryPolicy? IProcessingRetryPolicySource.RetryPolicy => _options.RetryPolicy;
 
     public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
     {

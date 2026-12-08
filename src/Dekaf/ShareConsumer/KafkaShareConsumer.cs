@@ -32,6 +32,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
     IKafkaShareBatchConsumer<TKey, TValue>,
     IApplicationTelemetryShareConsumer,
     IShareConsumerConfiguration,
+    IProcessingRetryPolicySource,
     IHostedShareConsumer,
     IRawShareRecordAccessor,
     IKafkaClientInstanceIdentity,

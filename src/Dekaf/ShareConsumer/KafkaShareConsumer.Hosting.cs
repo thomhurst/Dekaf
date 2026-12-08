@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using Dekaf.Networking;
 using Dekaf.Protocol;
+using Dekaf.Retry;
 
 namespace Dekaf.ShareConsumer;
 
@@ -110,6 +111,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     private System.Buffers.ArrayBufferWriter<byte>? _rawBuffer;
 
     public ShareAcknowledgementMode AcknowledgementMode => _options.AcknowledgementMode;
+    IRetryPolicy? IProcessingRetryPolicySource.RetryPolicy => _options.RetryPolicy;
 
     void IRawShareRecordAccessor.EnableRawRecordTracking()
     {

@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Dekaf.Consumer;
 using Dekaf.Errors;
 using Dekaf.Internal;
+using Dekaf.Retry;
 using Dekaf.Serialization;
 using Dekaf.Telemetry;
 
@@ -23,7 +24,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     IConsumerBatchOffsetStore,
     IConsumerOffsetStoreTimingConfiguration,
     IInMemoryConsumerSubscription,
-    IConsumerFetchControl
+    IConsumerFetchControl,
+    IProcessingRetryPolicySource
 {
     // Position of a partition without a committed offset under AutoOffsetReset.None.
     private const long NoStartPosition = -3;
@@ -441,6 +443,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     bool IConsumerCommitConfiguration.EnableAutoOffsetStore => _options.EnableAutoOffsetStore;
 
     bool IConsumerCommitConfiguration.HasConsumerGroup => _groupId is not null;
+
+    IRetryPolicy? IProcessingRetryPolicySource.RetryPolicy => _options.RetryPolicy;
 
     bool IConsumerOffsetStoreTimingConfiguration.StoresOffsetsOnDelivery =>
         _options.EnableAutoOffsetStore &&

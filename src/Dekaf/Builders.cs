@@ -3495,6 +3495,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
             EnableAutoOffsetStore = _enableAutoOffsetStore,
             OffsetStoreTiming = _offsetStoreTiming,
             IsolationLevel = _isolationLevel,
+            RetryPolicy = _retryPolicy,
             RebalanceListeners = listeners,
             Topics = [.. _topicsToSubscribe],
             TopicPattern = _topicPatternToSubscribe
@@ -3524,7 +3525,9 @@ public sealed class ConsumerBuilder<TKey, TValue>
     }
 
     /// <summary>
-    /// Sets the application-level retry policy for message processing in hosted consumer services.
+    /// Sets the policy that a hosted consumer service uses to retry a message in place when processing fails.
+    /// A policy passed to the service's constructor takes precedence. The consumer itself does not use
+    /// the policy, so it has no effect on fetching or on messages that you consume without a hosted service.
     /// </summary>
     /// <param name="retryPolicy">The retry policy to use.</param>
     public ConsumerBuilder<TKey, TValue> WithRetryPolicy(IRetryPolicy retryPolicy)
@@ -4910,6 +4913,12 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
         return this;
     }
 
+    /// <summary>
+    /// Sets the policy that a hosted share consumer service uses to retry a message in place when processing fails.
+    /// A policy passed to the service's constructor takes precedence. The consumer itself does not use
+    /// the policy, so it has no effect on fetching or on messages that you consume without a hosted service.
+    /// </summary>
+    /// <param name="retryPolicy">The retry policy to use.</param>
     public ShareConsumerBuilder<TKey, TValue> WithRetryPolicy(IRetryPolicy retryPolicy)
     {
         _retryPolicy = retryPolicy;

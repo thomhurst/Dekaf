@@ -522,7 +522,9 @@ public sealed class ShareConsumerOptions
     } = 120000;
 
     /// <summary>
-    /// Custom retry policy for transient errors.
+    /// Application-level retry policy for message processing in hosted share consumer services.
+    /// The service uses it to decide the delays between retries, unless its constructor received a policy.
+    /// The consumer itself does not use it.
     /// </summary>
     public IRetryPolicy? RetryPolicy
     {

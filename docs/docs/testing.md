@@ -163,7 +163,7 @@ An explicit policy applies to every member of the group and does not rewind init
 The most recently configured explicit policy applies to partitions that have not yet been initialized.
 Leaving the policy null preserves the group's existing policy.
 
-`AddDekafInMemory` preserves the group ID, reset policy and `SubscribeTo` topics configured through
+`AddDekafInMemory` preserves the group ID, reset policy, retry policy and `SubscribeTo` topics configured through
 `ShareConsumerBuilder`, including keyed and hosted registrations. The share consumer is subscribed when
 it is resolved from the container. Builder registrations still require
 bootstrap servers and a group ID, even though the in-memory client does not connect to a broker.
@@ -193,6 +193,7 @@ Consumers registered with `AddConsumer` or `AddConsumerService` keep these build
 - the offset reset policy and its duration
 - the offset commit mode, automatic offset storage and offset store timing
 - the isolation level
+- the retry policy for hosted services
 - listeners added with `WithRebalanceListener(IRebalanceListener)` and `AddRebalanceListener`
 
 Other builder settings, including deserializers and `IConsumerAwareRebalanceListener`, are not used. A consumer with a configured subscription joins its group when it is resolved from the container.
