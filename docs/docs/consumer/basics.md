@@ -291,6 +291,64 @@ When pause wins the final delivery check after deserialization or interceptor ex
 Dekaf replays the suppressed record after resume. Deserializers and consume interceptors
 must tolerate running more than once for that record.
 
+## Using a Consumer from Several Threads
+
+A consumer supports one read at a time. Only some calls are safe from another thread while a read
+is pending, which means that `ConsumeOneAsync`, or the next step of an `await foreach` over a
+consume method, has not completed.
+
+| | Calls |
+|---|---|
+| Safe during a read | `Pause`, `Resume`, `StoreOffset`, `StoreOffsets`, `CommitAsync(offsets)`, `GetCommittedOffsetAsync`, `GetCommittedOffsetsAsync`, `GetOffsetsForTimesAsync`, `GetWatermarkOffsets`, `QueryWatermarkOffsetsAsync`, and properties such as `Assignment` and `Paused` |
+| Safe during a read in auto-commit mode only | `GetCurrentLag`, `QueryCurrentLagAsync` |
+| Not safe during a read | Another read, `Subscribe`, `SubscribePattern`, `Unsubscribe`, `Assign`, `Unassign`, `IncrementalAssign`, `IncrementalUnassign`, `Seek`, `SeekToBeginning`, `SeekToEnd`, `SeekToTailAsync`, `GetPosition`, `CommitAsync()` without offsets, `CloseAsync`, `DisposeAsync` |
+
+The unsafe calls use the fetched records that the read uses, so the read can throw
+`ObjectDisposedException` or `InvalidOperationException`.
+
+The body of an `await foreach` loop runs between reads, so it can make any of these calls except
+another read. Await the call before the next iteration.
+
+To make an unsafe call from another thread, such as a change to the assignment, cancel the read,
+wait for it to end, make the call, and start a new read:
+
+```csharp
+var readCts = new CancellationTokenSource();
+var reading = ReadAsync(readCts.Token);
+
+// Later, from another thread: end the read first.
+readCts.Cancel();
+await reading;
+readCts.Dispose();
+
+consumer.Partitions.IncrementalUnassign([new TopicPartition("my-topic", 0)]);
+
+readCts = new CancellationTokenSource();
+reading = ReadAsync(readCts.Token);
+
+async Task ReadAsync(CancellationToken readToken)
+{
+    try
+    {
+        await foreach (var message in consumer.ConsumeAsync(readToken))
+        {
+            await ProcessAsync(message);
+        }
+    }
+    catch (OperationCanceledException) when (readToken.IsCancellationRequested)
+    {
+        // The read was cancelled to change the assignment.
+    }
+}
+```
+
+Records that were fetched but not delivered stay in the consumer, and the new read returns them if
+their partition is still assigned.
+
+[Rebalance callbacks](consumer-groups.md#calls-from-a-callback-during-a-read) can run while a read
+is pending. Every call on `IRebalanceConsumer` is safe there, and so are the same calls on the
+consumer itself. The other unsafe calls in the table stay unsafe in a callback.
+
 ## Batch offset checkpoints
 
 Typed `ConsumeBatchAsync` and raw `ConsumeRawBatchAsync` batches expose

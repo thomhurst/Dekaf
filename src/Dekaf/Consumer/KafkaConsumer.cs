@@ -169,13 +169,33 @@ internal sealed class PendingFetchData : IDisposable
     /// Inspired by librdkafka's batch-level position tracking.
     /// </summary>
     /// <remarks>
-    /// Thread-safety: Not required. PendingFetchData is consumed sequentially by the single
-    /// consumer poll loop thread. Each instance handles one partition's fetch response.
+    /// Written only by the read that owns this fetch. A rebalance callback can read it meanwhile
+    /// (see <see cref="IsStillInUse"/>), so a 32-bit process must not tear it. The JIT removes the
+    /// size check: a 64-bit process uses a plain load and store.
     /// </remarks>
     public long LastYieldedOffset
     {
-        get; private set;
-    } = -1;
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get
+        {
+            return IntPtr.Size == 8 ? _lastYieldedOffset : Interlocked.Read(ref _lastYieldedOffset);
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private set
+        {
+            if (IntPtr.Size == 8)
+            {
+                _lastYieldedOffset = value;
+            }
+            else
+            {
+                Interlocked.Exchange(ref _lastYieldedOffset, value);
+            }
+        }
+    }
+
+    private long _lastYieldedOffset = -1;
+
     public int LastYieldedLeaderEpoch
     {
         get; private set;
@@ -696,6 +716,16 @@ internal sealed class PendingFetchData : IDisposable
         ownershipStart = ReadGeneration(ref _ownershipStart);
         return (int)fetchGeneration == headerGeneration
                && Volatile.Read(ref _headerGeneration) == headerGeneration;
+    }
+
+    /// <summary>
+    /// Whether values read from this fetch on another thread since <paramref name="headerGeneration"/>
+    /// was read belong to that use: it was not disposed, and so not reset or reused, meanwhile.
+    /// </summary>
+    internal bool IsStillInUse(int headerGeneration)
+    {
+        Interlocked.MemoryBarrier();
+        return Volatile.Read(ref _disposed) == 0 && HeaderGeneration == headerGeneration;
     }
 
     private static void WriteGeneration(ref long field, long value)
@@ -1644,10 +1674,12 @@ internal static class ConsumerFetchPools
 /// Kafka consumer implementation.
 /// </summary>
 /// <remarks>
-/// <para><b>Thread-safety:</b> User-facing API methods (<see cref="ConsumeAsync"/>,
-/// <see cref="Subscribe(string[])"/>, <see cref="Assign(TopicPartition[])"/>, <see cref="Seek"/>,
-/// <see cref="CommitAsync(CancellationToken)"/>, etc.) are NOT thread-safe and must be called from
-/// a single application thread. For parallel consumption, use multiple consumers in a consumer group.</para>
+/// <para><b>Thread-safety:</b> One read at a time. Methods that use the fetched records
+/// (<see cref="ConsumeAsync"/>, <see cref="Subscribe(string[])"/>, <see cref="Assign(TopicPartition[])"/>,
+/// <see cref="Seek"/>, <see cref="CommitAsync(CancellationToken)"/>, etc.) are NOT thread-safe and must
+/// not run while a read is pending. <see cref="IKafkaConsumer{TKey,TValue}"/>,
+/// <see cref="IConsumerPartitions"/> and <see cref="IConsumerPositions"/> list the calls that can.
+/// For parallel consumption, use multiple consumers in a consumer group.</para>
 /// <para>However, internal background tasks run concurrently with the user thread:</para>
 /// <list type="bullet">
 ///   <item><description><b>Prefetch loop</b> (<see cref="PrefetchLoopAsync"/>): Runs on a background
@@ -2049,6 +2081,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     // here preserves its iterator, pooled storage, offsets, and per-partition order.
     private readonly Queue<PendingFetchData> _pausedPendingFetches = new();
     private readonly Queue<PendingFetchData> _pendingFetchScratch = new();
+    // The head of _pendingFetches, for a rebalance callback that reads a position while the
+    // application reads. Written by the queue's owner when the head changes, never per record.
+    private PendingFetchData? _headFetch;
     // Reused by the consume loop to rewind a skipped batch without allocating a set.
     private readonly HashSet<TopicPartition> _skippedBatchPartitions = [];
     // Partitions whose skipped batch could not be released. Their fetches wait in
@@ -2112,6 +2147,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     // Keep newer marker evidence until an in-flight topic-identity reset validates it.
     private readonly HashSet<TopicPartition> _topicIdentityResetPartitions = [];
     private readonly ConcurrentDictionary<TopicPartition, (long EndOffset, int Epoch)> _pendingDivergingEpochResets = new();
+    // Seeks made while another flow may own the fetch queues (from a rebalance callback, or by
+    // assignment sync on the prefetch loop). The position changes at once; the owner of the queues
+    // discards the old records at its next fetch clear and sets the position again, because it may
+    // have written the old records' progress meanwhile. Same lifetime as a diverging epoch reset:
+    // a later clear of the partition (seek, revocation, assignment change) drops it. Changed under
+    // _coordinatorRevokedPartitionsPendingFetchClearLock.
+    private readonly ConcurrentDictionary<TopicPartition, TopicPartitionOffset> _pendingCallbackSeeks = new();
     private long _pendingFetchClearVersion;
     private int _stagedDivergingEpochResetBatches;
     private int _coordinatorRevokedPartitionsPendingFetchClearMarkerPresent;
@@ -5685,6 +5727,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         _heldSkippedPartitions.Add(_pendingFetches.Peek().TopicPartition);
         _heldSkippedFetches.Enqueue(_pendingFetches.Dequeue());
+        PublishHeadFetch();
     }
 
     /// <summary>
@@ -5701,6 +5744,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
 
         _heldSkippedFetches.Enqueue(_pendingFetches.Dequeue());
+        PublishHeadFetch();
         return true;
     }
 
@@ -5738,6 +5782,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             _pendingFetches.Enqueue(held);
         }
+
+        PublishHeadFetch();
     }
 
     /// <summary>
@@ -6677,6 +6723,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // Preserve only records already delivered; filtered/control offsets from the stale
         // response must not overwrite the replacement position.
         bool includeFilteredProgress = !HasPendingFetchClear(pending.TopicPartition);
+        if (!includeFilteredProgress && _pendingCallbackSeeks.ContainsKey(pending.TopicPartition))
+        {
+            // A callback moved the partition: the old records' progress must not replace its seek.
+            return false;
+        }
+
         if (!TryGetConsumedPosition(
                 pending,
                 out TopicPartition tp,
@@ -9946,7 +9998,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             // Read before staging: offsets staged under a membership that a fence and rejoin
             // replace before the send are rejected rather than sent under the new member's identity.
             int membershipVersion = coordinator.MembershipVersion;
-            StageExplicitCommitOffsets();
+            // A callback can run while the application reads or processes a record: it commits what
+            // is stored, and neither touches the fetched records nor vouches for the record in
+            // process. The partitions it revokes are not committed here either way (IsOwnedForCommit).
+            if (!coordinator.IsInsideRebalanceCallback)
+            {
+                ApplyPendingCallbackSeeks();
+                StageExplicitCommitOffsets();
+            }
 
             await CommitStoredOffsetsAsync(
                     partitions: null,
@@ -9971,6 +10030,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// </summary>
     private async ValueTask<bool> CommitProvenOffsetsAsync(CancellationToken cancellationToken)
     {
+        ApplyPendingCallbackSeeks();
         if (_pendingFetches.Count > 0)
         {
             FlushConsumedPositions(_pendingFetches.Peek());
@@ -10860,6 +10920,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return GetAssignedCallbackPosition(coordinator, partition);
         }
 
+        if (_coordinator is { IsInsideRebalanceCallback: true }
+            || _pendingCallbackSeeks.ContainsKey(partition))
+        {
+            return GetPositionWithoutCaching(partition);
+        }
+
         if (TryGetActiveConsumedPosition(partition, out long activePosition, out int leaderEpoch))
         {
             // Materialize the snapshot into _positions for consistency, but do NOT stage it
@@ -10875,9 +10941,59 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     private long? GetPositionWithoutCaching(TopicPartition partition)
     {
+        if (_pendingCallbackSeeks.TryGetValue(partition, out TopicPartitionOffset seek))
+        {
+            return seek.Offset;
+        }
+
+        // With automatic commits the active position is a snapshot any thread can read. Otherwise
+        // it comes from the head fetch, which a callback must not take from the queue.
+        if (_options.OffsetCommitMode != OffsetCommitMode.Auto
+            && _coordinator is { IsInsideRebalanceCallback: true })
+        {
+            return TryObserveHeadFetchPosition(partition, out long observedPosition)
+                ? observedPosition
+                : _positions.TryGetValue(partition, out long flushedPosition) ? flushedPosition : null;
+        }
+
         return TryGetActiveConsumedPosition(partition, out long activePosition, out _)
             ? activePosition
             : _positions.TryGetValue(partition, out long position) ? position : null;
+    }
+
+    /// <summary>
+    /// The consumed position of the head fetch, read without touching the queue that the
+    /// application's read owns. False when the head fetch is another partition's or has delivered
+    /// nothing: the consumed position is then in <see cref="_positions"/>, where the owner writes it
+    /// before it removes a fetch. Control plane.
+    /// </summary>
+    private bool TryObserveHeadFetchPosition(TopicPartition partition, out long position)
+    {
+        var spinner = new SpinWait();
+        while (Volatile.Read(ref _headFetch) is { } head)
+        {
+            int generation = head.HeaderGeneration;
+            if (ReferenceEquals(Volatile.Read(ref _headFetch), head))
+            {
+                bool found = TryGetConsumedPosition(head, out TopicPartition headPartition, out position, out _)
+                    && headPartition.Equals(partition);
+                if (head.IsStillInUse(generation))
+                {
+                    return found;
+                }
+            }
+
+            if (spinner.NextSpinWillYield)
+            {
+                // The owner is discarding the head fetch; it has no position to report.
+                break;
+            }
+
+            spinner.SpinOnce();
+        }
+
+        position = 0;
+        return false;
     }
 
     internal long? GetRebalancePosition(TopicPartition partition)
@@ -11039,7 +11155,57 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         lock (_coordinatorRevokedPartitionsPendingFetchClearLock)
         {
             ThrowIfSnapshotOperationActive();
-            SeekLocked(offset);
+            if (_coordinator is { IsInsideRebalanceCallback: true })
+            {
+                SeekWithoutQueueOwnershipLocked(offset);
+            }
+            else
+            {
+                SeekLocked(offset);
+                return;
+            }
+        }
+
+        _prefetchBuffer.SignalReader();
+    }
+
+    /// <summary>
+    /// Moves a partition from a flow that does not own the fetch queues: the position changes now,
+    /// and the owner discards the partition's queued records before it delivers another one (see
+    /// <see cref="_pendingCallbackSeeks"/>). Until then nothing is fetched for the partition. Caller
+    /// holds <c>_coordinatorRevokedPartitionsPendingFetchClearLock</c>.
+    /// </summary>
+    private void SeekWithoutQueueOwnershipLocked(TopicPartitionOffset offset)
+    {
+        var partition = new TopicPartition(offset.Topic, offset.Partition);
+        _pendingDivergingEpochResets.TryRemove(partition, out _);
+        _pendingCallbackSeeks[partition] = offset;
+        InvalidateFetchesForPartitionsLocked([partition]);
+        StagePendingFetchClear(partition);
+        ClearActiveConsumedPosition(partition);
+        SetExplicitPosition(partition, offset, dirty: true);
+    }
+
+    /// <summary>
+    /// Applies the seeks callbacks made, for an owner of the fetch queues that is about to use the
+    /// queued records' progress outside a read. Control plane.
+    /// </summary>
+    private void ApplyPendingCallbackSeeks()
+    {
+        if (Volatile.Read(ref _coordinatorRevokedPartitionsPendingFetchClearMarkerPresent) == 0)
+        {
+            return;
+        }
+
+        lock (_coordinatorRevokedPartitionsPendingFetchClearLock)
+        {
+            foreach (KeyValuePair<TopicPartition, TopicPartitionOffset> seek in _pendingCallbackSeeks)
+            {
+                // Clearing the partition's fetches also removes the entry. The early return above
+                // cannot miss one: a callback seek sets the marker under this lock, and the owner
+                // clears the marker only after it applied or dropped the seek.
+                SeekLocked(seek.Value);
+            }
         }
     }
 
@@ -11101,16 +11267,31 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         lock (_coordinatorRevokedPartitionsPendingFetchClearLock)
         {
             ThrowIfSnapshotOperationActive();
-            ClearFetchBufferForPartitions(partitions, stagePendingClear: true);
-
-            foreach (TopicPartition partition in partitions)
+            if (_coordinator is { IsInsideRebalanceCallback: true })
             {
-                ClearLastConsumedLeaderEpoch(partition);
-                SetPosition(partition, sentinel, dirty: true);
-                SetFetchPosition(partition, sentinel);
-                _eofEmitted.TryRemove(partition, out _);
+                foreach (TopicPartition partition in partitions)
+                {
+                    SeekWithoutQueueOwnershipLocked(
+                        new TopicPartitionOffset(partition.Topic, partition.Partition, sentinel));
+                }
+            }
+            else
+            {
+                ClearFetchBufferForPartitions(partitions, stagePendingClear: true);
+
+                foreach (TopicPartition partition in partitions)
+                {
+                    ClearLastConsumedLeaderEpoch(partition);
+                    SetPosition(partition, sentinel, dirty: true);
+                    SetFetchPosition(partition, sentinel);
+                    _eofEmitted.TryRemove(partition, out _);
+                }
+
+                return;
             }
         }
+
+        _prefetchBuffer.SignalReader();
     }
 
     /// <summary>
@@ -11357,7 +11538,22 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         && EndConsumeOneFetchUse(pending);
     }
 
+    /// <summary>Publishes the head of the queue after its owner changed it. Per fetch, never per record.</summary>
+    private void PublishHeadFetch()
+    {
+        Volatile.Write(ref _headFetch, _pendingFetches.Count > 0 ? _pendingFetches.Peek() : null);
+    }
+
     private void EnqueuePendingFetch(PendingFetchData pending)
+    {
+        EnqueuePendingFetchCore(pending);
+        if (_pendingFetches.Count == 1)
+        {
+            PublishHeadFetch();
+        }
+    }
+
+    private void EnqueuePendingFetchCore(PendingFetchData pending)
     {
         // Route from the foreground-applied snapshot, not the concurrently published one.
         // A publication that splits a multi-item drain is reconciled afterward as one ordered
@@ -11375,6 +11571,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     }
 
     private PendingFetchData DequeuePendingFetch()
+    {
+        PendingFetchData pending = DequeuePendingFetchCore();
+        PublishHeadFetch();
+        return pending;
+    }
+
+    private PendingFetchData DequeuePendingFetchCore()
     {
         PendingFetchData pending = _pendingFetches.Dequeue();
         Interlocked.Decrement(ref _pendingFetchDepth);
@@ -11397,6 +11600,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         FlushConsumedPositions(pending);
         _pausedPendingFetches.Enqueue(_pendingFetches.Dequeue());
+        PublishHeadFetch();
     }
 
     /// <summary>
@@ -11500,6 +11704,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
         }
 
+        PublishHeadFetch();
         _deliveryPausedSnapshot = paused;
         _observedPausedSnapshotVersion = pausedSnapshotVersion;
     }
@@ -11648,6 +11853,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             InvalidateAllFetchesLocked();
             _pendingDivergingEpochResets.Clear();
+            _pendingCallbackSeeks.Clear();
             // With the epochs: a backoff installed after this lock belongs to the new epoch and
             // stays. Error claims are released by the items that hold them, as they are drained.
             ClearFetchBackoffs(partitions: null);
@@ -11658,6 +11864,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         LeaveCommitSnapshot? leaveCapture = Volatile.Read(ref _leaveFetchCapture);
 
         // Dispose and clear pending fetches to release pooled memory
+        Volatile.Write(ref _headFetch, null);
         while (_pendingFetches.TryDequeue(out PendingFetchData? pending))
         {
             Interlocked.Decrement(ref _pendingFetchDepth);
@@ -11756,6 +11963,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 foreach (TopicPartition partition in removeSet)
                 {
                     _pendingDivergingEpochResets.TryRemove(partition, out _);
+                    _pendingCallbackSeeks.TryRemove(partition, out _);
                 }
             }
         }
@@ -11766,14 +11974,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         for (int i = 0; i < count; i++)
         {
-            PendingFetchData pending = DequeuePendingFetch();
+            PendingFetchData pending = DequeuePendingFetchCore();
 
             // Check if this partition should be kept
             // Build TopicPartition inline for the Contains check
             if (!removeSet.Contains(pending.TopicPartition))
             {
                 // Keep this item by re-enqueueing it
-                EnqueuePendingFetch(pending);
+                EnqueuePendingFetchCore(pending);
             }
             else
             {
@@ -11786,6 +11994,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 DisposeQueuedFetch(pending);
             }
         }
+
+        // Once, after the rotation: a kept head stays published throughout it.
+        PublishHeadFetch();
 
         count = _heldSkippedFetches.Count;
         for (int i = 0; i < count; i++)
@@ -11897,6 +12108,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 }
 
                 _pendingDivergingEpochResets.TryRemove(partition, out _);
+                _pendingCallbackSeeks.TryRemove(partition, out _);
                 SetPendingFetchClearMarkerLocked(
                     partition,
                     PendingFetchClearMarkerSource.CoordinatorRevocation);
@@ -12040,7 +12252,24 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // Keep partitions marked while clearing. Background prefetches use this
         // marker to avoid advancing positions for data that will be discarded.
         LogTruncationException? logTruncationException = ApplyPendingDivergingEpochResets(partitionsToRemove);
+        List<TopicPartitionOffset>? callbackSeeks = null;
+        foreach (TopicPartition partition in partitionsToRemove)
+        {
+            if (_pendingCallbackSeeks.TryGetValue(partition, out TopicPartitionOffset seek)
+                && IsCurrentlyAssigned(partition))
+            {
+                (callbackSeeks ??= []).Add(seek);
+            }
+        }
+
         ClearFetchBufferForPartitions(partitionsToRemove);
+        if (callbackSeeks is not null)
+        {
+            foreach (TopicPartitionOffset seek in callbackSeeks)
+            {
+                SetExplicitPosition(new TopicPartition(seek.Topic, seek.Partition), seek, dirty: true);
+            }
+        }
 
         foreach (TopicPartition partition in partitionsToRemove)
         {
@@ -14023,24 +14252,21 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return;
         }
 
-        // Keep invalidation, buffer drain, and position replacement atomic with prefetch publication.
-        // The immediate path can run after this partition has already prefetched records.
+        // Keep invalidation and position replacement atomic with prefetch publication. This runs in
+        // a callback or in assignment sync, which the prefetch loop also runs, so it does not own
+        // the fetch queues.
         lock (_coordinatorRevokedPartitionsPendingFetchClearLock)
         {
-            ClearFetchBufferForPartitions([partition]);
-
-            if (offset.LeaderEpoch >= 0)
+            if (_fetchPositions.ContainsKey(partition)
+                || _coordinatorRevokedPartitionsPendingFetchClear.ContainsKey(partition))
             {
-                SetLastConsumedLeaderEpoch(partition, offset.LeaderEpoch);
+                SeekWithoutQueueOwnershipLocked(offset);
             }
             else
             {
-                ClearLastConsumedLeaderEpoch(partition);
+                // Never fetched under this assignment, so no queue holds its records.
+                SetExplicitPosition(partition, offset, dirty: true);
             }
-
-            SetPosition(partition, offset.Offset, dirty: true);
-            SetFetchPosition(partition, offset.Offset);
-            _eofEmitted.TryRemove(partition, out _);
         }
     }
 
@@ -17992,6 +18218,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         ClearAssignmentAfterClose();
 
         // Step 10: Clear pending fetch data and dispose to release pooled memory
+        Volatile.Write(ref _headFetch, null);
         while (_pendingFetches.TryDequeue(out PendingFetchData? pending))
         {
             Interlocked.Decrement(ref _pendingFetchDepth);
@@ -18450,6 +18677,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         _ctsPool.Dispose();
 
         // Clear and dispose any pending fetch data to release pooled memory
+        Volatile.Write(ref _headFetch, null);
         while (_pendingFetches.TryDequeue(out PendingFetchData? pending))
         {
             Interlocked.Decrement(ref _pendingFetchDepth);

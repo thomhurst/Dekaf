@@ -16,6 +16,8 @@ namespace Dekaf.Consumer;
 /// using the view after the callback completes throws <see cref="InvalidOperationException"/>.
 /// Consumption, lifecycle, subscription, and assignment mutation operations are deliberately
 /// absent so callbacks cannot recursively poll or change group membership.
+/// A callback can run while the application reads or processes a record. Every call on this
+/// interface is safe then.
 /// </remarks>
 public interface IRebalanceConsumer
 {
@@ -56,6 +58,13 @@ public interface IRebalanceConsumer
     }
 
     /// <summary>Commits all currently stored offsets.</summary>
+    /// <remarks>
+    /// Does not include a record that the application is still processing, the records of a fetch
+    /// that it has only partly read, or the partitions that a rebalance is revoking. Use
+    /// <see cref="CommitAsync(IEnumerable{TopicPartitionOffset}, CancellationToken)"/> for those.
+    /// When the application ended the group membership, it commits the departing partitions' offsets
+    /// instead.
+    /// </remarks>
     ValueTask CommitAsync(CancellationToken cancellationToken = default);
 
     /// <summary>Commits the specified offsets.</summary>
@@ -78,6 +87,10 @@ public interface IRebalanceConsumer
     long? GetPosition(TopicPartition partition);
 
     /// <summary>Seeks to a specific offset.</summary>
+    /// <remarks>
+    /// A pending read discards the records it fetched earlier before it returns the next one. A
+    /// record that the read is already returning can still arrive.
+    /// </remarks>
     void Seek(TopicPartitionOffset offset);
 
     /// <summary>Seeks partitions to their beginning (the log start offset).</summary>

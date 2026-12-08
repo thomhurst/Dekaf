@@ -418,7 +418,9 @@ builder.Services.AddDekaf(dekaf =>
 
 ## Lifetime Management
 
-Both producers and consumers are registered as singletons. This is intentional—they're expensive to create, thread-safe, and meant to be reused. They'll be disposed automatically when your app shuts down.
+Both producers and consumers are registered as singletons. This is intentional—they're expensive to create and meant to be reused. They'll be disposed automatically when your app shuts down.
+
+A producer is thread-safe, so any number of services can share it. A consumer supports one read at a time, and calls such as `Seek`, `Assign` and `CommitAsync()` are not safe while a read is pending. Let one service own each consumer, and see [Using a Consumer from Several Threads](consumer/basics.md#using-a-consumer-from-several-threads) before you call it from anywhere else.
 
 Hosted consumer services are singletons too, so scoped services like a `DbContext` can't be constructor-injected into them — see [Lifetime and Scoped Dependencies](hosted-services.md#lifetime-and-scoped-dependencies) for the scope-per-message pattern.
 
