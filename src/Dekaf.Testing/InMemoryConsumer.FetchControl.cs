@@ -45,7 +45,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
 
     /// <summary>
     /// Returns the offset that delivery must stay below. A partition assigned after the stop has
-    /// nothing buffered, even if this consumer owned it before: revocation drops its end offset.
+    /// nothing buffered, even if this consumer owned it before: losing or repositioning a partition
+    /// drops its end offset.
     /// </summary>
     private long GetFetchEndOffsetUnderLock(TopicPartition partition)
     {

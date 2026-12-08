@@ -190,6 +190,77 @@ public sealed class InMemoryConsumerFetchControlTests
         await Assert.That(await ConsumeOneAsync(consumer)).IsNull();
     }
 
+    [Test]
+    [Arguments("IncrementalUnassign")]
+    [Arguments("IncrementalAssign")]
+    [Arguments("Unassign")]
+    [Arguments("Assign")]
+    [Arguments("Unsubscribe")]
+    [Arguments("Seek")]
+    [Arguments("SeekToBeginning")]
+    public async Task StopFetching_PartitionReassignedOrRepositioned_HasNothingBufferedUntilANewStream(string transition)
+    {
+        var cluster = new InMemoryKafkaCluster();
+        await using var producer = new InMemoryProducer<string, string>(cluster);
+        await ProduceAsync(producer, "first", "second");
+        await using var consumer = new InMemoryConsumer<string, string>(cluster, CreateOptions());
+        consumer.Assign(s_partition);
+        var start = new TopicPartitionOffset(Topic, 0, 0);
+
+        StopFetching(consumer);
+        switch (transition)
+        {
+            case "IncrementalUnassign":
+                consumer.IncrementalUnassign([s_partition]);
+                consumer.IncrementalAssign([start]);
+                break;
+            case "IncrementalAssign":
+                consumer.IncrementalAssign([start]);
+                break;
+            case "Unassign":
+                consumer.Unassign();
+                consumer.IncrementalAssign([start]);
+                break;
+            case "Assign":
+                consumer.Assign(s_partition);
+                break;
+            case "Unsubscribe":
+                consumer.Unsubscribe();
+                consumer.Subscribe(Topic);
+                break;
+            case "Seek":
+                consumer.Seek(start);
+                break;
+            case "SeekToBeginning":
+                consumer.SeekToBeginning(s_partition);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(transition), transition, null);
+        }
+
+        await Assert.That(await ConsumeOneAsync(consumer)).IsNull();
+
+        await using IAsyncEnumerator<ConsumeResult<string, string>> resumed = consumer.ConsumeAsync().GetAsyncEnumerator();
+        await Assert.That(await resumed.MoveNextAsync().AsTask().WaitAsync(s_testTimeout)).IsTrue();
+        await Assert.That(resumed.Current.Value).IsEqualTo("first");
+    }
+
+    [Test]
+    public async Task StopFetching_RepositioningOnePartition_KeepsTheOtherBuffered()
+    {
+        InMemoryKafkaCluster cluster = await CreateTwoPartitionClusterAsync();
+        await using var consumer = new InMemoryConsumer<string, string>(cluster, CreateOptions());
+        consumer.Assign(s_partition, new TopicPartition(Topic, 1));
+
+        StopFetching(consumer);
+        consumer.IncrementalUnassign([s_partition]);
+        consumer.IncrementalAssign([new TopicPartitionOffset(Topic, 0, 0)]);
+
+        ConsumeResult<string, string>? buffered = await ConsumeOneAsync(consumer);
+        await Assert.That(buffered!.Value.Partition).IsEqualTo(1);
+        await Assert.That(await ConsumeOneAsync(consumer)).IsNull();
+    }
+
     private static async Task<InMemoryKafkaCluster> CreateTwoPartitionClusterAsync()
     {
         var cluster = new InMemoryKafkaCluster();

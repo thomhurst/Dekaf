@@ -495,12 +495,15 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
     private void MarkRepositionedUnderLock(TopicPartition partition)
     {
         _repositionVersions[partition] = ++_repositionSequence;
+        // A real consumer drops the partition's fetched records here, and stays stopped.
+        _fetchEndOffsets?.Remove(partition);
     }
 
     private void MarkAllRepositionedUnderLock()
     {
         _repositionVersions.Clear();
         _repositionResetVersion = ++_repositionSequence;
+        _fetchEndOffsets?.Clear();
     }
 
     private long GetRepositionVersionUnderLock(TopicPartition partition)
