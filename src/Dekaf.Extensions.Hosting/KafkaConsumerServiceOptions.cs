@@ -46,7 +46,8 @@ public sealed class KafkaConsumerServiceOptions
 
     /// <summary>
     /// Maximum delay between consecutive restarts governed by <see cref="PollRetryBackoff"/>.
-    /// Must be at least <see cref="PollRetryBackoff"/>. Default: 30 seconds.
+    /// Must be at least <see cref="PollRetryBackoff"/> and at most 2,147,483,646 milliseconds
+    /// (about 24.8 days). Default: 30 seconds.
     /// </summary>
     public TimeSpan MaxPollRetryBackoff
     {

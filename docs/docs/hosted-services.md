@@ -272,7 +272,7 @@ A failure outside `ProcessAsync` does not leave a record in doubt, so the servic
 | Option | Default | Meaning |
 |---|---|---|
 | `PollRetryBackoff` | 1 second | Delay before the first restart. Consecutive failures double the delay. A delivered record resets it. |
-| `MaxPollRetryBackoff` | 30 seconds | Maximum delay between restarts. |
+| `MaxPollRetryBackoff` | 30 seconds | Maximum delay between restarts. Must be at least `PollRetryBackoff` and at most 2,147,483,646 milliseconds (about 24.8 days). |
 
 Initialization repeats until it succeeds, and the service then subscribes once. A polling failure restarts only the consume loop and keeps the existing subscription. Shutdown cancels a pending restart delay.
 
@@ -455,6 +455,16 @@ the current acquisition. The renewal interval is capped at one third of the late
 acquisition timeout. All polling, acknowledgement submission, renewal, close, and disposal operations
 are serialized. Application overrides must not call the consumer or leave processing tasks running
 in the background.
+
+The service constructor throws `ArgumentOutOfRangeException` when either time is outside its range:
+
+| Option | Valid range |
+|---|---|
+| `ShutdownTimeout` | Greater than zero, up to 4,294,967,294 milliseconds (about 49.7 days) |
+| `RenewalInterval` | Greater than zero, up to 2,147,483,646 milliseconds (about 24.8 days) |
+
+Unlike `KafkaConsumerServiceOptions.ShutdownTimeout`, the share consumer's `ShutdownTimeout` does not
+accept zero or `Timeout.InfiniteTimeSpan`.
 
 Renewal requires broker support for **ShareFetch/ShareAcknowledge v2**. On older brokers a required
 renewal fails, cancels processing, and leaves the record for redelivery. Long synchronous handlers
