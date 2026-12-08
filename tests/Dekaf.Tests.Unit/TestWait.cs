@@ -54,4 +54,21 @@ internal static class TestWait
             await Task.Delay(delay, cancellationToken);
         }
     }
+
+    /// <summary>
+    /// Waits for <paramref name="signal"/>, which <paramref name="operation"/> sets on its way.
+    /// When the operation ends without setting it, this fails at once with the operation's error
+    /// instead of waiting for the test timeout.
+    /// </summary>
+    public static async Task ForSignalAsync(Task signal, Task operation, CancellationToken cancellationToken)
+    {
+        await Task.WhenAny(signal, operation).WaitAsync(cancellationToken);
+        if (!signal.IsCompleted)
+        {
+            await operation;
+            throw new InvalidOperationException("The operation completed without reaching the awaited signal.");
+        }
+
+        await signal;
+    }
 }

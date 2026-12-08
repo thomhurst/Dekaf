@@ -602,9 +602,11 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task RecordPollAsync_ActiveForegroundPollActivity_DoesNotExpireMember()
     {
         SetupSuccessfulConsumerProtocolJoin();
+        // Only the rewound timestamp below may exceed the interval. With a short interval, a delay in the
+        // test expires the member for real.
         ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
-            maxPollIntervalMs: 50);
+            maxPollIntervalMs: 300_000);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
         await coordinator.StopHeartbeatAsync();
@@ -615,7 +617,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             SetCoordinatorLongField(
                 coordinator,
                 "_lastPollTimestamp",
-                Stopwatch.GetTimestamp() - Stopwatch.Frequency);
+                Stopwatch.GetTimestamp() - (Stopwatch.Frequency * 600L));
 
             await coordinator.RecordPollAsync(CancellationToken.None);
 
@@ -632,14 +634,18 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     }
 
     [Test]
-    public async Task ConsumerProtocol_SteadyHeartbeat_CrossesMaxPollWhileAcquiringConnection_DoesNotSend()
+    [Timeout(30_000)]
+    public async Task ConsumerProtocol_SteadyHeartbeat_CrossesMaxPollWhileAcquiringConnection_DoesNotSend(
+        CancellationToken cancellationToken)
     {
         SetupSuccessfulConsumerProtocolJoin();
+        // Only the rewound timestamp below may exceed the interval. With a short interval, a delay in the
+        // test expires the member for real.
         ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
-            maxPollIntervalMs: 50);
+            maxPollIntervalMs: 300_000);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
-        await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
+        await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, cancellationToken);
         await coordinator.StopHeartbeatAsync();
         // Isolate the explicit heartbeat below from calls completed before the background loop stopped.
         _connection.ClearReceivedCalls();
@@ -658,14 +664,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             });
 
         Task heartbeat = InvokeSteadyConsumerGroupHeartbeatAsync(coordinator).AsTask();
-        await connectionRequested.Task.WaitAsync(TimeSpan.FromSeconds(1));
+        await TestWait.ForSignalAsync(connectionRequested.Task, heartbeat, cancellationToken);
         SetCoordinatorLongField(
             coordinator,
             "_lastPollTimestamp",
-            Stopwatch.GetTimestamp() - Stopwatch.Frequency);
+            Stopwatch.GetTimestamp() - (Stopwatch.Frequency * 600L));
         connectionAvailable.SetResult(_connection);
 
-        await heartbeat.WaitAsync(TimeSpan.FromSeconds(1));
+        await heartbeat.WaitAsync(cancellationToken);
 
         await _connection.DidNotReceive().SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
             Arg.Is<ConsumerGroupHeartbeatRequest>(request => request != null && request.MemberEpoch > 0),
@@ -679,9 +685,11 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         SetupSuccessfulConsumerProtocolJoin();
+        // Only the rewound timestamp below may exceed the interval. With a short interval, a delay in the
+        // test expires the member for real.
         ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
-            maxPollIntervalMs: 50);
+            maxPollIntervalMs: 300_000);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
         await coordinator.StopHeartbeatAsync();
@@ -700,11 +708,11 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             });
 
         Task heartbeat = InvokeSteadyConsumerGroupHeartbeatAsync(coordinator).AsTask();
-        await heartbeatSent.Task.WaitAsync(cancellationToken);
+        await TestWait.ForSignalAsync(heartbeatSent.Task, heartbeat, cancellationToken);
         SetCoordinatorLongField(
             coordinator,
             "_lastPollTimestamp",
-            Stopwatch.GetTimestamp() - Stopwatch.Frequency);
+            Stopwatch.GetTimestamp() - (Stopwatch.Frequency * 600L));
         heartbeatResponse.SetResult(new ConsumerGroupHeartbeatResponse
         {
             ErrorCode = ErrorCode.None,
