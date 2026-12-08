@@ -39,13 +39,18 @@ public sealed class AdminClientWaitForTopicsTests
     [Test]
     public async Task WaitForTopicsAsync_TopicNeverAppears_ThrowsTimeoutWithReason()
     {
-        (AdminClient admin, ConcurrentQueue<MetadataRequest> _) = CreateAdmin(() => CreateMetadataResponse(TopicState.Unknown));
+        int polls = 0;
+        (AdminClient admin, ConcurrentQueue<MetadataRequest> _) = CreateAdmin(
+            () => CreateMetadataResponse(TopicState.Unknown),
+            endsDeadline: () => ++polls == 2);
 
         KafkaTimeoutException? error = await Assert.ThrowsAsync<KafkaTimeoutException>(() => admin.WaitForTopicsAsync(
             [TopicName],
-            new WaitForTopicsOptions { TimeoutMs = 200 }).AsTask());
+            new WaitForTopicsOptions { TimeoutMs = 30_000 }).AsTask().WaitAsync(TimeSpan.FromSeconds(60)));
 
+        await Assert.That(polls).IsEqualTo(2);
         await Assert.That(error!.TimeoutKind).IsEqualTo(TimeoutKind.Api);
+        await Assert.That(error.Configured).IsEqualTo(TimeSpan.FromMilliseconds(30_000));
         await Assert.That(error.InnerException).IsTypeOf<KafkaException>();
         await Assert.That(((KafkaException)error.InnerException!).ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
     }
@@ -95,16 +100,20 @@ public sealed class AdminClientWaitForTopicsTests
         // leaderless at the same or an unknown epoch: routing keeps the cached leader, but the
         // wait must not report the topic ready.
         bool leaderless = false;
-        (AdminClient admin, ConcurrentQueue<MetadataRequest> _) = CreateAdmin(() => leaderless
-            ? CreateLeaderlessAtEpochResponse(leaderEpoch)
-            : CreateMetadataResponse(TopicState.Ready));
+        int leaderlessPolls = 0;
+        (AdminClient admin, ConcurrentQueue<MetadataRequest> _) = CreateAdmin(
+            () => leaderless
+                ? CreateLeaderlessAtEpochResponse(leaderEpoch)
+                : CreateMetadataResponse(TopicState.Ready),
+            endsDeadline: () => leaderless && ++leaderlessPolls == 2);
         await admin.WaitForTopicsAsync([TopicName]);
         leaderless = true;
 
         KafkaTimeoutException? error = await Assert.ThrowsAsync<KafkaTimeoutException>(() => admin.WaitForTopicsAsync(
             [TopicName],
-            new WaitForTopicsOptions { TimeoutMs = 200 }).AsTask());
+            new WaitForTopicsOptions { TimeoutMs = 30_000 }).AsTask().WaitAsync(TimeSpan.FromSeconds(60)));
 
+        await Assert.That(leaderlessPolls).IsEqualTo(2);
         await Assert.That(((KafkaException)error!.InnerException!).ErrorCode).IsEqualTo(ErrorCode.LeaderNotAvailable);
         await Assert.That(error.InnerException!.Message).Contains("Partition 1");
     }
@@ -185,7 +194,11 @@ public sealed class AdminClientWaitForTopicsTests
         Ready
     }
 
-    private static (AdminClient Admin, ConcurrentQueue<MetadataRequest> Requests) CreateAdmin(Func<MetadataResponse> respond)
+    // endsDeadline runs for each poll of the awaited topics. When it returns true, the call's
+    // deadline expires while that poll is in flight.
+    private static (AdminClient Admin, ConcurrentQueue<MetadataRequest> Requests) CreateAdmin(
+        Func<MetadataResponse> respond,
+        Func<bool>? endsDeadline = null)
     {
         IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.BrokerId.Returns(1);
@@ -211,9 +224,17 @@ public sealed class AdminClientWaitForTopicsTests
                 Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                requests.Enqueue(call.Arg<MetadataRequest>());
+                MetadataRequest request = call.Arg<MetadataRequest>();
+                requests.Enqueue(request);
                 lock (gate)
                 {
+                    if (request.Topics is { Count: > 0 } && endsDeadline?.Invoke() == true)
+                    {
+                        CancellationToken token = call.ArgAt<CancellationToken>(2);
+                        AdminDeadline.ExpireTimer(token);
+                        return ValueTask.FromCanceled<MetadataResponse>(token);
+                    }
+
                     return ValueTask.FromResult(respond());
                 }
             });
