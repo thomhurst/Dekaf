@@ -324,7 +324,7 @@ public sealed partial class KafkaConsumerServiceTests
         yield return () => (new JsonException(), true);
         yield return () => (new EndOfStreamException(), true);
         yield return () => (new InvalidOperationException(), true);
-        yield return () => (new SchemaRegistryException(404, "not found"), true);
+        yield return () => (new SchemaRegistryException(404, "wrong URL"), false);
         yield return () => (new SchemaRegistryException(40403, "schema not found"), true);
         yield return () => (new SchemaRegistryException(42201, "invalid schema"), true);
         yield return () => (new SchemaRegistryException(0, "no response"), false);

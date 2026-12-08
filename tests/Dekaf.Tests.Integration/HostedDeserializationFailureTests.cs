@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Dekaf.Consumer;
 using Dekaf.Consumer.DeadLetter;
 using Dekaf.Errors;
@@ -207,9 +209,8 @@ public sealed class HostedDeserializationFailureTests(KafkaTestContainer kafka) 
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
-            .WithKeyDeserializer(new JsonSerializer<string>())
-            .WithValueDeserializer(new JsonSerializer<Order>(
-                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }));
+            .WithKeyDeserializer(new JsonSerializer<string>(HostedOrderJsonContext.Default.String))
+            .WithValueDeserializer(new JsonSerializer<Order>(HostedOrderJsonContext.Default.Order));
         if (strictManualCommit)
         {
             builder.WithOffsetCommitMode(OffsetCommitMode.Manual).WithAutoOffsetStore(false);
@@ -249,7 +250,7 @@ public sealed class HostedDeserializationFailureTests(KafkaTestContainer kafka) 
         return record.Headers.Single(header => header.Key == key).GetValueAsString();
     }
 
-    private sealed record Order(int Id);
+    internal sealed record Order(int Id);
 
     private sealed class FailOncePolicy(string topic) : IDeadLetterPolicy<string, Order>
     {
@@ -306,3 +307,9 @@ public sealed class HostedDeserializationFailureTests(KafkaTestContainer kafka) 
         }
     }
 }
+
+// Source-generated: the tests also run as NativeAOT, where reflection-based JSON is disabled.
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
+[JsonSerializable(typeof(string))]
+[JsonSerializable(typeof(HostedDeserializationFailureTests.Order))]
+internal sealed partial class HostedOrderJsonContext : JsonSerializerContext;

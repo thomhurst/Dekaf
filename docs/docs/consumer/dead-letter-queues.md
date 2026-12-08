@@ -95,9 +95,9 @@ A record whose key or value the deserializer rejects, for example invalid JSON, 
 - `OnErrorAsync` is called with a `RecordDeserializationException` and a `null` result. The exception has the topic, partition, offset, headers, and original bytes. `dlq.error.type` is `RecordDeserializationException`.
 - The [delivery guarantee](#delivery-guarantee) is the same as for other records: the offset is committed only after the DLQ write succeeds. If the write fails, `OnDeadLetterRoutingFailedAsync` and `GetFailureDispositionAsync` are called as usual, and by default the record is read again after a backoff. In both hooks, the key and value of the record are the default values of their types.
 
-Some deserialization failures are not caused by the record. When the deserializer reports a network error, a timeout, or a Schema Registry error other than "not found" or "unprocessable", the record is not moved, because an outage would otherwise move every valid record to the DLQ. The service stops and leaves the record uncommitted. A custom deserializer gets the same behavior when it throws `HttpRequestException`, `SocketException`, `TimeoutException`, or a retriable `KafkaException`, directly or as an inner exception.
+Some deserialization failures are not caused by the record. When the deserializer reports a network error, a timeout, or a Schema Registry error, the record is not moved, because an outage would otherwise move every valid record to the DLQ. The service stops and leaves the record uncommitted. The exceptions are the registry's own "not found" (404xx) and "unprocessable" (422xx) error codes, for example for a schema ID that does not exist: they move the record. A plain HTTP 404 or 422, which a wrong URL or a proxy returns, does not. A custom deserializer gets the same behavior when it throws `HttpRequestException`, `SocketException`, `TimeoutException`, or a retriable `KafkaException`, directly or as an inner exception.
 
-This section does not apply to [hosted share consumers](#hosted-share-consumers), which stop at such a record.
+[Hosted share consumers](#hosted-share-consumers) handle such a record in the same way, except that they poll again after a backoff when a failure that the record did not cause is transient.
 
 ## Delivery Guarantee
 
@@ -171,7 +171,7 @@ The default policy dead-letters after `MaxFailures` and maps `orders` → `order
 public sealed class InvalidOrderPolicy : IDeadLetterPolicy<string, Order>
 {
     public bool ShouldDeadLetter(ConsumeResult<string, Order> result, Exception exception, int failureCount)
-        => exception is ValidationException || failureCount >= 5; // thrown by ProcessAsync
+        => exception is OrderValidationException || failureCount >= 5; // thrown by ProcessAsync
 
     // Also chooses the topic for records that cannot be deserialized.
     public string GetDeadLetterTopic(string sourceTopic) => "poison-messages";
