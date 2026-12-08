@@ -1225,6 +1225,36 @@ public sealed partial class PartitionedConsumerRuntimeTests
     }
 
     [Test]
+    public async Task PartitionedProcessingOptions_UncappedIgnoreRestartDelay_StaysWithinTimerLimit()
+    {
+        var limit = TimeSpan.FromMilliseconds(uint.MaxValue - 1L);
+        var options = new PartitionedProcessingOptions { IgnoreRestartBackoffMax = TimeSpan.MaxValue };
+
+        await Assert.That(options.GetIgnoreRestartDelay(1)).IsEqualTo(TimeSpan.FromMilliseconds(100));
+        await Assert.That(options.GetIgnoreRestartDelay(2)).IsEqualTo(TimeSpan.FromMilliseconds(200));
+        await Assert.That(options.GetIgnoreRestartDelay(26)).IsEqualTo(TimeSpan.FromMilliseconds(100L << 25));
+        await Assert.That(options.GetIgnoreRestartDelay(27)).IsEqualTo(limit);
+        await Assert.That(options.GetIgnoreRestartDelay(int.MaxValue)).IsEqualTo(limit);
+
+        // Task.Delay validates the delay before it observes the cancelled token.
+        await Assert.That(() =>
+            {
+                _ = Task.Delay(options.GetIgnoreRestartDelay(int.MaxValue), new CancellationToken(true));
+            })
+            .ThrowsNothing();
+    }
+
+    [Test]
+    public async Task PartitionedProcessingOptions_IgnoreRestartDelay_StopsAtConfiguredMaximum()
+    {
+        var options = new PartitionedProcessingOptions();
+
+        await Assert.That(options.GetIgnoreRestartDelay(6)).IsEqualTo(TimeSpan.FromMilliseconds(3200));
+        await Assert.That(options.GetIgnoreRestartDelay(7)).IsEqualTo(TimeSpan.FromSeconds(5));
+        await Assert.That(options.GetIgnoreRestartDelay(int.MaxValue)).IsEqualTo(TimeSpan.FromSeconds(5));
+    }
+
+    [Test]
     public async Task RunPartitionedAsync_StopTimeoutOnRevokePropagates()
     {
         var partition = new TopicPartition("topic-a", 0);
