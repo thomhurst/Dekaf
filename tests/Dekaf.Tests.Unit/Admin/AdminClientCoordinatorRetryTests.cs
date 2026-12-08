@@ -147,6 +147,35 @@ public sealed class AdminClientCoordinatorRetryTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task DeleteConsumerGroups_CoordinatorNotReady_DoesNotHoldBackGroupOfAnotherCoordinator(bool lookup)
+    {
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin(apiTimeoutMs: 5000);
+        await using AdminClient owned = admin;
+        int readyRequests = 0;
+        // The first group's coordinator is ready only after the second group was deleted.
+        SetupLookup(
+            connection,
+            group => lookup && group == Slow && readyRequests == 0 ? ErrorCode.NotCoordinator : ErrorCode.None,
+            static group => group == Slow ? 2 : 1);
+        SetupRequests(connection, group =>
+        {
+            if (group == Ready)
+            {
+                readyRequests++;
+                return ErrorCode.None;
+            }
+
+            return readyRequests == 0 ? ErrorCode.NotCoordinator : ErrorCode.None;
+        });
+
+        await admin.DeleteConsumerGroupsAsync([Slow, Ready]);
+
+        await Assert.That(readyRequests).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task DeleteShareGroups_RetriesOfOneGroupAreNotChargedToAnother()
     {
         (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
@@ -349,7 +378,10 @@ public sealed class AdminClientCoordinatorRetryTests
         return (new AdminClient(options, pool, metadataManager, ownsResources: true) { DefaultApiTimeoutBudgetMs = apiTimeoutMs }, connection);
     }
 
-    private static void SetupLookup(IKafkaConnection connection, Func<string, ErrorCode> respond)
+    private static void SetupLookup(
+        IKafkaConnection connection,
+        Func<string, ErrorCode> respond,
+        Func<string, int>? coordinatorOf = null)
     {
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                 Arg.Any<FindCoordinatorRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
@@ -358,7 +390,7 @@ public sealed class AdminClientCoordinatorRetryTests
                 string group = call.Arg<FindCoordinatorRequest>().Key;
                 return ValueTask.FromResult(new FindCoordinatorResponse
                 {
-                    Coordinators = [new() { Key = group, NodeId = 1, Host = "localhost", Port = 9092, ErrorCode = respond(group) }]
+                    Coordinators = [new() { Key = group, NodeId = coordinatorOf?.Invoke(group) ?? 1, Host = "localhost", Port = 9092, ErrorCode = respond(group) }]
                 });
             });
     }

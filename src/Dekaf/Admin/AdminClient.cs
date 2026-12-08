@@ -2419,6 +2419,9 @@ public sealed partial class AdminClient :
         await WithRetryAsync(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
+            // Thrown after every coordinator was tried: a coordinator that is not ready is retried
+            // until the deadline and must not hold back the groups of the others.
+            Errors.GroupException? failure = null;
             // Find coordinator for each group and batch by coordinator
             var groupsByCoordinator = new Dictionary<int, List<string>>();
             foreach (string groupId in groupIdList)
@@ -2428,7 +2431,17 @@ public sealed partial class AdminClient :
                     continue;
                 }
 
-                int coordinatorId = await FindGroupCoordinatorAsync(groupId, attemptToken).ConfigureAwait(false);
+                int coordinatorId;
+                try
+                {
+                    coordinatorId = await FindGroupCoordinatorAsync(groupId, attemptToken).ConfigureAwait(false);
+                }
+                catch (Errors.GroupException exception) when (RetryHelper.IsCoordinatorUnavailable(exception))
+                {
+                    failure ??= exception;
+                    continue;
+                }
+
                 if (!groupsByCoordinator.TryGetValue(coordinatorId, out List<string>? groups))
                 {
                     groups = [];
@@ -2476,7 +2489,6 @@ public sealed partial class AdminClient :
                 // Record every confirmed deletion in the batch before reporting a failure, so a
                 // retry resends only the groups still outstanding. A definitive error fails the
                 // call now instead of waiting behind a sibling's retry.
-                Errors.GroupException? failure = null;
                 Errors.GroupException? definitiveFailure = null;
                 foreach (DeleteGroupsResponseResult groupResult in response.Results)
                 {
@@ -2517,11 +2529,11 @@ public sealed partial class AdminClient :
                 {
                     throw definitiveFailure;
                 }
+            }
 
-                if (failure is not null)
-                {
-                    throw failure;
-                }
+            if (failure is not null)
+            {
+                throw failure;
             }
         }, cancellationToken).ConfigureAwait(false);
     }
