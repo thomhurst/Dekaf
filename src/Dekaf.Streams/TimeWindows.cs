@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using Dekaf.Serialization;
+using Dekaf.Streams.Internal;
 
 namespace Dekaf.Streams;
 
@@ -95,11 +96,15 @@ public static class WindowedSerde
         long sizeMs = (long)windowSize.TotalMilliseconds;
         ArgumentOutOfRangeException.ThrowIfLessThan(sizeMs, 1, nameof(windowSize));
 
-        return new Serde<TKey>(keySerde, sizeMs);
+        return SerdeForwarding.CanPrepare(keySerde, keySerde)
+            ? new PreparingSerde<TKey>(keySerde, sizeMs)
+            : new Serde<TKey>(keySerde, sizeMs);
     }
 
-    private sealed class Serde<TKey>(ISerde<TKey> inner, long sizeMs) : ISerde<Windowed<TKey>>, IRecordHeaderSerializer
+    private class Serde<TKey>(ISerde<TKey> inner, long sizeMs) : ISerde<Windowed<TKey>>, IRecordHeaderSerializer
     {
+        protected ISerde<TKey> Inner => inner;
+
         bool IRecordHeaderSerializer.ProducesRecordHeaders => inner is IRecordHeaderSerializer { ProducesRecordHeaders: true };
 
         public void Serialize<TWriter>(Windowed<TKey> value, ref TWriter destination, SerializationContext context)
@@ -109,11 +114,29 @@ public static class WindowedSerde
 #endif
         {
             inner.Serialize(value.Key, ref destination, context);
-            BinaryPrimitives.WriteInt64BigEndian(destination.GetSpan(sizeof(long)), value.Start);
-            destination.Advance(sizeof(long));
+            WriteStart(value.Start, ref destination);
         }
 
         public Windowed<TKey> Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            (ReadOnlyMemory<byte> key, long start) = Split(data);
+            return ToWindowed(inner.Deserialize(key, context), start);
+        }
+
+        protected static void WriteStart<TWriter>(long start, ref TWriter destination)
+            where TWriter : IBufferWriter<byte>, allows ref struct
+        {
+            BinaryPrimitives.WriteInt64BigEndian(destination.GetSpan(sizeof(long)), start);
+            destination.Advance(sizeof(long));
+        }
+
+        protected Windowed<TKey> ToWindowed(TKey key, long start)
+        {
+            return new Windowed<TKey>(key, start, start + sizeMs);
+        }
+
+        /// <summary>Splits a windowed key into the inner key and the window start, and checks the start.</summary>
+        protected (ReadOnlyMemory<byte> Key, long Start) Split(ReadOnlyMemory<byte> data)
         {
             if (data.Length < sizeof(long))
             {
@@ -128,7 +151,90 @@ public static class WindowedSerde
                 throw new StreamsException("The window end exceeds the maximum 64-bit timestamp.");
             }
 
-            return new Windowed<TKey>(inner.Deserialize(data[..keyLength], context), start, start + sizeMs);
+            return (data[..keyLength], start);
+        }
+    }
+
+    /// <summary>Passes preparation on to the inner serde, with the inner key.</summary>
+    private sealed class PreparingSerde<TKey>(ISerde<TKey> inner, long sizeMs)
+        : Serde<TKey>(inner, sizeMs),
+            IAsyncSerializerPreparationAdmission<Windowed<TKey>>,
+            IPreparedSerializer<Windowed<TKey>>,
+            IAsyncDeserializerPreparer<Windowed<TKey>>,
+            IAsyncDeserializerPreparationRequirement
+    {
+        bool IAsyncDeserializerPreparationRequirement.RequiresPreparation => SerdeForwarding.PreparerOf(Inner) is not null;
+
+        public ValueTask PrepareAsync(
+            Windowed<TKey> value,
+            SerializationContext context,
+            CancellationToken cancellationToken = default)
+        {
+            return SerdeForwarding.PrepareAsync(Inner, value.Key, context, cancellationToken);
+        }
+
+        ValueTask<SerializerPreparationAdmission> IAsyncSerializerPreparationAdmission<Windowed<TKey>>.PrepareForSerializationAsync(
+            Windowed<TKey> value,
+            SerializationContext context,
+            CancellationToken cancellationToken)
+        {
+            return SerdeForwarding.PrepareForSerializationAsync(Inner, value.Key, context, cancellationToken);
+        }
+
+        bool IPreparedSerializer<Windowed<TKey>>.TrySerializePrepared<TWriter>(
+            Windowed<TKey> value,
+            ref TWriter destination,
+            SerializationContext context)
+        {
+            if (!SerdeForwarding.TrySerializePrepared(Inner, value.Key, ref destination, context))
+            {
+                return false;
+            }
+
+            WriteStart(value.Start, ref destination);
+            return true;
+        }
+
+        void IAsyncSerializerPreparationAdmission<Windowed<TKey>>.SerializePrepared<TWriter>(
+            Windowed<TKey> value,
+            ref TWriter destination,
+            SerializationContext context,
+            in SerializerPreparationAdmission admission)
+        {
+            SerdeForwarding.SerializePrepared(Inner, value.Key, ref destination, context, in admission);
+            WriteStart(value.Start, ref destination);
+        }
+
+        bool IAsyncDeserializerPreparer<Windowed<TKey>>.TryDeserialize(
+            ReadOnlyMemory<byte> data,
+            SerializationContext context,
+            out Windowed<TKey> value)
+        {
+            if (Inner is not IAsyncDeserializerPreparer<TKey> preparer)
+            {
+                value = Deserialize(data, context);
+                return true;
+            }
+
+            (ReadOnlyMemory<byte> keyData, long start) = Split(data);
+            if (preparer.TryDeserialize(keyData, context, out TKey key))
+            {
+                value = ToWindowed(key, start);
+                return true;
+            }
+
+            value = default;
+            return false;
+        }
+
+        ValueTask IAsyncDeserializerPreparer<Windowed<TKey>>.PrepareAsync(
+            ReadOnlyMemory<byte> data,
+            SerializationContext context,
+            CancellationToken cancellationToken)
+        {
+            return Inner is IAsyncDeserializerPreparer<TKey> preparer
+                ? preparer.PrepareAsync(Split(data).Key, context, cancellationToken)
+                : default;
         }
     }
 }

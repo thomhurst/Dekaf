@@ -34,8 +34,10 @@ internal sealed class KeyValueStoreDefinition<TKey, TValue>(string name, ISerde<
 internal sealed class KeyValueStore<TKey, TValue> : IKeyValueStore<TKey, TValue>, IRestorableStore
 {
     private readonly IKeyValueBytesStore _bytes;
-    private readonly ISerde<TKey> _keySerde;
-    private readonly ISerde<TValue> _valueSerde;
+    private readonly TaskSerializer<TKey> _keySerializer;
+    private readonly TaskSerializer<TValue> _valueSerializer;
+    private readonly TaskDeserializer<TKey> _keyDeserializer;
+    private readonly TaskDeserializer<TValue> _valueDeserializer;
     private readonly TaskContext _context;
     private readonly string? _changelogTopic;
     private readonly string? _sourceTopic;
@@ -55,8 +57,10 @@ internal sealed class KeyValueStore<TKey, TValue> : IKeyValueStore<TKey, TValue>
     {
         Name = name;
         _bytes = bytes;
-        _keySerde = keySerde;
-        _valueSerde = valueSerde;
+        _keySerializer = new TaskSerializer<TKey>(keySerde, context.Preparation);
+        _valueSerializer = new TaskSerializer<TValue>(valueSerde, context.Preparation);
+        _keyDeserializer = new TaskDeserializer<TKey>(keySerde, context.Preparation);
+        _valueDeserializer = new TaskDeserializer<TValue>(valueSerde, context.Preparation);
         _context = context;
         _changelogTopic = changelogTopic;
 
@@ -81,7 +85,7 @@ internal sealed class KeyValueStore<TKey, TValue> : IKeyValueStore<TKey, TValue>
     {
         if (_bytes.TryGet(SerializeKey(key), out ReadOnlyMemory<byte> bytes))
         {
-            value = _valueSerde.Deserialize(bytes, _valueContext with
+            value = _valueDeserializer.Deserialize(bytes, _valueContext with
             {
                 KeyData = _keyBuffer.WrittenMemory
             });
@@ -124,6 +128,12 @@ internal sealed class KeyValueStore<TKey, TValue> : IKeyValueStore<TKey, TValue>
         return existed;
     }
 
+    /// <summary>Reads a record of the topic that this store is restored from when it has no changelog.</summary>
+    public Record<TKey, TValue> ReadSource(in RawRecord record)
+    {
+        return SourceReader.Read(_sourceTopic!, in _keyDeserializer, in _valueDeserializer, in record);
+    }
+
     public RawRecord ToStoreFormat(in RawRecord record)
     {
         if (_sourceTopic is null)
@@ -133,7 +143,7 @@ internal sealed class KeyValueStore<TKey, TValue> : IKeyValueStore<TKey, TValue>
 
         // Read and written like the table source does. A record it could not read does not enter the store,
         // and a lookup finds the key when another producer encoded it differently.
-        Record<TKey, TValue> read = SourceReader.Read(_sourceTopic, _keySerde, _valueSerde, in record);
+        Record<TKey, TValue> read = ReadSource(in record);
         bool isDelete = record.ValueIsNull || read.Value is null;
         SerializeKey(read.Key);
         if (!isDelete)
@@ -171,16 +181,14 @@ internal sealed class KeyValueStore<TKey, TValue> : IKeyValueStore<TKey, TValue>
         }
 
         _keyBuffer.Reset();
-        ReusableBufferWriter writer = _keyBuffer;
-        _keySerde.Serialize(key, ref writer, _keyContext);
+        _keySerializer.Serialize(key, _keyBuffer, _keyContext);
         return _keyBuffer.WrittenSpan;
     }
 
     private ReadOnlySpan<byte> SerializeValue(TValue value)
     {
         _valueBuffer.Reset();
-        ReusableBufferWriter writer = _valueBuffer;
-        _valueSerde.Serialize(value, ref writer, _valueContext);
+        _valueSerializer.Serialize(value, _valueBuffer, _valueContext);
         return _valueBuffer.WrittenSpan;
     }
 }
@@ -197,8 +205,10 @@ internal interface IClosedWindowHandler<TKey, TValue>
 internal sealed class WindowStore<TKey, TValue> : IRestorableStore, IWindowEntryVisitor
 {
     private readonly IWindowBytesStore _bytes;
-    private readonly ISerde<TKey> _keySerde;
-    private readonly ISerde<TValue> _valueSerde;
+    private readonly TaskSerializer<TKey> _keySerializer;
+    private readonly TaskSerializer<TValue> _valueSerializer;
+    private readonly TaskDeserializer<TKey> _keyDeserializer;
+    private readonly TaskDeserializer<TValue> _valueDeserializer;
     private readonly TaskContext _context;
     private readonly string _changelogTopic;
     private readonly SerializationContext _keyContext;
@@ -220,8 +230,10 @@ internal sealed class WindowStore<TKey, TValue> : IRestorableStore, IWindowEntry
         string changelogTopic)
     {
         _bytes = bytes;
-        _keySerde = keySerde;
-        _valueSerde = valueSerde;
+        _keySerializer = new TaskSerializer<TKey>(keySerde, context.Preparation);
+        _valueSerializer = new TaskSerializer<TValue>(valueSerde, context.Preparation);
+        _keyDeserializer = new TaskDeserializer<TKey>(keySerde, context.Preparation);
+        _valueDeserializer = new TaskDeserializer<TValue>(valueSerde, context.Preparation);
         _context = context;
         _changelogTopic = changelogTopic;
         _keyContext = new SerializationContext { Topic = changelogTopic, Component = SerializationComponent.Key };
@@ -234,8 +246,7 @@ internal sealed class WindowStore<TKey, TValue> : IRestorableStore, IWindowEntry
     public void SetKey(TKey key)
     {
         _keyBuffer.Reset();
-        ReusableBufferWriter writer = _keyBuffer;
-        _keySerde.Serialize(key, ref writer, _keyContext);
+        _keySerializer.Serialize(key, _keyBuffer, _keyContext);
         _keyLength = _keyBuffer.WrittenCount;
     }
 
@@ -243,7 +254,7 @@ internal sealed class WindowStore<TKey, TValue> : IRestorableStore, IWindowEntry
     {
         if (_bytes.TryGet(_keyBuffer.WrittenSpan, windowStart, out ReadOnlyMemory<byte> bytes))
         {
-            value = _valueSerde.Deserialize(bytes, _valueContext with
+            value = _valueDeserializer.Deserialize(bytes, _valueContext with
             {
                 KeyData = _keyBuffer.WrittenMemory
             });
@@ -293,8 +304,7 @@ internal sealed class WindowStore<TKey, TValue> : IRestorableStore, IWindowEntry
         }
 
         _valueBuffer.Reset();
-        ReusableBufferWriter writer = _valueBuffer;
-        _valueSerde.Serialize(value, ref writer, _valueContext);
+        _valueSerializer.Serialize(value, _valueBuffer, _valueContext);
         ReadOnlySpan<byte> valueBytes = _valueBuffer.WrittenSpan;
 
         _bytes.Put(_keyBuffer.WrittenSpan, windowStart, valueBytes);
@@ -319,8 +329,31 @@ internal sealed class WindowStore<TKey, TValue> : IRestorableStore, IWindowEntry
 
     void IWindowEntryVisitor.Visit(ReadOnlyMemory<byte> key, long windowStart, ReadOnlyMemory<byte> value)
     {
+        try
+        {
+            _closedHandler?.OnClosed(
+                _keyDeserializer.Deserialize(key, _keyContext),
+                windowStart,
+                _valueDeserializer.Deserialize(value, _valueContext with
+                {
+                    KeyData = key
+                }));
+        }
+        finally
+        {
+            // An entry whose result was not emitted because the application stopped stays in the changelog.
+            // The close is finished after the restart. After a failure the entry is gone, like a failed record.
+            if (!_context.Preparation.IsInterrupted)
+            {
+                LogClosed(key.Span, windowStart);
+            }
+        }
+    }
+
+    private void LogClosed(ReadOnlySpan<byte> key, long windowStart)
+    {
         _closedKeyBuffer.Reset();
-        key.Span.CopyTo(_closedKeyBuffer.GetSpan(key.Length));
+        key.CopyTo(_closedKeyBuffer.GetSpan(key.Length));
         _closedKeyBuffer.Advance(key.Length);
         BinaryPrimitives.WriteInt64BigEndian(_closedKeyBuffer.GetSpan(sizeof(long)), windowStart);
         _closedKeyBuffer.Advance(sizeof(long));
@@ -333,14 +366,6 @@ internal sealed class WindowStore<TKey, TValue> : IRestorableStore, IWindowEntry
             true,
             _context.Timestamp,
             headers: null);
-
-        _closedHandler?.OnClosed(
-            _keySerde.Deserialize(key, _keyContext),
-            windowStart,
-            _valueSerde.Deserialize(value, _valueContext with
-            {
-                KeyData = key
-            }));
     }
 
     public void Restore(ReadOnlySpan<byte> key, ReadOnlySpan<byte> value, bool valueIsNull)

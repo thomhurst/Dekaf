@@ -28,6 +28,7 @@ namespace Dekaf.SchemaRegistry.Protobuf;
 public sealed class ProtobufSchemaRegistrySerializer<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
     : ISerializer<T>, IAsyncSerializerPreparer<T>, IAsyncSerializerPreparationAdmission<T>,
+      IPreparedSerializer<T>,
       IRecordHeaderSerializer, IAsyncDisposable
     where T : IMessage<T>
 {
@@ -306,6 +307,25 @@ public sealed class ProtobufSchemaRegistrySerializer<
             context.Component == SerializationComponent.Key,
             admission);
         SerializeCore(value, ref destination, context, schemaEntry);
+    }
+
+    bool IPreparedSerializer<T>.TrySerializePrepared<TWriter>(
+        T value,
+        ref TWriter destination,
+        SerializationContext context)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+
+        bool isKey = context.Component == SerializationComponent.Key;
+        if (!_subjectSchemaIdCache.TryGet(context.Topic, isKey, out SubjectSchemaIdCache.SubjectSchemaIdCacheEntry schemaEntry)
+            && (_asyncSubjectNameStrategy is null
+                || !Volatile.Read(ref _associatedSubjectSchemaIdCache)!.TryGet(context.Topic, isKey, out schemaEntry)))
+        {
+            return false;
+        }
+
+        SerializeCore(value, ref destination, context, schemaEntry);
+        return true;
     }
 
     // Keep the public Serialize body inline; routing it through this helper measured 5.5% slower.

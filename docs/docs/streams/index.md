@@ -191,6 +191,39 @@ The input and output topics need the same setting; create them with it. `cleanup
 
 The settings are part of the topology, so on Kafka 4.4 they cannot be added to an existing group (see [Changing a topology](#changing-a-topology)). For an existing application, change the internal topics with `kafka-configs.sh` instead.
 
+## Schema Registry
+
+A topology accepts the Schema Registry serializers and deserializers for its topics and its stores. Source topics, repartition topics and stores need a serde that does both, so combine a pair with `Serde.Create`:
+
+```csharp
+using Dekaf.SchemaRegistry;
+using Dekaf.Serialization;
+using Dekaf.Streams;
+
+using var registry = new SchemaRegistryClient(new SchemaRegistryConfig { Url = "http://localhost:8081" });
+
+const string OrderSchema = """{"type":"object","properties":{"id":{"type":"integer"}}}""";
+await using var serializer = new JsonSchemaRegistrySerializer<Order>(
+    registry, OrderSchema, subjectNameStrategy: SubjectNameStrategy.AssociatedName);
+await using var deserializer = new JsonSchemaRegistryDeserializer<Order>(registry);
+ISerde<Order> orders = Serde.Create(serializer, deserializer);
+
+var topology = new StreamsBuilder("orders");
+topology.Stream("orders", Serializers.String, orders)
+    .Where(static (key, order) => order.Id > 0)
+    .ToTopic("valid-orders", Serializers.String, orders);
+
+public sealed record Order(int Id);
+```
+
+- The topology does not dispose the serializer, the deserializer or the client. Dispose them after `RunAsync` returns.
+- The first record that needs a schema waits for the registry. Records after it use the cached schema and do not wait. Under exactly-once, the wait counts towards the [transaction timeout](#processing-guarantees).
+- A registry request that fails is a failure of the record, and goes to [`OnError`](#failures). With `Continue`, the record is skipped, so use `Fail` for failures that are temporary.
+- If the application stops during the wait, the record is not skipped. The current commit interval is not committed, and its input is processed again after a restart. State on disk is then rebuilt from the changelog.
+- A store's serde is called with the store's changelog topic, `<application id>-<store name>-changelog`, or with the source topic of a table. Subjects and topic associations are looked up for that name.
+
+Any other serializer that implements `IAsyncSerializerPreparer<T>`, or deserializer that implements `IAsyncDeserializerPreparer<T>`, is prepared in the same way.
+
 ## Failures
 
 A record that fails to deserialize or process goes to the handler set with `StreamsBuilder.OnError`:

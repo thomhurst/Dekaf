@@ -106,8 +106,18 @@ internal interface ISourceProcessor
 }
 
 /// <summary>State shared by the nodes and stores of one task.</summary>
-internal sealed class TaskContext(string applicationId, string subtopologyId, int partition, IRecordCollector collector)
+internal sealed class TaskContext(
+    string applicationId,
+    string subtopologyId,
+    int partition,
+    IRecordCollector collector,
+    CancellationToken stopping)
 {
+    public SerdePreparation Preparation
+    {
+        get;
+    } = new(stopping);
+
     public string ApplicationId
     {
         get;
@@ -261,10 +271,11 @@ internal sealed class StreamTask : IDisposable
         int partition,
         IRecordCollector collector,
         IStateStoreEngine? engine = null,
-        string? stateDirectory = null)
+        string? stateDirectory = null,
+        CancellationToken stopping = default)
     {
         SubtopologyDescription description = topology.Subtopologies[subtopology];
-        _context = new TaskContext(topology.ApplicationId, description.Id, partition, collector);
+        _context = new TaskContext(topology.ApplicationId, description.Id, partition, collector, stopping);
         _errorHandler = topology.ErrorHandler;
 
         var builder = new TaskBuilder(_context, engine ?? InMemoryStateStoreEngine.Instance, stateDirectory);
@@ -299,12 +310,19 @@ internal sealed class StreamTask : IDisposable
 
     public long DroppedRecords => _context.DroppedRecords;
 
+    /// <summary>
+    /// Whether the application stopped while a record waited for a serde. The record is partly processed, so
+    /// nothing since the last commit may be committed.
+    /// </summary>
+    public bool IsInterrupted => _context.Preparation.IsInterrupted;
+
     /// <summary>The topics this task consumes: source topics and internal repartition topics.</summary>
     public IReadOnlyCollection<string> SourceTopics => _sources.Keys;
 
     /// <summary>The topics this task's stores are rebuilt from.</summary>
     public IReadOnlyCollection<string> RestoreTopics => _restoreTargets.Keys;
 
+    /// <exception cref="OperationCanceledException">The application stopped, see <see cref="IsInterrupted"/>.</exception>
     public void Process(string topic, in RawRecord record)
     {
         if (!_sources.TryGetValue(topic, out ISourceProcessor? source))
@@ -319,14 +337,20 @@ internal sealed class StreamTask : IDisposable
         }
         catch (Exception exception)
         {
+            // Not a failed record when interrupted: the handler could skip it, and it would be lost.
+            _context.Preparation.ThrowIfInterrupted();
             HandleError(exception, topic, in record);
         }
+
+        // Reached while interrupted when a processor caught the exception.
+        _context.Preparation.ThrowIfInterrupted();
     }
 
     /// <summary>
     /// Applies one changelog record to the store it belongs to, without logging it again. Returns false when
     /// the record of a table's source topic cannot be converted and the error handler skips it.
     /// </summary>
+    /// <exception cref="OperationCanceledException">The application stopped, see <see cref="IsInterrupted"/>.</exception>
     public bool Restore(string changelogTopic, in RawRecord record)
     {
         if (!_restoreTargets.TryGetValue(changelogTopic, out IRestorableStore? store))
@@ -341,6 +365,8 @@ internal sealed class StreamTask : IDisposable
         }
         catch (Exception exception)
         {
+            _context.Preparation.ThrowIfInterrupted();
+
             // The record was dead-lettered when it was processed, so it is only left out here.
             ResolveError(exception, changelogTopic, in record);
             return false;

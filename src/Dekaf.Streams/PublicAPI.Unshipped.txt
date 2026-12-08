@@ -104,6 +104,7 @@ Dekaf.Streams.Record<TKey, TValue>.Timestamp.get -> long
 Dekaf.Streams.Record<TKey, TValue>.Value.get -> TValue
 Dekaf.Streams.Record<TKey, TValue>.WithKey<TNewKey>(TNewKey key) -> Dekaf.Streams.Record<TNewKey, TValue>
 Dekaf.Streams.Record<TKey, TValue>.WithValue<TNewValue>(TNewValue value) -> Dekaf.Streams.Record<TKey, TNewValue>
+Dekaf.Streams.Serde
 Dekaf.Streams.StateStoreContext
 Dekaf.Streams.StateStoreContext.ApplicationId.get -> string!
 Dekaf.Streams.StateStoreContext.ApplicationId.init -> void
@@ -182,6 +183,7 @@ static Dekaf.Streams.ErrorResponse.Continue.get -> Dekaf.Streams.ErrorResponse
 static Dekaf.Streams.ErrorResponse.DeadLetter(string! topic) -> Dekaf.Streams.ErrorResponse
 static Dekaf.Streams.ErrorResponse.Fail.get -> Dekaf.Streams.ErrorResponse
 static Dekaf.Streams.KafkaStreams.Create(Dekaf.Streams.Topology! topology) -> Dekaf.Streams.KafkaStreamsBuilder!
+static Dekaf.Streams.Serde.Create<T>(Dekaf.Serialization.ISerializer<T>! serializer, Dekaf.Serialization.IDeserializer<T>! deserializer) -> Dekaf.Serialization.ISerde<T>!
 static Dekaf.Streams.StateStoreContext.operator !=(Dekaf.Streams.StateStoreContext left, Dekaf.Streams.StateStoreContext right) -> bool
 static Dekaf.Streams.StateStoreContext.operator ==(Dekaf.Streams.StateStoreContext left, Dekaf.Streams.StateStoreContext right) -> bool
 static Dekaf.Streams.Stores.KeyValue<TKey, TValue>(string! name, Dekaf.Serialization.ISerde<TKey>! keySerde, Dekaf.Serialization.ISerde<TValue>! valueSerde) -> Dekaf.Streams.StoreDefinition!
