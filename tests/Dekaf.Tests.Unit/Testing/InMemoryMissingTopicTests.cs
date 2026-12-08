@@ -139,6 +139,28 @@ public sealed class InMemoryMissingTopicTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task NegativePartition_IsRejectedBeforeTopicLookup(bool autoCreate)
+    {
+        // ProducerUnknownPartitionTests pins the same results for the real producer.
+        InMemoryKafkaCluster cluster = CreateCluster(autoCreate);
+        await using var producer = new InMemoryProducer<string, string>(cluster);
+        var message = new ProducerMessage<string, string> { Topic = "missing", Key = "key", Value = "value", Partition = -1 };
+        Exception? delivered = null;
+
+        await producer.FireAsync(message);
+        await producer.FireAsync(message, (_, error) => delivered = error);
+        ArgumentOutOfRangeException? produced = await Assert.That(async () => await producer.ProduceAsync(message))
+            .Throws<ArgumentOutOfRangeException>();
+
+        await Assert.That(delivered).IsTypeOf<ArgumentOutOfRangeException>();
+        await Assert.That(((ArgumentOutOfRangeException)delivered!).ParamName).IsEqualTo("partition");
+        await Assert.That(produced!.ParamName).IsEqualTo("partition");
+        await Assert.That(cluster.ListTopics()).IsEquivalentTo(["existing.topic"]);
+    }
+
+    [Test]
     public async Task FireAsync_InjectedTimeoutOnExistingTopic_IsADeliveryFailure()
     {
         InMemoryKafkaCluster cluster = CreateCluster(autoCreate: false);

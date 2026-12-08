@@ -338,7 +338,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
             ThrowIfDisposed();
             ThrowIfFatalTransactionError();
             ThrowIfProducerCannotProduce();
-            ThrowIfTopicMissingForFire(message.Topic);
+            ThrowIfTopicMissingForFire(message.Topic, message.Partition);
             metadata = await ProduceAsync(message).ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -736,6 +736,13 @@ public sealed class InMemoryProducer<TKey, TValue> :
             ThrowIfProducerCannotProduce();
         }
 
+        if (partition is < 0)
+        {
+            // Like the real producer, reject the record before the topic lookup and serialization.
+            return ValueTask.FromException<RecordMetadata>(new ArgumentOutOfRangeException(
+                nameof(partition), partition, "The partition must not be negative. Leave it unset to use the partitioner."));
+        }
+
         if (key is not null && _keyProducesRecordHeaders
             || value is not null && _valueProducesRecordHeaders)
         {
@@ -792,7 +799,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
     {
         ThrowIfFatalTransactionError();
         ThrowIfProducerCannotProduce();
-        ThrowIfTopicMissingForFire(topic);
+        ThrowIfTopicMissingForFire(topic, partition);
         try
         {
             await ProduceCoreAsync(topic, partition, key, value, headers, timestamp, CancellationToken.None)
@@ -805,10 +812,11 @@ public sealed class InMemoryProducer<TKey, TValue> :
     }
 
     // The real producer looks up the topic before it queues a fire-and-forget record, and reports a
-    // missing topic as a metadata timeout. Failures after the lookup are delivery failures.
-    private void ThrowIfTopicMissingForFire(string topic)
+    // missing topic as a metadata timeout. Failures after the lookup are delivery failures. It rejects
+    // a negative partition before the lookup, which ProduceCoreAsync reports.
+    private void ThrowIfTopicMissingForFire(string topic, int? partition)
     {
-        if (_cluster.IsTopicMissingForFire(topic))
+        if (partition is not < 0 && _cluster.IsTopicMissingForFire(topic))
         {
             throw CreateMissingTopicTimeoutException(topic);
         }
