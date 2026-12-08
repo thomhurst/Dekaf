@@ -2,6 +2,7 @@ using Dekaf.Admin;
 using Dekaf.Errors;
 using Dekaf.Metadata;
 using Dekaf.Protocol;
+using Dekaf.Protocol.Messages;
 using Dekaf.Telemetry;
 
 namespace Dekaf.Testing;
@@ -1055,25 +1056,31 @@ public sealed partial class InMemoryAdminClient :
                 partition.Partition).ConfigureAwait(false);
         }
 
-        Dictionary<TopicPartition, ListOffsetsResultInfo> result = specList.ToDictionary(
-            spec => spec.TopicPartition,
-            spec =>
+        IsolationLevel isolationLevel = options?.IsolationLevel ?? IsolationLevel.ReadUncommitted;
+        var result = new Dictionary<TopicPartition, ListOffsetsResultInfo>(specList.Length);
+        foreach (TopicPartitionOffsetSpec spec in specList)
+        {
+            TopicPartition partition = spec.TopicPartition;
+            InMemoryKafkaCluster.OffsetAndTimestamp found = spec.Spec switch
             {
-                long offset = spec.Spec switch
-                {
-                    OffsetSpec.Earliest => _cluster.GetWatermarks(spec.TopicPartition).Low,
-                    OffsetSpec.Latest or OffsetSpec.MaxTimestamp => _cluster.GetWatermarks(spec.TopicPartition).High,
-                    OffsetSpec.Timestamp => _cluster.GetOffsetForTimestamp(spec.TopicPartition, spec.Timestamp ?? 0),
-                    _ => -1
-                };
+                // Without tiered storage, the local log is the whole log.
+                OffsetSpec.Earliest or OffsetSpec.EarliestLocal => _cluster.FindOffsetForTimestamp(
+                    partition, TopicPartitionTimestamp.Earliest, isolationLevel),
+                OffsetSpec.Latest => _cluster.FindOffsetForTimestamp(
+                    partition, TopicPartitionTimestamp.Latest, isolationLevel),
+                OffsetSpec.MaxTimestamp => _cluster.FindMaxTimestamp(partition, isolationLevel),
+                OffsetSpec.Timestamp => _cluster.FindOffsetForTimestamp(
+                    partition, spec.Timestamp ?? 0, isolationLevel),
+                _ => InMemoryKafkaCluster.OffsetAndTimestamp.NotFound
+            };
 
-                return new ListOffsetsResultInfo
-                {
-                    Offset = offset,
-                    Timestamp = spec.Spec == OffsetSpec.Timestamp ? spec.Timestamp ?? -1 : -1,
-                    LeaderEpoch = 0
-                };
-            });
+            result[partition] = new ListOffsetsResultInfo
+            {
+                Offset = found.Offset,
+                Timestamp = found.Timestamp,
+                LeaderEpoch = found.Offset >= 0 ? 0 : null
+            };
+        }
 
         return result;
     }

@@ -255,6 +255,14 @@ The cluster calls `IPartitioner.Partition` only. It does not simulate producer b
 
 `InMemoryAdminClient` supports common unit-test operations such as creating, deleting, listing, and describing topics, altering/listing group offsets, deleting records, creating partitions, and listing offsets.
 
+`ListOffsetsAsync` honors `ListOffsetsOptions.IsolationLevel` and, like a broker:
+
+- returns the timestamp of the matching record for `OffsetSpec.Timestamp` and `OffsetSpec.MaxTimestamp`, or offset and timestamp `-1` when no record matches.
+- counts the control record that ends a transaction, so these queries can return an offset that consumers skip.
+- returns `-1` for `MaxTimestamp` with `ReadCommitted` while the newest record is at or after the first open transaction.
+
+`GetOffsetsForTimesAsync` on the in-memory consumer also counts control records.
+
 Topic configuration overrides are stored in the shared `InMemoryKafkaCluster`, including configurations supplied when creating a topic:
 
 - `DescribeConfigsAsync` returns the stored overrides with `ConfigSource.DynamicTopicConfig`. It does not include broker defaults.

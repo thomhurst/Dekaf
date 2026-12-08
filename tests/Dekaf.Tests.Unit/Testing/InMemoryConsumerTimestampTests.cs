@@ -58,7 +58,10 @@ public sealed class InMemoryConsumerTimestampTests
         await Assert.That(await QueryOffsetAsync(consumer, TopicPartitionTimestamp.Earliest)).IsEqualTo(0L);
         await Assert.That(await QueryOffsetAsync(consumer, 2000)).IsEqualTo(10L);
         await Assert.That(await QueryOffsetAsync(consumer, 3000)).IsEqualTo(15L);
-        await Assert.That(await QueryOffsetAsync(consumer, 4000)).IsEqualTo(-1L);
+        // The control record at offset 16 has the completion time as its timestamp.
+        await Assert.That(await QueryOffsetAsync(consumer, 4000)).IsEqualTo(16L);
+        await Assert.That(await QueryOffsetAsync(
+            consumer, DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeMilliseconds())).IsEqualTo(-1L);
     }
 
     [Test]

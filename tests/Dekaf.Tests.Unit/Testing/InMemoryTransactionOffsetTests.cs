@@ -259,7 +259,8 @@ public sealed class InMemoryTransactionOffsetTests
         await Assert.That(cluster.GetWatermarks(s_partition).Low).IsEqualTo(1L);
         await Assert.That(cluster.GetWatermarks(s_partition).High).IsEqualTo(2L);
         await Assert.That(cluster.ReadRecords(s_partition.Topic)).IsEmpty();
-        await Assert.That(cluster.GetOffsetForTimestamp(s_partition, 0L)).IsEqualTo(-1L);
+        // As on a broker, a timestamp lookup can return the control record.
+        await Assert.That(cluster.GetOffsetForTimestamp(s_partition, 0L)).IsEqualTo(1L);
         await using var ordinaryProducer = new InMemoryProducer<string, string>(cluster);
         RecordMetadata next = await ordinaryProducer.ProduceAsync(Message(0));
         await Assert.That(next.Offset).IsEqualTo(2L);

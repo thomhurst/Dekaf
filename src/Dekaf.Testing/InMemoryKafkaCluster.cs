@@ -1309,43 +1309,7 @@ public sealed partial class InMemoryKafkaCluster
         long timestamp,
         IsolationLevel isolationLevel = IsolationLevel.ReadUncommitted)
     {
-        lock (_gate)
-        {
-            if (!_topics.TryGetValue(topicPartition.Topic, out TopicState? topic) ||
-                (uint)topicPartition.Partition >= (uint)topic.Partitions.Count)
-            {
-                return -1;
-            }
-
-            PartitionState partition = topic.Partitions[topicPartition.Partition];
-            if (timestamp == TopicPartitionTimestamp.Earliest)
-            {
-                return partition.LogStartOffset;
-            }
-
-            long endOffset = isolationLevel == IsolationLevel.ReadCommitted
-                ? Math.Max(partition.LogStartOffset, Math.Min(partition.HighWatermark, partition.FirstUnstableOffset))
-                : partition.HighWatermark;
-            if (timestamp == TopicPartitionTimestamp.Latest)
-            {
-                return endOffset;
-            }
-
-            foreach (InMemoryRecord record in partition.Records)
-            {
-                if (record.Offset >= endOffset)
-                {
-                    break;
-                }
-
-                if (record.TimestampMs >= timestamp)
-                {
-                    return record.Offset;
-                }
-            }
-
-            return -1;
-        }
+        return FindOffsetForTimestamp(topicPartition, timestamp, isolationLevel).Offset;
     }
 
     internal long? GetCommittedOffset(string groupId, TopicPartition topicPartition)
@@ -1810,6 +1774,7 @@ public sealed partial class InMemoryKafkaCluster
                 PartitionState partition = topic.Partitions[topicPartition.Partition];
                 long target = Math.Clamp(offset, partition.LogStartOffset, partition.HighWatermark);
                 partition.Records.RemoveAll(record => record.Offset < target);
+                partition.ControlRecords.RemoveAll(control => control.Offset < target);
                 partition.LogStartOffset = target;
                 result[topicPartition] = target;
             }
@@ -2512,6 +2477,10 @@ public sealed partial class InMemoryKafkaCluster
         {
             get;
         } = [];
+        public List<OffsetAndTimestamp> ControlRecords
+        {
+            get;
+        } = [];
         public long LogStartOffset
         {
             get; set;
@@ -2550,7 +2519,9 @@ public sealed partial class InMemoryKafkaCluster
             }
 
             // A broker appends one invisible COMMIT/ABORT control record per touched partition.
-            // Reserve its offset without adding a user record to the in-memory log.
+            // Reserve its offset without adding a user record to the in-memory log. Timestamp lookups
+            // can still return it.
+            ControlRecords.Add(new OffsetAndTimestamp(HighWatermark, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
             HighWatermark++;
             if (offset != FirstUnstableOffset)
             {
