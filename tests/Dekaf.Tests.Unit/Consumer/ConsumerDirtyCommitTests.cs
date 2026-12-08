@@ -1133,7 +1133,9 @@ public sealed partial class ConsumerDirtyCommitTests
     }
 
     [Test]
-    public async Task AutoCommitCycle_WhenCoordinatorIsNotStable_SkipsCommit()
+    [Arguments(CoordinatorState.Unjoined)]
+    [Arguments(CoordinatorState.Joining)]
+    public async Task AutoCommitCycle_SubscribedAndNotStable_SkipsCommitUntilStable(CoordinatorState state)
     {
         var requests = new List<OffsetCommitRequest>();
         await using KafkaConsumer<string, string> consumer = CreateConsumer(
@@ -1141,12 +1143,83 @@ public sealed partial class ConsumerDirtyCommitTests
             ErrorCode.None,
             OffsetCommitMode.Auto,
             enableAutoOffsetStore: false);
-        consumer.StoreOffset(CreateConsumeResult(offset: 41, leaderEpoch: 7));
-        SetCoordinatorState(consumer, CoordinatorState.Joining);
+        consumer.Subscribe("topic-a");
+        PublishInitializedAssignment(consumer, s_ownedP0);
+        consumer.StoreOffset(new TopicPartitionOffset("topic-a", 0, 42));
+        SetCoordinatorState(consumer, state);
 
         await RunAutoCommitCycleAsync(consumer);
 
         await Assert.That(requests).IsEmpty();
+
+        // The offset was committable: only the state held it back.
+        SetCoordinatorState(consumer, CoordinatorState.Stable);
+        await RunAutoCommitCycleAsync(consumer);
+
+        await Assert.That(GetCommittedOffsets(requests.Single())).IsEquivalentTo(
+        [
+            new TopicPartitionOffset("topic-a", 0, 42)
+        ]);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AutoCommitCycle_ManuallyAssigned_CommitsWithoutJoining(bool incremental)
+    {
+        var requests = new List<OffsetCommitRequest>();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
+            requests,
+            ErrorCode.None,
+            OffsetCommitMode.Auto,
+            enableAutoOffsetStore: false);
+        if (incremental)
+        {
+            consumer.IncrementalAssign([new TopicPartitionOffset("topic-a", 0, 0)]);
+        }
+        else
+        {
+            consumer.Assign(s_ownedP0);
+        }
+
+        consumer.StoreOffset(new TopicPartitionOffset("topic-a", 0, 42));
+
+        await RunAutoCommitCycleAsync(consumer);
+        await RunAutoCommitCycleAsync(consumer);
+
+        await Assert.That(GetCoordinator(consumer).State).IsEqualTo(CoordinatorState.Unjoined);
+        await Assert.That(GetCommittedOffsets(requests.Single())).IsEquivalentTo(
+        [
+            new TopicPartitionOffset("topic-a", 0, 42)
+        ]);
+    }
+
+    [Test]
+    public async Task AutoCommitCycle_ManuallyAssignedAndGroupHasMembers_KeepsOffsetForNextCycle()
+    {
+        var requests = new List<OffsetCommitRequest>();
+        var responseErrors = new Queue<ErrorCode>(
+            [ErrorCode.UnknownMemberId, ErrorCode.UnknownMemberId, ErrorCode.None]);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
+            requests,
+            responseErrors,
+            OffsetCommitMode.Auto,
+            enableAutoOffsetStore: false);
+        consumer.Assign(s_ownedP0);
+        consumer.StoreOffset(new TopicPartitionOffset("topic-a", 0, 42));
+
+        await RunAutoCommitCycleAsync(consumer);
+
+        await Assert.That(requests).Count().IsEqualTo(2);
+        await Assert.That(consumer.Assignment.Contains(s_ownedP0)).IsTrue();
+
+        await RunAutoCommitCycleAsync(consumer);
+
+        await Assert.That(requests).Count().IsEqualTo(3);
+        await Assert.That(GetCommittedOffsets(requests[^1])).IsEquivalentTo(
+        [
+            new TopicPartitionOffset("topic-a", 0, 42)
+        ]);
     }
 
     [Test]

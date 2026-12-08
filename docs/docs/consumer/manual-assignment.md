@@ -83,6 +83,11 @@ Java client and librdkafka. `AutoOffsetReset` applies only when the group has no
 for that partition. A position set with `Seek` or a non-negative `IncrementalAssign` offset takes
 precedence.
 
+With a group ID and `OffsetCommitMode.Auto` (the default), the consumer also commits processed
+offsets every `AutoCommitIntervalMs` and when it closes. Kafka rejects these commits while the group
+has subscribed members. The consumer logs a warning, keeps consuming, and tries again at the next
+interval. Use a separate group ID for manually assigned consumers.
+
 ```csharp
 using Dekaf;
 

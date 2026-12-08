@@ -1,5 +1,9 @@
+using System.Collections.Concurrent;
+using Dekaf.Admin;
 using Dekaf.Consumer;
+using Dekaf.Errors;
 using Dekaf.Producer;
+using Dekaf.Protocol;
 
 namespace Dekaf.Tests.Integration.RealWorld;
 
@@ -449,5 +453,136 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
         await Assert.That(redelivered).IsNotNull();
         await Assert.That(redelivered!.Value.Offset).IsEqualTo(2);
         await Assert.That(redelivered.Value.Value).IsEqualTo("value-2");
+    }
+
+    [Test]
+    public async Task AutoCommit_ManualAssignment_CommitsAtIntervalBeforeClose()
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"auto-manual-{Guid.NewGuid():N}";
+        var partition = new TopicPartition(topic, 0);
+        await ProduceToFirstPartitionAsync(topic, count: 2);
+        await using IAdminClient admin = new AdminClientBuilder()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .Build();
+        await using IKafkaConsumer<string, string> consumer = await CreateAutoCommitConsumer(groupId).BuildAsync();
+        consumer.Assign(partition);
+
+        await Assert.That((await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30)))!.Value.Offset).IsEqualTo(0);
+        await Assert.That((await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30)))!.Value.Offset).IsEqualTo(1);
+        // Asking for another record proves the second one.
+        await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1))).IsNull();
+
+        // The consumer is still open, so only the periodic commit can store the offset.
+        await WaitForCommittedOffsetAsync(admin, groupId, partition, expected: 2);
+    }
+
+    [Test]
+    public async Task AutoCommit_ManualAssignmentWhileGroupHasMember_KeepsConsumingAndCommitsAfterMemberLeaves()
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"auto-manual-member-{Guid.NewGuid():N}";
+        var partition = new TopicPartition(topic, 0);
+        await ProduceToFirstPartitionAsync(topic, count: 2);
+        await using IAdminClient admin = new AdminClientBuilder()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .Build();
+        await using IKafkaConsumer<string, string> member = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId(groupId)
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithOffsetCommitMode(OffsetCommitMode.Manual)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+        member.Subscribe(topic);
+        await Assert.That((await member.ConsumeOneAsync(TimeSpan.FromSeconds(60)))!.Value.Offset).IsEqualTo(0);
+
+        var observer = new CommitFailureObserver();
+        await using IKafkaConsumer<string, string> consumer = await CreateAutoCommitConsumer(groupId)
+            .WithCommitObserver(observer)
+            .BuildAsync();
+        consumer.Assign(partition);
+        await Assert.That((await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30)))!.Value.Offset).IsEqualTo(0);
+        await Assert.That((await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30)))!.Value.Offset).IsEqualTo(1);
+        await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1))).IsNull();
+
+        await WaitForConditionAsync(
+            () => !observer.Failures.IsEmpty,
+            TimeSpan.FromSeconds(30),
+            description: "the broker rejects a periodic commit");
+        await Assert.That(observer.Failures.All(static failure =>
+            failure is GroupException { ErrorCode: ErrorCode.UnknownMemberId })).IsTrue();
+
+        // The rejection does not stop consumption.
+        await ProduceToFirstPartitionAsync(topic, count: 1);
+        await Assert.That((await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30)))!.Value.Offset).IsEqualTo(2);
+        await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1))).IsNull();
+
+        // The offset stays stored, so a later periodic commit succeeds once the group is empty.
+        await member.CloseAsync();
+        await WaitForCommittedOffsetAsync(admin, groupId, partition, expected: 3);
+    }
+
+    private ConsumerBuilder<string, string> CreateAutoCommitConsumer(string groupId)
+    {
+        return Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId(groupId)
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithOffsetCommitMode(OffsetCommitMode.Auto)
+            .WithAutoCommitInterval(TimeSpan.FromMilliseconds(100))
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory());
+    }
+
+    private async Task ProduceToFirstPartitionAsync(string topic, int count)
+    {
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+
+        for (int i = 0; i < count; i++)
+        {
+            await producer.ProduceAsync(new ProducerMessage<string, string>
+            {
+                Topic = topic,
+                Key = $"key-{i}",
+                Value = $"value-{i}",
+                Partition = 0
+            }, CancellationToken.None);
+        }
+    }
+
+    private static Task WaitForCommittedOffsetAsync(
+        IAdminClient admin,
+        string groupId,
+        TopicPartition partition,
+        long expected)
+    {
+        return WaitForConditionAsync(
+            async () => await admin.ListConsumerGroupOffsetsAsync(groupId),
+            offsets => offsets.TryGetValue(partition, out long offset) && offset == expected,
+            description: $"group offset {expected}");
+    }
+
+    private sealed class CommitFailureObserver : IOffsetCommitObserver
+    {
+        public ConcurrentQueue<Exception> Failures
+        {
+            get;
+        } = new();
+
+        public object? OnCommitStarting(OffsetCommitObservation observation)
+        {
+            return null;
+        }
+
+        public void OnCommitCompleted(OffsetCommitObservation observation, object? state, Exception? exception)
+        {
+            if (exception is not null)
+            {
+                Failures.Enqueue(exception);
+            }
+        }
     }
 }
