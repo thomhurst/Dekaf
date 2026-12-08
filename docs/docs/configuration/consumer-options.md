@@ -125,6 +125,7 @@ Configuration is applied before the optional fluent callback, so fluent calls ca
 | `WithGssapi(...)` | `SaslMechanism`, `GssapiConfig` | Use `SaslMechanism: Gssapi` |
 | `WithOAuthBearer(...)` | `SaslMechanism`, `OAuthBearerConfig` | Use `SaslMechanism: OAuthBearer` |
 | `WithOAuthBearerJwtBearer(...)` | Runtime callback | Signs JWT assertions with RSA/ECDSA keys |
+| `WithMetadataMaxAge(...)` | `MetadataMaxAgeMs` | How often the client refreshes cluster metadata, in milliseconds; Kafka `metadata.max.age.ms`. Minimum 1, default 900000 (15 minutes) |
 | `WithMetadataRecoveryStrategy(...)` | `MetadataRecoveryStrategy` | `None` or `Rebootstrap` |
 | `WithMetadataClusterCheck(...)` | `MetadataClusterCheckEnabled` | KIP-1242 identity check; default `true`, ignored with `None` recovery |
 | `WithAllowAutoCreateTopics(...)` | `AllowAutoCreateTopics` | Boolean; Kafka `allow.auto.create.topics`, default `false` |

@@ -587,6 +587,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         ExponentialRetryBackoff.Validate(options.RetryBackoffMs, options.RetryBackoffMaxMs);
         ProducerOptions.ValidateRetries(options.EnableIdempotence, options.Retries);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MetadataMaxIdleMs);
+        TimeSpan metadataMaxAge = ConnectionOptionValidation.MetadataMaxAgeFromMilliseconds(
+            options.MetadataMaxAgeMs,
+            nameof(options.MetadataMaxAgeMs));
 
         if (options.TransactionalId is not null)
         {
@@ -647,6 +650,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         metadataOptions ??= new MetadataOptions
         {
+            MetadataRefreshInterval = metadataMaxAge,
             MetadataRecoveryStrategy = options.MetadataRecoveryStrategy,
             MetadataClusterCheckEnabled = options.MetadataClusterCheckEnabled,
             AllowAutoTopicCreation = options.AllowAutoCreateTopics,

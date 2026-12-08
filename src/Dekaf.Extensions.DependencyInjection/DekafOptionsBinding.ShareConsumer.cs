@@ -1,4 +1,5 @@
 using Dekaf.Consumer;
+using Dekaf.Internal;
 using Dekaf.ShareConsumer;
 
 namespace Dekaf.Extensions.DependencyInjection;
@@ -72,6 +73,11 @@ internal static partial class DekafOptionsBinding
         builder.WithConnectionTimeoutMax(options.ConnectionTimeoutMax);
         builder.WithTcpKeepAlive(options.TcpKeepAliveTime, options.TcpKeepAliveInterval, options.TcpKeepAliveRetryCount);
         builder.WithTcpKeepAlive(options.EnableTcpKeepAlive);
+        builder.WithMetadataMaxAge(ConnectionOptionValidation.MetadataMaxAgeFromMilliseconds(
+            options.MetadataMaxAgeMs,
+            nameof(options.MetadataMaxAgeMs)));
+        builder.WithMetadataRecoveryStrategy(options.MetadataRecoveryStrategy);
+        builder.WithMetadataRecoveryRebootstrapTrigger(TimeSpan.FromMilliseconds(options.MetadataRecoveryRebootstrapTriggerMs));
         builder.WithMetadataClusterCheck(options.MetadataClusterCheckEnabled);
         builder.WithBootstrapResolveTimeout(TimeSpan.FromMilliseconds(options.BootstrapResolveTimeoutMs));
         ApplyTls(options.UseTls, options.TlsConfig, () => builder.WithTls(), tls => builder.WithTlsConfig(tls));

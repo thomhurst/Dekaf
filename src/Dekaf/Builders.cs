@@ -86,7 +86,7 @@ public sealed class ProducerBuilder<TKey, TValue>
     private int _socketSendBufferBytes;
     private int _socketReceiveBufferBytes;
     private List<IProducerInterceptor<TKey, TValue>>? _interceptors;
-    private TimeSpan? _metadataMaxAge;
+    private TimeSpan _metadataMaxAge = TimeSpan.FromMilliseconds(ConnectionOptionValidation.DefaultMetadataMaxAgeMs);
     private int _metadataMaxIdleMs = ProducerOptions.DefaultMetadataMaxIdleMs;
     private int? _deliveryTimeoutMs;
     private int? _requestTimeoutMs;
@@ -1755,6 +1755,7 @@ public sealed class ProducerBuilder<TKey, TValue>
             OAuthBearerTokenProvider = _oauthTokenProvider,
             AwsMskIamConfig = _awsMskIamConfig,
             MetadataMaxIdleMs = _metadataMaxIdleMs,
+            MetadataMaxAgeMs = (long)_metadataMaxAge.TotalMilliseconds,
             MetadataRecoveryStrategy = _metadataRecoveryStrategy,
             MetadataClusterCheckEnabled = _metadataClusterCheckEnabled,
             AllowAutoCreateTopics = _allowAutoCreateTopics,
@@ -1780,7 +1781,7 @@ public sealed class ProducerBuilder<TKey, TValue>
 
         var metadataOptions = new MetadataOptions
         {
-            MetadataRefreshInterval = _metadataMaxAge ?? TimeSpan.FromMinutes(15),
+            MetadataRefreshInterval = _metadataMaxAge,
             MetadataRecoveryStrategy = _metadataRecoveryStrategy,
             MetadataClusterCheckEnabled = _metadataClusterCheckEnabled,
             AllowAutoTopicCreation = _allowAutoCreateTopics,
@@ -1991,7 +1992,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
     private ClientDnsEndpointResolver _dnsResolver = ClientDnsEndpointResolver.Default;
     private readonly List<string> _topicsToSubscribe = [];
     private string? _topicPatternToSubscribe;
-    private TimeSpan? _metadataMaxAge;
+    private TimeSpan _metadataMaxAge = TimeSpan.FromMilliseconds(ConnectionOptionValidation.DefaultMetadataMaxAgeMs);
     private IsolationLevel _isolationLevel = IsolationLevel.ReadUncommitted;
     private IRetryPolicy? _retryPolicy;
     private int _prefetchPipelineDepth = 3;
@@ -3888,6 +3889,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
                 ?? (int)Math.Min(memoryBudget.PreviewConsumerLimit() / 1024, int.MaxValue),
             IsAutoTuned = _queuedMaxMessagesKbytes is null,
             IsolationLevel = _isolationLevel,
+            MetadataMaxAgeMs = (long)_metadataMaxAge.TotalMilliseconds,
             MetadataRecoveryStrategy = _metadataRecoveryStrategy,
             MetadataClusterCheckEnabled = _metadataClusterCheckEnabled,
             AllowAutoCreateTopics = _allowAutoCreateTopics,
@@ -3910,7 +3912,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
 
         var metadataOptions = new MetadataOptions
         {
-            MetadataRefreshInterval = _metadataMaxAge ?? TimeSpan.FromMinutes(15),
+            MetadataRefreshInterval = _metadataMaxAge,
             MetadataRecoveryStrategy = _metadataRecoveryStrategy,
             MetadataClusterCheckEnabled = _metadataClusterCheckEnabled,
             AllowAutoTopicCreation = _allowAutoCreateTopics,
@@ -4087,6 +4089,9 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
     private int _tcpKeepAliveRetryCount = ConnectionOptions.DefaultTcpKeepAliveRetryCount;
     private RemoteCertificateValidationCallback? _remoteCertificateValidationCallback;
     private ClientDnsLookup _clientDnsLookup = ClientDnsLookup.UseAllDnsIps;
+    private TimeSpan _metadataMaxAge = TimeSpan.FromMilliseconds(ConnectionOptionValidation.DefaultMetadataMaxAgeMs);
+    private MetadataRecoveryStrategy _metadataRecoveryStrategy = MetadataRecoveryStrategy.Rebootstrap;
+    private int _metadataRecoveryRebootstrapTriggerMs = 300000;
     private bool _metadataClusterCheckEnabled = true;
     private int _bootstrapResolveTimeoutMs = 120000;
     private ProxyConfig? _proxy;
@@ -4810,6 +4815,50 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
     }
 
     /// <summary>
+    /// Sets the maximum age of metadata before it is refreshed.
+    /// This controls how frequently the client refreshes its view of the cluster topology.
+    /// Equivalent to Kafka's <c>metadata.max.age.ms</c> configuration.
+    /// Default is 15 minutes.
+    /// </summary>
+    /// <param name="interval">
+    /// The maximum age of metadata. Must be at least one millisecond and at most 4,294,967,294 milliseconds
+    /// (about 49.7 days). The .NET Standard 2.0 build allows at most 2,147,483,647 milliseconds (about 24.8 days).
+    /// </param>
+    /// <returns>The builder instance for method chaining.</returns>
+    public ShareConsumerBuilder<TKey, TValue> WithMetadataMaxAge(TimeSpan interval)
+    {
+        ThrowIfClientOwnedConnectionSettings();
+        _metadataMaxAge = ConnectionOptionValidation.ValidateMetadataMaxAge(interval, nameof(interval));
+        return this;
+    }
+
+    /// <summary>
+    /// Sets the metadata recovery strategy for when all known brokers become unavailable.
+    /// </summary>
+    /// <param name="strategy">The recovery strategy to use.</param>
+    public ShareConsumerBuilder<TKey, TValue> WithMetadataRecoveryStrategy(MetadataRecoveryStrategy strategy)
+    {
+        ThrowIfClientOwnedConnectionSettings();
+        _metadataRecoveryStrategy = strategy;
+        return this;
+    }
+
+    /// <summary>
+    /// Sets how long to wait before triggering a rebootstrap when all known
+    /// brokers are unavailable.
+    /// </summary>
+    /// <param name="trigger">The trigger delay. Default is 5 minutes.</param>
+    public ShareConsumerBuilder<TKey, TValue> WithMetadataRecoveryRebootstrapTrigger(TimeSpan trigger)
+    {
+        ThrowIfClientOwnedConnectionSettings();
+        _metadataRecoveryRebootstrapTriggerMs = ConnectionOptionValidation.ToNonNegativeMilliseconds(
+            trigger,
+            nameof(trigger),
+            "Metadata recovery rebootstrap trigger cannot be negative");
+        return this;
+    }
+
+    /// <summary>
     /// Controls KIP-1242 cluster and broker identity checks on new connections.
     /// </summary>
     public ShareConsumerBuilder<TKey, TValue> WithMetadataClusterCheck(bool enabled = true)
@@ -4997,6 +5046,9 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
             ConnectionsPerBroker = _connectionsPerBroker,
             ClientDnsLookup = _clientDnsLookup,
             Proxy = _proxy,
+            MetadataMaxAgeMs = (long)_metadataMaxAge.TotalMilliseconds,
+            MetadataRecoveryStrategy = _metadataRecoveryStrategy,
+            MetadataRecoveryRebootstrapTriggerMs = _metadataRecoveryRebootstrapTriggerMs,
             MetadataClusterCheckEnabled = _metadataClusterCheckEnabled,
             BootstrapResolveTimeoutMs = _bootstrapResolveTimeoutMs,
             RetryPolicy = _retryPolicy,

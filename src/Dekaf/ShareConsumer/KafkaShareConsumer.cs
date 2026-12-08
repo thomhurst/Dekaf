@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using Dekaf.Compression;
 using Dekaf.Diagnostics;
 using Dekaf.Errors;
+using Dekaf.Internal;
 using Dekaf.Metadata;
 using Dekaf.Networking;
 using Dekaf.Protocol;
@@ -103,6 +104,9 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
     private static (IConnectionPool, MetadataManager) CreateInfrastructure(
         ShareConsumerOptions options, ILoggerFactory? loggerFactory)
     {
+        TimeSpan metadataMaxAge = ConnectionOptionValidation.MetadataMaxAgeFromMilliseconds(
+            options.MetadataMaxAgeMs,
+            nameof(options.MetadataMaxAgeMs));
         var connectionPool = new ConnectionPool(
             options.ClientId,
             new ConnectionOptions
@@ -145,6 +149,9 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             {
                 // A share subscription can join before its topics are provisioned.
                 AllowAutoTopicCreation = false,
+                MetadataRefreshInterval = metadataMaxAge,
+                MetadataRecoveryStrategy = options.MetadataRecoveryStrategy,
+                MetadataRecoveryRebootstrapTriggerMs = options.MetadataRecoveryRebootstrapTriggerMs,
                 MetadataClusterCheckEnabled = options.MetadataClusterCheckEnabled,
                 RetryBackoffMs = options.RetryBackoffMs,
                 RetryBackoffMaxMs = options.RetryBackoffMaxMs,

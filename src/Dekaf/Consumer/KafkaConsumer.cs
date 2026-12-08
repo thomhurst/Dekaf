@@ -2529,6 +2529,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             options.IsReconnectBackoffMaxMsConfigured);
         ValidateFetchBufferMemory(options);
         ValidateDefaultApiTimeout(options);
+        TimeSpan metadataMaxAge = ConnectionOptionValidation.MetadataMaxAgeFromMilliseconds(
+            options.MetadataMaxAgeMs,
+            nameof(options.MetadataMaxAgeMs));
         var telemetryMetricCollector = new ClientTelemetryMetricCollector(ClientTelemetryClientRole.Consumer);
         var fetchBufferMemoryPool = new FetchBufferMemoryPool(options.FetchBufferMemoryBytes);
         var connectionPool = new ConnectionPool(
@@ -2572,6 +2575,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         metadataOptions ??= new MetadataOptions
         {
+            MetadataRefreshInterval = metadataMaxAge,
             MetadataRecoveryStrategy = options.MetadataRecoveryStrategy,
             MetadataClusterCheckEnabled = options.MetadataClusterCheckEnabled,
             AllowAutoTopicCreation = options.AllowAutoCreateTopics,
