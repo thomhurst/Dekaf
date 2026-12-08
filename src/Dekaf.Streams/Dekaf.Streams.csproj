@@ -16,6 +16,7 @@
     <ProjectReference Include="..\Dekaf\Dekaf.csproj" />
     <InternalsVisibleTo Include="Dekaf.Streams.Testing" />
     <InternalsVisibleTo Include="Dekaf.Tests.Unit" />
+    <InternalsVisibleTo Include="Dekaf.Tests.Integration" />
     <InternalsVisibleTo Include="Dekaf.Benchmarks" />
   </ItemGroup>
 

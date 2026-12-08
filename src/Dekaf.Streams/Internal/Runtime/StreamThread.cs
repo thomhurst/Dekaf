@@ -39,6 +39,7 @@ internal sealed partial class StreamThread
 
     private IStreamsGroupMember _member = null!;
     private IKafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> _consumer = null!;
+    private SourceReader _reader = null!;
     private IKafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>?> _restoreConsumer = null!;
     private IKafkaProducer<ReadOnlyMemory<byte>?, ReadOnlyMemory<byte>?> _producer = null!;
     private IAdminClient _admin = null!;
@@ -49,7 +50,6 @@ internal sealed partial class StreamThread
     private string _reportedTasks = "";
     private int _generation;
     private long _lastPurge;
-    private Task<bool>? _nextBatch;
     private bool _dirty;
     private long _lastCommit;
     private long _uncommittedSinceMs;
@@ -118,6 +118,8 @@ internal sealed partial class StreamThread
             .WithValueDeserializer(Serializers.RawBytes)
             .BuildAsync(cancellationToken)
             .ConfigureAwait(false);
+
+        _reader = new SourceReader(_consumer);
 
         // Changelogs are read back only up to what was committed, whichever guarantee wrote them.
         _restoreConsumer = await _client.CreateConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>?>()
@@ -199,7 +201,6 @@ internal sealed partial class StreamThread
 
     private async ValueTask LoopAsync(CancellationToken cancellationToken)
     {
-        IAsyncEnumerator<ConsumeRawBatch> batches = _consumer.ConsumeRawBatchAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -214,24 +215,24 @@ internal sealed partial class StreamThread
                 continue;
             }
 
-            // A fetched batch usually is ready, which completes synchronously with a cached task.
-            _nextBatch ??= batches.MoveNextAsync().AsTask();
-            if (!_nextBatch.IsCompleted)
+            Task<bool> read = _reader.ReadAsync(cancellationToken);
+            if (!read.IsCompleted)
             {
-                await Task.WhenAny(_nextBatch, Task.Delay(_config.PollInterval, cancellationToken))
+                await Task.WhenAny(read, Task.Delay(_config.PollInterval, cancellationToken))
                     .ConfigureAwait(false);
             }
 
-            if (_nextBatch.IsCompleted)
+            if (read.IsCompleted)
             {
-                bool hasBatch = await _nextBatch.ConfigureAwait(false);
-                _nextBatch = null;
+                // First, so that a failed read is reported once and not again while the thread stops.
+                _reader.Take();
+                bool hasBatch = await read.ConfigureAwait(false);
                 if (!hasBatch)
                 {
                     return;
                 }
 
-                await ProcessBatchAsync(batches.Current, cancellationToken).ConfigureAwait(false);
+                await ProcessBatchAsync(_reader.Current, cancellationToken).ConfigureAwait(false);
             }
 
             if (_dirty && Stopwatch.GetElapsedTime(_lastCommit) >= _config.CommitInterval)
@@ -536,7 +537,7 @@ internal sealed partial class StreamThread
                 }
             }
 
-            _consumer.Partitions.IncrementalAssign(assignment);
+            await _reader.AssignAsync(assignment).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -1243,7 +1244,7 @@ internal sealed partial class StreamThread
         Dictionary<TopicPartition, long>? ends = null;
         try
         {
-            _consumer.Partitions.IncrementalUnassign(partitions);
+            await _reader.UnassignAsync(partitions).ConfigureAwait(false);
             if (clean && _stateDirectory is not null)
             {
                 ends = await FetchChangelogEndsAsync(closing, cancellationToken).ConfigureAwait(false);
@@ -1373,14 +1374,8 @@ internal sealed partial class StreamThread
         {
             await DisposeQuietlyAsync(_member is null ? default : _member.CloseAsync(timeout.Token)).ConfigureAwait(false);
             await DisposeQuietlyAsync(_member?.DisposeAsync() ?? default).ConfigureAwait(false);
+            await DisposeQuietlyAsync(_reader?.DisposeAsync() ?? default).ConfigureAwait(false);
             await DisposeQuietlyAsync(_consumer?.DisposeAsync() ?? default).ConfigureAwait(false);
-            if (_nextBatch is not null)
-            {
-                // The pending fetch ends, cancelled or faulted, once its consumer is disposed. Either outcome
-                // is expected here; awaiting it only keeps the task from going unobserved.
-                await ((Task)_nextBatch).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            }
-
             await DisposeQuietlyAsync(_restoreConsumer?.DisposeAsync() ?? default).ConfigureAwait(false);
             await DisposeQuietlyAsync(_producer?.DisposeAsync() ?? default).ConfigureAwait(false);
             await DisposeQuietlyAsync(_admin?.DisposeAsync() ?? default).ConfigureAwait(false);

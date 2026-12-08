@@ -9,6 +9,7 @@ using Dekaf.Protocol.Messages;
 using Dekaf.Serialization;
 using Dekaf.Serialization.Json;
 using Dekaf.Streams;
+using Dekaf.Streams.Internal.Runtime;
 using Dekaf.Streams.Storage.ZoneTree;
 using Microsoft.Extensions.Logging;
 using static Dekaf.Admin.AdminClientStreamsGroupDescriptionExtensions;
@@ -31,8 +32,8 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     [Arguments(ProcessingGuarantee.AtLeastOnce)]
     public async Task WordCount_ProducesCountsThroughARepartitionTopic(ProcessingGuarantee guarantee, CancellationToken cancellationToken)
     {
-        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string input = await CreateTopicAsync(partitions: 3);
+        string output = await CreateTopicAsync(partitions: 3);
         string applicationId = $"streams-wordcount-{Guid.NewGuid():N}";
 
         await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
@@ -54,8 +55,8 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     public async Task GroupBy_EmptySerializedKey_CountsEveryRecordInOnePartition(CancellationToken cancellationToken)
     {
         const int RecordCount = 32;
-        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string input = await CreateTopicAsync(partitions: 2);
+        string output = await CreateTopicAsync(partitions: 1);
         string applicationId = $"streams-empty-key-{Guid.NewGuid():N}";
         var builder = new StreamsBuilder(applicationId);
         builder.Stream(input, Serializers.String, Serializers.String)
@@ -79,8 +80,8 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task ToTopic_WritesSerializerHeadersToKafka()
     {
-        string input = await KafkaContainer.CreateTestTopicAsync();
-        string output = await KafkaContainer.CreateTestTopicAsync();
+        string input = await CreateTopicAsync();
+        string output = await CreateTopicAsync();
         var builder = new StreamsBuilder($"streams-headers-{Guid.NewGuid():N}");
         builder.Stream(input, Serializers.String, Serializers.String)
             .ToTopic(output, Serializers.String, new HeaderWritingSerializer());
@@ -163,9 +164,9 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task DeadLetter_WritesTheConsumedHeadersAfterAProcessorChangedThem()
     {
-        string input = await KafkaContainer.CreateTestTopicAsync();
-        string output = await KafkaContainer.CreateTestTopicAsync();
-        string deadLetter = await KafkaContainer.CreateTestTopicAsync();
+        string input = await CreateTopicAsync();
+        string output = await CreateTopicAsync();
+        string deadLetter = await CreateTopicAsync();
         var builder = new StreamsBuilder($"streams-dead-letter-{Guid.NewGuid():N}");
         builder.OnError(_ => ErrorResponse.DeadLetter(deadLetter));
         builder.Stream(input, Serializers.String, Serializers.String)
@@ -217,8 +218,8 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task Restart_RestoresStateFromTheChangelogAndResumesAtTheCommittedOffsets()
     {
-        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string input = await CreateTopicAsync(partitions: 2);
+        string output = await CreateTopicAsync(partitions: 2);
         string applicationId = $"streams-restart-{Guid.NewGuid():N}";
 
         await using (RunningApp first = Start(WordCount(applicationId, input, output)))
@@ -242,8 +243,8 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task PersistentState_SurvivesARestart()
     {
-        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string input = await CreateTopicAsync(partitions: 2);
+        string output = await CreateTopicAsync(partitions: 2);
         string applicationId = $"streams-persistent-{Guid.NewGuid():N}";
         string stateDirectory = Path.Combine(Path.GetTempPath(), applicationId);
         try
@@ -282,8 +283,8 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task Restart_AfterTheNextInputRecordWasDeleted_ContinuesAtTheOldestRecordLeft()
     {
-        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string input = await CreateTopicAsync(partitions: 1);
+        string output = await CreateTopicAsync(partitions: 1);
         string applicationId = $"streams-deleted-input-{Guid.NewGuid():N}";
 
         Topology Build()
@@ -315,8 +316,8 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task PersistentState_OlderThanTheStartOfItsChangelog_IsRebuiltFromTheRecordsLeft()
     {
-        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string input = await CreateTopicAsync(partitions: 1);
+        string output = await CreateTopicAsync(partitions: 1);
         string applicationId = $"streams-old-checkpoint-{Guid.NewGuid():N}";
         string changelog = $"{applicationId}-event-count-changelog";
         string stateDirectory = Path.Combine(Path.GetTempPath(), applicationId);
@@ -391,10 +392,10 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task PersistentTable_KeepsItsRowsWhenOnlyUnprocessedRecordsWereDeleted()
     {
-        string orders = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string customers = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string loaded = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string orders = await CreateTopicAsync(partitions: 1);
+        string customers = await CreateTopicAsync(partitions: 1);
+        string loaded = await CreateTopicAsync(partitions: 1);
+        string output = await CreateTopicAsync(partitions: 1);
         string applicationId = $"streams-table-deleted-{Guid.NewGuid():N}";
         string stateDirectory = Path.Combine(Path.GetTempPath(), applicationId);
 
@@ -444,10 +445,10 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task PersistentTable_KeepsItsRowsWhenAnotherStoreOfTheTaskIsRebuilt()
     {
-        string orders = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string customers = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string loaded = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string orders = await CreateTopicAsync(partitions: 1);
+        string customers = await CreateTopicAsync(partitions: 1);
+        string loaded = await CreateTopicAsync(partitions: 1);
+        string output = await CreateTopicAsync(partitions: 1);
         string applicationId = $"streams-table-kept-{Guid.NewGuid():N}";
         string changelog = $"{applicationId}-order-count-changelog";
         string stateDirectory = Path.Combine(Path.GetTempPath(), applicationId);
@@ -536,10 +537,10 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         string expectedDiscarded,
         long expectedRestored)
     {
-        string orders = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string customers = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string loaded = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string orders = await CreateTopicAsync(partitions: 1);
+        string customers = await CreateTopicAsync(partitions: 1);
+        string loaded = await CreateTopicAsync(partitions: 1);
+        string output = await CreateTopicAsync(partitions: 1);
         string applicationId = $"streams-delete-retention-{Guid.NewGuid():N}";
         string stateDirectory = Path.Combine(Path.GetTempPath(), applicationId);
 
@@ -646,8 +647,8 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task PersistentState_RestartWithoutAReset_RestoresNothingItAlreadyHas()
     {
-        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string input = await CreateTopicAsync(partitions: 1);
+        string output = await CreateTopicAsync(partitions: 1);
         string applicationId = $"streams-resume-{Guid.NewGuid():N}";
         string stateDirectory = Path.Combine(Path.GetTempPath(), applicationId);
         try
@@ -679,8 +680,8 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task PersistentState_AfterAnApplicationReset_CountsFromZero()
     {
-        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string input = await CreateTopicAsync(partitions: 1);
+        string output = await CreateTopicAsync(partitions: 1);
         string applicationId = $"streams-reset-{Guid.NewGuid():N}";
         string stateDirectory = Path.Combine(Path.GetTempPath(), applicationId);
         try
@@ -713,8 +714,8 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task PersistentState_AfterAReset_IsDiscardedWhenTheNewChangelogIsLongerThanTheCheckpoint()
     {
-        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string input = await CreateTopicAsync(partitions: 1);
+        string output = await CreateTopicAsync(partitions: 1);
         string applicationId = $"streams-reset-longer-{Guid.NewGuid():N}";
         string changelog = $"{applicationId}-counts-changelog";
         string stateDirectory = Path.Combine(Path.GetTempPath(), applicationId);
@@ -767,10 +768,10 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     [Arguments(true)]
     public async Task PersistentTable_LosesItsOldRowsWhenItsGroupOrItsTopicWasDeleted(bool deleteTopic)
     {
-        string orders = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string customers = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string loaded = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string orders = await CreateTopicAsync(partitions: 1);
+        string customers = await CreateTopicAsync(partitions: 1);
+        string loaded = await CreateTopicAsync(partitions: 1);
+        string output = await CreateTopicAsync(partitions: 1);
         string applicationId = $"streams-table-reset-{Guid.NewGuid():N}";
         string stateDirectory = Path.Combine(Path.GetTempPath(), applicationId);
 
@@ -825,8 +826,8 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task Stop_CheckpointFailureReleasesBothTaskDirectoriesAndReportsTheFailure()
     {
-        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string input = await CreateTopicAsync(partitions: 2);
+        string output = await CreateTopicAsync(partitions: 2);
         string applicationId = $"streams-checkpoint-{Guid.NewGuid():N}";
         string root = Path.Combine(Path.GetTempPath(), applicationId);
         var builder = new StreamsBuilder(applicationId);
@@ -863,8 +864,8 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task Start_FailureKeepsTheCheckpointOfATaskWhoseStoresWereNotOpened()
     {
-        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string input = await CreateTopicAsync(partitions: 2);
+        string output = await CreateTopicAsync(partitions: 2);
         string applicationId = $"streams-failed-start-{Guid.NewGuid():N}";
         string root = Path.Combine(Path.GetTempPath(), applicationId);
 
@@ -913,8 +914,8 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task TwoInstances_ShareTasksAndTheSurvivorTakesOver()
     {
-        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
+        string input = await CreateTopicAsync(partitions: 4);
+        string output = await CreateTopicAsync(partitions: 4);
         string applicationId = $"streams-rebalance-{Guid.NewGuid():N}";
 
         await using RunningApp first = Start(WordCount(applicationId, input, output));
@@ -955,10 +956,10 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task StreamTableJoinAndWindowedCount_RunOnTheBroker()
     {
-        string orders = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        string customers = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        string joined = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        string windowed = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string orders = await CreateTopicAsync(partitions: 2);
+        string customers = await CreateTopicAsync(partitions: 2);
+        string joined = await CreateTopicAsync(partitions: 2);
+        string windowed = await CreateTopicAsync(partitions: 2);
         string applicationId = $"streams-join-{Guid.NewGuid():N}";
 
         var builder = new StreamsBuilder(applicationId);
@@ -1010,8 +1011,8 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task Count_SkipsTombstonesReadThroughARepartitionTopic(CancellationToken cancellationToken)
     {
-        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string input = await CreateTopicAsync(partitions: 1);
+        string output = await CreateTopicAsync(partitions: 1);
         string applicationId = $"streams-null-values-{Guid.NewGuid():N}";
         var builder = new StreamsBuilder(applicationId);
         builder.Stream(input, Serializers.String, Serializers.String)
@@ -1035,9 +1036,9 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task Deletes_AreWrittenAsTombstonesAndStayDeletedAfterARestart()
     {
-        string events = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string customers = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string events = await CreateTopicAsync(partitions: 1);
+        string customers = await CreateTopicAsync(partitions: 1);
+        string output = await CreateTopicAsync(partitions: 1);
         string applicationId = $"streams-deletes-{Guid.NewGuid():N}";
 
         Topology Build()
@@ -1096,9 +1097,9 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task SkippedTableRecord_StaysOutOfTheTableAfterARestart()
     {
-        string orders = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string customers = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string orders = await CreateTopicAsync(partitions: 1);
+        string customers = await CreateTopicAsync(partitions: 1);
+        string output = await CreateTopicAsync(partitions: 1);
         string applicationId = $"streams-bad-table-record-{Guid.NewGuid():N}";
 
         (Topology Topology, Task Skipped) Build()
@@ -1156,10 +1157,10 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     {
         // The table's serializer writes this key without the space.
         const string Key = """{"id": 1}""";
-        string orders = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string customers = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string applied = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string orders = await CreateTopicAsync(partitions: 1);
+        string customers = await CreateTopicAsync(partitions: 1);
+        string applied = await CreateTopicAsync(partitions: 1);
+        string output = await CreateTopicAsync(partitions: 1);
         string applicationId = $"streams-table-key-encoding-{Guid.NewGuid():N}";
 
         Topology Build()
@@ -1195,8 +1196,8 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task ChangedTopology_UnderTheSameApplicationId_FailsWithAnExplanation()
     {
-        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string input = await CreateTopicAsync(partitions: 1);
+        string output = await CreateTopicAsync(partitions: 1);
         string applicationId = $"streams-changed-{Guid.NewGuid():N}";
 
         await using (RunningApp original = Start(WordCount(applicationId, input, output)))
@@ -1222,9 +1223,9 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task MergedTopicsOfDifferentSizes_GetNoTasksUntilTheyAreRepartitioned()
     {
-        string small = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string large = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string small = await CreateTopicAsync(partitions: 1);
+        string large = await CreateTopicAsync(partitions: 3);
+        string output = await CreateTopicAsync(partitions: 3);
         await using KafkaClient client = Kafka.Connect(KafkaContainer.BootstrapServers);
         await using Admin.IAdminClient admin = client.CreateAdminClient().Build();
 
@@ -1283,8 +1284,8 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task FencedMember_DiscardsItsUncommittedWorkAndRecoversExactlyOnce()
     {
-        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string input = await CreateTopicAsync(partitions: 2);
+        string output = await CreateTopicAsync(partitions: 2);
         string applicationId = $"streams-fenced-{Guid.NewGuid():N}";
 
         await using RunningApp app = Start(WordCount(applicationId, input, output));
@@ -1310,9 +1311,69 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     }
 
     [Test]
+    public async Task SourceReader_ResetWhileARecordArrives_ReadsEveryRecordAgain(CancellationToken cancellationToken)
+    {
+        const int Partitions = 4;
+        string input = await CreateTopicAsync(Partitions);
+        await ProduceAsync(input, Sentences(0, 1_000));
+
+        await using KafkaClient client = Kafka.Connect(KafkaContainer.BootstrapServers);
+        await using IKafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> consumer = await client
+            .CreateConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>()
+            .WithOffsetCommitMode(OffsetCommitMode.Manual)
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithKeyDeserializer(Serializers.RawBytes)
+            .WithValueDeserializer(Serializers.RawBytes)
+            .BuildAsync(cancellationToken);
+        var kafkaConsumer = (KafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>)consumer;
+        await using var reader = new SourceReader(consumer);
+        List<TopicPartition> partitions = [.. Enumerable.Range(0, Partitions).Select(partition => new TopicPartition(input, partition))];
+        List<TopicPartitionOffset> start = [.. partitions.Select(static partition => new TopicPartitionOffset(partition.Topic, partition.Partition, 0))];
+        var random = new Random(4485);
+        await reader.AssignAsync(start);
+
+        // As after an aborted commit: the partitions are given up and read again from the same offsets, at the
+        // moment when fetched records reach the pending read.
+        for (int round = 0; round < 100; round++)
+        {
+            Task<bool> read = reader.ReadAsync(cancellationToken);
+            long deadline = Environment.TickCount64 + 1_000;
+            while (!read.IsCompleted
+                   && kafkaConsumer.CaptureDiagnosticSnapshot().PrefetchBufferDepth == 0
+                   && Environment.TickCount64 < deadline)
+            {
+                Thread.SpinWait(5);
+            }
+
+            Thread.SpinWait(random.Next(300));
+            await reader.UnassignAsync(partitions);
+            await reader.AssignAsync(start);
+        }
+
+        long[] next = new long[Partitions];
+        while (next.Sum() < 1_000)
+        {
+            Task<bool> read = reader.ReadAsync(cancellationToken);
+            await Assert.That(await read.WaitAsync(s_timeout, cancellationToken)).IsTrue();
+            reader.Take();
+            ConsumeRawBatch batch = reader.Current;
+            var offsets = new List<long>();
+            foreach (ConsumeRawRecord record in batch)
+            {
+                offsets.Add(record.Offset);
+            }
+
+            foreach (long offset in offsets)
+            {
+                await Assert.That(offset).IsEqualTo(next[batch.Partition]++);
+            }
+        }
+    }
+
+    [Test]
     public async Task DroppedRecordsMetric_CountsOperatorDropsOncePerCompletedCommit(CancellationToken cancellationToken)
     {
-        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string input = await CreateTopicAsync(partitions: 1);
         string applicationId = $"streams-dropped-{Guid.NewGuid():N}";
         var builder = new StreamsBuilder(applicationId);
         builder.OnError(static _ => ErrorResponse.Continue);
@@ -1344,7 +1405,7 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         ProcessingGuarantee guarantee,
         CancellationToken cancellationToken)
     {
-        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string input = await CreateTopicAsync(partitions: 1);
         string applicationId = $"streams-dropped-abort-{Guid.NewGuid():N}";
         var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var release = new ManualResetEventSlim();
@@ -1401,8 +1462,8 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task ProcessingFailure_StopsTheInstanceAndARestartCountsEveryRecordOnce()
     {
-        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string input = await CreateTopicAsync(partitions: 1);
+        string output = await CreateTopicAsync(partitions: 1);
         string applicationId = $"streams-poison-{Guid.NewGuid():N}";
         bool skipPoison = false;
 
@@ -1446,8 +1507,8 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         // than that plus the transaction timeout. They start in the middle of the batch.
         const int FastRecords = 50;
         const int SlowRecords = 100;
-        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string input = await CreateTopicAsync(partitions: 1);
+        string output = await CreateTopicAsync(partitions: 1);
         string applicationId = $"streams-slow-{Guid.NewGuid():N}";
         var processed = new ConcurrentQueue<string>();
         var builder = new StreamsBuilder(applicationId);
@@ -1483,8 +1544,8 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     public async Task Stop_InTheMiddleOfABatch_LeavesTheRestForTheNextStart(ProcessingGuarantee guarantee, CancellationToken cancellationToken)
     {
         const int StopAt = 10;
-        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string input = await CreateTopicAsync(partitions: 1);
+        string output = await CreateTopicAsync(partitions: 1);
         string applicationId = $"streams-stop-{Guid.NewGuid():N}";
         var processed = new ConcurrentQueue<string>();
         var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1556,8 +1617,8 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         const int HoldAt = 10;
         const int RecordsPerPartition = 300;
         const int Limit = 150;
-        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string input = await CreateTopicAsync(partitions: 2);
+        string output = await CreateTopicAsync(partitions: 1);
         string applicationId = $"streams-move-{Guid.NewGuid():N}";
         var first = new ConcurrentQueue<string>();
         var second = new ConcurrentQueue<string>();
@@ -1647,8 +1708,8 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task TwoThreads_RunAsTwoMembersOfOneInstance()
     {
-        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
-        string output = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
+        string input = await CreateTopicAsync(partitions: 4);
+        string output = await CreateTopicAsync(partitions: 4);
         string applicationId = $"streams-threads-{Guid.NewGuid():N}";
 
         await using RunningApp app = Start(WordCount(applicationId, input, output), static b => b.WithThreads(2));
@@ -1781,6 +1842,26 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         {
             await producer.ProduceAsync(topic, key, value);
         }
+    }
+
+    /// <summary>
+    /// Creates a topic that keeps its records. The broker deletes records after 30 seconds by default, and a
+    /// test on a busy machine can wait longer than that for its output.
+    /// </summary>
+    private async Task<string> CreateTopicAsync(int partitions = 1)
+    {
+        string topic = $"streams-test-{Guid.NewGuid():N}";
+        await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await admin.CreateTopicsAsync([
+            new Admin.NewTopic
+            {
+                Name = topic,
+                NumPartitions = partitions,
+                ReplicationFactor = 1,
+                Configs = new Dictionary<string, string> { ["retention.ms"] = "-1" }
+            }
+        ]);
+        return topic;
     }
 
     /// <summary>Creates a topic that accepts every timestamp: Kafka 4.4 rejects one over an hour ahead by default.</summary>
