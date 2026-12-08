@@ -35,6 +35,12 @@ public sealed class PooledValueTaskSource<T> : IValueTaskSource<T>
 #endif
     private int _hasCompleted; // Pending, Completed or CanceledByRegistration
 
+    /// <summary>
+    /// Kafka timestamp of the appended record, written by the batch that takes the source and read
+    /// when that batch completes. It lives here so a batch needs no timestamp array.
+    /// </summary>
+    internal long RecordTimestampMs;
+
     private const int Pending = 0;
     private const int Completed = 1;
     // Completed by the caller's cancellation registration while a producer-side holder may still

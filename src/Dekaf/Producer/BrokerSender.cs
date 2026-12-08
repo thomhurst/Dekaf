@@ -4743,9 +4743,11 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 }
 
                 LogBatchCompleted(_brokerId, expectedTopic, expectedPartition, partitionResponse.BaseOffset);
-                DateTimeOffset timestamp = partitionResponse.LogAppendTimeMs > 0
+                // The broker returns an append time only for a LogAppendTime topic. On a CreateTime
+                // topic it stores the timestamps that were sent.
+                DateTimeOffset? logAppendTime = partitionResponse.LogAppendTimeMs > 0
                     ? DateTimeOffset.FromUnixTimeMilliseconds(partitionResponse.LogAppendTimeMs)
-                    : DateTimeOffset.UtcNow;
+                    : null;
                 try
                 {
                     CompleteInflightEntry(batch);
@@ -4758,17 +4760,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 // next append reads the undelivered count (app-limited bypass, #2510) —
                 // decrementing after would lose that race on nearly every message.
                 _accumulator.MarkBatchDeliveryComplete(batch);
-                batch.CompleteSend(partitionResponse.BaseOffset, timestamp);
-                try
-                {
-                    _onAcknowledgement?.Invoke(batch.TopicPartition,
-                        partitionResponse.BaseOffset, timestamp,
-                        batch.CompletionSourcesCount, null);
-                }
-                catch (Exception ackEx)
-                {
-                    LogBatchCleanupStepFailed(ackEx, _brokerId);
-                }
+                CompleteSendAndAcknowledge(batch, partitionResponse.BaseOffset, logAppendTime);
 
                 CleanupBatch(batch);
                 batches[j] = null!;
@@ -5622,7 +5614,6 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     ReleaseResourcePins(batches, resourcePinCount);
                     resourcePinCount = 0;
 
-                    DateTimeOffset fireAndForgetTimestamp = DateTimeOffset.UtcNow;
                     for (int i = 0; i < count; i++)
                     {
                         ReadyBatch batch = batches[i];
@@ -5638,15 +5629,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         CompleteInflightEntry(batch);
                         // Same pre-CompleteSend ordering as the acked path (#2510).
                         _accumulator.MarkBatchDeliveryComplete(batch);
-                        batch.CompleteSend(-1, fireAndForgetTimestamp);
-                        try
-                        {
-                            _onAcknowledgement?.Invoke(batch.TopicPartition, -1, fireAndForgetTimestamp, batch.CompletionSourcesCount, null);
-                        }
-                        catch (Exception ackEx)
-                        {
-                            LogBatchCleanupStepFailed(ackEx, _brokerId);
-                        }
+                        CompleteSendAndAcknowledge(batch, baseOffset: -1, logAppendTime: null);
                     }
 
                     // Release everything synchronously (no pipelined response — fire-and-forget
@@ -7559,6 +7542,73 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 LogBatchCleanupStepFailed(returnEx, _brokerId);
             }
         }
+    }
+
+    /// <summary>Completes a delivered batch, then reports its awaited records to the interceptors.</summary>
+    private void CompleteSendAndAcknowledge(ReadyBatch batch, long baseOffset, DateTimeOffset? logAppendTime)
+    {
+        if (_onAcknowledgement is null)
+        {
+            batch.CompleteSend(baseOffset, logAppendTime);
+            return;
+        }
+
+        // Interceptors run after the callers complete, when the sources that hold the timestamps can
+        // already be reused, so the records are copied first. Rented and returned on this thread.
+        int awaitedCount = batch.CompletionSourcesCount;
+        AcknowledgedRecord[] records = ArrayPool<AcknowledgedRecord>.Shared.Rent(awaitedCount);
+        try
+        {
+            TopicPartition topicPartition = batch.TopicPartition;
+            int count = batch.CopyAwaitedRecords(records.AsSpan(0, awaitedCount));
+            batch.CompleteSend(baseOffset, logAppendTime);
+            InvokeAcknowledgements(topicPartition, baseOffset, logAppendTime, records.AsSpan(0, count));
+        }
+        finally
+        {
+            ArrayPool<AcknowledgedRecord>.Shared.Return(records);
+        }
+    }
+
+    /// <summary>
+    /// Makes one call for each run of adjacent records that share a timestamp. A batch without awaited
+    /// records gets one call with a count of 0, as it does when it fails.
+    /// </summary>
+    private void InvokeAcknowledgements(
+        TopicPartition topicPartition,
+        long baseOffset,
+        DateTimeOffset? logAppendTime,
+        ReadOnlySpan<AcknowledgedRecord> records)
+    {
+        int start = 0;
+        do
+        {
+            AcknowledgedRecord first = records.IsEmpty ? default : records[start];
+            int end = Math.Min(start + 1, records.Length);
+            while (end < records.Length
+                && records[end].RecordIndex == first.RecordIndex + (end - start)
+                && (logAppendTime.HasValue || records[end].TimestampMs == first.TimestampMs))
+            {
+                end++;
+            }
+
+            try
+            {
+                _onAcknowledgement!(
+                    topicPartition,
+                    baseOffset < 0 ? -1 : baseOffset + first.RecordIndex,
+                    logAppendTime ?? ReadyBatch.ToMetadataTimestamp(first.TimestampMs),
+                    end - start,
+                    null);
+            }
+            catch (Exception ackEx)
+            {
+                LogBatchCleanupStepFailed(ackEx, _brokerId);
+            }
+
+            start = end;
+        }
+        while (start < records.Length);
     }
 
     private void FailBatch(ReadyBatch batch, Exception ex, bool sendCompletionClaimed)

@@ -452,7 +452,7 @@ public class RoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kaf
         consumer.Subscribe(topic);
 
         DateTimeOffset beforeProduce = DateTimeOffset.UtcNow.AddMinutes(-5);
-        await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "key",
@@ -467,6 +467,79 @@ public class RoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kaf
         await Assert.That(consumed).IsNotNull();
         await Assert.That(consumed!.Value.TimestampType).IsEqualTo(TimestampType.LogAppendTime);
         await Assert.That(consumed.Value.Timestamp).IsGreaterThan(beforeProduce);
+        await Assert.That(metadata.Timestamp).IsEqualTo(consumed.Value.Timestamp);
+    }
+
+    [Test]
+    public async Task RoundTrip_CreateTimeTopic_MetadataCarriesStoredTimestamps()
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId($"test-group-{Guid.NewGuid():N}")
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+
+        consumer.Subscribe(topic);
+
+        // Different timestamps in one call, out of order, and a record without its own timestamp.
+        DateTimeOffset start = DateTimeOffset.FromUnixTimeMilliseconds(
+            DateTimeOffset.UtcNow.AddHours(-1).ToUnixTimeMilliseconds());
+        DateTimeOffset?[] timestamps = [start, start.AddMinutes(5), start.AddMinutes(-5), null];
+
+        ProducerMessage<string, string> CreateMessage(DateTimeOffset? timestamp)
+        {
+            return new()
+            {
+                Topic = topic,
+                Key = "key",
+                Value = "value",
+                Timestamp = timestamp
+            };
+        }
+
+        var produced = new List<RecordMetadata>
+        {
+            await producer.ProduceAsync(CreateMessage(start.AddMinutes(1)), CancellationToken.None)
+        };
+        produced.AddRange(await producer.ProduceAllAsync(timestamps.Select(CreateMessage), CancellationToken.None));
+
+        var delivered = new TaskCompletionSource<RecordMetadata>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await producer.FireAsync(CreateMessage(start.AddMinutes(2)), (metadata, exception) =>
+        {
+            if (exception is null)
+            {
+                delivered.TrySetResult(metadata);
+            }
+            else
+            {
+                delivered.TrySetException(exception);
+            }
+        });
+        produced.Add(await delivered.Task.WaitAsync(TimeSpan.FromSeconds(30)));
+
+        var stored = new Dictionary<long, DateTimeOffset>();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        while (stored.Count < produced.Count)
+        {
+            ConsumeResult<string, string>? consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+            await Assert.That(consumed).IsNotNull();
+            stored.Add(consumed!.Value.Offset, consumed.Value.Timestamp);
+        }
+
+        foreach (RecordMetadata metadata in produced)
+        {
+            await Assert.That(metadata.Timestamp).IsEqualTo(stored[metadata.Offset]);
+        }
+
+        await Assert.That(produced[0].Timestamp).IsEqualTo(start.AddMinutes(1));
     }
 
     [Test]
