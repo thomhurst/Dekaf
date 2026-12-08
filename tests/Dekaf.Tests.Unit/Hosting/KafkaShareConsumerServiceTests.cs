@@ -431,7 +431,8 @@ public sealed partial class KafkaShareConsumerServiceTests
     [Test]
     public async Task RoutingFailure_PreservesRecordAndProvidesFailureContext()
     {
-        var consumer = new TestConsumer(Record(0));
+        ShareConsumeResult<string, string> record = Record(0);
+        var consumer = new TestConsumer(record);
         var routingError = new InvalidOperationException("broker failure");
         IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
@@ -442,9 +443,47 @@ public sealed partial class KafkaShareConsumerServiceTests
             Producer = producer
         };
         await Assert.That(async () => await RunAsync(service)).Throws<InvalidOperationException>();
-        await Assert.That(service.RoutingFailures).IsEqualTo(1);
+        await Assert.That(service.DeadLetterRoutingFailures).Count().IsEqualTo(1);
+        await Assert.That(service.DeadLetterRoutingFailures[0].Exception).IsSameReferenceAs(routingError);
+        await Assert.That(service.DeadLetterRoutingFailures[0].Result).IsSameReferenceAs(record);
+        await Assert.That(service.RetryTopicRoutingFailures).IsEmpty();
         await Assert.That(service.FailureContext!.Value.RoutingException).IsSameReferenceAs(routingError);
         await Assert.That(service.FailureContext.Value.Stage).IsEqualTo(MessageFailureStage.DeadLetterRouting);
+        await Assert.That(consumer.Acknowledgements.Single().Type).IsEqualTo(AcknowledgeType.Release);
+    }
+
+    [Test]
+    public async Task RetryTopicRoutingFailure_DefaultDisposition_ReportsFailureAndReleasesRecord()
+    {
+        ShareConsumeResult<string, string> record = Record(0);
+        var consumer = new TestConsumer(record);
+        var processingError = new InvalidOperationException("process failure");
+        var routingError = new InvalidOperationException("broker failure");
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromException<RecordMetadata>(routingError));
+        // One failure is below MaxFailures, so the record does not qualify for the dead-letter topic.
+        await using var service = new TestService(consumer, (_, _) => throw processingError,
+            deadLetterOptions: new DeadLetterOptions
+            {
+                MaxFailures = 3,
+                RetryTopics = new RetryTopicOptions { Delays = [TimeSpan.FromSeconds(1)] }
+            })
+        {
+            Producer = producer,
+            Disposition = null
+        };
+
+        await RunAsync(service);
+
+        await producer.Received(1).ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>());
+        await Assert.That(service.RetryTopicRoutingFailures).Count().IsEqualTo(1);
+        await Assert.That(service.RetryTopicRoutingFailures[0].Exception).IsSameReferenceAs(routingError);
+        await Assert.That(service.RetryTopicRoutingFailures[0].Result).IsSameReferenceAs(record);
+        await Assert.That(service.DeadLetterRoutingFailures).IsEmpty();
+        await Assert.That(service.FailureContext!.Value.Stage).IsEqualTo(MessageFailureStage.RetryTopicRouting);
+        await Assert.That(service.FailureContext.Value.RoutingException).IsSameReferenceAs(routingError);
+        await Assert.That(service.FailureContext.Value.ProcessingException).IsSameReferenceAs(processingError);
         await Assert.That(consumer.Acknowledgements.Single().Type).IsEqualTo(AcknowledgeType.Release);
     }
 
@@ -567,7 +606,9 @@ public sealed partial class KafkaShareConsumerServiceTests
     }
 
     [Test]
-    public async Task CancellationDuringRouting_ReleasesWithoutAccepting()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task CancellationDuringRouting_ReleasesWithoutAcceptingOrReportingFailure(bool retryTopics)
     {
         TaskCompletionSource entered = Signal();
         var consumer = new TestConsumer(Record(0));
@@ -583,7 +624,10 @@ public sealed partial class KafkaShareConsumerServiceTests
         }
 
         await using var service = new TestService(consumer, (_, _) => throw new InvalidOperationException(),
-            options: new KafkaShareConsumerServiceOptions { DrainOnShutdown = false }, deadLetterOptions: new DeadLetterOptions())
+            options: new KafkaShareConsumerServiceOptions { DrainOnShutdown = false },
+            deadLetterOptions: retryTopics
+                ? new DeadLetterOptions { RetryTopics = new RetryTopicOptions { Delays = [TimeSpan.FromSeconds(1)] } }
+                : new DeadLetterOptions())
         {
             Producer = producer
         };
@@ -591,6 +635,12 @@ public sealed partial class KafkaShareConsumerServiceTests
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await service.StopAsync(default);
         await Assert.That(consumer.Acknowledgements.Single().Type).IsEqualTo(AcknowledgeType.Release);
+        await producer.Received(1).ProduceAsync(
+            Arg.Is<ProducerMessage<byte[]?, byte[]?>>(message =>
+                message != null && message.Topic == (retryTopics ? "orders-retry-1s" : "orders.DLQ")),
+            Arg.Any<CancellationToken>());
+        await Assert.That(service.RetryTopicRoutingFailures).IsEmpty();
+        await Assert.That(service.DeadLetterRoutingFailures).IsEmpty();
     }
 
     [Test]
@@ -1471,10 +1521,14 @@ public sealed partial class KafkaShareConsumerServiceTests
         {
             get; private set;
         }
-        public int RoutingFailures
+        public List<(Exception Exception, ShareConsumeResult<string, string> Result)> RetryTopicRoutingFailures
         {
-            get; private set;
-        }
+            get;
+        } = [];
+        public List<(Exception Exception, ShareConsumeResult<string, string> Result)> DeadLetterRoutingFailures
+        {
+            get;
+        } = [];
         public List<Exception> Errors
         {
             get;
@@ -1512,9 +1566,14 @@ public sealed partial class KafkaShareConsumerServiceTests
             FailureContext = context;
             return Disposition is { } disposition ? new(disposition) : base.GetFailureDispositionAsync(context, token);
         }
+        protected override ValueTask OnRetryTopicRoutingFailedAsync(Exception exception, ShareConsumeResult<string, string> result, CancellationToken token)
+        {
+            RetryTopicRoutingFailures.Add((exception, result));
+            return ValueTask.CompletedTask;
+        }
         protected override ValueTask OnDeadLetterRoutingFailedAsync(Exception exception, ShareConsumeResult<string, string> result, CancellationToken token)
         {
-            RoutingFailures++;
+            DeadLetterRoutingFailures.Add((exception, result));
             return ValueTask.CompletedTask;
         }
         protected override IKafkaProducer<byte[]?, byte[]?> CreateDeadLetterProducer()
