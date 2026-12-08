@@ -5,6 +5,7 @@ using System.Xml;
 using Dekaf.Admin;
 using Dekaf.Consumer;
 using Dekaf.Consumer.DeadLetter;
+using Dekaf.Internal;
 using Dekaf.Metadata;
 using Dekaf.Networking;
 using Dekaf.Producer;
@@ -618,19 +619,13 @@ public sealed class DekafBuilder
 
         if (isKeyed)
         {
-            _services.AddKeyedSingleton<IKafkaConsumer<TKey, TValue>>(
-                serviceKey!,
-                (serviceProvider, _) => serviceProvider
-                    .GetRequiredKeyedService<ProviderConfiguredConsumerState<TKey, TValue>>(stateKey)
-                    .BuildConsumer(serviceProvider));
+            _services.Add(new ConsumerDescriptor<TKey, TValue>(serviceKey!, BuildConsumer, GetConfiguration));
             _services.AddSingleton<IInitializableKafkaClient>(serviceProvider =>
                 serviceProvider.GetRequiredKeyedService<IKafkaConsumer<TKey, TValue>>(serviceKey!));
         }
         else
         {
-            _services.AddSingleton<IKafkaConsumer<TKey, TValue>>(serviceProvider => serviceProvider
-                .GetRequiredKeyedService<ProviderConfiguredConsumerState<TKey, TValue>>(stateKey)
-                .BuildConsumer(serviceProvider));
+            _services.Add(new ConsumerDescriptor<TKey, TValue>(BuildConsumer, GetConfiguration));
             _services.AddSingleton<IInitializableKafkaClient>(serviceProvider =>
                 serviceProvider.GetRequiredService<IKafkaConsumer<TKey, TValue>>());
         }
@@ -645,6 +640,21 @@ public sealed class DekafBuilder
         }
 
         return this;
+
+        IKafkaConsumer<TKey, TValue> BuildConsumer(IServiceProvider serviceProvider)
+        {
+            return serviceProvider
+                .GetRequiredKeyedService<ProviderConfiguredConsumerState<TKey, TValue>>(stateKey)
+                .BuildConsumer(serviceProvider);
+        }
+
+        ConsumerRegistrationConfiguration GetConfiguration(IServiceProvider serviceProvider)
+        {
+            return serviceProvider
+                .GetRequiredKeyedService<ProviderConfiguredConsumerState<TKey, TValue>>(stateKey)
+                .ConfigureBuilder(serviceProvider)
+                .GetRegistrationConfiguration();
+        }
     }
 
     private DekafBuilder AddConsumerCore<TKey, TValue>(
@@ -660,9 +670,10 @@ public sealed class DekafBuilder
 
         if (isKeyed)
         {
-            _services.AddKeyedSingleton<IKafkaConsumer<TKey, TValue>>(
+            _services.Add(new ConsumerDescriptor<TKey, TValue>(
                 serviceKey!,
-                (sp, _) => BuildConsumer(sp, builder, globalFactories));
+                sp => BuildConsumer(sp, builder, globalFactories),
+                _ => builder.GetRegistrationConfiguration()));
 
             // Register as IInitializableKafkaClient (resolves the same keyed singleton instance).
             _services.AddSingleton<IInitializableKafkaClient>(sp =>
@@ -670,8 +681,9 @@ public sealed class DekafBuilder
         }
         else
         {
-            _services.AddSingleton<IKafkaConsumer<TKey, TValue>>(sp =>
-                BuildConsumer(sp, builder, globalFactories));
+            _services.Add(new ConsumerDescriptor<TKey, TValue>(
+                sp => BuildConsumer(sp, builder, globalFactories),
+                _ => builder.GetRegistrationConfiguration()));
 
             // Register as IInitializableKafkaClient (resolves the same singleton instance).
             _services.AddSingleton<IInitializableKafkaClient>(sp =>
@@ -960,6 +972,34 @@ public sealed class DekafBuilder
         return builder.BuildForServiceProvider(loggerFactory, globalInterceptors);
     }
 
+    /// <summary>Lets an in-memory replacement read the configuration of the consumer it replaces.</summary>
+    private sealed class ConsumerDescriptor<TKey, TValue> : ServiceDescriptor, IConsumerConfigurationRegistration
+    {
+        private readonly Func<IServiceProvider, ConsumerRegistrationConfiguration> _getConfiguration;
+
+        public ConsumerDescriptor(
+            Func<IServiceProvider, IKafkaConsumer<TKey, TValue>> build,
+            Func<IServiceProvider, ConsumerRegistrationConfiguration> getConfiguration)
+            : base(typeof(IKafkaConsumer<TKey, TValue>), build, ServiceLifetime.Singleton)
+        {
+            _getConfiguration = getConfiguration;
+        }
+
+        public ConsumerDescriptor(
+            object serviceKey,
+            Func<IServiceProvider, IKafkaConsumer<TKey, TValue>> build,
+            Func<IServiceProvider, ConsumerRegistrationConfiguration> getConfiguration)
+            : base(typeof(IKafkaConsumer<TKey, TValue>), serviceKey, (provider, _) => build(provider), ServiceLifetime.Singleton)
+        {
+            _getConfiguration = getConfiguration;
+        }
+
+        public ConsumerRegistrationConfiguration GetConfiguration(IServiceProvider provider)
+        {
+            return _getConfiguration(provider);
+        }
+    }
+
     private sealed class ProviderConfiguredConsumerState<TKey, TValue>(
         object? serviceKey,
         bool isKeyed,
@@ -978,14 +1018,24 @@ public sealed class DekafBuilder
             return consumer;
         }
 
+        /// <summary>Configures the builder without building a network client, for an in-memory replacement.</summary>
+        internal ConsumerBuilder<TKey, TValue> ConfigureBuilder(IServiceProvider serviceProvider)
+        {
+            var builder = new ConsumerBuilder<TKey, TValue>();
+            configure(serviceProvider, builder);
+            Volatile.Write(ref _builder, builder);
+            return builder;
+        }
+
         internal DeadLetterOptions BuildDeadLetterOptions(IServiceProvider serviceProvider)
         {
             _ = isKeyed
                 ? serviceProvider.GetRequiredKeyedService<IKafkaConsumer<TKey, TValue>>(serviceKey!)
                 : serviceProvider.GetRequiredService<IKafkaConsumer<TKey, TValue>>();
 
+            // An in-memory replacement that uses registered options does not configure the builder.
             ConsumerBuilder<TKey, TValue> consumerBuilder = Volatile.Read(ref _builder) ??
-                throw new InvalidOperationException("Consumer builder was not configured.");
+                ConfigureBuilder(serviceProvider);
             var deadLetterQueueBuilder = new DeadLetterQueueBuilder();
             configureDeadLetterQueue!(deadLetterQueueBuilder);
 

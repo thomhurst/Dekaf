@@ -870,6 +870,243 @@ public sealed class InMemoryRebalanceListenerTests
     }
 
     [Test]
+    public async Task SeveralListeners_CancelledAssignmentResumesAtTheInterruptedListener()
+    {
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
+        RecordingListener[] listeners = [new(), new(), new()];
+        await using InMemoryConsumer<string, string> consumer =
+            CreateConsumer(cluster, "a", new CompositeRebalanceListener(listeners));
+        listeners[1].OnAssigned = CancelFirstCall();
+        consumer.Subscribe("topic");
+
+        await Assert.That(async () => await consumer.ConsumeOneAsync(TimeSpan.Zero)).Throws<OperationCanceledException>();
+        await consumer.ConsumeOneAsync(TimeSpan.Zero);
+
+        await Assert.That(listeners[0].Events).IsEquivalentTo(["assigned topic-0"], CollectionOrdering.Matching);
+        await Assert.That(listeners[1].Events).IsEquivalentTo(["assigned topic-0", "assigned topic-0"], CollectionOrdering.Matching);
+        await Assert.That(listeners[2].Events).IsEquivalentTo(["assigned topic-0"], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task SeveralListeners_CancelledRevocationResumesAtTheInterruptedListener()
+    {
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
+        cluster.CreateTopic("other", 1);
+        RecordingListener[] listeners = [new(), new()];
+        await using InMemoryConsumer<string, string> consumer =
+            CreateConsumer(cluster, "a", new CompositeRebalanceListener(listeners));
+        listeners[1].OnRevoked = CancelFirstCall();
+        consumer.Subscribe("topic");
+        await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        consumer.Subscribe("other");
+
+        await Assert.That(async () => await consumer.ConsumeOneAsync(TimeSpan.Zero)).Throws<OperationCanceledException>();
+        await consumer.ConsumeOneAsync(TimeSpan.Zero);
+
+        // The second listener records a revocation only when it completes.
+        foreach (RecordingListener listener in listeners)
+        {
+            await Assert.That(listener.Events).IsEquivalentTo(
+                ["assigned topic-0", "revoked topic-0", "assigned other-0"], CollectionOrdering.Matching);
+        }
+    }
+
+    [Test]
+    public async Task SeveralListeners_ResubscribingAfterACancelledAssignmentNotifiesEveryListener()
+    {
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
+        RecordingListener[] listeners = [new(), new()];
+        await using InMemoryConsumer<string, string> consumer =
+            CreateConsumer(cluster, "a", new CompositeRebalanceListener(listeners));
+        listeners[1].OnAssigned = CancelFirstCall();
+        consumer.Subscribe("topic");
+        await Assert.That(async () => await consumer.ConsumeOneAsync(TimeSpan.Zero)).Throws<OperationCanceledException>();
+
+        consumer.Unsubscribe();
+        consumer.Subscribe("topic");
+        await consumer.ConsumeOneAsync(TimeSpan.Zero);
+
+        foreach (RecordingListener listener in listeners)
+        {
+            await Assert.That(listener.Events).IsEquivalentTo(
+                ["assigned topic-0", "revoked topic-0", "assigned topic-0"], CollectionOrdering.Matching);
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task SeveralListeners_PartitionRegainedAfterACancelledAssignmentIsReportedAgain(bool cancelRevocation)
+    {
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);
+        RecordingListener[] listeners = [new(), new()];
+        await using InMemoryConsumer<string, string> consumer =
+            CreateConsumer(cluster, "a", new CompositeRebalanceListener(listeners));
+        listeners[1].OnAssigned = CancelFirstCall();
+        consumer.Subscribe("topic");
+        await Assert.That(async () => await consumer.ConsumeOneAsync(TimeSpan.Zero)).Throws<OperationCanceledException>();
+
+        // Another member takes topic-1 and gives it back before the next consume call.
+        await using (InMemoryConsumer<string, string> other = CreateConsumer(cluster, "b", new RecordingListener()))
+        {
+            other.Subscribe("topic");
+        }
+
+        if (cancelRevocation)
+        {
+            // The listener records a revocation only when it completes.
+            listeners[0].OnRevoked = CancelFirstCall();
+            await Assert.That(async () => await consumer.ConsumeOneAsync(TimeSpan.Zero)).Throws<OperationCanceledException>();
+        }
+
+        await consumer.ConsumeOneAsync(TimeSpan.Zero);
+
+        await Assert.That(listeners[0].Events).IsEquivalentTo(
+            ["assigned topic-0,topic-1", "revoked topic-1", "assigned topic-1"], CollectionOrdering.Matching);
+        await Assert.That(listeners[1].Events).IsEquivalentTo(
+            ["assigned topic-0,topic-1", "revoked topic-1", "assigned topic-0,topic-1"], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task SeveralListeners_LeavingAfterACancelledAssignmentRevokesWhatListenersSaw(bool close)
+    {
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
+        RecordingListener[] listeners = [new(), new(), new()];
+        await using InMemoryConsumer<string, string> consumer =
+            CreateConsumer(cluster, "a", new CompositeRebalanceListener(listeners));
+        listeners[1].OnAssigned = CancelFirstCall();
+        consumer.Subscribe("topic");
+        await Assert.That(async () => await consumer.ConsumeOneAsync(TimeSpan.Zero)).Throws<OperationCanceledException>();
+
+        if (close)
+        {
+            await consumer.CloseAsync();
+        }
+        else
+        {
+            consumer.Unsubscribe();
+        }
+
+        await Assert.That(listeners[0].Events).IsEquivalentTo(["assigned topic-0", "revoked topic-0"], CollectionOrdering.Matching);
+        await Assert.That(listeners[1].Events).IsEquivalentTo(["assigned topic-0", "revoked topic-0"], CollectionOrdering.Matching);
+        await Assert.That(listeners[2].Events).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(1, false)]
+    [Arguments(1, true)]
+    [Arguments(2, false)]
+    [Arguments(2, true)]
+    public async Task LeavingAfterTheFirstListenerCancelsItsAssignment_RevokesIt(int listenerCount, bool close)
+    {
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
+        RecordingListener[] listeners = [.. Enumerable.Range(0, listenerCount).Select(static _ => new RecordingListener())];
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(
+            cluster, "a", listenerCount == 1 ? listeners[0] : new CompositeRebalanceListener(listeners));
+        listeners[0].OnAssigned = CancelFirstCall();
+        consumer.Subscribe("topic");
+        await Assert.That(async () => await consumer.ConsumeOneAsync(TimeSpan.Zero)).Throws<OperationCanceledException>();
+
+        if (close)
+        {
+            await consumer.CloseAsync();
+        }
+        else
+        {
+            consumer.Unsubscribe();
+        }
+
+        await Assert.That(listeners[0].Events).IsEquivalentTo(["assigned topic-0", "revoked topic-0"], CollectionOrdering.Matching);
+        foreach (RecordingListener listener in listeners.Skip(1))
+        {
+            await Assert.That(listener.Events).IsEmpty();
+        }
+    }
+
+    [Test]
+    public async Task SeveralListeners_PartitionTakenAfterACancelledAssignmentIsRevoked()
+    {
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);
+        RecordingListener[] listeners = [new(), new(), new()];
+        await using InMemoryConsumer<string, string> consumer =
+            CreateConsumer(cluster, "a", new CompositeRebalanceListener(listeners));
+        listeners[1].OnAssigned = CancelFirstCall();
+        consumer.Subscribe("topic");
+        await Assert.That(async () => await consumer.ConsumeOneAsync(TimeSpan.Zero)).Throws<OperationCanceledException>();
+
+        await using InMemoryConsumer<string, string> other = CreateConsumer(cluster, "b", new RecordingListener());
+        other.Subscribe("topic");
+        await consumer.ConsumeOneAsync(TimeSpan.Zero);
+
+        string kept = Format(consumer.Assignment);
+        string taken = kept == "topic-0" ? "topic-1" : "topic-0";
+        await Assert.That(listeners[0].Events).IsEquivalentTo(
+            ["assigned topic-0,topic-1", $"revoked {taken}"], CollectionOrdering.Matching);
+        await Assert.That(listeners[1].Events).IsEquivalentTo(
+            ["assigned topic-0,topic-1", $"revoked {taken}", $"assigned {kept}"], CollectionOrdering.Matching);
+        await Assert.That(listeners[2].Events).IsEquivalentTo([$"assigned {kept}"], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task SeveralListeners_RemovalAfterACancelledAssignmentReportsPartitionsLost()
+    {
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
+        RecordingListener[] listeners = [new(), new()];
+        await using InMemoryConsumer<string, string> consumer =
+            CreateConsumer(cluster, "a", new CompositeRebalanceListener(listeners));
+        listeners[1].OnAssigned = CancelFirstCall();
+        consumer.Subscribe("topic");
+        await Assert.That(async () => await consumer.ConsumeOneAsync(TimeSpan.Zero)).Throws<OperationCanceledException>();
+
+        cluster.RemoveConsumerGroupMembers("group", [new ConsumerGroupMemberIdentity { MemberId = "a" }]);
+        consumer.Assign(s_partition0);
+        await consumer.ConsumeOneAsync(TimeSpan.Zero);
+
+        foreach (RecordingListener listener in listeners)
+        {
+            await Assert.That(listener.Events).IsEquivalentTo(["assigned topic-0", "lost topic-0"], CollectionOrdering.Matching);
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task SeveralListeners_LeavingFromAnAssignedCallbackSkipsLaterListeners(bool close)
+    {
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
+        RecordingListener[] listeners = [new(), new(), new()];
+        await using InMemoryConsumer<string, string> consumer =
+            CreateConsumer(cluster, "a", new CompositeRebalanceListener(listeners));
+        listeners[1].OnAssigned = async () =>
+        {
+            if (close)
+            {
+                await consumer.CloseAsync();
+            }
+            else
+            {
+                consumer.Unsubscribe();
+            }
+        };
+        consumer.Subscribe("topic");
+
+        try
+        {
+            await consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+        }
+        catch (ObjectDisposedException) when (close)
+        {
+            // The consume call resumes after the callback and observes the closed consumer.
+        }
+
+        await Assert.That(listeners[0].Events).IsEquivalentTo(["assigned topic-0", "revoked topic-0"], CollectionOrdering.Matching);
+        await Assert.That(listeners[1].Events).IsEquivalentTo(["assigned topic-0", "revoked topic-0"], CollectionOrdering.Matching);
+        await Assert.That(listeners[2].Events).IsEmpty();
+    }
+
+    [Test]
     public async Task ManualAssignment_DoesNotInvokeTheListener()
     {
         InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);
@@ -936,6 +1173,14 @@ public sealed class InMemoryRebalanceListenerTests
             OffsetCommitMode = mode,
             RebalanceListener = listener
         });
+    }
+
+    private static Func<ValueTask> CancelFirstCall()
+    {
+        int calls = 0;
+        return () => Interlocked.Increment(ref calls) == 1
+            ? throw new OperationCanceledException()
+            : ValueTask.CompletedTask;
     }
 
     private static async Task ProduceAsync(InMemoryKafkaCluster cluster, int count, int partition = 0)

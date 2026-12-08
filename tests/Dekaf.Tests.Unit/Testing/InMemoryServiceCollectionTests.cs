@@ -1,8 +1,11 @@
 using Dekaf.Admin;
 using Dekaf.Consumer;
+using Dekaf.Consumer.DeadLetter;
 using Dekaf.Extensions.DependencyInjection;
 using Dekaf.Extensions.Hosting;
 using Dekaf.Producer;
+using Dekaf.Protocol.Messages;
+using Dekaf.Serialization;
 using Dekaf.ShareConsumer;
 using Dekaf.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -162,6 +165,260 @@ public sealed class InMemoryServiceCollectionTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AddDekafInMemory_ConsumerKeepsConfiguredGroupResetAndSubscription(bool calledTwice)
+    {
+        var services = new ServiceCollection();
+        services.AddDekaf(dekaf =>
+        {
+            dekaf.AddProducer<string, string>(p => p.WithBootstrapServers("unused:9092"));
+            dekaf.AddConsumer<string, string>(c => c
+                .WithBootstrapServers("unused:9092")
+                .WithGroupId("orders-service")
+                .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+                .SubscribeTo("orders"));
+        });
+        services.AddDekafInMemory();
+        if (calledTwice)
+        {
+            services.AddDekafInMemory();
+        }
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        await provider.GetRequiredService<IKafkaProducer<string, string>>().ProduceAsync("orders", "k", "v");
+        IKafkaConsumer<string, string> consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
+        await Assert.That(consumer.Subscription.Single()).IsEqualTo("orders");
+
+        ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30));
+        await consumer.CommitAsync();
+
+        await Assert.That(record!.Value.Value).IsEqualTo("v");
+        await Assert.That(await GetCommittedOffset(provider, "orders-service")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task AddDekafInMemory_KeyedConsumersKeepTheirOwnSettings()
+    {
+        var services = new ServiceCollection();
+        services.AddDekaf(dekaf =>
+        {
+            foreach (string key in s_clientKeys)
+            {
+                dekaf.AddConsumer<string, string>(key, c => c
+                    .WithBootstrapServers("unused:9092")
+                    .WithGroupId($"{key}-service")
+                    .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+                    .SubscribeTo("orders"));
+            }
+        });
+        services.AddDekafInMemory();
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        await provider.GetRequiredService<IKafkaProducer<string, string>>().ProduceAsync("orders", "k", "v");
+        foreach (string key in s_clientKeys)
+        {
+            IKafkaConsumer<string, string> consumer = provider.GetRequiredKeyedService<IKafkaConsumer<string, string>>(key);
+            ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30));
+            await Assert.That(record!.Value.Value).IsEqualTo("v");
+            await Assert.That(consumer.ConsumerGroupMetadata!.GroupId).IsEqualTo($"{key}-service");
+            await consumer.CommitAsync();
+            await Assert.That(await GetCommittedOffset(provider, $"{key}-service")).IsEqualTo(1);
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AddDekafInMemory_ConsumerKeepsEverySharedSetting(bool providerConfigured)
+    {
+        var calls = new List<string>();
+        var services = new ServiceCollection();
+        services.AddDekaf(dekaf =>
+        {
+            if (providerConfigured)
+            {
+                dekaf.AddConsumer<string, string>((_, c) => Configure(c));
+            }
+            else
+            {
+                dekaf.AddConsumer<string, string>(Configure);
+            }
+        });
+        services.AddDekafInMemory();
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        InMemoryKafkaCluster cluster = provider.GetRequiredService<InMemoryKafkaCluster>();
+        cluster.CreateTopic("orders");
+        IKafkaConsumer<string, string> consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
+        await Assert.That(consumer.SubscriptionPattern).IsEqualTo("ord.*");
+        await Assert.That(consumer.ConsumerGroupMetadata!.GroupInstanceId).IsEqualTo("instance");
+
+        var commitConfiguration = (IConsumerCommitConfiguration)consumer;
+        await Assert.That(commitConfiguration.OffsetCommitMode).IsEqualTo(OffsetCommitMode.Manual);
+        await Assert.That(commitConfiguration.EnableAutoOffsetStore).IsTrue();
+        await Assert.That(((IConsumerOffsetStoreTimingConfiguration)consumer).StoresOffsetsOnDelivery).IsTrue();
+
+        var transactional = new InMemoryProducer<string, string>(cluster);
+        await transactional.InitTransactionsAsync();
+        await using (ITransaction<string, string> transaction = transactional.BeginTransaction())
+        {
+            await transaction.ProduceAsync(new ProducerMessage<string, string>
+            {
+                Topic = "orders",
+                Key = "k",
+                Value = "aborted"
+            });
+            await transaction.AbortAsync();
+        }
+
+        var producer = new InMemoryProducer<string, string>(cluster);
+        await producer.ProduceAsync("orders", "k", "committed");
+
+        // The duration lookback reads existing records; read-committed isolation skips the aborted one.
+        ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30));
+        await Assert.That(record!.Value.Value).IsEqualTo("committed");
+        await Assert.That(string.Join(",", calls)).IsEqualTo("first,second");
+
+        void Configure(ConsumerBuilder<string, string> builder)
+        {
+            // No bootstrap servers: the in-memory client does not connect.
+            builder
+                .WithGroupId("orders-service")
+                .WithGroupInstanceId("instance")
+                .WithAutoOffsetResetByDuration(TimeSpan.FromHours(1))
+                .WithOffsetCommitMode(OffsetCommitMode.Manual)
+                .WithAutoOffsetStore()
+                .WithOffsetStoreTiming(OffsetStoreTiming.OnDelivery)
+                .WithIsolationLevel(IsolationLevel.ReadCommitted)
+                .WithRebalanceListener(new RecordingListener("first", calls))
+                .AddRebalanceListener(new RecordingListener("second", calls))
+                .SubscribeToPattern("ord.*");
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AddDekafInMemory_RegisteredConsumerOptionsReplaceConfiguredSettings(bool registeredAfter)
+    {
+        var services = new ServiceCollection();
+        services.AddDekaf(dekaf => dekaf.AddConsumer<string, string>(c => c
+            .WithBootstrapServers("unused:9092")
+            .WithGroupId("application")
+            .SubscribeTo("application-topic")));
+        var options = new InMemoryConsumerOptions
+        {
+            GroupId = "test",
+            MemberId = "test-member",
+            AutoOffsetReset = AutoOffsetReset.Earliest
+        };
+        if (!registeredAfter)
+        {
+            services.AddSingleton(options);
+        }
+
+        services.AddDekafInMemory();
+        if (registeredAfter)
+        {
+            services.AddSingleton(options);
+        }
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        await provider.GetRequiredService<IKafkaProducer<string, string>>().ProduceAsync("orders", "k", "v");
+        IKafkaConsumer<string, string> consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
+        await Assert.That(consumer.Subscription.Count).IsEqualTo(0);
+        await Assert.That(consumer.MemberId).IsEqualTo("test-member");
+
+        consumer.Subscribe("orders");
+        ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30));
+        await Assert.That(record!.Value.Value).IsEqualTo("v");
+        await Assert.That(consumer.ConsumerGroupMetadata!.GroupId).IsEqualTo("test");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AddDekafInMemory_HostedConsumerKeepsConfiguredSettings(bool keyed)
+    {
+        HostApplicationBuilder builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+        builder.Services.AddDekaf(dekaf =>
+        {
+            if (keyed)
+            {
+                dekaf.AddConsumerService<OrdersWorker, string, string>("orders", Configure);
+            }
+            else
+            {
+                dekaf.AddConsumerService<OrdersWorker, string, string>(Configure);
+            }
+        });
+        builder.Services.AddDekafInMemory();
+        using IHost host = builder.Build();
+        await host.Services.GetRequiredService<IKafkaProducer<string, string>>().ProduceAsync("orders", "key", "value");
+
+        await host.StartAsync();
+        try
+        {
+            OrdersWorker worker = host.Services.GetServices<IHostedService>().OfType<OrdersWorker>().Single();
+            ConsumeResult<string, string> record = await worker.Processed.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            await Assert.That(record.Value).IsEqualTo("value");
+            await Assert.That(worker.Client.ConsumerGroupMetadata!.GroupId).IsEqualTo("orders-service");
+        }
+        finally
+        {
+            await host.StopAsync();
+        }
+
+        static void Configure(ConsumerBuilder<string, string> consumer)
+        {
+            consumer.WithBootstrapServers("unused:9092")
+                .WithGroupId("orders-service")
+                .WithAutoOffsetReset(AutoOffsetReset.Earliest);
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AddDekafInMemory_ProviderConfiguredDeadLetterOptionsResolve(bool registeredOptions)
+    {
+        var services = new ServiceCollection();
+        services.AddDekaf(dekaf => dekaf.AddConsumer<string, string>(
+            (_, c) => c.WithBootstrapServers("unused:9092").WithGroupId("orders"),
+            deadLetter => deadLetter.WithTopicSuffix(".failed")));
+        if (registeredOptions)
+        {
+            services.AddSingleton(new InMemoryConsumerOptions { GroupId = "test" });
+        }
+
+        services.AddDekafInMemory();
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        DeadLetterOptions options = provider.GetRequiredKeyedService<DeadLetterOptions>(typeof(IKafkaConsumer<string, string>));
+        await Assert.That(options.BootstrapServers).IsEqualTo("unused:9092");
+    }
+
+    [Test]
+    public async Task AddDekafInMemory_ConfiguredConsumerUsesRegisteredDeserializer()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IDeserializer<string>>(new PrefixDeserializer());
+        services.AddDekaf(dekaf => dekaf.AddConsumer<string, string>(c => c
+            .WithBootstrapServers("unused:9092")
+            .WithGroupId("orders")
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .SubscribeTo("orders")));
+        services.AddDekafInMemory();
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        await provider.GetRequiredService<IKafkaProducer<string, string>>().ProduceAsync("orders", "k", "v");
+        ConsumeResult<string, string>? record = await provider.GetRequiredService<IKafkaConsumer<string, string>>()
+            .ConsumeOneAsync(TimeSpan.FromSeconds(30));
+        await Assert.That(record!.Value.Value).IsEqualTo("custom:v");
+    }
+
+    [Test]
     public async Task AddDekafInMemory_ClientEnumerationPreservesRegistrationCount()
     {
         var services = new ServiceCollection();
@@ -251,6 +508,40 @@ public sealed class InMemoryServiceCollectionTests
         await Assert.That(consumers[0]).IsNotSameReferenceAs(consumers[1]);
         await Assert.That(provider.GetRequiredKeyedService<IKafkaShareConsumer<string, string>>(key))
             .IsSameReferenceAs(consumers[1]);
+    }
+
+    private static async Task<long> GetCommittedOffset(IServiceProvider provider, string groupId)
+    {
+        IReadOnlyDictionary<TopicPartition, long> offsets = await provider.GetRequiredService<IAdminClient>()
+            .ListConsumerGroupOffsetsAsync(groupId);
+        return offsets.Where(offset => offset.Key.Topic == "orders").Sum(offset => offset.Value);
+    }
+
+    private sealed class RecordingListener(string name, List<string> calls) : IRebalanceListener
+    {
+        public ValueTask OnPartitionsAssignedAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
+        {
+            calls.Add(name);
+            throw new InvalidOperationException("Listener failures must not stop later listeners.");
+        }
+
+        public ValueTask OnPartitionsRevokedAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask OnPartitionsLostAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class PrefixDeserializer : IDeserializer<string>
+    {
+        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return "custom:" + System.Text.Encoding.UTF8.GetString(data.Span);
+        }
     }
 
     private class ShareOrdersWorker(IKafkaShareConsumer<string, string> consumer)
