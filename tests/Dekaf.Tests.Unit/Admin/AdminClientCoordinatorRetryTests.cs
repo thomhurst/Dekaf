@@ -55,9 +55,13 @@ public sealed class AdminClientCoordinatorRetryTests
     [Arguments(true)]
     public async Task DescribeConsumerGroups_CoordinatorNeverReady_ReportsCoordinatorErrorAtTimeout(bool lookup)
     {
-        (AdminClient admin, IKafkaConnection connection) = CreateAdmin(apiTimeoutMs: 300);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         await using AdminClient owned = admin;
-        SetupLookup(connection, _ => lookup ? ErrorCode.CoordinatorNotAvailable : ErrorCode.None);
+        int lookups = 0;
+        SetupLookup(
+            connection,
+            _ => lookup ? ErrorCode.CoordinatorNotAvailable : ErrorCode.None,
+            endsDeadline: _ => ++lookups == 2);
         SetupRequests(connection, _ => ErrorCode.CoordinatorNotAvailable);
 
         KafkaException? exception = await Assert.That(async () => await admin.DescribeConsumerGroupsAsync([Slow]))
@@ -65,6 +69,7 @@ public sealed class AdminClientCoordinatorRetryTests
 
         KafkaException? reported = exception is KafkaTimeoutException ? exception.InnerException as KafkaException : exception;
         await Assert.That(reported!.ErrorCode).IsEqualTo(ErrorCode.CoordinatorNotAvailable);
+        await Assert.That(lookups).IsEqualTo(2);
     }
 
     [Test]
@@ -72,9 +77,14 @@ public sealed class AdminClientCoordinatorRetryTests
     [Arguments(true)]
     public async Task GroupBatches_CoordinatorNeverReady_KeepFinishedGroupsAtTimeout(bool lookup)
     {
-        (AdminClient admin, IKafkaConnection connection) = CreateAdmin(apiTimeoutMs: 300);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         await using AdminClient owned = admin;
-        SetupLookup(connection, group => lookup && group == Slow ? ErrorCode.NotCoordinator : ErrorCode.None);
+        int slowLookups = 0;
+        // Each call ends when it looks up the slow group's coordinator for the second time.
+        SetupLookup(
+            connection,
+            group => lookup && group == Slow ? ErrorCode.NotCoordinator : ErrorCode.None,
+            endsDeadline: group => group == Slow && ++slowLookups % 2 == 0);
         int readyRequests = 0;
         SetupRequests(connection, group =>
         {
@@ -82,8 +92,7 @@ public sealed class AdminClientCoordinatorRetryTests
             return group == Slow ? ErrorCode.NotCoordinator : ErrorCode.None;
         });
 
-        IReadOnlyDictionary<string, DeleteStreamsGroupResult> streams = await admin.DeleteStreamsGroupsAsync(
-            [Slow, Ready], new DeleteStreamsGroupsOptions { TimeoutMs = 300 });
+        IReadOnlyDictionary<string, DeleteStreamsGroupResult> streams = await admin.DeleteStreamsGroupsAsync([Slow, Ready]);
         await Assert.That(streams[Ready].ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(streams[Slow].ErrorCode).IsEqualTo(ErrorCode.NotCoordinator);
 
@@ -92,13 +101,11 @@ public sealed class AdminClientCoordinatorRetryTests
         await Assert.That(share[Slow].ErrorCode).IsEqualTo(ErrorCode.NotCoordinator);
 
         IReadOnlyDictionary<string, ConsumerGroupOffsetsResult> offsets = await admin.ListConsumerGroupOffsetsAsync(
-            new Dictionary<string, ListConsumerGroupOffsetsSpec> { [Slow] = new(), [Ready] = new() },
-            new ListConsumerGroupOffsetsOptions { TimeoutMs = 300 });
+            new Dictionary<string, ListConsumerGroupOffsetsSpec> { [Slow] = new(), [Ready] = new() });
         await Assert.That(offsets[Ready].ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(offsets[Slow].ErrorCode).IsEqualTo(ErrorCode.NotCoordinator);
 
-        IReadOnlyDictionary<string, AdminMutationResult> detailed = await admin.DeleteConsumerGroupsDetailedAsync(
-            [Slow, Ready], new ConsumerGroupMutationOptions { TimeoutMs = 300 });
+        IReadOnlyDictionary<string, AdminMutationResult> detailed = await admin.DeleteConsumerGroupsDetailedAsync([Slow, Ready]);
         await Assert.That(detailed[Ready].IsSuccess).IsTrue();
         if (lookup)
         {
@@ -113,6 +120,7 @@ public sealed class AdminClientCoordinatorRetryTests
 
         // Each of the four calls sent the finished group once.
         await Assert.That(readyRequests).IsEqualTo(4);
+        await Assert.That(slowLookups).IsEqualTo(8);
     }
 
     [Test]
@@ -303,14 +311,21 @@ public sealed class AdminClientCoordinatorRetryTests
                 Arg.Any<DeleteGroupsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call => ++requests == 1
                 ? ValueTask.FromResult(new DeleteGroupsResponse { Results = [new() { GroupId = Slow, ErrorCode = ErrorCode.NotCoordinator }] })
-                : NeverAnswerAsync(call.ArgAt<CancellationToken>(2)));
+                : EndDeadlineInFlight(call.ArgAt<CancellationToken>(2)));
 
         KafkaTimeoutException? exception = await Assert.That(async () =>
-                await admin.DeleteStreamsGroupsAsync([Slow], new DeleteStreamsGroupsOptions { TimeoutMs = 300 }))
+                await admin.DeleteStreamsGroupsAsync([Slow]))
             .Throws<KafkaTimeoutException>();
 
         await Assert.That(((KafkaException)exception!.InnerException!).ErrorCode).IsEqualTo(ErrorCode.NotCoordinator);
         await Assert.That(requests).IsEqualTo(2);
+
+        static ValueTask<DeleteGroupsResponse> EndDeadlineInFlight(CancellationToken token)
+        {
+            ValueTask<DeleteGroupsResponse> pending = NeverAnswerAsync(token);
+            AdminDeadline.Expire(token);
+            return pending;
+        }
 
         static async ValueTask<DeleteGroupsResponse> NeverAnswerAsync(CancellationToken token)
         {
@@ -324,7 +339,9 @@ public sealed class AdminClientCoordinatorRetryTests
     {
         (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         await using AdminClient owned = admin;
-        SetupLookup(connection, _ => ErrorCode.None);
+        int slowLookups = 0;
+        // The call ends on the attempt after the unstable group's third read.
+        SetupLookup(connection, _ => ErrorCode.None, endsDeadline: group => group == Slow && ++slowLookups == 4);
         int unstableReads = 0;
         // The transaction ends after its second read. The coordinator is never ready.
         SetupRequests(connection, group => group == Slow
@@ -333,11 +350,12 @@ public sealed class AdminClientCoordinatorRetryTests
 
         IReadOnlyDictionary<string, ConsumerGroupOffsetsResult> results = await admin.ListConsumerGroupOffsetsAsync(
             new Dictionary<string, ListConsumerGroupOffsetsSpec> { [Ready] = new(), [Slow] = new() },
-            new ListConsumerGroupOffsetsOptions { RequireStable = true, TimeoutMs = 300 });
+            new ListConsumerGroupOffsetsOptions { RequireStable = true });
 
         await Assert.That(results[Ready].ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(results[Slow].ErrorCode).IsEqualTo(ErrorCode.NotCoordinator);
         await Assert.That(unstableReads).IsEqualTo(3);
+        await Assert.That(slowLookups).IsEqualTo(4);
     }
 
     private static async Task<ErrorCode> InvokeAsync(AdminClient admin, Call call)
@@ -421,16 +439,26 @@ public sealed class AdminClientCoordinatorRetryTests
         return (new AdminClient(options, pool, metadataManager, ownsResources: true) { DefaultApiTimeoutBudgetMs = apiTimeoutMs }, connection);
     }
 
+    // endsDeadline picks the lookup during which the call's deadline expires. That lookup gets no
+    // answer, so the call reports what earlier attempts returned.
     private static void SetupLookup(
         IKafkaConnection connection,
         Func<string, ErrorCode> respond,
-        Func<string, int>? coordinatorOf = null)
+        Func<string, int>? coordinatorOf = null,
+        Func<string, bool>? endsDeadline = null)
     {
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                 Arg.Any<FindCoordinatorRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 string group = call.Arg<FindCoordinatorRequest>().Key;
+                if (endsDeadline?.Invoke(group) == true)
+                {
+                    CancellationToken token = call.ArgAt<CancellationToken>(2);
+                    AdminDeadline.Expire(token);
+                    return ValueTask.FromCanceled<FindCoordinatorResponse>(token);
+                }
+
                 return ValueTask.FromResult(new FindCoordinatorResponse
                 {
                     Coordinators = [new() { Key = group, NodeId = coordinatorOf?.Invoke(group) ?? 1, Host = "localhost", Port = 9092, ErrorCode = respond(group) }]

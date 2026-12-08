@@ -124,20 +124,27 @@ public sealed class AdminClientTransportRetryTests
                 Arg.Any<DescribeConfigsRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
-            .Returns<ValueTask<DescribeConfigsResponse>>(_ =>
+            .Returns<ValueTask<DescribeConfigsResponse>>(call =>
             {
-                Interlocked.Increment(ref calls);
+                // One more attempt than the count-bounded retry allows has failed.
+                if (Interlocked.Increment(ref calls) == 6)
+                {
+                    CancellationToken token = call.ArgAt<CancellationToken>(2);
+                    AdminDeadline.Expire(token);
+                    return ValueTask.FromCanceled<DescribeConfigsResponse>(token);
+                }
+
                 throw new SocketException((int)SocketError.ConnectionRefused);
             });
 
         KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
             await admin.DescribeConfigsAsync(
                 [ConfigResource.Topic("orders")],
-                new DescribeConfigsOptions { TimeoutMs = 300 }));
+                new DescribeConfigsOptions { TimeoutMs = 30_000 }));
 
         await Assert.That(exception!.InnerException).IsTypeOf<SocketException>();
-        // More attempts than the count-bounded retry allows, but bounded by the per-call timeout.
-        await Assert.That(calls).IsGreaterThan(4);
+        await Assert.That(exception.Configured).IsEqualTo(TimeSpan.FromMilliseconds(30_000));
+        await Assert.That(calls).IsEqualTo(6);
     }
 
     [Test]
@@ -256,18 +263,19 @@ public sealed class AdminClientTransportRetryTests
             .Returns(call =>
             {
                 Interlocked.Increment(ref calls);
-                return WaitForCancellationAsync(call.ArgAt<CancellationToken>(2));
+                CancellationToken token = call.ArgAt<CancellationToken>(2);
+                ValueTask<DescribeAclsResponse> blocked = WaitForCancellationAsync(token);
+                AdminDeadline.Expire(token);
+                return blocked;
             });
 
-        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
-            await admin.DescribeAclsAsync(new AclBindingFilter(), new DescribeAclsOptions { TimeoutMs = 200 }));
-        stopwatch.Stop();
+            await admin.DescribeAclsAsync(new AclBindingFilter(), new DescribeAclsOptions { TimeoutMs = 30_000 }));
 
         await Assert.That(exception!.TimeoutKind).IsEqualTo(TimeoutKind.Api);
         await Assert.That(exception.Message).Contains(nameof(IAdminClient.DescribeAclsAsync));
         await Assert.That(calls).IsEqualTo(1);
-        await Assert.That(stopwatch.Elapsed).IsLessThan(TimeSpan.FromSeconds(30));
+        await Assert.That(exception.Configured).IsEqualTo(TimeSpan.FromMilliseconds(30_000));
 
         static async ValueTask<DescribeAclsResponse> WaitForCancellationAsync(CancellationToken token)
         {
@@ -431,24 +439,28 @@ public sealed class AdminClientTransportRetryTests
                 Arg.Any<DescribeClientQuotasRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
-            .Returns<ValueTask<DescribeClientQuotasResponse>>(_ =>
+            .Returns<ValueTask<DescribeClientQuotasResponse>>(call =>
             {
-                Interlocked.Increment(ref calls);
+                if (Interlocked.Increment(ref calls) == 2)
+                {
+                    CancellationToken token = call.ArgAt<CancellationToken>(2);
+                    AdminDeadline.Expire(token);
+                    return ValueTask.FromCanceled<DescribeClientQuotasResponse>(token);
+                }
+
                 throw new SocketException((int)SocketError.ConnectionRefused);
             });
 
         // DescribeClientQuotasOptions.TimeoutMs bounds the retries, not the 60 s default.
-        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
             await admin.DescribeClientQuotasAsync(
                 new ClientQuotaFilter { Components = [] },
-                new DescribeClientQuotasOptions { TimeoutMs = 300 }));
-        stopwatch.Stop();
+                new DescribeClientQuotasOptions { TimeoutMs = 30_000 }));
 
         await Assert.That(exception!.TimeoutKind).IsEqualTo(TimeoutKind.Api);
         await Assert.That(exception.InnerException).IsTypeOf<SocketException>();
-        await Assert.That(calls).IsGreaterThan(0);
-        await Assert.That(stopwatch.Elapsed).IsLessThan(TimeSpan.FromSeconds(30));
+        await Assert.That(calls).IsEqualTo(2);
+        await Assert.That(exception.Configured).IsEqualTo(TimeSpan.FromMilliseconds(30_000));
     }
 
     // Admin APIs whose options carry a client-side TimeoutMs that is not sent to the broker.

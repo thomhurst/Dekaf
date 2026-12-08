@@ -700,12 +700,21 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
         // The timeout must carry that failure itself, not the retry loop's cancellation around it.
         (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         await using AdminClient client = admin;
+        int lookups = 0;
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(Arg.Any<FindCoordinatorRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
-            .Returns<ValueTask<FindCoordinatorResponse>>(_ => throw new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionRefused));
-        IReadOnlyDictionary<string, AdminMutationResult> results = await admin.DeleteConsumerGroupsDetailedAsync(["group-a"], new()
-        {
-            TimeoutMs = 300
-        }).AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+            .Returns<ValueTask<FindCoordinatorResponse>>(call =>
+            {
+                if (++lookups == 2)
+                {
+                    CancellationToken token = call.Arg<CancellationToken>();
+                    AdminDeadline.Expire(token);
+                    return ValueTask.FromCanceled<FindCoordinatorResponse>(token);
+                }
+
+                throw new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionRefused);
+            });
+        IReadOnlyDictionary<string, AdminMutationResult> results = await admin.DeleteConsumerGroupsDetailedAsync(["group-a"]);
+        await Assert.That(lookups).IsEqualTo(2);
         AdminMutationResult result = results["group-a"];
         await Assert.That(result.Outcome).IsEqualTo(AdminMutationOutcome.NotAttempted);
         await Assert.That(result.Exception).IsTypeOf<KafkaTimeoutException>();

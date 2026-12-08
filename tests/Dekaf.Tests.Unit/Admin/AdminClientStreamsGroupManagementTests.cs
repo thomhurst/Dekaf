@@ -1142,9 +1142,20 @@ public sealed class AdminClientStreamsGroupManagementTests
                 Arg.Any<FindCoordinatorRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
-            .Returns(call => ValueTask.FromResult(CoordinatorResponse(
-                call.ArgAt<FindCoordinatorRequest>(0).Key,
-                ++lookups == 1 ? ErrorCode.None : ErrorCode.NotCoordinator)));
+            .Returns(call =>
+            {
+                if (++lookups == 3)
+                {
+                    // The first attempt returned the offsets and the second the lookup error.
+                    CancellationToken token = call.ArgAt<CancellationToken>(2);
+                    AdminDeadline.Expire(token);
+                    return ValueTask.FromCanceled<FindCoordinatorResponse>(token);
+                }
+
+                return ValueTask.FromResult(CoordinatorResponse(
+                    call.ArgAt<FindCoordinatorRequest>(0).Key,
+                    lookups == 1 ? ErrorCode.None : ErrorCode.NotCoordinator));
+            });
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(),
                 Arg.Any<short>(),
@@ -1159,13 +1170,13 @@ public sealed class AdminClientStreamsGroupManagementTests
             new Dictionary<string, ListStreamsGroupOffsetsSpec>
             {
                 [FirstGroup] = new() { TopicPartitions = [firstPartition, secondPartition] }
-            },
-            new ListStreamsGroupOffsetsOptions { TimeoutMs = 1000 });
+            });
 
         StreamsGroupOffsetsResult result = results[FirstGroup];
         await Assert.That(result.ErrorCode).IsEqualTo(ErrorCode.NotCoordinator);
         await Assert.That(result.Offsets[firstPartition].Offset).IsEqualTo(42);
         await Assert.That(result.Offsets[secondPartition].ErrorCode).IsEqualTo(ErrorCode.RequestTimedOut);
+        await Assert.That(lookups).IsEqualTo(3);
     }
 
     [Test]
@@ -1780,7 +1791,23 @@ public sealed class AdminClientStreamsGroupManagementTests
     public async Task DeleteStreamsGroupsAsync_ReturnsFinalRetriableBrokerErrorMessage()
     {
         (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
-        SetupFindCoordinator(connection);
+        int lookups = 0;
+        connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
+                Arg.Any<FindCoordinatorRequest>(),
+                Arg.Any<short>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                if (++lookups == 1)
+                {
+                    return ValueTask.FromResult(CoordinatorResponse(FirstGroup, ErrorCode.None));
+                }
+
+                // The broker answered the first delete. End the deadline before the next one is sent.
+                CancellationToken token = call.ArgAt<CancellationToken>(2);
+                AdminDeadline.Expire(token);
+                return ValueTask.FromCanceled<FindCoordinatorResponse>(token);
+            });
         connection.SendAsync<DeleteGroupsRequest, DeleteGroupsResponse>(
                 Arg.Any<DeleteGroupsRequest>(),
                 Arg.Any<short>(),
@@ -1798,12 +1825,11 @@ public sealed class AdminClientStreamsGroupManagementTests
                 ]
             }));
 
-        IReadOnlyDictionary<string, DeleteStreamsGroupResult> results = await admin.DeleteStreamsGroupsAsync(
-            [FirstGroup],
-            new DeleteStreamsGroupsOptions { TimeoutMs = 300 });
+        IReadOnlyDictionary<string, DeleteStreamsGroupResult> results = await admin.DeleteStreamsGroupsAsync([FirstGroup]);
 
         await Assert.That(results[FirstGroup].ErrorCode).IsEqualTo(ErrorCode.CoordinatorLoadInProgress);
         await Assert.That(results[FirstGroup].ErrorMessage).IsEqualTo("coordinator is still loading");
+        await Assert.That(lookups).IsEqualTo(2);
     }
 
     [Test]
