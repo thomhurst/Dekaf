@@ -44,7 +44,7 @@ public class DekafKafkaResourceTests
     }
 
     [Test]
-    public async Task RunMode_ConfiguresSingleNodeKRaftWithShareGroups()
+    public async Task RunMode_ConfiguresSingleNodeKRaftWithShareAndStreamsGroups()
     {
         IDistributedApplicationBuilder builder = DistributedApplication.CreateBuilder();
         IResourceBuilder<DekafKafkaServerResource> kafka = builder.AddDekafKafka("messaging").WithEndpoint("tcp", e => e.AllocatedEndpoint = new(e, "localhost", 19092));
@@ -55,10 +55,26 @@ public class DekafKafkaResourceTests
         await Assert.That(environment["KAFKA_ADVERTISED_LISTENERS"])
             .IsEqualTo("PLAINTEXT://localhost:29092,PLAINTEXT_HOST://localhost:19092,PLAINTEXT_INTERNAL://messaging:9093");
         await Assert.That(environment["KAFKA_GROUP_SHARE_ENABLE"]).IsEqualTo("true");
-        await Assert.That(environment["KAFKA_GROUP_COORDINATOR_REBALANCE_PROTOCOLS"]).IsEqualTo("classic,consumer,share");
+        await Assert.That(environment["KAFKA_GROUP_COORDINATOR_REBALANCE_PROTOCOLS"]).IsEqualTo("classic,consumer,share,streams");
         await Assert.That(environment["KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR"]).IsEqualTo("1");
         await Assert.That(environment["KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR"]).IsEqualTo("1");
         await Assert.That(environment.ContainsKey("KAFKA_LOG_DIRS")).IsFalse();
+    }
+
+    [Test]
+    [Arguments("4.0.2", "classic,consumer,share")]
+    [Arguments("4.1.0", "classic,consumer,share,streams")]
+    [Arguments("latest", "classic,consumer,share,streams")]
+    public async Task WithImageTag_EnablesStreamsGroupsWhenTheBrokerSupportsThem(string tag, string protocols)
+    {
+        IDistributedApplicationBuilder builder = DistributedApplication.CreateBuilder();
+        IResourceBuilder<DekafKafkaServerResource> kafka = builder.AddDekafKafka("messaging")
+            .WithEndpoint("tcp", e => e.AllocatedEndpoint = new(e, "localhost", 19092))
+            .WithImageTag(tag);
+
+        Dictionary<string, string> environment = await ResourceEnvironment.GetAsync(kafka.Resource, DistributedApplicationOperation.Run);
+
+        await Assert.That(environment["KAFKA_GROUP_COORDINATOR_REBALANCE_PROTOCOLS"]).IsEqualTo(protocols);
     }
 
     [Test]

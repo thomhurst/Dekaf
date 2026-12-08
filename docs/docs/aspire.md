@@ -12,7 +12,7 @@ Dekaf ships three [Aspire](https://aspire.dev) integrations:
 | `Dekaf.Aspire` | Services | Producers, consumers, share consumers, admin clients and shared root clients |
 | `Dekaf.Aspire.SchemaRegistry` | Services | `ISchemaRegistryClient` for Dekaf's JSON Schema, Avro and Protobuf serializers |
 
-The client packages work with any Kafka connection string, including the `Aspire.Hosting.Kafka` resource. `Dekaf.Aspire.Hosting` is the Dekaf-oriented alternative: its health check uses Dekaf, so the AppHost does not load librdkafka, and share groups are enabled on the broker.
+The client packages work with any Kafka connection string, including the `Aspire.Hosting.Kafka` resource. `Dekaf.Aspire.Hosting` is the Dekaf-oriented alternative: its health check uses Dekaf, so the AppHost does not load librdkafka, and share groups and Streams groups are enabled on the broker.
 
 A runnable AppHost and API live in [`samples/Aspire`](https://github.com/thomhurst/Dekaf/tree/main/samples/Aspire).
 
@@ -45,6 +45,7 @@ builder.Build().Run();
 `AddDekafKafka` runs a single-node KRaft broker from the `apache/kafka` image. Host processes connect through the `tcp` endpoint, and other containers connect through the `internal` endpoint on the Aspire container network. The broker is configured for local development:
 
 - Share groups (KIP-932) are enabled, so share consumers work without broker changes.
+- Streams groups (KIP-1071) are enabled, so [`Dekaf.Streams`](./streams/index.md) applications work without broker changes. If you select a Kafka 4.0 image with `WithImageTag`, they are not enabled, because that version does not support them.
 - Internal topics, including the share group state topic, use a replication factor of one.
 - `WithDataVolume` or `WithDataBindMount` keeps topics and schemas across restarts.
 - `WithKafkaUI` adds one Kafka UI container that manages every broker in the application.
