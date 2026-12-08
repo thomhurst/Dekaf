@@ -94,9 +94,21 @@ public interface IRebalanceConsumer
     void Seek(TopicPartitionOffset offset);
 
     /// <summary>Seeks partitions to their beginning (the log start offset).</summary>
+    /// <param name="partitions">
+    /// The partitions to move. Without partitions, or with an empty array, the call moves every
+    /// partition in <see cref="Assignment"/>, which includes newly assigned partitions in
+    /// <see cref="IConsumerAwareRebalanceListener.OnPartitionsAssignedAsync"/>. It does nothing when
+    /// <see cref="Assignment"/> is empty.
+    /// </param>
     void SeekToBeginning(params TopicPartition[] partitions);
 
     /// <summary>Seeks partitions to their end.</summary>
+    /// <param name="partitions">
+    /// The partitions to move. Without partitions, or with an empty array, the call moves every
+    /// partition in <see cref="Assignment"/>, which includes newly assigned partitions in
+    /// <see cref="IConsumerAwareRebalanceListener.OnPartitionsAssignedAsync"/>. It does nothing when
+    /// <see cref="Assignment"/> is empty.
+    /// </param>
     void SeekToEnd(params TopicPartition[] partitions);
 
     /// <summary>Pauses consumption from partitions.</summary>

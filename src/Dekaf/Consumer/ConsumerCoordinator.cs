@@ -4991,10 +4991,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     /// </summary>
     internal bool TryGetAssignedCallbackRevocationSequence(TopicPartition partition, out long revocationSequence)
     {
-        if (Volatile.Read(ref _assignedCallbacksRunning) != 0
-            && s_assignedCallback.Value is { IsActive: true } callback
-            && ReferenceEquals(callback.Coordinator, this)
-            && callback.Partitions.Contains(partition))
+        if (GetLiveAssignedCallback() is { } callback && callback.Partitions.Contains(partition))
         {
             revocationSequence = callback.RevocationSequence;
             return true;
@@ -5002,6 +4999,24 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
         revocationSequence = 0;
         return false;
+    }
+
+    /// <summary>
+    /// The partitions announced by the OnPartitionsAssigned delivery the calling flow is inside, or
+    /// null outside one and once its assignment was abandoned. The set is never mutated.
+    /// </summary>
+    internal HashSet<TopicPartition>? GetAssignedCallbackPartitions()
+    {
+        return GetLiveAssignedCallback()?.Partitions;
+    }
+
+    private AssignedCallbackContext? GetLiveAssignedCallback()
+    {
+        return Volatile.Read(ref _assignedCallbacksRunning) != 0
+            && s_assignedCallback.Value is { IsActive: true } callback
+            && ReferenceEquals(callback.Coordinator, this)
+                ? callback
+                : null;
     }
 
     /// <summary>

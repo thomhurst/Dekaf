@@ -172,6 +172,14 @@ consumer.Positions.SeekToEnd(new TopicPartition("my-topic", 0));
 consumer.Positions.Seek(new TopicPartitionOffset("my-topic", 0, 12345));
 ```
 
+Call `SeekToBeginning` or `SeekToEnd` without partitions to move every assigned partition:
+
+```csharp
+consumer.Positions.SeekToBeginning();
+```
+
+The call uses the partitions assigned at that time, and does nothing when none is assigned. In a partitions-assigned callback it includes the partitions that the callback announced. An empty array has the same meaning, so check the length of a computed list first if an empty list must not move anything.
+
 ## Unassigning
 
 Remove all partition assignments:
