@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Runtime.CompilerServices;
 using System.Text;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Configs;
@@ -20,6 +21,8 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 public class ConsumerHotPathBenchmarks
 {
     private const int MessageCount = 1_000;
+    private const int StackPageSize = 4096;
+    private const int StackAlignment = 16;
 
     private readonly SingleRecordBatchList _batchList = new();
     private readonly BatchIterationEpoch _batchIterationEpoch = new();
@@ -33,6 +36,7 @@ public class ConsumerHotPathBenchmarks
     private Record[] _repeated1KbValueRecords = null!;
     private string _topic = null!;
     private long _timestampMs;
+    private int _stackOffset;
 
     [GlobalSetup]
     public void Setup()
@@ -262,6 +266,19 @@ public class ConsumerHotPathBenchmarks
 
     [Benchmark(OperationsPerInvoke = MessageCount, Description = "Typed batch repeated 1KB string cached deserialize")]
     public int ConsumeBatch_Repeated1KbString_CachedDeserialize()
+    {
+        // The time of this case depends on the position of the stack within a page, which the OS randomizes
+        // for each process: an unlucky position is 25% or more slower with the same compiled code. Each
+        // invocation uses the next position, so every iteration averages over all of them.
+        _stackOffset = (_stackOffset + StackAlignment) % StackPageSize;
+        Span<byte> stackPadding = stackalloc byte[_stackOffset];
+
+        return ConsumeRepeated1KbStringCached(stackPadding);
+    }
+
+    // The unused parameter keeps the padding alive; inlining would move this frame above the padding.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int ConsumeRepeated1KbStringCached(ReadOnlySpan<byte> _)
     {
         using PendingFetchData pending = CreatePendingFetchData(_repeated1KbValueRecords);
         var batch = new ConsumeBatch<string, string>(
