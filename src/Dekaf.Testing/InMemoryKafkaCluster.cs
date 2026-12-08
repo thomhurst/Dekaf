@@ -1605,6 +1605,7 @@ public sealed partial class InMemoryKafkaCluster
             _shareRecords.Remove(groupId);
             _shareGroupsWithMemberHistory.Remove(groupId);
             _shareOffsetResetOptions.Remove(groupId);
+            ForgetSharePollsOfMissingTopicsUnderLock(groupId);
             return ErrorCode.None;
         }
     }
@@ -1672,6 +1673,7 @@ public sealed partial class InMemoryKafkaCluster
                 }
             }
 
+            ForgetSharePollOfMissingTopicUnderLock(groupId, topicName);
             ClearShareTopicRecordsUnderLock(groupId, topicName);
         }
     }
@@ -2350,6 +2352,7 @@ public sealed partial class InMemoryKafkaCluster
 
         var state = new TopicState(name, partitionCount, configs);
         _topics[name] = state;
+        InitializeShareOffsetsOfNewTopicUnderLock(state);
         OnTopologyChangedUnderLock();
         return state;
     }

@@ -10,7 +10,7 @@ namespace Dekaf.Testing;
 /// <summary>
 /// In-memory <see cref="IKafkaShareConsumer{TKey,TValue}"/> backed by an <see cref="InMemoryKafkaCluster"/>.
 /// </summary>
-public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TKey, TValue>, IApplicationTelemetryShareConsumer, IShareConsumerConfiguration
+public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TKey, TValue>, IApplicationTelemetryShareConsumer, IShareConsumerConfiguration, IInMemoryShareConsumerSubscription
 {
     private readonly object _gate = new();
     private readonly InMemoryKafkaCluster _cluster;
@@ -27,6 +27,8 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
     private readonly InMemoryShareConsumerOptions _options;
     private readonly HashSet<string> _subscription = new(StringComparer.Ordinal);
     private readonly HashSet<TopicPartition> _assignment = [];
+    // Subscribed topics that did not exist when the assignment was last refreshed.
+    private readonly List<string> _missingTopics = [];
     private readonly Dictionary<ShareConsumeResult<TKey, TValue>, PendingShareRecord> _pending = [];
     // First offset to offer after a record that could not be deserialized, until no other record is left.
     private readonly Dictionary<TopicPartition, long> _offsetsAfterFailure = [];
@@ -37,6 +39,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
     private bool[] _deadLetterEligible = [];
     private readonly string _memberId;
     private ShareGroupMemberRegistration? _registration;
+    private long _assignmentTopologyVersion = -1;
     private int _shareFaultIndexVersion = -1;
     private int _shareFaultOperationMask;
     private bool _disposed;
@@ -232,6 +235,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
         {
             lock (_gate)
             {
+                RefreshAssignmentUnderLock();
                 return _assignment.ToHashSet();
             }
         }
@@ -253,39 +257,32 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
         ArgumentNullException.ThrowIfNull(topics);
         ThrowIfDisposed();
 
-        TopicPartition[] topicPartitions = topics
-            .Where(topic => !string.IsNullOrWhiteSpace(topic))
-            .Distinct(StringComparer.Ordinal)
-            .SelectMany(topic => _cluster.GetTopicPartitions(topic))
-            .ToArray();
-
         lock (_gate)
         {
             ThrowIfDisposed();
             ReleasePendingUnderLock();
             UnregisterShareGroupMemberUnderLock();
             _subscription.Clear();
-            foreach (string topic in topics.Where(topic => !string.IsNullOrWhiteSpace(topic)).Distinct(StringComparer.Ordinal))
+            foreach (string topic in topics.Where(topic => !string.IsNullOrWhiteSpace(topic)))
             {
                 _subscription.Add(topic);
             }
 
-            _assignment.Clear();
-            foreach (TopicPartition topicPartition in topicPartitions)
-            {
-                _assignment.Add(topicPartition);
-            }
-
+            ClearAssignmentUnderLock();
             if (_subscription.Count != 0)
             {
                 _cluster.ConfigureShareOffsetReset(_options);
                 _registration = _cluster.RegisterShareGroupMember(_options.GroupId, _memberId);
+                RefreshAssignmentUnderLock();
             }
-
-            Volatile.Write(ref _shareFaultIndexVersion, -1);
         }
 
         return this;
+    }
+
+    void IInMemoryShareConsumerSubscription.Subscribe(string[] topics)
+    {
+        Subscribe(topics);
     }
 
     public IKafkaShareConsumer<TKey, TValue> Unsubscribe()
@@ -296,9 +293,8 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
         {
             ReleasePendingUnderLock();
             _subscription.Clear();
-            _assignment.Clear();
+            ClearAssignmentUnderLock();
             UnregisterShareGroupMemberUnderLock();
-            Volatile.Write(ref _shareFaultIndexVersion, -1);
         }
 
         return this;
@@ -312,6 +308,12 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
         List<ShareConsumeResult<TKey, TValue>>? renewed = null;
         lock (_gate)
         {
+            RefreshAssignmentUnderLock();
+            if (_missingTopics.Count != 0 && _registration is { } registration)
+            {
+                _cluster.RecordSharePollOfMissingTopics(_options.GroupId, registration, _missingTopics);
+            }
+
             foreach (KeyValuePair<ShareConsumeResult<TKey, TValue>, PendingShareRecord> pair in _pending)
             {
                 if (pair.Value.IsRenewed)
@@ -326,6 +328,8 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
         while (recordCount < _options.MaxPollRecords)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            // The fault index below covers only assigned partitions, so refresh the assignment first.
+            RefreshAssignment();
             ShareConsumeResult<TKey, TValue>? record = HasPotentialFault(KafkaFaultOperation.ShareConsume)
                 ? await TryTakeAvailableRecordWithFaultAsync(cancellationToken).ConfigureAwait(false)
                 : _requiresAsyncDeserialization
@@ -916,6 +920,54 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
             Volatile.Write(ref _shareFaultIndexVersion, version);
             return (operationMask & (1 << (int)operation)) != 0;
         }
+    }
+
+    private void RefreshAssignment()
+    {
+        if (Volatile.Read(ref _assignmentTopologyVersion) == _cluster.TopologyVersion)
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            RefreshAssignmentUnderLock();
+        }
+    }
+
+    private void RefreshAssignmentUnderLock()
+    {
+        // Read the version first: a change during the refresh then causes another refresh.
+        long version = _cluster.TopologyVersion;
+        if (_registration is null || _assignmentTopologyVersion == version)
+        {
+            return;
+        }
+
+        ClearAssignmentUnderLock();
+        foreach (string topic in _subscription)
+        {
+            if (!_cluster.TryGetTopicPartitionCount(topic, out int partitionCount))
+            {
+                _missingTopics.Add(topic);
+                continue;
+            }
+
+            for (int partition = 0; partition < partitionCount; partition++)
+            {
+                _assignment.Add(new TopicPartition(topic, partition));
+            }
+        }
+
+        Volatile.Write(ref _assignmentTopologyVersion, version);
+    }
+
+    private void ClearAssignmentUnderLock()
+    {
+        _assignment.Clear();
+        _missingTopics.Clear();
+        Volatile.Write(ref _assignmentTopologyVersion, -1);
+        Volatile.Write(ref _shareFaultIndexVersion, -1);
     }
 
     private TopicPartition[] OrderedAssignment(out ShareGroupMemberRegistration? registration)

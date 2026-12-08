@@ -269,6 +269,12 @@ public static class DekafBuilderShareConsumerExtensions
             return provider
             .GetRequiredKeyedService<Registration<TKey, TValue>>(_stateKey).Builder.BuildOptions();
         }
+
+        public string[] GetTopics(IServiceProvider provider)
+        {
+            return provider
+                .GetRequiredKeyedService<Registration<TKey, TValue>>(_stateKey).Builder.GetTopicsToSubscribe();
+        }
     }
 
     private sealed record Registration<TKey, TValue>(

@@ -163,10 +163,15 @@ An explicit policy applies to every member of the group and does not rewind init
 The most recently configured explicit policy applies to partitions that have not yet been initialized.
 Leaving the policy null preserves the group's existing policy.
 
-`AddDekafInMemory` preserves the group ID and reset policy configured through
-`ShareConsumerBuilder`, including keyed and hosted registrations. Builder registrations still require
+`AddDekafInMemory` preserves the group ID, reset policy and `SubscribeTo` topics configured through
+`ShareConsumerBuilder`, including keyed and hosted registrations. The share consumer is subscribed when
+it is resolved from the container. Builder registrations still require
 bootstrap servers and a group ID, even though the in-memory client does not connect to a broker.
 A registered `InMemoryShareConsumerOptions.MemberId` is preserved alongside these builder settings.
+
+Subscribing a share consumer does not create a missing topic. You can create the topic later with the
+partition count you need, and the consumer reads all its partitions. If the group polled before the topic
+existed, it starts at the first record of the topic, whatever the reset policy.
 
 ## Dependency Injection
 
