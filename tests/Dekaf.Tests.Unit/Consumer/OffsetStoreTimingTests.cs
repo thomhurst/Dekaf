@@ -1063,10 +1063,11 @@ public sealed partial class OffsetStoreTimingTests
 
         ConsumeResult<string, string>? first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
         consumer.Assign(partition);
-        ConsumeResult<string, string>? replay = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+        // The position stays after the record, but the next poll no longer proves it processed.
+        ConsumeResult<string, string>? next = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(first!.Value.Offset).IsEqualTo(0L);
-        await Assert.That(replay!.Value.Offset).IsEqualTo(0L);
+        await Assert.That(next).IsNull();
         IReadOnlyDictionary<TopicPartition, long> offsets = await admin.ListConsumerGroupOffsetsAsync("workers");
         await Assert.That(offsets.ContainsKey(partition)).IsFalse();
     }
