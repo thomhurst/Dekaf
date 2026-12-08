@@ -4,6 +4,8 @@ namespace Dekaf.Tests.Unit.Retry;
 
 public class RetryPolicyTests
 {
+    private static readonly TimeSpan s_maxTaskDelay = TimeSpan.FromMilliseconds(uint.MaxValue - 1L);
+
     #region NoRetryPolicy Tests
 
     [Test]
@@ -51,6 +53,74 @@ public class RetryPolicyTests
 
         await Assert.That(policy.GetNextDelay(1, new InvalidOperationException("test"))).IsEqualTo(TimeSpan.FromMilliseconds(100));
         await Assert.That(policy.GetNextDelay(2, new InvalidOperationException("test"))).IsNull();
+    }
+
+    [Test]
+    public async Task FixedDelay_DelayAtRangeLimits_IsAccepted()
+    {
+        foreach (TimeSpan delay in new[] { TimeSpan.Zero, s_maxTaskDelay })
+        {
+            var policy = new FixedDelayRetryPolicy { Delay = delay, MaxAttempts = 1 };
+
+            await Assert.That(policy.Delay).IsEqualTo(delay);
+            await Assert.That(policy.GetNextDelay(1, new InvalidOperationException("test"))).IsEqualTo(delay);
+        }
+    }
+
+    [Test]
+    public async Task FixedDelay_LargestDelay_IsAcceptedByTaskDelay()
+    {
+        var policy = new FixedDelayRetryPolicy { Delay = s_maxTaskDelay, MaxAttempts = 1 };
+        using var cancellation = new CancellationTokenSource();
+
+        var wait = Task.Delay(policy.GetNextDelay(1, new InvalidOperationException("test"))!.Value, cancellation.Token);
+        await cancellation.CancelAsync();
+
+        await Assert.That(async () => await wait).Throws<OperationCanceledException>();
+    }
+
+    [Test]
+    public async Task FixedDelay_DelayOutsideRange_ThrowsNamingDelay()
+    {
+        TimeSpan[] invalidDelays =
+        [
+            TimeSpan.MinValue,
+            TimeSpan.FromSeconds(-5),
+            Timeout.InfiniteTimeSpan,
+            TimeSpan.FromTicks(-1),
+            s_maxTaskDelay + TimeSpan.FromTicks(1),
+            TimeSpan.FromDays(60),
+            TimeSpan.MaxValue
+        ];
+
+        foreach (TimeSpan delay in invalidDelays)
+        {
+            ArgumentOutOfRangeException? exception = await Assert
+                .That(() => new FixedDelayRetryPolicy { Delay = delay, MaxAttempts = 3 })
+                .Throws<ArgumentOutOfRangeException>();
+
+            await Assert.That(exception!.ParamName).IsEqualTo(nameof(FixedDelayRetryPolicy.Delay));
+        }
+    }
+
+    [Test]
+    [Arguments(-1)]
+    [Arguments(int.MinValue)]
+    public async Task FixedDelay_NegativeMaxAttempts_ThrowsNamingMaxAttempts(int maxAttempts)
+    {
+        ArgumentOutOfRangeException? exception = await Assert
+            .That(() => new FixedDelayRetryPolicy { Delay = TimeSpan.Zero, MaxAttempts = maxAttempts })
+            .Throws<ArgumentOutOfRangeException>();
+
+        await Assert.That(exception!.ParamName).IsEqualTo(nameof(FixedDelayRetryPolicy.MaxAttempts));
+    }
+
+    [Test]
+    public async Task FixedDelay_ZeroMaxAttempts_DisablesRetries()
+    {
+        var policy = new FixedDelayRetryPolicy { Delay = TimeSpan.FromSeconds(1), MaxAttempts = 0 };
+
+        await Assert.That(policy.GetNextDelay(1, new InvalidOperationException("test"))).IsNull();
     }
 
     #endregion
