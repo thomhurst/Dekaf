@@ -342,4 +342,31 @@ public sealed class InMemoryTopicMutationTests
         await Assert.That(exception.Message).Contains("missing-first");
         await Assert.That(cluster.ListTopics()).IsEmpty();
     }
+
+    [Test]
+    [Arguments("missing,before,after")]
+    [Arguments("before,missing,after")]
+    [Arguments("before,after,missing")]
+    [Arguments("missing,before,missing-last,after")]
+    public async Task DeleteTopics_ByIdWithMissingId_DeletesSiblingsBeforeThrowingFirstError(string order)
+    {
+        var cluster = new InMemoryKafkaCluster();
+        cluster.CreateTopic("before");
+        cluster.CreateTopic("after");
+        await using var admin = new InMemoryAdminClient(cluster);
+        var ids = (await admin.ListTopicsAsync()).ToDictionary(topic => topic.Name, topic => topic.TopicId);
+        ids["missing"] = Guid.NewGuid();
+        ids["missing-last"] = Guid.NewGuid();
+        Guid[] requested = order.Split(',').Select(name => ids[name]).ToArray();
+
+        async Task Delete()
+        {
+            await admin.DeleteTopicsAsync(requested);
+        }
+
+        KafkaException? exception = await Assert.That(Delete).Throws<KafkaException>();
+        await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicId);
+        await Assert.That(exception.Message).Contains(ids["missing"].ToString());
+        await Assert.That(cluster.ListTopics()).IsEmpty();
+    }
 }
