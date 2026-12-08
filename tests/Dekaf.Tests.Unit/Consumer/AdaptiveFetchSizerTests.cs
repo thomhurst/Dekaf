@@ -4,7 +4,7 @@ namespace Dekaf.Tests.Unit.Consumer;
 
 /// <summary>
 /// Tests for the <see cref="AdaptiveFetchSizer"/> adaptive fetch sizing algorithm.
-/// Validates growth when keeping up, shrinkage when falling behind, stable zone behavior,
+/// Validates growth when keeping up, shrinkage under memory pressure, stable zone behavior,
 /// min/max bounds, and stable window count requirements.
 /// </summary>
 public class AdaptiveFetchSizerTests
@@ -88,7 +88,7 @@ public class AdaptiveFetchSizerTests
 
     #endregion
 
-    #region Shrinkage — consumer falling behind
+    #region Shrinkage — memory pressure
 
     [Test]
     public async Task ReportMemoryPressure_ShrinksAfterStableWindow()
@@ -144,6 +144,27 @@ public class AdaptiveFetchSizerTests
 
         await Assert.That(sizer.CurrentPartitionFetchBytes).IsEqualTo(1 * 1024 * 1024);
         await Assert.That(sizer.CurrentFetchMaxBytes).IsEqualTo(32 * 1024 * 1024);
+    }
+
+    [Test]
+    [Arguments(0.3)]
+    [Arguments(1.0)]
+    [Arguments(10.0)]
+    public async Task ReportMemoryPressure_ShrinksWhateverTheProcessingRatio(double ratio)
+    {
+        var sizer = new AdaptiveFetchSizer(new AdaptiveFetchSizingOptions
+        {
+            InitialPartitionFetchBytes = 8 * 1024 * 1024,
+            StableWindowCount = 3
+        });
+
+        for (int i = 0; i < 3; i++)
+        {
+            sizer.EvaluateAndAdjust(ratio);
+            sizer.ReportMemoryPressure();
+        }
+
+        await Assert.That(sizer.CurrentPartitionFetchBytes).IsEqualTo(4 * 1024 * 1024);
     }
 
     #endregion
@@ -251,7 +272,7 @@ public class AdaptiveFetchSizerTests
         int initialPartitionBytes = sizer.CurrentPartitionFetchBytes;
         int initialFetchMaxBytes = sizer.CurrentFetchMaxBytes;
 
-        // Ratio between grow (0.5) and shrink (2.0) thresholds — stable zone
+        // Ratio above the grow threshold (0.5) — stable zone
         for (int i = 0; i < 10; i++)
         {
             sizer.EvaluateAndAdjust(1.0);
@@ -347,7 +368,9 @@ public class AdaptiveFetchSizerTests
         await Assert.That(options.GrowthFactor).IsEqualTo(1.5);
         await Assert.That(options.ShrinkFactor).IsEqualTo(0.75);
         await Assert.That(options.GrowThreshold).IsEqualTo(0.5);
+#pragma warning disable CS0618 // The obsolete option keeps its default value.
         await Assert.That(options.ShrinkThreshold).IsEqualTo(2.0);
+#pragma warning restore CS0618
         await Assert.That(options.StableWindowCount).IsEqualTo(3);
     }
 
@@ -508,31 +531,21 @@ public class AdaptiveFetchSizerTests
     }
 
     [Test]
-    public async Task Constructor_ThrowsWhenGrowThresholdEqualsOrExceedsShrinkThreshold()
+    [Arguments(2.0)]
+    [Arguments(3.0)]
+    public async Task GrowThreshold_AtOrAboveDefaultShrinkThreshold_IsUsed(double growThreshold)
     {
-        var options = new AdaptiveFetchSizingOptions
+        var sizer = new AdaptiveFetchSizer(new AdaptiveFetchSizingOptions
         {
-            GrowThreshold = 2.0,
-            ShrinkThreshold = 2.0
-        };
+            GrowThreshold = growThreshold,
+            StableWindowCount = 1
+        });
 
-        Func<AdaptiveFetchSizer> act = () => new AdaptiveFetchSizer(options);
+        sizer.EvaluateAndAdjust(growThreshold);
+        await Assert.That(sizer.CurrentPartitionFetchBytes).IsEqualTo(1024 * 1024);
 
-        await Assert.That(act).Throws<ArgumentException>();
-    }
-
-    [Test]
-    public async Task Constructor_ThrowsWhenGrowThresholdExceedsShrinkThreshold()
-    {
-        var options = new AdaptiveFetchSizingOptions
-        {
-            GrowThreshold = 3.0,
-            ShrinkThreshold = 2.0
-        };
-
-        Func<AdaptiveFetchSizer> act = () => new AdaptiveFetchSizer(options);
-
-        await Assert.That(act).Throws<ArgumentException>();
+        sizer.EvaluateAndAdjust(growThreshold - 0.1);
+        await Assert.That(sizer.CurrentPartitionFetchBytes).IsEqualTo(2 * 1024 * 1024);
     }
 
     [Test]

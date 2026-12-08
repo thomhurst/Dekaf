@@ -2884,7 +2884,8 @@ public class DependencyInjectionTests
             ["Kafka:Consumers:Orders:ConnectionsPerBroker"] = "2",
             ["Kafka:Consumers:Orders:EnableAdaptiveConnections"] = "false",
             ["Kafka:Consumers:Orders:EnableAdaptiveFetchSizing"] = "true",
-            ["Kafka:Consumers:Orders:AdaptiveFetchSizingOptions:MaxFetchMaxBytes"] = "67108864"
+            ["Kafka:Consumers:Orders:AdaptiveFetchSizingOptions:MaxFetchMaxBytes"] = "67108864",
+            ["Kafka:Consumers:Orders:AdaptiveFetchSizingOptions:ShrinkThreshold"] = "4.5"
         });
 
         services.AddDekaf(builder =>
@@ -2957,6 +2958,9 @@ public class DependencyInjectionTests
         await Assert.That(options.EnableAdaptiveFetchSizing).IsTrue();
         await Assert.That(options.AdaptiveFetchSizingOptions).IsNotNull();
         await Assert.That(options.AdaptiveFetchSizingOptions!.MaxFetchMaxBytes).IsEqualTo(67108864);
+#pragma warning disable CS0618 // Existing configuration that sets the obsolete option still binds.
+        await Assert.That(options.AdaptiveFetchSizingOptions.ShrinkThreshold).IsEqualTo(4.5);
+#pragma warning restore CS0618
         await Assert.That(deadLetterOptions.BootstrapServers).IsEqualTo("broker1:9092,broker2:9092");
         await Assert.That(deadLetterOptions.TopicSuffix).IsEqualTo(".dead");
     }

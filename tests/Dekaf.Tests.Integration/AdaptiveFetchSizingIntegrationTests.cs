@@ -41,8 +41,7 @@ public sealed class AdaptiveFetchSizingIntegrationTests(KafkaTestContainer kafka
             MaxFetchMaxBytes = 512 * 1024,
             StableWindowCount = 1,
             // Make the grow signal insensitive to runner scheduling; pressure still takes precedence.
-            GrowThreshold = 10000,
-            ShrinkThreshold = 20000
+            GrowThreshold = 10000
         };
         string clientId = $"adaptive-fetch-{Guid.NewGuid():N}";
         await using var pool = new FetchObservingPool(new ConnectionPool(clientId, new ConnectionOptions()));
