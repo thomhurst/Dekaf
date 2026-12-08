@@ -176,6 +176,45 @@ public sealed class AdminClientCoordinatorRetryTests
     }
 
     [Test]
+    [MatrixDataSource]
+    public async Task DeleteGroups_UnreachableCoordinator_DoesNotExtendRetryLimitOfAnother(
+        [Matrix(Call.DeleteConsumerGroups, Call.DeleteShareGroups)] Call call,
+        [Matrix(true, false)] bool lease)
+    {
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin(
+            apiTimeoutMs: 5000, unreachableBroker: lease ? 2 : null);
+        await using AdminClient owned = admin;
+        SetupLookup(connection, _ => ErrorCode.None, static group => group == Slow ? 2 : 1);
+        int limited = 0;
+        SetupRequests(connection, group =>
+        {
+            if (group == Slow)
+            {
+                throw new IOException("unreachable");
+            }
+
+            limited++;
+            return ErrorCode.RequestTimedOut;
+        });
+
+        // The group with the retry limit is sent first, so the connection failure comes after it.
+        KafkaException? exception = await Assert.That(async () =>
+        {
+            if (call == Call.DeleteConsumerGroups)
+            {
+                await admin.DeleteConsumerGroupsAsync([Ready, Slow]);
+            }
+            else
+            {
+                await admin.DeleteShareGroupsAsync([Ready, Slow]);
+            }
+        }).Throws<KafkaException>();
+
+        await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.RequestTimedOut);
+        await Assert.That(limited).IsEqualTo(4);
+    }
+
+    [Test]
     public async Task DeleteShareGroups_RetriesOfOneGroupAreNotChargedToAnother()
     {
         (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
@@ -332,7 +371,9 @@ public sealed class AdminClientCoordinatorRetryTests
         }
     }
 
-    private static (AdminClient Admin, IKafkaConnection Connection) CreateAdmin(int apiTimeoutMs = AdminClient.DefaultApiTimeoutMs)
+    private static (AdminClient Admin, IKafkaConnection Connection) CreateAdmin(
+        int apiTimeoutMs = AdminClient.DefaultApiTimeoutMs,
+        int? unreachableBroker = null)
     {
         IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.BrokerId.Returns(1);
@@ -340,7 +381,9 @@ public sealed class AdminClientCoordinatorRetryTests
         connection.Port.Returns(9092);
         connection.IsConnected.Returns(true);
         IConnectionPool pool = Substitute.For<IConnectionPool>();
-        pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(connection));
+        pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(call => call.Arg<int>() == unreachableBroker
+            ? throw new IOException("unreachable")
+            : ValueTask.FromResult(connection));
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(connection));
 
         // Offset requests stay below the versions that need topic IDs.

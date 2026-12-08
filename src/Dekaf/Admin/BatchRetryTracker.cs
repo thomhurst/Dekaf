@@ -41,6 +41,14 @@ internal sealed class BatchRetryTracker<TKey, TResult>(
     }
 
     /// <summary>
+    /// True when the retry loop would start another attempt after this failure.
+    /// </summary>
+    internal bool IsRetriable(Exception failure)
+    {
+        return RetryHelper.IsRetriableUntilDeadline(failure, deadline);
+    }
+
+    /// <summary>
     /// True when the entity has neither a result nor a failure from the current attempt.
     /// </summary>
     internal bool IsUnanswered(TKey key)

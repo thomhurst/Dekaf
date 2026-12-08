@@ -433,7 +433,7 @@ internal static class RetryHelper
         }
     }
 
-    private static bool IsRetriableUntilDeadline(Exception exception, RetryDeadline deadline)
+    internal static bool IsRetriableUntilDeadline(Exception exception, RetryDeadline deadline)
     {
         return TransportFailureClassifier.IsRetriable(
             exception,
