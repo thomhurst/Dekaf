@@ -129,6 +129,17 @@ Dekaf signs the SASL payload with SigV4 using the default AWS credential chain:
 environment variables, web identity, shared AWS profiles, ECS credentials, then EC2 instance metadata.
 Credentials that carry an expiration are refreshed five minutes before they expire; environment and shared-profile
 credentials are re-read every five minutes, so rotated keys and session tokens apply without restarting the client.
+
+If the source of the current credentials fails temporarily during a refresh (connection failure, timeout, HTTP 408, 429
+or 5xx, or STS throttling or an unreachable identity provider), Dekaf does not switch to another source, because that
+source can belong to a different IAM role. It keeps using the current credentials until they expire and tries to refresh
+them again each time a connection authenticates. After they expire, authentication fails with an error that names the
+source until it recovers. Only the first lookup continues with the next source after a temporary failure.
+
+Set `ProfileName` to sign in with one specific shared AWS profile. Credentials then come only from that profile, even when
+environment variables or web identity are configured, and authentication fails if the profile is missing or has no access
+key. The `AWS_PROFILE` environment variable does not change the order: it only selects which profile the default chain reads.
+
 The AWS region is inferred from standard MSK broker hostnames; set it explicitly when using a custom DNS name:
 
 ```csharp

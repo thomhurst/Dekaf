@@ -94,6 +94,73 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
         await AssertProfileCredentialsAsync(credentials, overrideConfig ? "override-config" : "config");
     }
 
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ProfileName_PrecedesEnvironmentAndWebIdentity(bool throughConfig)
+    {
+        using var environment = new CredentialEnvironment();
+        Environment.SetEnvironmentVariable("AWS_SHARED_CREDENTIALS_FILE", environment.WriteFile(ProfileFile("profile")));
+        ConfigureHigherPrioritySources(environment);
+        using HttpClient http = CreateProfileHttpClient();
+        IAwsCredentialsProvider provider = throughConfig
+            ? new AwsMskIamConfig { ProfileName = "msk" }.CreateCredentialsProvider()
+            : new AwsMskIamDefaultCredentialsProvider(http, profileName: "msk");
+
+        AwsCredentials credentials = await provider.GetCredentialsAsync();
+
+        await AssertProfileCredentialsAsync(credentials, "profile");
+    }
+
+    [Test]
+    [Arguments("[other]\naws_access_key_id = access\naws_secret_access_key = secret")]
+    [Arguments("[msk]\nregion = us-east-1")]
+    [Arguments("[msk]\naws_access_key_id =\naws_secret_access_key = secret")]
+    [Arguments("[msk]\naws_access_key_id = access\naws_secret_access_key =")]
+    public async Task ProfileName_WithoutUsableKeysThrowsErrorThatNamesProfile(string credentialsFile)
+    {
+        using var environment = new CredentialEnvironment();
+        Environment.SetEnvironmentVariable("AWS_SHARED_CREDENTIALS_FILE", environment.WriteFile(credentialsFile));
+        Environment.SetEnvironmentVariable("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "/credentials/test");
+        ConfigureHigherPrioritySources(environment);
+        using HttpClient http = CreateProfileHttpClient();
+        var provider = new AwsMskIamDefaultCredentialsProvider(http, profileName: "msk");
+
+        InvalidOperationException? exception = await Assert.That(async () => await provider.GetCredentialsAsync())
+            .Throws<InvalidOperationException>();
+
+        await Assert.That(exception!.Message).Contains("'msk'");
+    }
+
+    [Test]
+    [Arguments(null)]
+    [Arguments("")]
+    [Arguments(" ")]
+    public async Task ProfileNameNotSet_EnvironmentPrecedesAwsProfileVariable(string? profileName)
+    {
+        using var environment = new CredentialEnvironment();
+        Environment.SetEnvironmentVariable("AWS_SHARED_CREDENTIALS_FILE", environment.WriteFile(ProfileFile("profile")));
+        Environment.SetEnvironmentVariable("AWS_PROFILE", "msk");
+        ConfigureHigherPrioritySources(environment);
+        using HttpClient http = CreateProfileHttpClient();
+        var provider = new AwsMskIamDefaultCredentialsProvider(http, profileName);
+
+        AwsCredentials fromEnvironment = await provider.GetCredentialsAsync();
+        Environment.SetEnvironmentVariable("AWS_ACCESS_KEY_ID", null);
+        Environment.SetEnvironmentVariable("AWS_ROLE_ARN", null);
+        AwsCredentials fromProfile = await new AwsMskIamDefaultCredentialsProvider(http, profileName).GetCredentialsAsync();
+
+        await Assert.That(fromEnvironment.AccessKeyId).IsEqualTo("env-access");
+        await AssertProfileCredentialsAsync(fromProfile, "profile");
+    }
+
+    private static void ConfigureHigherPrioritySources(CredentialEnvironment environment)
+    {
+        Environment.SetEnvironmentVariable("AWS_ACCESS_KEY_ID", "env-access");
+        Environment.SetEnvironmentVariable("AWS_SECRET_ACCESS_KEY", "env-secret");
+        ConfigureSource(environment, RenewalSource.WebIdentity);
+    }
+
     private static HttpClient CreateProfileHttpClient()
     {
         return new(new CredentialHandler((_, _) =>

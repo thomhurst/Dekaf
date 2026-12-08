@@ -12,6 +12,54 @@ public sealed class AwsContainerCredentialsIntegrationTests
     [Test]
     public async Task FullUri_FetchesCredentialsFromLoopbackHttpServer()
     {
+        DateTimeOffset expiration = DateTimeOffset.Parse("2099-01-01T00:00:00Z");
+
+        await RunWithServerAsync(
+            [CredentialsResponse("loopback", expiration)],
+            async (provider, server, cancellationToken) =>
+            {
+                AwsCredentials credentials = await provider.GetCredentialsAsync(cancellationToken);
+                string[] request = (await server)[0];
+
+                await Assert.That(credentials.AccessKeyId).IsEqualTo("loopback-access");
+                await Assert.That(credentials.SecretAccessKey).IsEqualTo("loopback-secret");
+                await Assert.That(credentials.SessionToken).IsEqualTo("loopback-token");
+                await Assert.That(credentials.Expiration).IsEqualTo(expiration);
+                await Assert.That(request[0]).IsEqualTo("GET /credentials HTTP/1.1");
+                await Assert.That(request).Contains("Authorization: container-token");
+            });
+    }
+
+    [Test]
+    public async Task RenewalFailure_KeepsValidCredentialsUntilServerRecovers()
+    {
+        // The first credentials are inside the five-minute refresh window, so every later call renews them.
+        DateTimeOffset firstExpiration = DateTimeOffset.UtcNow.AddMinutes(4);
+
+        await RunWithServerAsync(
+            [
+                CredentialsResponse("first", firstExpiration),
+                HttpResponse("503 Service Unavailable", string.Empty),
+                CredentialsResponse("renewed", DateTimeOffset.UtcNow.AddHours(1))
+            ],
+            async (provider, server, cancellationToken) =>
+            {
+                AwsCredentials first = await provider.GetCredentialsAsync(cancellationToken);
+                AwsCredentials afterFailure = await provider.GetCredentialsAsync(cancellationToken);
+                AwsCredentials renewed = await provider.GetCredentialsAsync(cancellationToken);
+                string[][] requests = await server;
+
+                await Assert.That(first.AccessKeyId).IsEqualTo("first-access");
+                await Assert.That(afterFailure).IsSameReferenceAs(first);
+                await Assert.That(renewed.AccessKeyId).IsEqualTo("renewed-access");
+                await Assert.That(requests.Length).IsEqualTo(3);
+            });
+    }
+
+    private static async Task RunWithServerAsync(
+        string[] responses,
+        Func<AwsMskIamDefaultCredentialsProvider, Task<string[][]>, CancellationToken, Task> test)
+    {
         string[] names =
         [
             "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_ROLE_ARN",
@@ -22,7 +70,7 @@ public sealed class AwsContainerCredentialsIntegrationTests
         Dictionary<string, string?> snapshot = names.ToDictionary(name => name, Environment.GetEnvironmentVariable);
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        Task<string[]>? server = null;
+        Task<string[][]>? server = null;
         try
         {
             foreach (string name in names)
@@ -36,18 +84,9 @@ public sealed class AwsContainerCredentialsIntegrationTests
             listener.Start();
             int port = ((IPEndPoint)listener.LocalEndpoint).Port;
             Environment.SetEnvironmentVariable("AWS_CONTAINER_CREDENTIALS_FULL_URI", $"http://127.0.0.1:{port}/credentials");
-            server = ServeCredentialsAsync(listener, timeout.Token);
-            var provider = new AwsMskIamDefaultCredentialsProvider();
+            server = ServeAsync(listener, responses, timeout.Token);
 
-            AwsCredentials credentials = await provider.GetCredentialsAsync(timeout.Token);
-            string[] request = await server;
-
-            await Assert.That(credentials.AccessKeyId).IsEqualTo("loopback-access");
-            await Assert.That(credentials.SecretAccessKey).IsEqualTo("loopback-secret");
-            await Assert.That(credentials.SessionToken).IsEqualTo("loopback-token");
-            await Assert.That(credentials.Expiration).IsEqualTo(DateTimeOffset.Parse("2099-01-01T00:00:00Z"));
-            await Assert.That(request[0]).IsEqualTo("GET /credentials HTTP/1.1");
-            await Assert.That(request).Contains("Authorization: container-token");
+            await test(new AwsMskIamDefaultCredentialsProvider(), server, timeout.Token);
         }
         finally
         {
@@ -76,23 +115,39 @@ public sealed class AwsContainerCredentialsIntegrationTests
         }
     }
 
-    private static async Task<string[]> ServeCredentialsAsync(TcpListener listener, CancellationToken cancellationToken)
+    private static async Task<string[][]> ServeAsync(
+        TcpListener listener,
+        string[] responses,
+        CancellationToken cancellationToken)
     {
-        using TcpClient client = await listener.AcceptTcpClientAsync(cancellationToken);
-        await using NetworkStream stream = client.GetStream();
-        using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
-        var headers = new List<string>();
-        while (await reader.ReadLineAsync(cancellationToken) is { Length: > 0 } line)
+        var requests = new List<string[]>();
+        foreach (string response in responses)
         {
-            headers.Add(line);
+            using TcpClient client = await listener.AcceptTcpClientAsync(cancellationToken);
+            await using NetworkStream stream = client.GetStream();
+            using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
+            var headers = new List<string>();
+            while (await reader.ReadLineAsync(cancellationToken) is { Length: > 0 } line)
+            {
+                headers.Add(line);
+            }
+
+            await stream.WriteAsync(Encoding.ASCII.GetBytes(response), cancellationToken);
+            requests.Add(headers.ToArray());
         }
 
-        const string Json = """
-            {"AccessKeyId":"loopback-access","SecretAccessKey":"loopback-secret","Token":"loopback-token","Expiration":"2099-01-01T00:00:00Z"}
-            """;
-        byte[] response = Encoding.ASCII.GetBytes(
-            $"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {Encoding.ASCII.GetByteCount(Json)}\r\nConnection: close\r\n\r\n{Json}");
-        await stream.WriteAsync(response, cancellationToken);
-        return headers.ToArray();
+        return requests.ToArray();
+    }
+
+    private static string CredentialsResponse(string prefix, DateTimeOffset expiration)
+    {
+        return HttpResponse("200 OK", $$"""
+            {"AccessKeyId":"{{prefix}}-access","SecretAccessKey":"{{prefix}}-secret","Token":"{{prefix}}-token","Expiration":"{{expiration:O}}"}
+            """);
+    }
+
+    private static string HttpResponse(string status, string content)
+    {
+        return $"HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {Encoding.ASCII.GetByteCount(content)}\r\nConnection: close\r\n\r\n{content}";
     }
 }

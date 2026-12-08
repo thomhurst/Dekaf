@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using System.Xml.Linq;
 
@@ -18,6 +19,15 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
     // session tokens are picked up without restarting the client.
     internal static readonly TimeSpan CacheRefreshInterval = TimeSpan.FromMinutes(5);
 
+    private static readonly CredentialSource[] s_defaultSources =
+    [
+        CredentialSource.Environment,
+        CredentialSource.WebIdentity,
+        CredentialSource.Profile,
+        CredentialSource.Container,
+        CredentialSource.InstanceMetadata
+    ];
+
     private readonly HttpClient _httpClient;
     private readonly string? _profileName;
     private readonly string? _region;
@@ -30,6 +40,11 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
     /// <summary>
     /// Creates the default AWS credentials provider.
     /// </summary>
+    /// <param name="profileName">
+    /// Shared AWS profile that supplies the credentials. When set, no other credential source is used, and a missing
+    /// profile is an error. When null or blank, the default credential chain is used.
+    /// </param>
+    /// <param name="region">AWS region of the STS endpoint used for web identity credentials.</param>
     public AwsMskIamDefaultCredentialsProvider(string? profileName = null, string? region = null)
         : this(s_sharedHttpClient, profileName, region)
     {
@@ -45,7 +60,7 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
         ArgumentNullException.ThrowIfNull(httpClient);
 
         _httpClient = httpClient;
-        _profileName = profileName;
+        _profileName = string.IsNullOrWhiteSpace(profileName) ? null : profileName;
         _region = region;
         _utcNow = utcNow ?? (static () => DateTimeOffset.UtcNow);
         _userProfileDirectory = userProfileDirectory;
@@ -70,24 +85,11 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
                 return cached.Credentials;
             }
 
-            AwsCredentials? credentials =
-                TryGetEnvironmentCredentials() ??
-                await TryGetWebIdentityCredentialsAsync(cancellationToken).ConfigureAwait(false) ??
-                TryGetProfileCredentials() ??
-                await TryGetContainerCredentialsAsync(cancellationToken).ConfigureAwait(false) ??
-                await TryGetInstanceMetadataCredentialsAsync(cancellationToken).ConfigureAwait(false);
-
-            if (credentials is null)
-            {
-                throw new InvalidOperationException(
-                    "Unable to resolve AWS credentials for AWS_MSK_IAM. Checked environment variables, web identity, shared AWS profiles, ECS credentials, and EC2 instance metadata.");
-            }
-
-            DateTimeOffset refreshAt = credentials.Expiration is { } expiration
-                ? expiration - CacheRefreshInterval
-                : now + CacheRefreshInterval;
-            _cachedCredentials = new CachedCredentials(credentials, refreshAt);
-            return credentials;
+            CachedCredentials resolved = _profileName is null
+                ? await ResolveDefaultChainAsync(cached, now, cancellationToken).ConfigureAwait(false)
+                : ResolveConfiguredProfile(_profileName, now);
+            _cachedCredentials = resolved;
+            return resolved.Credentials;
         }
         finally
         {
@@ -95,17 +97,108 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
         }
     }
 
-    private sealed class CachedCredentials(AwsCredentials credentials, DateTimeOffset refreshAt)
+    private CachedCredentials ResolveConfiguredProfile(string profileName, DateTimeOffset now)
+    {
+        AwsCredentials credentials = TryGetProfileCredentials(profileName)
+            ?? throw new InvalidOperationException(
+                $"Unable to resolve AWS credentials for AWS_MSK_IAM. The configured AWS profile '{profileName}' was not found or has no access key in the shared AWS credentials and config files.");
+
+        return new CachedCredentials(credentials, CredentialSource.Profile, now);
+    }
+
+    private async Task<CachedCredentials> ResolveDefaultChainAsync(
+        CachedCredentials? cached,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        foreach (CredentialSource source in s_defaultSources)
+        {
+            try
+            {
+                AwsCredentials? credentials = await TryGetCredentialsAsync(source, cancellationToken).ConfigureAwait(false);
+                if (credentials is not null)
+                {
+                    return new CachedCredentials(credentials, source, now);
+                }
+            }
+            catch (Exception exception) when (exception is HttpRequestException ||
+                (exception is TaskCanceledException && !cancellationToken.IsCancellationRequested))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                // A later source can belong to a different IAM identity, so a temporary failure of the source in use
+                // must not continue the search. The unchanged refresh time makes the next call try again.
+                if (cached?.Source == source)
+                {
+                    // Read the clock again: the failed request may have outlasted the credentials.
+                    return cached.Credentials.Expiration is not { } expiration || _utcNow() < expiration
+                        ? cached
+                        : throw new InvalidOperationException(
+                            $"Unable to renew expired AWS credentials for AWS_MSK_IAM. The request to {GetDisplayName(source)} failed temporarily.",
+                            exception);
+                }
+            }
+        }
+
+        throw new InvalidOperationException(
+            "Unable to resolve AWS credentials for AWS_MSK_IAM. Checked environment variables, web identity, shared AWS profiles, ECS credentials, and EC2 instance metadata.");
+    }
+
+    /// <summary>
+    /// Returns null when the source is not configured or rejects the request. Throws <see cref="HttpRequestException"/>
+    /// or <see cref="TaskCanceledException"/> when it fails temporarily.
+    /// </summary>
+    private async Task<AwsCredentials?> TryGetCredentialsAsync(CredentialSource source, CancellationToken cancellationToken)
+    {
+        return source switch
+        {
+            CredentialSource.Environment => TryGetEnvironmentCredentials(),
+            CredentialSource.WebIdentity => await TryGetWebIdentityCredentialsAsync(cancellationToken).ConfigureAwait(false),
+            CredentialSource.Profile => TryGetProfileCredentials(Environment.GetEnvironmentVariable("AWS_PROFILE") ?? "default"),
+            CredentialSource.Container => await TryGetContainerCredentialsAsync(cancellationToken).ConfigureAwait(false),
+            CredentialSource.InstanceMetadata => await TryGetInstanceMetadataCredentialsAsync(cancellationToken).ConfigureAwait(false),
+            _ => throw new ArgumentOutOfRangeException(nameof(source), source, null)
+        };
+    }
+
+    private static string GetDisplayName(CredentialSource source)
+    {
+        return source switch
+        {
+            CredentialSource.WebIdentity => "AWS STS for web identity credentials",
+            CredentialSource.Container => "the container credentials endpoint",
+            CredentialSource.InstanceMetadata => "EC2 instance metadata",
+            _ => source.ToString()
+        };
+    }
+
+    private enum CredentialSource
+    {
+        Environment,
+        WebIdentity,
+        Profile,
+        Container,
+        InstanceMetadata
+    }
+
+    private sealed class CachedCredentials(AwsCredentials credentials, CredentialSource source, DateTimeOffset resolvedAt)
     {
         public AwsCredentials Credentials
         {
             get;
         } = credentials;
 
+        public CredentialSource Source
+        {
+            get;
+        } = source;
+
         public DateTimeOffset RefreshAt
         {
             get;
-        } = refreshAt;
+        } = credentials.Expiration is { } expiration
+            ? expiration - CacheRefreshInterval
+            : resolvedAt + CacheRefreshInterval;
     }
 
     private static AwsCredentials? TryGetEnvironmentCredentials()
@@ -151,39 +244,50 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
             })
         };
 
-        try
+        using HttpResponseMessage response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        string xml = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.BadRequest && IsRetriableStsError(xml))
         {
-            using HttpResponseMessage response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-
-            string xml = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            var document = XDocument.Parse(xml);
-            XElement? credentials = document.Descendants().FirstOrDefault(element => element.Name.LocalName == "Credentials");
-            if (credentials is null)
-            {
-                throw new InvalidOperationException("STS AssumeRoleWithWebIdentity response did not contain credentials");
-            }
-
-            return new AwsCredentials(
-                RequiredElement(credentials, "AccessKeyId"),
-                RequiredElement(credentials, "SecretAccessKey"),
-                RequiredElement(credentials, "SessionToken"),
-                DateTimeOffset.Parse(RequiredElement(credentials, "Expiration"), null, System.Globalization.DateTimeStyles.AssumeUniversal));
+            throw new HttpRequestException("AWS STS returned a retriable error with HTTP status 400.");
         }
-        catch (HttpRequestException)
+
+        if (!IsSuccessOrThrowIfTemporary(response))
         {
             return null;
         }
-        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+
+        var document = XDocument.Parse(xml);
+        XElement? credentials = document.Descendants().FirstOrDefault(element => element.Name.LocalName == "Credentials");
+        if (credentials is null)
         {
-            return null;
+            throw new InvalidOperationException("STS AssumeRoleWithWebIdentity response did not contain credentials");
         }
+
+        return new AwsCredentials(
+            RequiredElement(credentials, "AccessKeyId"),
+            RequiredElement(credentials, "SecretAccessKey"),
+            RequiredElement(credentials, "SessionToken"),
+            DateTimeOffset.Parse(RequiredElement(credentials, "Expiration"), null, System.Globalization.DateTimeStyles.AssumeUniversal));
     }
 
-    private AwsCredentials? TryGetProfileCredentials()
+    // STS reports throttling and an unreachable identity provider as HTTP 400, like permanent errors.
+    private static bool IsRetriableStsError(string xml)
     {
-        string profileName = _profileName ?? Environment.GetEnvironmentVariable("AWS_PROFILE") ?? "default";
+        return xml.Contains("<Code>Throttling</Code>") ||
+               xml.Contains("<Code>ThrottlingException</Code>") ||
+               xml.Contains("<Code>IDPCommunicationError</Code>");
+    }
 
+    private static bool IsSuccessOrThrowIfTemporary(HttpResponseMessage response)
+    {
+        int statusCode = (int)response.StatusCode;
+        return statusCode is 408 or 429 or >= 500
+            ? throw new HttpRequestException($"The AWS credentials request failed with HTTP status {statusCode}.")
+            : response.IsSuccessStatusCode;
+    }
+
+    private AwsCredentials? TryGetProfileCredentials(string profileName)
+    {
         foreach (string path in GetProfilePaths())
         {
             if (!File.Exists(path))
@@ -194,7 +298,9 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
             Dictionary<string, Dictionary<string, string>> profiles = ReadProfileFile(path);
             if (TryGetProfile(profiles, profileName, out Dictionary<string, string> profile) &&
                 profile.TryGetValue("aws_access_key_id", out string? accessKeyId) &&
-                profile.TryGetValue("aws_secret_access_key", out string? secretAccessKey))
+                profile.TryGetValue("aws_secret_access_key", out string? secretAccessKey) &&
+                !string.IsNullOrWhiteSpace(accessKeyId) &&
+                !string.IsNullOrWhiteSpace(secretAccessKey))
             {
                 profile.TryGetValue("aws_session_token", out string? sessionToken);
                 return new AwsCredentials(accessKeyId, secretAccessKey, sessionToken);
@@ -237,28 +343,17 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
             return null;
         }
 
-        try
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
-            ApplyContainerAuthorization(request);
+        using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
+        ApplyContainerAuthorization(request);
 
-            using HttpResponseMessage response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
-            {
-                return null;
-            }
-
-            string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            return ParseJsonCredentials(json);
-        }
-        catch (HttpRequestException)
+        using HttpResponseMessage response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        if (!IsSuccessOrThrowIfTemporary(response))
         {
             return null;
         }
-        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return null;
-        }
+
+        string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        return ParseJsonCredentials(json);
     }
 
     internal static bool IsTrustedContainerCredentialsFullUri(Uri uri)
@@ -290,40 +385,29 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
             return null;
         }
 
-        try
-        {
-            string? token = await TryGetImdsTokenAsync(cancellationToken).ConfigureAwait(false);
-            if (string.IsNullOrWhiteSpace(token))
-            {
-                return null;
-            }
-
-            string? roleName = await GetImdsStringAsync("http://169.254.169.254/latest/meta-data/iam/security-credentials/", token, cancellationToken)
-                .ConfigureAwait(false);
-
-            if (string.IsNullOrWhiteSpace(roleName))
-            {
-                return null;
-            }
-
-            roleName = roleName!.Split('\n', StringSplitOptions.RemoveEmptyEntries)
-                .Select(static line => line.Trim())
-                .First(static line => line.Length > 0);
-            string? json = await GetImdsStringAsync(
-                "http://169.254.169.254/latest/meta-data/iam/security-credentials/" + Uri.EscapeDataString(roleName),
-                token,
-                cancellationToken).ConfigureAwait(false);
-
-            return string.IsNullOrWhiteSpace(json) ? null : ParseJsonCredentials(json!);
-        }
-        catch (HttpRequestException)
+        string? token = await TryGetImdsTokenAsync(cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(token))
         {
             return null;
         }
-        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+
+        string? roleName = await GetImdsStringAsync("http://169.254.169.254/latest/meta-data/iam/security-credentials/", token, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (string.IsNullOrWhiteSpace(roleName))
         {
             return null;
         }
+
+        roleName = roleName!.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(static line => line.Trim())
+            .First(static line => line.Length > 0);
+        string? json = await GetImdsStringAsync(
+            "http://169.254.169.254/latest/meta-data/iam/security-credentials/" + Uri.EscapeDataString(roleName),
+            token,
+            cancellationToken).ConfigureAwait(false);
+
+        return string.IsNullOrWhiteSpace(json) ? null : ParseJsonCredentials(json!);
     }
 
     private async Task<string?> TryGetImdsTokenAsync(CancellationToken cancellationToken)
@@ -331,17 +415,10 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
         using var request = new HttpRequestMessage(HttpMethod.Put, "http://169.254.169.254/latest/api/token");
         request.Headers.Add("X-aws-ec2-metadata-token-ttl-seconds", "21600");
 
-        try
-        {
-            using HttpResponseMessage response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
-            return response.IsSuccessStatusCode
-                ? await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false)
-                : null;
-        }
-        catch (HttpRequestException)
-        {
-            return null;
-        }
+        using HttpResponseMessage response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        return IsSuccessOrThrowIfTemporary(response)
+            ? await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false)
+            : null;
     }
 
     private async Task<string?> GetImdsStringAsync(
@@ -356,7 +433,7 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
         }
 
         using HttpResponseMessage response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
-        return response.IsSuccessStatusCode
+        return IsSuccessOrThrowIfTemporary(response)
             ? await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false)
             : null;
     }
