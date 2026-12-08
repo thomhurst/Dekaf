@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using System.Runtime.CompilerServices;
+using Dekaf.Errors;
 using Dekaf.Serialization;
 
 namespace Dekaf.SchemaRegistry;
@@ -580,7 +581,7 @@ public interface ISchemaRegistryRuleAction
 /// <summary>
 /// Exception thrown when Schema Registry rule execution fails.
 /// </summary>
-public sealed class SchemaRegistryRuleException : Exception
+public sealed class SchemaRegistryRuleException : Exception, IRecordIndependentFailure
 {
     /// <summary>
     /// Creates a rule exception.
@@ -597,6 +598,21 @@ public sealed class SchemaRegistryRuleException : Exception
         : base(message, innerException)
     {
     }
+
+    /// <summary>
+    /// True when the application did not register what the rule needs, so every record with the rule fails
+    /// until somebody changes the configuration.
+    /// </summary>
+    internal bool IsMissingRegistration
+    {
+        get;
+        init;
+    }
+
+    // Any other failure depends on the rule handler. Its inner exception decides.
+    bool? IRecordIndependentFailure.IsRecordIndependent => IsMissingRegistration ? true : null;
+
+    bool? IRecordIndependentFailure.IsTransient => IsMissingRegistration ? false : null;
 }
 
 /// <summary>
@@ -1105,8 +1121,7 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
                 ReadOnlyMemory<byte> transformedPayload = payload;
                 if (!_handlers.TryGetValue(rule.Type, out ISchemaRegistryRuleHandler? handler))
                 {
-                    failure = new SchemaRegistryRuleException(
-                        $"No Schema Registry rule handler is registered for rule type '{rule.Type}' (rule '{rule.Name}').");
+                    failure = CreateMissingHandlerException(rule);
                 }
                 else
                 {
@@ -1321,8 +1336,7 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
             ReadOnlyMemory<byte> transformedPayload = payload;
             if (handler is null)
             {
-                failure = new SchemaRegistryRuleException(
-                    $"No Schema Registry rule handler is registered for rule type '{rule.Type}' (rule '{rule.Name}').");
+                failure = CreateMissingHandlerException(rule);
             }
             else
             {
@@ -1465,6 +1479,15 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
         s_threadHandlerContextPool = context;
     }
 
+    private static SchemaRegistryRuleException CreateMissingHandlerException(SchemaRule rule)
+    {
+        return new SchemaRegistryRuleException(
+            $"No Schema Registry rule handler is registered for rule type '{rule.Type}' (rule '{rule.Name}').")
+        {
+            IsMissingRegistration = true
+        };
+    }
+
     private void RunAction(
         string? configuredAction,
         string? defaultAction,
@@ -1497,7 +1520,10 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
         if (!_actions.TryGetValue(resolvedActionName, out ISchemaRegistryRuleAction? action))
         {
             throw new SchemaRegistryRuleException(
-                $"No Schema Registry rule action is registered for action type '{resolvedActionName}' (rule '{context.Rule.Name}').");
+                $"No Schema Registry rule action is registered for action type '{resolvedActionName}' (rule '{context.Rule.Name}').")
+            {
+                IsMissingRegistration = true
+            };
         }
 
         try

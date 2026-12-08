@@ -172,6 +172,8 @@ public sealed partial class KafkaShareConsumerServiceTests
     [Arguments("kms unavailable", true)]
     [Arguments("kms denied", false)]
     [Arguments("kms provider missing", false)]
+    [Arguments("rule handler missing", false)]
+    [Arguments("rule action missing", false)]
     public async Task DependencyFailure_IsNotDeadLettered_AndTransientOneRestartsPoll(string kind, bool transient)
     {
         // An unavailable schema registry would otherwise move every readable record.
@@ -183,6 +185,8 @@ public sealed partial class KafkaShareConsumerServiceTests
             "kms unavailable" => await SchemaRegistryKmsFailureTests.FailAwsUnwrapAsync(HttpStatusCode.ServiceUnavailable),
             "kms denied" => await SchemaRegistryKmsFailureTests.FailAwsUnwrapAsync(HttpStatusCode.Forbidden),
             "kms provider missing" => await SchemaRegistryKmsFailureTests.FailMissingProviderAsync(),
+            "rule handler missing" => SchemaRegistryRuleFailureTests.FailMissingHandler(),
+            "rule action missing" => SchemaRegistryRuleFailureTests.FailMissingAction(),
             "unauthorized" => new SchemaRegistryException(401, "unauthorized"),
             _ => await SchemaRegistryTokenFailureTests.GetFailureAsync(kind["token ".Length..])
         };

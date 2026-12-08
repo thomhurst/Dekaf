@@ -295,8 +295,27 @@ public sealed class HostedDeserializationFailureTests(KafkaTestContainer kafka) 
             new KmsOrderDeserializer(new SchemaRegistryKmsProviderRegistry([])), cancellationToken);
     }
 
-    private async Task AssertServiceStopsAsync(IDeserializer<Order> deserializer, CancellationToken cancellationToken)
+    [Test]
+    [Timeout(120_000)]
+    public async Task RuleHandlerMissing_ServiceStops_RecordIsNotMovedOrCommitted(CancellationToken cancellationToken)
     {
+        using var handler = new UnavailableOnceHandler(
+            failingSchemaId: 0,
+            ruleSet: """{"domainRules":[{"name":"encrypt","kind":"TRANSFORM","mode":"WRITEREAD","type":"ENCRYPT"}]}""");
+        using var registry = new SchemaRegistryClient(
+            new SchemaRegistryConfig { Url = "http://registry.invalid", MaxRetries = 0 }, handler);
+        await using var deserializer = new JsonSchemaRegistryDeserializer<Order>(
+            registry, HostedOrderJsonContext.Default.Order, ruleExecutor: new SchemaRegistryRuleExecutor([]));
+
+        RecordDeserializationException exception = await AssertServiceStopsAsync(deserializer, cancellationToken);
+
+        await Assert.That(exception.InnerException).IsTypeOf<SchemaRegistryRuleException>();
+    }
+
+    private async Task<RecordDeserializationException> AssertServiceStopsAsync(
+        IDeserializer<Order> deserializer, CancellationToken cancellationToken)
+    {
+        RecordDeserializationException? exception;
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
         string deadLetterTopic = topic + ".DLQ";
         await KafkaContainer.CreateTopicAsync(deadLetterTopic, partitions: 1);
@@ -320,7 +339,7 @@ public sealed class HostedDeserializationFailureTests(KafkaTestContainer kafka) 
         await using (var service = new OrderService(consumer, topic, processed, options, policy: null, storeOffsets: false))
         {
             await service.StartAsync(cancellationToken);
-            RecordDeserializationException? exception = await Assert.That(
+            exception = await Assert.That(
                     async () => await service.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(60), cancellationToken))
                 .Throws<RecordDeserializationException>();
             await Assert.That(exception!.Offset).IsEqualTo(0L);
@@ -333,6 +352,7 @@ public sealed class HostedDeserializationFailureTests(KafkaTestContainer kafka) 
             groupId, cancellationToken: cancellationToken);
         await Assert.That(offsets.GetValueOrDefault(new TopicPartition(topic, 0))).IsLessThanOrEqualTo(0L);
         await Assert.That(await ReadAllAsync(deadLetterTopic, 0, cancellationToken)).IsEmpty();
+        return exception;
     }
 
     /// <summary>Schema Registry wire format: a zero byte, the big-endian schema ID, then the JSON.</summary>
@@ -428,7 +448,7 @@ public sealed class HostedDeserializationFailureTests(KafkaTestContainer kafka) 
     internal sealed record Order(int Id);
 
     /// <summary>Answers every schema lookup, except the first one for a given ID, which gets HTTP 503.</summary>
-    private sealed class UnavailableOnceHandler(int failingSchemaId) : HttpMessageHandler
+    private sealed class UnavailableOnceHandler(int failingSchemaId, string ruleSet = "null") : HttpMessageHandler
     {
         private int _failures;
 
@@ -446,7 +466,8 @@ public sealed class HostedDeserializationFailureTests(KafkaTestContainer kafka) 
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(
-                    """{"schemaType":"JSON","schema":"{\"type\":\"object\"}"}""", Encoding.UTF8, "application/json")
+                    $$"""{"schemaType":"JSON","schema":"{\"type\":\"object\"}","ruleSet":{{ruleSet}}}""",
+                    Encoding.UTF8, "application/json")
             });
         }
     }

@@ -127,11 +127,18 @@ public sealed partial class KafkaConsumerServiceTests
     [Arguments("404")]
     [Arguments("token rejected")]
     [Arguments("token html")]
+    [Arguments("rule handler missing")]
+    [Arguments("rule action missing")]
     public async Task UndeserializableRecord_DependencyFailureNeedsOperator_FaultsServiceWithoutRouting(string failure)
     {
-        Exception cause = failure.StartsWith("token ", StringComparison.Ordinal)
-            ? await SchemaRegistryTokenFailureTests.GetFailureAsync(failure["token ".Length..])
-            : new SchemaRegistryException(int.Parse(failure, CultureInfo.InvariantCulture), "refused");
+        Exception cause = failure switch
+        {
+            "rule handler missing" => SchemaRegistryRuleFailureTests.FailMissingHandler(),
+            "rule action missing" => SchemaRegistryRuleFailureTests.FailMissingAction(),
+            "token rejected" or "token html" =>
+                await SchemaRegistryTokenFailureTests.GetFailureAsync(failure["token ".Length..]),
+            _ => new SchemaRegistryException(int.Parse(failure, CultureInfo.InvariantCulture), "refused")
+        };
 
         // Wrong credentials or a wrong URL would otherwise move every readable record to the dead-letter topic.
         IKafkaConsumer<string, string> consumer = CreateConsumerReading(
