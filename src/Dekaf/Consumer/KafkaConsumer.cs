@@ -17995,9 +17995,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// fetch-boundary position flushes — i.e. only for records the caller has already
     /// iterated past. It never reads the active consumed snapshot, so a record that has
     /// been yielded but not yet processed (or prefetched but not yet yielded) can never be
-    /// committed by this loop. Commits are skipped unless the coordinator is Stable, which
-    /// prevents committing with a stale generation mid-rebalance. On failure it retries
-    /// once after the configured request backoff, then waits for the next interval.
+    /// committed by this loop. A subscribed consumer skips commits unless the coordinator is
+    /// Stable, which prevents committing with a stale generation mid-rebalance. A manually
+    /// assigned consumer never joins the group, so it commits in any state, as a non-member.
+    /// On failure the loop retries once after the configured request backoff, then waits for
+    /// the next interval.
     /// </summary>
     private async Task AutoCommitLoopAsync(CancellationToken cancellationToken)
     {
@@ -18017,8 +18019,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     private async Task TryAutoCommitAsync(CancellationToken cancellationToken)
     {
-        // Only commit if coordinator is stable (fully joined)
-        if (_coordinator is null || _coordinator.State != CoordinatorState.Stable)
+        if (_coordinator is null)
+        {
+            return;
+        }
+
+        // A subscribed consumer commits only once it has fully joined. A manually assigned one
+        // has no membership to wait for.
+        if (IsGroupManagedSubscription() && _coordinator.State != CoordinatorState.Stable)
         {
             return;
         }
