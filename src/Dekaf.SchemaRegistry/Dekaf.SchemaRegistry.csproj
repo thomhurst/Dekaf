@@ -14,6 +14,11 @@
     <InternalsVisibleTo Include="Dekaf.SchemaRegistry.Avro" />
     <InternalsVisibleTo Include="Dekaf.SchemaRegistry.Protobuf" />
     <InternalsVisibleTo Include="Dekaf.SchemaRegistry.Json" />
+    <InternalsVisibleTo Include="Dekaf.SchemaRegistry.Kms.AliCloud" />
+    <InternalsVisibleTo Include="Dekaf.SchemaRegistry.Kms.Aws" />
+    <InternalsVisibleTo Include="Dekaf.SchemaRegistry.Kms.Azure" />
+    <InternalsVisibleTo Include="Dekaf.SchemaRegistry.Kms.Gcp" />
+    <InternalsVisibleTo Include="Dekaf.SchemaRegistry.Kms.Vault" />
     <ProjectReference Include="..\Dekaf\Dekaf.csproj" />
   </ItemGroup>
 

@@ -267,11 +267,22 @@ public sealed class VaultAppRoleTokenProvider : IVaultTokenProvider
 }
 
 /// <summary>
+/// Tells ciphertext that Vault cannot decrypt from a login or another request that Vault answers with HTTP 400.
+/// </summary>
+internal sealed class VaultCiphertextRejectedException(HttpStatusCode statusCode)
+    : HttpRequestException($"Vault request failed with HTTP status {(int)statusCode}.", null, statusCode);
+
+/// <summary>Tells a wrapped key that is not Transit ciphertext from a response that cannot be decoded.</summary>
+internal sealed class VaultCiphertextFormatException()
+    : FormatException("Vault ciphertext is not valid ASCII Transit ciphertext.");
+
+/// <summary>
 /// Calls the HashiCorp Vault Transit HTTP API.
 /// </summary>
 public sealed class VaultTransitHttpClient : IVaultTransitClient
 {
     private const int MaximumResponseBytes = 1024 * 1024;
+    private const string DecryptOperation = "decrypt";
 
     private static ReadOnlySpan<byte> PlaintextPrefix => "{\"plaintext\":\""u8;
     private static ReadOnlySpan<byte> CiphertextPrefix => "{\"ciphertext\":\""u8;
@@ -351,7 +362,7 @@ public sealed class VaultTransitHttpClient : IVaultTransitClient
                     mountPoint,
                     keyName,
                     vaultNamespace,
-                    "decrypt",
+                    DecryptOperation,
                     payload,
                     payloadLength,
                     "plaintext",
@@ -594,6 +605,11 @@ public sealed class VaultTransitHttpClient : IVaultTransitClient
 
         using (response)
         {
+            if (response.StatusCode == HttpStatusCode.BadRequest && operation == DecryptOperation)
+            {
+                await ThrowIfCiphertextRejectedAsync(response, cancellationToken).ConfigureAwait(false);
+            }
+
             EnsureSuccess(response);
             return await ReadKeyMaterialAsync(response.Content, responseProperty, responseIsBase64, cancellationToken)
                 .ConfigureAwait(false);
@@ -650,6 +666,36 @@ public sealed class VaultTransitHttpClient : IVaultTransitClient
         }
     }
 
+    // Vault also answers 400 when the Transit key does not exist or its policy disallows the key version, and
+    // a proxy can answer 400 itself. Only an error that names the ciphertext is the fault of the wrapped key.
+    private static async ValueTask ThrowIfCiphertextRejectedAsync(
+        HttpResponseMessage response,
+        CancellationToken cancellationToken)
+    {
+        byte[] body = await ReadResponseBytesAsync(response.Content, cancellationToken).ConfigureAwait(false);
+        if (IsCiphertextError(body))
+        {
+            throw new VaultCiphertextRejectedException(response.StatusCode);
+        }
+    }
+
+    private static bool IsCiphertextError(ReadOnlySpan<byte> body)
+    {
+        // A version that is too new can become readable: the key was restored from an old backup, or the
+        // Vault node has not replicated the latest rotation yet.
+        if (body.IndexOf("version is too new"u8) >= 0)
+        {
+            return false;
+        }
+
+        // The last three are what newer Vault versions say about a malformed "vault:v<version>:" prefix.
+        return body.IndexOf("message authentication failed"u8) >= 0
+            || body.IndexOf("invalid ciphertext"u8) >= 0
+            || body.IndexOf("wrong number of fields"u8) >= 0
+            || body.IndexOf("key version number"u8) >= 0
+            || body.IndexOf("key version cannot be negative"u8) >= 0;
+    }
+
     private static byte[] RentBase64Payload(ReadOnlySpan<byte> plaintext, out int payloadLength)
     {
         int maximumEncodedLength = Base64.GetMaxEncodedToUtf8Length(plaintext.Length);
@@ -675,7 +721,7 @@ public sealed class VaultTransitHttpClient : IVaultTransitClient
         {
             if (value is < 0x20 or > 0x7e or (byte)'"' or (byte)'\\')
             {
-                throw new FormatException("Vault ciphertext is not valid ASCII Transit ciphertext.");
+                throw new VaultCiphertextFormatException();
             }
         }
 

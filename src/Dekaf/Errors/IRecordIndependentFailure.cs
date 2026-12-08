@@ -6,13 +6,19 @@ namespace Dekaf.Errors;
 /// </summary>
 internal interface IRecordIndependentFailure
 {
-    bool IsRecordIndependent
+    /// <summary>
+    /// False when the record caused the failure. Null when the exception cannot tell, so its inner exception decides.
+    /// </summary>
+    bool? IsRecordIndependent
     {
         get;
     }
 
-    /// <summary>Whether the failure may heal without operator action, so reading the record again can succeed.</summary>
-    bool IsTransient
+    /// <summary>
+    /// Whether the failure may heal without operator action, so reading the record again can succeed.
+    /// Null when the exception cannot tell, so its inner exception decides.
+    /// </summary>
+    bool? IsTransient
     {
         get;
     }

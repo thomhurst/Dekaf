@@ -4,12 +4,15 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Amazon.KeyManagementService;
+using Amazon.Runtime;
 using Dekaf.Consumer;
 using Dekaf.Consumer.DeadLetter;
 using Dekaf.Errors;
 using Dekaf.Extensions.Hosting;
 using Dekaf.Producer;
 using Dekaf.SchemaRegistry;
+using Dekaf.SchemaRegistry.Kms.Aws;
 using Dekaf.Security.Sasl;
 using Dekaf.Serialization;
 using Dekaf.Serialization.Json;
@@ -181,6 +184,43 @@ public sealed class HostedDeserializationFailureTests(KafkaTestContainer kafka) 
     public async Task SchemaRegistryUnavailableOnce_RecordIsReadAgain_ServiceContinues(
         bool deadLetterQueue, CancellationToken cancellationToken)
     {
+        using var handler = new UnavailableOnceHandler(failingSchemaId: 2);
+        // Without client retries, so that the service has to recover from the failure.
+        using var registry = new SchemaRegistryClient(
+            new SchemaRegistryConfig { Url = "http://registry.invalid", MaxRetries = 0 }, handler);
+        await using var deserializer = new JsonSchemaRegistryDeserializer<Order>(registry, HostedOrderJsonContext.Default.Order);
+
+        await AssertEveryRecordProcessedInOrderAsync(deserializer, deadLetterQueue, cancellationToken);
+
+        await Assert.That(handler.Failures).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(120_000)]
+    public async Task KmsUnavailableOnce_RecordIsReadAgain_ServiceContinues(
+        bool deadLetterQueue, CancellationToken cancellationToken)
+    {
+        using var handler = new UnavailableOnceKmsHandler();
+        using var kms = new AwsKmsProvider(new AmazonKeyManagementServiceConfig
+        {
+            ServiceURL = "http://kms.invalid",
+            AuthenticationRegion = "eu-west-2",
+            DefaultAWSCredentials = new BasicAWSCredentials("access", "secret"),
+            HttpClientFactory = new KmsHttpClientFactory(handler),
+            MaxErrorRetry = 0
+        });
+
+        await AssertEveryRecordProcessedInOrderAsync(
+            new KmsOrderDeserializer(kms), deadLetterQueue, cancellationToken);
+
+        await Assert.That(handler.Requests).IsEqualTo(4);
+    }
+
+    private async Task AssertEveryRecordProcessedInOrderAsync(
+        IDeserializer<Order> deserializer, bool deadLetterQueue, CancellationToken cancellationToken)
+    {
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
         string deadLetterTopic = topic + ".DLQ";
         await KafkaContainer.CreateTopicAsync(deadLetterTopic, partitions: 1);
@@ -196,11 +236,6 @@ public sealed class HostedDeserializationFailureTests(KafkaTestContainer kafka) 
             }
         }
 
-        using var handler = new UnavailableOnceHandler(failingSchemaId: 2);
-        // Without client retries, so that the service has to recover from the failure.
-        using var registry = new SchemaRegistryClient(
-            new SchemaRegistryConfig { Url = "http://registry.invalid", MaxRetries = 0 }, handler);
-        await using var deserializer = new JsonSchemaRegistryDeserializer<Order>(registry, HostedOrderJsonContext.Default.Order);
         IKafkaConsumer<string, Order> consumer = await Kafka.CreateConsumer<string, Order>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
@@ -220,7 +255,6 @@ public sealed class HostedDeserializationFailureTests(KafkaTestContainer kafka) 
             await service.StopAsync(cancellationToken);
         }
 
-        await Assert.That(handler.Failures).IsEqualTo(1);
         await Assert.That(processed.SequenceEqual([1, 2, 3])).IsTrue();
         await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
         IReadOnlyDictionary<TopicPartition, long> offsets = await admin.ListConsumerGroupOffsetsAsync(
@@ -409,6 +443,51 @@ public sealed class HostedDeserializationFailureTests(KafkaTestContainer kafka) 
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
             return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
+        }
+    }
+
+    /// <summary>Unwraps a key for every record, as the first record with an uncached key does.</summary>
+    private sealed class KmsOrderDeserializer(AwsKmsProvider kms) : IDeserializer<Order>
+    {
+        private static readonly SchemaRegistryKmsKeyReference s_key = new()
+        {
+            KmsType = AwsKmsProvider.DefaultType,
+            KmsKeyId = "alias/orders"
+        };
+
+        public Order Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            _ = kms.UnwrapKeyAsync(new byte[] { 1 }, s_key).AsTask().GetAwaiter().GetResult();
+            return System.Text.Json.JsonSerializer.Deserialize(data.Span[5..], HostedOrderJsonContext.Default.Order)!;
+        }
+    }
+
+    /// <summary>Answers the second decrypt request with HTTP 503 and every other one with a key.</summary>
+    private sealed class UnavailableOnceKmsHandler : HttpMessageHandler
+    {
+        private int _requests;
+
+        public int Requests => Volatile.Read(ref _requests);
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            bool unavailable = Interlocked.Increment(ref _requests) == 2;
+            return Task.FromResult(new HttpResponseMessage(
+                unavailable ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    unavailable ? "{}" : """{"KeyId":"orders","Plaintext":"AQID"}""",
+                    Encoding.UTF8, "application/x-amz-json-1.1")
+            });
+        }
+    }
+
+    private sealed class KmsHttpClientFactory(HttpMessageHandler handler) : Amazon.Runtime.HttpClientFactory
+    {
+        public override HttpClient CreateHttpClient(IClientConfig clientConfig)
+        {
+            return new HttpClient(handler, disposeHandler: false);
         }
     }
 

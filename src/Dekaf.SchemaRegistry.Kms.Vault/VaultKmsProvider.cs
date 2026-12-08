@@ -150,7 +150,7 @@ public sealed class VaultKmsProvider : ISchemaRegistryKmsProvider
         }
         catch (Exception ex) when (IsVaultFailure(ex))
         {
-            throw new SchemaRegistryKmsException("Vault Transit unwrap failed.", ex);
+            throw new SchemaRegistryKmsException("Vault Transit unwrap failed.", ClassifyUnwrapFailure(ex), ex);
         }
     }
 
@@ -248,11 +248,21 @@ public sealed class VaultKmsProvider : ISchemaRegistryKmsProvider
     {
         return exception is
         HttpRequestException
+        or IOException
+        or TimeoutException
         or JsonException
         or FormatException
         or InvalidOperationException
         or ArgumentException
         or OperationCanceledException;
+    }
+
+    private static SchemaRegistryKmsFailure ClassifyUnwrapFailure(Exception exception)
+    {
+        // Any other FormatException is about Vault's response, for example plaintext that is not Base64.
+        return exception is VaultCiphertextRejectedException or VaultCiphertextFormatException
+            ? SchemaRegistryKmsFailure.InvalidKeyMaterial
+            : SchemaRegistryKmsFailures.Classify(exception, static _ => null);
     }
 
     private readonly record struct VaultKeyReference(string MountPoint, string KeyName);

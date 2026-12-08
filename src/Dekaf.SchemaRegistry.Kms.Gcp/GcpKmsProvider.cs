@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using Google.Apis.Auth.OAuth2.Responses;
 using Google.Cloud.Kms.V1;
 using Google.Protobuf;
 using Grpc.Core;
@@ -129,15 +130,20 @@ public sealed class GcpKmsProvider : ISchemaRegistryKmsProvider
         CryptoKeyName keyName = ResolveKeyName(keyReference);
         try
         {
-            var request = new DecryptRequest
+            DecryptResponse response;
+            try
             {
-                Name = keyName.ToString(),
-                Ciphertext = UnsafeByteOperations.UnsafeWrap(encryptedKeyMaterial),
-                CiphertextCrc32C = GcpCrc32C.Compute(encryptedKeyMaterial.Span)
-            };
-            DecryptResponse response = await _client
-                .DecryptAsync(request, cancellationToken)
-                .ConfigureAwait(false);
+                response = await SendDecryptAsync(keyName, encryptedKeyMaterial, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (RpcException ex) when (ex.StatusCode == StatusCode.InvalidArgument)
+            {
+                // Cloud KMS also answers this when the request was damaged on the way and its checksum does not
+                // match. Google recommends a limited retry, so only a second rejection is blamed on the wrapped key.
+                response = await SendDecryptAsync(keyName, encryptedKeyMaterial, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
             return CopyVerifyAndClearMaterial(
                 response.Plaintext,
                 response.PlaintextCrc32C,
@@ -151,10 +157,54 @@ public sealed class GcpKmsProvider : ISchemaRegistryKmsProvider
         {
             throw new OperationCanceledException("Google Cloud KMS unwrap was canceled.", cancellationToken);
         }
-        catch (RpcException)
+        catch (RpcException ex)
         {
-            throw new SchemaRegistryKmsException("Google Cloud KMS unwrap failed.");
+            throw new SchemaRegistryKmsException("Google Cloud KMS unwrap failed.", ClassifyUnwrapFailure(ex));
         }
+    }
+
+    private Task<DecryptResponse> SendDecryptAsync(
+        CryptoKeyName keyName,
+        ReadOnlyMemory<byte> encryptedKeyMaterial,
+        CancellationToken cancellationToken)
+    {
+        var request = new DecryptRequest
+        {
+            Name = keyName.ToString(),
+            Ciphertext = UnsafeByteOperations.UnsafeWrap(encryptedKeyMaterial),
+            CiphertextCrc32C = GcpCrc32C.Compute(encryptedKeyMaterial.Span)
+        };
+        return _client.DecryptAsync(request, cancellationToken);
+    }
+
+    private static SchemaRegistryKmsFailure ClassifyUnwrapFailure(RpcException exception)
+    {
+        return exception.StatusCode == StatusCode.InvalidArgument
+            ? SchemaRegistryKmsFailure.InvalidKeyMaterial
+            : IsTemporary(exception)
+                ? SchemaRegistryKmsFailure.Temporary
+                : SchemaRegistryKmsFailure.NeedsOperator;
+    }
+
+    private static bool IsTemporary(RpcException exception)
+    {
+        return exception.StatusCode switch
+        {
+            StatusCode.Unavailable or StatusCode.DeadlineExceeded or StatusCode.ResourceExhausted
+                or StatusCode.Aborted => true,
+            // The gRPC client also uses these for its own errors, such as a rejected login. It keeps the cause then.
+            StatusCode.Internal or StatusCode.Unknown or StatusCode.Cancelled =>
+                exception.Status.DebugException is not { } cause || IsTemporaryClientFailure(cause),
+            _ => false
+        };
+    }
+
+    private static bool IsTemporaryClientFailure(Exception cause)
+    {
+        return SchemaRegistryKmsFailures.Classify(cause, static failure =>
+            failure is TokenResponseException { StatusCode: { } status }
+                ? SchemaRegistryKmsFailures.IsTemporaryStatus((int)status)
+                : null) == SchemaRegistryKmsFailure.Temporary;
     }
 
     private CryptoKeyName ResolveKeyName(SchemaRegistryKmsKeyReference keyReference)
@@ -203,7 +253,8 @@ public sealed class GcpKmsProvider : ISchemaRegistryKmsProvider
             if (expectedCrc32C is null || GcpCrc32C.Compute(material.Span) != expectedCrc32C)
             {
                 throw new SchemaRegistryKmsException(
-                    $"Google Cloud KMS {operation} failed. Response integrity validation failed.");
+                    $"Google Cloud KMS {operation} failed. Response integrity validation failed.",
+                    SchemaRegistryKmsFailure.Temporary);
             }
 
             return material.ToByteArray();

@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
+using Dekaf.Errors;
 
 namespace Dekaf.SchemaRegistry;
 
@@ -335,7 +336,7 @@ public sealed class LocalKmsProvider : ISchemaRegistryKmsProvider
 /// <summary>
 /// Exception thrown by Schema Registry KMS operations.
 /// </summary>
-public sealed class SchemaRegistryKmsException : Exception
+public sealed class SchemaRegistryKmsException : Exception, IRecordIndependentFailure
 {
     /// <summary>
     /// Creates a KMS exception.
@@ -352,4 +353,30 @@ public sealed class SchemaRegistryKmsException : Exception
         : base(message, innerException)
     {
     }
+
+    // The AWS, Azure and Google providers pass no inner exception, because SDK messages can contain sensitive text.
+    internal SchemaRegistryKmsException(
+        string message,
+        SchemaRegistryKmsFailure failure,
+        Exception? innerException = null)
+        : base(message, innerException)
+    {
+        Failure = failure;
+    }
+
+    internal SchemaRegistryKmsFailure Failure
+    {
+        get;
+    }
+
+    bool? IRecordIndependentFailure.IsRecordIndependent => Failure switch
+    {
+        SchemaRegistryKmsFailure.Unclassified => null,
+        SchemaRegistryKmsFailure.InvalidKeyMaterial => false,
+        _ => true
+    };
+
+    bool? IRecordIndependentFailure.IsTransient => Failure == SchemaRegistryKmsFailure.Unclassified
+        ? null
+        : Failure == SchemaRegistryKmsFailure.Temporary;
 }
