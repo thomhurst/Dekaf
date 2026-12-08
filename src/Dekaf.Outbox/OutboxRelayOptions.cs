@@ -57,7 +57,7 @@ public sealed class OutboxRelayOptions
     /// and that ceiling, so relays sharing a failing store do not retry in step. A row Kafka
     /// rejects backs off only its own bucket, by the same growing delay while that row keeps
     /// failing; the relay's other buckets keep draining meanwhile, and a commit to one of them
-    /// still ends the relay's wait.
+    /// still ends the relay's wait. At most 4,294,967,294 milliseconds (about 49.7 days).
     /// </summary>
     public TimeSpan ErrorBackoff
     {
@@ -77,6 +77,7 @@ public sealed class OutboxRelayOptions
     /// <summary>
     /// How often leases are renewed. Must be comfortably below <see cref="LeaseDuration"/>.
     /// Stores implementing IOutboxLeaseRenewalStore also renew while publication is pending.
+    /// At most 4,294,967,294 milliseconds (about 49.7 days).
     /// </summary>
     public TimeSpan LeaseRenewInterval
     {
@@ -170,7 +171,12 @@ public sealed class OutboxRelayOptions
         ArgumentOutOfRangeException.ThrowIfGreaterThan(MetricsName.Length, 64);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(MetricsCollectionInterval, TimeSpan.Zero);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(MetricsCollectionTimeout, TimeSpan.Zero);
+
+        // The longest delay Task.Delay accepts. PollInterval needs no limit: the idle wait ends
+        // at the next lease renewal at the latest.
         var maximumTimerDuration = TimeSpan.FromMilliseconds(uint.MaxValue - 1L);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(ErrorBackoff, maximumTimerDuration);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(LeaseRenewInterval, maximumTimerDuration);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(MetricsCollectionInterval, maximumTimerDuration);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(MetricsCollectionTimeout, maximumTimerDuration);
 
