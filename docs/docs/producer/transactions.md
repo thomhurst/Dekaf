@@ -80,6 +80,8 @@ A transactional producer only produces inside an open transaction. `ProduceAsync
 
 If a produce started before `CommitAsync` is still waiting for topic metadata or a serializer when the commit seals the transaction, it fails with `ProduceErrorKind.TransactionAborted` and the commit does not include it. Await your produces before you commit.
 
+You can commit or abort a transaction that has no records or offsets. The producer then sends nothing to the broker. If you tried to add records or offsets but all of them failed before they were sent, `CommitAsync` throws `AbortableTransactionException` and you must abort the transaction.
+
 ## Two-Phase Commit Participation
 
 For external transaction coordinators, enable KIP-939 two-phase commit participation:
@@ -123,6 +125,8 @@ are valid until the prepared transaction is finished.
 its commit, abort, prepare, and offset methods throw `InvalidOperationException`, and
 disposing it leaves any later transaction untouched. If the completion fails before it reaches
 the coordinator, the transaction stays open and abortable, and the handle can still abort it.
+Completing a prepared transaction that has no records or offsets still sends one request, so its
+saved state can never match a later transaction.
 
 ## Exactly-Once Processing (Consume-Transform-Produce)
 

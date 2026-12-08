@@ -301,6 +301,19 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     // SendOffsets. Written under _partitionsInTransactionLock; cleared when the state returns to
     // Ready.
     private Exception? _transactionBatchFailure;
+    // True while the broker cannot know the current transaction: set by BeginTransaction, cleared
+    // before the first request that may enroll a partition or group offsets, by InitProducerId, which
+    // may return a prepared transaction, and when a prepared transaction is finalized. Never set again before
+    // the next BeginTransaction, so a repeated abort still sends EndTxn. See EndTransactionAsync.
+    internal volatile bool _transactionHasNoBrokerState;
+    // The append generation BeginTransaction gave the current transaction. A produce admitted in this
+    // transaction holds exactly this value.
+    private int _transactionBeginGeneration;
+    // The newest append generation in which a produce was admitted or offsets were sent, whether or
+    // not it succeeded. Equal to _transactionBeginGeneration once the current transaction has
+    // attempted work. Only moves forward, so a produce that stalled in an earlier transaction cannot
+    // mark this one or erase its mark. See MarkTransactionWorkAttempted.
+    private int _transactionWorkAttemptedGeneration;
     private bool _partitionEnrollmentActive;
     private long _partitionEnrollmentGeneration;
     private readonly Func<IReadOnlyList<TopicPartition>, CancellationToken, ValueTask> _addPartitionsToTransaction;
@@ -1070,7 +1083,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         int transactionalGeneration,
         CancellationToken cancellationToken)
     {
-        ThrowIfProduceCannotStart();
+        ThrowIfProduceCannotStart(transactionalGeneration);
 
         // Check cancellation upfront before any work
         cancellationToken.ThrowIfCancellationRequested();
@@ -1377,7 +1390,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             }, continuationMode, transactionalGeneration, cancellationToken);
         }
 
-        ThrowIfProduceCannotStart();
+        ThrowIfProduceCannotStart(transactionalGeneration);
 
         // Check cancellation upfront before any work
         cancellationToken.ThrowIfCancellationRequested();
@@ -1980,7 +1993,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // record if a transaction abort or commit starts while serializers or interceptors run
         // (non-transactional: a constant).
         int transactionalGeneration = CaptureTransactionalAppendGeneration();
-        ThrowIfTransactionCannotProduce();
+        ThrowIfTransactionCannotProduce(transactionalGeneration);
         return FireMessageAsync(message, transactionalGeneration);
     }
 
@@ -2174,7 +2187,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // record if a transaction abort or commit starts while serializers or interceptors run
         // (non-transactional: a constant).
         int transactionalGeneration = CaptureTransactionalAppendGeneration();
-        ThrowIfTransactionCannotProduce();
+        ThrowIfTransactionCannotProduce(transactionalGeneration);
 
         // When interceptors are configured, fall back to ProducerMessage overload
         // so interceptors can inspect/modify the message before serialization.
@@ -2911,6 +2924,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
                 return false;
             }
+
+            MarkTransactionWorkAttempted(transactionalGeneration);
         }
 
         return true;
@@ -3297,7 +3312,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         int transactionalGeneration = ReadAdmissionTransactionalGeneration();
 
         // Convert to list to get count and allow multiple enumeration
-        IList<ProducerMessage<TKey, TValue>> messageList = messages as IList<ProducerMessage<TKey, TValue>> ?? messages.ToList();
+        IList<ProducerMessage<TKey, TValue>> messageList = MaterializeMessages(messages, transactionalGeneration);
         if (messageList.Count == 0)
         {
             return [];
@@ -3375,7 +3390,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // carries it to the append commit point.
         int transactionalGeneration = ReadAdmissionTransactionalGeneration();
 
-        IList<TMessage> list = messages as IList<TMessage> ?? messages.ToList();
+        IList<TMessage> list = MaterializeMessages(messages, transactionalGeneration);
         int count = list.Count;
         if (count == 0)
         {
@@ -3407,6 +3422,28 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
 
         return await completion.WaitAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The messages of a bulk produce as a list. If the caller's enumerable fails, its records are lost
+    /// before any of them is admitted, so the failure itself records that the transaction is not empty.
+    /// </summary>
+    private IList<TMessage> MaterializeMessages<TMessage>(IEnumerable<TMessage> messages, int transactionalGeneration)
+    {
+        if (messages is IList<TMessage> list)
+        {
+            return list;
+        }
+
+        try
+        {
+            return messages.ToList();
+        }
+        catch
+        {
+            MarkTransactionWorkAttempted(transactionalGeneration);
+            throw;
+        }
     }
 
     // The constrained struct call lets the JIT inline tuple access for each batch shape.
@@ -3483,7 +3520,18 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         // Materialize before entering the bulk scope so arbitrary caller enumeration cannot
         // suppress the accumulator's app-limited seal gate for an unbounded duration.
-        var messageBuffer = PooledReadOnlyList<TopicProducerMessage<TKey, TValue>>.Rent(messages);
+        PooledReadOnlyList<TopicProducerMessage<TKey, TValue>> messageBuffer;
+        try
+        {
+            messageBuffer = PooledReadOnlyList<TopicProducerMessage<TKey, TValue>>.Rent(messages);
+        }
+        catch
+        {
+            // See MaterializeMessages.
+            MarkTransactionWorkAttempted(transactionalGeneration);
+            throw;
+        }
+
         if (messageBuffer.Count == 0)
         {
             messageBuffer.Dispose();
@@ -3675,12 +3723,14 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             // can never equal this transaction's: it is rejected at the append commit point
             // even if its state check runs after this transaction began.
             _accumulator.AdvanceTransactionalAppendGeneration();
+            _transactionBeginGeneration = _accumulator.TransactionalAppendGeneration;
 
             // A send loop may have fenced the producer since the checks above.
             EnterTransactionState(TransactionState.InTransaction, "Cannot begin transaction", refuseAbortable: false);
             _transactionOwnerToken = unchecked(_transactionOwnerToken + 1);
             _lastTransactionError = ErrorCode.None;
             Volatile.Write(ref _transactionBatchFailure, null);
+            _transactionHasNoBrokerState = true;
         }
 
         _preparedTransactionState = PreparedTransactionState.Empty;
@@ -3813,7 +3863,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     cancellationToken)
                 .ConfigureAwait(false);
 
-            if (!committed && !_currentTransactionUsesTV2)
+            if (!committed && !_currentTransactionUsesTV2 && !_transactionHasNoBrokerState)
             {
                 await ReinitializeProducerIdAfterAbortAsync(
                         keepPreparedTransaction: false,
@@ -3949,6 +3999,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             state = _transactionState;
             if (state == TransactionState.PreparedTransaction)
             {
+                ThrowIfAllWorkFailedBeforeSend("Cannot prepare transaction");
                 _preparedTransactionState = preparedState;
                 return;
             }
@@ -3983,7 +4034,14 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     {
         NotifyPartitionEnrollmentResetWaiters(ResetPartitionEnrollmentState());
 
-        _preparedTransactionState = PreparedTransactionState.Empty;
+        if (_preparedTransactionState.HasTransaction)
+        {
+            // A completion that failed before its EndTxn leaves the transaction abortable. The caller
+            // may have saved this state, so the abort that follows must send EndTxn to bump the epoch
+            // even if the transaction is empty (see EndTransactionAsync).
+            _transactionHasNoBrokerState = false;
+            _preparedTransactionState = PreparedTransactionState.Empty;
+        }
 
         // Atomic with the batch-failure report and every other error transition: a fatal report
         // either lands first and is preserved here, or lands after Ready is written.
@@ -4346,6 +4404,26 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         return timeoutCts;
     }
 
+    /// <summary>
+    /// <see cref="CreateTransactionRetryCancellationSource"/> for a step that ends a transaction and has
+    /// not written EndTxn. A token that is already cancelled leaves the transaction abortable, like a
+    /// cancellation during the step: the broker may still have it open, so a new one must not begin.
+    /// </summary>
+    private CancellationTokenSource CreateEndTransactionCancellationSource(
+        TransactionRetryBudget retryBudget,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return CreateTransactionRetryCancellationSource(retryBudget, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            PreserveEndTransactionTimeoutState(requestInFlight: false);
+            throw;
+        }
+    }
+
     private Exception CreateTransactionTimeoutException(
         string operation,
         TransactionRetryBudget retryBudget,
@@ -4515,6 +4593,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 }
 
                 initProducerIdOutcomeUnknown = false;
+                _transactionHasNoBrokerState = false;
                 ApplyTransactionalProducerIdentity(response.ProducerId, response.ProducerEpoch);
                 _accumulator.IsTransactional = true;
 
@@ -4895,7 +4974,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         CancellationToken cancellationToken)
     {
         TransactionRetryBudget retryBudget = CreateTransactionRetryBudget();
-        using (CancellationTokenSource timeoutCts = CreateTransactionRetryCancellationSource(retryBudget, cancellationToken))
+        using (CancellationTokenSource timeoutCts = CreateEndTransactionCancellationSource(retryBudget, cancellationToken))
         {
             try
             {
@@ -4927,6 +5006,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
 
         ThrowIfTransactionFailedDuringFlush("Cannot commit transaction");
+        ThrowIfAllWorkFailedBeforeSend("Cannot commit transaction");
 
         await EndTransactionAsync(
                 committed: true,
@@ -4967,8 +5047,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     .ConfigureAwait(false);
 
                 // TV1: broker doesn't return bumped epoch in EndTxn, so fetch it with the
-                // same max.block.ms budget. TV2 already returned the bumped identity.
-                if (!_currentTransactionUsesTV2)
+                // same max.block.ms budget. TV2 already returned the bumped identity. An abort that
+                // sent no EndTxn keeps the identity: nothing was written with it.
+                if (!_currentTransactionUsesTV2 && !_transactionHasNoBrokerState)
                 {
                     await ReinitializeProducerIdAfterAbortAsync(
                             keepPreparedTransaction: false,
@@ -5045,7 +5126,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 sender.WakeForTransactionAbort();
             }
 
-            using CancellationTokenSource timeoutCts = CreateTransactionRetryCancellationSource(retryBudget, cancellationToken);
+            using CancellationTokenSource timeoutCts = CreateEndTransactionCancellationSource(retryBudget, cancellationToken);
             try
             {
                 await _accumulator.WaitForInFlightBatchesAsync(timeoutCts.Token).ConfigureAwait(false);
@@ -5122,7 +5203,28 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             cancellationToken.ThrowIfCancellationRequested();
         }
 
-        using CancellationTokenSource timeoutCts = CreateTransactionRetryCancellationSource(retryBudget, cancellationToken);
+        if (_transactionHasNoBrokerState)
+        {
+            // No partition or group offsets joined the transaction, so the coordinator has nothing
+            // to end and would answer InvalidTxnState to a commit. Java skips the request too
+            // (TransactionManager.transactionStarted). Callers flush or drain first, so no batch
+            // can still enroll.
+            if (!_preparedTransactionState.HasTransaction)
+            {
+                LogEndTxnSkippedForEmptyTransaction(committed, _options.TransactionalId);
+                return;
+            }
+
+            // The caller may have saved the prepared state, which is only the producer ID and epoch.
+            // Keeping that identity would give the next prepared transaction an equal state, and a
+            // replayed decision for this one would end that one. An abort is the one EndTxn the
+            // coordinator accepts without a transaction, and it bumps the epoch (two-phase commit
+            // implies TV2). Nothing was written, so abort and commit have the same outcome.
+            // FinalizeCompletedTransactionState makes a repeated abort after a failure do the same.
+            committed = false;
+        }
+
+        using CancellationTokenSource timeoutCts = CreateEndTransactionCancellationSource(retryBudget, cancellationToken);
         CancellationToken retryCancellationToken = timeoutCts.Token;
         bool endTxnRequestInFlight = false;
         // An earlier attempt was written and its connection dropped before the answer. Sticky:
@@ -5390,34 +5492,28 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // to enroll offsets implicitly when that exact connection supports it. V6 uses
         // request-local topic IDs; a connection capped at v4 retains explicit enrollment.
         TransactionRetryBudget retryBudget = CreateTransactionRetryBudget();
+        int transactionalGeneration = ReadAdmissionTransactionalGeneration();
         bool tv2 = _currentTransactionUsesTV2;
         int attempt = 0;
         Exception? lastTransportException = null;
+
+        // Before the cancellation check: offsets refused by a token that is already cancelled are lost,
+        // so they count as attempted work, like a cancelled produce.
+        Dictionary<string, List<TxnOffsetCommitRequestPartition>> topicOffsets =
+            MaterializeTransactionOffsets(offsets, transactionalGeneration);
+
         using CancellationTokenSource timeoutCts = CreateTransactionRetryCancellationSource(retryBudget, cancellationToken);
         CancellationToken retryCancellationToken = timeoutCts.Token;
 
+        // Nothing to enroll, as in Java. A broker does not add the group to the transaction for
+        // an empty TxnOffsetCommit, so sending one would leave EndTxn without a transaction.
+        if (topicOffsets.Count == 0)
+        {
+            return;
+        }
+
         try
         {
-            // Materialize once so a lost response can retry safely even when the caller supplied
-            // a single-use enumerable.
-            var topicOffsets = new Dictionary<string, List<TxnOffsetCommitRequestPartition>>();
-            foreach (TopicPartitionOffset offset in offsets)
-            {
-                if (!topicOffsets.TryGetValue(offset.Topic, out List<TxnOffsetCommitRequestPartition>? list))
-                {
-                    list = [];
-                    topicOffsets[offset.Topic] = list;
-                }
-
-                list.Add(new TxnOffsetCommitRequestPartition
-                {
-                    PartitionIndex = offset.Partition,
-                    CommittedOffset = offset.Offset,
-                    CommittedLeaderEpoch = offset.LeaderEpoch,
-                    CommittedMetadata = offset.Metadata
-                });
-            }
-
             while (true)
             {
                 if (!TryGetTransactionRemainingMilliseconds(retryBudget, out _))
@@ -5590,6 +5686,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                         Topics = txnTopics
                     };
 
+                    _transactionHasNoBrokerState = false;
+
                     // A transport failure here is handled by the attempt-level catch below.
                     TxnOffsetCommitResponse txnOffsetCommitResponse = await coordinatorConnection
                         .SendWithClientTelemetryAsync<TxnOffsetCommitRequest, TxnOffsetCommitResponse>(
@@ -5744,6 +5842,49 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     }
 
     /// <summary>
+    /// Groups the offsets by topic, once, so a lost response can retry safely even when the caller
+    /// supplied a single-use enumerable. Records the attempt unless the enumerable is empty.
+    /// </summary>
+    private Dictionary<string, List<TxnOffsetCommitRequestPartition>> MaterializeTransactionOffsets(
+        IEnumerable<TopicPartitionOffset> offsets,
+        int transactionalGeneration)
+    {
+        var topicOffsets = new Dictionary<string, List<TxnOffsetCommitRequestPartition>>();
+        try
+        {
+            foreach (TopicPartitionOffset offset in offsets)
+            {
+                if (!topicOffsets.TryGetValue(offset.Topic, out List<TxnOffsetCommitRequestPartition>? list))
+                {
+                    list = [];
+                    topicOffsets[offset.Topic] = list;
+                }
+
+                list.Add(new TxnOffsetCommitRequestPartition
+                {
+                    PartitionIndex = offset.Partition,
+                    CommittedOffset = offset.Offset,
+                    CommittedLeaderEpoch = offset.LeaderEpoch,
+                    CommittedMetadata = offset.Metadata
+                });
+            }
+        }
+        catch
+        {
+            // The caller's enumerable failed, so its offsets are lost: the transaction is not empty.
+            MarkTransactionWorkAttempted(transactionalGeneration);
+            throw;
+        }
+
+        if (topicOffsets.Count > 0)
+        {
+            MarkTransactionWorkAttempted(transactionalGeneration);
+        }
+
+        return topicOffsets;
+    }
+
+    /// <summary>
     /// Topic-scoped counterpart of <see cref="RetryHelper.RefreshMetadataForRetryAsync"/>: the
     /// refresh between TxnOffsetCommit retries is best-effort, so a refresh that fails on every
     /// broker leaves the commit's own typed outcome (or the max.block.ms timeout) as the result
@@ -5847,6 +5988,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             GroupId = consumerGroupId
         };
 
+        _transactionHasNoBrokerState = false;
         try
         {
             AddOffsetsToTxnResponse response = await SendWithConnectionLeaseAsync<AddOffsetsToTxnRequest, AddOffsetsToTxnResponse>(
@@ -6430,6 +6572,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         lock (_partitionsInTransactionLock)
         {
+            // Before any request is written, so an unanswered one still counts. Per coalesced send.
+            _transactionHasNoBrokerState = false;
+
             bool usesImplicitEnrollment = _currentTransactionUsesTV2;
             if (usesImplicitEnrollment)
             {
@@ -6766,6 +6911,40 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             $"{operation}: partition enrollment failed ({_lastTransactionError}), so the affected records are not " +
             "part of the transaction and it must be aborted.",
             enrollmentError)
+        {
+            TransactionalId = _options.TransactionalId
+        };
+    }
+
+    /// <summary>
+    /// Refuses to complete a transaction in which a produce or SendOffsets was attempted but no
+    /// enrolling request was sent. After the flush, that means every produce failed before its record
+    /// was appended (topic metadata, serialization, record size, cancellation) and every SendOffsets
+    /// failed before its commit (group coordinator lookup), so this is not an empty transaction and
+    /// completing it would hide the loss. Runs after the flush that follows the append fence.
+    /// Once per commit or prepare.
+    /// </summary>
+    private void ThrowIfAllWorkFailedBeforeSend(string operation)
+    {
+        // A prepared transaction passed this check when its prepare published the state, and its
+        // contents are fixed: a produce that is refused after that must not fail its commit.
+        if (!_transactionHasNoBrokerState
+            || Volatile.Read(ref _transactionWorkAttemptedGeneration) != _transactionBeginGeneration
+            || _preparedTransactionState.HasTransaction)
+        {
+            return;
+        }
+
+        // A send loop may have fenced the producer since the flush; fatal wins.
+        if (!MarkTransactionAbortable(ErrorCode.InvalidTxnState))
+        {
+            ThrowFatalTransactionError(operation);
+        }
+
+        throw new AbortableTransactionException(
+            ErrorCode.InvalidTxnState,
+            $"{operation}: every record and offset of the transaction failed before it was sent, so the " +
+            "transaction must be aborted.")
         {
             TransactionalId = _options.TransactionalId
         };
@@ -7130,7 +7309,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void ThrowIfProduceCannotStart()
+    private void ThrowIfProduceCannotStart(int transactionalGeneration)
     {
         if (Volatile.Read(ref _disposed) != 0)
         {
@@ -7139,7 +7318,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         ThrowIfNotInitialized();
 
-        ThrowIfTransactionCannotProduce();
+        ThrowIfTransactionCannotProduce(transactionalGeneration);
     }
 
     /// <summary>
@@ -7148,11 +7327,12 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// would open a transaction the producer does not track: it would join the next transaction
     /// or be aborted at <c>transaction.timeout.ms</c> after its produce reported success. This
     /// also covers KIP-1050 fail-fast, so the caller must abort (abortable) or close the producer
-    /// (fatal) before continuing. One volatile read on the hot path, for transactional producers
-    /// only.
+    /// (fatal) before continuing. An admitted produce also marks the transaction as not empty
+    /// (<see cref="MarkTransactionWorkAttempted"/>). Two volatile reads on the hot path, for
+    /// transactional producers only.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void ThrowIfTransactionCannotProduce()
+    private void ThrowIfTransactionCannotProduce(int transactionalGeneration)
     {
         if (_options.TransactionalId is null)
         {
@@ -7163,6 +7343,44 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         if (txnState != TransactionState.InTransaction)
         {
             ThrowTransactionCannotProduce(txnState);
+        }
+
+        MarkTransactionWorkAttempted(transactionalGeneration);
+    }
+
+    /// <summary>
+    /// Records that the transaction <paramref name="transactionalGeneration"/> was admitted in is not
+    /// empty from the caller's side (<see cref="ThrowIfAllWorkFailedBeforeSend"/>). One volatile read
+    /// per message and one write per transaction, so the field's cache line stays shared between
+    /// produce threads.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void MarkTransactionWorkAttempted(int transactionalGeneration)
+    {
+        if (Volatile.Read(ref _transactionWorkAttemptedGeneration) != transactionalGeneration)
+        {
+            AdvanceTransactionWorkAttemptedGeneration(transactionalGeneration);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AdvanceTransactionWorkAttemptedGeneration(int transactionalGeneration)
+    {
+        int observed = Volatile.Read(ref _transactionWorkAttemptedGeneration);
+
+        // Wrap-safe "newer than": a stale generation never replaces a later transaction's mark.
+        while (unchecked(transactionalGeneration - observed) > 0)
+        {
+            int previous = Interlocked.CompareExchange(
+                ref _transactionWorkAttemptedGeneration,
+                transactionalGeneration,
+                observed);
+            if (previous == observed)
+            {
+                return;
+            }
+
+            observed = previous;
         }
     }
 
@@ -9148,6 +9366,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     [LoggerMessage(Level = LogLevel.Debug, Message = "EndTxn got NotCoordinator (attempt {Attempt}), re-discovering coordinator")]
     private partial void LogEndTxnNotCoordinator(int attempt);
 
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Not sending EndTxn (committed: {Committed}) for transactional id {TransactionalId}: no partitions or offsets joined the transaction")]
+    private partial void LogEndTxnSkippedForEmptyTransaction(bool committed, string? transactionalId);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "Error in linger loop")]
     private partial void LogLingerLoopError(Exception ex);
 
@@ -9544,8 +9765,7 @@ internal sealed class Transaction<TKey, TValue> : ITransaction<TKey, TValue>
             }
             catch (TransactionException)
             {
-                // Best-effort abort during disposal — if the broker rejects it
-                // (e.g. InvalidTxnState because no messages were produced), clean up state
+                // Best-effort abort during disposal — if the broker rejects it, clean up state
                 // and move on. Fatal responses remain sticky.
                 _producer.FinalizeCompletedTransactionState(preserveAbortableError: false);
             }
