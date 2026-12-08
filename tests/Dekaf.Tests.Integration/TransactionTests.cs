@@ -572,4 +572,128 @@ public class TransactionTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
 
         await Assert.That(messages).Count().IsEqualTo(2);
     }
+
+    /// <summary>
+    /// A transaction without records or offsets has nothing to end on the broker, which answers
+    /// InvalidTxnState when asked to (#4663). Completing one must succeed, as the first transaction
+    /// of the producer and after another one, and leave the producer usable.
+    /// </summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    [Timeout(60_000)]
+    public async Task Transaction_WithoutRecordsOrOffsets_Completes(bool commit, CancellationToken cancellationToken)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithTransactionalId($"txn-empty-{Guid.NewGuid():N}")
+            .WithAcks(Acks.All)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync(cancellationToken);
+
+        await producer.InitTransactionsAsync(cancellationToken);
+
+        await CompleteEmptyAsync(sendEmptyOffsets: false);
+        await ProduceAndCommitAsync("first");
+        await CompleteEmptyAsync(sendEmptyOffsets: false);
+        await CompleteEmptyAsync(sendEmptyOffsets: true);
+        await ProduceAndCommitAsync("second");
+
+        await AssertCommittedValuesAsync(topic, ["first", "second"], cancellationToken);
+
+        async Task CompleteEmptyAsync(bool sendEmptyOffsets)
+        {
+            await using ITransaction<string, string> transaction = producer.BeginTransaction();
+            if (sendEmptyOffsets)
+            {
+                await transaction.SendOffsetsToTransactionAsync([], $"txn-empty-group-{Guid.NewGuid():N}", cancellationToken);
+            }
+
+            await (commit ? transaction.CommitAsync(cancellationToken) : transaction.AbortAsync(cancellationToken));
+        }
+
+        async Task ProduceAndCommitAsync(string value)
+        {
+            await using ITransaction<string, string> transaction = producer.BeginTransaction();
+            await transaction.ProduceAsync(topic, "key", value, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// A transaction whose only produce failed is not an empty transaction: the commit must throw,
+    /// also after an earlier transaction committed, and an abort makes the producer usable again.
+    /// </summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    [Timeout(60_000)]
+    public async Task Transaction_CommitAfterFailedProduce_Throws(
+        bool afterSuccessfulTransaction,
+        CancellationToken cancellationToken)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithTransactionalId($"txn-failed-produce-{Guid.NewGuid():N}")
+            .WithAcks(Acks.All)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync(cancellationToken);
+
+        await producer.InitTransactionsAsync(cancellationToken);
+
+        if (afterSuccessfulTransaction)
+        {
+            await using ITransaction<string, string> first = producer.BeginTransaction();
+            await first.ProduceAsync(topic, "key", "first", cancellationToken);
+            await first.CommitAsync(cancellationToken);
+        }
+
+        await using (ITransaction<string, string> failed = producer.BeginTransaction())
+        {
+            await Assert.That(() => failed.ProduceAsync("bad name!", "key", "lost", cancellationToken).AsTask())
+                .Throws<ProduceException>();
+            await Assert.That(() => failed.CommitAsync(cancellationToken).AsTask())
+                .Throws<AbortableTransactionException>();
+            await failed.AbortAsync(cancellationToken);
+        }
+
+        await using (ITransaction<string, string> last = producer.BeginTransaction())
+        {
+            await last.ProduceAsync(topic, "key", "last", cancellationToken);
+            await last.CommitAsync(cancellationToken);
+        }
+
+        await AssertCommittedValuesAsync(
+            topic,
+            afterSuccessfulTransaction ? ["first", "last"] : ["last"],
+            cancellationToken);
+    }
+
+    private async Task AssertCommittedValuesAsync(string topic, string[] expected, CancellationToken cancellationToken)
+    {
+        await using Consumer.IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId($"txn-consumer-{Guid.NewGuid():N}")
+            .WithAutoOffsetReset(Consumer.AutoOffsetReset.Earliest)
+            .WithIsolationLevel(IsolationLevel.ReadCommitted)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync(cancellationToken);
+        consumer.Subscribe(topic);
+
+        var values = new List<string>();
+        await foreach (Consumer.ConsumeResult<string, string> result in consumer.ConsumeAsync(cancellationToken))
+        {
+            values.Add(result.Value);
+            if (values.Count == expected.Length)
+            {
+                break;
+            }
+        }
+
+        await Assert.That(string.Join(",", values)).IsEqualTo(string.Join(",", expected));
+    }
 }
