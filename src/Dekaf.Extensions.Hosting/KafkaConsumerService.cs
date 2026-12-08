@@ -304,7 +304,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
             }
             // A new ConsumeAsync stream proves the last delivered record processed. Never
             // restart after a processing failure: that record must stay uncommitted.
-            catch (Exception ex) when (!_hasInDoubtFailedRecord && ServiceRestartPolicy.CanRestartAfter(ex))
+            catch (Exception ex) when (!_hasInDoubtFailedRecord && ServiceRestartPolicy.CanRestartPollAfter(ex))
             {
                 if (!await DelayBeforeRestartAsync(ex, ++restartAttempt, stoppingToken).ConfigureAwait(false))
                 {
@@ -839,7 +839,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
 
     /// <summary>
     /// Whether a record that could not be read goes to the dead-letter topic. A failure that the
-    /// record did not cause (see <see cref="DeserializationFailure"/>) faults the service instead:
+    /// record did not cause (see <see cref="DeserializationFailure"/>) is a polling failure instead:
     /// it would otherwise move every readable record there.
     /// </summary>
     private bool CanDeadLetterUndeserializableRecord(RecordDeserializationException exception)

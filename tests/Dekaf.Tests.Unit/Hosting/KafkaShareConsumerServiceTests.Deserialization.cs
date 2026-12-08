@@ -161,12 +161,20 @@ public sealed partial class KafkaShareConsumerServiceTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task DependencyFailure_IsNotDeadLettered_AndTransientOneRestartsPoll(bool transient)
+    [Arguments("unavailable", true)]
+    [Arguments("refused", true)]
+    [Arguments("timeout", true)]
+    [Arguments("unauthorized", false)]
+    public async Task DependencyFailure_IsNotDeadLettered_AndTransientOneRestartsPoll(string kind, bool transient)
     {
         // An unavailable schema registry would otherwise move every readable record.
-        Exception cause = transient ? new TimeoutException("registry timed out") : new SchemaRegistryException(50001, "registry failed");
+        Exception cause = kind switch
+        {
+            "unavailable" => new SchemaRegistryException(503, "registry unavailable"),
+            "refused" => new HttpRequestException(HttpRequestError.ConnectionError, "refused", new SocketException()),
+            "timeout" => new TimeoutException("registry timed out"),
+            _ => new SchemaRegistryException(401, "unauthorized")
+        };
         RecordDeserializationException failure = Undeserializable(0, cause);
         var consumer = new TestConsumer(Record(0), Record(1)) { Undeserializable = { [0] = failure } };
         IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
@@ -200,7 +208,16 @@ public sealed partial class KafkaShareConsumerServiceTests
         yield return () => (new SchemaRegistryException(42201, "invalid schema"), true, false);
         yield return () => (new SchemaRegistryException(404, "wrong URL"), false, false);
         yield return () => (new SchemaRegistryException(422, "proxy"), false, false);
+        yield return () => (new SchemaRegistryException(0, "no response"), false, false);
         yield return () => (new SchemaRegistryException(401, "unauthorized"), false, false);
+        yield return () => (new SchemaRegistryException(403, "forbidden"), false, false);
+        yield return () => (new SchemaRegistryException(40301, "forbidden"), false, false);
+        yield return () => (new SchemaRegistryException(408, "request timeout"), false, true);
+        yield return () => (new SchemaRegistryException(429, "too many requests"), false, true);
+        yield return () => (new SchemaRegistryException(500, "internal error"), false, true);
+        yield return () => (new SchemaRegistryException(503, "unavailable"), false, true);
+        yield return () => (new SchemaRegistryException(50002, "operation timed out"), false, true);
+        yield return () => (new FormatException("wrapper", new SchemaRegistryException(503, "unavailable")), false, true);
         yield return () => (new KafkaTimeoutException("dependency timed out"), false, true);
         yield return () => (new FormatException("wrapper", new TimeoutException()), false, true);
         yield return () => (new AggregateException(new TimeoutException(), new SocketException()), false, true);

@@ -119,22 +119,108 @@ public sealed partial class KafkaConsumerServiceTests
     }
 
     [Test]
-    public async Task UndeserializableRecord_DeserializerDependencyUnavailable_FaultsServiceWithoutRouting()
+    [Arguments(401)]
+    [Arguments(403)]
+    [Arguments(404)]
+    public async Task UndeserializableRecord_DependencyFailureNeedsOperator_FaultsServiceWithoutRouting(int errorCode)
     {
-        // A registry outage would otherwise move every readable record to the dead-letter topic.
+        // Wrong credentials or a wrong URL would otherwise move every readable record to the dead-letter topic.
         IKafkaConsumer<string, string> consumer = CreateConsumerReading(
-            CreateMalformed(41, new HttpRequestException("registry down")), CreateResult("orders", 0, 42));
+            CreateMalformed(41, new SchemaRegistryException(errorCode, "refused")), CreateResult("orders", 0, 42));
         IKafkaProducer<byte[]?, byte[]?> producer = CreateRoutingProducer();
-        await using var service = new UndeserializableService(consumer, new DeadLetterOptions());
+        await using var service = new UndeserializableService(consumer, new DeadLetterOptions(), options: s_fastRestartOptions);
         SetDlqProducer(service, producer);
 
         await service.StartAsync(CancellationToken.None);
         await Assert.That(async () => await service.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10)))
             .Throws<RecordDeserializationException>();
 
+        consumer.Received(1).ConsumeAsync(Arg.Any<CancellationToken>());
         await producer.DidNotReceive().ProduceAsync(
             Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>());
         consumer.Positions.DidNotReceive().Seek(Arg.Any<TopicPartitionOffset>());
+    }
+
+    [Test]
+    [MatrixDataSource]
+    public async Task TransientDependencyFailure_RecordIsReadAgain_NotSkippedCommittedOrRouted(
+        [Matrix("unavailable", "refused", "timeout")] string failure, [Matrix(true, false)] bool deadLetterQueue)
+    {
+        IKafkaConsumer<string, string> consumer = CreateConsumerReading(
+            CreateTransientReadFailure(failure), CreateResult("orders", 0, 41));
+        IKafkaProducer<byte[]?, byte[]?> producer = CreateRoutingProducer();
+        await using var service = new UndeserializableService(
+            consumer, deadLetterQueue ? new DeadLetterOptions() : null, options: s_fastRestartOptions);
+        if (deadLetterQueue)
+        {
+            SetDlqProducer(service, producer);
+        }
+
+        await service.StartAsync(CancellationToken.None);
+        await service.Processed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        consumer.Received(2).ConsumeAsync(Arg.Any<CancellationToken>());
+        consumer.Received(1).Subscribe(Arg.Any<string[]>());
+        consumer.Positions.DidNotReceive().Seek(Arg.Any<TopicPartitionOffset>());
+        await consumer.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
+        await producer.DidNotReceive().ProduceAsync(
+            Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>());
+        await service.StopAsync(CancellationToken.None);
+        await Assert.That(service.ExecuteTask!.IsCompletedSuccessfully).IsTrue();
+    }
+
+    [Test]
+    [Arguments("unavailable")]
+    [Arguments("refused")]
+    [Arguments("timeout")]
+    public async Task TransientDependencyFailure_ThrownByProcessing_FaultsWithoutRestart(string failure)
+    {
+        // The delivered record failed: a new stream would prove it processed and let it be committed.
+        Exception exception = CreateTransientReadFailure(failure);
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
+        consumer.ConsumeAsync(Arg.Any<CancellationToken>()).Returns(call =>
+            YieldOneThenWait(CreateResult("orders", 0, 41), call.ArgAt<CancellationToken>(0)));
+        await using var service = new UndeserializableService(consumer, deadLetterOptions: null, options: s_fastRestartOptions)
+        {
+            Disposition = MessageFailureDisposition.Retry,
+            ProcessingFailure = exception
+        };
+
+        await service.StartAsync(CancellationToken.None);
+        Exception? thrown = null;
+        try
+        {
+            await service.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        catch (Exception caught)
+        {
+            thrown = caught;
+        }
+
+        await Assert.That(thrown).IsSameReferenceAs(exception);
+        consumer.Received(1).ConsumeAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task TransientDependencyFailure_StopDuringWait_CompletesWithoutFault()
+    {
+        // The default test options wait for an hour.
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
+        var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        consumer.ConsumeAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            failed.TrySetResult();
+            return FailReading(CreateTransientReadFailure("unavailable"));
+        });
+        await using var service = new UndeserializableService(consumer, deadLetterOptions: null);
+
+        await service.StartAsync(CancellationToken.None);
+        await failed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await service.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+
+        await Assert.That(service.ExecuteTask!.IsCompletedSuccessfully).IsTrue();
+        await Assert.That(service.Processed.Task.IsCompleted).IsFalse();
+        consumer.Received(1).ConsumeAsync(Arg.Any<CancellationToken>());
     }
 
     [Test]
@@ -337,6 +423,20 @@ public sealed partial class KafkaConsumerServiceTests
         yield return () => (new KafkaException(ErrorCode.NotLeaderOrFollower, "retriable"), false);
     }
 
+    /// <summary>What the consumer throws when the schema registry client fails temporarily.</summary>
+    private static Exception CreateTransientReadFailure(string failure)
+    {
+        return failure switch
+        {
+            "unavailable" => CreateMalformed(41, new SchemaRegistryException(503, "unavailable")),
+            "refused" => CreateMalformed(41, new HttpRequestException(
+                HttpRequestError.ConnectionError, "refused", new SocketException((int)SocketError.ConnectionRefused))),
+            // The consumer does not wrap a cancellation.
+            "timeout" => new TaskCanceledException("HttpClient.Timeout elapsed", new TimeoutException()),
+            _ => throw new ArgumentOutOfRangeException(nameof(failure))
+        };
+    }
+
     private static RecordDeserializationException CreateMalformed(long offset, Exception? cause = null)
     {
         return new RecordDeserializationException(
@@ -353,7 +453,7 @@ public sealed partial class KafkaConsumerServiceTests
 
     /// <summary>The first stream fails at a record; the next one delivers <paramref name="next"/>.</summary>
     private static IKafkaConsumer<string, string> CreateConsumerReading(
-        RecordDeserializationException failure, ConsumeResult<string, string> next)
+        Exception failure, ConsumeResult<string, string> next)
     {
         IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         int streams = 0;
@@ -364,7 +464,7 @@ public sealed partial class KafkaConsumerServiceTests
     }
 
     private static async IAsyncEnumerable<ConsumeResult<string, string>> FailReading(
-        RecordDeserializationException failure,
+        Exception failure,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         await Task.Yield();
@@ -379,12 +479,13 @@ public sealed partial class KafkaConsumerServiceTests
     private sealed class UndeserializableService(
         IKafkaConsumer<string, string> consumer,
         DeadLetterOptions? deadLetterOptions,
-        IDeadLetterPolicy<string, string>? policy = null)
+        IDeadLetterPolicy<string, string>? policy = null,
+        KafkaConsumerServiceOptions? options = null)
         : TestableKafkaConsumerService(
             consumer,
             ["orders"],
             // Long enough that no delayed resume runs while a test asserts.
-            new KafkaConsumerServiceOptions
+            options ?? new KafkaConsumerServiceOptions
             {
                 PollRetryBackoff = TimeSpan.FromHours(1),
                 MaxPollRetryBackoff = TimeSpan.FromHours(1)
@@ -407,6 +508,11 @@ public sealed partial class KafkaConsumerServiceTests
             get;
         } = [];
 
+        public Exception? ProcessingFailure
+        {
+            get; init;
+        }
+
         public Action? DuringError
         {
             get; init;
@@ -419,6 +525,11 @@ public sealed partial class KafkaConsumerServiceTests
 
         protected override ValueTask ProcessAsync(ConsumeResult<string, string> result, CancellationToken cancellationToken)
         {
+            if (ProcessingFailure is not null)
+            {
+                return ValueTask.FromException(ProcessingFailure);
+            }
+
             Processed.TrySetResult();
             return ValueTask.CompletedTask;
         }

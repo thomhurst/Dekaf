@@ -2006,7 +2006,8 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             ErrorResponse? errorResponse = await response.Content.ReadFromJsonAsync<ErrorResponse>(
                 SchemaRegistryJsonContext.Default.ErrorResponse, cancellationToken).ConfigureAwait(false);
             errorMessage = errorResponse?.Message;
-            errorCode = errorResponse?.ErrorCode;
+            // A proxy's JSON error has no registry error code, which reads as 0: the HTTP status says more.
+            errorCode = errorResponse is { ErrorCode: not 0 } ? errorResponse.ErrorCode : null;
         }
         catch
         {
@@ -2183,6 +2184,9 @@ public sealed class SchemaRegistryException : Exception, IRecordIndependentFailu
     // for, for example a schema ID that does not exist. Anything else is the registry's or the client's
     // state. That includes a plain 404, which a wrong URL or a proxy returns.
     bool IRecordIndependentFailure.IsRecordIndependent => ErrorCode / 100 is not (404 or 422);
+
+    // HTTP 408, 429 and 5xx, and the registry's own 500xx codes, for example a backend store that timed out.
+    bool IRecordIndependentFailure.IsTransient => ErrorCode is 408 or 429 or (>= 500 and <= 599) or (>= 50000 and <= 50099);
 
     /// <summary>
     /// The Schema Registry error code.

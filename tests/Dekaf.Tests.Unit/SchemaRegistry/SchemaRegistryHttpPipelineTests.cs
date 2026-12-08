@@ -289,6 +289,33 @@ public sealed class SchemaRegistryHttpPipelineTests
         await Assert.That(((IRecordIndependentFailure)exception).IsRecordIndependent).IsTrue();
     }
 
+    [Test]
+    [Arguments("""{"error_code":50002,"message":"timed out"}""", 50002)]
+    [Arguments("""{"message":"no healthy upstream"}""", 503)]
+    [Arguments("no healthy upstream", 503)]
+    public async Task SchemaLookup_ServiceUnavailable_IsTransient(string body, int expectedErrorCode)
+    {
+        using var client = new SchemaRegistryClient(NewConfig(), new UnavailableHandler(body));
+
+        SchemaRegistryException? exception = await Assert.That(async () => await client.GetSchemaAsync(1))
+            .Throws<SchemaRegistryException>();
+
+        await Assert.That(exception!.ErrorCode).IsEqualTo(expectedErrorCode);
+        await Assert.That(((IRecordIndependentFailure)exception).IsTransient).IsTrue();
+    }
+
+    private sealed class UnavailableHandler(string body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+            {
+                Content = new StringContent(body)
+            });
+        }
+    }
+
     private sealed class TrackingHandler : HttpMessageHandler
     {
         internal HttpRequestMessage? LastRequest
