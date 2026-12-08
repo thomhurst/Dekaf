@@ -161,7 +161,8 @@ separately when replacing the Aspire Confluent integration.
 Property names and enum values are case-insensitive. Hyphens and underscores in enum values are
 ignored. Numeric enum values use Confluent.Kafka's numbering (for example, `SaslMechanism=4` is
 `OAuthBearer`). An unknown property, unsupported value, or value that cannot be represented exactly
-throws during DI registration; it is never silently ignored.
+throws during DI registration; it is never silently ignored. The one exception is
+[`QueuedMinMessages`](#consumer-properties), which is accepted with a warning.
 
 ### Shared client properties
 
@@ -231,6 +232,13 @@ before resolving clients. Register codecs in consumer applications too. See
 `EnableAutoCommit=false` or `AutoCommitIntervalMs=0` selects manual commits. To match
 librdkafka delivery semantics, the adapter selects `OffsetStoreTiming.OnDelivery`. Configure
 Dekaf natively instead when you want its safer processing-completion semantics.
+
+`QueuedMinMessages` has a different meaning in Dekaf. In librdkafka it is a message count: fetching
+for a partition stops once that many messages are queued for it. In Dekaf it only turns prefetching
+off (`1`) or on (any higher value). A value other than `1` or the default `100000` is accepted, but
+the consumer logs a warning when it is created, because the count has no effect. To limit prefetch
+memory, set `QueuedMaxMessagesKbytes`, which applies to the whole consumer. To remove the warning,
+delete `QueuedMinMessages` from the configuration or set it to `100000`.
 
 `GroupProtocol=Classic` is rejected by design, not silently translated. See the
 [Classic protocol support decision](../consumer/consumer-groups.md#classic-protocol-support-decision)
