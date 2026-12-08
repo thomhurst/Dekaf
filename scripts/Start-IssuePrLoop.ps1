@@ -987,7 +987,7 @@ function Update-Checkout([string]$Path, [int]$LockTimeoutSeconds = 60) {
     }
 
     try {
-        $output = @(git -C $Path fetch --quiet origin main 2>&1)
+        $output = @(git -C $Path fetch --quiet origin '+refs/heads/main:refs/remotes/origin/main' 2>&1)
         if ($LASTEXITCODE -ne 0) { throw "git fetch failed: $($output -join ' ')" }
 
         $branch = git -C $Path symbolic-ref --quiet --short HEAD
@@ -998,7 +998,7 @@ function Update-Checkout([string]$Path, [int]$LockTimeoutSeconds = 60) {
         if ($LASTEXITCODE -ne 0) { throw "git rev-list failed in $Path" }
 
         $blocker = if (-not $branch) { 'it has a detached HEAD' }
-        elseif ($branch -ne 'main') { "it is on branch $branch" }
+        elseif ($branch -cne 'main') { "it is on branch $branch" }
         elseif ($changes.Count -gt 0) { 'it has uncommitted changes' }
         elseif ($ahead -gt 0) { "main has $ahead local commit(s)" }
         $mergeError = ''

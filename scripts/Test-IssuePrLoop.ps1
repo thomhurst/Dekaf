@@ -308,6 +308,19 @@ try {
     $reason = Update-Checkout $clone
     Assert-Equal ($reason -like '*detached HEAD*AGENTS.md*') $true "A detached HEAD must stop the loop, got '$reason'"
 
+    # A single-branch clone has no fetch refspec for main, so the update must name origin/main itself.
+    $singleBranch = Join-Path $checkoutRoot 'single-branch'
+    $null = Invoke-TestGit -C $upstream branch topic HEAD~1
+    $null = Invoke-TestGit clone --quiet --single-branch --branch topic $upstream $singleBranch
+    $reason = Update-Checkout $singleBranch
+    Assert-Equal ($reason -like '*on branch topic*AGENTS.md*') $true "A single-branch clone must compare with origin/main, got '$reason'"
+    # Git branch names are case-sensitive, so Main is another branch.
+    $before = Get-TestHead $singleBranch
+    $null = Invoke-TestGit -C $singleBranch branch -M Main
+    $reason = Update-Checkout $singleBranch
+    Assert-Equal ($reason -clike '*on branch Main*AGENTS.md*') $true "A branch named Main must stop the loop, got '$reason'"
+    Assert-Equal (Get-TestHead $singleBranch) $before 'A branch named Main must stay on its commit'
+
     # A failed merge or fetch is retried, so it throws instead of stopping the loop.
     $null = Invoke-TestGit -C $clone switch --quiet main
     $null = Invoke-TestGit -C $clone reset --quiet --hard HEAD~1
