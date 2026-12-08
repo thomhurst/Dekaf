@@ -147,6 +147,14 @@ public static class ConsumerExtensions
     /// <returns>An async enumerable of batches.</returns>
     /// <remarks>
     /// <para>
+    /// A batch is returned only when it holds <paramref name="batchSize"/> records or the source
+    /// ends. A live consumer stream does not normally end, so a partial batch waits for more records
+    /// without a time limit. Cancellation is not a way to flush it: the partial batch is normally
+    /// not returned. When records must not wait for a fixed count, use
+    /// <see cref="IKafkaConsumer{TKey, TValue}.ConsumeBatchAsync(CancellationToken)"/>, which returns
+    /// the records of one partition fetch.
+    /// </para>
+    /// <para>
     /// When applied directly to <see cref="KafkaConsumer{TKey, TValue}.ConsumeAsync(CancellationToken)"/>
     /// with <see cref="OffsetStoreTiming.AfterProcessing"/>, records in the batch become
     /// committable only when the next batch is requested. Breaking or throwing from the batch

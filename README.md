@@ -231,6 +231,8 @@ await consumer.ForEachAsync(async msg =>
 
 Note: filtered messages are skipped permanently once offsets are committed past them — see [the docs](https://dekaf.tomlonghurst.dev/docs/consumer/linq-extensions#filtering-skips-messages-permanently) before filtering messages you might need later!
 
+`Batch(100)` returns a batch only when it holds 100 records, so on a quiet topic a partial batch waits without a time limit. See [when a batch is returned](https://dekaf.tomlonghurst.dev/docs/consumer/linq-extensions#a-partial-batch-waits-for-more-records) for what to use when records must not wait.
+
 ## Offset Management
 
 Dekaf gives you control over when offsets are committed:
