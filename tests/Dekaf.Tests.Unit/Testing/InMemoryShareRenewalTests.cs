@@ -59,7 +59,7 @@ public sealed class InMemoryShareRenewalTests
         await consumer.CommitAsync();
         await Assert.That(await consumer.PollAsync().ToListAsync()).IsEmpty();
         await Assert.That(cluster.GetCommittedShareOffset("group", new("orders", 0))).IsEqualTo(1);
-        await Assert.That(cluster.ReadRecords("dead-letters").Count).IsEqualTo(finalType == AcknowledgeType.Reject ? 1 : 0);
+        await Assert.That(cluster.ReadRecords("dead-letters").Count).IsEqualTo(finalType == AcknowledgeType.Accept ? 0 : 1);
     }
 
     [Test]

@@ -37,7 +37,6 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
     private KeyValuePair<ShareConsumeResult<TKey, TValue>, PendingShareRecord>[] _commitSnapshot = [];
     private PendingShareRecord[] _commitRecords = [];
     private InMemoryShareRecordCompletion[] _completedRecords = [];
-    private bool[] _deadLetterEligible = [];
     private readonly string _memberId;
     private ShareGroupMemberRegistration? _registration;
     private long _assignmentTopologyVersion = -1;
@@ -274,6 +273,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
             if (_subscription.Count != 0)
             {
                 _cluster.ConfigureShareOffsetReset(_options);
+                _cluster.ConfigureShareDeadLetterQueue(_options);
                 _registration = _cluster.RegisterShareGroupMember(_options.GroupId, _memberId);
                 RefreshAssignmentUnderLock();
             }
@@ -1329,11 +1329,6 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
         {
             Array.Resize(ref _completedRecords, count);
         }
-
-        if (_options.DeadLetterQueueTopic is not null && _deadLetterEligible.Length < count)
-        {
-            Array.Resize(ref _deadLetterEligible, count);
-        }
     }
 
     private void CompleteRecords(int recordCount)
@@ -1351,8 +1346,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
             _memberId,
             _registration!,
             _completedRecords,
-            recordCount,
-            _deadLetterEligible);
+            recordCount);
 
         for (int index = 0; index < recordCount; index++)
         {
@@ -1360,26 +1354,6 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
             if (record.AcknowledgeType == AcknowledgeType.Renew)
             {
                 record.CompleteRenewal();
-            }
-        }
-
-        if (_options.DeadLetterQueueTopic is not { } deadLetterQueueTopic)
-        {
-            return;
-        }
-
-        // KIP-1191: the broker writes each rejected record to the group's dead-letter topic.
-        for (int index = 0; index < recordCount; index++)
-        {
-            PendingShareRecord record = _commitRecords[index];
-            if (_deadLetterEligible[index])
-            {
-                _cluster.AppendShareDeadLetterRecord(
-                    deadLetterQueueTopic,
-                    _options.DeadLetterQueueCopyRecord,
-                    _options.GroupId,
-                    record.Record,
-                    record.DeliveryCount);
             }
         }
     }

@@ -17,8 +17,9 @@ public sealed class InMemoryKafkaClusterOptions
     } = 1;
 
     /// <summary>
-    /// Maximum deliveries of a share-group record before it is archived on release. Matches
-    /// the broker's <c>group.share.delivery.count.limit</c> default of 5. Must be positive.
+    /// Maximum deliveries of a share-group record. A record released at the limit is archived, and
+    /// written to the group's <see cref="InMemoryShareConsumerOptions.DeadLetterQueueTopic"/> when one is set.
+    /// Matches the broker's <c>group.share.delivery.count.limit</c> default of 5. Must be positive.
     /// </summary>
     public int DeliveryCountLimit
     {
