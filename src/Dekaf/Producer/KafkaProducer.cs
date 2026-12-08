@@ -1601,6 +1601,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // first attempt (or bound to the transaction handle), and is passed to every attempt: a
         // retry after an abort started would otherwise be admitted again in the next
         // transaction's state and read that transaction's generation.
+        //
+        // An attempt can also fail after its record was appended. Reporting that failure below
+        // changes nothing: its batch reported it before the record completed, so the transaction is
+        // already abortable or fatal, or it has ended and the generation is stale (an abort advances
+        // the generation before it replaces the producer identity).
         int attempt = 0;
         while (true)
         {

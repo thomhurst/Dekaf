@@ -285,18 +285,22 @@ public sealed class TransactionalProduceFaultTests
     /// the next transaction starts under the new epoch at sequence 0.
     /// </summary>
     [Test]
-    [Arguments((short)1)]
-    [Arguments((short)2)]
+    [Arguments((short)1, false)]
+    [Arguments((short)2, false)]
+    [Arguments((short)1, true)]
+    [Arguments((short)2, true)]
     [Timeout(60_000)]
     public async Task AbortAsync_WithARequestInFlight_WaitsForItsAnswerAndLeavesTheNextTransactionUsable(
         short transactionVersion,
+        bool withRetryPolicy,
         CancellationToken cancellationToken)
     {
         var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
             transactionVersion,
             produceError: static (_, attempt) => attempt == 1 ? ErrorCode.InvalidProducerEpoch : ErrorCode.None,
-            deliveryTimeoutMs: 120_000);
+            deliveryTimeoutMs: 120_000,
+            retryPolicy: withRetryPolicy ? new ImmediateRetryPolicy() : null);
         harness.Broker.HoldProduceResponse = attempt => attempt == 1 ? releaseFirst.Task : null;
 
         ITransaction<string, string> aborted = harness.Producer.BeginTransaction();
@@ -1057,13 +1061,39 @@ public sealed class TransactionalProduceFaultTests
             produceError: static (_, _) => ErrorCode.None,
             valueSerializer: prepared,
             maxRequestSize: 8 * 1024 * 1024);
-        string large = new('x', 2 * 1024 * 1024);
+        // Not one repeated character, so bytes from the wrong offset do not compare equal.
+        string large = string.Create(2 * 1024 * 1024, 0, static (span, _) =>
+        {
+            for (int i = 0; i < span.Length; i++)
+            {
+                span[i] = (char)('!' + (i % 89));
+            }
+        });
+        string key = largeKey ? large : "key";
+        string value = largeKey ? "value" : large;
+        var sent = new List<(string Key, string Value)>();
+        harness.Broker.OnBatchProduced = batch =>
+        {
+            var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+            batch.Write(buffer);
+            var reader = new KafkaProtocolReader(buffer.WrittenMemory);
+            using var parsed = Dekaf.Protocol.Records.RecordBatch.Read(ref reader);
+            foreach (Dekaf.Protocol.Records.Record record in parsed.Records)
+            {
+                sent.Add((
+                    System.Text.Encoding.UTF8.GetString(record.Key.Span),
+                    System.Text.Encoding.UTF8.GetString(record.Value.Span)));
+            }
+        };
 
         await using ITransaction<string, string> transaction = harness.Producer.BeginTransaction();
-        await harness.Producer.FireAsync(Topic, largeKey ? large : "key", largeKey ? "value" : large);
+        await harness.Producer.FireAsync(Topic, key, value);
         await transaction.CommitAsync(cancellationToken);
 
-        await Assert.That(harness.Broker.ProducedBatches.Sum(static batch => batch.RecordCount)).IsEqualTo(1);
+        await Assert.That(sent.Count).IsEqualTo(1);
+        // Compared as booleans: a failure message would otherwise contain the 2 MB field.
+        await Assert.That(sent[0].Key == key).IsTrue();
+        await Assert.That(sent[0].Value == value).IsTrue();
     }
 
     /// <summary>
@@ -1581,6 +1611,12 @@ public sealed class TransactionalProduceFaultTests
             get; set;
         }
 
+        /// <summary>Sees each batch while its records are readable: the sender reuses them after the write.</summary>
+        public Action<Dekaf.Protocol.Records.RecordBatch>? OnBatchProduced
+        {
+            get; set;
+        }
+
         public int BrokerId => 1;
         public string Host => "localhost";
         public int Port => 9092;
@@ -1770,6 +1806,7 @@ public sealed class TransactionalProduceFaultTests
                                 batch.ProducerEpoch,
                                 batch.BaseSequence,
                                 batch.Records.Count));
+                            OnBatchProduced?.Invoke(batch);
                         }
 
                         partitions.Add((entry.Index, ProduceError(entry.Index, requestNumber)));

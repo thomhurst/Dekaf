@@ -1745,7 +1745,8 @@ public sealed class InMemoryProducer<TKey, TValue> :
 
         private void MarkAbortable(AbortableTransactionException exception)
         {
-            _abortableException = exception;
+            // The first failure is the one later operations report, as in KafkaProducer.
+            Interlocked.CompareExchange(ref _abortableException, exception, null);
             while (true)
             {
                 long lifecycle = Volatile.Read(ref _lifecycle);

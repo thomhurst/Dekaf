@@ -304,6 +304,34 @@ public sealed class InMemoryProducerFaultTests
     }
 
     [Test]
+    public async Task TransactionProduce_TwoFailuresInFlight_CommitReportsTheFirst()
+    {
+        var cluster = new InMemoryKafkaCluster();
+        cluster.CreateTopic("orders", partitionCount: 1);
+        cluster.CreateTopic("payments", partitionCount: 1);
+        var producer = new InMemoryProducer<string, string>(cluster);
+        await producer.InitTransactionsAsync();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
+            new KafkaFaultScope(KafkaFaultOperation.TransactionProduce, "orders"));
+        var first = new ProduceException(ErrorCode.NotLeaderOrFollower, "first");
+        cluster.FaultPlan.Fail(new KafkaFaultScope(KafkaFaultOperation.TransactionProduce, "payments"), first);
+        var message = new ProducerMessage<string, string> { Topic = "orders", Partition = 0, Key = "k", Value = "v" };
+
+        Task<RecordMetadata> pending = transaction.ProduceAsync(message).AsTask();
+        await barrier.WaitUntilEnteredAsync();
+        await Assert.That(async () => await transaction.ProduceAsync("payments", "k", "v")).Throws<ProduceException>();
+        await Assert.That(cluster.DeleteTopic("orders")).IsTrue();
+        await Assert.That(barrier.Release()).IsTrue();
+        await Assert.That(async () => await pending).Throws<KafkaException>();
+
+        AbortableTransactionException? commit = await Assert.That(async () => await transaction.CommitAsync())
+            .Throws<AbortableTransactionException>();
+        await Assert.That(commit!.InnerException).IsSameReferenceAs(first);
+        await transaction.AbortAsync();
+    }
+
+    [Test]
     public async Task TransactionProduce_ClusterAuthorizationFailureIsFatal()
     {
         var cluster = new InMemoryKafkaCluster();
