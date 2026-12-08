@@ -211,17 +211,30 @@ internal sealed partial class StreamThread
 
     private async ValueTask JoinAsync(StreamsGroupTopology topology, CancellationToken cancellationToken)
     {
-        await _member.JoinAsync(
-            new StreamsGroupMemberUpdate
+        var initialState = new StreamsGroupMemberUpdate
+        {
+            Topology = topology,
+            ActiveTasks = [],
+            StandbyTasks = [],
+            WarmupTasks = [],
+            ProcessId = _config.ProcessId,
+            ClientTags = []
+        };
+
+        while (true)
+        {
+            try
             {
-                Topology = topology,
-                ActiveTasks = [],
-                StandbyTasks = [],
-                WarmupTasks = [],
-                ProcessId = _config.ProcessId,
-                ClientTags = []
-            },
-            cancellationToken).ConfigureAwait(false);
+                await _member.JoinAsync(initialState, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+            catch (GroupException exception) when (exception.ErrorCode == ErrorCode.UnreleasedInstanceId)
+            {
+                // After a crash the coordinator keeps the id until the session times out, which by default takes
+                // longer than one join retries. The member backs off between attempts, so this does not spin.
+                LogInstanceIdInUse(ThreadName, _member.InstanceId, _topology.ApplicationId);
+            }
+        }
     }
 
     /// <summary>
@@ -1498,6 +1511,9 @@ internal sealed partial class StreamThread
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Stream thread {Thread} joined the group as member {MemberId} at epoch {MemberEpoch}")]
     private partial void LogJoined(string thread, string? memberId, int memberEpoch);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Stream thread {Thread} waits to join: another member of group {Group} holds instance id {InstanceId}. After a crash the id is released when the session times out. If this continues, two running instances use the same id")]
+    private partial void LogInstanceIdInUse(string thread, string? instanceId, string group);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Stream thread {Thread} joined group {Group}, which an earlier version created. Unless their settings were changed since, Kafka deletes old records from the changelog topics of its window stores, and open windows can lose their state. Set cleanup.policy=compact on those topics")]
     private partial void LogEarlierWindowChangelogs(string thread, string group);
