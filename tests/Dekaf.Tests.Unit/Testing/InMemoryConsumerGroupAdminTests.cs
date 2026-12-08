@@ -8,7 +8,7 @@ namespace Dekaf.Tests.Unit.Testing;
 public sealed class InMemoryConsumerGroupAdminTests
 {
     [Test]
-    public async Task DescribeGroups_ReportsMissingOffsetOnlyAndDepartedGroups()
+    public async Task DescribeGroups_ReportsOffsetOnlyAndDepartedGroupsAsEmpty()
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("topic");
@@ -17,9 +17,8 @@ public sealed class InMemoryConsumerGroupAdminTests
         cluster.RegisterConsumerGroupMember("departed", "member", [new("topic", 0)], out long registration);
         cluster.UnregisterConsumerGroupMember("departed", "member", registration);
 
-        IReadOnlyDictionary<string, Dekaf.Admin.GroupDescription> groups = await admin.DescribeConsumerGroupsAsync(["missing", "offsets", "departed"]);
+        IReadOnlyDictionary<string, Dekaf.Admin.GroupDescription> groups = await admin.DescribeConsumerGroupsAsync(["offsets", "departed"]);
 
-        await Assert.That(groups["missing"].State).IsEqualTo("Dead");
         await Assert.That(groups["offsets"].State).IsEqualTo("Empty");
         await Assert.That(groups["departed"].State).IsEqualTo("Empty");
         foreach ((string id, Dekaf.Admin.GroupDescription description) in groups)
@@ -27,11 +26,53 @@ public sealed class InMemoryConsumerGroupAdminTests
             await Assert.That(description.GroupId).IsEqualTo(id);
             await Assert.That(description.Members).IsEmpty();
         }
-        // Describing a missing group must not create it.
+    }
+
+    [Test]
+    [Arguments("missing", null)]
+    [Arguments("missing", "offsets")]
+    [Arguments("offsets", "missing")]
+    public async Task DescribeGroups_MissingGroup_ThrowsWithoutCreatingIt(string first, string? second)
+    {
+        // AdminControlPlaneVersionTests expects the same results from a broker.
+        string[] groupIds = second is null ? [first] : [first, second];
+        var cluster = new InMemoryKafkaCluster();
+        cluster.CreateTopic("topic");
+        await using var admin = new InMemoryAdminClient(cluster);
+        await admin.AlterConsumerGroupOffsetsAsync("offsets", [new("topic", 0, 12)]);
+
+        // The second call fails too, so the first one did not create the group.
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            GroupException? exception = await Assert.ThrowsAsync<GroupException>(async () =>
+                await admin.DescribeConsumerGroupsAsync(groupIds));
+
+            await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
+            await Assert.That(exception.GroupId).IsEqualTo("missing");
+        }
+
         await Assert.That(cluster.ListGroups()).DoesNotContain("missing");
+    }
+
+    [Test]
+    public async Task DescribeGroups_DeletedGroup_Throws()
+    {
+        var cluster = new InMemoryKafkaCluster();
+        cluster.CreateTopic("topic");
+        await using var admin = new InMemoryAdminClient(cluster);
+        await admin.AlterConsumerGroupOffsetsAsync("offsets", [new("topic", 0, 12)]);
+        cluster.RegisterConsumerGroupMember("departed", "member", [new("topic", 0)], out long registration);
+        cluster.UnregisterConsumerGroupMember("departed", "member", registration);
         await admin.DeleteConsumerGroupsAsync(["offsets", "departed"]);
-        IReadOnlyDictionary<string, Dekaf.Admin.GroupDescription> deleted = await admin.DescribeConsumerGroupsAsync(["offsets", "departed"]);
-        await Assert.That(deleted.Values.All(static group => group.State == "Dead")).IsTrue();
+
+        foreach (string groupId in new[] { "offsets", "departed" })
+        {
+            GroupException? exception = await Assert.ThrowsAsync<GroupException>(async () =>
+                await admin.DescribeConsumerGroupsAsync([groupId]));
+
+            await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
+            await Assert.That(exception.GroupId).IsEqualTo(groupId);
+        }
     }
 
     [Test]

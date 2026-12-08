@@ -100,6 +100,8 @@ public interface IAdminClient : IAsyncDisposable
 
     /// <summary>
     /// Describes consumer groups.
+    /// On Kafka 4.0 and later, throws a <see cref="Errors.GroupException"/> with
+    /// <see cref="Protocol.ErrorCode.GroupIdNotFound"/> when any of the groups does not exist.
     /// </summary>
     ValueTask<IReadOnlyDictionary<string, GroupDescription>> DescribeConsumerGroupsAsync(IEnumerable<string> groupIds, CancellationToken cancellationToken = default);
 

@@ -1,4 +1,6 @@
 using Dekaf.Admin;
+using Dekaf.Errors;
+using Dekaf.Protocol;
 
 namespace Dekaf.Testing;
 
@@ -37,8 +39,17 @@ public sealed partial class InMemoryKafkaCluster
             }
 
             bool hasGeneration = _consumerGroupGenerations.TryGetValue(groupId, out int generation);
-            bool exists = hasGeneration || _consumerGroupOffsets.ContainsKey(groupId);
-            string state = exists ? "Empty" : "Dead";
+            if (!hasGeneration && !_consumerGroupOffsets.ContainsKey(groupId))
+            {
+                throw new GroupException(
+                    ErrorCode.GroupIdNotFound,
+                    $"DescribeConsumerGroups failed for group '{groupId}': {ErrorCode.GroupIdNotFound}: Group {groupId} not found.")
+                {
+                    GroupId = groupId
+                };
+            }
+
+            string state = "Empty";
             var descriptions = new List<MemberDescription>();
             if (_consumerGroupMembers.TryGetValue(groupId, out Dictionary<string, ConsumerGroupMemberState>? members))
             {

@@ -40,4 +40,35 @@ public sealed class AdminControlPlaneVersionTests(KafkaTestContainer kafka) : Ka
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
         await Assert.That(exception.GroupId).IsEqualTo(missingGroupId);
     }
+
+    [Test]
+    public async Task DescribeConsumerGroupsAsync_MissingGroupAmongExisting_FailsTheCall(CancellationToken cancellationToken)
+    {
+        // InMemoryConsumerGroupAdminTests expects the same results from the in-memory admin client.
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string existing = $"existing-group-{Guid.NewGuid():N}";
+        string missing = $"missing-group-{Guid.NewGuid():N}";
+        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await WaitForGroupCoordinatorAsync(admin, existing, cancellationToken);
+        await WaitForGroupCoordinatorAsync(admin, missing, cancellationToken);
+        await admin.AlterConsumerGroupOffsetsAsync(existing, [new(topic, 0, 0)], cancellationToken);
+
+        IReadOnlyDictionary<string, GroupDescription> groups = await admin.DescribeConsumerGroupsAsync([existing], cancellationToken);
+        await Assert.That(groups[existing].State).IsEqualTo("Empty");
+
+        // One missing group fails the whole call, whatever the request order.
+        foreach (string[] groupIds in new string[][] { [existing, missing], [missing, existing] })
+        {
+            GroupException? mixed = await Assert.ThrowsAsync<GroupException>(async () =>
+                await admin.DescribeConsumerGroupsAsync(groupIds, cancellationToken));
+            await Assert.That(mixed!.ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
+            await Assert.That(mixed.GroupId).IsEqualTo(missing);
+        }
+
+        await admin.DeleteConsumerGroupsAsync([existing], cancellationToken);
+        GroupException? deleted = await Assert.ThrowsAsync<GroupException>(async () =>
+            await admin.DescribeConsumerGroupsAsync([existing], cancellationToken));
+        await Assert.That(deleted!.ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
+        await Assert.That(deleted.GroupId).IsEqualTo(existing);
+    }
 }
