@@ -186,8 +186,18 @@ public sealed partial class KafkaConsumerServiceTests
     }
 
     private sealed class RebalanceTestConsumer : IKafkaConsumer<string, string>, IConsumerRebalanceEventSource,
-        IConsumerOffsetStoreTimingConfiguration, IConsumerRecordOwnership<string, string>
+        IConsumerOffsetStoreTimingConfiguration, IConsumerRecordOwnership<string, string>, IConsumerFetchControl
     {
+        internal Action? FetchingStopped
+        {
+            get; set;
+        }
+
+        public void StopFetching()
+        {
+            FetchingStopped?.Invoke();
+        }
+
         internal IKafkaConsumer<string, string> Inner
         {
             get;

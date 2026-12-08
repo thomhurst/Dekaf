@@ -1051,6 +1051,20 @@ internal interface IConsumerRecordOwnership<TKey, TValue>
 }
 
 /// <summary>
+/// Lets the hosted service finish the records a consumer has buffered without fetching more.
+/// </summary>
+internal interface IConsumerFetchControl
+{
+    /// <summary>
+    /// Stops fetching records and cancels the background fetches in flight. Until the next streaming
+    /// consume call, ConsumeOneAsync returns only buffered records, and null once there are none.
+    /// Heartbeats, assignment changes and commits continue. Idempotent; safe to call while a
+    /// consume call runs.
+    /// </summary>
+    void StopFetching();
+}
+
+/// <summary>
 /// Optional companion interface for observing graceful partition stop during
 /// <see cref="IKafkaConsumer{TKey,TValue}.CloseAsync(CancellationToken)"/> or
 /// <see cref="IAsyncDisposable.DisposeAsync"/>.
