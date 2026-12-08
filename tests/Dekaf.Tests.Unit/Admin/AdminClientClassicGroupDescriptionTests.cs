@@ -621,16 +621,28 @@ public sealed class AdminClientClassicGroupDescriptionTests
     {
         (AdminClient admin, IKafkaConnection connection, IConnectionPool pool) = CreateAdmin(initializeMetadata: false);
         await using AdminClient disposal = admin;
+        int connects = 0;
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
-            .Returns(ValueTask.FromException<IKafkaConnection>(new IOException("connection failed")));
+            .Returns(call =>
+            {
+                if (++connects == 1)
+                {
+                    return ValueTask.FromException<IKafkaConnection>(new IOException("connection failed"));
+                }
 
-        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+                // The deadline expires while the retry is connecting.
+                CancellationToken token = call.ArgAt<CancellationToken>(2);
+                AdminDeadline.ExpireTimer(token);
+                return ValueTask.FromCanceled<IKafkaConnection>(token);
+            });
+
         KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(
-            () => admin.DescribeClassicGroupsAsync(["group"], new DescribeClassicGroupsOptions { TimeoutMs = 300 }).AsTask());
-        stopwatch.Stop();
-        await Assert.That(stopwatch.Elapsed).IsLessThan(TimeSpan.FromSeconds(10));
+            () => admin.DescribeClassicGroupsAsync(["group"], new DescribeClassicGroupsOptions { TimeoutMs = 30_000 }).AsTask());
+
+        await Assert.That(connects).IsEqualTo(2);
+        await Assert.That(exception!.Configured).IsEqualTo(TimeSpan.FromMilliseconds(30_000));
         // The timeout carries the last initialization failure, not the cancellation around it.
-        await Assert.That(exception!.InnerException).IsNotAssignableTo<OperationCanceledException>();
+        await Assert.That(exception.InnerException).IsNotAssignableTo<OperationCanceledException>();
         await Assert.That(exception.InnerException).IsNotNull();
         Exception? cause = exception.InnerException;
         while (cause is not null and not IOException)

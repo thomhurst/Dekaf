@@ -47,6 +47,9 @@ public sealed class AdminClientIdempotentRetryTests
         // that stops answering must neither push the call past TimeoutMs nor fail it.
         (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.DeleteTopics);
         var topicId = Guid.NewGuid();
+        // A delete by ID refreshes only topics whose ID is cached.
+        admin.Metadata.Update(CreateMetadataResponse(topicId));
+        var refreshStarted = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         connection.SendAsync<DeleteTopicsRequest, DeleteTopicsResponse>(
                 Arg.Any<DeleteTopicsRequest>(),
@@ -63,19 +66,28 @@ public sealed class AdminClientIdempotentRetryTests
                 Arg.Any<MetadataRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
-            .Returns(call => WaitForCancellationAsync(call.ArgAt<CancellationToken>(2)));
+            .Returns(call =>
+            {
+                CancellationToken token = call.ArgAt<CancellationToken>(2);
+                ValueTask<MetadataResponse> blocked = WaitForCancellationAsync(token);
+                refreshStarted.TrySetResult(token);
+                return blocked;
+            });
 
-        var options = new DeleteTopicsOptions { TimeoutMs = 300 };
-        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        var options = new DeleteTopicsOptions { TimeoutMs = 120_000 };
         Task delete = byId
             ? ((ITopicIdAdminClient)admin).DeleteTopicsAsync([topicId], options).AsTask()
             : admin.DeleteTopicsAsync([TopicName], options).AsTask();
-        // 300 ms budget plus a scheduling allowance for loaded CI runners; the unbounded refresh
-        // this guards against never completes, and the 60 s default budget would blow past it.
-        await delete.WaitAsync(TimeSpan.FromSeconds(10));
-        stopwatch.Stop();
+        if (await Task.WhenAny(refreshStarted.Task, delete) == delete)
+        {
+            await delete;
+        }
 
-        await Assert.That(stopwatch.Elapsed).IsLessThan(TimeSpan.FromSeconds(3));
+        await Assert.That(refreshStarted.Task.IsCompleted).IsTrue();
+        // Expired here, not in the mock: the delete ignores refresh failures, so it would also
+        // hide the error for a refresh without a deadline.
+        AdminDeadline.ExpireTimer(await refreshStarted.Task);
+        await delete.WaitAsync(TimeSpan.FromSeconds(30));
 
         static async ValueTask<MetadataResponse> WaitForCancellationAsync(CancellationToken token)
         {
@@ -1849,7 +1861,7 @@ public sealed class AdminClientIdempotentRetryTests
         return (admin, connection);
     }
 
-    private static MetadataResponse CreateMetadataResponse()
+    private static MetadataResponse CreateMetadataResponse(Guid topicId = default)
     {
         return new()
         {
@@ -1869,6 +1881,7 @@ public sealed class AdminClientIdempotentRetryTests
                 new TopicMetadata
                 {
                     Name = TopicName,
+                    TopicId = topicId,
                     ErrorCode = ErrorCode.None,
                     Partitions =
                     [
