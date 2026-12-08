@@ -12,7 +12,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
     private BufferedBatchProof? _bufferedBatchProof;
 
     internal sealed class ConsumeStream(KafkaConsumer<TKey, TValue> consumer, CancellationToken sourceToken)
-        : IAsyncEnumerable<ConsumeResult<TKey, TValue>>
+        : IAsyncEnumerable<ConsumeResult<TKey, TValue>>, IProcessedRecordStream
     {
         public IAsyncEnumerator<ConsumeResult<TKey, TValue>> GetAsyncEnumerator(CancellationToken cancellationToken = default)
         {
@@ -33,6 +33,48 @@ public sealed partial class KafkaConsumer<TKey, TValue>
         {
             return consumer.ConsumeBufferedBatchesAsync(batchSize, sourceToken);
         }
+
+        public ValueTask MarkLastRecordProcessedAsync()
+        {
+            consumer.ProveLastYieldedRecord();
+            return default;
+        }
+    }
+
+    /// <summary>
+    /// Marks the last yielded record as processed and stages its offset. Called once when a stream
+    /// ends, never per record.
+    /// </summary>
+    private void ProveLastYieldedRecord()
+    {
+        // Set while a yielded record is not staged yet, and cleared by a seek or assignment change
+        // of its partition. Only automatic commits track it; an explicit commit needs no proof.
+        if (!TryReadActiveConsumedPosition(out TopicPartition partition, out long nextOffset, out _, out _))
+        {
+            return;
+        }
+
+        // The record's fetch is normally at the head of the queue. A seek of another partition in the
+        // loop body applies pending pause changes, which can park it or put resumed fetches before it.
+        if (!TryProveYieldedRecord(_pendingFetches, partition, nextOffset))
+        {
+            TryProveYieldedRecord(_pausedPendingFetches, partition, nextOffset);
+        }
+    }
+
+    private bool TryProveYieldedRecord(Queue<PendingFetchData> fetches, TopicPartition partition, long nextOffset)
+    {
+        foreach (PendingFetchData pending in fetches)
+        {
+            if (pending.LastYieldedOffset + 1 == nextOffset && pending.TopicPartition.Equals(partition))
+            {
+                pending.MarkYieldedProcessed();
+                FlushConsumedPositions(pending);
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private async IAsyncEnumerable<IReadOnlyList<ConsumeResult<TKey, TValue>>> ConsumeBufferedBatchesAsync(

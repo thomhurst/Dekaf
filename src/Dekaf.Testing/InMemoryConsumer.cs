@@ -605,8 +605,16 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         }
     }
 
-    public async IAsyncEnumerable<ConsumeResult<TKey, TValue>> ConsumeAsync(
+#pragma warning disable CS8424 // Preserve shipped metadata; the returned async-iterator core performs token merging.
+    public IAsyncEnumerable<ConsumeResult<TKey, TValue>> ConsumeAsync(
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
+#pragma warning restore CS8424
+    {
+        return new ConsumeStream(this, cancellationToken);
+    }
+
+    private async IAsyncEnumerable<ConsumeResult<TKey, TValue>> ConsumeCoreAsync(
+        [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         ResumeFetching();
         while (!cancellationToken.IsCancellationRequested)
@@ -637,16 +645,49 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 continue;
             }
 
-            try
+            ProveInDoubtRecord(capturedProof);
+        }
+    }
+
+    private void ProveInDoubtRecord(CapturedAutoCommitProof? capturedProof)
+    {
+        try
+        {
+            lock (_gate)
             {
-                lock (_gate)
-                {
-                    ProveInDoubtRecordUnderLock(capturedProof);
-                }
+                ProveInDoubtRecordUnderLock(capturedProof);
             }
-            finally
+        }
+        finally
+        {
+            CompleteSharedAutoCommitWaiters(capturedProof);
+        }
+    }
+
+    private sealed class ConsumeStream(InMemoryConsumer<TKey, TValue> consumer, CancellationToken sourceToken)
+        : IAsyncEnumerable<ConsumeResult<TKey, TValue>>, IProcessedRecordStream
+    {
+        public IAsyncEnumerator<ConsumeResult<TKey, TValue>> GetAsyncEnumerator(CancellationToken cancellationToken = default)
+        {
+            return consumer.ConsumeCoreAsync(sourceToken).GetAsyncEnumerator(cancellationToken);
+        }
+
+        public async ValueTask MarkLastRecordProcessedAsync()
+        {
+            // The loop body can close the consumer on its last record, as with KafkaConsumer.
+            if (consumer._disposed)
             {
-                CompleteSharedAutoCommitWaiters(capturedProof);
+                return;
+            }
+
+            CapturedAutoCommitProof? capturedProof = await consumer.ApplyInDoubtAutoCommitFaultAsync(
+                CancellationToken.None).ConfigureAwait(false);
+            consumer.ThrowIfDisposed();
+
+            // A concurrent consume call that proves the same record also commits it.
+            if (capturedProof is not { SharedWaiter: true })
+            {
+                consumer.ProveInDoubtRecord(capturedProof);
             }
         }
     }

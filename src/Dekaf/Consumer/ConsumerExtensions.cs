@@ -110,8 +110,42 @@ public static class ConsumerExtensions
     /// <typeparam name="TValue">Value type.</typeparam>
     /// <param name="source">The source async enumerable of consume results.</param>
     /// <param name="count">The number of results to take.</param>
+    /// <returns>An async enumerable of the first N consume results.</returns>
+    /// <remarks>
+    /// <inheritdoc cref="Take{TKey, TValue}(IAsyncEnumerable{ConsumeResult{TKey, TValue}}, int, CancellationToken)" path="/remarks/node()"/>
+    /// </remarks>
+    // C# prefers System.Linq.AsyncEnumerable.Take(source, count) to an overload that needs a default
+    // argument, and that method cannot mark the last record as processed. Without a default argument,
+    // the more specific source type selects this one.
+    public static IAsyncEnumerable<ConsumeResult<TKey, TValue>> Take<TKey, TValue>(
+        this IAsyncEnumerable<ConsumeResult<TKey, TValue>> source,
+        int count)
+    {
+        return Take(source, count, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Takes the first N consume results.
+    /// </summary>
+    /// <typeparam name="TKey">Key type.</typeparam>
+    /// <typeparam name="TValue">Value type.</typeparam>
+    /// <param name="source">The source async enumerable of consume results.</param>
+    /// <param name="count">The number of results to take.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>An async enumerable of the first N consume results.</returns>
+    /// <remarks>
+    /// <para>
+    /// When applied directly to <see cref="IKafkaConsumer{TKey, TValue}.ConsumeAsync(CancellationToken)"/>,
+    /// a loop that finishes all <paramref name="count"/> records also marks the last one as processed,
+    /// so automatic commits include it. No further record is fetched or waited for. Breaking or
+    /// throwing on a record, including the last one, leaves that record uncommitted.
+    /// </para>
+    /// <para>
+    /// With another operator in between, such as <c>Where</c>, the last record is not marked as
+    /// processed and the next run of the consumer group reads it again. Call
+    /// <see cref="IKafkaConsumer{TKey, TValue}.CommitAsync(CancellationToken)"/> after the loop to commit it.
+    /// </para>
+    /// </remarks>
     public static async IAsyncEnumerable<ConsumeResult<TKey, TValue>> Take<TKey, TValue>(
         this IAsyncEnumerable<ConsumeResult<TKey, TValue>> source,
         int count,
@@ -131,6 +165,13 @@ public static class ConsumerExtensions
             yield return item;
             if (++taken >= count)
             {
+                // The caller asked for another record, so it processed this one. A break or an
+                // exception disposes the enumerator at the yield and does not get here.
+                if (source is IProcessedRecordStream stream)
+                {
+                    await stream.MarkLastRecordProcessedAsync().ConfigureAwait(false);
+                }
+
                 yield break;
             }
         }
