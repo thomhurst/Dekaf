@@ -6,4 +6,7 @@ namespace Dekaf.Internal;
 internal interface IShareConsumerConfigurationRegistration
 {
     ShareConsumerOptions GetOptions(IServiceProvider provider);
+
+    /// <summary>Returns the topics that the built consumer subscribes to.</summary>
+    string[] GetTopics(IServiceProvider provider);
 }

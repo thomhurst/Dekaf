@@ -176,7 +176,14 @@ public static class ServiceCollectionExtensions
             DeadLetterQueueTopic = options.DeadLetterQueueTopic,
             DeadLetterQueueCopyRecord = options.DeadLetterQueueCopyRecord ?? false
         };
-        return ActivatorUtilities.CreateInstance(provider, implementationType, inMemoryOptions);
+        object consumer = ActivatorUtilities.CreateInstance(provider, implementationType, inMemoryOptions);
+        string[] topics = registration.GetTopics(provider);
+        if (topics.Length > 0)
+        {
+            ((IInMemoryShareConsumerSubscription)consumer).Subscribe(topics);
+        }
+
+        return consumer;
     }
 
     [return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]

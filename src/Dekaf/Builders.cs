@@ -4870,6 +4870,11 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
         return consumer;
     }
 
+    internal string[] GetTopicsToSubscribe()
+    {
+        return [.. _topicsToSubscribe];
+    }
+
     internal ShareConsumerOptions BuildOptions()
     {
         if (_bootstrapServers.Count == 0)
