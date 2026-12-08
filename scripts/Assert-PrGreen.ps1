@@ -11,10 +11,9 @@
 #     conclusion in SUCCESS/SKIPPED/NEUTRAL; StatusContext: state=SUCCESS). Only the newest
 #     execution of each check counts, so a run superseded on the same head (a skipped draft
 #     run, or one cancelled by `converted_to_draft`) does not deny forever.
-#   - the performance gate measured this head (its verdict also passes a head pushed after the
-#     PR left draft, which it does not measure)
-#   - `CI Passed`, `Micro A1/B/A2 screen` and `Dependency Review` have each passed, unless the
-#     base branch's rules require them, in which case GitHub enforces them
+#   - the performance gate measured this head, if the PR carries the `performance` label
+#   - `CI Passed`, `Micro A1/B/A2 screen` (if the gate ran) and `Dependency Review` have each
+#     passed, unless the base branch's rules require them, in which case GitHub enforces them
 #   - no current-head top-level review has actionable finding headings
 #   - no unresolved review threads
 #
@@ -24,7 +23,8 @@
 # when its verdict check is required there:
 #   - mergeStateStatus may be BLOCKED or UNSTABLE while required checks run
 #   - every other check is terminal and passing, and no check has failed
-#   - the performance gate has measured this head, or is measuring it while its check is required
+#   - on a PR with the `performance` label, the performance gate has measured this head, or is
+#     measuring it while its check is required
 #   - the Claude review workflow has posted its review of the current head
 #   - no actionable top-level review and no unresolved review threads
 #
@@ -70,7 +70,7 @@ else {
 # the whole state again for a limited time. A merged or closed PR can stay UNKNOWN; don't wait for it.
 $rereads = 12
 while ($true) {
-    $raw = gh pr view $Pr @repoArgs --json number,state,isDraft,isCrossRepository,autoMergeRequest,baseRefName,headRefOid,mergeable,mergeStateStatus,statusCheckRollup,latestReviews,commits 2>$null
+    $raw = gh pr view $Pr @repoArgs --json number,state,isDraft,isCrossRepository,autoMergeRequest,baseRefName,headRefOid,labels,mergeable,mergeStateStatus,statusCheckRollup,latestReviews,commits 2>$null
     if ($LASTEXITCODE -ne 0) { Deny "gh pr view failed (exit $LASTEXITCODE)" }
     try {
         $view = $raw | ConvertFrom-Json
@@ -105,7 +105,7 @@ if ($bad.Count -gt 0) {
     Deny ("checks not green: " + ($bad -join '; '))
 }
 
-$unmeasured = @(Get-PerformanceGateDenial -Checks $checks -ForAutoMerge:$ForAutoMerge)
+$unmeasured = @(Get-PerformanceGateDenial -Checks $checks -Labels @($view.labels) -ForAutoMerge:$ForAutoMerge)
 if ($unmeasured.Count -gt 0) { Deny ($unmeasured -join '; ') }
 
 if ($ForAutoMerge) {

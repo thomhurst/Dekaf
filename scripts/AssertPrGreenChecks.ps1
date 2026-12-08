@@ -93,7 +93,9 @@ function Get-CheckDenial {
 # Returns one denial per awaited workflow whose verdict check the base branch does not require and
 # that has not passed on this head. GitHub creates an aggregator's check only after the jobs it needs
 # finish, so a missing verdict is not a pass, and neither is one older than another job of its
-# workflow: that job belongs to a newer run whose verdict does not exist yet.
+# workflow: that job belongs to a newer run whose verdict does not exist yet. The performance gate
+# starts no job on a PR without the `performance` label, so it is awaited only once a job ran;
+# Get-PerformanceGateDenial denies a labeled head that was not measured.
 function Get-UnrequiredCheckDenial {
     [CmdletBinding()]
     param([AllowNull()][object[]]$Checks, [AllowNull()][string[]]$RequiredChecks)
@@ -102,6 +104,7 @@ function Get-UnrequiredCheckDenial {
         $name = $AutoMergeAwaitedWorkflows[$workflow]
         if ($RequiredChecks -ccontains $name) { continue }
         $jobs = @($Checks | Where-Object { [string]$_.workflowName -eq $workflow -and (Get-CheckState $_) -ne 'SKIPPED' })
+        if ($workflow -eq 'Performance gate' -and $jobs.Count -eq 0) { continue }
         $verdict = $jobs | Where-Object { (Get-CheckLabel $_) -ceq $name } | Select-Object -Last 1
         if ($verdict -and (Get-CheckState $verdict) -eq 'SUCCESS') {
             $start = Get-CheckStart $verdict
@@ -112,17 +115,22 @@ function Get-UnrequiredCheckDenial {
     }
 }
 
-# The performance gate's verdict also passes on a head pushed after the PR left draft, which it does
-# not measure. Only a run that selected benchmark classes on this head measured it. With -ForAutoMerge
-# that selection may still be queued: GitHub or Get-UnrequiredCheckDenial waits for the verdict.
+# The performance gate measures only PRs that carry this label.
+function Test-PerformanceLabel([AllowNull()][object[]]$Labels) {
+    @($Labels | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_.name }) -contains 'performance'
+}
+
+# A labeled head must be measured: only a run that selected benchmark classes on it did so. With
+# -ForAutoMerge that selection may still be queued: Get-UnrequiredCheckDenial waits for the verdict.
 function Get-PerformanceGateDenial {
     [CmdletBinding()]
-    param([AllowNull()][object[]]$Checks, [switch]$ForAutoMerge)
+    param([AllowNull()][object[]]$Checks, [AllowNull()][object[]]$Labels, [switch]$ForAutoMerge)
 
+    if (-not (Test-PerformanceLabel $Labels)) { return }
     $plan = @($Checks | Where-Object { [string]$_.workflowName -eq 'Performance gate' -and (Get-CheckLabel $_) -eq 'Select benchmark classes' })
     $state = if ($plan.Count) { Get-CheckState $plan[-1] } else { '' }
     if ($state -eq 'SUCCESS' -or ($ForAutoMerge -and $PendingStates -contains $state)) { return }
-    "'Performance gate' has not measured this head (a head pushed after the PR left draft is measured when it leaves draft again or carries the performance label)"
+    "'Performance gate' has not measured this head, and the PR carries the performance label (remove and re-add the label to measure it)"
 }
 
 # The Claude review workflow posts one issue comment per run that starts with

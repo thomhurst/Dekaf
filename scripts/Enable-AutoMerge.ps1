@@ -4,8 +4,8 @@
 #
 #   0. with -MarkReady, refuses while a check the gate does not await (a review app, for
 #      example) is pending on the draft, promotes the approved draft (`gh pr ready`), undoes
-#      the promotion if the head moved, and waits for the ready run's performance-gate
-#      selection to register
+#      the promotion if the head moved, and, on a PR with the `performance` label, waits for
+#      the ready run's performance-gate selection to register
 #   1. captures the head, then runs  Assert-PrGreen.ps1 -ForAutoMerge  (ready, no failed
 #      check, nothing pending except the CI, Performance gate and Dependency Review workflows
 #      whose verdict check the base branch requires, a Claude review of this head, no
@@ -13,10 +13,10 @@
 #   2. arms  gh pr merge --auto --squash --match-head-commit <head>
 #
 # GitHub then merges once the checks that the base branch's rules require pass on that head, and
-# waits for nothing else. The gate reads those rules on every call. While they do not require
-# `Micro A1/B/A2 screen`, -MarkReady marks the PR ready, which starts the benchmarks, and exits 1
-# without arming; run the script again without -MarkReady once that check passes. While they do
-# require it, -MarkReady arms right away. Draft runs never report the `CI Passed` or
+# waits for nothing else. The gate reads those rules on every call. A PR without the `performance`
+# label is not benchmarked, so -MarkReady arms it right away. On a labeled PR, while the rules do not
+# require `Micro A1/B/A2 screen`, -MarkReady marks the PR ready, which starts the benchmarks, and
+# exits 1 without arming; run the script again without -MarkReady once that check passes. Draft runs never report the `CI Passed` or
 # `Micro A1/B/A2 screen` names, so arming waits for the ready runs. CI enforces disarming on
 # a later push (the default-branch disarm-fork-auto-merge.yml handles the write for forks),
 # so each new head needs its own review cycle and a new call to this script.
@@ -61,16 +61,16 @@ if ($MarkReady) {
         gh pr ready $Pr @repoArgs
         if ($LASTEXITCODE -ne 0) { Fail "gh pr ready failed (exit $LASTEXITCODE)" }
     }
-    $after = gh pr view $Pr @repoArgs --json isDraft,headRefOid 2>$null | ConvertFrom-Json
+    $after = gh pr view $Pr @repoArgs --json isDraft,headRefOid,labels 2>$null | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0 -or -not $after -or $after.isDraft) { Fail 'PR is still a draft after gh pr ready' }
     if ($after.headRefOid -ne $before.headRefOid) {
         gh pr ready $Pr @repoArgs --undo
         Fail "head moved from $($before.headRefOid) to $($after.headRefOid) during promotion; restored the draft, review the new head"
     }
-    # The gate denies until the ready run's selection registers on the head; that takes seconds.
+    # On a labeled PR the gate denies until the ready run's selection registers; that takes seconds.
     $selection = '[.statusCheckRollup[] | select(.workflowName == "Performance gate" and .name == "Select benchmark classes" and (.status != "COMPLETED" or .conclusion == "SUCCESS"))] | length'
     $deadline = [DateTimeOffset]::UtcNow.AddMinutes(3)
-    while ([int](gh pr view $Pr @repoArgs --json statusCheckRollup --jq $selection 2>$null) -eq 0) {
+    while ((Test-PerformanceLabel @($after.labels)) -and [int](gh pr view $Pr @repoArgs --json statusCheckRollup --jq $selection 2>$null) -eq 0) {
         if ([DateTimeOffset]::UtcNow -ge $deadline) { Fail 'the performance gate did not start on the ready head within 3 minutes; re-run this script without -MarkReady once it does' }
         Start-Sleep -Seconds 10
     }

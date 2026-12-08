@@ -39,10 +39,10 @@ jobs:
     strategy:
       fail-fast: ${{ inputs.fail-fast }}
       matrix:
-        # Keep the longest groups near seven minutes. ShareConsumer is serial
-        # within a runner, so its core and remaining tests need separate VMs.
-        # Small connection and transaction categories fill otherwise short jobs.
-        group: &integration-groups [connections, resilience, produce, consume, consumer-groups, share-core, share-other, messaging, catch-all]
+        # Keep the longest groups near nine minutes. Runner slots are the limit, so
+        # short categories share a job: ShareConsumer and the catch-all take about a
+        # minute each, and transactions fill the produce group.
+        group: &integration-groups [connections, resilience, produce, consume, consumer-groups, share, messaging]
         include:
           - groups: *integration-groups
             categories:
@@ -51,10 +51,8 @@ jobs:
               produce: Producer,MultiInFlightProducer,Backpressure,Compression,Transaction
               consume: Consumer,ConsumerLag,Offsets
               consumer-groups: ConsumerGroup,ShareConsumerAdmin,Streams
-              share-core: ShareConsumerCore
-              share-other: ShareConsumerOther
+              share: ShareConsumerCore,ShareConsumerOther,CatchAll
               messaging: Messaging,MessagingPatterns,MessagingOrdering,Serialization,Interop,Telemetry,Admin,DynamicQuorum
-              catch-all: CatchAll
 
     steps:
       # NativeAOT watchdog deadline: job start + 25 min timeout - 8 min reserve
@@ -117,7 +115,7 @@ jobs:
             core.exportVariable('ACTIONS_RESULTS_URL', process.env['ACTIONS_RESULTS_URL']);
 
       - name: Verify ShareConsumer shard discovery
-        if: matrix.group == 'share-core'
+        if: matrix.group == 'share'
         env:
           KAFKA_TEST_IMAGE_TAG: ${{ inputs.kafka-tag }}
         run: bash scripts/tests/run-integration-categories-tests.sh --discovery ${{ inputs.framework }}

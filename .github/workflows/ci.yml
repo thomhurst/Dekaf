@@ -17,6 +17,10 @@ on:
   # on the release's tag and pushes the packages to NuGet, stamped with the tag's version.
   release:
     types: [published]
+  # PRs run integration tests on net11.0 only and skip lanes their paths cannot affect. This run
+  # covers every lane on both frameworks for what merged since the previous night.
+  schedule:
+    - cron: '0 4 * * *'
   workflow_dispatch:
 
 permissions:
@@ -95,6 +99,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       code: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.code }}
+      integration: ${{ github.event_name != 'pull_request' && 'true' || (steps.filter.outputs.code == 'true' && steps.integration.outputs.integration == 'true') }}
       docs: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.docs }}
       perf_tooling: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.perf_tooling }}
       review_helper: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.review_helper }}
@@ -151,7 +156,6 @@ jobs:
               - 'global.json'
               - 'Directory.Packages.props'
               - 'Directory.Build.*'
-              - 'src/**'
             review_helper:
               - '.github/scripts/pr-review-comment.sh'
               - '.github/scripts/pr_review_comment.py'
@@ -161,6 +165,41 @@ jobs:
               - '.github/workflows/repository-artifact-policy.yml'
               - '.github/workflows/claude-code-review.yml'
               - '.github/workflows/ci.yml'
+
+      # Any changed file outside these exclusions runs the broker and NativeAOT integration lanes, so
+      # an unknown path runs them. Excluded src projects must stay outside the integration test
+      # project's references; .github/scripts/test_ci_paths.py checks that.
+      - name: Filter paths that cannot affect integration tests
+        id: integration
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
+        with:
+          predicate-quantifier: every
+          filters: |
+            integration:
+              - '**'
+              - '!**/*.md'
+              - '!docs/**'
+              - '!.agents/**'
+              - '!.claude/**'
+              - '!.github/scripts/**'
+              - '!.github/workflows/!(ci|integration-groups).yml'
+              - '!src/Dekaf.Aspire.Hosting/**'
+              - '!src/Dekaf.Compression.Brotli/**'
+              - '!src/Dekaf.SchemaRegistry.Kms.AliCloud/**'
+              - '!src/Dekaf.SchemaRegistry.Kms.Azure/**'
+              - '!src/Dekaf.SchemaRegistry.Kms.Gcp/**'
+              - '!src/Dekaf.SchemaRegistry.Kms.Vault/**'
+              - '!src/Dekaf.Streams.Extensions.Hosting/**'
+              - '!src/Dekaf.Streams.Testing/**'
+              - '!src/Dekaf.Testing/**'
+              - '!tests/Dekaf.DocTests/**'
+              - '!tests/Dekaf.Tests.Aot*/**'
+              - '!tests/Dekaf.Tests.Aspire.Hosting*/**'
+              - '!tests/Dekaf.Tests.Compatibility.*/**'
+              - '!tests/Dekaf.Tests.Mutation.*/**'
+              - '!tests/Dekaf.Tests.Unit/**'
+              - '!tools/Dekaf.*/**'
 
   doc-snippets:
     name: Documentation Snippets
@@ -365,7 +404,8 @@ jobs:
 
   gssapi-packages:
     name: GSSAPI NuGet consumers (.NET 10 and .NET 11)
-    needs: build
+    needs: [changes, build]
+    if: needs.changes.outputs.integration == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -639,26 +679,27 @@ jobs:
 
   # Integration categories run via the shared group definitions in
   # integration-groups.yml against the prebuilt binaries (no rebuild).
-  # PRs and manual runs cover both frameworks. Release (NuGet publish) runs
-  # skip this job — the release-matrix jobs below cover a superset.
+  # PRs cover net11.0; nightly and manual runs cover both frameworks. Release
+  # (NuGet publish) runs skip this job — the release-matrix jobs below cover a superset.
   integration:
     name: Integration (${{ matrix.framework }})
     needs: [changes, build]
-    if: needs.changes.outputs.code == 'true' && github.event_name != 'release'
+    if: needs.changes.outputs.integration == 'true' && github.event_name != 'release'
     strategy:
-      fail-fast: true
+      fail-fast: ${{ github.event_name == 'pull_request' }}
       matrix:
-        framework: [net10.0, net11.0]
+        framework: ${{ fromJSON(github.event_name == 'pull_request' && '["net11.0"]' || '["net10.0", "net11.0"]') }}
     uses: ./.github/workflows/integration-groups.yml
     with:
       framework: ${{ matrix.framework }}
+      fail-fast: ${{ github.event_name == 'pull_request' }}
 
   # Event Hubs emulator coverage is broker-version independent. Keep one
   # dedicated net10.0 lane instead of multiplying it through the Kafka matrix.
   eventhubs-integration:
     name: Event Hubs Emulator Integration
     needs: [changes, build]
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.integration == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -724,7 +765,7 @@ jobs:
   redpanda-integration:
     name: Redpanda Integration
     needs: [changes, build]
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.integration == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -911,7 +952,7 @@ jobs:
   aot-integration-publish:
     name: NativeAOT Integration Publish
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.integration == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -962,7 +1003,7 @@ jobs:
   aot-integration-smoke:
     name: Integration Tests AOT (smoke)
     needs: [changes, aot-integration-publish]
-    if: needs.changes.outputs.code == 'true' && github.event_name != 'release'
+    if: needs.changes.outputs.integration == 'true' && github.event_name != 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -1136,10 +1177,6 @@ jobs:
         with:
           global-json-file: global.json
           dotnet-version: '10.0.x'  # runtime for net10.0 binaries
-
-      - name: Check Formatting
-        run: dotnet format --verify-no-changes --verbosity diagnostic
-        continue-on-error: true  # Format check is informational
 
       - name: Run Python Script Unit Tests
         env:

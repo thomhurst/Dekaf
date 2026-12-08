@@ -586,13 +586,15 @@ class WorkflowTests(unittest.TestCase):
         measure = workflow.split('\n  measure:\n', 1)[1].split('\n  gate:\n', 1)[0]
         self.assertIn("types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled]", workflow)
         self.assertIn("|| github.event.action == 'converted_to_draft')", workflow)
-        self.assertIn("github.event.action == 'labeled' && github.event.label.name == 'performance'", workflow)
-        self.assertIn("github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'performance')", workflow)
+        # The concurrency group and the selection job share the label condition.
+        self.assertEqual(2, workflow.count("github.event.pull_request.draft == false && contains(github.event.pull_request.labels.*.name, 'performance')"))
+        self.assertEqual(2, workflow.count("(github.event.action != 'labeled' || github.event.label.name == 'performance')"))
+        self.assertIn("- cron: '0 5 * * *'", workflow)
         self.assertIn("format('-ignored-{0}', github.run_id)", workflow)
-        # A required check: every ready head reports it, and a skipped draft run cannot.
+        # Every labeled ready head reports the verdict; a draft or unlabeled run starts no job and cannot.
         self.assertNotIn('    paths:', workflow)
         self.assertIn("name: ${{ needs.plan.result != 'cancelled' && 'Micro A1/B/A2 screen' || 'Micro A1/B/A2 screen (cancelled)' }}", workflow)
-        self.assertIn("|| github.event.action == 'synchronize' && github.event.pull_request.draft == false)", workflow)
+        self.assertIn("if: always() && needs.plan.result != 'skipped'", workflow)
         self.assertNotIn('ubicloud', workflow)
         self.assertNotIn('jq ', workflow)
         self.assertIn('runs-on: ubuntu-latest', measure)

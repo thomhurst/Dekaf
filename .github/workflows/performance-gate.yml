@@ -6,18 +6,20 @@ run-name: 'Performance gate ${{ github.event.pull_request.number && format(''PR 
 # add or change fixtures without landing them on main first. Thresholds, the repeat rule and
 # the class selection live in .github/scripts/performance_gate.py.
 #
-# A pull request is measured once when it opens ready for review or leaves draft; drafts are never
-# measured. Later pushes are measured only while the PR carries the `performance` label; adding the
-# label measures the current head. Converting back to draft cancels an in-flight measurement.
-# Unrelated label and push events get their own concurrency group so they never cancel a run.
+# A pull request is measured only while it carries the `performance` label: when it opens ready for
+# review or leaves draft, on every later push, and when the label is added. Drafts are never measured,
+# and converting back to draft cancels an in-flight measurement. Without the label no job starts, so
+# the PR rents no runner. Ignored events get their own concurrency group so they never cancel a run.
+# Every night main is measured against the head of the previous nightly run, which covers the PRs that
+# merged without the label.
 #
-# `Micro A1/B/A2 screen` is the verdict. GitHub's auto-merge waits for it only while the `Main` ruleset
-# requires it; scripts/Enable-AutoMerge.ps1 reads the ruleset and otherwise arms only after it passes.
-# Either way every ready head must report the check, so the workflow has no paths filter, and the class
-# selection passes PRs that touch no benchmarked code.
+# `Micro A1/B/A2 screen` is the verdict. An unlabeled PR never reports it, so the `Main` ruleset must not
+# require it. scripts/Enable-AutoMerge.ps1 arms a labeled PR only after the verdict passes.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled]
+  schedule:
+    - cron: '0 5 * * *'
   workflow_dispatch:
     inputs:
       base_sha:
@@ -36,10 +38,9 @@ defaults:
     shell: bash
 concurrency:
   group: >-
-    performance-gate-${{ github.event.pull_request.number || github.run_id }}${{ !(github.event_name == 'workflow_dispatch'
-    || github.event.pull_request.draft == false && (contains(fromJSON('["opened","reopened","ready_for_review"]'), github.event.action)
-    || github.event.action == 'labeled' && github.event.label.name == 'performance'
-    || github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'performance'))
+    performance-gate-${{ github.event.pull_request.number || github.run_id }}${{ !(github.event_name != 'pull_request'
+    || github.event.pull_request.draft == false && contains(github.event.pull_request.labels.*.name, 'performance')
+    && (github.event.action != 'labeled' || github.event.label.name == 'performance')
     || github.event.action == 'converted_to_draft')
     && format('-ignored-{0}', github.run_id) || '' }}
   cancel-in-progress: true
@@ -61,12 +62,14 @@ jobs:
     name: Select benchmark classes
     # Keep in sync with the concurrency group above, which also claims `converted_to_draft` only to cancel.
     if: >-
-      github.event_name == 'workflow_dispatch'
-      || github.event.pull_request.draft == false && (contains(fromJSON('["opened","reopened","ready_for_review"]'), github.event.action)
-      || github.event.action == 'labeled' && github.event.label.name == 'performance'
-      || github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'performance'))
+      github.event_name != 'pull_request'
+      || github.event.pull_request.draft == false && contains(github.event.pull_request.labels.*.name, 'performance')
+      && (github.event.action != 'labeled' || github.event.label.name == 'performance')
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read  # Find the previous nightly run
     outputs:
       base: ${{ steps.pins.outputs.base }}
       head: ${{ steps.pins.outputs.head }}
@@ -82,7 +85,17 @@ jobs:
         env:
           BASE_INPUT: ${{ inputs.base_sha }}
           HEAD_INPUT: ${{ github.event.pull_request.head.sha || inputs.head_sha || github.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            # The previous nightly head, so no merged commit falls between two runs. A red night still
+            # measured its range; a cancelled one did not.
+            BASE_INPUT=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow performance-gate.yml --event schedule --limit 20 \
+              --json headSha,conclusion --jq='[.[] | select(.conclusion == "success" or .conclusion == "failure")][0].headSha // ""')
+            if [[ -z "$BASE_INPUT" ]]; then
+              BASE_INPUT=$(git rev-list -1 --first-parent --before='24 hours ago' "$HEAD_INPUT")
+            fi
+          fi
           git fetch --no-tags origin main "$HEAD_INPUT"
           head=$(git rev-parse "$HEAD_INPUT^{commit}")
           if [[ -n "$BASE_INPUT" ]]; then
@@ -283,11 +296,7 @@ jobs:
     # and cannot satisfy a rule that requires it (a skipped check counts as passing).
     name: ${{ needs.plan.result != 'cancelled' && 'Micro A1/B/A2 screen' || 'Micro A1/B/A2 screen (cancelled)' }}
     needs: [plan, measure]
-    # A push to a ready PR without the `performance` label is not measured, but its head still
-    # needs the verdict check; Assert-PrGreen.ps1 keeps agents from merging such a head.
-    if: >-
-      always() && (needs.plan.result != 'skipped'
-      || github.event.action == 'synchronize' && github.event.pull_request.draft == false)
+    if: always() && needs.plan.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -297,10 +306,6 @@ jobs:
           APPLICABLE: ${{ needs.plan.outputs.applicable }}
           MEASURE_RESULT: ${{ needs.measure.result }}
         run: |
-          if [[ "$PLAN_RESULT" == skipped ]]; then
-            echo 'This head was pushed after the PR left draft and is not measured; convert to draft and back, or add the `performance` label, to measure it.' | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
           if [[ "$PLAN_RESULT" != success ]]; then
             echo '::error::Selecting benchmark classes failed; no verdict is available.'
             exit 1

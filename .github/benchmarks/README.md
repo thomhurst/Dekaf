@@ -4,9 +4,9 @@ All fixtures live in [tools/Dekaf.Benchmarks](../../tools/Dekaf.Benchmarks) and 
 standard BenchmarkDotNet. See [standard tooling](STANDARD-TOOLS.md) and the repository's
 [performance guidance](../../AGENTS.md).
 
-The [performance gate](../workflows/performance-gate.yml) runs once when a pull request that
-changes `src/`, the benchmark project or the build inputs opens or leaves draft. Later pushes
-are measured only while the PR carries the `performance` label:
+The [performance gate](../workflows/performance-gate.yml) measures a ready pull request only
+while it carries the `performance` label, and measures `main` every night against the previous
+nightly head:
 
 - `.github/scripts/performance_gate.py select` picks benchmark classes: four hot-path
   sentinels for changes under the hot-path directories or to build inputs, at most three

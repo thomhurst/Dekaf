@@ -41,17 +41,20 @@ Assert-Equal @(Get-CheckDenial @(New-Check 'Unit Tests' 'CI' 'COMPLETED' 'FAILUR
 Assert-Equal @(Get-CheckDenial @(New-Check 'Micro A1/B/A2 screen' 'Performance gate' 'IN_PROGRESS') -ForAutoMerge).Count 0 'The performance gate may be pending here; Get-UnrequiredCheckDenial decides whether GitHub waits for it'
 Assert-Equal @(Get-CheckDenial @(New-Check 'Greptile Review' '' 'IN_PROGRESS') -ForAutoMerge) @('Greptile Review: state=IN_PROGRESS') 'A pending app check denies arming'
 
-# The performance gate's verdict passes unmeasured heads; only a selection run measured one.
-$unmeasured = @(New-Check 'Micro A1/B/A2 screen' 'Performance gate' 'COMPLETED' 'SUCCESS')
-Assert-Equal @(Get-PerformanceGateDenial -Checks $unmeasured).Count 1 'An unmeasured head denies a merge'
-Assert-Equal @(Get-PerformanceGateDenial -Checks $unmeasured -ForAutoMerge).Count 1 'An unmeasured head denies arming'
+# A PR with the performance label must be measured: only a selection run measured its head.
+$labels = @([pscustomobject]@{ name = 'enhancement' }, [pscustomobject]@{ name = 'performance' })
+$unlabeled = @([pscustomobject]@{ name = 'enhancement' })
 $draftPlan = @(Select-CurrentCheck @(New-Check 'Select benchmark classes' 'Performance gate' 'COMPLETED' 'SKIPPED'))
-Assert-Equal @(Get-PerformanceGateDenial -Checks $draftPlan -ForAutoMerge).Count 1 'A skipped draft selection is not a measurement'
+foreach ($none in @(@{ Labels = $unlabeled }, @{ Labels = @() }, @{ Labels = $null })) {
+    Assert-Equal @(Get-PerformanceGateDenial -Checks $draftPlan -Labels $none.Labels).Count 0 'A PR without the label may merge unmeasured'
+}
+Assert-Equal @(Get-PerformanceGateDenial -Checks @() -Labels $labels).Count 1 'A labeled head without a run denies a merge'
+Assert-Equal @(Get-PerformanceGateDenial -Checks $draftPlan -Labels $labels -ForAutoMerge).Count 1 'A skipped selection is not a measurement'
 $selecting = @(Select-CurrentCheck @($draftPlan[0], (New-Check 'Select benchmark classes' 'Performance gate' 'QUEUED' '' '0001-01-01T00:00:00Z')))
-Assert-Equal @(Get-PerformanceGateDenial -Checks $selecting -ForAutoMerge).Count 0 'Arming may proceed once the ready run is selecting'
-Assert-Equal @(Get-PerformanceGateDenial -Checks $selecting).Count 1 'Merging waits for the selection'
+Assert-Equal @(Get-PerformanceGateDenial -Checks $selecting -Labels $labels -ForAutoMerge).Count 0 'Arming may proceed once the ready run is selecting'
+Assert-Equal @(Get-PerformanceGateDenial -Checks $selecting -Labels $labels).Count 1 'Merging waits for the selection'
 $selected = @(New-Check 'Select benchmark classes' 'Performance gate' 'COMPLETED' 'SUCCESS')
-Assert-Equal @(Get-PerformanceGateDenial -Checks $selected).Count 0 'A measured head may merge'
+Assert-Equal @(Get-PerformanceGateDenial -Checks $selected -Labels $labels).Count 0 'A measured head may merge'
 
 # A workflow whose verdict the base branch does not require must have passed already.
 $withoutScreen = @('CI Passed', 'Dependency Review')
@@ -71,6 +74,7 @@ $laterPlan = New-Check 'Select benchmark classes' 'Performance gate' 'COMPLETED'
 Assert-Equal @(Get-UnrequiredCheckDenial -Checks @($laterPlan, $measured, $passed) -RequiredChecks $withoutScreen) $awaitsScreen 'The verdict of an earlier run on the same head does not cover a newer run'
 $laterSkip = New-Check 'matrix.name' 'Performance gate' 'COMPLETED' 'SKIPPED' '2026-10-28T13:00:00Z'
 Assert-Equal @(Get-UnrequiredCheckDenial -Checks @($plan, $measured, $passed, $laterSkip) -RequiredChecks $withoutScreen) @() 'A later skipped job does not invalidate the verdict'
+Assert-Equal @(Get-UnrequiredCheckDenial -Checks @($draftPlan[0], $laterSkip, $pendingCi) -RequiredChecks $withoutScreen) @() 'A gate that started no job is not awaited'
 Assert-Equal @(Get-UnrequiredCheckDenial -Checks @($plan, $passed, $pendingCi) -RequiredChecks @()).Count 2 'Without any required check, CI and Dependency Review must pass first too'
 
 # Claude review of the current head.
@@ -124,7 +128,7 @@ Assert-Equal (Test-ClaudeReviewForHead -Comments @($forged) -Head 'abc') $false 
 # The full arming script against both ruleset settings. Every other condition is satisfied.
 & {
     $calls = [Collections.Generic.List[string]]::new()
-    $state = @{ Draft = $true; Pr = 'OPEN' }
+    $state = @{ Draft = $true; Pr = 'OPEN'; Labels = $labels }
     # GitHub's successive mergeability answers; the last one repeats.
     $merge = @{ States = @('MERGEABLE/BLOCKED'); Reads = 0; Sleeps = 0 }
     function Start-Sleep { $merge.Sleeps++ }
@@ -141,11 +145,11 @@ Assert-Equal (Test-ClaudeReviewForHead -Comments @($forged) -Head 'abc') $false 
             'pr view * --json *,mergeable,*' {
                 $mergeable, $mergeState = $merge.States[[Math]::Min($merge.Reads++, $merge.States.Count - 1)] -split '/'
                 return @{
-                    state = $state.Pr; isDraft = $state.Draft; isCrossRepository = $false; baseRefName = 'release/1.x'; headRefOid = 'abc'
+                    state = $state.Pr; isDraft = $state.Draft; isCrossRepository = $false; baseRefName = 'release/1.x'; headRefOid = 'abc'; labels = $state.Labels
                     mergeable = $mergeable; mergeStateStatus = $mergeState; statusCheckRollup = $rollup; latestReviews = @(); commits = @()
                 } | ConvertTo-Json -Depth 5
             }
-            'pr view *' { return @{ isDraft = $state.Draft; headRefOid = 'abc'; statusCheckRollup = $rollup } | ConvertTo-Json -Depth 5 }
+            'pr view *' { return @{ isDraft = $state.Draft; headRefOid = 'abc'; labels = $state.Labels; statusCheckRollup = $rollup } | ConvertTo-Json -Depth 5 }
             'api --paginate repos/owner/repo/rules/branches/release%2F1.x*' { $global:LASTEXITCODE = $rulesExit; return $rules }
             'api repos/owner/repo/issues/42/comments *' { return '<!-- REVIEW_RUN: 1/1; HEAD: abc -->' }
             'api graphql *' { return '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}' }
@@ -208,6 +212,15 @@ Assert-Equal (Test-ClaudeReviewForHead -Comments @($forged) -Head 'abc') $false 
     $result = Invoke-Enable
     Assert-Equal @($result.Exit, $result.Ready, $result.Merges) @(0, @(), $armed) 'The next call arms once the benchmarks passed'
 
+    # Without the label the gate starts no job, so the promotion arms at once and waits for no selection.
+    $state.Labels = $unlabeled
+    $rollup = @($draftPlan[0], $pendingCi)
+    $result = Invoke-Enable -MarkReady
+    Assert-Equal @($result.Exit, $result.Ready, $result.Merges, $result.Sleeps) @(0, $ready, $armed, 0) 'An unlabeled PR is armed at promotion'
+    Assert-Equal @($calls | Where-Object { $_ -like '*Select benchmark classes*' }).Count 0 'An unlabeled PR waits for no benchmark selection'
+    $state.Labels = $labels
+    $rollup = @($plan, $measured, $passed, $pendingCi)
+
     $rules = @()
     $rulesExit = 1
     $result = Invoke-Enable
@@ -225,7 +238,9 @@ Assert-Equal (@($AutoMergeAwaitedWorkflows.Keys) -join ',') 'CI,Performance gate
 Assert-Equal (@($AutoMergeAwaitedWorkflows.Values) -join ',') 'CI Passed,Micro A1/B/A2 screen,Dependency Review' 'Each awaited workflow names its verdict check'
 $perf = Get-Content -Raw (Join-Path $workflows 'performance-gate.yml')
 Assert-Equal ([regex]::Match($perf, '(?m)^name:\s*(.+)$').Groups[1].Value.Trim()) 'Performance gate' 'performance-gate.yml is the awaited Performance gate workflow'
-if ($perf -match '(?m)^    paths:') { throw 'The performance gate must report its verdict check on every PR, so it takes no paths filter' }
+if ($perf -match '(?m)^    paths:') { throw 'The performance gate must report its verdict check on every labeled PR, so it takes no paths filter' }
+$labeledOnly = "github.event.pull_request.draft == false && contains(github.event.pull_request.labels.*.name, 'performance') && (github.event.action != 'labeled' || github.event.label.name == 'performance')"
+Assert-Equal ([regex]::Matches(($perf -replace '\s+', ' '), [regex]::Escape($labeledOnly)).Count) 2 'The concurrency group and the selection job start only for the performance label'
 $screen = [regex]::Match($perf, '(?ms)^  gate:\r?\n(.*?)(?=^  \S|\z)').Groups[1].Value
 if ($screen -notmatch "(?m)^    name: \$\{\{ needs\.plan\.result != 'cancelled' && 'Micro A1/B/A2 screen' \|\| 'Micro A1/B/A2 screen \(cancelled\)' \}\}\s*$") {
     throw 'The Micro A1/B/A2 screen name must be computed so a skipped draft run cannot report it'
