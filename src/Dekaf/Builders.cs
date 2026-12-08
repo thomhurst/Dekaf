@@ -1981,7 +1981,8 @@ public sealed class ConsumerBuilder<TKey, TValue>
     private bool _enablePartitionEof;
     private int _socketSendBufferBytes;
     private int _socketReceiveBufferBytes;
-    private int _queuedMinMessages = 100000;
+    private int _queuedMinMessages = ConsumerOptions.DefaultQueuedMinMessages;
+    private bool _queuedMinMessagesFromConfluent;
     private int? _queuedMaxMessagesKbytes;
     private MetadataRecoveryStrategy _metadataRecoveryStrategy = MetadataRecoveryStrategy.Rebootstrap;
     private bool _metadataClusterCheckEnabled = true;
@@ -2973,14 +2974,20 @@ public sealed class ConsumerBuilder<TKey, TValue>
     }
 
     /// <summary>
-    /// Sets the minimum number of messages to prefetch per partition.
+    /// Turns prefetching on or off: 1 turns it off (fetch on demand), and every higher value turns it on.
     /// </summary>
     /// <remarks>
-    /// <para>When set to 1, prefetching is disabled (fetch on demand).</para>
-    /// <para>Higher values improve throughput by prefetching messages in the background.</para>
-    /// <para>Default is 100000 (matching Confluent's <c>queued.min.messages</c>).</para>
+    /// <para>
+    /// The value is not a message count: 2 and 100000 behave the same. This differs from librdkafka,
+    /// where <c>queued.min.messages</c> limits how many messages are queued per partition.
+    /// </para>
+    /// <para>
+    /// Prefetching fetches messages in the background, which improves throughput. Limit the memory it uses with
+    /// <see cref="WithQueuedMaxMessagesKbytes"/>.
+    /// </para>
+    /// <para>Default is 100000 (prefetching on).</para>
     /// </remarks>
-    /// <param name="count">Minimum messages to prefetch. Set to 1 to disable prefetching.</param>
+    /// <param name="count">1 to turn prefetching off, or any higher value to turn it on. Must be at least 1.</param>
     public ConsumerBuilder<TKey, TValue> WithQueuedMinMessages(int count)
     {
         if (count < 1)
@@ -2989,6 +2996,19 @@ public sealed class ConsumerBuilder<TKey, TValue>
         }
 
         _queuedMinMessages = count;
+        _queuedMinMessagesFromConfluent = false;
+        return this;
+    }
+
+    /// <summary>
+    /// Applies a Confluent <c>QueuedMinMessages</c>, which librdkafka treats as a message count per partition.
+    /// <see cref="Build"/> logs a warning when that count has no effect, unless
+    /// <see cref="WithQueuedMinMessages"/> replaces it first.
+    /// </summary>
+    internal ConsumerBuilder<TKey, TValue> WithConfluentQueuedMinMessages(int count)
+    {
+        WithQueuedMinMessages(count);
+        _queuedMinMessagesFromConfluent = true;
         return this;
     }
 
@@ -3824,6 +3844,14 @@ public sealed class ConsumerBuilder<TKey, TValue>
         ExponentialRetryBackoff.Validate(_retryBackoffMs, _retryBackoffMaxMs);
 
         GssapiConfig.ValidateForBuild(_saslMechanism, _gssapiConfig);
+
+        if (_queuedMinMessagesFromConfluent
+            && _queuedMinMessages is not (1 or ConsumerOptions.DefaultQueuedMinMessages)
+            && _loggerFactory is not null)
+        {
+            ConsumerBuilderLog.ConfluentQueuedMinMessagesIgnored(
+                _loggerFactory.CreateLogger<KafkaConsumer<TKey, TValue>>(), _queuedMinMessages);
+        }
 
         IDekafMemoryBudget memoryBudget = _clientInfrastructure?.MemoryBudget ?? DekafMemoryBudget.Global;
 

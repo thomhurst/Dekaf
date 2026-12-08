@@ -114,7 +114,7 @@ Configuration is applied before the optional fluent callback, so fluent calls ca
 | `WithCheckCrcs(...)` | `CheckCrcs` | Boolean; Kafka `check.crcs`, default `true` |
 | `WithIsolationLevel(...)` | `IsolationLevel` | `ReadUncommitted` or `ReadCommitted` |
 | `WithPartitionEof(...)` | `EnablePartitionEof` | Boolean |
-| `WithQueuedMinMessages(...)` | `QueuedMinMessages` | Integer |
+| `WithQueuedMinMessages(...)` | `QueuedMinMessages` | Integer; `1` turns prefetching off, every higher value turns it on |
 | `WithQueuedMaxMessagesKbytes(...)` | `QueuedMaxMessagesKbytes` | KiB; omit to keep auto-tuning |
 | `WithPrefetchPipelineDepth(...)` | `PrefetchPipelineDepth` | Integer |
 | `WithConnectionsMaxIdle(...)` | `ConnectionsMaxIdleMs` | Milliseconds; `-1` disables |
@@ -301,6 +301,17 @@ An adaptive or oversized first-batch response larger than the limit is admitted 
 it is the sole reservation. Coordinator responses do not consume this budget. Observe current pressure through
 `dekaf.consumer.fetch_buffer.used_bytes`, `free_bytes`,
 `depleted_percent`, and `depleted_duration`.
+
+### WithQueuedMinMessages
+
+Whether the consumer fetches messages in the background before the application asks for them:
+
+```csharp
+.WithQueuedMinMessages(1)       // Prefetching off: fetch on demand
+.WithQueuedMinMessages(100_000) // Default: prefetching on
+```
+
+The value is a switch, not a message count. Every value above `1` behaves the same, so lowering it from `100000` to `500` does not reduce memory use. To limit the memory that prefetched messages use, set [`WithQueuedMaxMessagesKbytes`](#withqueuedmaxmessageskbytes).
 
 ### WithQueuedMaxMessagesKbytes
 
@@ -667,7 +678,7 @@ For transactional reads:
 | `AddRebalanceListener` | (none) | Add a listener that runs after the one set with `WithRebalanceListener` |
 | `WithCommitObserver` | null | [Observe automatic offset commits](../consumer/offset-management.md#observing-automatic-commits) |
 | `WithPartitionEof` | false | EOF notifications |
-| `WithQueuedMinMessages` | 100000 | Prefetch target count |
+| `WithQueuedMinMessages` | 100000 | `1` turns prefetching off; every higher value turns it on and behaves the same. See [WithQueuedMinMessages](#withqueuedminmessages) |
 | `WithQueuedMaxMessagesKbytes` | auto-tuned | Prefetch memory limit; see [Memory Budget](./memory-budget.md) |
 | `WithPrefetchPipelineDepth` | 3 | Overlapping prefetch operations |
 | `WithConnectionsMaxIdle` | 540000ms | Close unused broker connections; `Timeout.InfiniteTimeSpan` disables |

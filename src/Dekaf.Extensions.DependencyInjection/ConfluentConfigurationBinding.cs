@@ -277,7 +277,7 @@ internal static class ConfluentConfigurationBinding
 
         if (TryGet(configuration, "QueuedMinMessages", out int queuedMinMessages))
         {
-            builder.WithQueuedMinMessages(queuedMinMessages);
+            builder.WithConfluentQueuedMinMessages(queuedMinMessages);
         }
 
         if (TryGet(configuration, "QueuedMaxMessagesKbytes", out int queuedMaxMessagesKbytes))

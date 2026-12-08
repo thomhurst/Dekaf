@@ -643,30 +643,33 @@ public sealed class ConsumerOptions
         get; init;
     }
 
+    internal const int DefaultQueuedMinMessages = 100000;
+
     /// <summary>
-    /// Minimum number of messages to prefetch per partition.
-    /// The consumer will attempt to keep at least this many messages buffered.
-    /// Set to 1 to disable prefetching (fetch on demand). Default is 100000.
+    /// Turns prefetching on or off: 1 turns it off (fetch on demand), and every higher value turns it on.
+    /// Default is 100000 (prefetching on).
     /// </summary>
     /// <remarks>
     /// <para>
-    /// When prefetching is enabled (value > 1), the consumer fetches messages in the background
+    /// The value is not a message count: 2 and 100000 behave the same. This differs from librdkafka,
+    /// where <c>queued.min.messages</c> limits how many messages are queued per partition.
+    /// </para>
+    /// <para>
+    /// When prefetching is on, the consumer fetches messages in the background
     /// to reduce latency when calling <c>ConsumeAsync</c>. This significantly improves throughput
     /// but increases memory usage.
     /// </para>
     /// <para>
-    /// Memory usage is bounded by <see cref="QueuedMaxMessagesKbytes"/> (default: 64 MB).
-    /// To reduce memory usage, either lower this value or set <c>QueuedMinMessages</c> to 1.
+    /// To limit the memory that prefetched messages use, set <see cref="QueuedMaxMessagesKbytes"/>.
     /// </para>
     /// <para>
     /// <b>Breaking change:</b> Prior versions defaulted to 1 (prefetching disabled).
-    /// The new default of 100000 matches Confluent's <c>queued.min.messages</c> default.
     /// </para>
     /// </remarks>
     public int QueuedMinMessages
     {
         get; init;
-    } = 100000;
+    } = DefaultQueuedMinMessages;
 
     /// <summary>
     /// Maximum total size of prefetched messages in kilobytes.
