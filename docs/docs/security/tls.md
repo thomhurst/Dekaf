@@ -99,6 +99,10 @@ var producer = await Kafka.CreateProducer<string, string>()
     .BuildAsync();
 ```
 
+## Share Consumers
+
+The share consumer builder uses `WithTls()` and `WithTlsConfig(tlsConfig)` instead of `UseTls` and `UseMutualTls`. See [Connecting a share consumer with TLS and SASL](../consumer/share-consumers.md#connecting-with-tls-and-sasl).
+
 ## Common Configurations
 
 ### AWS MSK with IAM
