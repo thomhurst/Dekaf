@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Dekaf.Consumer;
 using Dekaf.Diagnostics;
 using Dekaf.Errors;
@@ -18,8 +19,9 @@ public sealed class ProducerPurgeIntegrationTests(ProducerHealthKafkaContainer k
     public async Task Purge_CompletesOnceAndProducerRemainsUsable(PurgeOptions options, CancellationToken cancellationToken)
     {
         string topic = await kafka.CreateTestTopicAsync();
+        var interceptor = new OutcomeRecordingInterceptor();
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
-            .WithBootstrapServers(kafka.BootstrapServers).WithAcks(Acks.All)
+            .WithBootstrapServers(kafka.BootstrapServers).WithAcks(Acks.All).AddInterceptor(interceptor)
             .WithIdempotence(true).WithConnectionsPerBroker(1).WithoutAdaptiveConnections().WithLinger(TimeSpan.FromSeconds(30))
             .WithBatchSize(1024 * 1024).WithDeliveryTimeout(TimeSpan.FromSeconds(60))
             .BuildAsync(cancellationToken);
@@ -43,8 +45,11 @@ public sealed class ProducerPurgeIntegrationTests(ProducerHealthKafkaContainer k
                 Interlocked.Increment(ref callbackCount);
                 callback.TrySetResult(exception);
             });
+            Task<RecordMetadata>? awaited = null;
             if (options != PurgeOptions.Queue)
             {
+                // Not in the queue case: an awaited append seals the batch, which then leaves the queue.
+                awaited = producer.ProduceAsync(topic, "purged", "purged", cancellationToken).AsTask();
                 flush = producer.FlushAsync(cancellationToken).AsTask();
                 await TestWait.WaitForConditionAsync(
                     () => Task.FromResult(status.GetStatus()),
@@ -67,6 +72,12 @@ public sealed class ProducerPurgeIntegrationTests(ProducerHealthKafkaContainer k
             await Assert.That(failure).IsTypeOf<ProduceException>();
             await Assert.That(((ProduceException)failure!).Kind).IsEqualTo(ProduceErrorKind.Purged);
             await Assert.That(Volatile.Read(ref callbackCount)).IsEqualTo(1);
+            if (awaited is not null)
+            {
+                ProduceException? awaitedFailure = await Assert.ThrowsAsync<ProduceException>(async () => await awaited);
+                await Assert.That(interceptor.Outcomes.Count).IsEqualTo(2);
+                await Assert.That(interceptor.Outcomes.Last()).IsSameReferenceAs(awaitedFailure);
+            }
         }
         finally
         {
@@ -86,6 +97,13 @@ public sealed class ProducerPurgeIntegrationTests(ProducerHealthKafkaContainer k
             TimeSpan.FromSeconds(10), description: "purged producer releases its reservations");
         await Assert.That(Volatile.Read(ref callbackCount)).IsEqualTo(1);
 
+        // Warmup, the purged awaited record and "after": the late response is not reported (#4668).
+        int purgedAwaitedCount = options == PurgeOptions.Queue ? 0 : 1;
+        await TestWait.WaitForConditionAsync(() => interceptor.Outcomes.Count >= 2 + purgedAwaitedCount,
+            TimeSpan.FromSeconds(10), description: "interceptor sees the last acknowledgement");
+        await Assert.That(interceptor.Outcomes.Count).IsEqualTo(2 + purgedAwaitedCount);
+        await Assert.That(interceptor.Outcomes.Count(static outcome => outcome is not null)).IsEqualTo(purgedAwaitedCount);
+
         await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers).WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .BuildAsync(cancellationToken);
@@ -102,6 +120,24 @@ public sealed class ProducerPurgeIntegrationTests(ProducerHealthKafkaContainer k
         if (options == PurgeOptions.Queue)
         {
             await Assert.That(values).IsEquivalentTo(["warmup", "after"]);
+        }
+    }
+
+    private sealed class OutcomeRecordingInterceptor : IProducerInterceptor<string, string>
+    {
+        public ConcurrentQueue<Exception?> Outcomes
+        {
+            get;
+        } = new();
+
+        public ProducerMessage<string, string> OnSend(ProducerMessage<string, string> message)
+        {
+            return message;
+        }
+
+        public void OnAcknowledgement(RecordMetadata metadata, Exception? exception)
+        {
+            Outcomes.Enqueue(exception);
         }
     }
 }

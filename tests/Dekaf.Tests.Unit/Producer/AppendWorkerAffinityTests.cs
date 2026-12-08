@@ -394,9 +394,11 @@ public class AppendWorkerAffinityTests
             callback: null,
             CancellationToken.None).AsTask();
 
-        accumulator.Purge(
-            PurgeOptions.Queue,
-            new Dekaf.Errors.ProduceException(Dekaf.Errors.ProduceErrorKind.Purged, "purged"));
+        var purged = new Dekaf.Errors.ProduceException(Dekaf.Errors.ProduceErrorKind.Purged, "purged");
+        var acknowledged = new System.Collections.Concurrent.ConcurrentQueue<(TopicPartition, int, Exception?)>();
+        accumulator.OnRecordsFailed = (partition, _, _, count, exception) =>
+            acknowledged.Enqueue((partition, count, exception));
+        accumulator.Purge(PurgeOptions.Queue, purged);
 
         foreach (Task<RecordMetadata> task in new[] { buffered, blocked, queued })
         {
@@ -408,6 +410,11 @@ public class AppendWorkerAffinityTests
         Dekaf.Errors.ProduceException? deferredException = await Assert.That(async () => await deferred.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken))
             .Throws<Dekaf.Errors.ProduceException>();
         await Assert.That(deferredException!.Kind).IsEqualTo(Dekaf.Errors.ProduceErrorKind.Purged);
+
+        // One report for each awaited record (#4668), wherever it waited. The worker handles the
+        // deferred append last, so every report has been made.
+        await Assert.That(acknowledged).IsEquivalentTo(
+            Enumerable.Repeat((tp, 1, (Exception?)purged), 3));
 
         await Assert.That(HasBatchForPartition(deques, tp)).IsFalse();
         await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);

@@ -27,7 +27,7 @@ public sealed class ProducerUnknownPartitionTests
         await using var pool = new ValueTaskSourcePool<RecordMetadata>();
         await using MetadataManager metadata = CreateMetadata(partitionCount: 1);
         var acknowledged = new List<(TopicPartition Partition, long Offset, int Count, Exception? Exception)>();
-        accumulator.OnUnsentBatchExpired = (partition, offset, _, count, exception) =>
+        accumulator.OnRecordsFailed = (partition, offset, _, count, exception) =>
             acknowledged.Add((partition, offset, count, exception));
 
         // The first append seals its batch. The second batch is sealed when the third record does

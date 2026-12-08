@@ -143,10 +143,15 @@ public sealed class RecordMetadataTimestampTests : ScriptedProduceResponseFixtur
         }
     }
 
+    /// <summary>
+    /// A purge reports the records to the interceptors, so a response that arrives later does not (#4668).
+    /// </summary>
     [Test]
     [Timeout(30_000)]
-    public async Task PurgedBatch_LaterAcknowledged_StillReportsItsAwaitedRecordsOnce(
-        CancellationToken cancellationToken)
+    [Arguments(ErrorCode.None)]
+    [Arguments(ErrorCode.InvalidRecord)]
+    public async Task PurgedBatch_LaterResponse_ReportsOnlyThePurge(
+        ErrorCode responseError, CancellationToken cancellationToken)
     {
         var options = new ProducerOptions
         {
@@ -157,13 +162,14 @@ public sealed class RecordMetadataTimestampTests : ScriptedProduceResponseFixtur
         };
         var accumulator = new RecordAccumulator(options);
         var sourcePool = new ValueTaskSourcePool<RecordMetadata>();
-        (ReadyBatch batch, ValueTask<RecordMetadata>?[] awaited, _) = CreateBatch(options, sourcePool);
+        var purged = new ProduceException(ProduceErrorKind.Purged, "purged");
+        int purgedCount = 0;
         var connection = new TestKafkaConnection
         {
             SendProducePipelinedAfterWrite = () =>
             {
-                // The purge wins while the request is in flight, then the broker acknowledges it.
-                batch.Fail(new ProduceException(ProduceErrorKind.Purged, "purged"));
+                // The purge wins while the request is in flight, then the broker responds.
+                purgedCount = accumulator.Purge(PurgeOptions.InFlight, purged);
                 return new ValueTask<Task<ProduceResponse>>(Task.FromResult(new ProduceResponse
                 {
                     TopicCount = 1,
@@ -178,8 +184,8 @@ public sealed class RecordMetadataTimestampTests : ScriptedProduceResponseFixtur
                                 new ProduceResponsePartitionData
                                 {
                                     Index = 0,
-                                    ErrorCode = ErrorCode.None,
-                                    BaseOffset = 70,
+                                    ErrorCode = responseError,
+                                    BaseOffset = responseError == ErrorCode.None ? 70 : -1,
                                     LogAppendTimeMs = AppendTimeMs
                                 }
                             ]
@@ -193,27 +199,34 @@ public sealed class RecordMetadataTimestampTests : ScriptedProduceResponseFixtur
         connectionPool.GetConnectionByIndexAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(connection);
 
-        var acknowledged = new ConcurrentQueue<(long Offset, long TimestampMs, int Count)>();
-        var firstAcknowledged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var acknowledged = new ConcurrentQueue<(long Offset, int Count, Exception? Exception)>();
+
+        void OnAcknowledgement(
+            TopicPartition partition, long offset, DateTimeOffset timestamp, int count, Exception? exception)
+        {
+            acknowledged.Enqueue((offset, count, exception));
+        }
+
+        accumulator.OnRecordsFailed = OnAcknowledgement;
         BrokerSender sender = CreateSender(
-            connectionPool, options, accumulator,
-            onAcknowledgement: (_, offset, timestamp, count, _) =>
-            {
-                acknowledged.Enqueue((offset, timestamp.ToUnixTimeMilliseconds(), count));
-                firstAcknowledged.TrySetResult();
-            });
+            connectionPool, options, accumulator, onAcknowledgement: OnAcknowledgement);
 
         try
         {
-            batch.TrySetMemoryReleased();
-            batch.MarkPreSerialized();
-            sender.Enqueue(batch);
-            await firstAcknowledged.Task.WaitAsync(cancellationToken);
+            PooledValueTaskSource<RecordMetadata> source = sourcePool.Rent();
+            ValueTask<RecordMetadata> produce = source.Task;
+            await accumulator.AppendAsync(
+                Topic, partition: 0, timestamp: 1_000, PooledMemory.Null, PooledMemory.Null,
+                headers: null, headerCount: 0, source, callback: null, cancellationToken);
+            await accumulator.ExpireLingerAsync(cancellationToken);
+            await Assert.That(accumulator.TryDrainBatch(out ReadyBatch? batch)).IsTrue();
+            sender.Enqueue(batch!);
 
-            foreach (int i in (int[])[0, 3, 5])
-            {
-                await Assert.That(async () => await awaited[i]!.Value).Throws<ProduceException>();
-            }
+            await Assert.That(async () => await produce).Throws<ProduceException>();
+
+            // The sender returns the batch once it has processed the response.
+            await TestWait.UntilAsync(
+                () => batch!.IsReturnedToPool, cancellationToken, TimeSpan.FromMilliseconds(1));
         }
         finally
         {
@@ -222,7 +235,8 @@ public sealed class RecordMetadataTimestampTests : ScriptedProduceResponseFixtur
             await sourcePool.DisposeAsync();
         }
 
-        await Assert.That(acknowledged).IsEquivalentTo([(70L, AppendTimeMs, 3)]);
+        await Assert.That(purgedCount).IsEqualTo(1);
+        await Assert.That(acknowledged).IsEquivalentTo([(-1L, 1, (Exception?)purged)]);
     }
 
     [Test]
