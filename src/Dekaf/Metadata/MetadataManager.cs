@@ -2543,7 +2543,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
     private async Task BackgroundRefreshLoopAsync(CancellationToken cancellationToken)
     {
         int consecutiveFailures = 0;
-        LogBackgroundRefreshStarted((int)_options.MetadataRefreshInterval.TotalMilliseconds);
+        LogBackgroundRefreshStarted((long)_options.MetadataRefreshInterval.TotalMilliseconds);
 
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -2774,7 +2774,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
     private partial void LogMetadataRefreshSkippedCacheHit();
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Background metadata refresh loop started with interval {IntervalMs}ms")]
-    private partial void LogBackgroundRefreshStarted(int intervalMs);
+    private partial void LogBackgroundRefreshStarted(long intervalMs);
 
     #endregion
 }

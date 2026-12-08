@@ -2,6 +2,31 @@ namespace Dekaf.Internal;
 
 internal static class ConnectionOptionValidation
 {
+    // The longest delay Task.Delay accepts. .NET Framework runs the .NET Standard build and has the lower limit.
+#if NETSTANDARD2_0
+    private const long MaxTaskDelayMilliseconds = int.MaxValue;
+#else
+    private const long MaxTaskDelayMilliseconds = uint.MaxValue - 1L;
+#endif
+
+    /// <summary>
+    /// Validates the interval that the background metadata refresh passes to <see cref="Task.Delay(TimeSpan)"/>,
+    /// which truncates it to whole milliseconds.
+    /// </summary>
+    public static TimeSpan ValidateMetadataMaxAge(TimeSpan interval, string paramName)
+    {
+        if (interval < TimeSpan.FromMilliseconds(1)
+            || interval.Ticks > MaxTaskDelayMilliseconds * TimeSpan.TicksPerMillisecond)
+        {
+            throw new ArgumentOutOfRangeException(
+                paramName,
+                interval,
+                $"Metadata max age must be between 1 and {MaxTaskDelayMilliseconds} milliseconds");
+        }
+
+        return interval;
+    }
+
     public static TimeSpan ValidatePositiveTimeout(TimeSpan timeout, string paramName, string message)
     {
         if (timeout <= TimeSpan.Zero)
