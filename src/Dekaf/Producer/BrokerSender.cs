@@ -7524,7 +7524,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     }
 
     /// <summary>
-    /// Completes a delivered batch, then reports its awaited records to the interceptors. When another
+    /// Completes a delivered batch, then reports its records to the interceptors. When another
     /// path (a purge, for example) failed the batch first, that path has reported them.
     /// </summary>
     private void CompleteSendAndAcknowledge(ReadyBatch batch, long baseOffset, DateTimeOffset? logAppendTime)
@@ -7535,64 +7535,69 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             return;
         }
 
-        // Interceptors run after the callers complete, when the sources that hold the timestamps can
-        // already be reused, so the batch copies the records first. Rented and returned on this thread.
-        int awaitedCount = batch.CompletionSourcesCount;
-        AcknowledgedRecord[] records = ArrayPool<AcknowledgedRecord>.Shared.Rent(awaitedCount);
+        // Interceptors run after the callers complete, when the batch has released the timestamps, so
+        // it copies them first. A LogAppendTime topic has one timestamp for the whole batch.
+        TopicPartition topicPartition = batch.TopicPartition;
+        int recordCount = batch.RecordCount;
+        if (logAppendTime is { } appendTime)
+        {
+            if (batch.TryCompleteSend(baseOffset, logAppendTime, recordTimestamps: default))
+            {
+                InvokeAcknowledgement(topicPartition, baseOffset, appendTime, recordCount);
+            }
+
+            return;
+        }
+
+        // Rented and returned on this thread.
+        long[] rented = ArrayPool<long>.Shared.Rent(recordCount);
         try
         {
-            TopicPartition topicPartition = batch.TopicPartition;
-            if (batch.TryCompleteSend(
-                    baseOffset, logAppendTime, records.AsSpan(0, awaitedCount), out int count))
+            Span<long> timestamps = rented.AsSpan(0, recordCount);
+            if (batch.TryCompleteSend(baseOffset, timestamp: null, timestamps))
             {
-                InvokeAcknowledgements(topicPartition, baseOffset, logAppendTime, records.AsSpan(0, count));
+                InvokeAcknowledgements(topicPartition, baseOffset, timestamps);
             }
         }
         finally
         {
-            ArrayPool<AcknowledgedRecord>.Shared.Return(records);
+            ArrayPool<long>.Shared.Return(rented);
         }
     }
 
-    /// <summary>
-    /// Makes one call for each run of adjacent records that share a timestamp. A batch without awaited
-    /// records gets one call with a count of 0, as it does when it fails.
-    /// </summary>
+    /// <summary>Makes one call for each run of adjacent records that share a timestamp.</summary>
     private void InvokeAcknowledgements(
-        TopicPartition topicPartition,
-        long baseOffset,
-        DateTimeOffset? logAppendTime,
-        ReadOnlySpan<AcknowledgedRecord> records)
+        TopicPartition topicPartition, long baseOffset, ReadOnlySpan<long> timestamps)
     {
         int start = 0;
-        do
+        while (start < timestamps.Length)
         {
-            AcknowledgedRecord first = records.IsEmpty ? default : records[start];
-            int end = Math.Min(start + 1, records.Length);
-            while (end < records.Length
-                && records[end].RecordIndex == first.RecordIndex + (end - start)
-                && (logAppendTime.HasValue || records[end].TimestampMs == first.TimestampMs))
+            int end = start + 1;
+            while (end < timestamps.Length && timestamps[end] == timestamps[start])
             {
                 end++;
             }
 
-            try
-            {
-                _onAcknowledgement!(
-                    topicPartition,
-                    baseOffset < 0 ? -1 : baseOffset + first.RecordIndex,
-                    logAppendTime ?? ReadyBatch.ToMetadataTimestamp(first.TimestampMs),
-                    end - start,
-                    null);
-            }
-            catch (Exception ackEx)
-            {
-                LogBatchCleanupStepFailed(ackEx, _brokerId);
-            }
-
+            InvokeAcknowledgement(
+                topicPartition,
+                baseOffset < 0 ? -1 : baseOffset + start,
+                ReadyBatch.ToMetadataTimestamp(timestamps[start]),
+                end - start);
             start = end;
         }
-        while (start < records.Length);
+    }
+
+    private void InvokeAcknowledgement(
+        TopicPartition topicPartition, long firstOffset, DateTimeOffset timestamp, int recordCount)
+    {
+        try
+        {
+            _onAcknowledgement!(topicPartition, firstOffset, timestamp, recordCount, null);
+        }
+        catch (Exception ackEx)
+        {
+            LogBatchCleanupStepFailed(ackEx, _brokerId);
+        }
     }
 
     private void FailBatch(ReadyBatch batch, Exception ex, bool sendCompletionClaimed)
@@ -7616,7 +7621,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     }
 
     /// <summary>
-    /// Fails the batch, then reports its awaited records to the interceptors with the exception they
+    /// Fails the batch, then reports its records to the interceptors with the exception they
     /// failed with (the failure report may replace <paramref name="ex"/>). Reports nothing when another
     /// path completed the batch first. Does not throw.
     /// </summary>
@@ -7624,7 +7629,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     {
         // Read first: once the batch has failed, another owner can recycle it.
         TopicPartition topicPartition = batch.TopicPartition;
-        int awaitedCount = batch.CompletionSourcesCount;
+        int recordCount = batch.RecordCount;
         Exception? deliveredException = ex;
         try
         {
@@ -7645,7 +7650,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         try
         {
             _onAcknowledgement?.Invoke(
-                topicPartition, -1, DateTimeOffset.UtcNow, awaitedCount, deliveredException);
+                topicPartition, -1, DateTimeOffset.UtcNow, recordCount, deliveredException);
         }
         catch (Exception ackEx)
         {
