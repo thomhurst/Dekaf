@@ -627,7 +627,7 @@ public sealed class InMemoryKafkaClusterTests
             cluster,
             new HeaderPresenceDeserializer(),
             router,
-            new InMemoryConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest });
+            new InMemoryConsumerOptions { GroupId = "group", AutoOffsetReset = AutoOffsetReset.Earliest });
 
         await producer.ProduceAsync(new ProducerMessage<string, string>
         {
@@ -666,7 +666,7 @@ public sealed class InMemoryKafkaClusterTests
             cluster,
             new AsyncStringDeserializer(),
             router,
-            new InMemoryConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest });
+            new InMemoryConsumerOptions { GroupId = "group", AutoOffsetReset = AutoOffsetReset.Earliest });
 
         await producer.ProduceAsync(new ProducerMessage<string, string>
         {
@@ -822,7 +822,7 @@ public sealed class InMemoryKafkaClusterTests
         var consumer = new InMemoryConsumer<string, string>(
             cluster,
             new InMemoryConsumerOptions { GroupId = "", AutoOffsetReset = AutoOffsetReset.Earliest });
-        consumer.Subscribe("orders");
+        consumer.Assign(new TopicPartition("orders", 0));
 
         // An empty GroupId means no group to auto-commit through, so the commit-mode guard
         // must not fire (a guard regression would surface InvalidOperationException here).

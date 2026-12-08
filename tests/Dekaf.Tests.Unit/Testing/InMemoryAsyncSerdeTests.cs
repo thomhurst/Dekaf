@@ -25,7 +25,7 @@ public sealed class InMemoryAsyncSerdeTests
         await using var producer = new InMemoryProducer<byte[], string>(cluster);
         await using var consumer = new InMemoryConsumer<ReadOnlyMemory<byte>, string>(
             cluster, new AsyncRawKeyDeserializer(), Serializers.String,
-            new InMemoryConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest });
+            new InMemoryConsumerOptions { GroupId = "group", AutoOffsetReset = AutoOffsetReset.Earliest });
         await producer.ProduceAsync("null-keys", null, "null");
         await producer.ProduceAsync("null-keys", [], "empty");
         consumer.Subscribe("null-keys");

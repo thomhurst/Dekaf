@@ -2100,6 +2100,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
     /// Subscribes the consumer to the specified topic when built.
     /// This is equivalent to calling Subscribe() on the built consumer.
     /// </summary>
+    /// <remarks>Requires <see cref="WithGroupId"/>. Without it, building the consumer throws <see cref="InvalidOperationException"/>.</remarks>
     /// <param name="topic">The topic to subscribe to.</param>
     public ConsumerBuilder<TKey, TValue> SubscribeTo(string topic)
     {
@@ -2112,6 +2113,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
     /// Subscribes the consumer to the specified topics when built.
     /// This is equivalent to calling Subscribe() on the built consumer.
     /// </summary>
+    /// <remarks>Requires <see cref="WithGroupId"/>. Without it, building the consumer throws <see cref="InvalidOperationException"/>.</remarks>
     /// <param name="topics">The topics to subscribe to.</param>
     public ConsumerBuilder<TKey, TValue> SubscribeTo(params string[] topics)
     {
@@ -3782,6 +3784,11 @@ public sealed class ConsumerBuilder<TKey, TValue>
         if (_topicPatternToSubscribe is not null && string.IsNullOrWhiteSpace(_groupId))
         {
             throw new InvalidOperationException("SubscribeToPattern requires WithGroupId(...) to be called before Build().");
+        }
+
+        if (_topicsToSubscribe.Count > 0)
+        {
+            SubscriptionGroupValidator.ThrowIfNoGroup(_groupId);
         }
 
         if (_keyDeserializer is not null && _asyncKeyDeserializer is not null)

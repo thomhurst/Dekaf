@@ -142,6 +142,7 @@ public sealed class ConsumerBuilderTests
     {
         await using Dekaf.Consumer.IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
+            .WithGroupId("test-group")
             .SubscribeTo("test-topic")
             .Build();
 
@@ -153,6 +154,7 @@ public sealed class ConsumerBuilderTests
     {
         await using Dekaf.Consumer.IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
+            .WithGroupId("test-group")
             .SubscribeTo("topic-a", "topic-b")
             .Build();
 

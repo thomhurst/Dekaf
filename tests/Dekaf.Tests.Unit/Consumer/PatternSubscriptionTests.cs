@@ -53,10 +53,40 @@ public sealed class PatternSubscriptionTests
     }
 
     [Test]
+    [Arguments(null, false)]
+    [Arguments(null, true)]
+    [Arguments("", false)]
+    [Arguments("", true)]
+    public async Task Subscribe_WithoutGroupId_ThrowsAndKeepsAssignment(string? groupId, bool useFilter)
+    {
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers("localhost:9092");
+        if (groupId is not null)
+        {
+            builder.WithGroupId(groupId);
+        }
+
+        await using Dekaf.Consumer.IKafkaConsumer<string, string> consumer = builder.Build();
+        var partition = new TopicPartition("topic-a", 0);
+        consumer.Partitions.Assign(partition);
+
+        Action act = useFilter
+            ? () => consumer.Subscribe(static _ => true)
+            : () => consumer.Subscribe("topic-a");
+
+        InvalidOperationException? exception = await Assert.That(act).Throws<InvalidOperationException>();
+        await Assert.That(exception!.Message).Contains("WithGroupId");
+        await Assert.That(exception.Message).Contains("Assign");
+        await Assert.That(consumer.Subscription.Count).IsEqualTo(0);
+        await Assert.That(consumer.Assignment).Contains(partition);
+    }
+
+    [Test]
     public async Task Subscribe_WithFilter_ClearsExistingSubscription()
     {
         await using Dekaf.Consumer.IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
+            .WithGroupId("test-group")
             .Build();
 
         // Subscribe to explicit topics first
@@ -121,6 +151,7 @@ public sealed class PatternSubscriptionTests
     {
         await using Dekaf.Consumer.IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
+            .WithGroupId("test-group")
             .Build();
 
         // Subscribe with filter first
@@ -137,6 +168,7 @@ public sealed class PatternSubscriptionTests
     {
         await using Dekaf.Consumer.IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
+            .WithGroupId("test-group")
             .Build();
 
         // Subscribe with filter
@@ -154,6 +186,7 @@ public sealed class PatternSubscriptionTests
     {
         await using Dekaf.Consumer.IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
+            .WithGroupId("test-group")
             .Build();
 
         // Assign partitions first
@@ -170,6 +203,7 @@ public sealed class PatternSubscriptionTests
     {
         await using Dekaf.Consumer.IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
+            .WithGroupId("test-group")
             .Build();
 
         consumer.Subscribe(topic => topic.Contains("test", StringComparison.Ordinal));

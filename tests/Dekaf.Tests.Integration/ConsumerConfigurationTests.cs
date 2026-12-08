@@ -219,6 +219,37 @@ public sealed class ConsumerConfigurationTests(KafkaTestContainer kafka) : Kafka
     }
 
     [Test]
+    public async Task Consumer_SubscribeWithoutGroup_ThrowsAndCanStillAssign()
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+        await producer.ProduceAsync(topic, "key", "value");
+
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+
+        await Assert.That(() => consumer.Subscribe(topic))
+            .Throws<InvalidOperationException>()
+            .And.HasMessageContaining("WithGroupId");
+        await Assert.That(() => consumer.Subscribe(name => name == topic))
+            .Throws<InvalidOperationException>()
+            .And.HasMessageContaining("WithGroupId");
+
+        consumer.Assign(new TopicPartition(topic, 0));
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30));
+
+        await Assert.That(result).IsNotNull();
+        await Assert.That(result!.Value.Value).IsEqualTo("value");
+    }
+
+    [Test]
     public async Task Consumer_SubscribeThenAssign_BufferedConsumeRecordsGroupPoll()
     {
         string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);

@@ -9,12 +9,13 @@ namespace Dekaf.Tests.Unit.Consumer;
 /// </summary>
 public class IncrementalAssignmentTests
 {
-    private static ConsumerOptions CreateTestOptions()
+    private static ConsumerOptions CreateTestOptions(string? groupId = null)
     {
         return new()
         {
             BootstrapServers = ["localhost:9092"],
-            ClientId = "test-consumer"
+            ClientId = "test-consumer",
+            GroupId = groupId
         };
     }
 
@@ -73,7 +74,7 @@ public class IncrementalAssignmentTests
     {
         // Arrange
         await using var consumer = new KafkaConsumer<string, string>(
-            CreateTestOptions(),
+            CreateTestOptions("test-group"),
             Serializers.String,
             Serializers.String);
 
@@ -446,7 +447,7 @@ public class IncrementalAssignmentTests
     public async Task IncrementalUnassign_WhileSubscribedToTopics_ThrowsAndKeepsSubscription()
     {
         await using var consumer = new KafkaConsumer<string, string>(
-            CreateTestOptions(),
+            CreateTestOptions("test-group"),
             Serializers.String,
             Serializers.String);
 
@@ -461,7 +462,7 @@ public class IncrementalAssignmentTests
     public async Task IncrementalUnassign_WhileSubscribedWithTopicFilter_Throws()
     {
         await using var consumer = new KafkaConsumer<string, string>(
-            CreateTestOptions(),
+            CreateTestOptions("test-group"),
             Serializers.String,
             Serializers.String);
 
@@ -475,7 +476,7 @@ public class IncrementalAssignmentTests
     public async Task IncrementalUnassign_AfterUnsubscribe_RemovesManualPartitions()
     {
         await using var consumer = new KafkaConsumer<string, string>(
-            CreateTestOptions(),
+            CreateTestOptions("test-group"),
             Serializers.String,
             Serializers.String);
 
@@ -494,7 +495,8 @@ public class IncrementalAssignmentTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("topic1", partitionCount: 2);
-        await using var consumer = new InMemoryConsumer<string, string>(cluster);
+        await using var consumer = new InMemoryConsumer<string, string>(
+            cluster, new InMemoryConsumerOptions { GroupId = "test-group" });
 
         consumer.Subscribe("topic1");
         consumer.IncrementalAssign([new TopicPartitionOffset("topic1", 0, 0)]);
@@ -507,7 +509,8 @@ public class IncrementalAssignmentTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("topic1", partitionCount: 2);
-        await using var consumer = new InMemoryConsumer<string, string>(cluster);
+        await using var consumer = new InMemoryConsumer<string, string>(
+            cluster, new InMemoryConsumerOptions { GroupId = "test-group" });
 
         consumer.Subscribe("topic1");
 
@@ -521,7 +524,8 @@ public class IncrementalAssignmentTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("topic1", partitionCount: 2);
-        await using var consumer = new InMemoryConsumer<string, string>(cluster);
+        await using var consumer = new InMemoryConsumer<string, string>(
+            cluster, new InMemoryConsumerOptions { GroupId = "test-group" });
 
         consumer.Subscribe(topic => topic.StartsWith("missing", StringComparison.Ordinal));
 

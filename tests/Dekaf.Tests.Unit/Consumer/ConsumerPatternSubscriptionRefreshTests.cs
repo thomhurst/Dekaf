@@ -189,6 +189,7 @@ public sealed class ConsumerPatternSubscriptionRefreshTests
             {
                 BootstrapServers = ["localhost:9092"],
                 ClientId = "test-consumer",
+                GroupId = "test-group",
                 RetryBackoffMs = 1,
                 RetryBackoffMaxMs = 1
             },

@@ -36,7 +36,7 @@ await using var consumer = await kafka.CreateConsumer<string, string>("my-consum
 
 ## Subscribing to Topics
 
-Before consuming, subscribe to one or more topics:
+Before consuming, subscribe to one or more topics. Subscribing requires a group ID, because the consumer group assigns the partitions. Without `WithGroupId(...)`, `Subscribe` throws `InvalidOperationException`, and so does building a consumer that uses `SubscribeTo`. To read partitions without a group, use [manual assignment](./manual-assignment.md).
 
 ```csharp
 using Dekaf;

@@ -202,7 +202,7 @@ public sealed class InMemoryConsumerFetchControlTests
         var cluster = new InMemoryKafkaCluster();
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await ProduceAsync(producer, "first", "second");
-        await using var consumer = new InMemoryConsumer<string, string>(cluster, CreateOptions());
+        await using var consumer = new InMemoryConsumer<string, string>(cluster, CreateOptions("group"));
         consumer.Assign(s_partition);
         var start = new TopicPartitionOffset(Topic, 0, 0);
 

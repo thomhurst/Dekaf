@@ -530,6 +530,7 @@ public sealed class InMemoryProducerFaultTests
             cluster,
             new InMemoryConsumerOptions
             {
+                GroupId = "group",
                 AutoOffsetReset = AutoOffsetReset.Earliest,
                 IsolationLevel = IsolationLevel.ReadCommitted
             });

@@ -20,15 +20,9 @@ public sealed class InMemoryConsumerResubscribeTests
     public async Task SubscribeAgain_ContinuesAfterTheLastReturnedRecord(
         [Matrix(AutoOffsetReset.Earliest, AutoOffsetReset.Latest)] AutoOffsetReset reset,
         [Matrix(OffsetCommitMode.Manual, OffsetCommitMode.Auto)] OffsetCommitMode commitMode,
-        [Matrix("Same", "Added", "Filter", "Pattern", "Assign")] string second,
-        [Matrix(false, true)] bool grouped)
+        [Matrix("Same", "Added", "Filter", "Pattern", "Assign")] string second)
     {
-        if (second == "Pattern" && !grouped)
-        {
-            return;
-        }
-
-        (InMemoryKafkaCluster cluster, InMemoryConsumer<string, string> consumer) = await CreateAsync(reset, commitMode, grouped);
+        (InMemoryKafkaCluster cluster, InMemoryConsumer<string, string> consumer) = await CreateAsync(reset, commitMode);
         await using InMemoryConsumer<string, string> _ = consumer;
         await Assert.That(await ReadAsync(consumer, 2)).IsEquivalentTo(s_firstValues);
 
@@ -54,11 +48,8 @@ public sealed class InMemoryConsumerResubscribeTests
         await Assert.That(consumer.GetPosition(s_a)).IsEqualTo(2);
         string[] values = await ReadAsync(consumer, 10);
         await Assert.That(values.Where(static value => value[0] == 'a').ToArray()).IsEquivalentTo(s_remainingValues);
-        if (grouped)
-        {
-            await consumer.CommitAsync();
-            await Assert.That(cluster.GetCommittedOffset(Group, s_a)).IsEqualTo(5);
-        }
+        await consumer.CommitAsync();
+        await Assert.That(cluster.GetCommittedOffset(Group, s_a)).IsEqualTo(5);
     }
 
     [Test]
@@ -67,7 +58,7 @@ public sealed class InMemoryConsumerResubscribeTests
     public async Task SubscribeAgain_TopicRemoved_ReturnsNoMoreOfItsRecords(OffsetCommitMode commitMode)
     {
         (InMemoryKafkaCluster cluster, InMemoryConsumer<string, string> consumer) =
-            await CreateAsync(AutoOffsetReset.Earliest, commitMode, grouped: true);
+            await CreateAsync(AutoOffsetReset.Earliest, commitMode);
         await using InMemoryConsumer<string, string> _ = consumer;
         // The second read proves the first record processed.
         await Assert.That(await ReadAsync(consumer, 2)).Count().IsEqualTo(2);
@@ -83,7 +74,7 @@ public sealed class InMemoryConsumerResubscribeTests
     public async Task SubscribeAgain_KeepsStoredOffsetAndPause()
     {
         (InMemoryKafkaCluster cluster, InMemoryConsumer<string, string> consumer) =
-            await CreateAsync(AutoOffsetReset.Earliest, OffsetCommitMode.Manual, grouped: true);
+            await CreateAsync(AutoOffsetReset.Earliest, OffsetCommitMode.Manual);
         await using InMemoryConsumer<string, string> _ = consumer;
         consumer.StoreOffset(new TopicPartitionOffset("a", 0, 3));
         consumer.Pause(s_a);
@@ -97,15 +88,14 @@ public sealed class InMemoryConsumerResubscribeTests
 
     private static async Task<(InMemoryKafkaCluster Cluster, InMemoryConsumer<string, string> Consumer)> CreateAsync(
         AutoOffsetReset reset,
-        OffsetCommitMode commitMode,
-        bool grouped)
+        OffsetCommitMode commitMode)
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("a", 1);
         cluster.CreateTopic("b", 1);
         var consumer = new InMemoryConsumer<string, string>(cluster, new InMemoryConsumerOptions
         {
-            GroupId = grouped ? Group : null,
+            GroupId = Group,
             AutoOffsetReset = reset,
             OffsetCommitMode = commitMode
         });

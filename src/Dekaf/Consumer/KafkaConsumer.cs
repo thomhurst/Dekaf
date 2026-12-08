@@ -3259,6 +3259,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     public void Subscribe(params string[] topics)
     {
         ThrowIfClosed();
+        SubscriptionGroupValidator.ThrowIfNoGroup(_options.GroupId);
+
         bool wasSubscribed = IsGroupSubscribed;
         _coordinator?.ResumeGroupMembership();
         _topicFilter = null;
@@ -3276,6 +3278,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         ThrowIfClosed();
         ArgumentNullException.ThrowIfNull(topicFilter);
+        SubscriptionGroupValidator.ThrowIfNoGroup(_options.GroupId);
 
         bool wasSubscribed = IsGroupSubscribed;
         _coordinator?.ResumeGroupMembership();
