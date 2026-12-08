@@ -1989,9 +1989,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     // consumed one. Kept with that position (see FetchedLeaderEpoch) so an epoch recorded for
     // another position is never paired with the current one.
     private readonly ConcurrentDictionary<TopicPartition, FetchedLeaderEpoch> _lastFetchedLeaderEpochs = new();
-    // OffsetFetch snapshots must not replace commits that complete after the request starts.
-    private readonly ConcurrentDictionary<TopicPartition, CommittedOffsetCacheEntry> _committed = new();
-    private long _committedOffsetGeneration;
     // Position initialization leaves a partition without a position while its committed offset
     // cannot be read yet (a pending transaction's offsets, or a lookup that kept failing for a
     // retriable reason). Monotonic time at which a poll retries it (0 = nothing deferred), and how many
@@ -2432,8 +2429,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         int ReplicaId,
         DateTimeOffset MetadataLastRefreshed,
         long ExpiresAtTimestamp);
-
-    private readonly record struct CommittedOffsetCacheEntry(long Offset, long Generation);
 
     public KafkaConsumer(
         ConsumerOptions options,
@@ -7568,10 +7563,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         StoredOffsetSlot? countedSlot = null,
         long storeCount = -1)
     {
-        _ = TryCacheCommittedOffset(
-            partition,
-            committedOffset,
-            Interlocked.Increment(ref _committedOffsetGeneration));
         if (_storedOffsetSlots.TryGetValue(partition, out StoredOffsetSlot? slot))
         {
             // A count belongs to the slot it was read from: the partition's slot is replaced when
@@ -10793,37 +10784,21 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     public async ValueTask<long?> GetCommittedOffsetAsync(TopicPartition partition, CancellationToken cancellationToken = default)
     {
-        if (_committed.TryGetValue(partition, out CommittedOffsetCacheEntry cached))
-        {
-            return cached.Offset;
-        }
-
         if (_coordinator is null)
         {
             return null;
         }
 
-        long cacheGeneration = Interlocked.Increment(ref _committedOffsetGeneration);
         using var apiTimeout = new ApiTimeoutScope(_options.DefaultApiTimeoutMs, cancellationToken);
         try
         {
             IReadOnlyDictionary<TopicPartition, TopicPartitionOffset> offsets = await _coordinator.FetchOffsetsAsync([partition], apiTimeout.Token).ConfigureAwait(false);
-            if (offsets.TryGetValue(partition, out TopicPartitionOffset committedOffset))
-            {
-                if (TryCacheCommittedOffset(partition, committedOffset.Offset, cacheGeneration))
-                {
-                    TrySeedLeaderEpochFromCommittedLookup(partition, committedOffset.LeaderEpoch);
-                }
-
-                return committedOffset.Offset;
-            }
+            return offsets.TryGetValue(partition, out TopicPartitionOffset committedOffset) ? committedOffset.Offset : null;
         }
         catch (OperationCanceledException ex) when (apiTimeout.DefaultTimeoutExpired)
         {
             throw apiTimeout.CreateTimeoutException(nameof(GetCommittedOffsetAsync), ex);
         }
-
-        return null;
     }
 
     public async ValueTask<IReadOnlyDictionary<TopicPartition, TopicPartitionOffset>> GetCommittedOffsetsAsync(
@@ -10837,70 +10812,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return new Dictionary<TopicPartition, TopicPartitionOffset>();
         }
 
-        long cacheGeneration = Interlocked.Increment(ref _committedOffsetGeneration);
         using var apiTimeout = new ApiTimeoutScope(_options.DefaultApiTimeoutMs, cancellationToken);
         try
         {
-            IReadOnlyDictionary<TopicPartition, TopicPartitionOffset> offsets = await _coordinator.FetchOffsetsAsync(partitions, apiTimeout.Token).ConfigureAwait(false);
-            foreach (TopicPartition partition in partitions)
-            {
-                if (offsets.TryGetValue(partition, out TopicPartitionOffset committedOffset))
-                {
-                    if (TryCacheCommittedOffset(partition, committedOffset.Offset, cacheGeneration))
-                    {
-                        TrySeedLeaderEpochFromCommittedLookup(partition, committedOffset.LeaderEpoch);
-                    }
-                }
-                else
-                {
-                    RemoveCachedCommittedOffset(partition, cacheGeneration);
-                }
-            }
-
-            return offsets;
+            return await _coordinator.FetchOffsetsAsync(partitions, apiTimeout.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException ex) when (apiTimeout.DefaultTimeoutExpired)
         {
             throw apiTimeout.CreateTimeoutException(nameof(GetCommittedOffsetsAsync), ex);
-        }
-    }
-
-    // Fetch candidates carry their request-start generation. A later commit has a newer
-    // generation and wins the dictionary CAS regardless of continuation scheduling.
-    private bool TryCacheCommittedOffset(
-        TopicPartition partition,
-        long committedOffset,
-        long generation)
-    {
-        var candidate = new CommittedOffsetCacheEntry(committedOffset, generation);
-        CommittedOffsetCacheEntry published = _committed.AddOrUpdate(
-            partition,
-            static (_, candidate) => candidate,
-            static (_, current, candidate) =>
-                current.Generation > candidate.Generation ? current : candidate,
-            candidate);
-        return published.Generation == generation;
-    }
-
-    private void TrySeedLeaderEpochFromCommittedLookup(TopicPartition partition, int leaderEpoch)
-    {
-        if (leaderEpoch < 0 || _fetchPositions.ContainsKey(partition))
-        {
-            return;
-        }
-
-        _lastConsumedLeaderEpochs.TryAdd(partition, leaderEpoch);
-    }
-
-    private void RemoveCachedCommittedOffset(TopicPartition partition, long generation)
-    {
-        while (_committed.TryGetValue(partition, out CommittedOffsetCacheEntry cached))
-        {
-            if (cached.Generation > generation ||
-                _committed.TryRemove(new KeyValuePair<TopicPartition, CommittedOffsetCacheEntry>(partition, cached)))
-            {
-                return;
-            }
         }
     }
 
@@ -11439,7 +11358,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             _minimumFetchBufferEpochsByPartition.TryRemove(partition, out _);
             _lastConsumedLeaderEpochs.TryRemove(partition, out _);
             _lastFetchedLeaderEpochs.TryRemove(partition, out _);
-            _committed.TryRemove(partition, out _);
             _lagEndOffsets.TryRemove(partition, out _);
             // IConsumerOffsets exposes the last cached broker watermarks even while
             // unassigned. A later assignment removes them before position reuse.
@@ -13982,10 +13900,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // committed. Manual assignment has no membership, so the fetch is sent as a non-member
         // and never rejoins (it runs under the assignment lock).
         IReadOnlyDictionary<TopicPartition, TopicPartitionOffset>? committedOffsets = null;
-        long cacheGeneration = 0L;
         if (_coordinator is { } coordinator)
         {
-            cacheGeneration = Interlocked.Increment(ref _committedOffsetGeneration);
             committedOffsets = await coordinator.FetchOffsetsAsync(
                     partitions,
                     rejoinOnMembershipLoss: false,
@@ -14020,7 +13936,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 offset = committedOffset.Offset;
                 leaderEpoch = committedOffset.LeaderEpoch;
-                _ = TryCacheCommittedOffset(partition, offset, cacheGeneration);
             }
             else if (_fetchPositions.ContainsKey(partition))
             {
@@ -14082,7 +13997,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         ConsumerCoordinator coordinator = _coordinator!;
         int initializationEpoch = Volatile.Read(ref _fetchBufferEpoch);
-        long cacheGeneration = Interlocked.Increment(ref _committedOffsetGeneration);
         List<TopicPartition>? initializedNewPartitions = null;
         try
         {
@@ -14143,11 +14057,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 bool hasCommittedOffset = committedOffsets is not null
                     && committedOffsets.TryGetValue(partition, out committedOffset)
                     && committedOffset.Offset >= 0;
-                // Cache broker knowledge even when an explicit seek wins the position race.
-                if (hasCommittedOffset)
-                {
-                    _ = TryCacheCommittedOffset(partition, committedOffset.Offset, cacheGeneration);
-                }
 
                 // Seek changes this partition's fetch epoch under the same lock. Do not replace
                 // a seek made during either the committed-offset fetch or the batched resets.
@@ -15262,7 +15171,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     {
                         ClearStoredOffset(partition);
                         _pendingRebalanceSeeks.TryRemove(partition, out _);
-                        _committed.TryRemove(partition, out _);
                         _lagEndOffsets.TryRemove(partition, out _);
                         _eofEmitted.TryRemove(partition, out _);
 
