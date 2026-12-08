@@ -1232,6 +1232,51 @@ public sealed partial class KafkaConsumerServiceTests
         await Assert.That(options.DrainOnShutdown).IsFalse();
     }
 
+    [Test]
+    [Arguments(0L)]
+    [Arguments(-1L)] // Timeout.InfiniteTimeSpan
+    [Arguments(30_000L)]
+    [Arguments(uint.MaxValue - 1L)]
+    public async Task StopAsync_ValidShutdownTimeout_CommitsOffsets(long milliseconds)
+    {
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
+        consumer.ConsumeAsync(Arg.Any<CancellationToken>())
+            .Returns(callInfo => WaitForCancellation(callInfo.ArgAt<CancellationToken>(0)));
+        consumer.ConsumeOneAsync(Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<ConsumeResult<string, string>?>((ConsumeResult<string, string>?)null));
+
+        await using var service = new TestConsumerService(
+            consumer,
+            ["topic-a"],
+            new KafkaConsumerServiceOptions { ShutdownTimeout = TimeSpan.FromMilliseconds(milliseconds) });
+
+        await service.StartAsync(CancellationToken.None);
+        await WaitForSubscribeAsync(consumer);
+        await service.StopAsync(CancellationToken.None);
+
+        await consumer.Received(1).CommitAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    [Arguments(-1L)] // One tick below zero, not Timeout.InfiniteTimeSpan
+    [Arguments(-30 * TimeSpan.TicksPerSecond)]
+    [Arguments(uint.MaxValue * TimeSpan.TicksPerMillisecond)]
+    [Arguments(60 * TimeSpan.TicksPerDay)]
+    [Arguments(long.MinValue)]
+    [Arguments(long.MaxValue)]
+    public async Task Constructor_InvalidShutdownTimeout_Throws(long ticks)
+    {
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
+
+        ArgumentOutOfRangeException? exception = await Assert.That(() => new TestConsumerService(
+                consumer,
+                ["topic-a"],
+                new KafkaConsumerServiceOptions { ShutdownTimeout = TimeSpan.FromTicks(ticks) }))
+            .Throws<ArgumentOutOfRangeException>();
+
+        await Assert.That(exception!.ParamName).Contains(nameof(KafkaConsumerServiceOptions.ShutdownTimeout));
+    }
+
     #endregion
 
     #region Disposal
