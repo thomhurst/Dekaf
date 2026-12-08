@@ -4,6 +4,7 @@ using Dekaf.Admin;
 using Dekaf.Consumer;
 using Dekaf.Networking;
 using Dekaf.Producer;
+using Dekaf.Security.Sasl;
 using Dekaf.Serialization;
 
 namespace Dekaf.Tests.Unit.Builder;
@@ -489,6 +490,72 @@ public sealed class ConnectionBuilderOptionsTests
     {
         await Assert.That(options.ReconnectBackoff).IsEqualTo(expected);
         await Assert.That(options.ReconnectBackoffMax).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task ShareConsumer_WithOAuthBearer_AfterTokenProvider_UsesConfig()
+    {
+        OAuthBearerConfig config = CreateOAuthBearerConfig();
+
+        await using Dekaf.ShareConsumer.IKafkaShareConsumer<string, string> consumer = Kafka.CreateShareConsumer<string, string>()
+            .WithBootstrapServers("localhost:9092")
+            .WithGroupId("group")
+            .WithOAuthBearerTokenProvider(GetUnusedOAuthTokenAsync)
+            .WithOAuthBearer(config)
+            .Build();
+
+        Dekaf.ShareConsumer.ShareConsumerOptions options = GetPrivateOptions<Dekaf.ShareConsumer.ShareConsumerOptions>(consumer);
+        await Assert.That(options.SaslMechanism).IsEqualTo(SaslMechanism.OAuthBearer);
+        await Assert.That(options.OAuthBearerConfig).IsSameReferenceAs(config);
+        object? configuredProvider = options.OAuthBearerTokenProvider;
+        await Assert.That(configuredProvider).IsNull();
+    }
+
+    [Test]
+    public async Task ShareConsumer_WithOAuthBearerTokenProvider_AfterConfig_UsesTokenProvider()
+    {
+        Func<CancellationToken, ValueTask<OAuthBearerToken>> provider = GetUnusedOAuthTokenAsync;
+
+        await using Dekaf.ShareConsumer.IKafkaShareConsumer<string, string> consumer = Kafka.CreateShareConsumer<string, string>()
+            .WithBootstrapServers("localhost:9092")
+            .WithGroupId("group")
+            .WithOAuthBearer(CreateOAuthBearerConfig())
+            .WithOAuthBearerTokenProvider(provider)
+            .Build();
+
+        Dekaf.ShareConsumer.ShareConsumerOptions options = GetPrivateOptions<Dekaf.ShareConsumer.ShareConsumerOptions>(consumer);
+        await Assert.That(options.SaslMechanism).IsEqualTo(SaslMechanism.OAuthBearer);
+        object? configuredProvider = options.OAuthBearerTokenProvider;
+        await Assert.That(configuredProvider).IsSameReferenceAs(provider);
+        await Assert.That(options.OAuthBearerConfig).IsNull();
+    }
+
+    [Test]
+    public async Task ShareConsumer_WithOAuthBearer_NullConfig_Throws()
+    {
+        await Assert.That(() => Kafka.CreateShareConsumer<string, string>().WithOAuthBearer(null!))
+            .Throws<ArgumentNullException>();
+    }
+
+    [Test]
+    public async Task ShareConsumer_WithOAuthBearerTokenProvider_NullProvider_Throws()
+    {
+        await Assert.That(() => Kafka.CreateShareConsumer<string, string>().WithOAuthBearerTokenProvider(null!))
+            .Throws<ArgumentNullException>();
+    }
+
+    private static OAuthBearerConfig CreateOAuthBearerConfig()
+    {
+        return new()
+        {
+            TokenEndpointUrl = "https://auth.example.test/token",
+            ClientId = "client"
+        };
+    }
+
+    private static ValueTask<OAuthBearerToken> GetUnusedOAuthTokenAsync(CancellationToken cancellationToken)
+    {
+        throw new InvalidOperationException("The builder must not request a token.");
     }
 
     private static ConnectionOptions GetConnectionOptions(object client)

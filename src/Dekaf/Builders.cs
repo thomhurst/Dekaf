@@ -4637,8 +4637,10 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
     public ShareConsumerBuilder<TKey, TValue> WithOAuthBearer(OAuthBearerConfig config)
     {
         ThrowIfClientOwnedConnectionSettings();
+        ArgumentNullException.ThrowIfNull(config);
         _saslMechanism = SaslMechanism.OAuthBearer;
         _oauthConfig = config;
+        _oauthTokenProvider = null;
         _saslScramTokenAuth = false;
         return this;
     }
@@ -4705,8 +4707,10 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
     public ShareConsumerBuilder<TKey, TValue> WithOAuthBearerTokenProvider(Func<CancellationToken, ValueTask<OAuthBearerToken>> provider)
     {
         ThrowIfClientOwnedConnectionSettings();
+        ArgumentNullException.ThrowIfNull(provider);
         _saslMechanism = SaslMechanism.OAuthBearer;
         _oauthTokenProvider = provider;
+        _oauthConfig = null;
         _saslScramTokenAuth = false;
         return this;
     }
