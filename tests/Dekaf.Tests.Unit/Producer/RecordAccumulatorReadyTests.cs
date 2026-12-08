@@ -1369,6 +1369,8 @@ public class RecordAccumulatorReadyTests
         var readyNodes2 = new HashSet<int>();
         accumulator.Ready(metadataManager, readyNodes2);
         await Assert.That(readyNodes2).Contains(1);
+
+        AccumulatorTestHelpers.PurgeUndelivered(accumulator);
     }
 
     [Test]
@@ -1418,6 +1420,8 @@ public class RecordAccumulatorReadyTests
             batchListPool);
 
         await Assert.That(drainResult[1]).Count().IsEqualTo(1);
+
+        AccumulatorTestHelpers.PurgeUndelivered(accumulator);
     }
 
     [Test]
@@ -1651,6 +1655,8 @@ public class RecordAccumulatorReadyTests
         var readyNodes2 = new HashSet<int>();
         accumulator.Ready(metadataManager, readyNodes2);
         await Assert.That(readyNodes2).Contains(1);
+
+        AccumulatorTestHelpers.PurgeUndelivered(accumulator);
     }
 
     [Test]
@@ -1717,6 +1723,7 @@ public class RecordAccumulatorReadyTests
         }
         finally
         {
+            AccumulatorTestHelpers.PurgeUndelivered(accumulator);
             await accumulator.DisposeAsync();
             await pool.DisposeAsync();
             await metadataManager.DisposeAsync();
@@ -1789,6 +1796,7 @@ public class RecordAccumulatorReadyTests
         }
         finally
         {
+            AccumulatorTestHelpers.PurgeUndelivered(accumulator);
             await accumulator.DisposeAsync();
             await pool.DisposeAsync();
             await metadataManager.DisposeAsync();
@@ -1846,6 +1854,7 @@ public class RecordAccumulatorReadyTests
         }
         finally
         {
+            AccumulatorTestHelpers.PurgeUndelivered(accumulator);
             await accumulator.DisposeAsync();
             await pool.DisposeAsync();
             await metadataManager.DisposeAsync();
@@ -1904,6 +1913,7 @@ public class RecordAccumulatorReadyTests
         }
         finally
         {
+            AccumulatorTestHelpers.PurgeUndelivered(accumulator);
             await accumulator.DisposeAsync();
             await pool.DisposeAsync();
             await metadataManager.DisposeAsync();
@@ -1939,6 +1949,7 @@ public class RecordAccumulatorReadyTests
         }
 
         batch.CompleteSend(0, DateTimeOffset.UtcNow);
+        accumulator.OnBatchExitsPipeline(batch);
         accumulator.ReturnReadyBatch(batch);
     }
 

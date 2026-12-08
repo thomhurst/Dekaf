@@ -201,6 +201,8 @@ public class RecordAccumulatorTests
         DateTimeOffset now = DateTimeOffset.UtcNow;
         firstBatch.CompleteSend(baseOffset: 0, now);
         secondBatch.CompleteSend(baseOffset: 1, now);
+
+        AccumulatorTestHelpers.PurgeUndelivered(accumulator);
     }
 
     [Test]
@@ -1879,6 +1881,8 @@ public class RecordAccumulatorTests
 
         firstBatch.CompleteSend(baseOffset: 0, DateTimeOffset.FromUnixTimeMilliseconds(timestamp));
         secondBatch.CompleteSend(baseOffset: 1, DateTimeOffset.FromUnixTimeMilliseconds(timestamp + 1));
+
+        AccumulatorTestHelpers.PurgeUndelivered(accumulator);
     }
 
     /// <summary>
@@ -1959,6 +1963,8 @@ public class RecordAccumulatorTests
             source.CopyTo(buffer, 0);
             return new PooledMemory(buffer, source.Length);
         }
+
+        AccumulatorTestHelpers.PurgeUndelivered(accumulator);
     }
 
     [Test]
@@ -2010,6 +2016,8 @@ public class RecordAccumulatorTests
             readyBatch.EncodedSize)).IsEqualTo(maxRequestSize);
 
         readyBatch.CompleteSend(baseOffset: 0, DateTimeOffset.FromUnixTimeMilliseconds(timestamp));
+
+        AccumulatorTestHelpers.PurgeUndelivered(accumulator);
     }
 
     [Test]
@@ -2287,6 +2295,8 @@ public class RecordAccumulatorTests
         await Assert.That(readyBatch!.RecordBatch.GetEncodedSize()).IsEqualTo(batchSize);
 
         readyBatch.CompleteSend(baseOffset: 0, DateTimeOffset.FromUnixTimeMilliseconds(timestamp));
+
+        AccumulatorTestHelpers.PurgeUndelivered(accumulator);
     }
 
     [Test]
@@ -2353,6 +2363,8 @@ public class RecordAccumulatorTests
         DateTimeOffset now = DateTimeOffset.UtcNow;
         firstBatch.CompleteSend(baseOffset: 0, now);
         secondBatch.CompleteSend(baseOffset: 1, now);
+
+        AccumulatorTestHelpers.PurgeUndelivered(accumulator);
     }
 
     [Test]
@@ -2466,6 +2478,8 @@ public class RecordAccumulatorTests
         await Assert.That(callbackMetadata.Partition).IsEqualTo(0);
         await Assert.That(callbackMetadata.Offset).IsEqualTo(42);
         await Assert.That(callbackMetadata.Timestamp).IsEqualTo(completedAt);
+
+        AccumulatorTestHelpers.PurgeUndelivered(accumulator);
     }
 
     [Test]
@@ -2864,6 +2878,7 @@ public class RecordAccumulatorTests
         }
         finally
         {
+            AccumulatorTestHelpers.PurgeUndelivered(accumulator);
             await accumulator.DisposeAsync();
             await pool.DisposeAsync();
         }
