@@ -52,6 +52,37 @@ public sealed partial class OffsetStoreTimingTests
 
     [Test]
     [MatrixDataSource]
+    public async Task RemovedPausedPartition_KeepsNoPositionOrStoredOffset(
+        [Matrix(OffsetCommitMode.Manual, OffsetCommitMode.Auto)] OffsetCommitMode commitMode,
+        [Matrix(false, true)] bool incremental)
+    {
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(commitMode);
+        EnqueueBufferedFetches(consumer, [BufferedFetch(1, 0, 3), BufferedFetch(0, 0, 2)]);
+        await Assert.That(await ReadOffsetsAsync(consumer, 2)).IsEquivalentTo(new long[] { 0, 1 });
+        // No read follows the pause, so the removal is the first to set the partition's fetch aside.
+        consumer.Pause(s_other);
+
+        if (incremental)
+        {
+            consumer.IncrementalUnassign([s_other]);
+        }
+        else
+        {
+            consumer.Assign(s_kept);
+        }
+
+        MarkManualAssignmentCurrent(consumer);
+
+        await Assert.That(consumer.Paused.Contains(s_other)).IsFalse();
+        await Assert.That(GetPositions(consumer).ContainsKey(s_other)).IsFalse();
+        await Assert.That(GetFetchPositions(consumer).ContainsKey(s_other)).IsFalse();
+        consumer.StageExplicitCommitOffsetsForTesting();
+        await Assert.That(GetDirtyStoredOffsets(consumer).ContainsKey(s_other)).IsFalse();
+        await Assert.That(await ReadOffsetsAsync(consumer, 2)).IsEquivalentTo(new long[] { 0, 1 });
+    }
+
+    [Test]
+    [MatrixDataSource]
     [Timeout(30_000)]
     public async Task Assign_InsideAStream_ContinuesTheStream(
         [Matrix(false, true)] bool pause,

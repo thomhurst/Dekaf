@@ -105,6 +105,21 @@ public sealed partial class ConsumerDirtyCommitTests
     }
 
     [Test]
+    public async Task SubscribeAgain_WithoutTopics_ClearsTheAssignment()
+    {
+        await using KafkaConsumer<string, string> consumer = CreateConsumer([], ErrorCode.None);
+        consumer.Subscribe("topic-a");
+        PublishInitializedAssignment(consumer, s_ownedP0);
+        consumer.Seek(new TopicPartitionOffset("topic-a", 0, 7));
+
+        consumer.Subscribe();
+
+        await Assert.That(consumer.Assignment).IsEmpty();
+        await Assert.That(consumer.GetPosition(s_ownedP0)).IsNull();
+        await Assert.That(GetDirtyStoredOffsets(consumer)).IsEmpty();
+    }
+
+    [Test]
     public async Task Subscribe_AfterManualAssignment_DropsTheManualPartitions()
     {
         await using KafkaConsumer<string, string> consumer = CreateConsumer([], ErrorCode.None);

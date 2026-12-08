@@ -3900,6 +3900,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             SemaphoreHelper.ReleaseSafely(_assignmentLock);
         }
 
+        // Before the clear, which sets paused fetches aside and stores their consumed position: that
+        // would bring back the state just removed.
+        if (hadPaused)
+        {
+            PublishPausedSnapshot();
+        }
+
         CaptureDepartingFetchPositions();
 
         // Clear the fetched data of the removed partitions. Without this, it would be yielded by
@@ -3916,11 +3923,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
 
         RewindRevokedPartitionsKeptByManualAssignment();
-
-        if (hadPaused)
-        {
-            PublishPausedSnapshot();
-        }
 
         InvalidatePartitionCache();
         InvalidateFetchRequestCache();
@@ -4173,6 +4175,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             SemaphoreHelper.ReleaseSafely(_assignmentLock);
         }
 
+        // Before the clear, as in AssignCore.
+        if (hadPaused)
+        {
+            PublishPausedSnapshot();
+        }
+
         foreach (TopicPartition partition in partitions)
         {
             MarkBufferedBatchPositionReplaced(partition);
@@ -4183,11 +4191,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             partitions,
             invalidateAllFetches: clearAll,
             stagePendingClear: stagePendingClear);
-
-        if (hadPaused)
-        {
-            PublishPausedSnapshot();
-        }
 
         InvalidatePartitionCache();
         InvalidateFetchRequestCache();
