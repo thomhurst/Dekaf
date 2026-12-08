@@ -874,6 +874,134 @@ public class HealthCheckTests
 
     #endregion
 
+    #region Timeout Validation Tests
+
+    private const long MaximumTimeoutMilliseconds = uint.MaxValue - 1L;
+
+    public static IEnumerable<TimeSpan> InvalidTimeouts()
+    {
+        yield return TimeSpan.Zero;
+        yield return TimeSpan.FromTicks(-1);
+        yield return TimeSpan.FromSeconds(-5);
+        yield return TimeSpan.FromMilliseconds(MaximumTimeoutMilliseconds + 1);
+        yield return TimeSpan.FromDays(60);
+        yield return TimeSpan.MaxValue;
+    }
+
+    public static IEnumerable<TimeSpan> ValidTimeouts()
+    {
+        yield return TimeSpan.FromMilliseconds(1);
+        yield return TimeSpan.FromMilliseconds(MaximumTimeoutMilliseconds);
+        yield return Timeout.InfiniteTimeSpan;
+    }
+
+    [Test]
+    [MethodDataSource(nameof(InvalidTimeouts))]
+    public async Task ConsumerHealthCheck_InvalidTimeout_IsRejected(TimeSpan timeout)
+    {
+        var options = new DekafConsumerHealthCheckOptions { Timeout = timeout };
+        IHealthChecksBuilder builder = new ServiceCollection().AddHealthChecks();
+
+        await Assert.That(() => builder.AddDekafConsumerHealthCheck<string, string>(options: options))
+            .Throws<ArgumentOutOfRangeException>().WithParameterName("Timeout");
+        await Assert.That(() => builder.AddDekafConsumerHealthCheck<string, string>("key", "keyed", options: options))
+            .Throws<ArgumentOutOfRangeException>().WithParameterName("Timeout");
+        await Assert.That(() => new DekafConsumerHealthCheck<string, string>(Substitute.For<IKafkaConsumer<string, string>>(), options))
+            .Throws<ArgumentOutOfRangeException>().WithParameterName("Timeout");
+    }
+
+    [Test]
+    [MethodDataSource(nameof(ValidTimeouts))]
+    public async Task ConsumerHealthCheck_ValidTimeout_IsAccepted(TimeSpan timeout)
+    {
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(
+            out IConsumerPartitions partitions, out IConsumerPositions positions, out IConsumerOffsets offsets);
+        var partition = new TopicPartition("topic", 0);
+        partitions.Assignment.Returns(new HashSet<TopicPartition> { partition });
+        positions.GetPosition(partition).Returns(100L);
+        offsets.QueryWatermarkOffsetsAsync(partition, Arg.Any<CancellationToken>())
+            .Returns(new WatermarkOffsets(0, 100));
+        var options = new DekafConsumerHealthCheckOptions { Timeout = timeout };
+        IHealthChecksBuilder builder = new ServiceCollection().AddHealthChecks();
+
+        builder.AddDekafConsumerHealthCheck<string, string>(options: options);
+        builder.AddDekafConsumerHealthCheck<string, string>("key", "keyed", options: options);
+        HealthCheckResult result = await new DekafConsumerHealthCheck<string, string>(consumer, options)
+            .CheckHealthAsync(CreateContext());
+
+        await Assert.That(result.Status).IsEqualTo(HealthStatus.Healthy);
+    }
+
+    [Test]
+    [MethodDataSource(nameof(InvalidTimeouts))]
+    public async Task ProducerHealthCheck_InvalidTimeout_IsRejected(TimeSpan timeout)
+    {
+        var options = new DekafProducerHealthCheckOptions { Timeout = timeout };
+        IHealthChecksBuilder builder = new ServiceCollection().AddHealthChecks();
+
+        await Assert.That(() => builder.AddDekafProducerHealthCheck<string, string>(options: options))
+            .Throws<ArgumentOutOfRangeException>().WithParameterName("Timeout");
+        await Assert.That(() => builder.AddDekafProducerHealthCheck<string, string>("key", "keyed", options: options))
+            .Throws<ArgumentOutOfRangeException>().WithParameterName("Timeout");
+        await Assert.That(() => new DekafProducerHealthCheck<string, string>(Substitute.For<IKafkaProducer<string, string>>(), options))
+            .Throws<ArgumentOutOfRangeException>().WithParameterName("Timeout");
+    }
+
+    [Test]
+    [MethodDataSource(nameof(ValidTimeouts))]
+    public async Task ProducerHealthCheck_ValidTimeout_IsAccepted(TimeSpan timeout)
+    {
+        IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
+        var options = new DekafProducerHealthCheckOptions { Timeout = timeout };
+        IHealthChecksBuilder builder = new ServiceCollection().AddHealthChecks();
+
+        builder.AddDekafProducerHealthCheck<string, string>(options: options);
+        builder.AddDekafProducerHealthCheck<string, string>("key", "keyed", options: options);
+        HealthCheckResult result = await new DekafProducerHealthCheck<string, string>(producer, options)
+            .CheckHealthAsync(CreateContext());
+
+        await Assert.That(result.Status).IsEqualTo(HealthStatus.Healthy);
+    }
+
+    [Test]
+    [MethodDataSource(nameof(InvalidTimeouts))]
+    public async Task BrokerHealthCheck_InvalidTimeout_IsRejected(TimeSpan timeout)
+    {
+        var options = new DekafBrokerHealthCheckOptions { Timeout = timeout };
+        IHealthChecksBuilder builder = new ServiceCollection().AddHealthChecks();
+
+        await Assert.That(() => builder.AddDekafBrokerHealthCheck(options: options))
+            .Throws<ArgumentOutOfRangeException>().WithParameterName("Timeout");
+        await Assert.That(() => builder.AddDekafBrokerHealthCheck("key", "keyed", options: options))
+            .Throws<ArgumentOutOfRangeException>().WithParameterName("Timeout");
+        await Assert.That(() => new DekafBrokerHealthCheck(Substitute.For<IAdminClient>(), options))
+            .Throws<ArgumentOutOfRangeException>().WithParameterName("Timeout");
+    }
+
+    [Test]
+    [MethodDataSource(nameof(ValidTimeouts))]
+    public async Task BrokerHealthCheck_ValidTimeout_IsAccepted(TimeSpan timeout)
+    {
+        IAdminClient adminClient = Substitute.For<IAdminClient>();
+        adminClient.DescribeClusterAsync(Arg.Any<CancellationToken>()).Returns(new ClusterDescription
+        {
+            ClusterId = "cluster",
+            ControllerId = 1,
+            Nodes = [new BrokerNode { NodeId = 1, Host = "localhost", Port = 9092 }]
+        });
+        var options = new DekafBrokerHealthCheckOptions { Timeout = timeout };
+        IHealthChecksBuilder builder = new ServiceCollection().AddHealthChecks();
+
+        builder.AddDekafBrokerHealthCheck(options: options);
+        builder.AddDekafBrokerHealthCheck("key", "keyed", options: options);
+        HealthCheckResult result = await new DekafBrokerHealthCheck(adminClient, options)
+            .CheckHealthAsync(CreateContext());
+
+        await Assert.That(result.Status).IsEqualTo(HealthStatus.Healthy);
+    }
+
+    #endregion
+
     #region Failure Status Tests
 
     [Test]

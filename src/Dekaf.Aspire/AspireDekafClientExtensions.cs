@@ -97,6 +97,7 @@ public static class AspireDekafClientExtensions
 
         if (!settings.DisableHealthChecks)
         {
+            settings.HealthCheck.Validate();
             object healthClientKey = new object();
             bool added = DekafAspireRegistration.TryAddHealthCheck(builder,
                 DekafAspireRegistration.HealthCheckName("client", serviceKey),

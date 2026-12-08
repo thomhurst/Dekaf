@@ -107,6 +107,10 @@ public static class AspireDekafSchemaRegistryExtensions
             return;
         }
 
+        // HealthCheckRegistration rejects zero and negative timeouts, but not one too long for CancelAfter.
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            settings.HealthCheck.Timeout, TimeSpan.FromMilliseconds(uint.MaxValue - 1L), nameof(settings.HealthCheck.Timeout));
+
         builder.Properties[propertyKey] = true;
         builder.Services.AddHealthChecks().Add(new HealthCheckRegistration(
             healthCheckName,

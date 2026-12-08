@@ -45,6 +45,7 @@ public sealed class DekafProducerHealthCheck<TKey, TValue> : IHealthCheck
     {
         ArgumentNullException.ThrowIfNull(producer);
         ArgumentNullException.ThrowIfNull(options);
+        options.Validate();
         _producer = producer;
         _options = options;
     }

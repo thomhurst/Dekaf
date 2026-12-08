@@ -1,4 +1,6 @@
 #nullable enable
+Dekaf.Extensions.HealthChecks.DekafBrokerHealthCheckOptions.Validate() -> void
+Dekaf.Extensions.HealthChecks.DekafProducerHealthCheckOptions.Validate() -> void
 Dekaf.Extensions.HealthChecks.DekafShareConsumerHealthCheck<TKey, TValue>
 Dekaf.Extensions.HealthChecks.DekafShareConsumerHealthCheck<TKey, TValue>.CheckHealthAsync(Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult>!
 Dekaf.Extensions.HealthChecks.DekafShareConsumerHealthCheck<TKey, TValue>.DekafShareConsumerHealthCheck(Dekaf.ShareConsumer.IKafkaShareConsumer<TKey, TValue>! consumer) -> void

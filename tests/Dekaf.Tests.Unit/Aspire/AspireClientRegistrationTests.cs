@@ -125,6 +125,37 @@ public class AspireClientRegistrationTests
     }
 
     [Test]
+    [Arguments("Client")]
+    [Arguments("AdminClient")]
+    [Arguments("Producer")]
+    [Arguments("Consumer")]
+    public async Task InvalidHealthCheckTimeout_IsRejectedAtRegistration(string role)
+    {
+        HostApplicationBuilder builder = HostBuilder(
+            ("ConnectionStrings:messaging", "broker:9092"),
+            ($"Aspire:Dekaf:{role}:HealthCheck:Timeout", "-00:00:05"));
+
+        await Assert.That(() =>
+        {
+            switch (role)
+            {
+                case "Client":
+                    builder.AddDekafClient("messaging");
+                    break;
+                case "AdminClient":
+                    builder.AddDekafAdminClient("messaging");
+                    break;
+                case "Producer":
+                    builder.AddDekafProducer<string, string>("messaging");
+                    break;
+                default:
+                    builder.AddDekafConsumer<string, string>("messaging");
+                    break;
+            }
+        }).Throws<ArgumentOutOfRangeException>().WithParameterName("Timeout");
+    }
+
+    [Test]
     public async Task HealthChecks_AreNamedPerRoleTypeAndKey_AndNotDuplicated()
     {
         HostApplicationBuilder builder = HostBuilder(("ConnectionStrings:messaging", "broker:9092"), ("ConnectionStrings:orders", "broker:9092"));

@@ -35,6 +35,7 @@ public static class HealthCheckExtensions
         DekafConsumerHealthCheckOptions? options = null)
     {
         DekafConsumerHealthCheckOptions healthCheckOptions = options ?? new DekafConsumerHealthCheckOptions();
+        healthCheckOptions.Validate();
 
         return builder.Add(new HealthCheckRegistration(
             name,
@@ -70,6 +71,7 @@ public static class HealthCheckExtensions
         DekafProducerHealthCheckOptions? options = null)
     {
         DekafProducerHealthCheckOptions healthCheckOptions = options ?? new DekafProducerHealthCheckOptions();
+        healthCheckOptions.Validate();
 
         return builder.Add(new HealthCheckRegistration(
             name,
@@ -101,6 +103,7 @@ public static class HealthCheckExtensions
         DekafBrokerHealthCheckOptions? options = null)
     {
         DekafBrokerHealthCheckOptions healthCheckOptions = options ?? new DekafBrokerHealthCheckOptions();
+        healthCheckOptions.Validate();
 
         return builder.Add(new HealthCheckRegistration(
             name,
@@ -134,6 +137,7 @@ public static class HealthCheckExtensions
     {
         ArgumentNullException.ThrowIfNull(serviceKey);
         DekafConsumerHealthCheckOptions healthCheckOptions = options ?? new DekafConsumerHealthCheckOptions();
+        healthCheckOptions.Validate();
 
         return builder.Add(new HealthCheckRegistration(
             name,
@@ -167,6 +171,7 @@ public static class HealthCheckExtensions
     {
         ArgumentNullException.ThrowIfNull(serviceKey);
         DekafProducerHealthCheckOptions healthCheckOptions = options ?? new DekafProducerHealthCheckOptions();
+        healthCheckOptions.Validate();
 
         return builder.Add(new HealthCheckRegistration(
             name,
@@ -198,6 +203,7 @@ public static class HealthCheckExtensions
     {
         ArgumentNullException.ThrowIfNull(serviceKey);
         DekafBrokerHealthCheckOptions healthCheckOptions = options ?? new DekafBrokerHealthCheckOptions();
+        healthCheckOptions.Validate();
 
         return builder.Add(new HealthCheckRegistration(
             name,
