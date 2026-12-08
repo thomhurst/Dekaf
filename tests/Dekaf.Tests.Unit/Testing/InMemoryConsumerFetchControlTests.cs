@@ -146,6 +146,60 @@ public sealed class InMemoryConsumerFetchControlTests
         await Assert.That(resumed.Current).IsGreaterThanOrEqualTo(3);
     }
 
+    [Test]
+    public async Task StopFetching_PartitionGainedFromAnotherMember_HasNothingBuffered()
+    {
+        InMemoryKafkaCluster cluster = await CreateTwoPartitionClusterAsync();
+        await using var consumer = new InMemoryConsumer<string, string>(cluster, CreateOptions("workers"));
+        await using var other = new InMemoryConsumer<string, string>(cluster, CreateOptions("workers"));
+        consumer.Subscribe(Topic);
+        other.Subscribe(Topic);
+        TopicPartition owned = consumer.Assignment.Single();
+
+        StopFetching(consumer);
+        other.Unsubscribe();
+        await Assert.That(consumer.Assignment.Count).IsEqualTo(2);
+
+        ConsumeResult<string, string>? buffered = await ConsumeOneAsync(consumer);
+        await Assert.That(buffered!.Value.Partition).IsEqualTo(owned.Partition);
+        await Assert.That(await ConsumeOneAsync(consumer)).IsNull();
+
+        // A new stream fetches from the gained partition.
+        await using IAsyncEnumerator<ConsumeResult<string, string>> resumed = consumer.ConsumeAsync().GetAsyncEnumerator();
+        await Assert.That(await resumed.MoveNextAsync().AsTask().WaitAsync(s_testTimeout)).IsTrue();
+        await Assert.That(resumed.Current.Partition).IsNotEqualTo(owned.Partition);
+    }
+
+    [Test]
+    public async Task StopFetching_PartitionLostAndRegained_HasNothingBuffered()
+    {
+        InMemoryKafkaCluster cluster = await CreateTwoPartitionClusterAsync();
+        await using var consumer = new InMemoryConsumer<string, string>(cluster, CreateOptions("workers"));
+        await using var other = new InMemoryConsumer<string, string>(cluster, CreateOptions("workers"));
+        consumer.Subscribe(Topic);
+        await Assert.That(consumer.Assignment.Count).IsEqualTo(2);
+
+        StopFetching(consumer);
+        other.Subscribe(Topic);
+        TopicPartition kept = consumer.Assignment.Single();
+        other.Unsubscribe();
+        await Assert.That(consumer.Assignment.Count).IsEqualTo(2);
+
+        ConsumeResult<string, string>? buffered = await ConsumeOneAsync(consumer);
+        await Assert.That(buffered!.Value.Partition).IsEqualTo(kept.Partition);
+        await Assert.That(await ConsumeOneAsync(consumer)).IsNull();
+    }
+
+    private static async Task<InMemoryKafkaCluster> CreateTwoPartitionClusterAsync()
+    {
+        var cluster = new InMemoryKafkaCluster();
+        cluster.CreateTopic(Topic, 2);
+        await using var producer = new InMemoryProducer<string, string>(cluster);
+        await ProduceToPartitionAsync(producer, 0, 1);
+        await ProduceToPartitionAsync(producer, 1, 1);
+        return cluster;
+    }
+
     private static async IAsyncEnumerable<int> CountBatchesAsync(InMemoryConsumer<string, string> consumer, bool raw)
     {
         if (raw)
@@ -176,9 +230,9 @@ public sealed class InMemoryConsumerFetchControlTests
         }
     }
 
-    private static InMemoryConsumerOptions CreateOptions()
+    private static InMemoryConsumerOptions CreateOptions(string? groupId = null)
     {
-        return new InMemoryConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest };
+        return new InMemoryConsumerOptions { GroupId = groupId, AutoOffsetReset = AutoOffsetReset.Earliest };
     }
 
     private static void StopFetching(IKafkaConsumer<string, string> consumer)

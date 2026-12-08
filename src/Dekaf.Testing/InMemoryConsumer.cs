@@ -4477,6 +4477,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         }
 
         _positions.Remove(partition);
+        _fetchEndOffsets?.Remove(partition);
         if (_storedOffsets.Remove(partition))
         {
             _storedOffsetsVersion++;

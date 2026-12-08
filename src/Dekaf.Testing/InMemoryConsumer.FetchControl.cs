@@ -20,8 +20,10 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
                 return;
             }
 
-            var endOffsets = new Dictionary<TopicPartition, long>(_assignment.Count);
-            foreach (TopicPartition partition in _assignment)
+            // _assignment also holds subscribed partitions that other group members own.
+            IReadOnlySet<TopicPartition> owned = GetCurrentAssignmentUnderLock();
+            var endOffsets = new Dictionary<TopicPartition, long>(owned.Count);
+            foreach (TopicPartition partition in owned)
             {
                 endOffsets[partition] = _cluster.GetWatermarks(partition, _options.IsolationLevel).High;
             }
@@ -43,7 +45,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
 
     /// <summary>
     /// Returns the offset that delivery must stay below. A partition assigned after the stop has
-    /// nothing buffered.
+    /// nothing buffered, even if this consumer owned it before: revocation drops its end offset.
     /// </summary>
     private long GetFetchEndOffsetUnderLock(TopicPartition partition)
     {
