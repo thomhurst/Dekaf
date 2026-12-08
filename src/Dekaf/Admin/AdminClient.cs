@@ -8380,17 +8380,15 @@ public sealed class AdminClientBuilder
     /// Equivalent to Kafka's <c>metadata.max.age.ms</c> configuration.
     /// Default is 15 minutes.
     /// </summary>
-    /// <param name="interval">The maximum age of metadata. Must be positive.</param>
+    /// <param name="interval">
+    /// The maximum age of metadata. Must be at least one millisecond and at most 4,294,967,294 milliseconds
+    /// (about 49.7 days). The .NET Standard 2.0 build allows at most 2,147,483,647 milliseconds (about 24.8 days).
+    /// </param>
     /// <returns>The builder instance for method chaining.</returns>
     public AdminClientBuilder WithMetadataMaxAge(TimeSpan interval)
     {
         ThrowIfClientOwnedConnectionSettings();
-        if (interval <= TimeSpan.Zero)
-        {
-            throw new ArgumentOutOfRangeException(nameof(interval), "Metadata max age must be positive");
-        }
-
-        _metadataMaxAge = interval;
+        _metadataMaxAge = ConnectionOptionValidation.ValidateMetadataMaxAge(interval, nameof(interval));
         return this;
     }
 

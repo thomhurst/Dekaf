@@ -4,6 +4,54 @@ namespace Dekaf.Tests.Unit.Builder;
 
 public sealed class MetadataMaxAgeBuilderTests
 {
+    private const long MaximumTicks = (uint.MaxValue - 1L) * TimeSpan.TicksPerMillisecond;
+
+    private static readonly Func<TimeSpan, object>[] s_setters =
+    [
+        static interval => Kafka.CreateProducer<string, string>().WithMetadataMaxAge(interval),
+        static interval => Kafka.CreateConsumer<string, string>().WithMetadataMaxAge(interval),
+        static interval => new AdminClientBuilder().WithMetadataMaxAge(interval),
+        static interval => new KafkaClientBuilder().WithMetadataMaxAge(interval)
+    ];
+
+    [Test]
+    [Arguments(TimeSpan.TicksPerMillisecond)]
+    [Arguments(MaximumTicks)]
+    public async Task WithMetadataMaxAge_RangeLimit_IsAcceptedByBuildersAndTaskDelay(long ticks)
+    {
+        var interval = TimeSpan.FromTicks(ticks);
+
+        foreach (Func<TimeSpan, object> setter in s_setters)
+        {
+            await Assert.That(() => setter(interval)).ThrowsNothing();
+        }
+
+        using var cts = new CancellationTokenSource();
+        await Assert.That(() =>
+        {
+            _ = Task.Delay(interval, cts.Token);
+        }).ThrowsNothing();
+        await cts.CancelAsync();
+    }
+
+    [Test]
+    [Arguments(long.MinValue)]
+    [Arguments(-TimeSpan.TicksPerMillisecond)] // Timeout.InfiniteTimeSpan
+    [Arguments(0L)]
+    [Arguments(TimeSpan.TicksPerMillisecond - 1)]
+    [Arguments(MaximumTicks + 1)]
+    [Arguments(60 * TimeSpan.TicksPerDay)]
+    [Arguments(long.MaxValue)]
+    public async Task WithMetadataMaxAge_OutOfRange_ThrowsArgumentOutOfRangeException(long ticks)
+    {
+        foreach (Func<TimeSpan, object> setter in s_setters)
+        {
+            ArgumentOutOfRangeException? exception = await Assert.That(() => setter(TimeSpan.FromTicks(ticks)))
+                .Throws<ArgumentOutOfRangeException>();
+            await Assert.That(exception!.ParamName).IsEqualTo("interval");
+        }
+    }
+
     #region ProducerBuilder
 
     [Test]
