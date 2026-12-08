@@ -199,7 +199,7 @@ public sealed class OrderBatchProcessor(
                 results.Length,
                 results.Select(r => r.Partition).Distinct().Count());
         }
-        catch (AggregateException ex)
+        catch (Exception ex)
         {
             logger.LogError(ex, "Failed to send some orders in batch");
             throw;
