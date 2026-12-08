@@ -21,6 +21,9 @@ internal readonly record struct InMemoryShareGroupListing(
 /// </summary>
 public sealed partial class InMemoryKafkaCluster
 {
+    // DeleteRecords treats this offset as the current high watermark of the partition.
+    private const long DeleteToHighWatermark = -1;
+
     private readonly object _gate = new();
     private readonly Dictionary<string, TopicState> _topics = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Dictionary<TopicPartition, TopicPartitionOffset>> _consumerGroupOffsets = new(StringComparer.Ordinal);
@@ -1797,45 +1800,40 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            var result = new Dictionary<TopicPartition, long>();
+            // The real client finds every partition leader before it sends a request, so one missing
+            // partition fails the call before any record is deleted.
+            foreach (TopicPartition topicPartition in offsets.Keys)
+            {
+                if (GetTopicPartitionErrorUnderLock(topicPartition) != ErrorCode.None)
+                {
+                    throw new KafkaException(
+                        ErrorCode.LeaderNotAvailable,
+                        $"No leader available for {topicPartition.Topic}-{topicPartition.Partition}");
+                }
+            }
+
+            var result = new Dictionary<TopicPartition, long>(offsets.Count);
+            KafkaException? firstError = null;
             foreach ((TopicPartition topicPartition, long offset) in offsets)
             {
-                if (!_topics.TryGetValue(topicPartition.Topic, out TopicState? topic) ||
-                    (uint)topicPartition.Partition >= (uint)topic.Partitions.Count)
+                PartitionState partition = _topics[topicPartition.Topic].Partitions[topicPartition.Partition];
+                long target = offset == DeleteToHighWatermark ? partition.HighWatermark : offset;
+                if (target < 0 || target > partition.HighWatermark)
                 {
-                    result[topicPartition] = -1;
+                    // A broker still deletes from the other partitions in the request.
+                    firstError ??= new KafkaException(
+                        ErrorCode.OffsetOutOfRange,
+                        $"DeleteRecords failed for {topicPartition.Topic}-{topicPartition.Partition}: {ErrorCode.OffsetOutOfRange}");
                     continue;
                 }
 
-                PartitionState partition = topic.Partitions[topicPartition.Partition];
-                long target = Math.Clamp(offset, partition.LogStartOffset, partition.HighWatermark);
+                target = Math.Max(target, partition.LogStartOffset);
                 partition.Records.RemoveAll(record => record.Offset < target);
                 partition.LogStartOffset = target;
                 result[topicPartition] = target;
             }
 
-            return result;
-        }
-    }
-
-    internal void CreatePartitions(string topicName, int newPartitionCount)
-    {
-        ArgumentOutOfRangeException.ThrowIfLessThan(newPartitionCount, 1);
-
-        lock (_gate)
-        {
-            TopicState topic = GetOrAutoCreateTopic(topicName);
-            if (newPartitionCount <= topic.Partitions.Count)
-            {
-                return;
-            }
-
-            while (topic.Partitions.Count < newPartitionCount)
-            {
-                topic.Partitions.Add(new PartitionState());
-            }
-
-            OnTopologyChangedUnderLock();
+            return firstError is null ? result : throw firstError;
         }
     }
 

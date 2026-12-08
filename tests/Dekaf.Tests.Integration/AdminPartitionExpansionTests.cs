@@ -53,4 +53,22 @@ public class AdminPartitionExpansionTests(KafkaTestContainer kafka) : KafkaInteg
         await Assert.That(error!.ErrorCode).IsEqualTo(ErrorCode.InvalidReplicaAssignment);
         await Assert.That((await admin.DescribeTopicsAsync([topic]))[topic].Partitions.Count).IsEqualTo(1);
     }
+
+    [Test]
+    public async Task CountOnlyExpansion_RejectedTopicDoesNotStopValidTopic()
+    {
+        string rejected = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string valid = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        await using IAdminClient admin = new AdminClientBuilder().WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
+
+        KafkaException? error = await Assert.ThrowsAsync<KafkaException>(async () => await admin.CreatePartitionsAsync(
+            new Dictionary<string, int> { [rejected] = 2, [valid] = 2 }));
+
+        await Assert.That(error!.ErrorCode).IsEqualTo(ErrorCode.InvalidPartitions);
+        TopicDescription expanded = await WaitForConditionAsync(
+            async () => (await admin.DescribeTopicsAsync([valid]))[valid],
+            description => description.Partitions.Count == 2);
+        await Assert.That(expanded.Partitions.Count).IsEqualTo(2);
+        await Assert.That((await admin.DescribeTopicsAsync([rejected]))[rejected].Partitions.Count).IsEqualTo(3);
+    }
 }

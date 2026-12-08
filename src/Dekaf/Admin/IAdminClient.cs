@@ -186,8 +186,18 @@ public interface IAdminClient : IAsyncDisposable
     ValueTask AlterConsumerGroupOffsetsAsync(string groupId, IEnumerable<TopicPartitionOffset> offsets, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Deletes records up to the specified offset.
+    /// Deletes the records before the specified offset of each partition.
     /// </summary>
+    /// <param name="offsets">
+    /// The offset of the first record to keep in each partition. <c>-1</c> deletes up to the high watermark,
+    /// which is every record in the partition. An offset below the log start deletes nothing.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>The log start offset of each partition after the deletion.</returns>
+    /// <exception cref="Errors.KafkaException">
+    /// An offset is past the high watermark or below <c>-1</c> (<see cref="Protocol.ErrorCode.OffsetOutOfRange"/>),
+    /// or a partition has no leader. Records of other partitions in the call can already be deleted.
+    /// </exception>
     ValueTask<IReadOnlyDictionary<TopicPartition, long>> DeleteRecordsAsync(IReadOnlyDictionary<TopicPartition, long> offsets, CancellationToken cancellationToken = default);
 
     /// <summary>

@@ -573,24 +573,20 @@ public sealed partial class InMemoryAdminClient :
             ValidateTopicPartition(partition);
         }
 
-        var result = new Dictionary<TopicPartition, long>(offsetSnapshot.Count);
         if (offsetSnapshot.Count == 0)
         {
             await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        foreach ((TopicPartition partition, long offset) in offsetSnapshot)
+        foreach (TopicPartition partition in offsetSnapshot.Keys)
         {
             await ApplyAdminFaultAsync(
                 cancellationToken,
                 partition.Topic,
                 partition.Partition).ConfigureAwait(false);
-            IReadOnlyDictionary<TopicPartition, long> deleted = _cluster.DeleteRecords(
-                new Dictionary<TopicPartition, long>(1) { [partition] = offset });
-            result[partition] = deleted[partition];
         }
 
-        return result;
+        return _cluster.DeleteRecords(offsetSnapshot);
     }
 
     public async ValueTask CreatePartitionsAsync(
@@ -601,23 +597,10 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        KeyValuePair<string, int>[] partitionCounts = newPartitionCounts.ToArray();
-        if (partitionCounts.Length == 0)
-        {
-            await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        foreach ((string? topicName, int partitionCount) in partitionCounts)
-        {
-            ArgumentException.ThrowIfNullOrWhiteSpace(topicName);
-            ArgumentOutOfRangeException.ThrowIfLessThan(partitionCount, 1);
-        }
-
-        foreach ((string? topicName, int partitionCount) in partitionCounts)
-        {
-            await ApplyAdminFaultAsync(cancellationToken, topic: topicName).ConfigureAwait(false);
-            _cluster.CreatePartitions(topicName, partitionCount);
-        }
+        await CreatePartitionsCoreAsync(
+            AdminClient.BuildPartitionExpansionTopics(AdminClient.BuildPartitionCountTopics(newPartitionCounts)),
+            validateOnly: false,
+            cancellationToken).ConfigureAwait(false);
     }
 
     public async ValueTask AlterPartitionReassignmentsAsync(
