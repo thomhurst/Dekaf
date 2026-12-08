@@ -42,8 +42,6 @@ public sealed class StreamsHostingTests
         await Assert.That(() => KafkaStreams.Create(topology).Build()).Throws<InvalidOperationException>();
         await Assert.That(() => KafkaStreams.Create(topology).WithThreads(0)).Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => KafkaStreams.Create(topology).WithCommitInterval(TimeSpan.Zero)).Throws<ArgumentOutOfRangeException>();
-        await Assert.That(() => KafkaStreams.Create(topology).WithTransactionTimeout(TimeSpan.Zero)).Throws<ArgumentOutOfRangeException>();
-        await Assert.That(() => KafkaStreams.Create(topology).WithTransactionTimeout(TimeSpan.FromTicks(1))).Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => KafkaStreams.Create(topology).WithPersistentState("state", null!)).Throws<ArgumentNullException>();
         await Assert.That(() => KafkaStreams.Create(null!)).Throws<ArgumentNullException>();
 
@@ -53,6 +51,39 @@ public sealed class StreamsHostingTests
             .WithInstanceId("instance-1")
             .Build();
         await Assert.That(streams.State).IsEqualTo(KafkaStreamsState.Created);
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(TimeSpan.TicksPerMillisecond - 1)]
+    [Arguments(int.MaxValue * TimeSpan.TicksPerMillisecond + 1)]
+    [Arguments(long.MaxValue)]
+    public async Task KafkaStreamsBuilder_RejectsTransactionTimeoutOutsideTheValidRange(long ticks)
+    {
+        KafkaStreamsBuilder builder = CreateStreamsBuilder();
+
+        ArgumentOutOfRangeException? exception = await Assert.That(() => builder.WithTransactionTimeout(TimeSpan.FromTicks(ticks)))
+            .Throws<ArgumentOutOfRangeException>();
+
+        await Assert.That(exception!.ParamName).IsEqualTo("timeout");
+        await Assert.That(exception.Message).Contains("from 1 to 2147483647 milliseconds");
+    }
+
+    [Test]
+    [Arguments(1)]
+    [Arguments(int.MaxValue)]
+    public async Task KafkaStreamsBuilder_AcceptsTransactionTimeoutAtTheLimits(int milliseconds)
+    {
+        TimeSpan timeout = TimeSpan.FromMilliseconds(milliseconds);
+        KafkaStreamsBuilder builder = CreateStreamsBuilder()
+            .WithCommitInterval(TimeSpan.FromMilliseconds(1))
+            .WithTransactionTimeout(timeout);
+
+        await Assert.That(builder.Build().State).IsEqualTo(KafkaStreamsState.Created);
+
+        // StreamThread passes the value to this builder at startup, so the two ranges must match.
+        ProducerBuilder<string, string> producer = Kafka.CreateProducer<string, string>();
+        await Assert.That(() => producer.WithTransactionTimeout(timeout)).ThrowsNothing();
     }
 
     [Test]

@@ -126,7 +126,7 @@ If an instance crashes with a transaction open, the broker aborts that transacti
 
 Under exactly-once, the commit interval must not be longer than the transaction timeout, because the broker would abort each transaction before its commit. `Build()` throws an `InvalidOperationException` in that case. To commit less often than every 10 seconds, raise `WithTransactionTimeout` as well.
 
-One record must not take longer than the transaction timeout either. A commit waits for the record that is being processed, so the broker can abort the transaction first, and the same records are then processed again. If a processor makes slow calls, set `WithTransactionTimeout` higher than the commit interval plus the longest time one record can take.
+One record must not take longer than the transaction timeout either. A commit waits for the record that is being processed, so the broker can abort the transaction first, and the same records are then processed again. If a processor makes slow calls, set `WithTransactionTimeout` higher than the commit interval plus the longest time one record can take. The broker rejects a timeout above its `transaction.max.timeout.ms`, which is 15 minutes by default.
 
 ## State
 

@@ -193,10 +193,20 @@ public sealed class KafkaStreamsBuilder
     /// shorter than the commit interval (<see cref="WithCommitInterval"/>). After a crash,
     /// the broker aborts the instance's open transaction once this time has passed.
     /// </summary>
-    /// <param name="timeout">The transaction timeout. Must be at least one millisecond.</param>
+    /// <param name="timeout">
+    /// The transaction timeout. Must be from 1 to 2,147,483,647 milliseconds (about 24.8 days). The broker can
+    /// have a lower maximum: <c>transaction.max.timeout.ms</c>, 15 minutes by default.
+    /// </param>
+    /// <exception cref="ArgumentOutOfRangeException">The timeout is outside the valid range.</exception>
     public KafkaStreamsBuilder WithTransactionTimeout(TimeSpan timeout)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(timeout, TimeSpan.FromMilliseconds(1));
+        // The protocol sends the timeout as a 32-bit number of milliseconds.
+        if (timeout < TimeSpan.FromMilliseconds(1) || timeout > TimeSpan.FromMilliseconds(int.MaxValue))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(timeout), timeout, "The transaction timeout must be from 1 to 2147483647 milliseconds.");
+        }
+
         _transactionTimeout = timeout;
         return this;
     }
