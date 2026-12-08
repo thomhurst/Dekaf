@@ -388,15 +388,19 @@ await foreach (var batch in consumer.ConsumeBatchAsync(cancellationToken))
         }, cancellationToken);
     }
 
-    if (batch.TryGetNextOffset(out var checkpoint))
-    {
-        var groupMetadata = consumer.ConsumerGroupMetadata
-            ?? throw new InvalidOperationException("A consumer group is required.");
-        await transaction.SendOffsetsToTransactionAsync([checkpoint], groupMetadata, cancellationToken);
-    }
+    // Read the metadata before the checkpoint
+    var groupMetadata = consumer.ConsumerGroupMetadata;
+    if (groupMetadata is null || !batch.TryGetNextOffset(out var checkpoint))
+        continue; // The partition has moved, or there is no progress: disposal aborts the transaction
+
+    await transaction.SendOffsetsToTransactionAsync([checkpoint], groupMetadata, cancellationToken);
     await transaction.CommitAsync(cancellationToken);
 }
 ```
+
+Keep that order. If a rebalance moves the partition during processing, either the capture returns
+`false` or the broker rejects the older metadata, so two consumers cannot commit the same records. See
+[Rebalances During Processing](../producer/transactions.md#rebalances-during-processing).
 
 The same capture method applies to raw batches; process or copy borrowed bytes before advancing
 the outer enumerator. Checkpoint capture neither stores offsets nor proves application success.
