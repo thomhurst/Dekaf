@@ -7068,19 +7068,26 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         lock (_partitionsInTransactionLock)
         {
             if (transactionalGeneration != _accumulator.TransactionalAppendGeneration
-                || _transactionState is not (TransactionState.InTransaction
-                    or TransactionState.CommittingTransaction
-                    or TransactionState.PreparedTransaction))
+                || _transactionState == TransactionState.FatalError)
             {
                 return;
             }
 
+            // Before the state filter, as in OnTransactionalBatchFailed: a fatal failure also
+            // replaces an abortable one that another produce of the transaction reported first.
             if (TransactionErrorClassifier.ClassifyFailedBatch(errorCode) == TransactionErrorClassification.Fatal)
             {
                 MarkTransactionFatal(errorCode);
             }
             else
             {
+                if (_transactionState is not (TransactionState.InTransaction
+                    or TransactionState.CommittingTransaction
+                    or TransactionState.PreparedTransaction))
+                {
+                    return;
+                }
+
                 _transactionBatchFailure ??= exception;
                 MarkTransactionAbortable(errorCode);
             }

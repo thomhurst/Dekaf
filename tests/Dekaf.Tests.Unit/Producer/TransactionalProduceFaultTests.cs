@@ -1197,6 +1197,36 @@ public sealed class TransactionalProduceFaultTests
             .Throws<FatalTransactionException>();
     }
 
+    /// <summary>
+    /// Two produces of one transaction fail before append. A fatal failure wins whichever is
+    /// reported first, so the caller cannot abort and reuse a producer that must be closed.
+    /// </summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    [Timeout(60_000)]
+    public async Task ProduceFailedBeforeAppend_FatalAndAbortableInOneTransaction_FatalWins(
+        bool fatalFirst,
+        CancellationToken cancellationToken)
+    {
+        await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
+            transactionVersion: 2,
+            produceError: static (_, _) => ErrorCode.None);
+        KafkaProducer<string, string> producer = harness.Producer;
+        ITransaction<string, string> transaction = producer.BeginTransaction();
+        int generation = producer.TransactionHandleGeneration;
+        KafkaException fatal = KafkaException.FromErrorCode(ErrorCode.ClusterAuthorizationFailed, "denied");
+        var abortable = new ProduceException("Topic not found");
+
+        producer.OnProduceFailedBeforeAppend(fatalFirst ? fatal : abortable, generation);
+        producer.OnProduceFailedBeforeAppend(fatalFirst ? abortable : fatal, generation);
+
+        await Assert.That(producer._transactionState).IsEqualTo(TransactionState.FatalError);
+        FatalTransactionException? exception = await Assert.That(async () => await transaction.AbortAsync(cancellationToken))
+            .Throws<FatalTransactionException>();
+        await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.ClusterAuthorizationFailed);
+    }
+
     private sealed class FailingStringSerializer(string failingValue, Exception failure) : ISerializer<string>
     {
         public void Serialize<TWriter>(string value, ref TWriter destination, SerializationContext context)
