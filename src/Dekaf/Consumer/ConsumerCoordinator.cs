@@ -473,6 +473,15 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         Volatile.Write(ref _lastPollTimestamp, Stopwatch.GetTimestamp());
     }
 
+    /// <summary>
+    /// True while this membership's partitions are lost (a fence or an expired poll interval), so
+    /// its offsets can no longer be committed. Cleared by a synchronized rejoin, or by a leave,
+    /// which changes the membership version first.
+    /// </summary>
+    internal bool IsMembershipLost =>
+        Volatile.Read(ref _membershipFenced) != 0
+        || Volatile.Read(ref _maxPollExpiredAtPollVersion) >= 0;
+
     private void ThrowIfMaxPollIntervalExpired()
     {
         if (Volatile.Read(ref _membershipFenced) != 0)
@@ -2956,6 +2965,15 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         _generationId = -1;
         _state = CoordinatorState.Unjoined;
         Volatile.Write(ref _membershipFenced, 0);
+        if (Volatile.Read(ref _maxPollExpiredAtPollVersion) >= 0)
+        {
+            // The expired membership has ended, and the version change above rejects its commits
+            // still in flight. A later membership starts with a full poll interval, so a
+            // background join cannot expire again before the application's next poll.
+            RefreshPollDeadline();
+            Volatile.Write(ref _maxPollExpiredAtPollVersion, -1);
+        }
+
         ClearAssignment();
     }
 
