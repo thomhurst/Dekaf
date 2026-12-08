@@ -22,7 +22,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     IConsumerOffsets,
     IConsumerBatchOffsetStore,
     IConsumerOffsetStoreTimingConfiguration,
-    IInMemoryConsumerSubscription
+    IInMemoryConsumerSubscription,
+    IConsumerFetchControl
 {
     private readonly record struct SnapshotPartitionBound(
         TopicPartition Partition,
@@ -600,9 +601,13 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     public async IAsyncEnumerable<ConsumeResult<TKey, TValue>> ConsumeAsync(
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        ResumeFetching();
         while (!cancellationToken.IsCancellationRequested)
         {
-            ConsumeResult<TKey, TValue>? result = await ConsumeOneAsync(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+            ConsumeResult<TKey, TValue>? result = await ConsumeOneCoreAsync(
+                Timeout.InfiniteTimeSpan,
+                streaming: true,
+                cancellationToken).ConfigureAwait(false);
             if (result is not { } consumed)
             {
                 await WaitForCurrentAutoCommitDeliveryAsync(cancellationToken).ConfigureAwait(false);
@@ -911,9 +916,17 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         return ValueTask.FromResult(resolved);
     }
 
-    public async ValueTask<ConsumeResult<TKey, TValue>?> ConsumeOneAsync(
+    public ValueTask<ConsumeResult<TKey, TValue>?> ConsumeOneAsync(
         TimeSpan timeout,
         CancellationToken cancellationToken = default)
+    {
+        return ConsumeOneCoreAsync(timeout, streaming: false, cancellationToken);
+    }
+
+    private async ValueTask<ConsumeResult<TKey, TValue>?> ConsumeOneCoreAsync(
+        TimeSpan timeout,
+        bool streaming,
+        CancellationToken cancellationToken)
     {
         ThrowIfDisposed();
         if (timeout < TimeSpan.Zero && timeout != Timeout.InfiniteTimeSpan)
@@ -928,6 +941,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             cancellationToken.ThrowIfCancellationRequested();
             // Observe the wake signal before checking, so a change after the check is not missed.
             Task recordsChanged = _cluster.ObserveRecordsChanged();
+            // Read before checking too: a stop during the check signals the wait below and is retried.
+            bool returnWhenEmpty = !streaming && IsFetchingStopped;
             if (_rebalanceListener is { } listener)
             {
                 await DeliverRebalanceEventsAsync(listener, cancellationToken).ConfigureAwait(false);
@@ -962,6 +977,11 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 {
                     return null;
                 }
+            }
+
+            if (returnWhenEmpty)
+            {
+                return null;
             }
 
             if (deadline is null)
@@ -2245,6 +2265,12 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                     continue;
                 }
 
+                long fetchEndOffset = GetFetchEndOffsetUnderLock(partition);
+                if (position >= fetchEndOffset)
+                {
+                    continue;
+                }
+
                 position = ResolveFetchPositionUnderLock(partition, position);
                 if (!_cluster.TryRead(
                         partition,
@@ -2264,6 +2290,11 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                         }
                     }
 
+                    continue;
+                }
+
+                if (record.Offset >= fetchEndOffset)
+                {
                     continue;
                 }
 

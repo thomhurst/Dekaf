@@ -49,6 +49,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
                 "or configure synchronous IDeserializer implementations.");
         }
 
+        ResumeFetching();
         while (!cancellationToken.IsCancellationRequested)
         {
             BatchSelection selection = await WaitForBatchAsync(cancellationToken).ConfigureAwait(false);
@@ -85,6 +86,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
+        ResumeFetching();
         while (!cancellationToken.IsCancellationRequested)
         {
             BatchSelection selection = await WaitForBatchAsync(cancellationToken).ConfigureAwait(false);
@@ -206,6 +208,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
 
         var records = new List<InMemoryRecord> { first };
         _cluster.ReadRecordsFrom(partition, first.Offset + 1, _options.IsolationLevel, _borrowStoredRecords, records);
+        TrimToFetchEndOffset(partition, records);
 
         selection = new BatchSelection(partition, position, repositionSequence, records);
         return true;
@@ -492,12 +495,15 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
     private void MarkRepositionedUnderLock(TopicPartition partition)
     {
         _repositionVersions[partition] = ++_repositionSequence;
+        // A real consumer drops the partition's fetched records here, and stays stopped.
+        _fetchEndOffsets?.Remove(partition);
     }
 
     private void MarkAllRepositionedUnderLock()
     {
         _repositionVersions.Clear();
         _repositionResetVersion = ++_repositionSequence;
+        _fetchEndOffsets?.Clear();
     }
 
     private long GetRepositionVersionUnderLock(TopicPartition partition)
