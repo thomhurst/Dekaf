@@ -258,7 +258,8 @@ public sealed class InMemoryAdminShareFaultTests
         await AssertEmptyAdminBatchConsumesFaultAsync(
             static admin => admin.DeleteConsumerGroupOffsetsAsync(
                 "workers",
-                Array.Empty<TopicPartition>()).AsTask());
+                Array.Empty<TopicPartition>()).AsTask(),
+            static cluster => cluster.RegisterConsumerGroupMember("workers", "member", [], out _));
         await AssertEmptyAdminBatchConsumesFaultAsync(
             static admin => admin.ListOffsetsAsync(Array.Empty<TopicPartitionOffsetSpec>()).AsTask());
         await AssertEmptyAdminBatchConsumesFaultAsync(
@@ -1129,9 +1130,11 @@ public sealed class InMemoryAdminShareFaultTests
     }
 
     private static async Task AssertEmptyAdminBatchConsumesFaultAsync(
-        Func<InMemoryAdminClient, Task> operation)
+        Func<InMemoryAdminClient, Task> operation,
+        Action<InMemoryKafkaCluster>? arrange = null)
     {
         var cluster = new InMemoryKafkaCluster();
+        arrange?.Invoke(cluster);
         var admin = new InMemoryAdminClient(cluster);
         var failure = new InvalidOperationException("blocked");
         cluster.FaultPlan.Fail(new KafkaFaultScope(KafkaFaultOperation.Admin), failure);

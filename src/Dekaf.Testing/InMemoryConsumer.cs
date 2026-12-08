@@ -4712,7 +4712,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             _groupId,
             _memberId,
             _assignment,
-            out _consumerGroupRegistrationId, _options.GroupInstanceId, previousRegistrationId);
+            out _consumerGroupRegistrationId, _options.GroupInstanceId, previousRegistrationId,
+            isManualAssignment: _subscriptionTopologyVersion < 0);
         _ = GetCurrentAssignmentUnderLock();
     }
 
