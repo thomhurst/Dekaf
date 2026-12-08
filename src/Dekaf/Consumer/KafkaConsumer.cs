@@ -4817,6 +4817,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             {
                                 TrackConsumedPosition(pending, offset, messageBytes);
                             }
+
+                            if (typeof(TProofMode) == typeof(BufferedBatchProofMode) && hasInterceptors)
+                            {
+                                TrackInterceptedFillStart(pending, offset);
+                            }
+
                             // Committable state advances only at fetch-boundary flushes; see
                             // AutoCommitLoopAsync for the offset-safety contract this preserves.
 

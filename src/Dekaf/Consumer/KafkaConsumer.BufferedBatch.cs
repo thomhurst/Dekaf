@@ -49,6 +49,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
             proof = _bufferedBatchProof ?? new BufferedBatchProof();
             proof.PreserveForExplicitCommit();
             proof.ClearReplacedPositions();
+            proof.ClearFillStarts();
             proof.Active = true;
             _bufferedBatchProof = proof;
         }
@@ -69,6 +70,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
                 yield return batch;
                 ProveBufferedBatch();
                 batch = new List<ConsumeResult<TKey, TValue>>(batchSize);
+                proof.ClearFillStarts();
                 filling = true;
             }
 
@@ -115,19 +117,27 @@ public sealed partial class KafkaConsumer<TKey, TValue>
         }
 
         var firstOffsets = new Dictionary<TopicPartition, long>();
-        foreach (ConsumeResult<TKey, TValue> record in batch)
+        if (_interceptors is not null)
         {
-            var partition = new TopicPartition(record.Topic, record.Partition);
-            if (record.IsPartitionEof
-                || !IsCurrentlyAssigned(partition)
-                || proof.WasPositionReplacedSince(partition, record.ResolveFetchGeneration()))
+            // An interceptor can return a result with other coordinates than the broker's record.
+            foreach (BufferedBatchFillStart start in proof.FillStarts)
             {
-                continue;
+                AddRewindOffset(proof, firstOffsets, start.Partition, start.Offset, start.FetchGeneration);
             }
-
-            if (!firstOffsets.TryGetValue(partition, out long firstOffset) || record.Offset < firstOffset)
+        }
+        else
+        {
+            foreach (ConsumeResult<TKey, TValue> record in batch)
             {
-                firstOffsets[partition] = record.Offset;
+                if (!record.IsPartitionEof)
+                {
+                    AddRewindOffset(
+                        proof,
+                        firstOffsets,
+                        new TopicPartition(record.Topic, record.Partition),
+                        record.Offset,
+                        record.ResolveFetchGeneration());
+                }
             }
         }
 
@@ -159,6 +169,36 @@ public sealed partial class KafkaConsumer<TKey, TValue>
             _positions[partition] = firstOffset;
             SetFetchPosition(partition, firstOffset);
             _eofEmitted.TryRemove(partition, out _);
+        }
+    }
+
+    private void AddRewindOffset(
+        BufferedBatchProof proof,
+        Dictionary<TopicPartition, long> firstOffsets,
+        TopicPartition partition,
+        long offset,
+        long fetchGeneration)
+    {
+        if (!IsCurrentlyAssigned(partition) || proof.WasPositionReplacedSince(partition, fetchGeneration))
+        {
+            return;
+        }
+
+        if (!firstOffsets.TryGetValue(partition, out long firstOffset) || offset < firstOffset)
+        {
+            firstOffsets[partition] = offset;
+        }
+    }
+
+    /// <summary>
+    /// Keeps the broker coordinates of the first record that each fetch adds to a batch. Called per
+    /// record, but only with interceptors, and adds at most one entry per fetch and batch.
+    /// </summary>
+    private void TrackInterceptedFillStart(PendingFetchData pending, long offset)
+    {
+        if (_bufferedBatchProof is { Active: true, FillStartTracked: false } proof)
+        {
+            proof.TrackFillStart(pending, offset);
         }
     }
 
@@ -225,6 +265,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
             {
                 proof.Pending = pending;
                 proof.HeaderGeneration = pending.HeaderGeneration;
+                proof.FillStartTracked = false;
                 return proof.Positions.ContainsKey(pending.TopicPartition)
                     || HasUnprovenCommitPosition(proof, pending.TopicPartition);
             }
@@ -360,12 +401,18 @@ public sealed partial class KafkaConsumer<TKey, TValue>
     private readonly record struct BufferedBatchPosition(
         long NextOffset, int LeaderEpoch, long Ownership, PendingFetchData Pending, int HeaderGeneration);
 
+    private readonly record struct BufferedBatchFillStart(TopicPartition Partition, long Offset, long FetchGeneration);
+
     private sealed class BufferedBatchProof
     {
         public bool Active = true;
         public PendingFetchData? Pending;
         public int HeaderGeneration;
         public bool KeepCommitPositions;
+
+        // Used only with interceptors, by the thread that reads records. The list is reused.
+        public bool FillStartTracked;
+        public readonly List<BufferedBatchFillStart> FillStarts = [];
 
         // Fetch generations are ordered, so they tell whether a record was read before or after
         // its partition's position was replaced. Only control-plane operations write these.
@@ -392,6 +439,19 @@ public sealed partial class KafkaConsumer<TKey, TValue>
             Pending = null;
         }
 
+        public void TrackFillStart(PendingFetchData pending, long offset)
+        {
+            pending.TryGetFetchGeneration(pending.HeaderGeneration, out long fetchGeneration);
+            FillStarts.Add(new BufferedBatchFillStart(pending.TopicPartition, offset, fetchGeneration));
+            FillStartTracked = true;
+        }
+
+        public void ClearFillStarts()
+        {
+            FillStarts.Clear();
+            FillStartTracked = false;
+        }
+
         public void MarkPositionReplaced(TopicPartition partition)
         {
             _replacedPositions[partition] = PendingFetchData.NextFetchGeneration();
@@ -408,7 +468,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
             _allPositionsReplaced = 0;
         }
 
-        // Generation 0 (an interceptor built the result) is older than any replacement.
+        // Generation 0 (unknown) is older than any replacement.
         public bool WasPositionReplacedSince(TopicPartition partition, long fetchGeneration)
         {
             return fetchGeneration < _allPositionsReplaced

@@ -294,6 +294,69 @@ public sealed partial class OffsetStoreTimingTests
         await Assert.That(consumer.GetPosition(new TopicPartition(Topic, 1))).IsEqualTo(0L);
     }
 
+    [Test]
+    public async Task BufferedBatch_FailedFill_RewindsToBrokerOffsetsWhenInterceptorReplacesThem()
+    {
+        await using var consumer = new KafkaConsumer<string, string>(
+            new ConsumerOptions
+            {
+                BootstrapServers = ["localhost:9092"],
+                OffsetCommitMode = OffsetCommitMode.Auto,
+                QueuedMinMessages = 1,
+                Interceptors = [new ReplaceCoordinates()]
+            },
+            Dekaf.Serialization.Serializers.String,
+            new FailOnValue(6, () => throw new InvalidOperationException("value cannot be read")));
+        SetInitialized(consumer);
+        EnqueueBufferedFetches(consumer, [BufferedFetch(0, 10, 4), BufferedFetch(1, 20, 4)]);
+        int returned = 0;
+
+        // The first batch returns partition 0 offsets 10-12. The second reads partition 0 offset 13
+        // and partition 1 offset 20, then fails at partition 1 offset 21.
+        await Assert.That(async () =>
+        {
+            await foreach (IReadOnlyList<ConsumeResult<string, string>> batch in consumer.ConsumeAsync().Batch(3))
+            {
+                returned++;
+                await Assert.That(batch[0].Offset).IsEqualTo(0L);
+            }
+        }).Throws<Exception>();
+
+        await Assert.That(returned).IsEqualTo(1);
+        await Assert.That(consumer.GetPosition(new TopicPartition(Topic, 0))).IsEqualTo(13L);
+        await Assert.That(consumer.GetPosition(new TopicPartition(Topic, 1))).IsEqualTo(20L);
+        await Assert.That(GetFetchPositions(consumer)[new TopicPartition(Topic, 0)]).IsEqualTo(13L);
+        await Assert.That(GetFetchPositions(consumer)[new TopicPartition(Topic, 1)]).IsEqualTo(20L);
+        consumer.StageExplicitCommitOffsetsForTesting();
+        await Assert.That(GetDirtyStoredOffsets(consumer)[new TopicPartition(Topic, 0)]).IsEqualTo(13L);
+        await Assert.That(GetDirtyStoredOffsets(consumer).ContainsKey(new TopicPartition(Topic, 1))).IsFalse();
+    }
+
+    private sealed class ReplaceCoordinates : IConsumerInterceptor<string, string>
+    {
+        public ConsumeResult<string, string> OnConsume(ConsumeResult<string, string> result)
+        {
+            return new ConsumeResult<string, string>(
+                topic: "replaced",
+                partition: 7,
+                offset: 0,
+                keyData: default,
+                isKeyNull: true,
+                valueData: default,
+                isValueNull: true,
+                headers: null,
+                timestampMs: 0,
+                timestampType: TimestampType.CreateTime,
+                leaderEpoch: null,
+                keyDeserializer: null,
+                valueDeserializer: null);
+        }
+
+        public void OnCommit(IReadOnlyList<TopicPartitionOffset> offsets)
+        {
+        }
+    }
+
     private static void FailFill(CancellationTokenSource cancellation, bool cancel)
     {
         if (cancel)
