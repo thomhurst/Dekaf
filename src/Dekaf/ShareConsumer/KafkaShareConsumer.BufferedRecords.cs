@@ -92,9 +92,15 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         }
 
         _bufferedAssignment = assignment;
+        bool releasedFailure = _deserializationFailure is { } failure && !assignment.Contains(failure.TopicPartition);
+        if (releasedFailure)
+        {
+            ReleaseDeserializationFailure();
+        }
+
         // Assignment changes are infrequent. Release undisclosed ranges before the
         // next fetch, whose inline acknowledgements only cover assigned partitions.
-        bool released = _pendingFetches is not null && ReleasePendingFetchAcquisitions(assignment);
+        bool released = releasedFailure | (_pendingFetches is not null && ReleasePendingFetchAcquisitions(assignment));
         if (_bufferedPartitions is null)
         {
             return released;
@@ -136,7 +142,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     private async ValueTask<bool> BufferNextPartitionAsync(TopicPartitionSet assignment, int maxRecords,
         CancellationToken cancellationToken)
     {
-        while (_pendingFetches is not null && !cancellationToken.IsCancellationRequested)
+        while (_pendingFetches is not null && _deserializationFailure is null && !cancellationToken.IsCancellationRequested)
         {
             // Bookkeeping awaited every task before transferring these response frames.
             List<Task<ShareFetchBrokerResult>> pendingFetches = _pendingFetches;
@@ -188,6 +194,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                     // Close or a subscription change can run during a preparation await.
                     // Its response frames remain scoped until this parser has unwound.
                     ReleaseUndisclosedBatchOwners(firstOwner);
+                    _deserializationFailure = null;
                     return false;
                 }
 
@@ -195,6 +202,12 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 {
                     _pendingPartitionLastParsedOffset = parsed[parsed.Count - 1].Offset;
                     BufferPartitionRecords(parsed, firstOwner, fetch.ReceivedTimestamp);
+                }
+
+                if (_deserializationFailure is { } failure)
+                {
+                    _pendingPartitionLastParsedOffset = failure.Offset;
+                    _deserializationFailureReceivedTimestamp = fetch.ReceivedTimestamp;
                 }
 
                 if (_pendingParserState.CurrentBatch is null &&
@@ -301,25 +314,35 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                     break;
                 }
 
-                if (previousPreparationOffset == pendingPreparation.Offset &&
-                    previousPreparationComponent == pendingPreparation.Component)
+                try
                 {
-                    if (preparationAttempts >= MaxDeserializerPreparationAttempts)
+                    if (previousPreparationOffset == pendingPreparation.Offset &&
+                        previousPreparationComponent == pendingPreparation.Component)
                     {
-                        throw new InvalidOperationException(
-                            "Deserializer remained unprepared after PrepareAsync completed.");
+                        if (preparationAttempts >= MaxDeserializerPreparationAttempts)
+                        {
+                            throw new InvalidOperationException(
+                                "Deserializer remained unprepared after PrepareAsync completed.");
+                        }
                     }
+                    else
+                    {
+                        previousPreparationOffset = pendingPreparation.Offset;
+                        previousPreparationComponent = pendingPreparation.Component;
+                        preparationAttempts = 0;
+                    }
+
+                    preparationAttempts++;
+                    await PrepareDeserializerAsync(pendingPreparation, cancellationToken)
+                        .ConfigureAwait(false);
                 }
-                else
+                catch (Exception exception) when (exception is not OperationCanceledException &&
+                    ReferenceEquals(pendingFetches, _pendingFetches))
                 {
-                    previousPreparationOffset = pendingPreparation.Offset;
-                    previousPreparationComponent = pendingPreparation.Component;
-                    preparationAttempts = 0;
+                    CapturePreparationFailure(pendingPreparation.Component, topicInfo, partition, ref parserState, exception);
+                    break;
                 }
 
-                preparationAttempts++;
-                await PrepareDeserializerAsync(pendingPreparation, cancellationToken)
-                    .ConfigureAwait(false);
                 hasRetainedKey = pendingPreparation.HasRetainedKey;
                 retainedKey = pendingPreparation.RetainedKey;
             }
@@ -591,6 +614,12 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         _pendingTopicIndex = 0;
         _pendingPartitionIndex = 0;
         _bufferedAssignment = null;
+        if (releaseAcquisitions && _deserializationFailure is not null)
+        {
+            ReleaseDeserializationFailure();
+        }
+
+        _deserializationFailure = null;
         if (_bufferedPartitions is null)
         {
             return;

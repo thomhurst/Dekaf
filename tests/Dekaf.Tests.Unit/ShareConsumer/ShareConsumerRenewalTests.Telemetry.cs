@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Reflection;
 using Dekaf.Consumer;
+using Dekaf.Errors;
 using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
 using Dekaf.Protocol.Records;
@@ -21,7 +22,7 @@ public sealed partial class ShareConsumerRenewalTests
     [Arguments(true, 1)]
     [Arguments(false, 2)]
     [Arguments(true, 2)]
-    public async Task Telemetry_FailedParsing_DiscardsUndisclosedRecords(bool batchApi, int preparationMode)
+    public async Task Telemetry_FailedParsing_CountsOnlyDeliveredRecords(bool batchApi, int preparationMode)
     {
         var connection = new CapturingConnection(ApiKey.ShareFetch, 2)
         {
@@ -42,13 +43,16 @@ public sealed partial class ShareConsumerRenewalTests
         else
         {
             await using IAsyncEnumerator<ShareConsumeResult<string, string>> poll = fixture.Consumer.PollAsync().GetAsyncEnumerator();
-            await Assert.That(async () => await poll.MoveNextAsync()).Throws<InvalidOperationException>();
+            await Assert.That(await poll.MoveNextAsync()).IsTrue();
+            await Assert.That(async () => await poll.MoveNextAsync()).Throws<RecordDeserializationException>();
         }
 
+        // PollAsync delivers the record before the failed one. PollBatchesAsync discards the batch.
+        double delivered = batchApi ? 0d : 1d;
         await Assert.That(deserializer.Calls).IsGreaterThanOrEqualTo(1);
-        await Assert.That(ShareMetricValue(metrics, "records.consumed.total")).IsEqualTo(0d);
-        await Assert.That(ShareMetricValue(metrics, "bytes.consumed.total")).IsEqualTo(0d);
-        await Assert.That(ShareMetricValue(metrics, "records.per.request.max")).IsEqualTo(0d);
+        await Assert.That(ShareMetricValue(metrics, "records.consumed.total")).IsEqualTo(delivered);
+        await Assert.That(ShareMetricValue(metrics, "bytes.consumed.total")).IsEqualTo(delivered * 16);
+        await Assert.That(ShareMetricValue(metrics, "records.per.request.max")).IsEqualTo(delivered);
 
         deserializer.Fail = false;
         if (batchApi)
@@ -62,8 +66,8 @@ public sealed partial class ShareConsumerRenewalTests
             await Assert.That(await poll.MoveNextAsync()).IsTrue();
         }
 
-        await Assert.That(ShareMetricValue(metrics, "records.consumed.total")).IsEqualTo(2d);
-        await Assert.That(ShareMetricValue(metrics, "bytes.consumed.total")).IsEqualTo(32d);
+        await Assert.That(ShareMetricValue(metrics, "records.consumed.total")).IsEqualTo(delivered + 2);
+        await Assert.That(ShareMetricValue(metrics, "bytes.consumed.total")).IsEqualTo((delivered + 2) * 16);
     }
 
     [Test]

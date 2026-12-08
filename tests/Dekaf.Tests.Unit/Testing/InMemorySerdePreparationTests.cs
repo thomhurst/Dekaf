@@ -327,7 +327,7 @@ public sealed class InMemorySerdePreparationTests
             {
                 if (requiredPreparations > 2)
                 {
-                    await Assert.That(async () => await records.MoveNextAsync()).Throws<InvalidOperationException>();
+                    await Assert.That(async () => await records.MoveNextAsync()).Throws<RecordDeserializationException>();
                 }
                 else
                 {

@@ -903,6 +903,15 @@ public sealed class RecordDeserializationException : SerializationException
         get;
     }
 
+    /// <summary>
+    /// The <c>ShareConsumeResult</c> that identifies the record's acquisition when a share consumer threw this
+    /// exception, otherwise <see langword="null"/>. Its key and value are the types' defaults.
+    /// </summary>
+    internal object? ShareRecord
+    {
+        get; set;
+    }
+
     private static string CreateMessage(
         DeserializationExceptionOrigin origin,
         TopicPartition topicPartition,

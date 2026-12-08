@@ -14,7 +14,7 @@ namespace Dekaf.Tests.Integration;
 
 [Category("ShareConsumer")]
 [SupportsKafka(420)]
-public class HostedShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
+public partial class HostedShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     [Test]
     public async Task RepeatedKeyedWorkers_ProcessAndAcknowledgeAllRecords()

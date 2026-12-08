@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using Dekaf.Errors;
 using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
 using Dekaf.Protocol.Records;
@@ -153,13 +154,15 @@ public sealed partial class ShareConsumerRenewalTests
 
         if (failOutsideWindow)
         {
-            await Assert.That(async () => await poll.MoveNextAsync()).Throws<FormatException>();
+            RecordDeserializationException? failure = await Assert.That(async () => await poll.MoveNextAsync())
+                .Throws<RecordDeserializationException>();
+            await Assert.That(failure!.InnerException).IsTypeOf<FormatException>();
             await Assert.That(deserializer.Calls).IsEqualTo(3);
             List<AcknowledgementBatchData> released = FlushPendingAcknowledgements(fixture.Consumer)[new("topic", 0)];
             await Assert.That(released).HasSingleItem();
             await Assert.That(released[0].FirstOffset).IsEqualTo(44);
-            await Assert.That(released[0].LastOffset).IsEqualTo(46);
-            await Assert.That(ExpandAcknowledgementTypes(released[0].FirstOffset, released[0].LastOffset, released[0].AcknowledgeTypes)).IsEquivalentTo([(byte)AcknowledgeType.Release, (byte)AcknowledgeType.Release, (byte)AcknowledgeType.Release]);
+            await Assert.That(released[0].LastOffset).IsEqualTo(44);
+            await Assert.That(released[0].AcknowledgeTypes).IsEquivalentTo([(byte)AcknowledgeType.Release]);
         }
         else
         {
@@ -607,7 +610,7 @@ public sealed partial class ShareConsumerRenewalTests
         await Assert.That(frame.Disposed).IsTrue();
     }
 
-    private class WindowCountingDeserializer(int failOnCall) : IDeserializer<string>
+    private class WindowCountingDeserializer(int failOnCall, Exception? failure = null) : IDeserializer<string>
     {
         internal int Calls
         {
@@ -618,15 +621,15 @@ public sealed partial class ShareConsumerRenewalTests
         {
             if (++Calls == failOnCall)
             {
-                throw new FormatException("Record outside the first poll window failed deserialization.");
+                throw failure ?? new FormatException("Record outside the first poll window failed deserialization.");
             }
 
             return Serializers.String.Deserialize(data, context);
         }
     }
 
-    private sealed class PreparedWindowCountingDeserializer(int failOnCall)
-        : WindowCountingDeserializer(failOnCall), IAsyncDeserializerPreparer<string>
+    private sealed class PreparedWindowCountingDeserializer(int failOnCall, Exception? failure = null)
+        : WindowCountingDeserializer(failOnCall, failure), IAsyncDeserializerPreparer<string>
     {
         public bool TryDeserialize(ReadOnlyMemory<byte> data, SerializationContext context, out string value)
         {

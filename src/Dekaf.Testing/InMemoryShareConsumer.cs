@@ -1,4 +1,6 @@
 using System.Runtime.CompilerServices;
+using Dekaf.Consumer;
+using Dekaf.Errors;
 using Dekaf.Serialization;
 using Dekaf.ShareConsumer;
 using Dekaf.Telemetry;
@@ -26,6 +28,8 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
     private readonly HashSet<string> _subscription = new(StringComparer.Ordinal);
     private readonly HashSet<TopicPartition> _assignment = [];
     private readonly Dictionary<ShareConsumeResult<TKey, TValue>, PendingShareRecord> _pending = [];
+    // First offset to offer after a record that could not be deserialized, until no other record is left.
+    private readonly Dictionary<TopicPartition, long> _offsetsAfterFailure = [];
     private readonly SemaphoreSlim _commitSemaphore = new(1, 1);
     private KeyValuePair<ShareConsumeResult<TKey, TValue>, PendingShareRecord>[] _commitSnapshot = [];
     private PendingShareRecord[] _commitRecords = [];
@@ -319,7 +323,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
 
         int recordCount = 0;
         // Reserve the poll budget for fresh records before replaying renewed acquisitions.
-        for (; recordCount < _options.MaxPollRecords; recordCount++)
+        while (recordCount < _options.MaxPollRecords)
         {
             cancellationToken.ThrowIfCancellationRequested();
             ShareConsumeResult<TKey, TValue>? record = HasPotentialFault(KafkaFaultOperation.ShareConsume)
@@ -329,9 +333,15 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
                 : TryTakeAvailableRecord();
             if (record is null)
             {
+                if (OfferFailedRecordsAgain())
+                {
+                    continue;
+                }
+
                 break;
             }
 
+            recordCount++;
             yield return record;
         }
 
@@ -707,9 +717,9 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
             {
                 result = ToShareResult(record, deliveryCount);
             }
-            catch
+            catch (Exception exception)
             {
-                ReleaseAcquiredRecord(record, acquiredRegistration);
+                OnDeserializationFailed(partition, record, deliveryCount, exception, acquiredRegistration);
                 throw;
             }
 
@@ -745,9 +755,9 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
             {
                 result = await ToShareResultAsync(record, deliveryCount, cancellationToken).ConfigureAwait(false);
             }
-            catch
+            catch (Exception exception)
             {
-                ReleaseAcquiredRecord(record, acquiredRegistration);
+                OnDeserializationFailed(partition, record, deliveryCount, exception, acquiredRegistration);
                 throw;
             }
 
@@ -833,9 +843,9 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
                     ? await ToShareResultAsync(record, deliveryCount, cancellationToken).ConfigureAwait(false)
                     : ToShareResult(record, deliveryCount);
             }
-            catch
+            catch (Exception exception)
             {
-                ReleaseAcquiredRecord(record, registration);
+                OnDeserializationFailed(partition, record, deliveryCount, exception, registration);
                 throw;
             }
 
@@ -920,6 +930,25 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
         }
     }
 
+    // A broker hands out a batch, so a released record comes back only after the records fetched with it.
+    private long GetFirstOffset(TopicPartition partition)
+    {
+        lock (_gate)
+        {
+            return _offsetsAfterFailure.GetValueOrDefault(partition);
+        }
+    }
+
+    private bool OfferFailedRecordsAgain()
+    {
+        lock (_gate)
+        {
+            bool skipped = _offsetsAfterFailure.Count != 0;
+            _offsetsAfterFailure.Clear();
+            return skipped;
+        }
+    }
+
     private bool TryAcquireRecord(
         TopicPartition partition,
         ShareGroupMemberRegistration? registration,
@@ -941,7 +970,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
             _memberId,
             registration,
             partition,
-            offset: 0,
+            GetFirstOffset(partition),
             out record,
             out deliveryCount);
     }
@@ -965,7 +994,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
             _memberId,
             registration,
             partition,
-            offset: 0,
+            GetFirstOffset(partition),
             out record);
     }
 
@@ -986,14 +1015,64 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
             [record]);
     }
 
+    /// <summary>
+    /// Keeps a record that was rejected by its deserializer pending as released, so the caller can still
+    /// acknowledge it before the next poll or commit. Releases it at once for any other failure.
+    /// </summary>
+    private void OnDeserializationFailed(
+        TopicPartition partition,
+        InMemoryRecord record,
+        int deliveryCount,
+        Exception exception,
+        ShareGroupMemberRegistration registration)
+    {
+        if (exception is not RecordDeserializationException failure)
+        {
+            ReleaseAcquiredRecord(record, registration);
+            return;
+        }
+
+        var result = ShareConsumeResult<TKey, TValue>.CreateUndeserialized(failure, deliveryCount, acquisitionTopic: null);
+        failure.ShareRecord = result;
+        lock (_gate)
+        {
+            _offsetsAfterFailure[partition] = record.Offset + 1;
+        }
+
+        _ = RegisterPending(partition, record, deliveryCount, result, registration, AcknowledgeType.Release);
+    }
+
+    private static RecordDeserializationException CreateDeserializationException(
+        DeserializationExceptionOrigin origin,
+        InMemoryRecord record,
+        Exception innerException)
+    {
+        return new RecordDeserializationException(
+            origin,
+            new TopicPartition(record.Topic, record.Partition),
+            record.Offset,
+            record.TimestampMs,
+            TimestampType.CreateTime,
+            record.IsKeyNull ? (ReadOnlyMemory<byte>?)null : record.Key,
+            record.IsValueNull ? (ReadOnlyMemory<byte>?)null : record.Value,
+            record.Headers,
+            innerException);
+    }
+
     private ShareConsumeResult<TKey, TValue>? RegisterPending(
         TopicPartition partition,
         InMemoryRecord record,
         int deliveryCount,
         ShareConsumeResult<TKey, TValue> result,
-        ShareGroupMemberRegistration registration)
+        ShareGroupMemberRegistration registration,
+        AcknowledgeType? acknowledgement = null)
     {
         var pending = new PendingShareRecord(partition, record, deliveryCount);
+        if (acknowledgement is { } type)
+        {
+            pending.AcknowledgeType = type;
+        }
+
         bool disposed;
 
         lock (_gate)
@@ -1024,31 +1103,42 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
         Headers? serializationHeaders = _keyUsesRecordHeaders || _valueUsesRecordHeaders
             ? new Headers(record.Headers)
             : null;
-        TKey? key = record.IsKeyNull
-            ? default
-            : await InMemoryDeserializer.DeserializeAsync(
-                _asyncKeyDeserializer,
-                _keyDeserializer,
-                record.Key,
+        TKey? key;
+        TValue? value;
+        DeserializationExceptionOrigin origin = DeserializationExceptionOrigin.Key;
+        try
+        {
+            key = record.IsKeyNull
+                ? default
+                : await InMemoryDeserializer.DeserializeAsync(
+                    _asyncKeyDeserializer,
+                    _keyDeserializer,
+                    record.Key,
+                    Context(
+                        record.Topic,
+                        SerializationComponent.Key,
+                        _keyUsesRecordHeaders ? serializationHeaders : null,
+                        isNull: false),
+                    cancellationToken).ConfigureAwait(false);
+
+            origin = DeserializationExceptionOrigin.Value;
+            value = await InMemoryDeserializer.DeserializeAsync(
+                _asyncValueDeserializer,
+                _valueDeserializer,
+                record.IsValueNull ? ReadOnlyMemory<byte>.Empty : record.Value,
                 Context(
                     record.Topic,
-                    SerializationComponent.Key,
-                    _keyUsesRecordHeaders ? serializationHeaders : null,
-                    isNull: false),
+                    SerializationComponent.Value,
+                    _valueUsesRecordHeaders ? serializationHeaders : null,
+                    isNull: record.IsValueNull,
+                    keyData: record.Key,
+                    isKeyNull: record.IsKeyNull),
                 cancellationToken).ConfigureAwait(false);
-
-        TValue? value = await InMemoryDeserializer.DeserializeAsync(
-            _asyncValueDeserializer,
-            _valueDeserializer,
-            record.IsValueNull ? ReadOnlyMemory<byte>.Empty : record.Value,
-            Context(
-                record.Topic,
-                SerializationComponent.Value,
-                _valueUsesRecordHeaders ? serializationHeaders : null,
-                isNull: record.IsValueNull,
-                keyData: record.Key,
-                isKeyNull: record.IsKeyNull),
-            cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            throw CreateDeserializationException(origin, record, exception);
+        }
 
         return new ShareConsumeResult<TKey, TValue>
         {
@@ -1068,35 +1158,46 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
         Headers? serializationHeaders = _keyUsesRecordHeaders || _valueUsesRecordHeaders
             ? new Headers(record.Headers)
             : null;
-        TKey? key = record.IsKeyNull
-            ? default
-            : _keyDeserializer.Deserialize(
-                record.Key,
-                Context(
-                    record.Topic,
-                    SerializationComponent.Key,
-                    _keyUsesRecordHeaders ? serializationHeaders : null,
-                    isNull: false));
+        TKey? key;
+        TValue? value;
+        DeserializationExceptionOrigin origin = DeserializationExceptionOrigin.Key;
+        try
+        {
+            key = record.IsKeyNull
+                ? default
+                : _keyDeserializer.Deserialize(
+                    record.Key,
+                    Context(
+                        record.Topic,
+                        SerializationComponent.Key,
+                        _keyUsesRecordHeaders ? serializationHeaders : null,
+                        isNull: false));
 
-        TValue? value = record.IsValueNull
-            ? _valueDeserializer.Deserialize(
-                ReadOnlyMemory<byte>.Empty,
-                Context(
-                    record.Topic,
-                    SerializationComponent.Value,
-                    _valueUsesRecordHeaders ? serializationHeaders : null,
-                    isNull: true,
-                    keyData: record.Key,
-                    isKeyNull: record.IsKeyNull))
-            : _valueDeserializer.Deserialize(
-                record.Value,
-                Context(
-                    record.Topic,
-                    SerializationComponent.Value,
-                    _valueUsesRecordHeaders ? serializationHeaders : null,
-                    isNull: false,
-                    keyData: record.Key,
-                    isKeyNull: record.IsKeyNull));
+            origin = DeserializationExceptionOrigin.Value;
+            value = record.IsValueNull
+                ? _valueDeserializer.Deserialize(
+                    ReadOnlyMemory<byte>.Empty,
+                    Context(
+                        record.Topic,
+                        SerializationComponent.Value,
+                        _valueUsesRecordHeaders ? serializationHeaders : null,
+                        isNull: true,
+                        keyData: record.Key,
+                        isKeyNull: record.IsKeyNull))
+                : _valueDeserializer.Deserialize(
+                    record.Value,
+                    Context(
+                        record.Topic,
+                        SerializationComponent.Value,
+                        _valueUsesRecordHeaders ? serializationHeaders : null,
+                        isNull: false,
+                        keyData: record.Key,
+                        isKeyNull: record.IsKeyNull));
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            throw CreateDeserializationException(origin, record, exception);
+        }
 
         return new ShareConsumeResult<TKey, TValue>
         {
@@ -1130,6 +1231,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
 
     private void ReleasePendingUnderLock()
     {
+        _offsetsAfterFailure.Clear();
         if (_pending.Count == 0)
         {
             return;

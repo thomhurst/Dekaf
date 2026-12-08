@@ -119,6 +119,15 @@ internal sealed class AcknowledgementTracker
         return added;
     }
 
+    // Forgets an acquisition the broker no longer holds. Any outcome sent for it would be rejected.
+    internal void Discard(TopicPartition tp, long offset, TopicInfo? acquisitionTopic)
+    {
+        if (_pendingAcks.TryGetValue(new AcquiredPartition(tp, acquisitionTopic), out PartitionAcknowledgements? partitionAcks))
+        {
+            partitionAcks.Discard(offset);
+        }
+    }
+
     /// <summary>
     /// Whether there are any pending acknowledgements.
     /// </summary>
@@ -681,6 +690,12 @@ internal sealed class AcknowledgementTracker
             }
 
             return -1;
+        }
+
+        internal void Discard(long offset)
+        {
+            _explicitAcks?.Remove(offset);
+            RemoveFromRanges(new AckRange(offset, offset, AcknowledgeType.Release));
         }
 
         internal void SetExplicit(long offset, AcknowledgeType type)

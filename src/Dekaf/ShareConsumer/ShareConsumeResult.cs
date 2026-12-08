@@ -1,3 +1,4 @@
+using Dekaf.Errors;
 using Dekaf.Metadata;
 using Dekaf.Serialization;
 
@@ -21,6 +22,26 @@ public sealed class ShareConsumeResult<TKey, TValue>
     private object _topicOrBatchOwner = null!;
     private byte _acknowledgement = (byte)AcknowledgeType.Accept;
     private int _partitionOrGeneration;
+
+    /// <summary>
+    /// The acquisition of a record that a deserializer rejected. The key and value are the types' defaults.
+    /// Failure path only.
+    /// </summary>
+    internal static ShareConsumeResult<TKey, TValue> CreateUndeserialized(
+        RecordDeserializationException exception, int deliveryCount, TopicInfo? acquisitionTopic)
+    {
+        return new ShareConsumeResult<TKey, TValue>
+        {
+            Topic = exception.TopicPartition.Topic,
+            AcquisitionTopic = acquisitionTopic,
+            Partition = exception.TopicPartition.Partition,
+            Offset = exception.Offset,
+            Value = default!,
+            Headers = exception.Headers,
+            TimestampMs = exception.TimestampMs,
+            DeliveryCount = deliveryCount
+        };
+    }
 
     internal AcquiredPartition AcquiredPartition => new(new TopicPartition(Topic, Partition), AcquisitionTopic);
 

@@ -330,3 +330,5 @@ Dekaf.Producer.ProducerOptions.EnableMetricsPush.init -> void
 Dekaf.ShareConsumerBuilder<TKey, TValue>.WithMetricsPush(bool enabled = true) -> Dekaf.ShareConsumerBuilder<TKey, TValue>!
 Dekaf.ShareConsumer.ShareConsumerOptions.EnableMetricsPush.get -> bool
 Dekaf.ShareConsumer.ShareConsumerOptions.EnableMetricsPush.init -> void
+Dekaf.ShareConsumer.ShareConsumerDeserializationExtensions
+static Dekaf.ShareConsumer.ShareConsumerDeserializationExtensions.Acknowledge<TKey, TValue>(this Dekaf.ShareConsumer.IKafkaShareConsumer<TKey, TValue>! consumer, Dekaf.Errors.RecordDeserializationException! exception, Dekaf.ShareConsumer.AcknowledgeType type) -> void
