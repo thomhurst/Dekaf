@@ -55,6 +55,14 @@ public static class DekafDiagnostics
     // the dekaf.* namespace and is only attached to dekaf.* metrics.
     internal const string DekafBrokerId = "dekaf.broker.id";
 
+    // Tags of dekaf.consumer.offset_resets and the values of the reason tag.
+    internal const string DekafOffsetResetReason = "dekaf.consumer.offset_reset.reason";
+    internal const string DekafOffsetResetPolicy = "dekaf.consumer.offset_reset.policy";
+    internal const string OffsetResetNoCommittedOffset = "no_committed_offset";
+    internal const string OffsetResetOutOfRange = "out_of_range";
+    internal const string OffsetResetLogTruncation = "log_truncation";
+    internal const string OffsetResetTopicRecreated = "topic_recreated";
+
     internal const string MessagingSystemValue = "kafka";
 
     // messaging.operation.type well-known values / messaging.operation.name values.
