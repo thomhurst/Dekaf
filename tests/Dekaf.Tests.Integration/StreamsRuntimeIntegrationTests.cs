@@ -743,10 +743,11 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
             .SelectKey(static (key, _) => $"{key.Key}@{key.Start}")
             .ToTopic(windowed, Serializers.String, Serializers.Int64);
 
+        using var metrics = new StreamsMetricRecorder();
         await using RunningApp app = Start(builder.Build());
         await ProduceAsync(customers, ("c1", "Ada"));
         // The table must hold the customer before the orders are joined against it.
-        await Task.Delay(TimeSpan.FromSeconds(2));
+        await metrics.WaitForProcessedAsync(1, app.Run);
         await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
                          .WithBootstrapServers(KafkaContainer.BootstrapServers)
                          .BuildAsync())
@@ -832,17 +833,20 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
             return builder.Build();
         }
 
+        using (var metrics = new StreamsMetricRecorder())
         await using (RunningApp first = Start(Build()))
         {
             await ProduceAsync(customers, ("k", "Ada"));
-            await Task.Delay(TimeSpan.FromSeconds(2));
+            await metrics.WaitForProcessedAsync(1, first.Run);
             await ProduceAsync(events, ("k", "e"), ("k", "e"), ("k", "clear"));
             List<(string Key, string Value)> before = await ReadAsync<string>(output, Serializers.String, records => records.Count >= 2);
             await Assert.That(before.Select(static r => r.Value)).IsEquivalentTo(["Ada:1", "Ada:2"]);
 
-            // Delete the customer; give the table time to apply it before the instance stops.
+            // The customer, three events and two repartitioned counts come before the delete, which the table
+            // must apply before the instance stops.
+            await metrics.WaitForProcessedAsync(6, first.Run);
             await ProduceAsync(customers, ("k", null!));
-            await Task.Delay(TimeSpan.FromSeconds(2));
+            await metrics.WaitForProcessedAsync(7, first.Run);
             await first.StopAsync();
         }
 
