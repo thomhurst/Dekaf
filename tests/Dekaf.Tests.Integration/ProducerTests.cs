@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Diagnostics;
 using Dekaf.Admin;
 using Dekaf.Consumer;
 using Dekaf.Errors;
@@ -45,6 +46,66 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         await Assert.That(delivered.Topic).IsEqualTo(topic);
         await Assert.That(delivered.Offset).IsGreaterThanOrEqualTo(0);
         await Assert.That(refreshedTopicCounts.ToArray()).Contains(1);
+    }
+
+    [Test]
+    public async Task ProduceAsync_MissingPartition_FailsAtDeliveryTimeout(CancellationToken cancellationToken)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        var deliveryTimeout = TimeSpan.FromSeconds(6);
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithRequestTimeout(TimeSpan.FromSeconds(5))
+            .WithDeliveryTimeout(deliveryTimeout)
+            .BuildAsync(cancellationToken);
+
+        long start = Stopwatch.GetTimestamp();
+        KafkaTimeoutException? failure = await Assert.ThrowsAsync<KafkaTimeoutException>(
+            async () => await producer.ProduceAsync(new ProducerMessage<string, string>
+            {
+                Topic = topic,
+                Key = "key",
+                Value = "value",
+                Partition = 7
+            }, cancellationToken));
+        TimeSpan elapsed = Stopwatch.GetElapsedTime(start);
+
+        await Assert.That(failure!.Message).Contains($"partition 7 of topic '{topic}' does not exist");
+        await Assert.That(elapsed).IsGreaterThanOrEqualTo(deliveryTimeout - TimeSpan.FromMilliseconds(100));
+        await Assert.That(elapsed).IsLessThan(deliveryTimeout * 2);
+
+        // The failed record must not affect the partitions that exist.
+        RecordMetadata delivered = await producer.ProduceAsync(topic, "key", "value", cancellationToken);
+        await Assert.That(delivered.Partition).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task ProduceAsync_PartitionAddedWhileRecordWaits_DeliversRecord(CancellationToken cancellationToken)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .BuildAsync(cancellationToken);
+        await using Admin.IAdminClient admin = Kafka.CreateAdminClient()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .Build();
+        await producer.ProduceAsync(topic, "key", "value", cancellationToken);
+
+        Task<RecordMetadata> waiting = producer.ProduceAsync(new ProducerMessage<string, string>
+        {
+            Topic = topic,
+            Key = "key",
+            Value = "value",
+            Partition = 1
+        }, cancellationToken).AsTask();
+        await Assert.That(waiting.IsCompleted).IsFalse();
+
+        await admin.CreatePartitionsAsync(
+            new Dictionary<string, int> { [topic] = 2 }, cancellationToken: cancellationToken);
+
+        RecordMetadata delivered = await waiting.WaitAsync(TimeSpan.FromSeconds(60), cancellationToken);
+        await Assert.That(delivered.Partition).IsEqualTo(1);
+        await Assert.That(delivered.Offset).IsEqualTo(0);
     }
 
     [Test]
@@ -300,7 +361,8 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-partition-metadata-missing")
-            .WithMaxBlock(TimeSpan.FromSeconds(1))
+            // Also bounds InitProducerId in BuildAsync, which a busy broker can answer late.
+            .WithMaxBlock(TimeSpan.FromSeconds(5))
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 

@@ -865,6 +865,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 _accumulator.OnTransactionalBatchFailed = OnTransactionalBatchFailed;
             }
 
+            if (_interceptors is not null)
+            {
+                _accumulator.OnUnsentBatchExpired = InvokeOnAcknowledgementForBatch;
+            }
+
             _uniformStickyPartitioner?.SetPartitionQueueByteProvider(_accumulator.GetPartitionQueueBytes);
             _uniformStickyPartitioner?.SetRackLocalPartitionsProvider(
                 _metadataManager.Metadata.GetPartitionsForRack);
@@ -1072,6 +1077,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         // Apply OnSend interceptors before serialization
         message = ApplyOnSendInterceptors(message);
+
+        if (message.Partition is < 0)
+        {
+            return NegativePartitionResult(message.Partition.Value);
+        }
 
         Activity? activity = StartPublishActivity(message, out Headers? headers);
 
@@ -1371,6 +1381,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         // Check cancellation upfront before any work
         cancellationToken.ThrowIfCancellationRequested();
+
+        if (partition is < 0)
+        {
+            return NegativePartitionResult(partition.Value);
+        }
 
         Activity? activity = Diagnostics.DekafDiagnostics.Source.HasListeners() && !_options.SkipProduceActivityListenerCheckForTesting
             ? StartPublishActivityForFields(topic, key, value, preserveTraceHeaders, ref headers)
@@ -1978,6 +1993,13 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // Apply OnSend interceptors before serialization
         message = ApplyOnSendInterceptors(message);
 
+        if (message.Partition is < 0)
+        {
+            ArgumentOutOfRangeException negativePartition = NegativePartitionException(message.Partition.Value);
+            LogFireAndForgetProduceFailed(negativePartition, message.Topic);
+            return default;
+        }
+
         Activity? activity = StartPublishActivity(message, out Headers? headers);
 
         var preparationLease = default(SerializerPreparationLease);
@@ -2161,6 +2183,13 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             return FireMessageAsync(
                 new ProducerMessage<TKey, TValue> { Topic = topic, Key = key, Value = value, Headers = headers, Partition = partition, Timestamp = timestamp },
                 transactionalGeneration);
+        }
+
+        if (partition is < 0)
+        {
+            ArgumentOutOfRangeException negativePartition = NegativePartitionException(partition.Value);
+            LogFireAndForgetProduceFailed(negativePartition, topic);
+            return default;
         }
 
         var preparationLease = default(SerializerPreparationLease);
@@ -2903,6 +2932,20 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         Action<RecordMetadata, Exception?> deliveryHandler,
         int transactionalGeneration)
     {
+        if (partition is < 0)
+        {
+            try
+            {
+                deliveryHandler(default, NegativePartitionException(partition.Value));
+            }
+            catch (Exception cbEx)
+            {
+                LogBatchCleanupStepFailed(cbEx);
+            }
+
+            return default;
+        }
+
         var preparationLease = default(SerializerPreparationLease);
         if (_keyPreparer is not null || _valuePreparer is not null)
         {
@@ -5901,6 +5944,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // 3. Distribute routes pre-drained batch lists to BrokerSenders
         // 4. WaitForWakeupAsync() sleeps until a new batch is sealed or a response arrives
 
+        using var refreshCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Task unknownLeaderRefresh = Task.CompletedTask;
+
         try
         {
             // Register shutdown token once — persists for the lifetime of the sender loop.
@@ -6000,25 +6046,16 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 // This handles partition expansion: producer cached 2-partition metadata but
                 // topic now has 4 partitions. Without refresh, those batches sit in deque forever.
                 // Matches Java's RecordAccumulator.ready() unknownLeadersExist behavior.
+                // The loop does not wait for the refresh: an unresponsive broker must not delay the
+                // delivery timeout that Ready() enforces. At most one refresh runs at a time.
                 if (unknownLeadersExist)
                 {
-                    try
+                    if (unknownLeaderRefresh.IsCompleted)
                     {
                         // A long-running serializer can append after its topic expired. Include
                         // the batch's actual topic even if it left the metadata snapshot.
-                        if (missingLeaderTopics is { Count: > 0 })
-                        {
-                            await _metadataManager.RefreshTopicMetadataAsync(missingLeaderTopics,
-                                allowAutoTopicCreation: false, cancellationToken).ConfigureAwait(false);
-                        }
-                        else
-                        {
-                            await _metadataManager.RefreshMetadataAsync(cancellationToken).ConfigureAwait(false);
-                        }
-                    }
-                    catch (Exception) when (!cancellationToken.IsCancellationRequested)
-                    {
-                        // Metadata refresh failed — will retry on next iteration
+                        string[]? topics = missingLeaderTopics is { Count: > 0 } ? [.. missingLeaderTopics] : null;
+                        unknownLeaderRefresh = RefreshUnknownLeadersAsync(topics, refreshCancellation.Token);
                     }
 
                     missingLeaderTopics?.Clear();
@@ -6052,6 +6089,35 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         catch (Exception ex)
         {
             LogSenderLoopFailed(ex);
+        }
+        finally
+        {
+            refreshCancellation.Cancel();
+            await unknownLeaderRefresh.ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Refreshes metadata for queued batches without a known leader. Never throws: the sender loop
+    /// starts another refresh while such a batch remains.
+    /// </summary>
+    private async Task RefreshUnknownLeadersAsync(string[]? missingTopics, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (missingTopics is not null)
+            {
+                await _metadataManager.RefreshTopicMetadataAsync(
+                    missingTopics, allowAutoTopicCreation: false, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await _metadataManager.RefreshMetadataAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (Exception)
+        {
+            // Retried by the sender loop, or the producer is shutting down.
         }
     }
 
@@ -7271,6 +7337,23 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             {
                 TransactionalId = _options.TransactionalId
             };
+    }
+
+    private static ArgumentOutOfRangeException NegativePartitionException(int partition)
+    {
+        return new ArgumentOutOfRangeException(
+            nameof(partition), partition, "The partition must not be negative. Leave it unset to use the partitioner.");
+    }
+
+    /// <summary>
+    /// A faulted result, not a throw, like the other failures of one record: ProduceAllAsync
+    /// still sends the remaining records.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static ValueTask<RecordMetadata> NegativePartitionResult(int partition)
+    {
+        return new ValueTask<RecordMetadata>(
+            Task.FromException<RecordMetadata>(NegativePartitionException(partition)));
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

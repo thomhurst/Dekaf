@@ -1902,6 +1902,15 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     }
 
     /// <summary>
+    /// Acknowledgement report (interceptors) for a batch whose delivery timeout ended before any
+    /// BrokerSender owned it. Same arguments as the BrokerSender report. Failure path only.
+    /// </summary>
+    internal Action<TopicPartition, long, DateTimeOffset, int, Exception?>? OnUnsentBatchExpired
+    {
+        get; set;
+    }
+
+    /// <summary>
     /// Called by <see cref="ReadyBatch"/> as its records fail, before any completes; returns the
     /// exception they fail with. See <see cref="OnTransactionalBatchFailed"/>. The sender picks a
     /// fatal exception for a fence of the current producer identity, but an abort can replace that
@@ -2781,6 +2790,13 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             BrokerNode? leader = metadataManager.TryGetCachedPartitionLeader(tp.Topic, tp.Partition);
             if (leader is null)
             {
+                // No BrokerSender owns this batch, so its delivery deadline is enforced here.
+                if (IsDeliveryExpired(head, nowTimestamp)
+                    && !FailExpiredUnknownLeaderBatches(metadataManager, pd, nowTimestamp))
+                {
+                    continue;
+                }
+
                 // Sealed batch exists but leader is unknown (e.g., after partition expansion).
                 // Signal the sender to trigger a metadata refresh, matching Java's
                 // RecordAccumulator.ready() unknownLeadersExist behavior.
@@ -2856,6 +2872,75 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         // _readyPartitions and, via the backstop above, rescans the deques themselves when
         // a notification appears to have been lost.
         return (100, unknownLeadersExist);
+    }
+
+    private bool IsDeliveryExpired(ReadyBatch batch, long nowTimestamp)
+    {
+        return nowTimestamp >= batch.StopwatchCreatedTicks + _options.DeliveryTimeoutTicks;
+    }
+
+    /// <summary>
+    /// Fails the queued batches of a partition without a known leader whose delivery timeout
+    /// ended. Only called from the sender thread, and only once the head batch has expired.
+    /// </summary>
+    /// <returns>True when the partition still has a queued batch.</returns>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool FailExpiredUnknownLeaderBatches(
+        MetadataManager metadataManager,
+        PartitionDeque pd,
+        long nowTimestamp)
+    {
+        while (true)
+        {
+            ReadyBatch batch;
+            {
+                using var guard = new SpinLockGuard(ref pd.Lock);
+                ReadyBatch? head = pd.PeekFirst();
+                if (head is null)
+                {
+                    return false;
+                }
+
+                // A rotation owner or the pre-serialization worker may still use the batch. Both
+                // finish on their own, so the next sender cycle fails it.
+                if (pd.RotationInProgress || !head.IsPreSerialized || !IsDeliveryExpired(head, nowTimestamp))
+                {
+                    return true;
+                }
+
+                batch = pd.PollFirst()!;
+            }
+
+            TopicPartition topicPartition = batch.TopicPartition;
+            TimeSpan elapsed = Stopwatch.GetElapsedTime(batch.StopwatchCreatedTicks);
+            var configured = TimeSpan.FromMilliseconds(_options.DeliveryTimeoutMs);
+            FailBatchAndCleanup(
+                batch,
+                new KafkaTimeoutException(
+                    TimeoutKind.Delivery,
+                    elapsed,
+                    configured,
+                    $"Delivery timeout exceeded for {topicPartition.Topic}-{topicPartition.Partition}: " +
+                    DescribeUnknownLeader(metadataManager, topicPartition)),
+                beforeFailure: null,
+                removeFromPipeline: true,
+                returnToPool: true,
+                OnUnsentBatchExpired);
+        }
+    }
+
+    private static string DescribeUnknownLeader(MetadataManager metadataManager, TopicPartition topicPartition)
+    {
+        TopicInfo? topic = metadataManager.Metadata.GetTopic(topicPartition.Topic);
+        if (topic is null || topic.PartitionCount == 0)
+        {
+            return $"no metadata is available for topic '{topicPartition.Topic}'.";
+        }
+
+        return metadataManager.Metadata.GetPartitionInfo(topicPartition.Topic, topicPartition.Partition) is null
+            ? $"partition {topicPartition.Partition} of topic '{topicPartition.Topic}' does not exist " +
+              $"(partition count: {topic.PartitionCount})."
+            : $"partition {topicPartition.Partition} of topic '{topicPartition.Topic}' has no known leader.";
     }
 
     /// <summary>
@@ -10283,7 +10368,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         Exception exception,
         Action<ReadyBatch>? beforeFailure,
         bool removeFromPipeline,
-        bool returnToPool)
+        bool returnToPool,
+        Action<TopicPartition, long, DateTimeOffset, int, Exception?>? onAcknowledgement = null)
     {
         try
         {
@@ -10294,13 +10380,25 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             LogBatchCleanupStepFailed(cleanupEx);
         }
 
+        Exception deliveredException = exception;
         try
         {
-            batch.Fail(exception);
+            // The failure report may replace the exception the records fail with.
+            deliveredException = batch.FailAndGetDeliveredException(exception);
         }
         catch (Exception failEx)
         {
             LogBatchCleanupStepFailed(failEx);
+        }
+
+        try
+        {
+            onAcknowledgement?.Invoke(
+                batch.TopicPartition, -1, DateTimeOffset.UtcNow, batch.CompletionSourcesCount, deliveredException);
+        }
+        catch (Exception ackEx)
+        {
+            LogBatchCleanupStepFailed(ackEx);
         }
 
         try
