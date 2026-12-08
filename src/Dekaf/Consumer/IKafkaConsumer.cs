@@ -483,11 +483,21 @@ public interface IConsumerPositions
     /// Seeks to the beginning of partitions: the log start offset, which is greater than 0 once
     /// retention or DeleteRecords has removed records. The offset is resolved before the next fetch.
     /// </summary>
+    /// <param name="partitions">
+    /// The partitions to move. Without partitions, or with an empty array, the call moves every
+    /// partition assigned at the time of the call, and does nothing when none is assigned. In a
+    /// partitions-assigned callback this includes the partitions that the callback announced.
+    /// </param>
     void SeekToBeginning(params TopicPartition[] partitions);
 
     /// <summary>
     /// Seeks to the end of partitions. The offset is resolved before the next fetch.
     /// </summary>
+    /// <param name="partitions">
+    /// The partitions to move. Without partitions, or with an empty array, the call moves every
+    /// partition assigned at the time of the call, and does nothing when none is assigned. In a
+    /// partitions-assigned callback this includes the partitions that the callback announced.
+    /// </param>
     void SeekToEnd(params TopicPartition[] partitions);
 }
 

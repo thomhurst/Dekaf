@@ -142,7 +142,8 @@ public static class ConsumerFacetExtensions
     }
 
     /// <summary>
-    /// Seeks to the beginning of partitions.
+    /// Seeks to the beginning of partitions, or of every assigned partition when
+    /// <paramref name="partitions"/> is empty.
     /// </summary>
     public static void SeekToBeginning<TKey, TValue>(
         this IKafkaConsumer<TKey, TValue> consumer,
@@ -153,7 +154,8 @@ public static class ConsumerFacetExtensions
     }
 
     /// <summary>
-    /// Seeks to the end of partitions.
+    /// Seeks to the end of partitions, or of every assigned partition when
+    /// <paramref name="partitions"/> is empty.
     /// </summary>
     public static void SeekToEnd<TKey, TValue>(
         this IKafkaConsumer<TKey, TValue> consumer,

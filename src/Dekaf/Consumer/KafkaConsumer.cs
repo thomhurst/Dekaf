@@ -11255,10 +11255,17 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     /// <summary>
     /// Positions <paramref name="partitions"/> at a ListOffsets timestamp sentinel that
-    /// <see cref="ResolveSpecialOffsetsAsync"/> resolves to an offset before the next fetch.
+    /// <see cref="ResolveSpecialOffsetsAsync"/> resolves to an offset before the next fetch. An
+    /// empty array means every assigned partition.
     /// </summary>
     private void SeekToListOffsetsSentinel(TopicPartition[] partitions, long sentinel)
     {
+        ArgumentNullException.ThrowIfNull(partitions);
+        if (partitions.Length == 0)
+        {
+            partitions = GetAssignedPartitionsForSeek();
+        }
+
         if (!TryStageAssignedCallbackSeeks(ref partitions, sentinel))
         {
             return;
@@ -11295,13 +11302,30 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     }
 
     /// <summary>
+    /// The current assignment and, inside an OnPartitionsAssigned callback, the partitions it
+    /// announced, which assignment sync adds only after the callback. Control plane.
+    /// </summary>
+    private TopicPartition[] GetAssignedPartitionsForSeek()
+    {
+        HashSet<TopicPartition> assignment = _assignmentSnapshot;
+        if (_coordinator?.GetAssignedCallbackPartitions() is not { } announced)
+        {
+            return [.. assignment];
+        }
+
+        var partitions = new HashSet<TopicPartition>(assignment);
+        partitions.UnionWith(announced);
+        return [.. partitions];
+    }
+
+    /// <summary>
     /// Stages the seeks an OnPartitionsAssigned callback makes for partitions it announced (see
     /// <see cref="Seek"/>) and narrows <paramref name="partitions"/> to the rest. Returns false when
     /// it staged every partition. Allocates only when called from such a callback.
     /// </summary>
     private bool TryStageAssignedCallbackSeeks(ref TopicPartition[] partitions, long offset)
     {
-        if (_coordinator is not { IsDeliveringAssignedCallback: true } coordinator || partitions is null)
+        if (_coordinator is not { IsDeliveringAssignedCallback: true } coordinator)
         {
             return true;
         }

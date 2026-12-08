@@ -142,10 +142,12 @@ internal sealed class RebalanceConsumerScope<TKey, TValue> : IRebalanceConsumerS
         return _getPosition(partition);
     }
 
-    private void SeekPartitions(IEnumerable<TopicPartition> partitions, long offset)
+    private void SeekPartitions(TopicPartition[] partitions, long offset)
     {
+        ArgumentNullException.ThrowIfNull(partitions);
         IKafkaConsumer<TKey, TValue> consumer = GetConsumer();
-        foreach (TopicPartition partition in partitions)
+        IEnumerable<TopicPartition> targets = partitions.Length == 0 ? _assignment : partitions;
+        foreach (TopicPartition partition in targets)
         {
             var topicPartitionOffset = new TopicPartitionOffset(
                 partition.Topic,

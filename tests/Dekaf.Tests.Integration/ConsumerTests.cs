@@ -420,6 +420,60 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     }
 
     [Test]
+    public async Task Consumer_SeekToBeginningWithoutPartitions_ReplaysEveryAssignedPartition()
+    {
+        const int partitionCount = 3;
+        const int recordsPerPartition = 2;
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+        var expected = new List<TopicPartitionOffset>();
+        for (int partition = 0; partition < partitionCount; partition++)
+        {
+            for (int offset = 0; offset < recordsPerPartition; offset++)
+            {
+                await producer.ProduceAsync(new ProducerMessage<string, string>
+                {
+                    Topic = topic,
+                    Partition = partition,
+                    Value = $"value-{partition}-{offset}"
+                }, CancellationToken.None);
+                expected.Add(new TopicPartitionOffset(topic, partition, offset));
+            }
+        }
+
+        // Latest: only the explicit seek can return the existing records after the first pass.
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithAutoOffsetReset(AutoOffsetReset.Latest)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+        consumer.Assign(Enumerable.Range(0, partitionCount)
+            .Select(partition => new TopicPartition(topic, partition))
+            .ToArray());
+
+        for (int pass = 0; pass < 2; pass++)
+        {
+            consumer.SeekToBeginning();
+
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var consumed = new List<TopicPartitionOffset>();
+            await foreach (ConsumeResult<string, string> record in consumer.ConsumeAsync(timeout.Token))
+            {
+                consumed.Add(new TopicPartitionOffset(record.Topic, record.Partition, record.Offset));
+                if (consumed.Count == expected.Count)
+                {
+                    break;
+                }
+            }
+
+            await Assert.That(consumed).IsEquivalentTo(expected);
+        }
+    }
+
+    [Test]
     public async Task Consumer_SeekToBeginningAfterDeleteRecords_ConsumesFromLogStartOffset()
     {
         string topic = await KafkaContainer.CreateTestTopicAsync();
