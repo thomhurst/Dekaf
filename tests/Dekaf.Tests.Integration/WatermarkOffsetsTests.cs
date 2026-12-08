@@ -1,5 +1,8 @@
+using Dekaf.Admin;
 using Dekaf.Consumer;
+using Dekaf.Errors;
 using Dekaf.Producer;
+using Dekaf.Protocol;
 
 namespace Dekaf.Tests.Integration;
 
@@ -376,5 +379,43 @@ public class WatermarkOffsetsTests(KafkaTestContainer kafka) : KafkaIntegrationT
         long? cachedLag = consumer.GetCurrentLag(partition);
         await Assert.That(cachedLag is >= 0 and <= 2).IsTrue();
         await Assert.That(await consumer.QueryCurrentLagAsync(partition, testTimeout)).IsEqualTo(2);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(120_000)]
+    public async Task OffsetQueries_MissingPartition_ThrowLeaderNotAvailable(
+        bool topicExists,
+        CancellationToken testTimeout)
+    {
+        // InMemoryMissingPartitionOffsetTests pins the same results for the in-memory clients.
+        string topic = topicExists
+            ? await KafkaContainer.CreateTestTopicAsync()
+            : $"missing-{Guid.NewGuid():N}";
+        var missing = new TopicPartition(topic, topicExists ? 1 : 0);
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithClientId("missing-partition-consumer")
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync(testTimeout);
+        consumer.Assign(missing);
+        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
+
+        KafkaException? queryError = await Assert.That(async () =>
+            await consumer.QueryWatermarkOffsetsAsync(missing, testTimeout)).Throws<KafkaException>();
+        KafkaException? seekError = await Assert.That(async () =>
+            await consumer.SeekToTailAsync(missing, 1, testTimeout)).Throws<KafkaException>();
+
+        await Assert.That(queryError!.ErrorCode).IsEqualTo(ErrorCode.LeaderNotAvailable);
+        await Assert.That(seekError!.ErrorCode).IsEqualTo(ErrorCode.LeaderNotAvailable);
+        foreach (OffsetSpec spec in Enum.GetValues<OffsetSpec>())
+        {
+            KafkaException? listError = await Assert.That(async () =>
+                await admin.ListOffsetsAsync(
+                    [new TopicPartitionOffsetSpec { TopicPartition = missing, Spec = spec, Timestamp = 0 }],
+                    cancellationToken: testTimeout)).Throws<KafkaException>();
+            await Assert.That(listError!.ErrorCode).IsEqualTo(ErrorCode.LeaderNotAvailable);
+        }
     }
 }

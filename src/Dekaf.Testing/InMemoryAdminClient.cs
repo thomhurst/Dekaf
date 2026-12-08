@@ -1043,6 +1043,11 @@ public sealed partial class InMemoryAdminClient :
                 cancellationToken,
                 partition.Topic,
                 partition.Partition).ConfigureAwait(false);
+
+            if (!_cluster.ContainsTopicPartition(partition))
+            {
+                throw InMemoryKafkaCluster.CreateNoLeaderException(partition);
+            }
         }
 
         IsolationLevel isolationLevel = options?.IsolationLevel ?? IsolationLevel.ReadUncommitted;
