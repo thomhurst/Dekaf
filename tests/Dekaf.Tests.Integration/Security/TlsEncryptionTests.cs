@@ -448,6 +448,71 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
     }
 
     [Test]
+    [Arguments("client.pem")]
+    [Arguments("client.pfx")]
+    public async Task Producer_WithIntermediateInClientCertificateFile_SuccessfullyProduces(string fileName)
+    {
+        // Arrange - the broker trusts only the root, so it needs the intermediate from the client
+        string topic = await tlsKafka.CreateTestTopicAsync();
+        using X509Certificate2 intermediate = tlsKafka.CertificateGenerator.GenerateIntermediateCaCertificate();
+        using X509Certificate2 publicIntermediate = TestCertificateGenerator.LoadCertificate(intermediate.RawData);
+        using X509Certificate2 client = TestCertificateGenerator.GenerateClientCertificate(intermediate, out string keyPem);
+
+        string directory = Directory.CreateTempSubdirectory("dekaf-mtls-chain-").FullName;
+        try
+        {
+            string certificatePath = Path.Combine(directory, fileName);
+            string keyPath = Path.Combine(directory, "client.key");
+            bool isPfx = fileName.EndsWith(".pfx", StringComparison.Ordinal);
+            if (isPfx)
+            {
+                X509Certificate2Collection certificates = [client, publicIntermediate];
+                await File.WriteAllBytesAsync(
+                    certificatePath,
+                    certificates.Export(X509ContentType.Pfx, TestCertificateGenerator.StorePassword)!);
+            }
+            else
+            {
+                await File.WriteAllTextAsync(
+                    certificatePath,
+                    client.ExportCertificatePem() + "\n" + publicIntermediate.ExportCertificatePem());
+                await File.WriteAllTextAsync(keyPath, keyPem);
+            }
+
+            await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+                .WithBootstrapServers(tlsKafka.BootstrapServers)
+                .WithClientId("test-mtls-producer-intermediate")
+                .UseTls(new TlsConfig
+                {
+                    CaCertificatePath = tlsKafka.CaCertPemPath,
+                    ClientCertificatePath = certificatePath,
+                    ClientKeyPath = isPfx ? null : keyPath,
+                    ClientKeyPassword = isPfx ? TestCertificateGenerator.StorePassword : null,
+                    TargetHost = "localhost"
+                })
+                .WithAcks(Acks.All)
+                .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+                .BuildAsync();
+
+            // Act
+            RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+            {
+                Topic = topic,
+                Key = "mtls-intermediate-key",
+                Value = "mtls-intermediate-value"
+            }, CancellationToken.None);
+
+            // Assert
+            await Assert.That(metadata.Topic).IsEqualTo(topic);
+            await Assert.That(metadata.Offset).IsGreaterThanOrEqualTo(0);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Test]
     public async Task Producer_WithMutualTlsFactoryMethod_SuccessfullyProduces()
     {
         // Arrange - use the builder's UseMutualTls convenience method

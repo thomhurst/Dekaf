@@ -8,7 +8,9 @@ namespace Dekaf.Security;
 public sealed class TlsConfig
 {
     /// <summary>
-    /// Path to the CA certificate file (PEM or PFX/PKCS12 format) used to validate the server's certificate.
+    /// Path to the CA certificate file used to validate the server's certificate.
+    /// A <c>.pfx</c> or <c>.p12</c> file is read as PKCS#12 without a password; any other file is read as PEM or DER.
+    /// Every certificate in a PEM or PKCS#12 file is trusted.
     /// If null, the system's default certificate store is used.
     /// </summary>
     public string? CaCertificatePath
@@ -45,6 +47,9 @@ public sealed class TlsConfig
 
     /// <summary>
     /// Path to the client certificate file (PEM or PFX/PKCS12 format).
+    /// The file can also contain the intermediate CA certificates, which are sent to the server with the
+    /// client certificate. In a PEM file the client certificate must come first.
+    /// The netstandard2.0 asset sends only the client certificate.
     /// Used when <see cref="ClientCertificate"/> is not set.
     /// </summary>
     public string? ClientCertificatePath

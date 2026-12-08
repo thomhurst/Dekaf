@@ -40,6 +40,16 @@ var inMemoryCertificateProducer = await Kafka.CreateProducer<string, string>()
     .BuildAsync();
 ```
 
+`CaCertificatePath` accepts these formats:
+
+| Format | File | Trusted certificates |
+| --- | --- | --- |
+| PEM | any extension except `.pfx` and `.p12` | every certificate in the file |
+| DER (binary) | any extension except `.pfx` and `.p12`, usually `.crt` or `.cer` | the one certificate in the file |
+| PKCS#12 without a password | `.pfx` or `.p12` | every certificate in the file |
+
+If the file contains no certificate, is damaged, or is a PKCS#12 file with a password, the connection fails with an `AuthenticationException` that names the file.
+
 ## Mutual TLS (mTLS)
 
 For client certificate authentication:
@@ -67,6 +77,21 @@ var producer = await Kafka.CreateProducer<string, string>()
     .UseMutualTls(clientCert, caCert)
     .BuildAsync();
 ```
+
+### Intermediate certificates
+
+If an intermediate CA issued your client certificate, and the broker trusts only the root CA, put the intermediates in the client certificate file. Dekaf sends them to the broker with the client certificate.
+
+- **PEM:** the client certificate comes first, then the intermediates. The private key stays in its own file.
+- **PFX/P12:** include the intermediates when you export the file.
+
+```bash
+cat client.crt intermediate.crt > client-chain.crt
+```
+
+Dekaf reads the file each time it opens a connection, so new connections use a replaced file.
+
+An `X509Certificate2` object holds one certificate. Use a file to send intermediates. The [`netstandard2.0` asset](../compatibility.md#netstandard20-assets) sends only the client certificate, so with it the broker must trust the intermediate CA.
 
 ## TLS Configuration Options
 

@@ -1728,7 +1728,7 @@ public sealed partial class KafkaConnectionTests
         return frame;
     }
 
-    private static byte[] BuildApiVersionsV3ResponseFrame(int correlationId)
+    internal static byte[] BuildApiVersionsV3ResponseFrame(int correlationId)
     {
         var bodyBuffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(bodyBuffer);
