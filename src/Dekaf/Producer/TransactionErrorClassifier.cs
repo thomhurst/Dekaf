@@ -104,7 +104,8 @@ internal static class TransactionErrorClassifier
     /// a topic, metadata, authorization, record size or buffer memory failure. Not a serialization
     /// or argument error, nor caller cancellation, which Java leaves to the caller too. A
     /// <see cref="Errors.TransactionException"/>, a purge and <c>TransactionAborted</c> report a state
-    /// the transaction already has. Error paths only.
+    /// the transaction already has. Only the exception type counts, as in Java, not where it was
+    /// thrown: a timeout or authentication failure thrown by a serializer is a loss. Error paths only.
     /// </summary>
     internal static bool IsUnappendedRecordLoss(Exception exception)
     {

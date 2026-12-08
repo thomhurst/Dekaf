@@ -332,6 +332,29 @@ public sealed class InMemoryProducerFaultTests
     }
 
     [Test]
+    public async Task TransactionProduce_FailureIsStillReportedAfterAFailedAbort()
+    {
+        var cluster = new InMemoryKafkaCluster();
+        var producer = new InMemoryProducer<string, string>(cluster);
+        var first = new ProduceException(ErrorCode.NotLeaderOrFollower, "first");
+        var abortFailure = new AbortableTransactionException(ErrorCode.TransactionAbortable, "abort failed");
+        cluster.FaultPlan.Fail(new KafkaFaultScope(KafkaFaultOperation.TransactionProduce, "orders"), first);
+        cluster.FaultPlan.Fail(new KafkaFaultScope(KafkaFaultOperation.AbortTransaction), abortFailure);
+        await producer.InitTransactionsAsync();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
+
+        await Assert.That(async () => await transaction.ProduceAsync("orders", "k", "v")).Throws<ProduceException>();
+        AbortableTransactionException? abort = await Assert.That(async () => await transaction.AbortAsync())
+            .Throws<AbortableTransactionException>();
+        AbortableTransactionException? commit = await Assert.That(async () => await transaction.CommitAsync())
+            .Throws<AbortableTransactionException>();
+
+        await Assert.That(abort).IsSameReferenceAs(abortFailure);
+        await Assert.That(commit!.InnerException).IsSameReferenceAs(first);
+        await transaction.AbortAsync();
+    }
+
+    [Test]
     public async Task TransactionProduce_ClusterAuthorizationFailureIsFatal()
     {
         var cluster = new InMemoryKafkaCluster();

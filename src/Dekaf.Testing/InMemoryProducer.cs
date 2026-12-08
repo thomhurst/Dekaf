@@ -1241,7 +1241,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
             }
             catch (AbortableTransactionException exception)
             {
-                _abortableException = exception;
+                _abortableException ??= exception;
                 RestoreAfterFailedCompletion(TransactionLifecycleState.Abortable);
                 throw;
             }
@@ -1284,7 +1284,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
             }
             catch (AbortableTransactionException exception)
             {
-                _abortableException = exception;
+                _abortableException ??= exception;
                 RestoreAfterFailedCompletion(TransactionLifecycleState.Abortable);
                 throw;
             }
@@ -1418,7 +1418,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
             }
             catch (AbortableTransactionException exception)
             {
-                _abortableException = exception;
+                _abortableException ??= exception;
                 RestoreAfterFailedCompletion(TransactionLifecycleState.Abortable);
                 throw;
             }
