@@ -651,6 +651,14 @@ public sealed class PartitionBatchProcessorContext<TKey, TValue>
 /// </summary>
 public sealed class PartitionedProcessingOptions
 {
+    // The longest duration that CancellationTokenSource, Task.Delay and Task.WaitAsync accept.
+#if NETSTANDARD2_0
+    // .NET Framework, which can load this build, has the lower limit.
+    private static readonly TimeSpan s_maxTimerDuration = TimeSpan.FromMilliseconds(int.MaxValue);
+#else
+    private static readonly TimeSpan s_maxTimerDuration = TimeSpan.FromMilliseconds(uint.MaxValue - 1L);
+#endif
+
     /// <summary>
     /// Gets the maximum queued records per partition lane.
     /// </summary>
@@ -743,6 +751,11 @@ public sealed class PartitionedProcessingOptions
     /// <summary>
     /// Gets the maximum time to wait for a partition processor to stop.
     /// </summary>
+    /// <remarks>
+    /// Must be between <see cref="TimeSpan.Zero"/> and 4,294,967,294 milliseconds (about 49.7 days), or
+    /// <see cref="Timeout.InfiniteTimeSpan"/> for no limit. The .NET Standard 2.0 build allows at most
+    /// 2,147,483,647 milliseconds (about 24.8 days).
+    /// </remarks>
     public TimeSpan StopTimeout
     {
         get; init;
@@ -758,7 +771,8 @@ public sealed class PartitionedProcessingOptions
 
     /// <summary>
     /// Gets the first delay before restarting a failed lane when <see cref="ErrorPolicy"/> is <see cref="PartitionWorkerErrorPolicy.Ignore"/>.
-    /// The value must be greater than <see cref="TimeSpan.Zero"/>.
+    /// The value must be greater than <see cref="TimeSpan.Zero"/> and at most 4,294,967,294 milliseconds
+    /// (about 49.7 days). The .NET Standard 2.0 build allows at most 2,147,483,647 milliseconds (about 24.8 days).
     /// </summary>
     public TimeSpan IgnoreRestartBackoff
     {
@@ -767,6 +781,8 @@ public sealed class PartitionedProcessingOptions
 
     /// <summary>
     /// Gets the maximum exponential restart delay for failed lanes when <see cref="ErrorPolicy"/> is <see cref="PartitionWorkerErrorPolicy.Ignore"/>.
+    /// The value must be at least <see cref="IgnoreRestartBackoff"/>. A value above the largest valid <see cref="IgnoreRestartBackoff"/>
+    /// is accepted, but the delay never exceeds that limit.
     /// </summary>
     public TimeSpan IgnoreRestartBackoffMax
     {
@@ -887,12 +903,12 @@ public sealed class PartitionedProcessingOptions
             throw new ArgumentOutOfRangeException(nameof(MaxBufferedRecords));
         }
 
-        if (StopTimeout < TimeSpan.Zero && StopTimeout != Timeout.InfiniteTimeSpan)
+        if ((StopTimeout < TimeSpan.Zero && StopTimeout != Timeout.InfiniteTimeSpan) || StopTimeout > s_maxTimerDuration)
         {
             throw new ArgumentOutOfRangeException(nameof(StopTimeout));
         }
 
-        if (IgnoreRestartBackoff <= TimeSpan.Zero)
+        if (IgnoreRestartBackoff <= TimeSpan.Zero || IgnoreRestartBackoff > s_maxTimerDuration)
         {
             throw new ArgumentOutOfRangeException(nameof(IgnoreRestartBackoff));
         }
@@ -934,6 +950,24 @@ public sealed class PartitionedProcessingOptions
             throw new InvalidOperationException(
                 $"{nameof(TransactionalProducer)} requires {nameof(PartitionCommitPolicy)}.{nameof(PartitionCommitPolicy.CommitCompletedInTransaction)}.");
         }
+    }
+
+    internal TimeSpan GetIgnoreRestartDelay(int attempt)
+    {
+        TimeSpan delay = IgnoreRestartBackoff;
+
+        // A larger maximum means no cap, but Task.Delay still rejects a delay above the timer limit.
+        TimeSpan max = IgnoreRestartBackoffMax < s_maxTimerDuration ? IgnoreRestartBackoffMax : s_maxTimerDuration;
+
+        for (int i = 1; i < attempt && delay < max; i++)
+        {
+            long doubledTicks = delay.Ticks > max.Ticks / 2
+                ? max.Ticks
+                : delay.Ticks * 2;
+            delay = TimeSpan.FromTicks(doubledTicks);
+        }
+
+        return delay;
     }
 
     internal void ValidatePartitionProcessor()
@@ -2414,7 +2448,7 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
             }
 
             int restartAttempt = RecordIgnoreRestartFailure(lane.TopicPartition);
-            TimeSpan restartDelay = GetIgnoreRestartDelay(restartAttempt);
+            TimeSpan restartDelay = _options.GetIgnoreRestartDelay(restartAttempt);
             LogPartitionProcessorFailureIgnored(
                 lane.TopicPartition,
                 restartAttempt,
@@ -3483,22 +3517,6 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
 
         _ignoreRestartFailures[partition] = nextAttempt;
         return nextAttempt;
-    }
-
-    private TimeSpan GetIgnoreRestartDelay(int attempt)
-    {
-        TimeSpan delay = _options.IgnoreRestartBackoff;
-        TimeSpan max = _options.IgnoreRestartBackoffMax;
-
-        for (int i = 1; i < attempt && delay < max; i++)
-        {
-            long doubledTicks = delay.Ticks > max.Ticks / 2
-                ? max.Ticks
-                : delay.Ticks * 2;
-            delay = TimeSpan.FromTicks(doubledTicks);
-        }
-
-        return delay;
     }
 
     private void ThrowIfFailed()

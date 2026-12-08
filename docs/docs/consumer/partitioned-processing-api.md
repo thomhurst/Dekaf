@@ -554,6 +554,11 @@ fatal because it can no longer guarantee a single active processor for that
 partition. During shutdown, `StopTimeout` also bounds the final runtime-managed
 commit attempt.
 
+`StopTimeout` must be between zero and 4,294,967,294 milliseconds (about 49.7
+days), or `Timeout.InfiniteTimeSpan` for no limit. The .NET Standard 2.0 build
+allows at most 2,147,483,647 milliseconds (about 24.8 days). Any other value
+throws `ArgumentOutOfRangeException` before the run reads a record.
+
 ## Backpressure
 
 Each partition lane has a bounded queue. `MaxBufferedRecordsPerPartition` limits

@@ -1126,6 +1126,135 @@ public sealed partial class PartitionedConsumerRuntimeTests
     }
 
     [Test]
+    [Arguments(-1L)] // One tick below zero, not Timeout.InfiniteTimeSpan
+    [Arguments((uint.MaxValue - 1L) * TimeSpan.TicksPerMillisecond + 1)]
+    [Arguments(60 * TimeSpan.TicksPerDay)]
+    [Arguments(long.MaxValue)]
+    public async Task RunPartitioned_InvalidStopTimeout_ThrowsBeforeReading(long ticks)
+    {
+        var consumer = new TestConsumer();
+        consumer.SetAssignment(new TopicPartition("topic-a", 0));
+        var options = new PartitionedProcessingOptions { StopTimeout = TimeSpan.FromTicks(ticks) };
+
+        Func<Task>[] runs =
+        [
+            async () => await consumer.RunPartitionedAsync<string, string>(static (_, _) => ValueTask.CompletedTask, options),
+            async () => await consumer.RunPartitionedAsync(static (_, _, _) => ValueTask.CompletedTask, options),
+            async () => await consumer.RunPartitionedBatchesAsync(static (_, _, _) => ValueTask.CompletedTask, options)
+        ];
+
+        foreach (Func<Task> run in runs)
+        {
+            ArgumentOutOfRangeException? exception = await Assert.That(run).Throws<ArgumentOutOfRangeException>();
+            await Assert.That(exception!.ParamName).IsEqualTo(nameof(PartitionedProcessingOptions.StopTimeout));
+        }
+
+        await Assert.That(consumer.ConsumeOneCalls + consumer.ConsumeBatchCalls).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task PartitionedProcessingOptions_ZeroStopTimeout_IsValid()
+    {
+        var options = new PartitionedProcessingOptions { StopTimeout = TimeSpan.Zero };
+
+        await Assert.That(options.Validate).ThrowsNothing();
+    }
+
+    [Test]
+    [MatrixDataSource]
+    public async Task RunPartitionedAsync_LongestStopTimeouts_CommitRunningRecordOnStop(
+        [Matrix(-1L, uint.MaxValue - 1L)] long milliseconds,
+        [Matrix(PartitionStopPolicy.Drain, PartitionStopPolicy.Cancel)] PartitionStopPolicy stopPolicy,
+        [Matrix(true, false)] bool revoke)
+    {
+        var partition = new TopicPartition("topic-a", 0);
+        var consumer = new TestConsumer();
+        consumer.SetAssignment(partition);
+        TaskCompletionSource started = NewCompletionSource();
+        TaskCompletionSource stopRequested = NewCompletionSource();
+        TaskCompletionSource release = NewCompletionSource();
+
+        using var cts = new CancellationTokenSource();
+        Task runTask = consumer.RunPartitionedAsync(
+            async (context, cancellationToken) =>
+            {
+                using CancellationTokenRegistration registration =
+                    context.StopRequestedToken.Register(() => stopRequested.TrySetResult());
+                await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
+                {
+                    started.SetResult();
+                    await release.Task;
+                    context.MarkProcessed(message);
+                }
+            },
+            new PartitionedProcessingOptions
+            {
+                StopPolicy = stopPolicy,
+                StopTimeout = TimeSpan.FromMilliseconds(milliseconds)
+            },
+            cts.Token).AsTask();
+
+        consumer.Enqueue(CreateResult(partition, 0));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Task stopping = revoke ? consumer.RevokeFromCoordinatorAsync(partition) : cts.CancelAsync();
+
+        await stopRequested.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        release.SetResult();
+        await stopping.WaitAsync(TimeSpan.FromSeconds(10));
+
+        await StopRuntimeAsync(cts, runTask).AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        await Assert.That(consumer.CommitCalls.SelectMany(static offsets => offsets).Select(static offset => offset.Offset))
+            .IsEquivalentTo([1L]);
+    }
+
+    [Test]
+    public async Task PartitionedProcessingOptions_IgnoreRestartBackoffAboveTimerLimit_Throws()
+    {
+        var limit = TimeSpan.FromMilliseconds(uint.MaxValue - 1L);
+        var valid = new PartitionedProcessingOptions { IgnoreRestartBackoff = limit, IgnoreRestartBackoffMax = TimeSpan.MaxValue };
+        var invalid = new PartitionedProcessingOptions
+        {
+            IgnoreRestartBackoff = limit + TimeSpan.FromTicks(1),
+            IgnoreRestartBackoffMax = TimeSpan.MaxValue
+        };
+
+        await Assert.That(valid.Validate).ThrowsNothing();
+        ArgumentOutOfRangeException? exception = await Assert.That(invalid.Validate).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(exception!.ParamName).IsEqualTo(nameof(PartitionedProcessingOptions.IgnoreRestartBackoff));
+    }
+
+    [Test]
+    public async Task PartitionedProcessingOptions_UncappedIgnoreRestartDelay_StaysWithinTimerLimit()
+    {
+        var limit = TimeSpan.FromMilliseconds(uint.MaxValue - 1L);
+        var options = new PartitionedProcessingOptions { IgnoreRestartBackoffMax = TimeSpan.MaxValue };
+
+        await Assert.That(options.GetIgnoreRestartDelay(1)).IsEqualTo(TimeSpan.FromMilliseconds(100));
+        await Assert.That(options.GetIgnoreRestartDelay(2)).IsEqualTo(TimeSpan.FromMilliseconds(200));
+        await Assert.That(options.GetIgnoreRestartDelay(26)).IsEqualTo(TimeSpan.FromMilliseconds(100L << 25));
+        await Assert.That(options.GetIgnoreRestartDelay(27)).IsEqualTo(limit);
+        await Assert.That(options.GetIgnoreRestartDelay(int.MaxValue)).IsEqualTo(limit);
+
+        // Task.Delay validates the delay before it observes the cancelled token.
+        await Assert.That(() =>
+            {
+                _ = Task.Delay(options.GetIgnoreRestartDelay(int.MaxValue), new CancellationToken(true));
+            })
+            .ThrowsNothing();
+    }
+
+    [Test]
+    public async Task PartitionedProcessingOptions_IgnoreRestartDelay_StopsAtConfiguredMaximum()
+    {
+        var options = new PartitionedProcessingOptions();
+
+        await Assert.That(options.GetIgnoreRestartDelay(6)).IsEqualTo(TimeSpan.FromMilliseconds(3200));
+        await Assert.That(options.GetIgnoreRestartDelay(7)).IsEqualTo(TimeSpan.FromSeconds(5));
+        await Assert.That(options.GetIgnoreRestartDelay(int.MaxValue)).IsEqualTo(TimeSpan.FromSeconds(5));
+    }
+
+    [Test]
     public async Task RunPartitionedAsync_StopTimeoutOnRevokePropagates()
     {
         var partition = new TopicPartition("topic-a", 0);
