@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -606,6 +607,145 @@ public sealed class OAuthBearerTokenProviderTests
     }
 
     [Test]
+    [MatrixDataSource]
+    public async Task GetTokenAsync_WhenRefreshFailsTemporarily_ReturnsCachedTokenAndRetries(
+        [Matrix(false, true)] bool azureImds,
+        [Matrix("connection", "timeout", "408", "429", "500", "503")] string failure)
+    {
+        var handler = new ScriptedHandler(
+            _ => JsonResponse("""{"access_token":"t1","expires_in":3600}"""),
+            _ => Fail(failure),
+            _ => Fail(failure),
+            _ => JsonResponse("""{"access_token":"t2","expires_in":3600}"""));
+        using OAuthBearerTokenProvider provider = CreateAlwaysRefreshingProvider(azureImds, handler);
+
+        OAuthBearerToken first = await provider.GetTokenAsync();
+        OAuthBearerToken second = await provider.GetTokenAsync();
+        OAuthBearerToken third = await provider.GetTokenAsync();
+        OAuthBearerToken refreshed = await provider.GetTokenAsync();
+
+        await Assert.That(second).IsSameReferenceAs(first);
+        await Assert.That(third).IsSameReferenceAs(first);
+        await Assert.That(refreshed.TokenValue).IsEqualTo("t2");
+        await Assert.That(handler.RequestCount).IsEqualTo(4);
+    }
+
+    [Test]
+    [MatrixDataSource]
+    public async Task GetTokenAsync_WhenRefreshFailsWithoutUsableToken_Throws(
+        [Matrix(false, true)] bool azureImds,
+        [Matrix(false, true)] bool hasExpiredToken,
+        [Matrix("connection", "timeout", "503")] string failure)
+    {
+        var handler = hasExpiredToken
+            ? new ScriptedHandler(
+                _ => JsonResponse("""{"access_token":"t1","expires_in":0}"""),
+                _ => Fail(failure))
+            : new ScriptedHandler(_ => Fail(failure));
+        using OAuthBearerTokenProvider provider = CreateAlwaysRefreshingProvider(azureImds, handler);
+        if (hasExpiredToken)
+        {
+            _ = await provider.GetTokenAsync();
+        }
+
+        Exception? exception = await Assert.That(() => provider.GetTokenAsync().AsTask()).Throws<Exception>();
+
+        Type expectedType = failure switch
+        {
+            "connection" => typeof(HttpRequestException),
+            "timeout" => typeof(TaskCanceledException),
+            _ => typeof(Dekaf.Errors.AuthenticationException)
+        };
+        await Assert.That(exception!.GetType()).IsEqualTo(expectedType);
+    }
+
+    [Test]
+    [MatrixDataSource]
+    public async Task GetTokenAsync_WhenRefreshIsRejected_ThrowsDespiteCachedToken(
+        [Matrix(false, true)] bool azureImds,
+        [Matrix("400", "401", "403")] string failure)
+    {
+        var handler = new ScriptedHandler(
+            _ => JsonResponse("""{"access_token":"t1","expires_in":3600}"""),
+            _ => Fail(failure));
+        using OAuthBearerTokenProvider provider = CreateAlwaysRefreshingProvider(azureImds, handler);
+        _ = await provider.GetTokenAsync();
+
+        await Assert.That(() => provider.GetTokenAsync().AsTask())
+            .Throws<Dekaf.Errors.AuthenticationException>();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task GetTokenAsync_WhenCallerCancelsRefresh_ThrowsDespiteCachedToken(bool azureImds)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var handler = new ScriptedHandler(
+            _ => JsonResponse("""{"access_token":"t1","expires_in":3600}"""),
+            cancellationToken =>
+            {
+                cancellation.Cancel();
+                cancellationToken.ThrowIfCancellationRequested();
+                throw new InvalidOperationException("The caller's cancellation did not reach the request.");
+            });
+        using OAuthBearerTokenProvider provider = CreateAlwaysRefreshingProvider(azureImds, handler);
+        _ = await provider.GetTokenAsync();
+
+        await Assert.That(() => provider.GetTokenAsync(cancellation.Token).AsTask())
+            .Throws<OperationCanceledException>();
+        await Assert.That(handler.RequestCount).IsEqualTo(2);
+    }
+
+    [Test]
+    [Arguments("\"expires_in\":300", 300)]
+    [Arguments("\"expires_in\":300.0", 300)]
+    [Arguments("\"expires_in\":300.9", 300)]
+    [Arguments("\"expires_in\":3e2", 300)]
+    [Arguments("\"expires_in\":\"300\"", 300)]
+    [Arguments("\"expires_in\":\"300.9\"", 300)]
+    [Arguments("\"expires_in\":\"300,9\"", 3600)]
+    [Arguments("\"expires_in\":\"soon\"", 3600)]
+    [Arguments("\"expires_in\":null", 3600)]
+    [Arguments("\"expires_in\":1e12", 3600)]
+    [Arguments("\"scope\":\"kafka\"", 3600)]
+    public async Task GetTokenAsync_ReadsExpiresInAsWholeSeconds(string field, int expectedSeconds)
+    {
+        // A culture with a decimal comma must not change how the response is read. The culture
+        // flows with this test's execution context only.
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+        var handler = new ScriptedHandler(_ => JsonResponse($$"""{"access_token":"t1",{{field}}}"""));
+        using OAuthBearerTokenProvider provider = CreateAlwaysRefreshingProvider(azureImds: false, handler);
+
+        DateTimeOffset before = DateTimeOffset.UtcNow;
+        OAuthBearerToken token = await provider.GetTokenAsync();
+        DateTimeOffset after = DateTimeOffset.UtcNow;
+
+        await Assert.That(token.Expiration).IsGreaterThanOrEqualTo(before.AddSeconds(expectedSeconds));
+        await Assert.That(token.Expiration).IsLessThanOrEqualTo(after.AddSeconds(expectedSeconds));
+    }
+
+    [Test]
+    [Arguments("""{"sub":1,"client_id":42,"object_id":{},"oid":"principal"}""", "principal")]
+    [Arguments("""{"sub":null,"client_id":"principal"}""", "principal")]
+    [Arguments("""{"sub":"","client_id":42}""", "unknown")]
+    public async Task GetTokenAsync_SkipsPrincipalFieldsThatAreNotStrings(string claims, string expectedPrincipal)
+    {
+        string payload = Convert.ToBase64String(Encoding.UTF8.GetBytes(claims))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var handler = new ScriptedHandler(
+            _ => JsonResponse($$"""{"access_token":"opaque",{{claims[1..]}}"""),
+            _ => JsonResponse($$"""{"access_token":"header.{{payload}}.signature","client_id":42}"""));
+        using OAuthBearerTokenProvider provider = CreateAlwaysRefreshingProvider(azureImds: false, handler);
+
+        OAuthBearerToken fromResponse = await provider.GetTokenAsync();
+        OAuthBearerToken fromJwt = await provider.GetTokenAsync();
+
+        await Assert.That(fromResponse.PrincipalName).IsEqualTo(expectedPrincipal);
+        await Assert.That(fromJwt.PrincipalName).IsEqualTo(expectedPrincipal);
+    }
+
+    [Test]
     public async Task ToOAuthBearerConfig_ClonesMutableJwtBearerOptions()
     {
         using var rsa = RSA.Create(2048);
@@ -655,6 +795,49 @@ public sealed class OAuthBearerTokenProviderTests
         }.ToOAuthBearerConfig();
     }
 
+    // The refresh buffer is longer than every token lifetime in these tests, so each call refreshes.
+    private static OAuthBearerTokenProvider CreateAlwaysRefreshingProvider(bool azureImds, HttpMessageHandler handler)
+    {
+        const int RefreshBufferSeconds = 7200;
+        OAuthBearerConfig config = azureImds
+            ? new OAuthBearerAzureImdsOptions
+            {
+                Resource = "api://kafka",
+                TokenRefreshBufferSeconds = RefreshBufferSeconds
+            }.ToOAuthBearerConfig()
+            : new OAuthBearerConfig
+            {
+                TokenEndpointUrl = "https://auth.example.test/token",
+                ClientId = "client",
+                ClientSecret = "secret",
+                TokenRefreshBufferSeconds = RefreshBufferSeconds
+            };
+
+        return new OAuthBearerTokenProvider(config, new HttpClient(handler));
+    }
+
+    private static HttpResponseMessage JsonResponse(string json)
+    {
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json")
+        };
+    }
+
+    private static HttpResponseMessage Fail(string failure)
+    {
+        return failure switch
+        {
+            "connection" => throw new HttpRequestException("Connection refused"),
+            // The shape HttpClient uses when HttpClient.Timeout elapses.
+            "timeout" => throw new TaskCanceledException("Request timed out", new TimeoutException()),
+            _ => new HttpResponseMessage((HttpStatusCode)int.Parse(failure, CultureInfo.InvariantCulture))
+            {
+                Content = new StringContent("failure")
+            }
+        };
+    }
+
     private static JsonElement DecodeJwtPart(string value)
     {
         using var document = JsonDocument.Parse(Base64UrlDecode(value));
@@ -674,6 +857,23 @@ public sealed class OAuthBearerTokenProviderTests
     }
 
     private sealed record UnsupportedClaimValue(string Value);
+
+    private sealed class ScriptedHandler(
+        params Func<CancellationToken, HttpResponseMessage>[] responses) : HttpMessageHandler
+    {
+        public int RequestCount
+        {
+            get; private set;
+        }
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            await Task.Yield();
+            return responses[RequestCount++](cancellationToken);
+        }
+    }
 
     private sealed class CapturingTokenEndpointHandler : HttpMessageHandler
     {

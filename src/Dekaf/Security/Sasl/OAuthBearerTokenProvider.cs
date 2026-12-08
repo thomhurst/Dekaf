@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -90,6 +91,10 @@ public sealed class OAuthBearerTokenProvider : IDisposable
     /// <summary>
     /// Gets a valid OAuth token, fetching a new one if the cached token is expired or about to expire.
     /// </summary>
+    /// <remarks>
+    /// If the refresh fails temporarily, the cached token is returned until it expires, and the next
+    /// call tries to refresh again.
+    /// </remarks>
     public async ValueTask<OAuthBearerToken> GetTokenAsync(CancellationToken cancellationToken = default)
     {
         // Fast path: return cached token if still valid
@@ -111,10 +116,26 @@ public sealed class OAuthBearerTokenProvider : IDisposable
             _cachedToken = await FetchTokenAsync(cancellationToken).ConfigureAwait(false);
             return _cachedToken;
         }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested
+            && IsTemporaryRefreshFailure(exception)
+            && _cachedToken is not null
+            && !_cachedToken.IsExpired())
+        {
+            return _cachedToken;
+        }
         finally
         {
             _refreshLock.Release();
         }
+    }
+
+    // HttpClient reports its own timeout as a cancellation. The caller's cancellation is excluded
+    // before this check. A temporary HTTP status is a retriable AuthenticationException.
+    private static bool IsTemporaryRefreshFailure(Exception exception)
+    {
+        return exception is HttpRequestException
+            or OperationCanceledException
+            or AuthenticationException { IsRetriable: true };
     }
 
     private async Task<OAuthBearerToken> FetchTokenAsync(CancellationToken cancellationToken)
@@ -363,33 +384,52 @@ public sealed class OAuthBearerTokenProvider : IDisposable
 
     private static bool TryGetExpiresInSeconds(JsonElement expiresInElement, out int expiresIn)
     {
-        if (expiresInElement.ValueKind == JsonValueKind.Number)
+        decimal seconds = 0;
+        bool parsed = expiresInElement.ValueKind switch
         {
-            return expiresInElement.TryGetInt32(out expiresIn);
+            JsonValueKind.Number => expiresInElement.TryGetDecimal(out seconds),
+            JsonValueKind.String => decimal.TryParse(
+                expiresInElement.GetString(),
+                NumberStyles.Float,
+                CultureInfo.InvariantCulture,
+                out seconds),
+            _ => false
+        };
+
+        seconds = decimal.Floor(seconds);
+        if (!parsed || seconds is < int.MinValue or > int.MaxValue)
+        {
+            expiresIn = 0;
+            return false;
         }
 
-        if (expiresInElement.ValueKind == JsonValueKind.String)
+        expiresIn = (int)seconds;
+        return true;
+    }
+
+    private static bool TryGetPrincipalName(JsonElement claims, string[] claimNames, out string principalName)
+    {
+        foreach (string claimName in claimNames)
         {
-            return int.TryParse(expiresInElement.GetString(), out expiresIn);
+            if (claims.TryGetProperty(claimName, out JsonElement claim)
+                && claim.ValueKind == JsonValueKind.String
+                && claim.GetString() is { Length: > 0 } value)
+            {
+                principalName = value;
+                return true;
+            }
         }
 
-        expiresIn = 0;
+        principalName = string.Empty;
         return false;
     }
 
     private static string ExtractPrincipalName(string accessToken, JsonElement tokenResponse)
     {
         // First, try to get from token response (some providers include it)
-        foreach (string responseClaim in s_tokenResponsePrincipalClaims)
+        if (TryGetPrincipalName(tokenResponse, s_tokenResponsePrincipalClaims, out string principalName))
         {
-            if (tokenResponse.TryGetProperty(responseClaim, out JsonElement responseClaimElement))
-            {
-                string? value = responseClaimElement.GetString();
-                if (!string.IsNullOrEmpty(value))
-                {
-                    return value!;
-                }
-            }
+            return principalName;
         }
 
         // Try to decode JWT and extract subject claim
@@ -416,16 +456,9 @@ public sealed class OAuthBearerTokenProvider : IDisposable
                 JsonElement payloadRoot = payloadDoc.RootElement;
 
                 // Try 'sub' claim first, then 'azp' (authorized party), then 'client_id'
-                foreach (string claim in s_jwtPrincipalClaims)
+                if (TryGetPrincipalName(payloadRoot, s_jwtPrincipalClaims, out principalName))
                 {
-                    if (payloadRoot.TryGetProperty(claim, out JsonElement claimElement))
-                    {
-                        string? value = claimElement.GetString();
-                        if (!string.IsNullOrEmpty(value))
-                        {
-                            return value!;
-                        }
-                    }
+                    return principalName;
                 }
             }
             catch

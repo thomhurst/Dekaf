@@ -230,6 +230,9 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
             .BuildAsync(cancellationToken);
         await producer.ProduceAsync(topic, "key", "before", cancellationToken);
 
+        var tokenLifetime = TimeSpan.FromSeconds(5);
+        tokenEndpoint.TokenLifetime = tokenLifetime;
+
         // BuildAsync starts during an outage and waits for the endpoint to recover.
         tokenEndpoint.FailWith(HttpStatusCode.ServiceUnavailable);
         Task<IKafkaConsumer<string, string>> build = Kafka.CreateConsumer<string, string>()
@@ -247,8 +250,10 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
         ConsumeResult<string, string>? first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
         await Assert.That(first!.Value.Value).IsEqualTo("before");
 
-        // Every broker connection closes during a second outage, as in a broker restart.
+        // Every broker connection closes during a second outage, as in a broker restart. The last
+        // token expires first, because a valid one would still authenticate the new connections.
         tokenEndpoint.FailWith(HttpStatusCode.ServiceUnavailable);
+        await Task.Delay(tokenLifetime + TimeSpan.FromSeconds(1), cancellationToken);
         await GetConnectionPool(consumer).CloseAllAsync();
         Task<ConsumeResult<string, string>?> next = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(60), cancellationToken).AsTask();
         await tokenEndpoint.WaitForFailuresAsync(3, next, cancellationToken);
@@ -257,6 +262,41 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
 
         ConsumeResult<string, string>? second = await next;
         await Assert.That(second!.Value.Value).IsEqualTo("after");
+    }
+
+    [Test]
+    public async Task Consumer_TokenRefreshFailsTemporarily_ReconnectsWithCurrentToken(CancellationToken cancellationToken)
+    {
+        string topic = await oauthKafka.CreateTestTopicAsync();
+        await using var tokenEndpoint = JwtBearerTokenEndpoint.Start(
+            OAuthBearerKafkaContainer.CreateToken(OAuthBearerKafkaContainer.Principal));
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(oauthKafka.BootstrapServers)
+            .WithOAuthBearer(OAuthBearerKafkaContainer.GetTokenAsync)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync(cancellationToken);
+        await producer.ProduceAsync(topic, "key", "before", cancellationToken);
+
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(oauthKafka.BootstrapServers)
+            .WithGroupId($"oauth-refresh-{Guid.NewGuid():N}")
+            .WithOAuthBearer(CreateUncachedConfig(tokenEndpoint))
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync(cancellationToken);
+        consumer.Subscribe(topic);
+        ConsumeResult<string, string>? first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
+        await Assert.That(first!.Value.Value).IsEqualTo("before");
+
+        // The endpoint does not recover, so only the current token can authenticate new connections.
+        tokenEndpoint.FailWith(HttpStatusCode.ServiceUnavailable);
+        await GetConnectionPool(consumer).CloseAllAsync();
+        await producer.ProduceAsync(topic, "key", "after", cancellationToken);
+
+        ConsumeResult<string, string>? second = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(60), cancellationToken);
+        await Assert.That(second).IsNotNull();
+        await Assert.That(second!.Value.Value).IsEqualTo("after");
+        await Assert.That(tokenEndpoint.FailureCount).IsGreaterThan(0);
     }
 
     [Test]
@@ -323,7 +363,12 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
         {
             get;
         }
+        public TimeSpan TokenLifetime
+        {
+            get; set;
+        } = TimeSpan.FromHours(1);
         public int RequestCount => Volatile.Read(ref _requestCount);
+        public int FailureCount => Volatile.Read(ref _failureCount);
         public IReadOnlyDictionary<string, string> LastForm => _lastForm ?? throw new InvalidOperationException("No token request received");
 
         public void FailWith(HttpStatusCode status)
@@ -343,7 +388,7 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
         /// </summary>
         public async Task WaitForFailuresAsync(int count, Task operation, CancellationToken cancellationToken)
         {
-            while (Volatile.Read(ref _failureCount) < count)
+            while (FailureCount < count)
             {
                 if (operation.IsCompleted)
                 {
@@ -421,7 +466,7 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
                 _lastForm = ParseForm(request.Body);
                 Interlocked.Increment(ref _requestCount);
 
-                string body = $$"""{"access_token":"{{_token.TokenValue}}","expires_in":3600,"sub":"{{_token.PrincipalName}}"}""";
+                string body = $$"""{"access_token":"{{_token.TokenValue}}","expires_in":{{(int)TokenLifetime.TotalSeconds}},"sub":"{{_token.PrincipalName}}"}""";
                 byte[] bodyBytes = Encoding.UTF8.GetBytes(body);
                 int failureStatus = Volatile.Read(ref _failureStatus);
                 string statusLine = failureStatus == 0 ? "200 OK" : $"{failureStatus} {(HttpStatusCode)failureStatus}";
