@@ -4,6 +4,7 @@ using Dekaf.Consumer;
 using Dekaf.Producer;
 using Dekaf.SchemaRegistry;
 using Dekaf.Serialization;
+using Dekaf.Serialization.Routing;
 using Dekaf.Streams;
 using Dekaf.Testing;
 using Dekaf.Tests.Unit.SchemaRegistry;
@@ -89,6 +90,28 @@ public sealed class StreamsSerdeHeaderTests
         await Assert.That(plan).IsNotNull();
         await Assert.That(plan!.NeedsMaterializedHeaders).IsFalse();
         await Assert.That(plan.TryGetSlot(SchemaIdentityHeaderNames.Key, out _)).IsTrue();
+        await Assert.That(plan.TryGetSlot(SchemaIdentityHeaderNames.Value, out _)).IsTrue();
+    }
+
+    [Test]
+    public async Task RoutesRegisteredAfterWrapping_ReadHeaders()
+    {
+        using var registry = new MockSchemaRegistryClient();
+        ISerde<Order> route = CreateOrderSerde(registry, SchemaIdSerializerStrategy.Header);
+        var router = new TopicRoutingDeserializer<Order>();
+        ISerde<Order> orders = Serde.Create(route, router);
+        ISerde<Windowed<Order>> windowed = WindowedSerde.Create(orders, s_windowSize);
+        var key = new Windowed<Order>(new Order(7), 5_000, 6_000);
+
+        // The router has no header names while it is wrapped, only after this registration.
+        router.Register("t", route).Freeze();
+        ConsumeResult<Windowed<Order>, Order> result = await RoundTripAsync(windowed, orders, key, new Order(8));
+
+        await Assert.That(result.Key).IsEqualTo(key);
+        await Assert.That(result.Value).IsEqualTo(new Order(8));
+        var plan = RecordHeaderRoutingPlan.Create(windowed, orders);
+        await Assert.That(plan).IsNotNull();
+        await Assert.That(plan!.TryGetSlot(SchemaIdentityHeaderNames.Key, out _)).IsTrue();
         await Assert.That(plan.TryGetSlot(SchemaIdentityHeaderNames.Value, out _)).IsTrue();
     }
 
