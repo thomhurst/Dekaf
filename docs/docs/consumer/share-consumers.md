@@ -309,6 +309,42 @@ if (record.DeliveryCount >= 5)
 }
 ```
 
+## Records That Cannot Be Deserialized
+
+When the key or value of a record cannot be deserialized, `PollAsync` first returns the valid records
+before it and then throws `RecordDeserializationException`. The exception has the topic, partition,
+offset, headers and original bytes of the record, and the deserializer's exception as its inner exception.
+
+The exception ends that enumeration, not the consumer. Call `PollAsync` again to continue with the
+records after the failed one. Pass the exception to `Acknowledge` first to set the outcome of the record:
+
+```csharp
+while (!cancellationToken.IsCancellationRequested)
+{
+    try
+    {
+        await foreach (var record in shareConsumer.PollAsync(cancellationToken))
+        {
+            await ProcessAsync(record.Value);
+            shareConsumer.Acknowledge(record);
+        }
+    }
+    catch (RecordDeserializationException exception)
+    {
+        logger.LogError(exception, "Rejected {Partition}@{Offset}", exception.TopicPartition, exception.Offset);
+        shareConsumer.Acknowledge(exception, AcknowledgeType.Reject);
+    }
+}
+```
+
+Without that call, the record is released in both acknowledgement modes, as in the Java client. The
+broker then delivers it again until it reaches the group's delivery limit. Use `Reject` for a record that
+can never be read, and `Accept` after you have stored a copy of it elsewhere. `Renew` is not supported here.
+
+In implicit mode, the records returned before the exception are accepted by the next poll as usual.
+
+`PollBatchesAsync` does not have this behavior: it throws the deserializer's own exception.
+
 ## Acknowledgement Modes
 
 The mode controls what happens to records you do *not* explicitly acknowledge. It maps to Kafka's `share.acknowledgement.mode`:
@@ -417,7 +453,7 @@ Share consumers publish the KIP-932 client metrics under `org.apache.kafka.consu
 
 The built-in metrics cover poll intervals and idle ratio; coordinator heartbeat latency, activity and rebalances; fetch latency, throttling, request counts, serialized bytes and records; and acknowledgement sends and errors. Totals use monotonic OTLP sums with the broker's requested cumulative or delta temporality. Rates measure activity since the previous export of that rate, while averages and maxima retain their observation history. Record and byte averages divide by requests observed while record metrics were selected; fetch-only subscription periods do not dilute those averages. Age gauges report `-1` before the first observed poll or heartbeat. Metric points have no partition or group attributes; the broker associates the push with its assigned client instance identity.
 
-For streaming polling, a poll is one acquisition round. Time between rounds includes application processing; the idle ratio includes coordination, fetching and record preparation, excluding time spent in application code between yields. Record and byte totals count successfully deserialized acquired records, including the prepared portion of a partially consumed batch. A failed parsing window contributes no records or bytes; partial preparation results remain local until the partition parser succeeds. Bytes include the encoded record and its length prefix, excluding record-batch headers and unacquired offsets. Local renewal replay does not increment fetched totals. Acknowledgement totals count submitted records per request attempt, excluding gap placeholders; retry attempts and failed partitions contribute their own send/error counts.
+For streaming polling, a poll is one acquisition round. Time between rounds includes application processing; the idle ratio includes coordination, fetching and record preparation, excluding time spent in application code between yields. Record and byte totals count successfully deserialized acquired records, including the prepared portion of a partially consumed batch. A record that cannot be deserialized is not counted; with `PollAsync`, the records returned before it are. With `PollBatchesAsync`, a failed batch contributes no records or bytes. Bytes include the encoded record and its length prefix, excluding record-batch headers and unacquired offsets. Local renewal replay does not increment fetched totals. Acknowledgement totals count submitted records per request attempt, excluding gap placeholders; retry attempts and failed partitions contribute their own send/error counts.
 
 Measurements aggregate per request, partition parsing window or record batch. The recorder keeps a reusable sample per broker and creates exported metric objects only at telemetry collection. Existing classic polling allocations still apply; enabling telemetry does not make the classic API allocation-free.
 
@@ -531,7 +567,9 @@ or share session that acquired the record no longer exists (`UNKNOWN_MEMBER_ID`,
 `FENCED_MEMBER_EPOCH`, `SHARE_SESSION_NOT_FOUND`, `INVALID_SHARE_SESSION_EPOCH`): the consumer
 keeps the acknowledgement pending and resends it, or the broker redelivers the record once its
 lock expires. The service logs a warning and keeps running. Every other failure, such as
-misconfiguration, authentication errors, or a non-retriable Kafka error, stops the service.
+misconfiguration, authentication errors, or a non-retriable Kafka error, stops the service. A record
+that cannot be deserialized also stops it, unless a
+[dead-letter queue](dead-letter-queues.md#hosted-share-consumers) is configured.
 
 Repeated join timeouts need investigation. On a single-broker development cluster, verify
 that `share.coordinator.state.topic.replication.factor` and

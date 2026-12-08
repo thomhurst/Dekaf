@@ -16,7 +16,7 @@ using StringSet = System.Collections.Generic.IReadOnlySet<string>;
 
 namespace Dekaf.Tests.Unit.Hosting;
 
-public sealed class KafkaShareConsumerServiceTests
+public sealed partial class KafkaShareConsumerServiceTests
 {
     public enum PollFailureKind
     {
@@ -1224,6 +1224,11 @@ public sealed class KafkaShareConsumerServiceTests
         {
             get; init;
         }
+        // Thrown instead of delivering the record at the offset, as the built-in consumer does.
+        public Dictionary<long, RecordDeserializationException> Undeserializable
+        {
+            get; init;
+        } = [];
         public int PollAttempts
         {
             get; private set;
@@ -1317,7 +1322,13 @@ public sealed class KafkaShareConsumerServiceTests
                         yield break;
                     }
 
-                    yield return records[Delivered++];
+                    ShareConsumeResult<string, string> next = records[Delivered++];
+                    if (Undeserializable.TryGetValue(next.Offset, out RecordDeserializationException? failure))
+                    {
+                        throw failure;
+                    }
+
+                    yield return next;
                 }
             }
             finally
@@ -1468,6 +1479,10 @@ public sealed class KafkaShareConsumerServiceTests
         {
             get;
         } = [];
+        public List<ShareConsumeResult<string, string>?> ErrorResults
+        {
+            get;
+        } = [];
         public TaskCompletionSource ErrorObserved
         {
             get;
@@ -1475,6 +1490,7 @@ public sealed class KafkaShareConsumerServiceTests
         protected override ValueTask OnErrorAsync(Exception exception, ShareConsumeResult<string, string>? result, CancellationToken token)
         {
             Errors.Add(exception);
+            ErrorResults.Add(result);
             ErrorObserved.TrySetResult();
             return ValueTask.CompletedTask;
         }

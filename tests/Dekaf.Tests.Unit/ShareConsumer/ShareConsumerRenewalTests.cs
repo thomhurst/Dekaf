@@ -1516,7 +1516,7 @@ public sealed partial class ShareConsumerRenewalTests
         preparer.CaptureOwner = () => owners[0];
         await using IAsyncEnumerator<ShareConsumeResult<string, string>> poll = fixture.Consumer.PollAsync().GetAsyncEnumerator();
 
-        await Assert.That(async () => await poll.MoveNextAsync()).Throws<InvalidOperationException>();
+        await Assert.That(async () => await poll.MoveNextAsync()).Throws<OperationCanceledException>();
 
         await Assert.That(owners.Count).IsEqualTo(0);
         await Assert.That(preparer.UndisclosedOwner).IsNotNull();
@@ -1565,7 +1565,7 @@ public sealed partial class ShareConsumerRenewalTests
             await Assert.That(delivered.Offset).IsEqualTo(100);
         }
 
-        await Assert.That(async () => await poll.MoveNextAsync()).Throws<InvalidOperationException>();
+        await Assert.That(async () => await poll.MoveNextAsync()).Throws<OperationCanceledException>();
 
         await Assert.That(preparer.UndisclosedOwner).IsNotNull();
         await Assert.That(owners.Count).IsEqualTo(buffered ? 0 : 1);
@@ -1595,6 +1595,7 @@ public sealed partial class ShareConsumerRenewalTests
         }
     }
 
+    // Cancellation does not identify a bad record, so it discards the whole undisclosed window.
     private sealed class FailingAfterFirstRecordPreparer(bool failDuringPreparation)
         : IDeserializer<string>, IAsyncDeserializerPreparer<string>
     {
@@ -1624,7 +1625,7 @@ public sealed partial class ShareConsumerRenewalTests
             UndisclosedOwner = CaptureOwner();
             if (!failDuringPreparation)
             {
-                throw new InvalidOperationException("Deserializer failure");
+                throw new OperationCanceledException("Deserializer failure");
             }
 
             value = string.Empty;
@@ -1634,7 +1635,7 @@ public sealed partial class ShareConsumerRenewalTests
         public ValueTask PrepareAsync(ReadOnlyMemory<byte> data, SerializationContext context,
             CancellationToken cancellationToken = default)
         {
-            return ValueTask.FromException(new InvalidOperationException("Preparation failure"));
+            return ValueTask.FromException(new OperationCanceledException("Preparation failure"));
         }
     }
 
@@ -1645,6 +1646,7 @@ public sealed partial class ShareConsumerRenewalTests
         CapturingConnection? secondConnection = null,
         ShareAcknowledgementCommitCallback? acknowledgementCommitCallback = null,
         IDeserializer<string>? valueDeserializer = null,
+        IDeserializer<string>? keyDeserializer = null,
         Func<CancellationToken, ValueTask<IKafkaConnection>>? leaseHandler = null,
         int fetchMaxWaitMs = 200,
         int retryBackoffMs = 100,
@@ -1720,7 +1722,7 @@ public sealed partial class ShareConsumerRenewalTests
         });
         var consumer = new KafkaShareConsumer<string, string>(
             options,
-            Substitute.For<IDeserializer<string>>(),
+            keyDeserializer ?? Substitute.For<IDeserializer<string>>(),
             valueDeserializer ?? Substitute.For<IDeserializer<string>>(),
             pool,
             metadataManager);

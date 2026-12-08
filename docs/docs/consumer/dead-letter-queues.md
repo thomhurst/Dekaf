@@ -208,6 +208,12 @@ builder.Services.AddDekaf(dekaf =>
 - `FireAndForget()` (`AwaitDelivery = false`) is rejected when the service starts. The source record is accepted only after the retry-topic or DLQ write is confirmed.
 - A retry-topic record that arrives before its due time stays acquired while the service waits, which holds up that worker. No partition is paused, and other share workers can continue acquiring records.
 
+A record whose key or value cannot be deserialized never reaches `ProcessAsync`. With a DLQ, the hosted share consumer writes its original key, value, and headers to the dead-letter topic with the `dlq.*` headers, accepts it after that write is confirmed, and continues with the next record. Without a DLQ, the service stops at the record.
+
+- The record is moved at the first failure. `MaxFailures`, the `IRetryPolicy`, retry topics, and `ShouldDeadLetter` of a custom policy do not apply, because the same bytes fail again. The policy still chooses the topic.
+- `OnErrorAsync` receives a `RecordDeserializationException` and a `null` result. If the DLQ write fails, `OnDeadLetterRoutingFailedAsync` and `GetFailureDispositionAsync` are called as usual, with a record whose key and value are the default values of their types.
+- A failure that the record did not cause, such as a network error, a timeout, or an unavailable Schema Registry, does not move the record. The service [polls again after a backoff](share-consumers.md#hosted-polling-retries) if the error is transient, and stops otherwise.
+
 ## Topic Provisioning
 
 Dekaf does not create DLQ or retry topics. Create them ahead of time (an `orders.DLQ` with the same partition count as `orders` preserves the ability to replay in order), or rely on broker auto-creation if your cluster allows it. Retention on DLQ topics is usually set much longer than the source topic — the whole point is that someone gets to look at these records later.

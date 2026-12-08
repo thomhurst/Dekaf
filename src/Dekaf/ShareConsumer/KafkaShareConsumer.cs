@@ -485,7 +485,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                 continue;
             }
 
-            if (_detachedFetch is not null || (_pendingFetches is null && _bufferedRecordCount == 0))
+            if (_detachedFetch is not null || (_pendingFetches is null && _bufferedRecordCount == 0 && _deserializationFailure is null))
             {
                 if (_detachedFetch is null)
                 {
@@ -670,6 +670,11 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                     !await BufferNextPartitionAsync(assignment, _options.MaxPollRecords - recordCount,
                         cancellationToken).ConfigureAwait(false))
                 {
+                    if (_deserializationFailure is not null && !cancellationToken.IsCancellationRequested)
+                    {
+                        ThrowDeserializationFailure();
+                    }
+
                     break;
                 }
 
@@ -2241,6 +2246,12 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         try
         {
             ParsePartitionRecordsCore(topicInfo, partition, maxRecords, results, ref parserState);
+            if (_deserializationFailure is { } failure)
+            {
+                _deserializationFailure = null;
+                throw failure;
+            }
+
             return results;
         }
         catch
@@ -2365,29 +2376,41 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                 serializationContext.Headers = headerRouting.KeyRequiresMaterializedHeaders
                     ? materializedHeaders
                     : null;
-                TKey? key = record.IsKeyNull
-                    ? default
-                    : RecordHeaderDeserializer.Deserialize(
-                        _keyDeserializer,
-                        record.Key,
-                        serializationContext,
-                        in headerRouting);
+                TKey? key;
+                TValue? value;
+                try
+                {
+                    key = record.IsKeyNull
+                        ? default
+                        : RecordHeaderDeserializer.Deserialize(
+                            _keyDeserializer,
+                            record.Key,
+                            serializationContext,
+                            in headerRouting);
 
-                serializationContext.Component = SerializationComponent.Value;
-                serializationContext.KeyData = SerializationContext.NormalizeKeyData(
-                    record.Key,
-                    record.IsKeyNull);
-                serializationContext.IsNull = record.IsValueNull;
-                serializationContext.Headers = headerRouting.ValueRequiresMaterializedHeaders
-                    ? materializedHeaders
-                    : null;
-                TValue? value = record.IsValueNull
-                    ? default!
-                    : RecordHeaderDeserializer.Deserialize(
-                        _valueDeserializer,
-                        record.Value,
-                        serializationContext,
-                        in headerRouting);
+                    serializationContext.Component = SerializationComponent.Value;
+                    serializationContext.KeyData = SerializationContext.NormalizeKeyData(
+                        record.Key,
+                        record.IsKeyNull);
+                    serializationContext.IsNull = record.IsValueNull;
+                    serializationContext.Headers = headerRouting.ValueRequiresMaterializedHeaders
+                        ? materializedHeaders
+                        : null;
+                    value = record.IsValueNull
+                        ? default!
+                        : RecordHeaderDeserializer.Deserialize(
+                            _valueDeserializer,
+                            record.Value,
+                            serializationContext,
+                            in headerRouting);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    CaptureDeserializationFailure(serializationContext.Component, topicInfo, partition,
+                        batch, in record, deliveryCount, exception);
+                    parserState.RecordIndex++;
+                    break;
+                }
 
                 Header[] headers = Array.Empty<Header>();
                 if (record.Headers is not null && record.HeaderCount > 0)
@@ -2438,6 +2461,11 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             if (parserState.RecordIndex >= records.Count)
             {
                 parserState.DisposeCurrentBatch();
+            }
+
+            if (_deserializationFailure is not null)
+            {
+                break;
             }
         }
 
@@ -2589,78 +2617,88 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                         ? materializedHeaders
                         : null;
                     TKey? key = default;
-                    if (!record.IsKeyNull)
+                    TValue value;
+                    try
                     {
-                        if (hasRetainedKey)
+                        if (!record.IsKeyNull)
                         {
-                            key = retainedKey;
-                        }
-                        else if (_keyDeserializerPreparer is { } keyPreparer)
-                        {
-                            if (!TryDeserializePrepared(
-                                    keyPreparer,
+                            if (hasRetainedKey)
+                            {
+                                key = retainedKey;
+                            }
+                            else if (_keyDeserializerPreparer is { } keyPreparer)
+                            {
+                                if (!TryDeserializePrepared(
+                                        keyPreparer,
+                                        record.Key,
+                                        serializationContext,
+                                        in headerRouting,
+                                        out key))
+                                {
+                                    return CreatePendingPreparation(
+                                        SerializationComponent.Key,
+                                        topicInfo.Name,
+                                        offset,
+                                        record,
+                                        retainedKey: default,
+                                        hasRetainedKey: false);
+                                }
+                            }
+                            else
+                            {
+                                key = RecordHeaderDeserializer.Deserialize(
+                                    _keyDeserializer,
                                     record.Key,
                                     serializationContext,
+                                    in headerRouting);
+                            }
+                        }
+
+                        serializationContext.Component = SerializationComponent.Value;
+                        serializationContext.KeyData = SerializationContext.NormalizeKeyData(
+                            record.Key,
+                            record.IsKeyNull);
+                        serializationContext.IsNull = record.IsValueNull;
+                        serializationContext.Headers = headerRouting.ValueRequiresMaterializedHeaders
+                            ? materializedHeaders
+                            : null;
+                        if (record.IsValueNull)
+                        {
+                            value = default!;
+                        }
+                        else if (_valueDeserializerPreparer is { } valuePreparer)
+                        {
+                            if (!TryDeserializePrepared(
+                                    valuePreparer,
+                                    record.Value,
+                                    serializationContext,
                                     in headerRouting,
-                                    out key))
+                                    out value))
                             {
                                 return CreatePendingPreparation(
-                                    SerializationComponent.Key,
+                                    SerializationComponent.Value,
                                     topicInfo.Name,
                                     offset,
                                     record,
-                                    retainedKey: default,
-                                    hasRetainedKey: false);
+                                    key,
+                                    hasRetainedKey: !record.IsKeyNull);
                             }
                         }
                         else
                         {
-                            key = RecordHeaderDeserializer.Deserialize(
-                                _keyDeserializer,
-                                record.Key,
+                            value = RecordHeaderDeserializer.Deserialize(
+                                _valueDeserializer,
+                                record.Value,
                                 serializationContext,
                                 in headerRouting);
                         }
                     }
-
-                    serializationContext.Component = SerializationComponent.Value;
-                    serializationContext.KeyData = SerializationContext.NormalizeKeyData(
-                        record.Key,
-                        record.IsKeyNull);
-                    serializationContext.IsNull = record.IsValueNull;
-                    serializationContext.Headers = headerRouting.ValueRequiresMaterializedHeaders
-                        ? materializedHeaders
-                        : null;
-                    TValue value;
-                    if (record.IsValueNull)
+                    catch (Exception exception) when (exception is not OperationCanceledException)
                     {
-                        value = default!;
-                    }
-                    else if (_valueDeserializerPreparer is { } valuePreparer)
-                    {
-                        if (!TryDeserializePrepared(
-                                valuePreparer,
-                                record.Value,
-                                serializationContext,
-                                in headerRouting,
-                                out value))
-                        {
-                            return CreatePendingPreparation(
-                                SerializationComponent.Value,
-                                topicInfo.Name,
-                                offset,
-                                record,
-                                key,
-                                hasRetainedKey: !record.IsKeyNull);
-                        }
-                    }
-                    else
-                    {
-                        value = RecordHeaderDeserializer.Deserialize(
-                            _valueDeserializer,
-                            record.Value,
-                            serializationContext,
-                            in headerRouting);
+                        CaptureDeserializationFailure(serializationContext.Component, topicInfo, partition,
+                            batch, in record, deliveryCount, exception);
+                        parserState.RecordIndex++;
+                        break;
                     }
 
                     Header[] headers = Array.Empty<Header>();
@@ -2714,6 +2752,11 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                 if (parserState.RecordIndex >= records.Count)
                 {
                     parserState.DisposeCurrentBatch();
+                }
+
+                if (_deserializationFailure is not null)
+                {
+                    break;
                 }
             }
 

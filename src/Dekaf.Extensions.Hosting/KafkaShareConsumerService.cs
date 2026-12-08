@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using Dekaf.Consumer;
 using Dekaf.Consumer.DeadLetter;
@@ -94,7 +95,11 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
     /// <summary>Processes one acquired record. Acceptance follows only successful completion.</summary>
     protected abstract ValueTask ProcessAsync(ShareConsumeResult<TKey, TValue> result, CancellationToken cancellationToken);
 
-    /// <summary>Observes processing, polling, initialization, and acknowledgement errors.</summary>
+    /// <summary>
+    /// Observes processing, polling, initialization, and acknowledgement errors. For a record that cannot be
+    /// deserialized, <paramref name="exception"/> is a <see cref="RecordDeserializationException"/> with the record's
+    /// coordinates and original bytes, and <paramref name="result"/> is null.
+    /// </summary>
     protected virtual ValueTask OnErrorAsync(Exception exception, ShareConsumeResult<TKey, TValue>? result, CancellationToken cancellationToken)
     {
         LogFailure(exception, result?.Topic);
@@ -119,6 +124,9 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
     }
 
     /// <summary>Observes a failed durable dead-letter write.</summary>
+    /// <remarks>
+    /// When the record could not be deserialized, the key and value of <paramref name="result"/> are the types' default values.
+    /// </remarks>
     protected virtual ValueTask OnDeadLetterRoutingFailedAsync(Exception exception, ShareConsumeResult<TKey, TValue> result, CancellationToken cancellationToken)
     {
         LogFailure(exception, result.Topic);
@@ -208,8 +216,29 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
             {
                 try
                 {
-                    await foreach (ShareConsumeResult<TKey, TValue> record in _consumer.PollAsync(_pollCancellation.Token).ConfigureAwait(false))
+                    await using ConfiguredCancelableAsyncEnumerable<ShareConsumeResult<TKey, TValue>>.Enumerator records =
+                        _consumer.PollAsync(_pollCancellation.Token).ConfigureAwait(false).GetAsyncEnumerator();
+                    // A record that cannot be deserialized ends this poll. With a dead letter queue it is
+                    // handled like any other failed record, and a new poll continues after it.
+                    RecordDeserializationException? deserializationFailure = null;
+                    while (deserializationFailure is null)
                     {
+                        ShareConsumeResult<TKey, TValue> record;
+                        try
+                        {
+                            if (!await records.MoveNextAsync())
+                            {
+                                break;
+                            }
+
+                            record = records.Current;
+                        }
+                        catch (RecordDeserializationException exception) when (CanDeadLetter(exception))
+                        {
+                            deserializationFailure = exception;
+                            record = (ShareConsumeResult<TKey, TValue>)exception.ShareRecord!;
+                        }
+
                         current = record;
                         restartAttempt = 0;
                         if (_acknowledgementFailure is { } pollFailure)
@@ -237,7 +266,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
 
                         CancellationToken processingToken = _processingCancellation.Token;
                         _recordDisposition = AcknowledgeType.Accept;
-                        Exception? processingFailure = null;
+                        Exception? processingFailure = deserializationFailure;
                         while (true)
                         {
                             try
@@ -372,11 +401,14 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                         }
                     }
 
-                    break;
+                    if (deserializationFailure is null)
+                    {
+                        break;
+                    }
                 }
                 catch (Exception exception) when (current is null && _acknowledgementFailure is null &&
                     !_pollCancellation.IsCancellationRequested && !_processingCancellation.IsCancellationRequested &&
-                    (ServiceRestartPolicy.CanRestartAfter(exception) ||
+                    (CanRestartPollAfter(exception) ||
                      IsStaleAcquisitionFailure(exception) || IsRecoverableAcknowledgementFailure(exception)))
                 {
                     // The failed iterator has been disposed. Start a new poll after backoff;
@@ -475,6 +507,25 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                 ExceptionDispatchInfo.Capture(finalAcknowledgementFailure).Throw();
             }
         }
+    }
+
+    // A deserializer can fail because of a dependency, such as a schema registry that times out.
+    private static bool CanRestartPollAfter(Exception exception)
+    {
+        return ServiceRestartPolicy.CanRestartAfter(
+            exception is RecordDeserializationException { InnerException: { } cause } ? cause : exception);
+    }
+
+    /// <summary>
+    /// Whether a record that could not be deserialized goes to the dead-letter topic. A failure that the
+    /// record did not cause (see <see cref="DeserializationFailure"/>) is a polling failure instead: it would
+    /// otherwise move every readable record there.
+    /// </summary>
+    private bool CanDeadLetter(RecordDeserializationException exception)
+    {
+        return _deadLetterPolicy is not null
+            && exception.ShareRecord is ShareConsumeResult<TKey, TValue>
+            && DeserializationFailure.IsCausedByRecord(exception);
     }
 
     private async Task DelayBeforeRestartAsync(Exception exception, int restartAttempt)
@@ -653,10 +704,15 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
         int previousFailures = isRetryTopic ? RetryTopicHeaders.GetFailureCount(record.Headers) : 0;
         int attempt = 1;
         RetryTopicOptions? retryTopics = _deadLetterOptions?.RetryTopics;
+        // Set only when reading this record failed, not when ProcessAsync threw such an exception. The same
+        // bytes fail again, so the record goes to the dead-letter topic without another attempt.
+        RecordDeserializationException? undeserialized = exception is RecordDeserializationException failed &&
+            ReferenceEquals(failed.ShareRecord, record) ? failed : null;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await OnErrorAsync(exception, record, cancellationToken).ConfigureAwait(false);
+            // No result: an override could not tell its default key and value from deserialized ones.
+            await OnErrorAsync(exception, undeserialized is null ? record : null, cancellationToken).ConfigureAwait(false);
             // The broker already redelivers a record whose lock lapsed. Never retry or route it
             // without a lock; the caller abandons it instead of acknowledging.
             if (IsAcquisitionLockExpired())
@@ -664,9 +720,10 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                 return;
             }
 
-            TimeSpan? delay = _retryPolicy?.GetNextDelay(attempt, exception);
-            bool retryInPlace = delay is not null || (_retryPolicy is null && retryTopics?.IsEnabled != true &&
-                attempt < (_deadLetterOptions?.MaxFailures ?? 1));
+            TimeSpan? delay = undeserialized is null ? _retryPolicy?.GetNextDelay(attempt, exception) : null;
+            bool retryInPlace = undeserialized is null && (delay is not null ||
+                (_retryPolicy is null && retryTopics?.IsEnabled != true &&
+                    attempt < (_deadLetterOptions?.MaxFailures ?? 1)));
             if (retryInPlace)
             {
                 if (delay is not null)
@@ -698,7 +755,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
             Exception? routingException = null;
             MessageFailureStage stage = MessageFailureStage.Processing;
             bool exhausted = false;
-            if (retryTopics?.IsEnabled == true)
+            if (undeserialized is null && retryTopics?.IsEnabled == true)
             {
                 if (retryTopics.TryGetRetryTopic(sourceTopic, checked(previousFailures + 1), out string topic, out TimeSpan retryDelay))
                 {
@@ -734,14 +791,15 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                 return;
             }
 
-            if (_deadLetterPolicy is not null && (exhausted || _deadLetterPolicy.ShouldDeadLetter(converted, exception, failureCount)))
+            if (_deadLetterPolicy is not null && (exhausted || undeserialized is not null ||
+                _deadLetterPolicy.ShouldDeadLetter(converted, exception, failureCount)))
             {
                 stage = MessageFailureStage.DeadLetterRouting;
                 try
                 {
                     await RouteAsync(record, _deadLetterPolicy.GetDeadLetterTopic(sourceTopic),
                         DeadLetterHeaders.Build(converted, exception, failureCount, _deadLetterOptions!.IncludeExceptionInHeaders),
-                        cancellationToken).ConfigureAwait(false);
+                        cancellationToken, undeserialized).ConfigureAwait(false);
                     return;
                 }
                 catch (Exception failure) when (failure is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -780,10 +838,14 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
     }
 
     private async ValueTask RouteAsync(ShareConsumeResult<TKey, TValue> record, string topic,
-        Dekaf.Serialization.Headers headers, CancellationToken cancellationToken)
+        Dekaf.Serialization.Headers headers, CancellationToken cancellationToken,
+        RecordDeserializationException? undeserialized = null)
     {
-        if (_producer is null || _consumer is not IRawShareRecordAccessor raw ||
-            !raw.TryGetRawRecord(new TopicPartitionOffset(record.Topic, record.Partition, record.Offset), out byte[]? key, out byte[]? value))
+        // The exception owns the original bytes of a record that was never delivered.
+        byte[]? key = undeserialized?.KeyData;
+        byte[]? value = undeserialized?.ValueData;
+        if (_producer is null || (undeserialized is null && (_consumer is not IRawShareRecordAccessor raw ||
+            !raw.TryGetRawRecord(new TopicPartitionOffset(record.Topic, record.Partition, record.Offset), out key, out value))))
         {
             throw new InvalidOperationException("Raw record data is unavailable; the source record cannot be accepted.");
         }

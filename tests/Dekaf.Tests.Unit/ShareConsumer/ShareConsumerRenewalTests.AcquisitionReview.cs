@@ -34,7 +34,7 @@ public sealed partial class ShareConsumerRenewalTests
                 ++attempts == 1 && failReleaseCommit ? ErrorCode.TopicAuthorizationFailed : ErrorCode.None)))
         };
         WindowCountingDeserializer deserializer = prepared
-            ? new PreparedWindowCountingDeserializer(2) : new WindowCountingDeserializer(2);
+            ? new PreparedWindowCountingDeserializer(2, new OperationCanceledException()) : new WindowCountingDeserializer(2, new OperationCanceledException());
         await using Fixture fixture = CreateFixture(connection, ShareAcknowledgementMode.Implicit,
             maxPollRecords: 1, valueDeserializer: deserializer);
         PrepareForPoll(fixture.Consumer);
@@ -48,7 +48,7 @@ public sealed partial class ShareConsumerRenewalTests
 
         await using (IAsyncEnumerator<ShareConsumeResult<string, string>> failedParse = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator())
         {
-            await Assert.That(async () => await failedParse.MoveNextAsync()).Throws<FormatException>();
+            await Assert.That(async () => await failedParse.MoveNextAsync()).Throws<OperationCanceledException>();
         }
 
         attempts = 0;
@@ -91,7 +91,7 @@ public sealed partial class ShareConsumerRenewalTests
             ShareFetchResponses = new([response])
         };
         WindowCountingDeserializer deserializer = prepared
-            ? new PreparedWindowCountingDeserializer(3) : new WindowCountingDeserializer(3);
+            ? new PreparedWindowCountingDeserializer(3, new OperationCanceledException()) : new WindowCountingDeserializer(3, new OperationCanceledException());
         await using Fixture fixture = CreateFixture(connection, ShareAcknowledgementMode.Implicit,
             maxPollRecords: 4, valueDeserializer: deserializer);
         PrepareForPoll(fixture.Consumer, new("topic", 0), new("topic", 1));
@@ -104,7 +104,7 @@ public sealed partial class ShareConsumerRenewalTests
             await Assert.That(poll.Current.Offset).IsEqualTo(offset);
         }
 
-        await Assert.That(async () => await poll.MoveNextAsync()).Throws<FormatException>();
+        await Assert.That(async () => await poll.MoveNextAsync()).Throws<OperationCanceledException>();
         Dictionary<TopicPartition, List<AcknowledgementBatchData>> outcomes = FlushPendingAcknowledgements(fixture.Consumer);
         await Assert.That(outcomes[new("topic", 0)][0].AcknowledgeTypes)
             .IsEquivalentTo([(byte)AcknowledgeType.Accept, (byte)AcknowledgeType.Accept]);

@@ -526,7 +526,7 @@ public sealed class ShareConsumerRecordPoolingTests
             returnedBatchCount = RecordBatch.EndTrackingPoolReturnsForCurrentThread();
         }
 
-        await Assert.That(thrown?.InnerException).IsTypeOf<InvalidOperationException>();
+        await Assert.That(thrown?.InnerException).IsTypeOf<Dekaf.Errors.RecordDeserializationException>();
         await Assert.That(returnedBatchCount).IsEqualTo(1);
     }
 
@@ -561,7 +561,7 @@ public sealed class ShareConsumerRecordPoolingTests
             failedCallReturns = RecordBatch.EndTrackingPoolReturnsForCurrentThread();
         }
 
-        await Assert.That(thrown?.InnerException).IsTypeOf<InvalidOperationException>();
+        await Assert.That(thrown?.InnerException).IsTypeOf<Dekaf.Errors.RecordDeserializationException>();
         await Assert.That(failedCallReturns).IsEqualTo(2);
         await Assert.That(System.Text.Encoding.UTF8.GetString(delivered.Value.Span)).IsEqualTo("retained");
         await Assert.That(System.Text.Encoding.UTF8.GetString(delivered.Headers[0].Value.Span)).IsEqualTo("retained");

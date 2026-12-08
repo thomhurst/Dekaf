@@ -97,6 +97,12 @@ public interface IKafkaShareConsumer<TKey, TValue> : IInitializableKafkaClient, 
     /// Copy borrowed data that must outlive delivery without renewal.
     /// </para>
     /// </summary>
+    /// <exception cref="Dekaf.Errors.RecordDeserializationException">
+    /// The key or value of a record cannot be deserialized. The records before it were returned first. The record is
+    /// released for redelivery, unless
+    /// <see cref="ShareConsumerDeserializationExtensions.Acknowledge{TKey, TValue}(IKafkaShareConsumer{TKey, TValue}, Dekaf.Errors.RecordDeserializationException, AcknowledgeType)"/>
+    /// sets another outcome before the next poll or commit. Poll again to continue with the records after it.
+    /// </exception>
     IAsyncEnumerable<ShareConsumeResult<TKey, TValue>> PollAsync(CancellationToken cancellationToken = default);
 
     /// <summary>

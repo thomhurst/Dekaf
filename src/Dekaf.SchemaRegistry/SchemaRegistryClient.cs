@@ -9,6 +9,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using Dekaf.Errors;
 using Dekaf.Security.Sasl;
 
 namespace Dekaf.SchemaRegistry;
@@ -2162,8 +2163,13 @@ public sealed class SchemaRegistryConfig
 /// <summary>
 /// Exception thrown by Schema Registry operations.
 /// </summary>
-public sealed class SchemaRegistryException : Exception
+public sealed class SchemaRegistryException : Exception, IRecordIndependentFailure
 {
+    // Not found (404, 404xx) and unprocessable (422, 422xx) answer what the record asked for, for
+    // example a schema ID that does not exist. Anything else is the registry's or the client's state.
+    bool IRecordIndependentFailure.IsRecordIndependent =>
+        (ErrorCode >= 1000 ? ErrorCode / 100 : ErrorCode) is not (404 or 422);
+
     /// <summary>
     /// The Schema Registry error code.
     /// </summary>

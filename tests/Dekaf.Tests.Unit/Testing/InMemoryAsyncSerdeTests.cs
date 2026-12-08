@@ -564,10 +564,10 @@ public sealed class InMemoryAsyncSerdeTests
         otherMember.Subscribe("shared");
 
         await Assert.That(async () => await failingMember.PollAsync().FirstAsync())
-            .Throws<InvalidOperationException>();
+            .Throws<RecordDeserializationException>();
 
-        // The failed record never became a pending result, so nothing else can release its
-        // lease — the poll path must release it or it is stranded for the rest of the run.
+        // As with the broker, the release is sent with the next commit or poll.
+        await failingMember.CommitAsync();
         ShareConsumeResult<string, string> record = await otherMember.PollAsync().FirstAsync();
 
         await Assert.That(record.Value).IsEqualTo("v");
@@ -674,12 +674,44 @@ public sealed class InMemoryAsyncSerdeTests
         otherMember.Subscribe("shared");
 
         await Assert.That(async () => await failingMember.PollAsync().FirstAsync())
-            .Throws<InvalidOperationException>();
+            .Throws<RecordDeserializationException>();
 
+        await failingMember.CommitAsync();
         ShareConsumeResult<string, string> record = await otherMember.PollAsync().FirstAsync();
 
         await Assert.That(record.Value).IsEqualTo("v");
         await Assert.That(record.DeliveryCount).IsEqualTo(2);
+    }
+
+    [Test]
+    [Arguments(ShareAcknowledgementMode.Implicit)]
+    [Arguments(ShareAcknowledgementMode.Explicit)]
+    public async Task ShareConsumer_RejectedDeserializationFailure_ContinuesWithNextRecord(ShareAcknowledgementMode mode)
+    {
+        var cluster = new InMemoryKafkaCluster();
+        var producer = new InMemoryProducer<string, string>(cluster);
+        await using var consumer = new InMemoryShareConsumer<string, string>(
+            cluster,
+            Serializers.String,
+            new AsyncPrefixSerde(string.Empty) { FailDeserializeOnCall = 1 },
+            new InMemoryShareConsumerOptions
+            {
+                AutoOffsetReset = AutoOffsetReset.Earliest,
+                GroupId = "share-reject",
+                AcknowledgementMode = mode
+            });
+        await producer.ProduceAsync("shared", "k", "bad");
+        await producer.ProduceAsync("shared", "k", "good");
+        consumer.Subscribe("shared");
+
+        RecordDeserializationException? failure = await Assert.That(async () => await consumer.PollAsync().FirstAsync())
+            .Throws<RecordDeserializationException>();
+        await Assert.That(failure!.Origin).IsEqualTo(DeserializationExceptionOrigin.Value);
+        await Assert.That(failure.ValueData).IsEquivalentTo("bad"u8.ToArray());
+        consumer.Acknowledge(failure, AcknowledgeType.Reject);
+
+        ShareConsumeResult<string, string> next = await consumer.PollAsync().FirstAsync();
+        await Assert.That(next.Value).IsEqualTo("good");
     }
 
     [Test]
