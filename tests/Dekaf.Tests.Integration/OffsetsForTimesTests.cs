@@ -1,4 +1,6 @@
+using Dekaf.Errors;
 using Dekaf.Producer;
+using Dekaf.Protocol;
 
 namespace Dekaf.Tests.Integration;
 
@@ -407,5 +409,27 @@ public class OffsetsForTimesTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         // This is the expected Kafka behavior per the ListOffsets API
         long offset = offsets[tp];
         await Assert.That(offset == -1 || offset == 3).IsTrue();
+    }
+
+    [Test]
+    public async Task GetOffsetsForTimesAsync_WithPartitionThatDoesNotExist_Throws()
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+
+        await using Consumer.IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithClientId("test-consumer")
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
+
+        var missing = new TopicPartition(topic, 7);
+
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+            await consumer.GetOffsetsForTimesAsync([
+                new TopicPartitionTimestamp(topic, 0, TopicPartitionTimestamp.Earliest),
+                new TopicPartitionTimestamp(missing, TopicPartitionTimestamp.Earliest)
+            ]));
+
+        await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.LeaderNotAvailable);
+        await Assert.That(exception.Message).Contains(missing.ToString());
     }
 }

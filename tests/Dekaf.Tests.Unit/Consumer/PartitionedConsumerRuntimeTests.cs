@@ -2778,8 +2778,11 @@ public sealed partial class PartitionedConsumerRuntimeTests
             _changed.Release();
         }
 
-        /// <summary>Resolves offsets-for-times lookups; no partition resolves when unset.</summary>
-        public Func<TopicPartitionTimestamp, long>? OffsetForTime
+        /// <summary>
+        /// Resolves offsets-for-times lookups. A null result leaves the partition out, and no
+        /// partition resolves when unset.
+        /// </summary>
+        public Func<TopicPartitionTimestamp, long?>? OffsetForTime
         {
             get; init;
         }
@@ -2793,7 +2796,10 @@ public sealed partial class PartitionedConsumerRuntimeTests
             {
                 foreach (TopicPartitionTimestamp timestamp in timestampsToSearch)
                 {
-                    offsets[timestamp.TopicPartition] = offsetForTime(timestamp);
+                    if (offsetForTime(timestamp) is { } offset)
+                    {
+                        offsets[timestamp.TopicPartition] = offset;
+                    }
                 }
             }
 

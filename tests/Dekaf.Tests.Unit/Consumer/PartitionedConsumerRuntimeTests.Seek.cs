@@ -539,6 +539,31 @@ public sealed partial class PartitionedConsumerRuntimeTests
     }
 
     [Test]
+    public async Task SeekAsync_TimestampLookupWithoutEntryThrowsInsteadOfSeekingToEnd()
+    {
+        var partition = new TopicPartition("topic-a", 0);
+        var consumer = new TestConsumer
+        {
+            OffsetForTime = timestamp => timestamp.Timestamp == TopicPartitionTimestamp.Latest ? 5 : null
+        };
+        consumer.SetAssignment(partition);
+
+        var control = new PartitionedProcessingControl();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        Task runTask = consumer.RunPartitionedAsync(
+            (_, _, _) => ValueTask.CompletedTask,
+            new PartitionedProcessingOptions { Control = control },
+            cts.Token).AsTask();
+
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            async () => await control.SeekAsync(new TopicPartitionTimestamp(partition, 1_000), cts.Token).ConfigureAwait(false));
+        await StopRuntimeAsync(cts, runTask).ConfigureAwait(false);
+
+        await Assert.That(exception!.Message).Contains("returned no offset");
+        await Assert.That(consumer.SeekCalls).IsEmpty();
+    }
+
+    [Test]
     public async Task SeekAsync_UnassignedPartitionThrows()
     {
         var partition = new TopicPartition("topic-a", 0);

@@ -1558,7 +1558,10 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
             .GetOffsetsForTimesAsync([timestamp], cancellationToken)
             .ConfigureAwait(false);
 
-        if (!offsets.TryGetValue(partition, out long offset) || offset < 0)
+        // A lookup without an entry for the partition is a failure, not "no record at or after the
+        // timestamp": seeking to the end for it would skip records.
+        bool found = offsets.TryGetValue(partition, out long offset);
+        if (found && offset < 0)
         {
             // No record at or after the timestamp: there is nothing to replay, so start at the end.
             IReadOnlyDictionary<TopicPartition, long> end = await _consumer.Offsets
@@ -1567,11 +1570,13 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
                     cancellationToken)
                 .ConfigureAwait(false);
 
-            if (!end.TryGetValue(partition, out offset) || offset < 0)
-            {
-                throw new InvalidOperationException(
-                    $"Cannot seek {partition.Topic}-{partition.Partition} to timestamp {timestamp.Timestamp}: the broker returned no offset for the partition.");
-            }
+            found = end.TryGetValue(partition, out offset);
+        }
+
+        if (!found || offset < 0)
+        {
+            throw new InvalidOperationException(
+                $"Cannot seek {partition.Topic}-{partition.Partition} to timestamp {timestamp.Timestamp}: the broker returned no offset for the partition.");
         }
 
         await SeekAsync(
