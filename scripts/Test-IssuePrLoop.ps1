@@ -287,6 +287,11 @@ try {
     Push-TestChange 'AGENTS.md'
     $reason = Update-Checkout $clone
     Assert-Equal ($reason -like '*uncommitted changes*AGENTS.md*') $true "Local changes must stop the loop, got '$reason'"
+    # Another copy's fast-forward looks like local changes until it finishes, so wait for it.
+    $heldLock = [IO.File]::Open((Join-Path $clone '.git/issue-pr-loop-checkout.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    try { $thrown = try { $null = Update-Checkout $clone -LockTimeoutSeconds 0; '' } catch { $_.Exception.Message } }
+    finally { $heldLock.Dispose() }
+    Assert-Equal ($thrown -like '*could not lock*') $true "An update by another copy must be retried, got '$thrown'"
     Assert-Equal (Get-TestHead $clone) $before 'Local changes must leave the checkout on its commit'
     Assert-Equal @(Get-Content -LiteralPath (Join-Path $clone 'code.cs'))[-1] 'local edit' 'Local changes must survive'
 

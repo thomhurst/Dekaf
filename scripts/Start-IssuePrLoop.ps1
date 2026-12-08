@@ -969,35 +969,53 @@ function Invoke-Agent([string]$Prompt, [string]$Effort, [string]$Log) {
 
 # Fast-forwards a clean `main` checkout to origin/main. Returns why the loop must stop when
 # the checkout cannot move and its agent files differ from origin/main, otherwise nothing.
-# Throws when a retry can succeed: a failed fetch, or a merge that another copy raced.
-function Update-Checkout([string]$Path) {
-    $output = @(git -C $Path fetch --quiet origin main 2>&1)
-    if ($LASTEXITCODE -ne 0) { throw "git fetch failed: $($output -join ' ')" }
-
-    $branch = git -C $Path symbolic-ref --quiet --short HEAD
-    # Untracked files do not block a fast-forward, and Git refuses to overwrite them.
-    $changes = @(git -C $Path status --porcelain --untracked-files=no)
-    if ($LASTEXITCODE -ne 0) { throw "git status failed in $Path" }
-    $ahead = [int](git -C $Path rev-list --count origin/main..HEAD)
-    if ($LASTEXITCODE -ne 0) { throw "git rev-list failed in $Path" }
-
-    $blocker = if (-not $branch) { 'it has a detached HEAD' }
-    elseif ($branch -ne 'main') { "it is on branch $branch" }
-    elseif ($changes.Count -gt 0) { 'it has uncommitted changes' }
-    elseif ($ahead -gt 0) { "main has $ahead local commit(s)" }
-    $mergeError = ''
-    if (-not $blocker) {
-        $output = @(git -C $Path merge --ff-only --quiet origin/main 2>&1)
-        if ($LASTEXITCODE -eq 0) { return }
-        $mergeError = $output -join ' '
+# Throws when a retry can succeed: a failed fetch or merge, or another copy still updating.
+# Copies of the loop take turns through a file lock, because a fast-forward in progress looks
+# like uncommitted changes. The operating system releases the lock when its owner exits.
+function Update-Checkout([string]$Path, [int]$LockTimeoutSeconds = 60) {
+    $gitDir = git -C $Path rev-parse --absolute-git-dir
+    if ($LASTEXITCODE -ne 0) { throw "git rev-parse failed in $Path" }
+    $lockFile = Join-Path $gitDir 'issue-pr-loop-checkout.lock'
+    $deadline = [DateTime]::UtcNow.AddSeconds($LockTimeoutSeconds)
+    $lock = $null
+    while (-not $lock) {
+        try { $lock = [IO.File]::Open($lockFile, 'OpenOrCreate', 'ReadWrite', 'None') }
+        catch [IO.IOException] {
+            if ([DateTime]::UtcNow -ge $deadline) { throw "could not lock ${lockFile}: $($_.Exception.Message)" }
+            Start-Sleep -Milliseconds 200
+        }
     }
 
-    # Compares the working tree, so uncommitted edits count as a difference.
-    $stale = @(git -C $Path diff --name-only origin/main -- scripts .agents .claude AGENTS.md)
-    if ($LASTEXITCODE -ne 0) { throw "git diff failed in $Path" }
-    if ($stale.Count -eq 0) { return }
-    if ($mergeError) { throw "git merge --ff-only origin/main failed: $mergeError" }
-    return "cannot fast-forward $Path to origin/main because $blocker, and these agent files differ from origin/main: $($stale -join ', ')"
+    try {
+        $output = @(git -C $Path fetch --quiet origin main 2>&1)
+        if ($LASTEXITCODE -ne 0) { throw "git fetch failed: $($output -join ' ')" }
+
+        $branch = git -C $Path symbolic-ref --quiet --short HEAD
+        # Untracked files do not block a fast-forward, and Git refuses to overwrite them.
+        $changes = @(git -C $Path status --porcelain --untracked-files=no)
+        if ($LASTEXITCODE -ne 0) { throw "git status failed in $Path" }
+        $ahead = [int](git -C $Path rev-list --count origin/main..HEAD)
+        if ($LASTEXITCODE -ne 0) { throw "git rev-list failed in $Path" }
+
+        $blocker = if (-not $branch) { 'it has a detached HEAD' }
+        elseif ($branch -ne 'main') { "it is on branch $branch" }
+        elseif ($changes.Count -gt 0) { 'it has uncommitted changes' }
+        elseif ($ahead -gt 0) { "main has $ahead local commit(s)" }
+        $mergeError = ''
+        if (-not $blocker) {
+            $output = @(git -C $Path merge --ff-only --quiet origin/main 2>&1)
+            if ($LASTEXITCODE -eq 0) { return }
+            $mergeError = $output -join ' '
+        }
+
+        # Compares the working tree, so uncommitted edits count as a difference.
+        $stale = @(git -C $Path diff --name-only origin/main -- scripts .agents .claude AGENTS.md)
+        if ($LASTEXITCODE -ne 0) { throw "git diff failed in $Path" }
+        if ($stale.Count -eq 0) { return }
+        if ($mergeError) { throw "git merge --ff-only origin/main failed: $mergeError" }
+        return "cannot fast-forward $Path to origin/main because $blocker, and these agent files differ from origin/main: $($stale -join ', ')"
+    }
+    finally { $lock.Dispose() }
 }
 
 function Wait-Backoff([string]$Reason) {
