@@ -2065,6 +2065,24 @@ public sealed class TransactionTests
     }
 
     [Test]
+    public async Task InitTransactionsAsync_TemporaryTokenEndpointFailure_Retries()
+    {
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
+            PreparedTransactionState.Empty,
+            currentProducerId: 2002,
+            currentProducerEpoch: 9,
+            connectionFailures: new Queue<Exception>(
+                [AuthenticationException.FromTemporaryTokenEndpointFailure("status ServiceUnavailable")]),
+            maxBlockMs: 60_000);
+        harness.Producer._transactionState = TransactionState.Uninitialized;
+
+        await harness.Producer.InitTransactionsAsync();
+
+        await Assert.That(harness.ConnectionAttempts).IsGreaterThan(1);
+        await Assert.That(harness.Producer._transactionState).IsEqualTo(TransactionState.Ready);
+    }
+
+    [Test]
     public async Task InitTransactionsAsync_TlsHandshakeFailure_PropagatesWithoutRetry()
     {
         await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(

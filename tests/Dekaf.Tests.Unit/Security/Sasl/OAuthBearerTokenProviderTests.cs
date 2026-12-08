@@ -538,6 +538,45 @@ public sealed class OAuthBearerTokenProviderTests
     }
 
     [Test]
+    [Arguments(408, true)]
+    [Arguments(429, true)]
+    [Arguments(500, true)]
+    [Arguments(502, true)]
+    [Arguments(503, true)]
+    [Arguments(504, true)]
+    [Arguments(599, true)]
+    [Arguments(302, false)]
+    [Arguments(400, false)]
+    [Arguments(401, false)]
+    [Arguments(403, false)]
+    [Arguments(404, false)]
+    public async Task GetTokenAsync_UnsuccessfulStatus_IsRetriableOnlyWhenTemporary(int statusCode, bool isRetriable)
+    {
+        var status = (HttpStatusCode)statusCode;
+        using var tokenEndpoint = new OAuthBearerTokenProvider(
+            new OAuthBearerConfig
+            {
+                TokenEndpointUrl = "https://auth.example.test/token",
+                ClientId = "client",
+                ClientSecret = "secret"
+            },
+            new HttpClient(new CapturingTokenEndpointHandler { ResponseStatusCode = status }));
+        using var azureImds = new OAuthBearerTokenProvider(
+            new OAuthBearerAzureImdsOptions { Resource = "api://kafka" }.ToOAuthBearerConfig(),
+            new HttpClient(new CapturingAzureImdsHandler { ResponseStatusCode = status }));
+
+        foreach (OAuthBearerTokenProvider provider in new[] { tokenEndpoint, azureImds })
+        {
+            Dekaf.Errors.AuthenticationException? exception = await Assert.That(() => provider.GetTokenAsync().AsTask())
+                .Throws<Dekaf.Errors.AuthenticationException>();
+
+            await Assert.That(exception!.IsRetriable).IsEqualTo(isRetriable);
+            await Assert.That(exception.ErrorCode).IsNull();
+            await Assert.That(exception.Message).Contains($"failed with status {status}");
+        }
+    }
+
+    [Test]
     public async Task GetTokenAsync_WithValidCachedToken_ReusesToken()
     {
         using var rsa = RSA.Create(2048);
@@ -745,6 +784,10 @@ public sealed class OAuthBearerTokenProviderTests
         {
             get;
         } = [];
+        public HttpStatusCode ResponseStatusCode
+        {
+            get; init;
+        } = HttpStatusCode.OK;
 
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
@@ -759,7 +802,7 @@ public sealed class OAuthBearerTokenProviderTests
                 ParseQuery(request.RequestUri!.Query)));
 
             const string Json = """{"access_token":"azure-access-token","expires_in":"3600","client_id":"managed-identity-client"}""";
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            return Task.FromResult(new HttpResponseMessage(ResponseStatusCode)
             {
                 Content = new StringContent(Json, Encoding.UTF8, "application/json")
             });

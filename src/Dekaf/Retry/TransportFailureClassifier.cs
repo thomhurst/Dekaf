@@ -58,21 +58,22 @@ internal sealed class TransportRetryPolicy
     /// <summary>
     /// Consumer and share-consumer group join loops. Typed group errors have dedicated handlers
     /// in those loops; broker-version, authentication (including a TLS handshake failure) and
-    /// authorization failures are fatal.
+    /// authorization failures are fatal. A temporary token endpoint failure is the one
+    /// authentication failure that is retriable.
     /// </summary>
     internal static readonly TransportRetryPolicy GroupJoin = new(
         static exception => exception is GroupException or BrokerVersionException
-            or AuthorizationException or AuthenticationException,
+            or AuthorizationException or AuthenticationException { IsRetriable: false },
         KafkaExceptionRetryRule.AnyNotExcluded);
 
     /// <summary>
     /// Producer transaction control plane (coordinator lookup, InitProducerId, AddPartitionsToTxn,
     /// AddOffsetsToTxn, EndTxn). Typed transaction, timeout, broker-version, authentication and
-    /// authorization failures propagate.
+    /// authorization failures propagate, except a temporary token endpoint failure.
     /// </summary>
     internal static readonly TransportRetryPolicy ProducerTransaction = new(
         static exception => exception is TransactionException or KafkaTimeoutException
-            or BrokerVersionException or AuthenticationException or AuthorizationException,
+            or BrokerVersionException or AuthenticationException { IsRetriable: false } or AuthorizationException,
         KafkaExceptionRetryRule.ByIsRetriable);
 }
 
@@ -86,14 +87,17 @@ internal sealed class TransportRetryPolicy
 internal static class TransportFailureClassifier
 {
     /// <summary>
-    /// Socket-level and connection-setup failures raised by the networking layer.
+    /// Socket-level and connection-setup failures raised by the networking layer. An OAuth token
+    /// endpoint that temporarily fails stops connection setup before a broker sees a credential,
+    /// so it has the same retry limits as one that refuses the connection.
     /// </summary>
     internal static bool IsSocketLevelFailure(Exception exception)
     {
         return exception is IOException
             or SocketException
             or TimeoutException
-            or DnsResolutionException;
+            or DnsResolutionException
+            or AuthenticationException { IsRetriable: true };
     }
 
     /// <summary>

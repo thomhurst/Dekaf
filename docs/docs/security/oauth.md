@@ -237,6 +237,29 @@ inside the refresh buffer can trigger another refresh on the next call.
 })
 ```
 
+### Token Endpoint Failures
+
+With `WithOAuthBearer(OAuthBearerConfig)`, the JWT-bearer grant, client assertions, and
+Azure IMDS, Dekaf requests the token itself and decides from the HTTP status whether to retry:
+
+| Token endpoint result | Behavior |
+| --- | --- |
+| Connection refused or reset | Retried |
+| HTTP 408, 429, or 5xx | Retried |
+| Any other unsuccessful status, such as 400 `invalid_client` or 401 | Fails immediately with `AuthenticationException` |
+
+Retries use the limits of the operation that needs the connection, the same limits that
+apply when a broker is unreachable. `BuildAsync` retries for the metadata initialization
+timeout, and a running consumer keeps retrying its fetches. If the retries run out, the
+exception or one of its inner exceptions is an `AuthenticationException` that contains the
+HTTP status, with `IsRetriable` set to `true`.
+
+A running producer is different for records that it has already accepted: it retries every
+token endpoint failure, including a 401, until the delivery timeout.
+
+With a custom token provider, the exception type decides. An `AuthenticationException` is
+handled like a 401, and an `IOException`, `TimeoutException`, or `SocketException` like a 503.
+
 ## Complete Example
 
 ```csharp

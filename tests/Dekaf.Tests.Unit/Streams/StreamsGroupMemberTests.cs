@@ -1289,6 +1289,29 @@ public sealed class StreamsGroupMemberTests
     }
 
     [Test]
+    public async Task BackgroundHeartbeat_TemporaryTokenEndpointFailureKeepsTheMemberJoined()
+    {
+        var connection = new ScriptedConnection();
+        connection.EnqueueHeartbeat(Success(epoch: 1));
+        // More failures than one heartbeat retries, so the failure reaches the background handler.
+        for (int i = 0; i < 20; i++)
+        {
+            connection.EnqueueHeartbeat(Task.FromException<StreamsGroupHeartbeatResponse>(
+                AuthenticationException.FromTemporaryTokenEndpointFailure("status ServiceUnavailable")));
+        }
+
+        await using Fixture fixture = CreateFixture(connection);
+        await fixture.Member.JoinAsync(CreateInitialUpdate());
+        StopHeartbeatTimer(fixture.Member);
+
+        await InvokeBackgroundHeartbeatAsync(fixture.Member);
+
+        await Assert.That(connection.HeartbeatRequests.Count).IsGreaterThan(1);
+        await Assert.That(fixture.Member.Snapshot.IsJoined).IsTrue();
+        await Assert.That(GetWorkerTask(fixture.Member).IsCompleted).IsFalse();
+    }
+
+    [Test]
     public async Task BackgroundHeartbeat_UnexpectedFailureIsPreservedAfterWorkerStops()
     {
         var connection = new ScriptedConnection();

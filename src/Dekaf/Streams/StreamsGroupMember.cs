@@ -1431,7 +1431,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         return exception switch
         {
             BrokerVersionException => true,
-            AuthenticationException or AuthorizationException => true,
+            AuthenticationException { IsRetriable: false } or AuthorizationException => true,
             GroupException { ErrorCode: ErrorCode.UnknownServerError } => false,
             GroupException { ErrorCode: { } errorCode } => !errorCode.IsRetriable(),
             _ => false

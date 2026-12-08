@@ -44,6 +44,10 @@ public sealed class TransportFailureClassifierTests
         yield return ("dns", static () => new DnsResolutionException("broker", 9092), true, true, true);
         yield return ("setup timeout", static () => new TimeoutException("connection setup timed out"), true, true, true);
 
+        yield return ("temporary token endpoint failure",
+            static () => AuthenticationException.FromTemporaryTokenEndpointFailure(
+                "OAuth token request failed with status ServiceUnavailable: "), true, true, true);
+
         // A connection retired by pool churn while the owner is alive.
         yield return ("retired connection", static () => new ObjectDisposedException("KafkaConnection"), true, true, true);
 

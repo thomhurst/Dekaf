@@ -6379,7 +6379,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     internal static bool IsFatalPrefetchError(Exception ex)
     {
         return ex is
-        Errors.AuthenticationException or
+        Errors.AuthenticationException { IsRetriable: false } or
         Errors.AuthorizationException or
         KafkaException { ErrorCode: not null, IsRetriable: false };
     }

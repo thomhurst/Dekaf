@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -158,11 +159,30 @@ public sealed class OAuthBearerTokenProvider : IDisposable
 
         if (!response.IsSuccessStatusCode)
         {
-            throw new AuthenticationException(
-                $"OAuth token request failed with status {response.StatusCode}: {responseContent}");
+            throw CreateTokenRequestException("OAuth", response.StatusCode, responseContent);
         }
 
         return ParseTokenResponse(responseContent);
+    }
+
+    private static AuthenticationException CreateTokenRequestException(
+        string source,
+        HttpStatusCode statusCode,
+        string responseContent)
+    {
+        string message = $"{source} token request failed with status {statusCode}: {responseContent}";
+
+        return IsTemporaryFailure(statusCode)
+            ? AuthenticationException.FromTemporaryTokenEndpointFailure(message)
+            : new AuthenticationException(message);
+    }
+
+    // Request timeout, too many requests, and server errors. Any other status, such as 400
+    // invalid_client or 401, needs a configuration change. HttpStatusCode.TooManyRequests does
+    // not exist on netstandard2.0.
+    private static bool IsTemporaryFailure(HttpStatusCode statusCode)
+    {
+        return (int)statusCode is 408 or 429 or (>= 500 and <= 599);
     }
 
     private static string FormUrlEncode(string value)
@@ -213,8 +233,7 @@ public sealed class OAuthBearerTokenProvider : IDisposable
 
         if (!response.IsSuccessStatusCode)
         {
-            throw new AuthenticationException(
-                $"Azure IMDS token request failed with status {response.StatusCode}: {responseContent}");
+            throw CreateTokenRequestException("Azure IMDS", response.StatusCode, responseContent);
         }
 
         return ParseTokenResponse(responseContent);

@@ -1,8 +1,10 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using Dekaf.Consumer;
+using Dekaf.Networking;
 using Dekaf.Producer;
 using Dekaf.Security.Sasl;
 
@@ -215,6 +217,89 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
         });
     }
 
+    [Test]
+    public async Task Consumer_TokenEndpointTemporarilyUnavailable_KeepsReading(CancellationToken cancellationToken)
+    {
+        string topic = await oauthKafka.CreateTestTopicAsync();
+        await using var tokenEndpoint = JwtBearerTokenEndpoint.Start(
+            OAuthBearerKafkaContainer.CreateToken(OAuthBearerKafkaContainer.Principal));
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(oauthKafka.BootstrapServers)
+            .WithOAuthBearer(OAuthBearerKafkaContainer.GetTokenAsync)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync(cancellationToken);
+        await producer.ProduceAsync(topic, "key", "before", cancellationToken);
+
+        // BuildAsync starts during an outage and waits for the endpoint to recover.
+        tokenEndpoint.FailWith(HttpStatusCode.ServiceUnavailable);
+        Task<IKafkaConsumer<string, string>> build = Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(oauthKafka.BootstrapServers)
+            .WithGroupId($"oauth-outage-{Guid.NewGuid():N}")
+            .WithOAuthBearer(CreateUncachedConfig(tokenEndpoint))
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync(cancellationToken).AsTask();
+        await tokenEndpoint.WaitForFailuresAsync(3, build, cancellationToken);
+        tokenEndpoint.Recover();
+        await using IKafkaConsumer<string, string> consumer = await build;
+
+        consumer.Subscribe(topic);
+        ConsumeResult<string, string>? first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
+        await Assert.That(first!.Value.Value).IsEqualTo("before");
+
+        // Every broker connection closes during a second outage, as in a broker restart.
+        tokenEndpoint.FailWith(HttpStatusCode.ServiceUnavailable);
+        await GetConnectionPool(consumer).CloseAllAsync();
+        Task<ConsumeResult<string, string>?> next = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(60), cancellationToken).AsTask();
+        await tokenEndpoint.WaitForFailuresAsync(3, next, cancellationToken);
+        tokenEndpoint.Recover();
+        await producer.ProduceAsync(topic, "key", "after", cancellationToken);
+
+        ConsumeResult<string, string>? second = await next;
+        await Assert.That(second!.Value.Value).IsEqualTo("after");
+    }
+
+    [Test]
+    public async Task Consumer_TokenEndpointRejectsTheClient_FailsWithoutRetry(CancellationToken cancellationToken)
+    {
+        await using var tokenEndpoint = JwtBearerTokenEndpoint.Start(
+            OAuthBearerKafkaContainer.CreateToken(OAuthBearerKafkaContainer.Principal));
+        tokenEndpoint.FailWith(HttpStatusCode.Unauthorized);
+
+        Dekaf.Errors.AuthenticationException? exception = await Assert.That(async () =>
+            {
+                await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+                    .WithBootstrapServers(oauthKafka.BootstrapServers)
+                    .WithGroupId($"oauth-rejected-{Guid.NewGuid():N}")
+                    .WithOAuthBearer(CreateUncachedConfig(tokenEndpoint))
+                    .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+                    .BuildAsync(cancellationToken);
+            })
+            .Throws<Dekaf.Errors.AuthenticationException>();
+
+        await Assert.That(exception!.Message).Contains(nameof(HttpStatusCode.Unauthorized));
+        await Assert.That(tokenEndpoint.RequestCount).IsEqualTo(1);
+    }
+
+    private static OAuthBearerConfig CreateUncachedConfig(JwtBearerTokenEndpoint tokenEndpoint)
+    {
+        return new OAuthBearerConfig
+        {
+            TokenEndpointUrl = tokenEndpoint.Url,
+            ClientId = OAuthBearerKafkaContainer.Principal,
+            ClientSecret = "secret",
+            // Longer than the token lifetime, so every new connection requests a token.
+            TokenRefreshBufferSeconds = 7200
+        };
+    }
+
+    private static IConnectionPool GetConnectionPool(IKafkaConsumer<string, string> consumer)
+    {
+        return (IConnectionPool)typeof(KafkaConsumer<string, string>)
+            .GetField("_connectionPool", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(consumer)!;
+    }
+
     internal sealed class JwtBearerTokenEndpoint : IAsyncDisposable
     {
         private readonly TcpListener _listener;
@@ -223,6 +308,8 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
         private readonly OAuthBearerToken _token;
         private IReadOnlyDictionary<string, string>? _lastForm;
         private int _requestCount;
+        private int _failureStatus;
+        private int _failureCount;
 
         private JwtBearerTokenEndpoint(TcpListener listener, string url, OAuthBearerToken token)
         {
@@ -238,6 +325,35 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
         }
         public int RequestCount => Volatile.Read(ref _requestCount);
         public IReadOnlyDictionary<string, string> LastForm => _lastForm ?? throw new InvalidOperationException("No token request received");
+
+        public void FailWith(HttpStatusCode status)
+        {
+            Volatile.Write(ref _failureCount, 0);
+            Volatile.Write(ref _failureStatus, (int)status);
+        }
+
+        public void Recover()
+        {
+            Volatile.Write(ref _failureStatus, 0);
+        }
+
+        /// <summary>
+        /// Waits until the endpoint has answered <paramref name="count"/> requests with the failure
+        /// status. Ends early with the outcome of <paramref name="operation"/> when that gives up first.
+        /// </summary>
+        public async Task WaitForFailuresAsync(int count, Task operation, CancellationToken cancellationToken)
+        {
+            while (Volatile.Read(ref _failureCount) < count)
+            {
+                if (operation.IsCompleted)
+                {
+                    await operation;
+                    throw new InvalidOperationException("The operation completed during the token endpoint outage");
+                }
+
+                await Task.Delay(10, cancellationToken);
+            }
+        }
 
         public static JwtBearerTokenEndpoint Start(OAuthBearerToken token)
         {
@@ -284,7 +400,15 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
                     break;
                 }
 
-                await HandleClientAsync(client, _cts.Token);
+                try
+                {
+                    await HandleClientAsync(client, _cts.Token);
+                }
+                catch (Exception ex) when (ex is IOException or InvalidOperationException
+                    && !_cts.IsCancellationRequested)
+                {
+                    // The client abandoned this request; keep serving the next one.
+                }
             }
         }
 
@@ -299,14 +423,21 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
 
                 string body = $$"""{"access_token":"{{_token.TokenValue}}","expires_in":3600,"sub":"{{_token.PrincipalName}}"}""";
                 byte[] bodyBytes = Encoding.UTF8.GetBytes(body);
+                int failureStatus = Volatile.Read(ref _failureStatus);
+                string statusLine = failureStatus == 0 ? "200 OK" : $"{failureStatus} {(HttpStatusCode)failureStatus}";
                 byte[] headers = Encoding.ASCII.GetBytes(
-                    "HTTP/1.1 200 OK\r\n" +
+                    $"HTTP/1.1 {statusLine}\r\n" +
                     "Content-Type: application/json\r\n" +
                     $"Content-Length: {bodyBytes.Length}\r\n" +
                     "Connection: close\r\n\r\n");
 
                 await stream.WriteAsync(headers, cancellationToken);
                 await stream.WriteAsync(bodyBytes, cancellationToken);
+
+                if (failureStatus != 0)
+                {
+                    Interlocked.Increment(ref _failureCount);
+                }
             }
         }
 
