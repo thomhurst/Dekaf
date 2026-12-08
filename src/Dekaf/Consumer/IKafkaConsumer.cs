@@ -682,11 +682,17 @@ public interface IConsumerOffsets
     /// <param name="timestampsToSearch">The partitions and timestamps to search for. Must not be null.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>
-    /// A dictionary mapping each topic-partition to the offset of the first message with timestamp greater than or equal to the target timestamp.
+    /// A dictionary with an entry for every requested topic-partition: the offset of the first message with timestamp greater than or equal to the target timestamp.
     /// If no such message exists, the offset will be -1.
     /// If the input collection is empty, an empty dictionary is returned.
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="timestampsToSearch"/> is null.</exception>
+    /// <exception cref="KafkaException">
+    /// The lookup failed for a requested partition. When a partition still has no leader after the
+    /// retries, for example because it does not exist, the error code is
+    /// <see cref="Protocol.ErrorCode.LeaderNotAvailable"/> and the message names the partition.
+    /// No offsets are returned for the other partitions.
+    /// </exception>
     /// <exception cref="KafkaTimeoutException">
     /// The operation exceeds <see cref="ConsumerOptions.DefaultApiTimeoutMs"/>.
     /// </exception>

@@ -496,7 +496,9 @@ partitions keep processing their buffered records, but Dekaf routes no new
 batches until the seek completes. A timestamp seek resolves the first offset at
 or after the timestamp before the partition stops, and seeks to the end when no
 record is that recent. `TopicPartitionTimestamp.Earliest` and `Latest` seek to
-the start and end of the partition.
+the start and end of the partition. If that lookup fails, for example because
+the partition has no leader after the retries, `SeekAsync` throws a
+`KafkaException` and the partition keeps processing from its current position.
 
 `SeekAsync` throws `InvalidOperationException` when the partition is not
 assigned, when no run is active for the control, or when the run stops before

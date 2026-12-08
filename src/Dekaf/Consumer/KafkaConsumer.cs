@@ -18455,8 +18455,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                     if (leader is null)
                     {
-                        LogNoLeaderFound(tpt.Topic, tpt.Partition);
-                        continue;
+                        throw new KafkaException(ErrorCode.LeaderNotAvailable, $"No leader found for partition {tpt.TopicPartition}");
                     }
 
                     if (!partitionsByBroker.TryGetValue(leader.NodeId, out List<TopicPartitionTimestamp>? list))
@@ -18574,8 +18573,19 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
         }
 
+        foreach (TopicPartitionTimestamp tpt in partitions)
+        {
+            if (!results.ContainsKey(tpt.TopicPartition))
+            {
+                throw new KafkaException(
+                    ErrorCode.UnknownServerError,
+                    $"Failed to look up the offset for {tpt.TopicPartition}: missing partition response");
+            }
+        }
+
         return results;
     }
+
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _consumerDisposed, 1) != 0)
@@ -18904,9 +18914,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Consumer closed gracefully")]
     private partial void LogConsumerClosed();
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "No leader found for {Topic}-{Partition}")]
-    private partial void LogNoLeaderFound(string topic, int partition);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "TopicId {TopicId} not found in local metadata, falling back to topic name from response")]
     private partial void LogUnknownTopicId(Guid topicId);

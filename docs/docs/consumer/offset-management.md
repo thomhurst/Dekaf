@@ -421,6 +421,10 @@ foreach (var (tp, offset) in offsets)
 }
 ```
 
+The result has an entry for every requested partition. If a partition has no leader, for example
+because it does not exist or a leader election is in progress, the call retries and then throws a
+`KafkaException` that names the partition.
+
 ### Log Truncation Recovery
 
 After broker failover, leader-epoch validation can report that a new leader's log ends before

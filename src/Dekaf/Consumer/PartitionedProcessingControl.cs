@@ -59,6 +59,10 @@ public sealed class PartitionedProcessingControl
     /// No partitioned run is active for this control, the run stopped before the seek completed,
     /// or the partition is not assigned to the consumer.
     /// </exception>
+    /// <exception cref="Errors.KafkaException">
+    /// The offset lookup failed, for example because the partition still has no leader after the
+    /// retries. The partition does not move.
+    /// </exception>
     public ValueTask SeekAsync(TopicPartitionTimestamp timestamp, CancellationToken cancellationToken = default)
     {
         return GetTarget().SeekAsync(timestamp, cancellationToken);
