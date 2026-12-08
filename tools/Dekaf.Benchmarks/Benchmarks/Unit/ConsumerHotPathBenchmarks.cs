@@ -173,6 +173,14 @@ public class ConsumerHotPathBenchmarks
     [Benchmark(OperationsPerInvoke = MessageCount, Description = "Typed batch raw bytes enumerate")]
     public int ConsumeBatch_RawBytes_Enumerate()
     {
+        Span<byte> stackPadding = stackalloc byte[NextStackOffset()];
+
+        return EnumerateRawBytes(stackPadding);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int EnumerateRawBytes(ReadOnlySpan<byte> _)
+    {
         using PendingFetchData pending = CreatePendingFetchData();
         var batch = new ConsumeBatch<Ignore, ReadOnlyMemory<byte>>(
             pending,
@@ -190,6 +198,14 @@ public class ConsumerHotPathBenchmarks
 
     [Benchmark(OperationsPerInvoke = MessageCount, Description = "Typed batch raw bytes guarded enumerate")]
     public int ConsumeBatch_RawBytes_GuardedEnumerate()
+    {
+        Span<byte> stackPadding = stackalloc byte[NextStackOffset()];
+
+        return EnumerateRawBytesGuarded(stackPadding);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int EnumerateRawBytesGuarded(ReadOnlySpan<byte> _)
     {
         using PendingFetchData pending = CreatePendingFetchData();
         var batch = new ConsumeBatch<Ignore, ReadOnlyMemory<byte>>(
@@ -267,16 +283,11 @@ public class ConsumerHotPathBenchmarks
     [Benchmark(OperationsPerInvoke = MessageCount, Description = "Typed batch repeated 1KB string cached deserialize")]
     public int ConsumeBatch_Repeated1KbString_CachedDeserialize()
     {
-        // The time of this case depends on the position of the stack within a page, which the OS randomizes
-        // for each process: an unlucky position is 25% or more slower with the same compiled code. Each
-        // invocation uses the next position, so every iteration averages over all of them.
-        _stackOffset = (_stackOffset + StackAlignment) % StackPageSize;
-        Span<byte> stackPadding = stackalloc byte[_stackOffset];
+        Span<byte> stackPadding = stackalloc byte[NextStackOffset()];
 
         return ConsumeRepeated1KbStringCached(stackPadding);
     }
 
-    // The unused parameter keeps the padding alive; inlining would move this frame above the padding.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private int ConsumeRepeated1KbStringCached(ReadOnlySpan<byte> _)
     {
@@ -302,6 +313,17 @@ public class ConsumerHotPathBenchmarks
             baseOffset: MessageCount,
             stopAtOffsetExclusive: 0);
         return pending.MoveNext();
+    }
+
+    // The time of some cases depends on the position of the stack within a page, which the OS randomizes for
+    // each process: an unlucky position is 25% to 60% slower with the same compiled code. Those cases reserve
+    // this many bytes of stack before they call their body, so every iteration averages over all positions.
+    // The body takes the padding as an unused parameter to keep it alive, and must not be inlined, because
+    // that would move its frame above the padding.
+    private int NextStackOffset()
+    {
+        _stackOffset = (_stackOffset + StackAlignment) % StackPageSize;
+        return _stackOffset;
     }
 
     private PendingFetchData CreatePendingFetchData(
