@@ -472,7 +472,7 @@ public class RoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kaf
     [Test]
     public async Task RoundTrip_TimestampTypeChanged_ExistingRecordKeepsTimestampAndType()
     {
-        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync(keepOldRecords: true);
         var createTime = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddHours(-1).ToUnixTimeMilliseconds());
         var message = new ProducerMessage<string, string>
         {
