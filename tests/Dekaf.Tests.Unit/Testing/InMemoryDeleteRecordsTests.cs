@@ -74,6 +74,25 @@ public sealed class InMemoryDeleteRecordsTests
         await Assert.That(await admin.ListTopicsAsync()).Count().IsEqualTo(1);
     }
 
+    [Test]
+    public async Task ScriptedFaultOnLaterPartition_DeletesNothing()
+    {
+        InMemoryKafkaCluster cluster = await CreateClusterAsync();
+        await using var admin = new InMemoryAdminClient(cluster);
+        var failure = new InvalidOperationException("scripted");
+        cluster.FaultPlan.Fail(
+            new KafkaFaultScope(KafkaFaultOperation.Admin, s_second.Topic, s_second.Partition),
+            failure);
+
+        InvalidOperationException? error = await Assert.ThrowsAsync<InvalidOperationException>(() => admin.DeleteRecordsAsync(
+            new Dictionary<TopicPartition, long> { [s_first] = 3, [s_second] = 3 }).AsTask());
+
+        await Assert.That(error).IsSameReferenceAs(failure);
+        await AssertLogStartsAsync(cluster, first: 0, second: 0);
+        await Assert.That(cluster.ReadRecords("orders", 0)).Count().IsEqualTo(5);
+        await Assert.That(cluster.ReadRecords("orders", 1)).Count().IsEqualTo(5);
+    }
+
     private static async Task<InMemoryKafkaCluster> CreateClusterAsync()
     {
         var cluster = new InMemoryKafkaCluster();
