@@ -271,6 +271,62 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
     }
 
     [Test]
+    [Arguments(false, OffsetCommitMode.Manual)]
+    [Arguments(true, OffsetCommitMode.Manual)]
+    [Arguments(false, OffsetCommitMode.Auto)]
+    public async Task ManualAssignment_AfterMaxPollIntervalExceeded_CommitsOffsets(bool incremental, OffsetCommitMode commitMode)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string groupId = $"expired-assign-{Guid.NewGuid():N}";
+        var partition = new TopicPartition(topic, 0);
+        await ProduceToPartitionsAsync(topic, [0, 0], "record");
+        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
+        var listener = new RecordingListener();
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId(groupId)
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithMaxPollInterval(TimeSpan.FromSeconds(7))
+            .WithSessionTimeout(TimeSpan.FromSeconds(6))
+            .WithOffsetCommitMode(commitMode)
+            .WithAutoCommitInterval(TimeSpan.FromMinutes(5))
+            .WithRebalanceListener(listener)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+        consumer.Subscribe(topic);
+        await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(60))).IsNotNull();
+        await listener.Lost.Task.WaitAsync(TimeSpan.FromSeconds(60));
+
+        if (incremental)
+        {
+            consumer.IncrementalAssign([new TopicPartitionOffset(topic, 0, 0)]);
+        }
+        else
+        {
+            consumer.Assign(partition);
+            consumer.Seek(new TopicPartitionOffset(topic, 0, 0));
+        }
+
+        await Assert.That((await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30)))!.Value.Offset).IsEqualTo(0);
+        await Assert.That((await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30)))!.Value.Offset).IsEqualTo(1);
+
+        if (commitMode == OffsetCommitMode.Auto)
+        {
+            // Asking for another record proves the second one; close commits it.
+            await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1))).IsNull();
+            await consumer.CloseAsync();
+        }
+        else
+        {
+            await consumer.CommitAsync([new TopicPartitionOffset(topic, 0, 1)]);
+            await Assert.That((await admin.ListConsumerGroupOffsetsAsync(groupId))[partition]).IsEqualTo(1);
+            await consumer.CommitAsync();
+        }
+
+        await Assert.That((await admin.ListConsumerGroupOffsetsAsync(groupId))[partition]).IsEqualTo(2);
+    }
+
+    [Test]
     public async Task Unsubscribe_SoleMember_LeavesGroupEmpty()
     {
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
@@ -361,6 +417,11 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
 
         public int AssignedCallCount => Volatile.Read(ref _assignedCalls);
 
+        public TaskCompletionSource Lost
+        {
+            get;
+        } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public HashSet<int> RevokedSnapshot()
         {
             return _revoked.Select(tp => tp.Partition).ToHashSet();
@@ -384,6 +445,7 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
 
         public ValueTask OnPartitionsLostAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
         {
+            Lost.TrySetResult();
             return ValueTask.CompletedTask;
         }
     }

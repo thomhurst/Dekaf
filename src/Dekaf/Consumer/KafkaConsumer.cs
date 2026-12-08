@@ -3630,6 +3630,15 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         CancellationToken cancellationToken,
         OffsetCommitReason? observedReason = null)
     {
+        // The membership lost its partitions before the application ended it: its offsets are
+        // dropped, and must not fail a commit of the manual assignment that follows. A rebalance
+        // callback's commit is for the lost partitions, so it is still rejected. Checked before
+        // the capture is read: a leave that clears this has already made the capture stale.
+        if (_coordinator is { IsMembershipLost: true, IsInsideRebalanceCallback: false })
+        {
+            return false;
+        }
+
         if (GetCurrentDepartingOffsets() is not { } state)
         {
             return false;
@@ -18169,9 +18178,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // resets its position. So they are dropped, as the sync would drop them, and the shutdown
         // commit cannot send them. Only the ones the coordinator does not own again are left out
         // of the stop notification: a partition assigned again has its resources set up by the
-        // assigned callback, and they are stopped like any other.
+        // assigned callback, and they are stopped like any other. A manual assignment never syncs,
+        // so revocations left from an earlier membership say nothing about the partitions it holds
+        // now; offsets stored under that membership are not committed either way.
         HashSet<TopicPartition>? noLongerOwned = null;
-        if (_coordinator?.PeekPartitionsRevokedSinceLastSync() is { } revokedSinceSync)
+        if (IsGroupManagedSubscription()
+            && _coordinator?.PeekPartitionsRevokedSinceLastSync() is { } revokedSinceSync)
         {
             foreach (TopicPartition partition in revokedSinceSync)
             {

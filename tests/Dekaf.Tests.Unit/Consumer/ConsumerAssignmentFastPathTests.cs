@@ -623,6 +623,191 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     [Test]
     [Timeout(30_000)]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task ManualAssignment_AfterMaxPollExpiry_CommitsItsOwnOffsetsAfterLeave(
+        bool incremental,
+        bool explicitOffsets,
+        CancellationToken testTimeout)
+    {
+        (IConnectionPool connectionPool, IKafkaConnection connection, List<OffsetCommitRequest> commits) = CreateCommitCapturingConnection();
+        await using MetadataManager metadataManager = CreateCommitMetadataManager(connectionPool);
+        SetupConsumerGroupHeartbeat(connection, CreateAssignment(0, 1));
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await JoinStoreAndExpireAsync(consumer, testTimeout);
+
+        // The commit starts while the leave is still running, before it resets the membership.
+        SemaphoreSlim stateLock = GetCoordinatorField<SemaphoreSlim>(GetCoordinator(consumer), "_lock");
+        await stateLock.WaitAsync(testTimeout);
+        ValueTask commit;
+        try
+        {
+            SwitchToManualAssignment(consumer, incremental);
+            var manualOffset = new TopicPartitionOffset("test-topic", 0, 9);
+            if (explicitOffsets)
+            {
+                commit = consumer.CommitAsync([manualOffset], testTimeout);
+            }
+            else
+            {
+                consumer.StoreOffset(manualOffset);
+                commit = consumer.CommitAsync(testTimeout);
+            }
+
+            await Assert.That(commit.IsCompleted).IsFalse();
+        }
+        finally
+        {
+            stateLock.Release();
+        }
+
+        await commit;
+
+        await AssertOnlyManualOffsetCommittedAsync(commits);
+    }
+
+    [Test]
+    [Timeout(30_000)]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ManualAssignment_AfterMaxPollExpiry_DoesNotCommitLostOffsets(
+        bool incremental,
+        CancellationToken testTimeout)
+    {
+        (IConnectionPool connectionPool, IKafkaConnection connection, List<OffsetCommitRequest> commits) = CreateCommitCapturingConnection();
+        await using MetadataManager metadataManager = CreateCommitMetadataManager(connectionPool);
+        SetupConsumerGroupHeartbeat(connection, CreateAssignment(0, 1));
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
+            connectionPool, metadataManager, offsetCommitMode: OffsetCommitMode.Auto);
+        await JoinStoreAndExpireAsync(consumer, testTimeout);
+
+        SwitchToManualAssignment(consumer, incremental);
+        await consumer.CommitAsync(testTimeout);
+        await consumer.CloseAsync(testTimeout);
+
+        await Assert.That(commits).IsEmpty();
+    }
+
+    [Test]
+    [Timeout(30_000)]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ManualAssignment_AfterMaxPollExpiry_CloseCommitsStoredOffset(
+        bool incremental,
+        CancellationToken testTimeout)
+    {
+        (IConnectionPool connectionPool, IKafkaConnection connection, List<OffsetCommitRequest> commits) = CreateCommitCapturingConnection();
+        await using MetadataManager metadataManager = CreateCommitMetadataManager(connectionPool);
+        SetupConsumerGroupHeartbeat(connection, CreateAssignment(0, 1));
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
+            connectionPool, metadataManager, offsetCommitMode: OffsetCommitMode.Auto);
+        await JoinStoreAndExpireAsync(consumer, testTimeout);
+
+        SwitchToManualAssignment(consumer, incremental);
+        consumer.StoreOffset(new TopicPartitionOffset("test-topic", 0, 9));
+        await consumer.CloseAsync(testTimeout);
+
+        await AssertOnlyManualOffsetCommittedAsync(commits);
+    }
+
+    [Test]
+    [Timeout(30_000)]
+    public async Task Subscribed_AfterMaxPollExpiry_RejectsCommitUntilAssignmentIsSynchronized(CancellationToken testTimeout)
+    {
+        (IConnectionPool connectionPool, IKafkaConnection connection, List<OffsetCommitRequest> commits) = CreateCommitCapturingConnection();
+        await using MetadataManager metadataManager = CreateCommitMetadataManager(connectionPool);
+        SetupConsumerGroupHeartbeat(connection, CreateAssignment(0, 1));
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await JoinStoreAndExpireAsync(consumer, testTimeout);
+        TopicPartitionOffset[] offsets = [new("test-topic", 0, 9)];
+
+        await Assert.That(async () => await consumer.CommitAsync(offsets, testTimeout)).Throws<GroupException>();
+
+        // Rejoined, but the consumer has not synchronized the new assignment.
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
+        await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, testTimeout);
+        await Assert.That(coordinator.State).IsEqualTo(CoordinatorState.Stable);
+        await Assert.That(async () => await consumer.CommitAsync(offsets, testTimeout)).Throws<GroupException>();
+        await Assert.That(commits).IsEmpty();
+
+        await consumer.EnsureAssignmentAsync(testTimeout);
+        await consumer.CommitAsync(offsets, testTimeout);
+
+        await Assert.That(commits.Single().MemberId).IsEqualTo("member-1");
+    }
+
+    [Test]
+    [Timeout(30_000)]
+    public async Task Resubscribe_AfterMaxPollExpiry_StartsWithFullPollInterval(CancellationToken testTimeout)
+    {
+        (IConnectionPool connectionPool, IKafkaConnection connection, List<OffsetCommitRequest> _) = CreateCommitCapturingConnection();
+        await using MetadataManager metadataManager = CreateCommitMetadataManager(connectionPool);
+        SetupConsumerGroupHeartbeat(connection, CreateAssignment(0, 1));
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await JoinStoreAndExpireAsync(consumer, testTimeout);
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
+        RewindLastPoll(coordinator);
+
+        consumer.Unsubscribe();
+        await GetCoordinatorField<Task>(coordinator, "_pendingLeave").WaitAsync(testTimeout);
+        consumer.Subscribe("test-topic");
+
+        // As the prefetch loop does, without a poll from the application.
+        await consumer.EnsureAssignmentAsync(testTimeout);
+        await coordinator.RecordPollAsync(testTimeout);
+
+        await Assert.That(coordinator.State).IsEqualTo(CoordinatorState.Stable);
+        await Assert.That(consumer.Assignment).Count().IsEqualTo(2);
+    }
+
+    /// <summary>Joins, stores offsets for both partitions, then exceeds the poll interval.</summary>
+    private static async Task JoinStoreAndExpireAsync(
+        KafkaConsumer<string, string> consumer,
+        CancellationToken cancellationToken)
+    {
+        consumer.Subscribe("test-topic");
+        await consumer.EnsureAssignmentAsync(cancellationToken);
+        consumer.StoreOffset(new TopicPartitionOffset("test-topic", 0, 5));
+        consumer.StoreOffset(new TopicPartitionOffset("test-topic", 1, 6));
+
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
+        await coordinator.StopHeartbeatAsync();
+        RewindLastPoll(coordinator);
+        await coordinator.RecordPollAsync(cancellationToken);
+        await Assert.That(coordinator.State).IsEqualTo(CoordinatorState.Unjoined);
+    }
+
+    private static void RewindLastPoll(ConsumerCoordinator coordinator)
+    {
+        s_lastPollTimestampField.SetValue(coordinator, Stopwatch.GetTimestamp() - (Stopwatch.Frequency * 600L));
+    }
+
+    private static void SwitchToManualAssignment(KafkaConsumer<string, string> consumer, bool incremental)
+    {
+        if (incremental)
+        {
+            consumer.IncrementalAssign([new TopicPartitionOffset("test-topic", 0, -1)]);
+        }
+        else
+        {
+            consumer.Assign(new TopicPartition("test-topic", 0));
+        }
+    }
+
+    private static async Task AssertOnlyManualOffsetCommittedAsync(List<OffsetCommitRequest> commits)
+    {
+        OffsetCommitRequest request = commits.Single();
+        await Assert.That(string.IsNullOrEmpty(request.MemberId)).IsTrue();
+        await Assert.That(request.GenerationIdOrMemberEpoch).IsEqualTo(-1);
+        OffsetCommitRequestPartition partition = request.Topics.Single().Partitions.Single();
+        await Assert.That(partition.PartitionIndex).IsEqualTo(0);
+        await Assert.That(partition.CommittedOffset).IsEqualTo(9L);
+    }
+
+    [Test]
+    [Timeout(30_000)]
     public async Task DepartingOffsets_CancelledRevocationCommit_RetryCommitsThem(CancellationToken testTimeout)
     {
         // Unsubscribe overlapping a heartbeat revocation: its revoked-offset commit is cancelled

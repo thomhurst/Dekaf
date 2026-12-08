@@ -249,7 +249,7 @@ public sealed class ConsumerPartitionStopListenerTests
         ConsumerCoordinator coordinator = GetCoordinator(consumer);
         var lost = new TopicPartition("topic-a", 0);
         var kept = new TopicPartition("topic-a", 1);
-        consumer.Assign(lost, kept);
+        SubscribeWithAssignment(consumer, lost, kept);
 
         // The coordinator fences the member for partition 0 before the consumer synchronizes.
         SetField(coordinator, "_assignedPartitions", new HashSet<TopicPartition> { lost });
@@ -276,7 +276,7 @@ public sealed class ConsumerPartitionStopListenerTests
         ConsumerCoordinator coordinator = GetCoordinator(consumer);
         var reassigned = new TopicPartition("topic-a", 0);
         var lost = new TopicPartition("topic-a", 1);
-        consumer.Assign(reassigned, lost);
+        SubscribeWithAssignment(consumer, reassigned, lost);
         consumer.StoreOffset(new TopicPartitionOffset("topic-a", 0, 42));
         await Assert.That(consumer.DirtyStoredOffsetsForTest.ContainsKey(reassigned)).IsTrue();
 
@@ -369,6 +369,18 @@ public sealed class ConsumerPartitionStopListenerTests
             },
             Serializers.String,
             Serializers.String);
+    }
+
+    /// <summary>A subscribed consumer that has synchronized <paramref name="partitions"/>.</summary>
+    private static void SubscribeWithAssignment(
+        KafkaConsumer<string, string> consumer,
+        params TopicPartition[] partitions)
+    {
+        consumer.Subscribe("topic-a");
+        ((HashSet<TopicPartition>)GetField(consumer, "_assignment")).UnionWith(partitions);
+        typeof(KafkaConsumer<string, string>)
+            .GetMethod("PublishAssignmentSnapshot", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(consumer, null);
     }
 
     private static ConsumerCoordinator GetCoordinator(KafkaConsumer<string, string> consumer)
