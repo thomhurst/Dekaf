@@ -49,8 +49,10 @@ CSHARP_TOKEN = re.compile(rf'''
   | (?<![^{NEWLINES}]){BLANK}*\#[^{NEWLINES}]*                              # preprocessor directive, kept whole
   | @"(?:[^"]|"")*"(?!")                                                  # verbatim string
   | (?P<raw>"{{3,}})(?!").*?(?<!")(?P=raw)(?!")                             # raw string
-  | (?:\$@|@\$)"[^"]*"(?!")                                               # interpolated verbatim string without quotes
-  | \$+(?P<interpolated>"{{3,}})[^"]+(?P=interpolated)(?!")                # interpolated raw string without quotes
+  # Interpolated verbatim and raw strings. Each hole must match, because a quote in it does not end the string.
+  | (?:\$@|@\$)"(?:[^"{{}}]|\{{\{{|\}}\}}|{HOLE})*"(?!")
+  | \$(?P<raw1>"{{3,}})(?:[^"{{}}]|{HOLE})+(?P=raw1)(?!")
+  | \$\$(?P<raw2>"{{3,}})(?:[^"{{}}]|\{{(?!\{{)|\}}(?!\}})|\{{{HOLE}\}})+(?P=raw2)(?!")
   | \$"(?!"")(?:[^"{{}}\\{NEWLINES}]|\\[^{NEWLINES}]|\{{\{{|\}}\}}|{HOLE})*"(?!")
   | {STRING} | {CHARACTER}
   | [{NEWLINES}] | [^"'$/@{NEWLINES}]+ | /(?![/*]) | @(?![$"])

@@ -189,6 +189,8 @@ class CommentOnlyTests(unittest.TestCase):
         for literal in ('"http://{}"', '"/* {} */"', r'"\\" + "// {}"', r'"\"// {}"', r'@"\" + "// {}"', '@"""// {}"',
                         '@"a\n// {}\n"', '"""a " // {}"""', '""""\n  """ // {}\n  """"', '$"{{x}}// {}"',
                         '$"{{{{// {}"', '$"{{(a ? "}}" : "b")}} // {}"', '$@"\\// {}"', '@$"\n// {}"', '$$"""\n// {}\n"""',
+                        '$@"{{F("// {}")}}"', '@$"{{F("http://{}")}}"', '$@"{{F(\'}}\', "// {}")}}"', '$@"{{{{// {}"',
+                        '$"""{{F("// {}")}}"""', '$$"""\n{{ a: {{{{F("b")}}}} // {}\n}}"""',
                         """'"' + "// {}\"""", """'\\'' + "// {}\""""):
             before, after = (f'var s = {literal.format(value)};\n' for value in ('old', 'new'))
             with self.subTest(literal=literal):
@@ -213,7 +215,9 @@ class CommentOnlyTests(unittest.TestCase):
         for source in ('/* never closed', 'var s = "never closed\n";', "#if NEVER\ndon't\n#endif\n",
                        '#if NEVER\n/*\n#endif\na();\n#if NEVER\n*/\n#endif\n',
                        '#if NEVER\n@"\n#endif\na("// x");\n#if NEVER\n"\n#endif\n',
-                       'var s = $"{F(@"\\")} // x";\n', 'var s = $"""{F("a")} // x""";\n', 'a\0b'):
+                       'var s = $"{F(@"\\")} // x";\n', 'var s = $@"{F(/* } */ "// x")}";\n', 'var s = $@"{F(@"// x")}";\n',
+                       'var s = $"""{F("""// x""")}""";\n', 'var s = $$"""{{F("""// x""")}}""";\n',
+                       'var s = $$$"""{{{F("""// x""")}}}""";\n', 'a\0b'):
             with self.subTest(source=source):
                 self.assertIsNone(gate.without_comments(source))
 
