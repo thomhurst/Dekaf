@@ -184,8 +184,8 @@ public sealed partial class KafkaConsumer<TKey, TValue>
         }
 
         // Bring the positions up to date with every delivered record before they are compared.
-        FlushDeliveredPositions(_pendingFetches, firstOffsets);
-        FlushDeliveredPositions(_pausedPendingFetches, firstOffsets);
+        FlushDeliveredPositions(_pendingFetches, firstOffsets.Keys);
+        FlushDeliveredPositions(_pausedPendingFetches, firstOffsets.Keys);
 
         var rewinds = new HashSet<TopicPartition>();
         foreach ((TopicPartition partition, long firstOffset) in firstOffsets)
@@ -244,11 +244,11 @@ public sealed partial class KafkaConsumer<TKey, TValue>
         }
     }
 
-    private void FlushDeliveredPositions(Queue<PendingFetchData> fetches, Dictionary<TopicPartition, long> partitions)
+    private void FlushDeliveredPositions(Queue<PendingFetchData> fetches, IReadOnlyCollection<TopicPartition> partitions)
     {
         foreach (PendingFetchData pending in fetches)
         {
-            if (pending.LastYieldedOffset >= 0 && partitions.ContainsKey(pending.TopicPartition))
+            if (pending.LastYieldedOffset >= 0 && partitions.Contains(pending.TopicPartition))
             {
                 FlushConsumedPositions(pending);
             }

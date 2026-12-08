@@ -1892,7 +1892,16 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private volatile HashSet<TopicPartition> _assignmentSnapshot = [];
     private readonly ConcurrentDictionary<TopicPartition, byte> _paused = new();
     private volatile StringSet _subscriptionSnapshot = new HashSet<string>();
+    // The partitions that are not delivered: the application's pauses (_paused) and
+    // _unsubscribedPartitions. The application sees only its own pauses (_applicationPausedSnapshot).
     private volatile TopicPartitionSet _pausedSnapshot = new HashSet<TopicPartition>();
+    private volatile TopicPartitionSet _applicationPausedSnapshot = new HashSet<TopicPartition>();
+    // Assigned partitions whose topic a later Subscribe removed. The group owns them until it
+    // revokes them, so they keep their position and stored offset for the revocation's commit, but
+    // like paused partitions they are neither fetched nor delivered. Replaced, never mutated, with
+    // each assignment snapshot.
+    private static readonly HashSet<TopicPartition> s_noUnsubscribedPartitions = [];
+    private volatile HashSet<TopicPartition> _unsubscribedPartitions = s_noUnsubscribedPartitions;
     private int _pausedSnapshotVersion;
 
     // Pattern subscription support
@@ -1975,7 +1984,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     //                         the callback) ends its staging. The membership and heartbeat loop
     //                         outlive an abandon; their responses answer the abandoned subscription
     //                         until the consumer ensures the group with a newer one
-    //   abandon            -> Unsubscribe, Subscribe (topics, filter or pattern), Assign, Unassign,
+    //   abandon            -> Unsubscribe, Subscribe (topics, filter or pattern; replacing another
+    //                         subscription keeps the synchronized partitions), Assign, Unassign,
     //                         IncrementalAssign before sync: every staged seek and marker dropped,
     //                         the pause of a marked partition removed unless the marker is current
     //                         and P is in the acknowledged assignment and not revoked since (the
@@ -3124,7 +3134,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             consumerGroup: consumerGroup);
     }
 
-    public TopicPartitionSet Paused => _pausedSnapshot;
+    public TopicPartitionSet Paused => _applicationPausedSnapshot;
     public IConsumerPositions Positions => this;
     public IConsumerPartitions Partitions => this;
     public IConsumerOffsets Offsets => this;
@@ -3245,6 +3255,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     public void Subscribe(params string[] topics)
     {
         ThrowIfClosed();
+        bool wasSubscribed = IsGroupSubscribed;
         _coordinator?.ResumeGroupMembership();
         _topicFilter = null;
         _topicPattern = null;
@@ -3254,7 +3265,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             _subscription.TryAdd(topic, 0);
         }
 
-        PublishSubscriptionAndClearAssignment(invalidatePartitionCache: false);
+        PublishSubscription(wasSubscribed, invalidatePartitionCache: false);
     }
 
     public void Subscribe(Func<string, bool> topicFilter)
@@ -3262,12 +3273,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         ThrowIfClosed();
         ArgumentNullException.ThrowIfNull(topicFilter);
 
+        bool wasSubscribed = IsGroupSubscribed;
         _coordinator?.ResumeGroupMembership();
         _topicFilter = topicFilter;
         _topicPattern = null;
         _subscription.Clear();
         _lastFilterRefreshTicks = 0; // Force immediate refresh on next EnsureAssignment
-        PublishSubscriptionAndClearAssignment(invalidatePartitionCache: true);
+        PublishSubscription(wasSubscribed, invalidatePartitionCache: true);
     }
 
     public void SubscribePattern(string pattern)
@@ -3284,12 +3296,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             throw new InvalidOperationException("Server-side regex subscriptions require a consumer group ID.");
         }
 
+        bool wasSubscribed = IsGroupSubscribed;
         _coordinator?.ResumeGroupMembership();
         _topicFilter = null;
         _topicPattern = pattern;
         _subscription.Clear();
 
-        PublishSubscriptionAndClearAssignment(invalidatePartitionCache: true);
+        PublishSubscription(wasSubscribed, invalidatePartitionCache: true);
     }
 
     public void Unsubscribe()
@@ -3343,7 +3356,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // have sent is captured for every partition the consumer holds, and they take it per
         // partition (see CommitAsync and CommitRevokedOffsetsAsync). Read here: the stored offsets
         // and the published consumed position, both safe from any thread. The fetches the consume
-        // loop owns are read as the clear that follows dequeues them (ClearFetchBuffer). A later
+        // loop owns are read before the clear that follows (CaptureDepartingFetchPositions). A later
         // switch covered by the same membership's leave keeps the first capture: it holds only
         // manual partitions.
         if (groupSubscribed)
@@ -3435,7 +3448,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// Reads only: the vouched offsets are computed from the consumed positions, never staged in
     /// the shared stored-offset map, where a concurrent auto-commit could send an offset past a
     /// record the application is still processing. Touches no fetch the consume loop owns; those
-    /// are added by <see cref="CaptureDepartingFetchPositions"/> as the clear dequeues them.
+    /// are added by <see cref="CaptureDepartingFetchPositions()"/> before the clear.
     /// </remarks>
     private LeaveCommitSnapshot CaptureLeaveCommitSnapshot(HashSet<TopicPartition> held, int membershipVersion)
     {
@@ -3462,10 +3475,31 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     }
 
     /// <summary>
-    /// Adds what a fetch the clear is discarding holds for a departing partition: the processed
+    /// While this call ends a group membership, adds what the queued fetches hold for the departing
+    /// partitions to its capture, before any of them is disposed.
+    /// </summary>
+    private void CaptureDepartingFetchPositions()
+    {
+        if (Volatile.Read(ref _leaveFetchCapture) is not { } capture)
+        {
+            return;
+        }
+
+        foreach (PendingFetchData pending in _pendingFetches)
+        {
+            CaptureDepartingFetchPositions(capture, pending);
+        }
+
+        foreach (PendingFetchData pending in _pausedPendingFetches)
+        {
+            CaptureDepartingFetchPositions(capture, pending);
+        }
+    }
+
+    /// <summary>
+    /// Adds what a queued fetch holds for a departing partition: the processed
     /// records not staged yet (stored offsets advance at fetch boundaries; the close commit
     /// flushes the head fetch for the same reason), and everything yielded for a vouching commit.
-    /// Called by <see cref="ClearFetchBuffer"/> for each fetch it dequeues, before it is disposed.
     /// </summary>
     private void CaptureDepartingFetchPositions(LeaveCommitSnapshot capture, PendingFetchData pending)
     {
@@ -3701,6 +3735,71 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
     }
 
+    /// <param name="wasSubscribed">Whether the call that made this change replaced another subscription.</param>
+    /// <param name="invalidatePartitionCache">Passed to <see cref="PublishSubscriptionAndClearAssignment"/>.</param>
+    private void PublishSubscription(bool wasSubscribed, bool invalidatePartitionCache)
+    {
+        // Subscribe without a topic leaves nothing to keep.
+        if (wasSubscribed && IsGroupSubscribedAfterChange())
+        {
+            PublishSubscriptionAndKeepAssignment();
+        }
+        else
+        {
+            PublishSubscriptionAndClearAssignment(invalidatePartitionCache);
+        }
+    }
+
+    // Reads the authoritative store: the snapshot is not republished yet.
+    private bool IsGroupSubscribedAfterChange()
+    {
+        return _topicFilter is not null || _topicPattern is not null || !_subscription.IsEmpty;
+    }
+
+    /// <summary>
+    /// A subscribed consumer changed its subscription. The member keeps its partitions until the
+    /// group revokes them, so their positions, stored offsets and fetched records stay. Those of
+    /// topics that are no longer subscribed are withheld (see <see cref="_unsubscribedPartitions"/>).
+    /// Control plane.
+    /// </summary>
+    private void PublishSubscriptionAndKeepAssignment()
+    {
+        PublishSubscriptionSnapshot();
+        SemaphoreHelper.AcquireOrThrowDisposed(_assignmentLock, nameof(KafkaConsumer<TKey, TValue>));
+        try
+        {
+            lock (_snapshotStateGate)
+            {
+                // Also makes the next poll synchronize with the coordinator again.
+                PublishAssignmentSnapshot();
+                if (DiscardUnsynchronizedRebalanceState(_acknowledgedCoordinatorAssignment))
+                {
+                    PublishPausedSnapshot();
+                }
+            }
+        }
+        finally
+        {
+            SemaphoreHelper.ReleaseSafely(_assignmentLock);
+        }
+
+        // The revocation can come before the next read, which stores the processed records of a
+        // fetch it sets aside. A rebalance callback does not own the queue.
+        if (_coordinator is not { IsInsideRebalanceCallback: true }
+            && _pendingFetches.TryPeek(out PendingFetchData? head)
+            && _unsubscribedPartitions.Contains(head.TopicPartition))
+        {
+            FlushConsumedPositions(head);
+        }
+
+        InvalidatePartitionCache();
+        InvalidateFetchRequestCache();
+
+        // A topic that is subscribed again may have records set aside, as after Resume.
+        WakePausedDirectFetch();
+        _prefetchBuffer.SignalReader();
+    }
+
     private void PublishSubscriptionAndClearAssignment(bool invalidatePartitionCache)
     {
         PublishSubscriptionSnapshot();
@@ -3766,6 +3865,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         _subscription.Clear();
         PublishSubscriptionSnapshot();
         bool hadPaused = false;
+        HashSet<TopicPartition>? removedPartitions = null;
         SemaphoreHelper.AcquireOrThrowDisposed(_assignmentLock, nameof(KafkaConsumer<TKey, TValue>));
         try
         {
@@ -3778,7 +3878,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     _assignment.Add(partition);
                 }
 
-                List<TopicPartition>? removedPartitions = null;
                 foreach (TopicPartition partition in previousAssignment)
                 {
                     if (!_assignment.Contains(partition))
@@ -3801,12 +3900,22 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             SemaphoreHelper.ReleaseSafely(_assignmentLock);
         }
 
-        // Clear stale fetched data from the previous assignment. Without this,
-        // PendingFetchData (and prefetch channel items) from old partitions would
-        // be yielded by the next ConsumeAsync call as if they belonged to the new
-        // assignment, causing "partition data misrouted" failures when the caller
-        // re-assigns and iterates (e.g., consume-per-partition patterns).
-        ClearFetchBuffer();
+        CaptureDepartingFetchPositions();
+
+        // Clear the fetched data of the removed partitions. Without this, it would be yielded by
+        // the next ConsumeAsync call as if it belonged to the new assignment. Partitions that stay
+        // assigned keep theirs: their fetch position is already after those records.
+        if (removedPartitions is not null)
+        {
+            foreach (TopicPartition partition in removedPartitions)
+            {
+                MarkBufferedBatchPositionReplaced(partition);
+            }
+
+            ClearFetchBufferForPartitions(removedPartitions, stagePendingClear: true);
+        }
+
+        RewindRevokedPartitionsKeptByManualAssignment();
 
         if (hadPaused)
         {
@@ -3815,6 +3924,54 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         InvalidatePartitionCache();
         InvalidateFetchRequestCache();
+    }
+
+    /// <summary>
+    /// The coordinator revoked a partition, and manual assignment keeps it before a sync applied the
+    /// revocation. The revocation still discards the partition's fetched records, so the partition
+    /// is fetched again from the record after the last one returned. Control plane.
+    /// </summary>
+    private void RewindRevokedPartitionsKeptByManualAssignment()
+    {
+        if (Volatile.Read(ref _coordinatorRevokedPartitionsPendingFetchClearMarkerPresent) == 0)
+        {
+            return;
+        }
+
+        // Nothing is published for a marked partition, so its position stays until the clear.
+        lock (_coordinatorRevokedPartitionsPendingFetchClearLock)
+        {
+            HashSet<TopicPartition>? kept = null;
+            foreach ((TopicPartition partition, PendingFetchClearMarkerSource source) in _pendingFetchClearMarkerSources)
+            {
+                if (source == PendingFetchClearMarkerSource.CoordinatorRevocation && IsCurrentlyAssigned(partition))
+                {
+                    (kept ??= []).Add(partition);
+                }
+            }
+
+            if (kept is null)
+            {
+                return;
+            }
+
+            FlushDeliveredPositions(_pendingFetches, kept);
+            FlushDeliveredPositions(_pausedPendingFetches, kept);
+            ClearFetchBufferForRewindLocked(kept);
+            foreach (TopicPartition partition in kept)
+            {
+                if (_positions.TryGetValue(partition, out long position))
+                {
+                    SetFetchPosition(partition, position);
+                }
+                else
+                {
+                    _fetchPositions.TryRemove(partition, out _);
+                }
+
+                _eofEmitted.TryRemove(partition, out _);
+            }
+        }
     }
 
     public void Unassign()
@@ -3931,6 +4088,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             SemaphoreHelper.ReleaseSafely(_assignmentLock);
         }
+
+        RewindRevokedPartitionsKeptByManualAssignment();
 
         if (hadPaused)
         {
@@ -4180,6 +4339,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         int index = 0;
         foreach (TopicPartition partition in assignment)
         {
+            if (_unsubscribedPartitions.Contains(partition))
+            {
+                throw new InvalidOperationException(
+                    $"Cannot start a snapshot until the group has revoked partition {partition}, whose topic is no longer subscribed.");
+            }
+
             if (paused.Contains(partition))
             {
                 throw new InvalidOperationException(
@@ -5580,7 +5745,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         TopicPartition partition = pending.TopicPartition;
 
         // Paused data stays parked for Resume; the next delivery boundary moves it aside.
-        if (_paused.ContainsKey(partition))
+        if (IsWithheld(partition))
         {
             return false;
         }
@@ -5766,7 +5931,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 continue;
             }
 
-            if (!IsEofAheadOfPosition(eofEvent.Partition, eofEvent.Offset))
+            if (!IsEofAheadOfPosition(eofEvent.Partition, eofEvent.Offset)
+                && !_unsubscribedPartitions.Contains(eofEvent.Partition))
             {
                 return true;
             }
@@ -5796,7 +5962,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     continue;
                 }
 
-                if (!IsEofAheadOfPosition(eofEvent.Partition, eofEvent.Offset))
+                if (!IsEofAheadOfPosition(eofEvent.Partition, eofEvent.Offset)
+                    && !_unsubscribedPartitions.Contains(eofEvent.Partition))
                 {
                     return true;
                 }
@@ -10085,12 +10252,22 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             // The partitions the consumer gave up when it ended its group membership (cleared at
             // once, e.g. from OnPartitionsRevoked of the leave): commit what they held then,
             // under the membership that is leaving.
-            await CommitDepartingOffsetsAsync(
-                    vouched: true,
-                    partitions: null,
-                    retryUntilApiTimeout: true,
-                    apiTimeout.Token)
-                .ConfigureAwait(false);
+            try
+            {
+                await CommitDepartingOffsetsAsync(
+                        vouched: true,
+                        partitions: null,
+                        retryUntilApiTimeout: true,
+                        apiTimeout.Token)
+                    .ConfigureAwait(false);
+            }
+            catch (GroupException ex) when (!coordinator.IsInsideRebalanceCallback
+                && ex.ErrorCode is ErrorCode.UnknownMemberId or ErrorCode.FencedMemberEpoch or ErrorCode.StaleMemberEpoch)
+            {
+                // The leave ended the membership while this commit was in flight. The same as when
+                // it ends just before: the departing offsets are dropped, and they must not fail the
+                // commit of the manual assignment below.
+            }
 
             // From a revoke callback of the leave: the departing offsets are all it commits. The
             // consumer's live offsets belong to its manual assignment, committed by commits made
@@ -11864,7 +12041,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
 
         pending.BufferCurrentForRedelivery();
-        MovePendingFetchToPaused(pending);
+        // An assignment change inside the delivery may have set the fetch aside already.
+        if (_pendingFetches.TryPeek(out PendingFetchData? head) && ReferenceEquals(head, pending))
+        {
+            MovePendingFetchToPaused(pending);
+        }
+
         return true;
     }
 
@@ -11919,20 +12101,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             ClearFetchBackoffs(partitions: null);
         }
 
-        // A group membership being ended in this call: what the discarded fetches hold for the
-        // departing partitions goes into its capture before they are disposed.
-        LeaveCommitSnapshot? leaveCapture = Volatile.Read(ref _leaveFetchCapture);
+        CaptureDepartingFetchPositions();
 
         // Dispose and clear pending fetches to release pooled memory
         Volatile.Write(ref _headFetch, null);
         while (_pendingFetches.TryDequeue(out PendingFetchData? pending))
         {
             Interlocked.Decrement(ref _pendingFetchDepth);
-            if (leaveCapture is not null)
-            {
-                CaptureDepartingFetchPositions(leaveCapture, pending);
-            }
-
             StagePendingFetchClear(pending.TopicPartition);
             DisposeQueuedFetch(pending);
         }
@@ -11940,11 +12115,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         while (_pausedPendingFetches.TryDequeue(out PendingFetchData? pausedPending))
         {
             Interlocked.Decrement(ref _pendingFetchDepth);
-            if (leaveCapture is not null)
-            {
-                CaptureDepartingFetchPositions(leaveCapture, pausedPending);
-            }
-
             StagePendingFetchClear(pausedPending.TopicPartition);
             DisposeQueuedFetch(pausedPending);
         }
@@ -11993,7 +12163,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // Freeze pause routing for this ordered drain. A concurrent Pause/Resume is
         // reconciled at the next delivery boundary instead of splitting retained
         // fetches between the active and paused queues.
-        PreparePendingFetchesForDelivery();
+        int pausedSnapshotVersion = Volatile.Read(ref _pausedSnapshotVersion);
+        if (pausedSnapshotVersion != _observedPausedSnapshotVersion)
+        {
+            ApplyPausedSnapshotToPendingFetches(pausedSnapshotVersion);
+            // The fetch a stream is iterating may have moved: the stream must look at the queue again.
+            Interlocked.Increment(ref _pendingFetchesVersion);
+        }
 
         foreach (TopicPartition partition in removeSet)
         {
@@ -14847,6 +15023,42 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         PublishAssignmentSnapshotCore(initializedPartitions: null, reassignedPartitions: null);
     }
 
+    /// <summary>Whether the partition is paused, or its topic is no longer subscribed.</summary>
+    private bool IsWithheld(TopicPartition partition)
+    {
+        return _paused.ContainsKey(partition) || _unsubscribedPartitions.Contains(partition);
+    }
+
+    /// <summary>
+    /// The partitions of <paramref name="assignment"/> whose topic is not subscribed. Empty for a
+    /// manual assignment, and for a pattern, which only the broker evaluates. Control plane.
+    /// </summary>
+    private HashSet<TopicPartition> FindUnsubscribedPartitions(HashSet<TopicPartition> assignment)
+    {
+        Func<string, bool>? topicFilter = _topicFilter;
+        StringSet subscription = _subscriptionSnapshot;
+        if (_topicPattern is not null || (topicFilter is null && subscription.Count == 0))
+        {
+            return s_noUnsubscribedPartitions;
+        }
+
+        HashSet<TopicPartition>? unsubscribed = null;
+        foreach (TopicPartition partition in assignment)
+        {
+            // The filter decides, not the topics it matched at the last metadata refresh, which a
+            // new filter has not had yet.
+            bool subscribed = topicFilter is not null
+                ? topicFilter(partition.Topic)
+                : subscription.Contains(partition.Topic);
+            if (!subscribed)
+            {
+                (unsubscribed ??= []).Add(partition);
+            }
+        }
+
+        return unsubscribed ?? s_noUnsubscribedPartitions;
+    }
+
     /// <param name="initializedPartitions">Partitions whose position is initialized after this call.</param>
     /// <param name="reassignedPartitions">Those of them that were revoked and assigned again.</param>
     private void PublishAssignmentSnapshotCore(
@@ -14854,8 +15066,16 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         HashSet<TopicPartition>? reassignedPartitions)
     {
         var assignmentSnapshot = new HashSet<TopicPartition>(_assignment);
+        HashSet<TopicPartition> unsubscribedPartitions = FindUnsubscribedPartitions(assignmentSnapshot);
         lock (_snapshotStateGate)
         {
+            // Before the assignment, so a partition is never deliverable first and withheld after.
+            if (!unsubscribedPartitions.SetEquals(_unsubscribedPartitions))
+            {
+                _unsubscribedPartitions = unsubscribedPartitions;
+                PublishPausedSnapshot();
+            }
+
             HashSet<TopicPartition> previousAssignment = _assignmentSnapshot;
             int assignmentVersion = Interlocked.Increment(ref _assignmentEnsureVersion);
             // Records fetched up to this generation belong to an earlier ownership of the
@@ -14954,7 +15174,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     /// <summary>
     /// Publishes an immutable snapshot of <see cref="_paused"/> for lock-free reads.
-    /// Must be called after every mutation to <see cref="_paused"/>.
+    /// Must be called after every mutation to <see cref="_paused"/> or <see cref="_unsubscribedPartitions"/>.
     /// </summary>
     private void PublishPausedSnapshot()
     {
@@ -14963,7 +15183,17 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             _batchIterationEpoch.BeginPublication();
             try
             {
-                _pausedSnapshot = _paused.Keys.ToHashSet();
+                var applicationPaused = _paused.Keys.ToHashSet();
+                HashSet<TopicPartition> withheld = applicationPaused;
+                HashSet<TopicPartition> unsubscribed = _unsubscribedPartitions;
+                if (unsubscribed.Count != 0)
+                {
+                    withheld = new HashSet<TopicPartition>(applicationPaused);
+                    withheld.UnionWith(unsubscribed);
+                }
+
+                _applicationPausedSnapshot = applicationPaused;
+                _pausedSnapshot = withheld;
                 Interlocked.Increment(ref _pausedSnapshotVersion);
             }
             finally
@@ -15063,7 +15293,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             HashSet<TopicPartition> assignment = _assignmentSnapshot;
             foreach (TopicPartition partition in partitions)
             {
-                if (_paused.ContainsKey(partition) || !ContainsPartition(assignment, partition))
+                if (IsWithheld(partition) || !ContainsPartition(assignment, partition))
                 {
                     continue;
                 }
@@ -15138,7 +15368,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
             foreach (TopicPartition partition in snapshot)
             {
-                if (!_paused.ContainsKey(partition)
+                if (!IsWithheld(partition)
                     && (activeSnapshot is null || !activeSnapshot.IsPartitionComplete(partition))
                     && (!hasFetchBackoffs || !IsFetchBackingOff(partition, ref fetchBackoffExpiresAtTimestamp)))
                 {

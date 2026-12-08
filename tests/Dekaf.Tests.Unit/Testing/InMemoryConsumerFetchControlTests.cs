@@ -194,7 +194,6 @@ public sealed class InMemoryConsumerFetchControlTests
     [Arguments("IncrementalUnassign")]
     [Arguments("IncrementalAssign")]
     [Arguments("Unassign")]
-    [Arguments("Assign")]
     [Arguments("Unsubscribe")]
     [Arguments("Seek")]
     [Arguments("SeekToBeginning")]
@@ -221,9 +220,6 @@ public sealed class InMemoryConsumerFetchControlTests
                 consumer.Unassign();
                 consumer.IncrementalAssign([start]);
                 break;
-            case "Assign":
-                consumer.Assign(s_partition);
-                break;
             case "Unsubscribe":
                 consumer.Unsubscribe();
                 consumer.Subscribe(Topic);
@@ -243,6 +239,23 @@ public sealed class InMemoryConsumerFetchControlTests
         await using IAsyncEnumerator<ConsumeResult<string, string>> resumed = consumer.ConsumeAsync().GetAsyncEnumerator();
         await Assert.That(await resumed.MoveNextAsync().AsTask().WaitAsync(s_testTimeout)).IsTrue();
         await Assert.That(resumed.Current.Value).IsEqualTo("first");
+    }
+
+    [Test]
+    public async Task StopFetching_AssignOfTheSamePartition_KeepsItsRecordsBuffered()
+    {
+        var cluster = new InMemoryKafkaCluster();
+        await using var producer = new InMemoryProducer<string, string>(cluster);
+        await ProduceAsync(producer, "first", "second");
+        await using var consumer = new InMemoryConsumer<string, string>(cluster, CreateOptions());
+        consumer.Assign(s_partition);
+
+        StopFetching(consumer);
+        consumer.Assign(s_partition);
+
+        await Assert.That((await ConsumeOneAsync(consumer))!.Value.Value).IsEqualTo("first");
+        await Assert.That((await ConsumeOneAsync(consumer))!.Value.Value).IsEqualTo("second");
+        await Assert.That(await ConsumeOneAsync(consumer)).IsNull();
     }
 
     [Test]

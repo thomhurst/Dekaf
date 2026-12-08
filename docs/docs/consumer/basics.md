@@ -55,6 +55,8 @@ var subscribedConsumer = await Kafka.CreateConsumer<string, string>()
     .BuildAsync();
 ```
 
+A later `Subscribe` replaces the subscription. Topics that stay subscribed continue after the last record returned, and no more records of removed topics are returned.
+
 Consumer mutation methods are commands and return `void`. Keep live consumer operations as separate statements:
 
 ```csharp
