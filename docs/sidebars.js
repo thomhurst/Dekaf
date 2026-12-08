@@ -59,6 +59,7 @@ const sidebars = {
         'configuration/presets',
         'configuration/producer-options',
         'configuration/consumer-options',
+        'configuration/memory-budget',
         'configuration/client-dns-lookup',
         'configuration/proxy',
         'dependency-injection',

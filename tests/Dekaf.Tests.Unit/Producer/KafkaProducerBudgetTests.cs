@@ -77,4 +77,38 @@ public class KafkaProducerBudgetTests
 
         DekafMemoryBudget.ResetForTesting();
     }
+
+    [Test]
+    public async Task SetBudget_DoesNotChangeRootClientProducerLimit()
+    {
+        DekafMemoryBudget.ResetForTesting();
+
+        try
+        {
+            await using KafkaClient client = Kafka.Connect("localhost:9092");
+            await using IKafkaProducer<string, string> rootProducer = client.CreateProducer<string, string>().Build();
+            await using IKafkaProducer<string, string> standaloneProducer = Kafka.CreateProducer<string, string>()
+                .WithBootstrapServers("localhost:9092")
+                .Build();
+
+            RecordAccumulator rootAccumulator = ((KafkaProducer<string, string>)rootProducer).RecordAccumulator;
+            RecordAccumulator standaloneAccumulator = ((KafkaProducer<string, string>)standaloneProducer).RecordAccumulator;
+            ulong defaultLimit = rootAccumulator.MaxBufferMemory;
+
+            // Twice the default limit, so the expected limits differ on any machine.
+            DekafMemoryBudget.SetBudget(defaultLimit * 2 * ProducerDivisor);
+
+            await using KafkaClient laterClient = Kafka.Connect("localhost:9092");
+            await using IKafkaProducer<string, string> laterProducer = laterClient.CreateProducer<string, string>().Build();
+            RecordAccumulator laterAccumulator = ((KafkaProducer<string, string>)laterProducer).RecordAccumulator;
+
+            await Assert.That(standaloneAccumulator.MaxBufferMemory).IsEqualTo(defaultLimit * 2);
+            await Assert.That(rootAccumulator.MaxBufferMemory).IsEqualTo(defaultLimit);
+            await Assert.That(laterAccumulator.MaxBufferMemory).IsEqualTo(defaultLimit);
+        }
+        finally
+        {
+            DekafMemoryBudget.ResetForTesting();
+        }
+    }
 }

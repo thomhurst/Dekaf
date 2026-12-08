@@ -540,7 +540,7 @@ Maximum memory the producer uses for buffering unsent messages:
 .WithBufferMemory(256 * 1024 * 1024)  // 256MB
 ```
 
-Default: auto-tuned from the process memory budget (see `DekafMemoryBudget`). When the buffer is full, `ProduceAsync` and `FireAsync` wait for space for up to the `WithMaxBlock` duration. Increase if profiling shows significant time in backpressure waits; decrease in memory-constrained environments.
+Default: auto-tuned from the [memory budget](./memory-budget.md) of the root client that created the producer, or from the process-wide budget if there is no root client. When the buffer is full, `ProduceAsync` and `FireAsync` wait for space for up to the `WithMaxBlock` duration. Increase if profiling shows significant time in backpressure waits; decrease in memory-constrained environments.
 
 ### WithBufferMemoryAllocationStrategy
 
@@ -649,7 +649,7 @@ Enable logging:
 | `WithTcpKeepAlive` | enabled | TCP keepalive; 2m idle, 30s interval, 3 retries |
 | `WithAdaptiveConnections` | enabled (max 3, or `ConnectionsPerBroker` when higher) | Auto-scale connections under load |
 | `WithoutAdaptiveConnections` | - | Disable adaptive scaling |
-| `WithBufferMemory` | auto-tuned | Max buffer for unsent messages |
+| `WithBufferMemory` | auto-tuned | Max buffer for unsent messages; see [Memory Budget](./memory-budget.md) |
 | `WithBufferMemoryAllocationStrategy` | Full | Full arena or pooled incremental chunks |
 | `WithDeliveryLatencyTarget` | 10ms | Per-broker delivery latency target (append to ack, linger counts against it); `TimeSpan.Zero` disables |
 | `WithMaxBlock` | 60000ms | Max time produce calls wait for metadata or buffer space |

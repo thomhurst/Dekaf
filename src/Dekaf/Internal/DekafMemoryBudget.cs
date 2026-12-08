@@ -13,8 +13,14 @@ internal interface IBudgetedInstance
 }
 
 /// <summary>
-/// Process-global memory budget for Dekaf producers and consumers.
+/// Process-wide memory budget shared by the producers and consumers that are created without a
+/// root <see cref="KafkaClient"/>.
 /// Defaults to 40% of available system memory (respects container cgroup limits).
+/// <para>
+/// Producers and consumers created from a root client (<c>Kafka.Connect</c>) do not use this budget.
+/// Each root client has its own, which also defaults to 40% of available system memory. Set it with
+/// <see cref="KafkaClientBuilder.WithMemoryBudget"/> on each root client.
+/// </para>
 /// <para>
 /// Although this type lives in the <c>Dekaf.Internal</c> namespace, the
 /// <see cref="SetBudget(ulong)"/>, <see cref="SetBudget(double)"/>,
@@ -69,7 +75,8 @@ public static class DekafMemoryBudget
     } = new GlobalDekafMemoryBudget();
 
     /// <summary>
-    /// The total memory budget in bytes available to all Dekaf instances in the process.
+    /// The total memory budget in bytes shared by all producers and consumers in the process that are
+    /// created without a root <see cref="KafkaClient"/>.
     /// <para>
     /// Note: per-instance floors (<c>ProducerFloorBytes</c>, <c>ConsumerFloorBytes</c>)
     /// guarantee each instance a minimum allocation even when the budget is small.
@@ -105,9 +112,13 @@ public static class DekafMemoryBudget
     }
 
     /// <summary>
-    /// Override the budget with an explicit byte count.
-    /// Must be called before building any Dekaf instances.
+    /// Override the budget with an explicit byte count. Call it before building clients, so that they
+    /// start with the intended limits; a later call changes the limits of existing auto-tuned clients.
     /// </summary>
+    /// <remarks>
+    /// Does not affect clients created from a root <see cref="KafkaClient"/>. Use
+    /// <see cref="KafkaClientBuilder.WithMemoryBudget"/> for those.
+    /// </remarks>
     public static void SetBudget(ulong bytes)
     {
         ArgumentOutOfRangeException.ThrowIfZero(bytes);
@@ -121,8 +132,14 @@ public static class DekafMemoryBudget
     }
 
     /// <summary>
-    /// Override the budget as a percentage of available system memory.
+    /// Override the budget as a fraction of available system memory, greater than 0.0 and at most 1.0.
+    /// Call it before building clients, so that they start with the intended limits; a later call
+    /// changes the limits of existing auto-tuned clients.
     /// </summary>
+    /// <remarks>
+    /// Does not affect clients created from a root <see cref="KafkaClient"/>. Use
+    /// <see cref="KafkaClientBuilder.WithMemoryBudget"/> for those.
+    /// </remarks>
     public static void SetBudget(double percentOfAvailable)
     {
         if (percentOfAvailable is not (> 0.0 and <= 1.0))
