@@ -14,9 +14,11 @@ REPORT_NAME = re.compile(r'.*-report-(?:full\.json|github\.md|default\.md)|.*-re
 LEGACY_SOURCE_SUFFIXES = ('.cs', '.csproj', '.fsproj', '.vbproj', '.py', '.sh', '.ps1')
 TEMPLATE_SCRIPT_SUFFIXES = ('.ps1', '.sh')
 # DocTests compiles published examples using BDN attributes; it does not run benchmarks.
+# Tests.Unit checks which jobs BDN creates for a --job selection; it does not run benchmarks.
 BDN_PROJECTS = {
     'tools/dekaf.benchmarks/dekaf.benchmarks.csproj',
     'tests/dekaf.doctests/dekaf.doctests.csproj',
+    'tests/dekaf.tests.unit/dekaf.tests.unit.csproj',
 }
 TOOL_PROJECTS = {
     f'tools/{name.lower()}/{name.lower()}.csproj' for name in (

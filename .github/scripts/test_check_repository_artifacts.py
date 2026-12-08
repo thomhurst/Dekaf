@@ -92,6 +92,8 @@ class ArtifactPolicyTests(unittest.TestCase):
             self.assertIsNotNone(policy.violation('scratch/Runner.csproj', reference))
             self.assertIsNone(policy.violation('tools/Dekaf.Benchmarks/Dekaf.Benchmarks.csproj', reference))
             self.assertIsNone(policy.violation('tests/Dekaf.DocTests/Dekaf.DocTests.csproj', reference))
+            self.assertIsNone(policy.violation('tests/Dekaf.Tests.Unit/Dekaf.Tests.Unit.csproj', reference))
+            self.assertIsNotNone(policy.violation('tests/Dekaf.Tests.Integration/Dekaf.Tests.Integration.csproj', reference))
         for project in policy.TOOL_PROJECTS:
             self.assertIsNone(policy.violation(project, '<OutputType>Exe</OutputType>'))
 
