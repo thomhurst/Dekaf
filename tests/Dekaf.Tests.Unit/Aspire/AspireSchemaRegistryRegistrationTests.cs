@@ -84,6 +84,19 @@ public class AspireSchemaRegistryRegistrationTests
     }
 
     [Test]
+    [Arguments(0)]
+    [Arguments(-5)]
+    [Arguments(60 * 24 * 60 * 60)]
+    public async Task InvalidHealthCheckTimeout_IsRejectedAtRegistration(int seconds)
+    {
+        HostApplicationBuilder builder = HostBuilder(("ConnectionStrings:registry", "https://connection:8081"));
+
+        await Assert.That(() => builder.AddDekafSchemaRegistryClient(
+                "registry", settings => settings.HealthCheck.Timeout = TimeSpan.FromSeconds(seconds)))
+            .Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
     public async Task HealthChecks_ArePerKeyAndCanBeDisabled()
     {
         HostApplicationBuilder builder = HostBuilder(

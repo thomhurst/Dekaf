@@ -41,6 +41,10 @@ public sealed class DekafConsumerHealthCheckOptions
     /// The timeout for watermark offset queries.
     /// Default is 5 seconds.
     /// </summary>
+    /// <remarks>
+    /// Must be greater than zero and at most 4,294,967,294 milliseconds (about 49.7 days),
+    /// or <see cref="System.Threading.Timeout.InfiniteTimeSpan"/> for no timeout.
+    /// </remarks>
     public TimeSpan Timeout
     {
         get; init;
@@ -53,7 +57,8 @@ public sealed class DekafConsumerHealthCheckOptions
     /// Thrown when <see cref="DegradedThreshold"/> is greater than or equal to <see cref="UnhealthyThreshold"/>.
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// Thrown when <see cref="NoAssignmentStatus"/> is not a valid <see cref="HealthStatus"/>.
+    /// Thrown when <see cref="NoAssignmentStatus"/> is not a valid <see cref="HealthStatus"/>,
+    /// or <see cref="Timeout"/> is outside its valid range.
     /// </exception>
     public void Validate()
     {
@@ -70,5 +75,7 @@ public sealed class DekafConsumerHealthCheckOptions
             throw new ArgumentException(
                 $"DegradedThreshold ({DegradedThreshold}) must be less than UnhealthyThreshold ({UnhealthyThreshold}).");
         }
+
+        HealthCheckTimeout.Validate(Timeout);
     }
 }

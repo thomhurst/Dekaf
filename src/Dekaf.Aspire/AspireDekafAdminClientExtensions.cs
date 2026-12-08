@@ -102,6 +102,7 @@ public static class AspireDekafAdminClientExtensions
 
         if (!settings.DisableHealthChecks)
         {
+            settings.HealthCheck.Validate();
             DekafAspireRegistration.TryAddHealthCheck(builder,
                 DekafAspireRegistration.HealthCheckName("admin", serviceKey),
                 services => new DekafBrokerHealthCheck(

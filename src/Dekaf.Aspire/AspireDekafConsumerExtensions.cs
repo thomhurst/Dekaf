@@ -118,6 +118,7 @@ public static class AspireDekafConsumerExtensions
 
         if (!settings.DisableHealthChecks)
         {
+            settings.HealthCheck.Validate();
             DekafAspireRegistration.TryAddHealthCheck(builder,
                 DekafAspireRegistration.HealthCheckName<TKey, TValue>("consumer", serviceKey),
                 services => new DekafConsumerHealthCheck<TKey, TValue>(

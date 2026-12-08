@@ -40,6 +40,10 @@ builder.Services.AddHealthChecks()
 
 Broker reachability does not prove that a particular topic accepts writes, that the producer's credentials permit them, or that earlier messages succeeded. Delivery outcomes remain a separate signal. `FireAsync` has no delivery result; use a result-returning or callback-based produce API when application health depends on individual delivery outcomes.
 
+## Timeouts
+
+The broker, producer and consumer options each have a `Timeout`, which defaults to 5 seconds. It must be greater than zero and at most 4,294,967,294 milliseconds (about 49.7 days). Use `Timeout.InfiniteTimeSpan` for no timeout. Registering a check with any other value throws an `ArgumentOutOfRangeException` that names `Timeout`.
+
 ## Failure and recovery
 
 The producer check reports a failure if its flush throws or exceeds the timeout. Each invocation evaluates a new flush: the next completed flush returns Healthy. The check retains no delivery-history latch and does not turn past produce failures into a permanent unhealthy state.

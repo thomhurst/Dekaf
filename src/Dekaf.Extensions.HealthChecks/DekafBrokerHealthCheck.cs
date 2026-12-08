@@ -23,6 +23,7 @@ public sealed class DekafBrokerHealthCheck : IHealthCheck
     {
         ArgumentNullException.ThrowIfNull(adminClient);
         ArgumentNullException.ThrowIfNull(options);
+        options.Validate();
         _adminClient = adminClient;
         _options = options;
     }

@@ -118,6 +118,7 @@ public static class AspireDekafProducerExtensions
 
         if (!settings.DisableHealthChecks)
         {
+            settings.HealthCheck.Validate();
             DekafAspireRegistration.TryAddHealthCheck(builder,
                 DekafAspireRegistration.HealthCheckName<TKey, TValue>("producer", serviceKey),
                 services => new DekafProducerHealthCheck<TKey, TValue>(
