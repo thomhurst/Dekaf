@@ -868,7 +868,9 @@ public readonly record struct RecordMetadata
     }
 
     /// <summary>
-    /// The timestamp of the record.
+    /// The timestamp of the record: the broker's append time on a topic with
+    /// <c>message.timestamp.type=LogAppendTime</c>, otherwise the timestamp that was sent, in
+    /// milliseconds. With <c>Acks.None</c> the broker returns nothing, so it is the timestamp that was sent.
     /// </summary>
     public required DateTimeOffset Timestamp
     {

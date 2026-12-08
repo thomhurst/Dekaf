@@ -2487,10 +2487,10 @@ public class RecordAccumulatorTests
     {
         int staleCallbackCount = 0;
         int callbackCount = 0;
-        Action<RecordMetadata, Exception?>?[] staleCallbacks = ProducerContainerPools.Callbacks.Rent(16);
+        DeliveryCallback[] staleCallbacks = ProducerContainerPools.Callbacks.Rent(16);
         for (int i = 0; i < 6; i++)
         {
-            staleCallbacks[i] = (_, _) => staleCallbackCount++;
+            staleCallbacks[i] = new DeliveryCallback((_, _) => staleCallbackCount++, TimestampMs: 0);
         }
 
         ProducerContainerPools.Callbacks.Return(staleCallbacks, clearArray: false);

@@ -516,10 +516,16 @@ internal static class ProducerContainerPools
     }
 
     /// <summary>Pool for callback arrays (Send with callback pattern).</summary>
-    internal static readonly ArrayPool<Action<RecordMetadata, Exception?>?> Callbacks =
-        ArrayPool<Action<RecordMetadata, Exception?>?>.Create(
+    internal static readonly ArrayPool<DeliveryCallback> Callbacks =
+        ArrayPool<DeliveryCallback>.Create(
             maxArrayLength: MaxRecordArrayLength, maxArraysPerBucket: 16);
 }
+
+/// <summary>A record's delivery handler with the Kafka timestamp that its metadata reports.</summary>
+internal readonly record struct DeliveryCallback(Action<RecordMetadata, Exception?>? Handler, long TimestampMs);
+
+/// <summary>Position and Kafka timestamp of an awaited record, kept for the producer interceptors.</summary>
+internal readonly record struct AcknowledgedRecord(int RecordIndex, long TimestampMs);
 
 internal static class PooledCompletionSource
 {
@@ -11668,7 +11674,7 @@ internal sealed class PartitionBatch
     private int _completionSourceIndexCount;
 
     // Callbacks for Send(message, callback) - stored directly in batch for inline invocation
-    private Action<RecordMetadata, Exception?>?[]? _callbacks;
+    private DeliveryCallback[]? _callbacks;
     private int _callbackCount;
     private int _callbackDenseCount;
     private int[]? _callbackIndexes;
@@ -12575,6 +12581,7 @@ internal sealed class PartitionBatch
         if (completionSource is not null)
         {
             Debug.Assert(_completionSources is not null);
+            completionSource.RecordTimestampMs = reservedAppend.Timestamp;
             _completionSources![recordIndex] = completionSource;
             TrackDeliveryIndex(
                 recordIndex,
@@ -12588,7 +12595,7 @@ internal sealed class PartitionBatch
 
         if (_callbacks is not null)
         {
-            _callbacks[recordIndex] = callback;
+            _callbacks[recordIndex] = new DeliveryCallback(callback, reservedAppend.Timestamp);
         }
 
         if (callback is not null)
@@ -13026,7 +13033,7 @@ internal sealed class PartitionBatch
                 int recordIndex = _callbackIndexes is null || deliveryIndex < _callbackDenseCount
                     ? deliveryIndex
                     : _callbackIndexes![deliveryIndex - _callbackDenseCount];
-                Action<RecordMetadata, Exception?>? callback = _callbacks[recordIndex];
+                Action<RecordMetadata, Exception?>? callback = _callbacks[recordIndex].Handler;
                 if (callback is null)
                 {
                     continue;
@@ -13038,7 +13045,7 @@ internal sealed class PartitionBatch
                 }
                 catch { }
 
-                _callbacks[recordIndex] = null;
+                _callbacks[recordIndex] = default;
             }
         }
 
@@ -13439,7 +13446,7 @@ internal sealed class ReadyBatch
     private IncrementalBatchBuffer? _incrementalBuffer;
 
     // Callbacks for Send(message, callback) - inline invocation without ThreadPool
-    private Action<RecordMetadata, Exception?>?[]? _callbacks;
+    private DeliveryCallback[]? _callbacks;
     private int _callbackCount;
     private int _callbackDenseCount;
     private int[]? _callbackIndexes;
@@ -13488,7 +13495,7 @@ internal sealed class ReadyBatch
 
     internal Action<RecordMetadata, Exception?>? GetCallback(int recordIndex)
     {
-        return _callbacks?[recordIndex];
+        return _callbacks?[recordIndex].Handler;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -14224,7 +14231,7 @@ internal sealed class ReadyBatch
         int recordCount,
         int dataSize,
         BatchArena? arena = null,
-        Action<RecordMetadata, Exception?>?[]? callbacks = null,
+        DeliveryCallback[]? callbacks = null,
         int callbackCount = 0,
         BatchArrayReuseQueue? arrayReuseQueue = null,
         long createdStopwatchTimestamp = 0,
@@ -14414,17 +14421,41 @@ internal sealed class ReadyBatch
     /// This completes per-message ProduceAsync operations with success metadata.
     /// Also invokes any registered callbacks inline (no ThreadPool scheduling).
     /// </summary>
-    public void CompleteSend(long baseOffset, DateTimeOffset timestamp)
+    /// <param name="baseOffset">Offset of the first record, or -1 when the broker returned none.</param>
+    /// <param name="timestamp">
+    /// The broker's append time on a LogAppendTime topic. Null reports each record's own timestamp.
+    /// </param>
+    public void CompleteSend(long baseOffset, DateTimeOffset? timestamp)
     {
+        TryCompleteSend(baseOffset, timestamp, awaitedRecords: default, out _);
+    }
+
+    /// <summary>
+    /// <see cref="CompleteSend"/>, which first copies the position and timestamp of each awaited record
+    /// to <paramref name="awaitedRecords"/>. Returns false, with nothing copied, when another path (a
+    /// purge, for example) completed the batch first: its sources can then belong to other records.
+    /// </summary>
+    internal bool TryCompleteSend(
+        long baseOffset,
+        DateTimeOffset? timestamp,
+        Span<AcknowledgedRecord> awaitedRecords,
+        out int copiedCount)
+    {
+        copiedCount = 0;
+
         // Atomic entry guard: only one thread can execute CompleteSend/Fail.
         // Separate from _cleanedUp so Cleanup() in the finally block still runs.
         if (Interlocked.Exchange(ref _sendCompleted, 1) != 0)
         {
-            return;
+            return false;
         }
 
         try
         {
+            // After the claim and before any source completes: only then do the sources still
+            // belong to this batch.
+            copiedCount = CopyAwaitedRecords(awaitedRecords);
+
             ProducerDebugCounters.RecordBatchSentSuccessfully();
 
             // Counted exactly once here — see DekafMetrics.RecordBatchDelivered.
@@ -14444,8 +14475,8 @@ internal sealed class ReadyBatch
                     {
                         Topic = _topicPartition.Topic,
                         Partition = _topicPartition.Partition,
-                        Offset = baseOffset + recordIndex,
-                        Timestamp = timestamp
+                        Offset = GetRecordOffset(baseOffset, recordIndex),
+                        Timestamp = timestamp ?? ToMetadataTimestamp(source.RecordTimestampMs)
                     }))
                     {
 #if DEBUG
@@ -14465,7 +14496,7 @@ internal sealed class ReadyBatch
                 for (int deliveryIndex = 0; deliveryIndex < _callbackCount; deliveryIndex++)
                 {
                     int recordIndex = GetCallbackRecordIndex(deliveryIndex);
-                    Action<RecordMetadata, Exception?>? callback = _callbacks[recordIndex];
+                    (Action<RecordMetadata, Exception?>? callback, long timestampMs) = _callbacks[recordIndex];
                     if (callback is not null)
                     {
                         try
@@ -14476,8 +14507,8 @@ internal sealed class ReadyBatch
                                 {
                                     Topic = _topicPartition.Topic,
                                     Partition = _topicPartition.Partition,
-                                    Offset = baseOffset + recordIndex,
-                                    Timestamp = timestamp
+                                    Offset = GetRecordOffset(baseOffset, recordIndex),
+                                    Timestamp = timestamp ?? ToMetadataTimestamp(timestampMs)
                                 },
                                 null);
                         }
@@ -14487,7 +14518,7 @@ internal sealed class ReadyBatch
                             // User callbacks are responsible for their own error handling
                         }
 
-                        _callbacks[recordIndex] = null; // Clear for pool reuse
+                        _callbacks[recordIndex] = default; // Clear for pool reuse
                     }
                 }
             }
@@ -14499,6 +14530,48 @@ internal sealed class ReadyBatch
         {
             Cleanup();
         }
+
+        return true;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static long GetRecordOffset(long baseOffset, int recordIndex)
+    {
+        return baseOffset < 0 ? -1 : baseOffset + recordIndex;
+    }
+
+    /// <summary>
+    /// Converts a Kafka timestamp for <see cref="RecordMetadata.Timestamp"/>. A Kafka timestamp can be
+    /// outside the <see cref="DateTimeOffset"/> range; it is clamped, because throwing here would leave
+    /// the remaining records of an acknowledged batch incomplete.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static DateTimeOffset ToMetadataTimestamp(long timestampMs)
+    {
+        const long MinTimestampMs = -62_135_596_800_000; // 0001-01-01T00:00:00.000Z
+        const long MaxTimestampMs = 253_402_300_799_999; // 9999-12-31T23:59:59.999Z
+        return DateTimeOffset.FromUnixTimeMilliseconds(
+            Math.Min(Math.Max(timestampMs, MinTimestampMs), MaxTimestampMs));
+    }
+
+    private int CopyAwaitedRecords(Span<AcknowledgedRecord> destination)
+    {
+        int count = 0;
+        if (_completionSourcesArray is null)
+        {
+            return count;
+        }
+
+        for (int deliveryIndex = 0; deliveryIndex < destination.Length; deliveryIndex++)
+        {
+            int recordIndex = GetCompletionSourceRecordIndex(deliveryIndex);
+            if (_completionSourcesArray[recordIndex] is { } source)
+            {
+                destination[count++] = new AcknowledgedRecord(recordIndex, source.RecordTimestampMs);
+            }
+        }
+
+        return count;
     }
 
     /// <summary>
@@ -14678,7 +14751,7 @@ internal sealed class ReadyBatch
                 for (int deliveryIndex = 0; deliveryIndex < _callbackCount; deliveryIndex++)
                 {
                     int recordIndex = GetCallbackRecordIndex(deliveryIndex);
-                    Action<RecordMetadata, Exception?>? callback = _callbacks[recordIndex];
+                    Action<RecordMetadata, Exception?>? callback = _callbacks[recordIndex].Handler;
                     if (callback is not null)
                     {
                         try
@@ -14690,7 +14763,7 @@ internal sealed class ReadyBatch
                             // Swallow callback exceptions - don't crash during failure handling
                         }
 
-                        _callbacks[recordIndex] = null; // Clear for pool reuse
+                        _callbacks[recordIndex] = default; // Clear for pool reuse
                     }
                 }
             }
@@ -14923,7 +14996,7 @@ internal sealed class ReadyBatch
         BatchArrayReuseQueue? arrayReuseQueue = _arrayReuseQueue;
         BatchArena? arena = _arena;
         IncrementalBatchBuffer? incrementalBuffer = _incrementalBuffer;
-        Action<RecordMetadata, Exception?>?[]? callbacks = _callbacks;
+        DeliveryCallback[]? callbacks = _callbacks;
         int[]? callbackIndexes = _callbackIndexes;
         RecordBatch recordBatch = _recordBatch;
         RecordAccumulator? arenaChargeOwner = _arenaChargeOwner;

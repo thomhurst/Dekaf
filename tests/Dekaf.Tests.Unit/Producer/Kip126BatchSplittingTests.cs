@@ -210,10 +210,10 @@ public sealed class Kip126BatchSplittingTests
     public async Task FirstLateCallback_GrowsArrayToRecordIndex()
     {
         int staleCallbackCount = 0;
-        Action<RecordMetadata, Exception?>?[] staleCallbacks = ProducerContainerPools.Callbacks.Rent(128);
+        DeliveryCallback[] staleCallbacks = ProducerContainerPools.Callbacks.Rent(128);
         for (int i = 0; i <= 100; i++)
         {
-            staleCallbacks[i] = (_, _) => staleCallbackCount++;
+            staleCallbacks[i] = new DeliveryCallback((_, _) => staleCallbackCount++, TimestampMs: 0);
         }
 
         ProducerContainerPools.Callbacks.Return(staleCallbacks, clearArray: false);
@@ -420,8 +420,12 @@ public sealed class Kip126BatchSplittingTests
 
             for (int i = 0; i < tasks.Length; i++)
             {
-                await Assert.That((await tasks[i]).Offset).IsEqualTo(100 + i);
+                RecordMetadata awaited = await tasks[i];
+                await Assert.That(awaited.Offset).IsEqualTo(100 + i);
                 await Assert.That(callbacks[i].Offset).IsEqualTo(100 + i);
+                // Append gives record i the timestamp 1000 + i; a split keeps it.
+                await Assert.That(awaited.Timestamp.ToUnixTimeMilliseconds()).IsEqualTo(1_000 + i);
+                await Assert.That(callbacks[i].Timestamp).IsEqualTo(awaited.Timestamp);
             }
 
             await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
@@ -677,7 +681,7 @@ public sealed class Kip126BatchSplittingTests
         ReadyBatch batch,
         long baseOffset)
     {
-        batch.CompleteSend(baseOffset, DateTimeOffset.UnixEpoch);
+        batch.CompleteSend(baseOffset, timestamp: null);
         accumulator.ReleaseBatchMemory(batch);
         accumulator.OnBatchExitsPipeline(batch);
         accumulator.ReturnReadyBatch(batch);
