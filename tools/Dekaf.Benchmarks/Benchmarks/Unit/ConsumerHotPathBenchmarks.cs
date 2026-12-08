@@ -1,6 +1,8 @@
 using System.Collections;
 using System.Text;
 using BenchmarkDotNet.Attributes;
+using BenchmarkDotNet.Configs;
+using BenchmarkDotNet.Jobs;
 using Dekaf.Benchmarks.Infrastructure;
 using Dekaf.Consumer;
 using Dekaf.Protocol.Records;
@@ -14,7 +16,7 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 /// allocation is measured separately from batch/record traversal overhead.
 /// </summary>
 [MemoryDiagnoser]
-[ShortRunJob]
+[Config(typeof(HotPathConfig))]
 public class ConsumerHotPathBenchmarks
 {
     private const int MessageCount = 1_000;
@@ -306,6 +308,20 @@ public class ConsumerHotPathBenchmarks
             stopAtOffsetExclusive: stopAtOffsetExclusive);
         pending.EagerParseAll();
         return pending;
+    }
+
+    private sealed class HotPathConfig : ManualConfig
+    {
+        // The default gen0 budget follows the L3 size (16 MB to 80 MB on hosted runners), so the string cases
+        // keep writing to memory outside the L2 cache and their time differs between processes running the same
+        // code. 4 MB removes most of that difference; a smaller budget spends too much of the time in GC pauses.
+        // The runtime reads the value as hexadecimal.
+        private const string Gen0Size = "0x400000";
+
+        public HotPathConfig()
+        {
+            AddJob(Job.ShortRun.WithEnvironmentVariable("DOTNET_GCgen0size", Gen0Size));
+        }
     }
 
     private sealed class SingleRecordBatchList : IReadOnlyList<RecordBatch>
