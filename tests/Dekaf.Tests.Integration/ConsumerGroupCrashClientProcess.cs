@@ -51,7 +51,8 @@ internal sealed class ConsumerGroupCrashClientProcess : IAsyncDisposable
         string assignor,
         OffsetCommitMode offsetCommitMode = OffsetCommitMode.Manual)
     {
-        string pipeName = $"dekaf-consumer-group-crash-{Guid.NewGuid():N}";
+        // Short: macOS allows 104 characters for the pipe's socket path, including its long temp directory.
+        string pipeName = $"dekaf-{Guid.NewGuid():N}";
         var readyPipe = new NamedPipeServerStream(
             pipeName,
             PipeDirection.In,

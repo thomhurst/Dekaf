@@ -176,6 +176,35 @@ public sealed class FetchBufferEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
     }
 
     [Test]
+    public async Task StopFetching_WakesCaughtUpConsumerBeforeFetchMaxWait()
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+        await producer.ProduceAsync(new ProducerMessage<string, string> { Topic = topic, Key = "key", Value = "value" });
+
+        // Both the broker and an idle consume call wait for up to this long.
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithFetchMaxWait(TimeSpan.FromSeconds(25))
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
+        consumer.Assign(new TopicPartition(topic, 0));
+        ConsumeResult<string, string>? first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30));
+        await Assert.That(first).IsNotNull();
+
+        Task<ConsumeResult<string, string>?> idle = consumer.ConsumeOneAsync(TimeSpan.FromMinutes(2)).AsTask();
+        await Task.Delay(TimeSpan.FromSeconds(1));
+        await Assert.That(idle.IsCompleted).IsFalse();
+
+        ((IConsumerFetchControl)consumer).StopFetching();
+
+        await Assert.That(await idle.WaitAsync(TimeSpan.FromSeconds(10))).IsNull();
+    }
+
+    [Test]
     public async Task FetchMaxBytes_BelowFirstRecord_Kip74StillProgresses()
     {
         const int FetchMaxBytes = 1024;

@@ -238,12 +238,21 @@ public sealed class ConsumerOptions
     } = 1048576;
 
     /// <summary>
-    /// Fetch maximum wait time in milliseconds.
+    /// The longest time in milliseconds that a broker holds a fetch request while it has fewer
+    /// than <see cref="FetchMinBytes"/> bytes to return. Default is 500, as in the Java client
+    /// and librdkafka.
     /// </summary>
+    /// <remarks>
+    /// With the default <see cref="FetchMinBytes"/> of 1, a broker answers as soon as a record
+    /// arrives, so this value sets how often a caught-up consumer wakes, not its delivery latency.
+    /// A partition that is resumed, sought or assigned while a fetch to the same broker is waiting
+    /// can be fetched only after that fetch returns. Lower the value when that matters more than
+    /// idle CPU.
+    /// </remarks>
     public int FetchMaxWaitMs
     {
         get; init;
-    } = 200;
+    } = 500;
 
     /// <summary>
     /// Enable KIP-227 incremental fetch sessions when supported by the broker.
