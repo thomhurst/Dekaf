@@ -654,11 +654,17 @@ public sealed class AdminClientTransactionIntrospectionTests
                 Arg.Any<InitProducerIdRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
-            .Returns(call => new ValueTask<InitProducerIdResponse>(WaitForCancellationAsync(call.ArgAt<CancellationToken>(2))));
+            .Returns(call =>
+            {
+                CancellationToken token = call.ArgAt<CancellationToken>(2);
+                Task<InitProducerIdResponse> blocked = WaitForCancellationAsync(token);
+                AdminDeadline.Expire(token);
+                return new ValueTask<InitProducerIdResponse>(blocked);
+            });
 
         IReadOnlyDictionary<string, FenceProducersResultInfo> result = await admin.FenceProducersAsync(
             ["tx-a", "tx-b", "tx-c"],
-            new FenceProducersOptions { TimeoutMs = 300 });
+            new FenceProducersOptions { TimeoutMs = 30_000 });
 
         await Assert.That(result["tx-a"].ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(result["tx-a"].ProducerEpoch).IsEqualTo((short)3);

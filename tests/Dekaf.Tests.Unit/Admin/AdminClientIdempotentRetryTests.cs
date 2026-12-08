@@ -710,11 +710,14 @@ public sealed class AdminClientIdempotentRetryTests
             .Returns(call =>
             {
                 Interlocked.Increment(ref calls);
-                return WaitForCancellationAsync(call.ArgAt<CancellationToken>(2));
+                CancellationToken token = call.ArgAt<CancellationToken>(2);
+                ValueTask<DeleteAclsResponse> blocked = WaitForCancellationAsync(token);
+                AdminDeadline.Expire(token);
+                return blocked;
             });
 
         KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
-            await admin.DeleteAclsAsync([AclBindingFilter.MatchAll()], new DeleteAclsOptions { TimeoutMs = 200 }));
+            await admin.DeleteAclsAsync([AclBindingFilter.MatchAll()], new DeleteAclsOptions { TimeoutMs = 30_000 }));
 
         await Assert.That(exception).IsNotTypeOf<KafkaTimeoutException>();
         await Assert.That(exception!.IsRetriable).IsFalse();
