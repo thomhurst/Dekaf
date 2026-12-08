@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -147,6 +148,39 @@ public sealed partial class KafkaConsumerServiceTests
         await producer.DidNotReceive().ProduceAsync(
             Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>());
         consumer.Positions.DidNotReceive().Seek(Arg.Any<TopicPartitionOffset>());
+    }
+
+    [Test]
+    [Arguments(HttpStatusCode.ServiceUnavailable, true)]
+    [Arguments(HttpStatusCode.Forbidden, false)]
+    public async Task KmsFailure_IsNotDeadLettered_AndTemporaryOneIsReadAgain(HttpStatusCode status, bool temporary)
+    {
+        Exception cause = await SchemaRegistryKmsFailureTests.FailAwsUnwrapAsync(status);
+        IKafkaConsumer<string, string> consumer = CreateConsumerReading(
+            CreateMalformed(41, cause), CreateResult("orders", 0, 41));
+        IKafkaProducer<byte[]?, byte[]?> producer = CreateRoutingProducer();
+        await using var service = new UndeserializableService(consumer, new DeadLetterOptions(), options: s_fastRestartOptions);
+        SetDlqProducer(service, producer);
+
+        await service.StartAsync(CancellationToken.None);
+        if (temporary)
+        {
+            await service.Processed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        else
+        {
+            await Assert.That(async () => await service.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10)))
+                .Throws<RecordDeserializationException>();
+        }
+
+        consumer.Received(temporary ? 2 : 1).ConsumeAsync(Arg.Any<CancellationToken>());
+        consumer.Positions.DidNotReceive().Seek(Arg.Any<TopicPartitionOffset>());
+        await producer.DidNotReceive().ProduceAsync(
+            Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>());
+        if (temporary)
+        {
+            await service.StopAsync(CancellationToken.None);
+        }
     }
 
     [Test]

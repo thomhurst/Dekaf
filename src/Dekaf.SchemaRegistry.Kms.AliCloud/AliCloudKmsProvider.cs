@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Aliyun.Credentials.Exceptions;
 using Tea;
 
 namespace Dekaf.SchemaRegistry.Kms.AliCloud;
@@ -419,7 +420,7 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
 
             if (IsAliCloudFailure(ex))
             {
-                throw new SchemaRegistryKmsException("Alibaba Cloud KMS unwrap failed.", ex);
+                throw new SchemaRegistryKmsException("Alibaba Cloud KMS unwrap failed.", ClassifyUnwrapFailure(ex), ex);
             }
 
             throw;
@@ -434,7 +435,7 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
         }
         catch (Exception ex) when (IsAliCloudFailure(ex))
         {
-            throw new SchemaRegistryKmsException("Alibaba Cloud KMS unwrap failed.", ex);
+            throw new SchemaRegistryKmsException("Alibaba Cloud KMS unwrap failed.", ClassifyUnwrapFailure(ex), ex);
         }
     }
 
@@ -815,6 +816,7 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
         TeaException
         or TeaRetryableException
         or TeaUnretryableException
+        or CredentialException
         or HttpRequestException
         or IOException
         or TimeoutException
@@ -822,6 +824,29 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
         or FormatException
         or InvalidOperationException
         or ArgumentException;
+    }
+
+    private static SchemaRegistryKmsFailure ClassifyUnwrapFailure(Exception exception)
+    {
+        return exception is TeaException { StatusCode: 400 } rejected && IsCiphertextErrorCode(rejected.Code ?? "")
+            ? SchemaRegistryKmsFailure.InvalidKeyMaterial
+            : SchemaRegistryKmsFailures.Classify(exception, static failure => failure switch
+            {
+                // The API gateway can report throttling with HTTP 400.
+                TeaException service => SchemaRegistryKmsFailures.IsTemporaryStatus(service.StatusCode)
+                    || service.Code?.StartsWith("Throttling", StringComparison.Ordinal) == true
+                    || service.Code?.StartsWith("Rejected.Throttling", StringComparison.Ordinal) == true,
+                TeaRetryableException => true,
+                _ => null
+            });
+    }
+
+    // The ciphertext is the only parameter of a decrypt request. Other HTTP 400 codes are about the
+    // signature, the security token or the clock, which the record does not affect.
+    private static bool IsCiphertextErrorCode(string code)
+    {
+        return code.StartsWith("InvalidParameter", StringComparison.Ordinal)
+            || code.Contains("Ciphertext", StringComparison.OrdinalIgnoreCase);
     }
 
     private readonly record struct OperationConfiguration(string KeyId, ClientCacheKey ClientConfiguration);

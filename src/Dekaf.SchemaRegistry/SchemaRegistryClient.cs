@@ -2311,10 +2311,12 @@ public sealed class SchemaRegistryException : Exception, IRecordIndependentFailu
     // The registry's own not found (404xx) and unprocessable (422xx) codes answer what the record asked
     // for, for example a schema ID that does not exist. Anything else is the registry's or the client's
     // state. That includes a plain 404, which a wrong URL or a proxy returns.
-    bool IRecordIndependentFailure.IsRecordIndependent => ErrorCode / 100 is not (404 or 422);
+    bool? IRecordIndependentFailure.IsRecordIndependent => ErrorCode / 100 is not (404 or 422);
 
     // HTTP 408, 429 and 5xx, and the registry's own 500xx codes, for example a backend store that timed out.
-    bool IRecordIndependentFailure.IsTransient => ErrorCode is 408 or 429 or (>= 500 and <= 599) or (>= 50000 and <= 50099);
+    // Otherwise the inner exception decides: a response that breaks off has a successful status.
+    bool? IRecordIndependentFailure.IsTransient =>
+        ErrorCode is 408 or 429 or (>= 500 and <= 599) or (>= 50000 and <= 50099) ? true : null;
 
     /// <summary>
     /// The Schema Registry error code.

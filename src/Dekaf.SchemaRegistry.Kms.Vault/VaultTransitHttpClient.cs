@@ -267,11 +267,18 @@ public sealed class VaultAppRoleTokenProvider : IVaultTokenProvider
 }
 
 /// <summary>
+/// Tells ciphertext that Vault cannot decrypt from a login or another request that Vault answers with HTTP 400.
+/// </summary>
+internal sealed class VaultCiphertextRejectedException(HttpStatusCode statusCode)
+    : HttpRequestException($"Vault request failed with HTTP status {(int)statusCode}.", null, statusCode);
+
+/// <summary>
 /// Calls the HashiCorp Vault Transit HTTP API.
 /// </summary>
 public sealed class VaultTransitHttpClient : IVaultTransitClient
 {
     private const int MaximumResponseBytes = 1024 * 1024;
+    private const string DecryptOperation = "decrypt";
 
     private static ReadOnlySpan<byte> PlaintextPrefix => "{\"plaintext\":\""u8;
     private static ReadOnlySpan<byte> CiphertextPrefix => "{\"ciphertext\":\""u8;
@@ -351,7 +358,7 @@ public sealed class VaultTransitHttpClient : IVaultTransitClient
                     mountPoint,
                     keyName,
                     vaultNamespace,
-                    "decrypt",
+                    DecryptOperation,
                     payload,
                     payloadLength,
                     "plaintext",
@@ -594,6 +601,11 @@ public sealed class VaultTransitHttpClient : IVaultTransitClient
 
         using (response)
         {
+            if (response.StatusCode == HttpStatusCode.BadRequest && operation == DecryptOperation)
+            {
+                await ThrowIfCiphertextRejectedAsync(response, cancellationToken).ConfigureAwait(false);
+            }
+
             EnsureSuccess(response);
             return await ReadKeyMaterialAsync(response.Content, responseProperty, responseIsBase64, cancellationToken)
                 .ConfigureAwait(false);
@@ -647,6 +659,18 @@ public sealed class VaultTransitHttpClient : IVaultTransitClient
         finally
         {
             CryptographicOperations.ZeroMemory(responseBytes);
+        }
+    }
+
+    // Vault answers 400 to ciphertext it cannot decrypt, but also when the Transit key does not exist.
+    private static async ValueTask ThrowIfCiphertextRejectedAsync(
+        HttpResponseMessage response,
+        CancellationToken cancellationToken)
+    {
+        byte[] body = await ReadResponseBytesAsync(response.Content, cancellationToken).ConfigureAwait(false);
+        if (body.AsSpan().IndexOf("encryption key not found"u8) < 0)
+        {
+            throw new VaultCiphertextRejectedException(response.StatusCode);
         }
     }
 

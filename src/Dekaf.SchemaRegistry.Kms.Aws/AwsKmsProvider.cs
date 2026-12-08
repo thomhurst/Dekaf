@@ -189,7 +189,7 @@ public sealed partial class AwsKmsProvider : ISchemaRegistryKmsProvider, IDispos
         }
         catch (Exception ex) when (IsAwsFailure(ex))
         {
-            throw new SchemaRegistryKmsException("AWS KMS unwrap failed.");
+            throw new SchemaRegistryKmsException("AWS KMS unwrap failed.", ClassifyUnwrapFailure(ex));
         }
         finally
         {
@@ -416,6 +416,25 @@ public sealed partial class AwsKmsProvider : ISchemaRegistryKmsProvider, IDispos
         or AuthenticationException
         or ObjectDisposedException
         or OperationCanceledException;
+    }
+
+    private static SchemaRegistryKmsFailure ClassifyUnwrapFailure(Exception exception)
+    {
+        return exception is InvalidCiphertextException or IncorrectKeyException
+            ? SchemaRegistryKmsFailure.InvalidKeyMaterial
+            : SchemaRegistryKmsFailures.Classify(exception, static failure => failure switch
+            {
+                // AWS reports throttling with HTTP 400. STS, which can supply the credentials, uses the short code.
+                AmazonServiceException
+                {
+                    ErrorCode: "ThrottlingException" or "Throttling" or "TooManyRequestsException"
+                        or "RequestLimitExceeded" or "RequestTimeout" or "RequestTimeoutException"
+                } => true,
+                // Without a status there was no response, and the inner exception says why.
+                AmazonServiceException { StatusCode: not 0 } service =>
+                    SchemaRegistryKmsFailures.IsTemporaryStatus((int)service.StatusCode),
+                _ => null
+            });
     }
 
     private static AmazonKeyManagementServiceClient CreateOwnedClient(string type)

@@ -5,6 +5,7 @@ using Azure;
 using Azure.Core;
 using Azure.Identity;
 using Azure.Security.KeyVault.Keys.Cryptography;
+using Microsoft.Identity.Client;
 
 namespace Dekaf.SchemaRegistry.Kms.Azure;
 
@@ -232,7 +233,7 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
 
             if (IsAzureFailure(ex))
             {
-                throw new SchemaRegistryKmsException("Azure Key Vault unwrap failed.");
+                throw new SchemaRegistryKmsException("Azure Key Vault unwrap failed.", ClassifyUnwrapFailure(ex));
             }
 
             throw;
@@ -244,7 +245,7 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
         catch (Exception ex) when (IsAzureFailure(ex))
         {
             evictClient = ShouldEvictFailedVersionClient(ex);
-            throw new SchemaRegistryKmsException("Azure Key Vault unwrap failed.");
+            throw new SchemaRegistryKmsException("Azure Key Vault unwrap failed.", ClassifyUnwrapFailure(ex));
         }
         finally
         {
@@ -487,7 +488,27 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
         or CredentialUnavailableException
         or CryptographicException
         or ArgumentException
-        or OperationCanceledException;
+        or OperationCanceledException
+        // The SDK throws this when more than one attempt got no response.
+        or AggregateException;
+    }
+
+    private static SchemaRegistryKmsFailure ClassifyUnwrapFailure(Exception exception)
+    {
+        return exception is RequestFailedException { Status: 400 } or CryptographicException
+            ? SchemaRegistryKmsFailure.InvalidKeyMaterial
+            : SchemaRegistryKmsFailures.Classify(exception, static failure => failure switch
+            {
+                // Status 0 means that there was no response. The inner exception says why, if there is one.
+                RequestFailedException { Status: 0, InnerException: not null } => null,
+                RequestFailedException request =>
+                    request.Status == 0 || SchemaRegistryKmsFailures.IsTemporaryStatus(request.Status),
+                // No credential is configured. Its cause can be a probe of a metadata endpoint that does not exist.
+                CredentialUnavailableException => false,
+                MsalServiceException { StatusCode: not 0 } login =>
+                    SchemaRegistryKmsFailures.IsTemporaryStatus(login.StatusCode),
+                _ => null
+            });
     }
 
     private static bool ShouldEvictFailedVersionClient(Exception exception)
@@ -495,7 +516,8 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
         return exception switch
         {
             RequestFailedException { Status: 0 or 408 or 429 or >= 500 } => false,
-            AuthenticationFailedException or CredentialUnavailableException or OperationCanceledException => false,
+            AuthenticationFailedException or CredentialUnavailableException or OperationCanceledException
+                or AggregateException => false,
             _ => true
         };
     }
