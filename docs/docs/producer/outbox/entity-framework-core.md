@@ -193,4 +193,37 @@ public sealed class OrderApplicationService(IDbContextFactory<OrdersContext> con
 }
 ```
 
+With a Schema Registry serializer, use `AddOutboxMessageAsync`, which [prepares the serializer](./index.md#schema-registry-serializers) without blocking. If you start a transaction yourself with `BeginTransactionAsync`, call it first:
+
+```csharp
+using Dekaf.Outbox.EntityFrameworkCore;
+using Dekaf.Serialization;
+
+public sealed class OrderApplicationService(
+    IDbContextFactory<OrdersContext> contextFactory,
+    ISerializer<Order> orderSerializer)
+{
+    public async Task PlaceOrderAsync(Order order, CancellationToken cancellationToken)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
+
+        // May call the registry, so it runs before the transaction starts.
+        await context.AddOutboxMessageAsync(
+            topic: "orders",
+            key: order.Id,
+            value: order,
+            keySerializer: Serializers.String,
+            valueSerializer: orderSerializer,
+            cancellationToken: cancellationToken);
+
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        context.Orders.Add(order);
+        await context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+}
+```
+
+The row is only tracked until `SaveChangesAsync` inserts it. If preparation fails or is cancelled, no row is added.
+
 Key and value are stored **pre-serialized** — the relay is a byte pass-through and never re-serializes, so serialization cost is paid exactly once, in your transaction.

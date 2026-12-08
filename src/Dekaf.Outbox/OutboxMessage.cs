@@ -109,11 +109,16 @@ public class OutboxMessage
     /// result to the outbox store (e.g. <c>DbContext.AddOutboxMessage</c>).
     /// </summary>
     /// <remarks>
-    /// When <see cref="Activity.Current"/> is a W3C activity and <paramref name="headers"/>
+    /// <para>This method does not call <see cref="IAsyncSerializerPreparer{T}.PrepareAsync"/>. Use
+    /// <see cref="CreateAsync{TKey, TValue}"/> with a serializer that implements
+    /// <see cref="IAsyncSerializerPreparer{T}"/>, such as a Schema Registry serializer. Unless it is
+    /// already prepared, that serializer can block the calling thread on a network request here, or
+    /// throw when it resolves its subject asynchronously.</para>
+    /// <para>When <see cref="Activity.Current"/> is a W3C activity and <paramref name="headers"/>
     /// carries no <c>traceparent</c>, its trace context is stored as <c>traceparent</c> and
     /// <c>tracestate</c> headers. The relay restores that context as the parent of the
     /// publish, so the trace runs from the enqueuing request to the consumer. The caller's
-    /// <paramref name="headers"/> instance is never modified.
+    /// <paramref name="headers"/> instance is never modified.</para>
     /// </remarks>
     /// <typeparam name="TKey">Key type.</typeparam>
     /// <typeparam name="TValue">Value type.</typeparam>
@@ -135,39 +140,141 @@ public class OutboxMessage
         int bucketCount = OutboxRelayOptions.DefaultBucketCount,
         int? partition = null)
     {
+        ValidateArguments(topic, keySerializer, valueSerializer, bucketCount);
+
+        Activity? traceActivity = GetTraceActivity(headers);
+        headers = CopyHeadersIfWritten(key, value, keySerializer, valueSerializer, headers, traceActivity);
+
+        byte[]? keyBytes = SerializeComponent(topic, key, keySerializer, headers, SerializationComponent.Key);
+        byte[]? valueBytes = SerializeComponent(topic, value, valueSerializer, headers, SerializationComponent.Value);
+
+        return Build(topic, keyBytes, valueBytes, headers, traceActivity, bucketCount, partition);
+    }
+
+    /// <summary>
+    /// Creates an outbox message like <see cref="Create{TKey, TValue}"/>, but first awaits
+    /// <see cref="IAsyncSerializerPreparer{T}.PrepareAsync"/> for a key or value serializer that
+    /// implements <see cref="IAsyncSerializerPreparer{T}"/>, such as a Schema Registry serializer.
+    /// </summary>
+    /// <remarks>
+    /// <para>Call this before the database transaction starts, then store the result inside the
+    /// transaction. Preparation can make a network request, which would otherwise hold the
+    /// transaction open.</para>
+    /// <para>Preparation is skipped for a null key or value. Headers, bucket and trace context are
+    /// the same as for <see cref="Create{TKey, TValue}"/>; the trace context is that of
+    /// <see cref="Activity.Current"/> when this method is called.</para>
+    /// </remarks>
+    /// <typeparam name="TKey">Key type.</typeparam>
+    /// <typeparam name="TValue">Value type.</typeparam>
+    /// <param name="topic">The topic to publish to.</param>
+    /// <param name="key">The record key; null produces a keyless record.</param>
+    /// <param name="value">The record value; null produces a tombstone.</param>
+    /// <param name="keySerializer">Serializer for the key.</param>
+    /// <param name="valueSerializer">Serializer for the value.</param>
+    /// <param name="headers">Optional record headers.</param>
+    /// <param name="bucketCount">Bucket count; must match <see cref="OutboxRelayOptions.BucketCount"/> on the relay.</param>
+    /// <param name="partition">Optional explicit partition.</param>
+    /// <param name="cancellationToken">A token to cancel the preparation.</param>
+    public static ValueTask<OutboxMessage> CreateAsync<TKey, TValue>(
+        string topic,
+        TKey? key,
+        TValue? value,
+        ISerializer<TKey> keySerializer,
+        ISerializer<TValue> valueSerializer,
+        Headers? headers = null,
+        int bucketCount = OutboxRelayOptions.DefaultBucketCount,
+        int? partition = null,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateArguments(topic, keySerializer, valueSerializer, bucketCount);
+
+        return CreateCoreAsync(
+            topic, key, value, keySerializer, valueSerializer, headers, bucketCount, partition, cancellationToken);
+    }
+
+    private static async ValueTask<OutboxMessage> CreateCoreAsync<TKey, TValue>(
+        string topic,
+        TKey? key,
+        TValue? value,
+        ISerializer<TKey> keySerializer,
+        ISerializer<TValue> valueSerializer,
+        Headers? headers,
+        int bucketCount,
+        int? partition,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        Activity? traceActivity = GetTraceActivity(headers);
+        headers = CopyHeadersIfWritten(key, value, keySerializer, valueSerializer, headers, traceActivity);
+
+        byte[]? keyBytes = await SerializeComponentAsync(
+            topic, key, keySerializer, headers, SerializationComponent.Key, cancellationToken).ConfigureAwait(false);
+        byte[]? valueBytes = await SerializeComponentAsync(
+            topic, value, valueSerializer, headers, SerializationComponent.Value, cancellationToken).ConfigureAwait(false);
+
+        return Build(topic, keyBytes, valueBytes, headers, traceActivity, bucketCount, partition);
+    }
+
+    private static void ValidateArguments<TKey, TValue>(
+        string topic, ISerializer<TKey> keySerializer, ISerializer<TValue> valueSerializer, int bucketCount)
+    {
         ArgumentException.ThrowIfNullOrEmpty(topic);
         ArgumentNullException.ThrowIfNull(keySerializer);
         ArgumentNullException.ThrowIfNull(valueSerializer);
         ArgumentOutOfRangeException.ThrowIfLessThan(bucketCount, 1);
+    }
 
-        var messageId = Guid.NewGuid();
-        Activity? traceActivity = Activity.Current is { IdFormat: ActivityIdFormat.W3C } current
+    private static Activity? GetTraceActivity(Headers? headers)
+    {
+        return Activity.Current is { IdFormat: ActivityIdFormat.W3C } current
             && headers?.GetFirst(TraceContextPropagator.TraceparentHeader) is null
                 ? current
                 : null;
+    }
+
+    private static Headers? CopyHeadersIfWritten<TKey, TValue>(
+        TKey? key,
+        TValue? value,
+        ISerializer<TKey> keySerializer,
+        ISerializer<TValue> valueSerializer,
+        Headers? headers,
+        Activity? traceActivity)
+    {
         if (traceActivity is not null
             || key is not null
             && keySerializer is IRecordHeaderSerializer { ProducesRecordHeaders: true }
             || value is not null
             && valueSerializer is IRecordHeaderSerializer { ProducesRecordHeaders: true })
         {
-            headers = headers is null ? new Headers() : new Headers(headers);
+            return headers is null ? new Headers() : new Headers(headers);
         }
 
-        byte[]? keyBytes = SerializeComponent(topic, key, keySerializer, headers, SerializationComponent.Key);
-        byte[]? valueBytes = SerializeComponent(topic, value, valueSerializer, headers, SerializationComponent.Value);
+        return headers;
+    }
+
+    private static OutboxMessage Build(
+        string topic,
+        byte[]? key,
+        byte[]? value,
+        Headers? headers,
+        Activity? traceActivity,
+        int bucketCount,
+        int? partition)
+    {
         if (traceActivity is not null)
         {
             AddTraceContext(headers!, traceActivity);
         }
 
+        var messageId = Guid.NewGuid();
         return new OutboxMessage
         {
             MessageId = messageId,
-            Bucket = OutboxBucket.Compute(keyBytes, messageId, bucketCount, partition),
+            Bucket = OutboxBucket.Compute(key, messageId, bucketCount, partition),
             Topic = topic,
-            Key = keyBytes,
-            Value = valueBytes,
+            Key = key,
+            Value = value,
             Headers = OutboxHeaderCodec.Encode(headers),
             Partition = partition,
             CreatedAtUtc = DateTimeOffset.UtcNow
@@ -200,5 +307,48 @@ public class OutboxMessage
         };
         serializer.Serialize(value, ref buffer, context);
         return buffer.WrittenSpan.ToArray();
+    }
+
+    private static async ValueTask<byte[]?> SerializeComponentAsync<T>(
+        string topic,
+        T? value,
+        ISerializer<T> serializer,
+        Headers? headers,
+        SerializationComponent component,
+        CancellationToken cancellationToken)
+    {
+        if (value is null)
+        {
+            return null;
+        }
+
+        var context = new SerializationContext
+        {
+            Topic = topic,
+            Component = component,
+            Headers = headers
+        };
+
+        if (serializer is IAsyncSerializerPreparationAdmission<T> admissionSerializer)
+        {
+            // Serialize with the exact schema that was prepared, as the producer does. The
+            // serializer's cache entry can be invalidated between the two steps.
+            SerializerPreparationAdmission admission = await admissionSerializer
+                .PrepareForSerializationAsync(value, context, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (admission.IsPrepared)
+            {
+                var buffer = new ArrayBufferWriter<byte>();
+                admissionSerializer.SerializePrepared(value, ref buffer, context, in admission);
+                return buffer.WrittenSpan.ToArray();
+            }
+        }
+        else if (serializer is IAsyncSerializerPreparer<T> preparer)
+        {
+            await preparer.PrepareAsync(value, context, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        return SerializeComponent(topic, value, serializer, headers, component);
     }
 }

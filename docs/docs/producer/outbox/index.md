@@ -164,9 +164,34 @@ var messageId = outboxResult.Headers.FirstOrDefault(h => h.Key == "x-outbox-mess
 // Track processed ids (e.g. an inbox table keyed by the GUID) and skip repeats.
 ```
 
+## Schema Registry Serializers
+
+Schema Registry serializers fetch or register a schema over the network before they can encode the first value for a subject. `ProduceAsync` awaits that preparation for you. On the outbox side, use the asynchronous methods, which do the same:
+
+| Serializer | `OutboxMessage` | Entity Framework Core |
+|---|---|---|
+| Implements `IAsyncSerializerPreparer<T>`, such as every Schema Registry serializer | `CreateAsync` | `AddOutboxMessageAsync` |
+| Any other, such as `Serializers.String` | `Create` | `AddOutboxMessage` |
+
+The synchronous methods do not prepare the serializer. With one that is not prepared yet, they block the calling thread on the registry request, or throw an `InvalidOperationException` when the subject comes from an [asynchronous strategy](../../serialization/schema-registry.md) such as `SubjectNameStrategy.AssociatedName`.
+
+Create the message **before the database transaction starts**, so that a slow registry does not hold the transaction open, then store it inside the transaction:
+
+```csharp
+using Dekaf.Outbox;
+using Dekaf.Serialization;
+
+var message = await OutboxMessage.CreateAsync(
+    "orders", order.Id, order, Serializers.String, orderSerializer, cancellationToken: cancellationToken);
+
+// Start the transaction here, then write the business change and the message.
+```
+
+Create the serializer once and reuse it. It caches the schema, so later messages for the same subject need no request. If preparation fails or is cancelled, the call throws and no message is created.
+
 ## Tracing
 
-`OutboxMessage.Create` (and `AddOutboxMessage`) stores the W3C trace context of `Activity.Current` on the row as `traceparent` and `tracestate` headers. A `traceparent` header you pass yourself takes precedence.
+`OutboxMessage.Create` and `CreateAsync` (and `AddOutboxMessage` and `AddOutboxMessageAsync`) store the W3C trace context of `Activity.Current` on the row as `traceparent` and `tracestate` headers. A `traceparent` header you pass yourself takes precedence.
 
 When the relay publishes the row and a listener is attached to the `Dekaf` activity source, it starts an `outbox relay {topic}` span parented to the stored context, from pickup to broker acknowledgement. The producer's `send {topic}` span is its child and replaces the stored headers, so the record carries one `traceparent` and consumers link to the trace of the request that wrote the row, not to the relay's background loop:
 
