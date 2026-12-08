@@ -662,16 +662,34 @@ public sealed class VaultTransitHttpClient : IVaultTransitClient
         }
     }
 
-    // Vault answers 400 to ciphertext it cannot decrypt, but also when the Transit key does not exist.
+    // Vault also answers 400 when the Transit key does not exist or its policy disallows the key version, and
+    // a proxy can answer 400 itself. Only an error that names the ciphertext is the fault of the wrapped key.
     private static async ValueTask ThrowIfCiphertextRejectedAsync(
         HttpResponseMessage response,
         CancellationToken cancellationToken)
     {
         byte[] body = await ReadResponseBytesAsync(response.Content, cancellationToken).ConfigureAwait(false);
-        if (body.AsSpan().IndexOf("encryption key not found"u8) < 0)
+        if (IsCiphertextError(body))
         {
             throw new VaultCiphertextRejectedException(response.StatusCode);
         }
+    }
+
+    private static bool IsCiphertextError(ReadOnlySpan<byte> body)
+    {
+        // A version that is too new can become readable: the key was restored from an old backup, or the
+        // Vault node has not replicated the latest rotation yet.
+        if (body.IndexOf("version is too new"u8) >= 0)
+        {
+            return false;
+        }
+
+        // The last three are what newer Vault versions say about a malformed "vault:v<version>:" prefix.
+        return body.IndexOf("message authentication failed"u8) >= 0
+            || body.IndexOf("invalid ciphertext"u8) >= 0
+            || body.IndexOf("wrong number of fields"u8) >= 0
+            || body.IndexOf("key version number"u8) >= 0
+            || body.IndexOf("key version cannot be negative"u8) >= 0;
     }
 
     private static byte[] RentBase64Payload(ReadOnlySpan<byte> plaintext, out int payloadLength)

@@ -495,7 +495,8 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
 
     private static SchemaRegistryKmsFailure ClassifyUnwrapFailure(Exception exception)
     {
-        return exception is RequestFailedException { Status: 400 } or CryptographicException
+        // Key Vault names an error code. A proxy that answers 400 does not.
+        return exception is RequestFailedException { Status: 400, ErrorCode.Length: > 0 } or CryptographicException
             ? SchemaRegistryKmsFailure.InvalidKeyMaterial
             : SchemaRegistryKmsFailures.Classify(exception, static failure => failure switch
             {

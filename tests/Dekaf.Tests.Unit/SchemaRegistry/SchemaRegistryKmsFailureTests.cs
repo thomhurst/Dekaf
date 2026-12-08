@@ -80,7 +80,9 @@ public sealed class SchemaRegistryKmsFailureTests
 
     public static IEnumerable<Func<(Exception Failure, Outcome Expected)>> AzureFailures()
     {
-        yield return () => (new RequestFailedException(400, Sensitive), Outcome.MovesRecord);
+        yield return () => (new RequestFailedException(400, Sensitive, "BadParameter", null), Outcome.MovesRecord);
+        // A proxy answers instead of Key Vault.
+        yield return () => (new RequestFailedException(400, Sensitive), Outcome.Stops);
         yield return () => (new CryptographicException(Sensitive), Outcome.MovesRecord);
         yield return () => (new RequestFailedException(0, Sensitive), Outcome.ReadsAgain);
         yield return () => (new RequestFailedException(408, Sensitive), Outcome.ReadsAgain);
@@ -100,7 +102,8 @@ public sealed class SchemaRegistryKmsFailureTests
         yield return () => (new AuthenticationFailedException(
             Sensitive, new MsalServiceException("service_not_available", Sensitive, 503)), Outcome.ReadsAgain);
         // Only Key Vault can reject the wrapped key, not the login.
-        yield return () => (new AuthenticationFailedException(Sensitive, new RequestFailedException(400, Sensitive)), Outcome.Stops);
+        yield return () => (new AuthenticationFailedException(
+            Sensitive, new RequestFailedException(400, Sensitive, "BadParameter", null)), Outcome.Stops);
         yield return () => (new CredentialUnavailableException(Sensitive, new HttpRequestException(Sensitive)), Outcome.Stops);
     }
 
@@ -196,12 +199,24 @@ public sealed class SchemaRegistryKmsFailureTests
 
     [Test]
     [Arguments(400, "{\"errors\":[\"cipher: message authentication failed\"]}", Outcome.MovesRecord)]
+    [Arguments(400, "{\"errors\":[\"chacha20poly1305: message authentication failed\"]}", Outcome.MovesRecord)]
+    [Arguments(400, "{\"errors\":[\"invalid ciphertext: no prefix\"]}", Outcome.MovesRecord)]
+    [Arguments(400, "{\"errors\":[\"invalid ciphertext: could not decode base64\"]}", Outcome.MovesRecord)]
+    [Arguments(400, "{\"errors\":[\"invalid ciphertext length\"]}", Outcome.MovesRecord)]
+    [Arguments(400, "{\"errors\":[\"wrong number of fields delimited by ':', got 1 expected 2\"]}", Outcome.MovesRecord)]
+    [Arguments(400, "{\"errors\":[\"key version number x count not be decoded\"]}", Outcome.MovesRecord)]
+    [Arguments(400, "{\"errors\":[\"key version cannot be negative: -1\"]}", Outcome.MovesRecord)]
     [Arguments(400, "{\"errors\":[\"encryption key not found\"]}", Outcome.Stops)]
+    // An operator can make these readable again.
+    [Arguments(400, "{\"errors\":[\"ciphertext or signature version is disallowed by policy (too old)\"]}", Outcome.Stops)]
+    [Arguments(400, "{\"errors\":[\"invalid ciphertext: version is too new\"]}", Outcome.Stops)]
     [Arguments(403, "{}", Outcome.Stops)]
     [Arguments(404, "{}", Outcome.Stops)]
     [Arguments(429, "{}", Outcome.ReadsAgain)]
     [Arguments(503, "{}", Outcome.ReadsAgain)]
     // A proxy answers instead of Vault.
+    [Arguments(400, "", Outcome.Stops)]
+    [Arguments(400, "<html>Bad Request</html>", Outcome.Stops)]
     [Arguments(200, "<html>", Outcome.Stops)]
     public async Task Vault_DecryptResponse(int status, string body, Outcome expected)
     {
