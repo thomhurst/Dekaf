@@ -1,5 +1,6 @@
 using Dekaf.Consumer;
 using Dekaf.Producer;
+using Dekaf.Serialization;
 
 namespace Dekaf.Tests.Integration;
 
@@ -89,6 +90,86 @@ public sealed class BufferedBatchDeliveryTests(KafkaTestContainer kafka) : Kafka
         }
 
         await Assert.That(replayed).IsEquivalentTo(failed);
+    }
+
+    [Test]
+    [Arguments(1)]
+    [Arguments(1000)]
+    [Timeout(120_000)]
+    public async Task CancelledFill_CommitAsyncCommitsOnlyReturnedBatch(
+        int queuedMinMessages, CancellationToken cancellationToken)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string group = $"buffered-batch-cancel-{Guid.NewGuid():N}";
+        await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+                         .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync(cancellationToken))
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                await producer.ProduceAsync(topic, "key", $"value-{i}", cancellationToken);
+            }
+        }
+
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var deserializer = new CancelOnValue("value-5", stop);
+        await using (IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+                         .WithBootstrapServers(KafkaContainer.BootstrapServers)
+                         .WithGroupId(group)
+                         .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+                         .WithQueuedMinMessages(queuedMinMessages)
+                         .WithValueDeserializer(deserializer)
+                         .BuildAsync(cancellationToken))
+        {
+            consumer.Subscribe(topic);
+            var returned = new List<long>();
+            await Assert.That(async () =>
+            {
+                await foreach (IReadOnlyList<ConsumeResult<string, string>> batch in consumer.ConsumeAsync(stop.Token).Batch(4, stop.Token))
+                {
+                    returned.AddRange(batch.Select(record => record.Offset));
+                }
+            }).Throws<OperationCanceledException>();
+            await Assert.That(returned).IsEquivalentTo([0L, 1L, 2L, 3L]);
+
+            await consumer.CommitAsync(cancellationToken);
+            await Assert.That(await consumer.GetCommittedOffsetAsync(new TopicPartition(topic, 0), cancellationToken))
+                .IsEqualTo(4L);
+
+            // The same consumer returns the unreturned records again.
+            await foreach (IReadOnlyList<ConsumeResult<string, string>> batch in consumer.ConsumeAsync(cancellationToken).Batch(2, cancellationToken))
+            {
+                await Assert.That(batch[0].Offset).IsEqualTo(4L);
+                await Assert.That(batch[1].Offset).IsEqualTo(5L);
+                break;
+            }
+        }
+
+        // The batch was not committed, so a restarted consumer gets it too.
+        await using IKafkaConsumer<string, string> restart = await CreateConsumerAsync(group, cancellationToken);
+        restart.Subscribe(topic);
+        await foreach (ConsumeResult<string, string> record in restart.ConsumeAsync(cancellationToken))
+        {
+            await Assert.That(record.Offset).IsEqualTo(4L);
+            break;
+        }
+    }
+
+    private sealed class CancelOnValue(string value, CancellationTokenSource cancellation) : IDeserializer<string>
+    {
+        private bool _cancelled;
+
+        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            string result = Serializers.String.Deserialize(data, context);
+            if (!_cancelled && result == value)
+            {
+                _cancelled = true;
+                cancellation.Cancel();
+                cancellation.Token.ThrowIfCancellationRequested();
+            }
+
+            return result;
+        }
     }
 
     [Test]

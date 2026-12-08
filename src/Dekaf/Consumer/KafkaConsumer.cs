@@ -3946,6 +3946,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             SemaphoreHelper.ReleaseSafely(_assignmentLock);
         }
 
+        foreach (TopicPartition partition in partitions)
+        {
+            MarkBufferedBatchPositionReplaced(partition);
+        }
+
         // Clear any pending fetch data for the removed partitions
         ClearFetchBufferForPartitions(
             partitions,
@@ -4807,6 +4812,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             {
                                 TrackConsumedPosition(pending, offset, messageBytes);
                             }
+
+                            if (typeof(TProofMode) == typeof(BufferedBatchProofMode) && hasInterceptors)
+                            {
+                                TrackInterceptedFillStart(pending, offset);
+                            }
+
                             // Committable state advances only at fetch-boundary flushes; see
                             // AutoCommitLoopAsync for the offset-safety contract this preserves.
 
@@ -9945,7 +9956,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             // Preserve the successfully processed prefix before disposing this fetch.
             FlushConsumedPositions(pending);
-            ClearFetchBufferForPartitions([partition]);
+            ClearFetchBufferForRewindLocked([partition]);
             _positions[partition] = failedOffset;
             SetFetchPosition(partition, failedOffset);
             _eofEmitted.TryRemove(partition, out _);
@@ -11136,6 +11147,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         SetPosition(partition, offset.Offset, dirty);
         SetFetchPosition(partition, offset.Offset);
         _eofEmitted.TryRemove(partition, out _);
+        MarkBufferedBatchPositionReplaced(partition);
     }
 
     private void ThrowIfSnapshotOperationActive()
@@ -11198,6 +11210,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     SetPosition(partition, sentinel, dirty: true);
                     SetFetchPosition(partition, sentinel);
                     _eofEmitted.TryRemove(partition, out _);
+                    MarkBufferedBatchPositionReplaced(partition);
                 }
 
                 return;
@@ -12044,6 +12057,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                 _pendingDivergingEpochResets.TryRemove(partition, out _);
                 _pendingCallbackSeeks.TryRemove(partition, out _);
+                MarkBufferedBatchPositionReplaced(partition);
                 SetPendingFetchClearMarkerLocked(
                     partition,
                     PendingFetchClearMarkerSource.CoordinatorRevocation);
@@ -15301,6 +15315,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             foreach (TopicPartition partition in partitions)
             {
                 _topicIdentityResetPartitions.Add(partition);
+                MarkBufferedBatchPositionReplaced(partition);
             }
 
             foreach (TopicPartition partition in partitions)

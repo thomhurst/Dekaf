@@ -156,6 +156,242 @@ public sealed partial class OffsetStoreTimingTests
     }
 
     [Test]
+    [Arguments(OffsetCommitMode.Auto, true)]
+    [Arguments(OffsetCommitMode.Auto, false)]
+    [Arguments(OffsetCommitMode.Manual, true)]
+    [Arguments(OffsetCommitMode.Manual, false)]
+    public async Task BufferedBatch_FailedFill_ExplicitCommitAndNextReadKeepUnreturnedRecords(
+        OffsetCommitMode commitMode, bool cancel)
+    {
+        using var cancellation = new CancellationTokenSource();
+        // Value 4 is partition 1 offset 1: partition 0's fetch is already released by then.
+        await using KafkaConsumer<string, string> consumer = CreateFailingFillConsumer(
+            commitMode, failOnCall: 4, () => FailFill(cancellation, cancel), BufferedFetch(0, 0, 2), BufferedFetch(1, 0, 4));
+        int returned = 0;
+
+        // Batch(5) never fills, so nothing is returned before the failure.
+        await Assert.That(async () =>
+        {
+            await foreach (IReadOnlyList<ConsumeResult<string, string>> _ in consumer.ConsumeAsync(cancellation.Token).Batch(5))
+            {
+                returned++;
+            }
+        }).Throws<Exception>();
+
+        await Assert.That(returned).IsEqualTo(0);
+        consumer.StageExplicitCommitOffsetsForTesting();
+        await Assert.That(GetDirtyStoredOffsets(consumer)).IsEmpty();
+        await Assert.That(consumer.GetPosition(new TopicPartition(Topic, 0))).IsEqualTo(0L);
+        await Assert.That(consumer.GetPosition(new TopicPartition(Topic, 1))).IsEqualTo(0L);
+        await Assert.That(GetFetchPositions(consumer)[new TopicPartition(Topic, 0)]).IsEqualTo(0L);
+        await Assert.That(GetFetchPositions(consumer)[new TopicPartition(Topic, 1)]).IsEqualTo(0L);
+    }
+
+    [Test]
+    [Arguments(OffsetCommitMode.Auto, true)]
+    [Arguments(OffsetCommitMode.Auto, false)]
+    [Arguments(OffsetCommitMode.Manual, true)]
+    [Arguments(OffsetCommitMode.Manual, false)]
+    public async Task BufferedBatch_FailedFillAfterReturnedBatch_ExplicitCommitStopsAtReturnedBatch(
+        OffsetCommitMode commitMode, bool cancel)
+    {
+        using var cancellation = new CancellationTokenSource();
+        await using KafkaConsumer<string, string> consumer = CreateFailingFillConsumer(
+            commitMode, failOnCall: 4, () => FailFill(cancellation, cancel), BufferedFetch(0, 0, 6));
+        int returned = 0;
+
+        await Assert.That(async () =>
+        {
+            await foreach (IReadOnlyList<ConsumeResult<string, string>> _ in consumer.ConsumeAsync(cancellation.Token).Batch(2))
+            {
+                returned++;
+            }
+        }).Throws<Exception>();
+
+        await Assert.That(returned).IsEqualTo(1);
+        consumer.StageExplicitCommitOffsetsForTesting();
+        await Assert.That(GetDirtyStoredOffsets(consumer)[new TopicPartition(Topic, 0)]).IsEqualTo(2L);
+        await Assert.That(consumer.GetPosition(new TopicPartition(Topic, 0))).IsEqualTo(2L);
+    }
+
+    [Test]
+    public async Task BufferedBatch_FailedFillAfterBreak_ExplicitCommitStillCommitsReturnedBatch()
+    {
+        using var cancellation = new CancellationTokenSource();
+        await using KafkaConsumer<string, string> consumer = CreateFailingFillConsumer(
+            OffsetCommitMode.Auto, failOnCall: 4, () => FailFill(cancellation, cancel: true), BufferedFetch(0, 0, 6));
+        await foreach (IReadOnlyList<ConsumeResult<string, string>> _ in consumer.ConsumeAsync().Batch(2))
+        {
+            break;
+        }
+
+        await Assert.That(async () =>
+        {
+            await foreach (IReadOnlyList<ConsumeResult<string, string>> _ in consumer.ConsumeAsync(cancellation.Token).Batch(3))
+            {
+            }
+        }).Throws<OperationCanceledException>();
+
+        // The failed fill must not prove the abandoned batch by itself.
+        await Assert.That(GetDirtyStoredOffsets(consumer)).IsEmpty();
+        consumer.StageExplicitCommitOffsetsForTesting();
+        await Assert.That(GetDirtyStoredOffsets(consumer)[new TopicPartition(Topic, 0)]).IsEqualTo(2L);
+    }
+
+    [Test]
+    public async Task BufferedBatch_CancelledWhileWaitingForRecords_ExplicitCommitSkipsPartialBatch()
+    {
+        using var cancellation = new CancellationTokenSource();
+        await using var consumer = new KafkaConsumer<string, string>(new ConsumerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            OffsetCommitMode = OffsetCommitMode.Auto,
+            QueuedMinMessages = 2
+        }, Dekaf.Serialization.Serializers.String, Dekaf.Serialization.Serializers.String);
+        SetInitialized(consumer);
+        EnqueueBufferedFetches(consumer, [BufferedFetch(0, 0, 3)]);
+        await using IAsyncEnumerator<IReadOnlyList<ConsumeResult<string, string>>> batches =
+            consumer.ConsumeAsync(cancellation.Token).Batch(2).GetAsyncEnumerator();
+        await Assert.That(await batches.MoveNextAsync()).IsTrue();
+
+        // Reads offset 2 and then waits: the prefetch buffer is empty.
+        Task<bool> next = batches.MoveNextAsync().AsTask();
+        await Assert.That(next.IsCompleted).IsFalse();
+        await Assert.That(consumer.GetPosition(new TopicPartition(Topic, 0))).IsEqualTo(3L);
+        cancellation.Cancel();
+        await Assert.That(async () => await next).Throws<OperationCanceledException>();
+
+        consumer.StageExplicitCommitOffsetsForTesting();
+        await Assert.That(GetDirtyStoredOffsets(consumer)[new TopicPartition(Topic, 0)]).IsEqualTo(2L);
+        await Assert.That(consumer.GetPosition(new TopicPartition(Topic, 0))).IsEqualTo(2L);
+    }
+
+    [Test]
+    public async Task BufferedBatch_SeekDuringFailedFill_KeepsSoughtPosition()
+    {
+        using var cancellation = new CancellationTokenSource();
+        KafkaConsumer<string, string>? target = null;
+        await using KafkaConsumer<string, string> consumer = CreateFailingFillConsumer(
+            OffsetCommitMode.Auto,
+            failOnCall: 4,
+            () =>
+            {
+                target!.Seek(new TopicPartitionOffset(Topic, 0, 40));
+                FailFill(cancellation, cancel: true);
+            },
+            BufferedFetch(0, 0, 2),
+            BufferedFetch(1, 0, 4));
+        target = consumer;
+
+        await Assert.That(async () =>
+        {
+            await foreach (IReadOnlyList<ConsumeResult<string, string>> _ in consumer.ConsumeAsync(cancellation.Token).Batch(5))
+            {
+            }
+        }).Throws<OperationCanceledException>();
+
+        await Assert.That(consumer.GetPosition(new TopicPartition(Topic, 0))).IsEqualTo(40L);
+        await Assert.That(consumer.GetPosition(new TopicPartition(Topic, 1))).IsEqualTo(0L);
+    }
+
+    [Test]
+    public async Task BufferedBatch_FailedFill_RewindsToBrokerOffsetsWhenInterceptorReplacesThem()
+    {
+        await using var consumer = new KafkaConsumer<string, string>(
+            new ConsumerOptions
+            {
+                BootstrapServers = ["localhost:9092"],
+                OffsetCommitMode = OffsetCommitMode.Auto,
+                QueuedMinMessages = 1,
+                Interceptors = [new ReplaceCoordinates()]
+            },
+            Dekaf.Serialization.Serializers.String,
+            new FailOnValue(6, () => throw new InvalidOperationException("value cannot be read")));
+        SetInitialized(consumer);
+        EnqueueBufferedFetches(consumer, [BufferedFetch(0, 10, 4), BufferedFetch(1, 20, 4)]);
+        int returned = 0;
+
+        // The first batch returns partition 0 offsets 10-12. The second reads partition 0 offset 13
+        // and partition 1 offset 20, then fails at partition 1 offset 21.
+        await Assert.That(async () =>
+        {
+            await foreach (IReadOnlyList<ConsumeResult<string, string>> batch in consumer.ConsumeAsync().Batch(3))
+            {
+                returned++;
+                await Assert.That(batch[0].Offset).IsEqualTo(0L);
+            }
+        }).Throws<Exception>();
+
+        await Assert.That(returned).IsEqualTo(1);
+        await Assert.That(consumer.GetPosition(new TopicPartition(Topic, 0))).IsEqualTo(13L);
+        await Assert.That(consumer.GetPosition(new TopicPartition(Topic, 1))).IsEqualTo(20L);
+        await Assert.That(GetFetchPositions(consumer)[new TopicPartition(Topic, 0)]).IsEqualTo(13L);
+        await Assert.That(GetFetchPositions(consumer)[new TopicPartition(Topic, 1)]).IsEqualTo(20L);
+        consumer.StageExplicitCommitOffsetsForTesting();
+        await Assert.That(GetDirtyStoredOffsets(consumer)[new TopicPartition(Topic, 0)]).IsEqualTo(13L);
+        await Assert.That(GetDirtyStoredOffsets(consumer).ContainsKey(new TopicPartition(Topic, 1))).IsFalse();
+    }
+
+    private sealed class ReplaceCoordinates : IConsumerInterceptor<string, string>
+    {
+        public ConsumeResult<string, string> OnConsume(ConsumeResult<string, string> result)
+        {
+            return new ConsumeResult<string, string>(
+                topic: "replaced",
+                partition: 7,
+                offset: 0,
+                keyData: default,
+                isKeyNull: true,
+                valueData: default,
+                isValueNull: true,
+                headers: null,
+                timestampMs: 0,
+                timestampType: TimestampType.CreateTime,
+                leaderEpoch: null,
+                keyDeserializer: null,
+                valueDeserializer: null);
+        }
+
+        public void OnCommit(IReadOnlyList<TopicPartitionOffset> offsets)
+        {
+        }
+    }
+
+    private static void FailFill(CancellationTokenSource cancellation, bool cancel)
+    {
+        if (cancel)
+        {
+            cancellation.Cancel();
+            cancellation.Token.ThrowIfCancellationRequested();
+        }
+
+        throw new InvalidOperationException("value cannot be read");
+    }
+
+    private static KafkaConsumer<string, string> CreateFailingFillConsumer(
+        OffsetCommitMode commitMode, int failOnCall, Action fail, params PendingFetchData[] fetches)
+    {
+        KafkaConsumer<string, string> consumer = CreateInitializedConsumer(commitMode, new FailOnValue(failOnCall, fail));
+        EnqueueBufferedFetches(consumer, fetches);
+        return consumer;
+    }
+
+    private sealed class FailOnValue(int failOnCall, Action fail) : Dekaf.Serialization.IDeserializer<string>
+    {
+        private int _calls;
+
+        public string Deserialize(ReadOnlyMemory<byte> data, Dekaf.Serialization.SerializationContext context)
+        {
+            if (++_calls == failOnCall)
+            {
+                fail();
+            }
+
+            return "value";
+        }
+    }
+
+    [Test]
     public async Task BufferedBatch_FilteredRecords_DoNotProveBufferedPrefix()
     {
         await using var consumer = new KafkaConsumer<string, string>(new ConsumerOptions
@@ -369,6 +605,12 @@ public sealed partial class OffsetStoreTimingTests
     private static KafkaConsumer<string, string> CreateBufferedBatchConsumer(params PendingFetchData[] fetches)
     {
         KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto);
+        EnqueueBufferedFetches(consumer, fetches);
+        return consumer;
+    }
+
+    private static void EnqueueBufferedFetches(KafkaConsumer<string, string> consumer, PendingFetchData[] fetches)
+    {
         consumer.Assign(fetches.Select(fetch => fetch.TopicPartition).Distinct().ToArray());
         foreach (PendingFetchData fetch in fetches)
         {
@@ -377,6 +619,5 @@ public sealed partial class OffsetStoreTimingTests
         }
 
         MarkManualAssignmentCurrent(consumer);
-        return consumer;
     }
 }

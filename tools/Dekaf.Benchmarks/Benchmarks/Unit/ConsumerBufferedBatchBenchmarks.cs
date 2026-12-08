@@ -21,6 +21,7 @@ public class ConsumerBufferedBatchBenchmarks
     private const int MessageCount = RecordsPerFetch * FetchCount;
     private const int SingleRecordFetchCount = 1024;
     private KafkaConsumer<Ignore, ReadOnlyMemory<byte>> _consumer = null!;
+    private KafkaConsumer<Ignore, ReadOnlyMemory<byte>> _interceptedConsumer = null!;
     private Record[][] _records = null!;
     private Record[] _singleRecord = null!;
     private Action<PendingFetchData> _enqueuePendingFetch = null!;
@@ -32,7 +33,7 @@ public class ConsumerBufferedBatchBenchmarks
     }
 
     [GlobalSetup]
-    public void Setup()
+    public async Task Setup()
     {
         if (MessageCount % KafkaConsumer<Ignore, ReadOnlyMemory<byte>>.PollRefreshRecordInterval == 0
             || MessageCount % BatchSize != 0)
@@ -47,26 +48,41 @@ public class ConsumerBufferedBatchBenchmarks
             _records[0][i] = new Record { OffsetDelta = i, IsKeyNull = true, Value = payload };
         }
 
-        _consumer = new KafkaConsumer<Ignore, ReadOnlyMemory<byte>>(new ConsumerOptions
-        {
-            BootstrapServers = ["localhost:9092"],
-            OffsetCommitMode = OffsetCommitMode.Auto,
-            QueuedMinMessages = 1
-        }, Serializers.Ignore, Serializers.RawBytes);
-        BufferedConsumerHarness.InitializeForBufferedFastPath(_consumer, Topic, 0);
+        var interceptor = new PassThroughInterceptor();
+        _consumer = CreateConsumer();
+        _interceptedConsumer = CreateConsumer(interceptor);
 
         _singleRecord = [_records[0][0]];
         _enqueuePendingFetch = _consumer.GetType()
             .GetMethod("EnqueuePendingFetch", BindingFlags.Instance | BindingFlags.NonPublic)!
             .CreateDelegate<Action<PendingFetchData>>(_consumer);
+
+        if (await InterceptedBufferedBatches().ConfigureAwait(false) != MessageCount || interceptor.Calls != MessageCount)
+        {
+            throw new InvalidOperationException("The interceptor must run once per delivered record.");
+        }
     }
 
-    private void Seed()
+    private static KafkaConsumer<Ignore, ReadOnlyMemory<byte>> CreateConsumer(params IConsumerInterceptor<Ignore, ReadOnlyMemory<byte>>[] interceptors)
     {
-        BufferedConsumerHarness.DrainPendingFetches(_consumer);
+        var consumer = new KafkaConsumer<Ignore, ReadOnlyMemory<byte>>(new ConsumerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            OffsetCommitMode = OffsetCommitMode.Auto,
+            Interceptors = interceptors.Length == 0 ? null : interceptors,
+            QueuedMinMessages = 1
+        }, Serializers.Ignore, Serializers.RawBytes);
+        BufferedConsumerHarness.InitializeForBufferedFastPath(consumer, Topic, 0);
+
+        return consumer;
+    }
+
+    private void Seed(KafkaConsumer<Ignore, ReadOnlyMemory<byte>> consumer)
+    {
+        BufferedConsumerHarness.DrainPendingFetches(consumer);
         for (int i = 0; i < FetchCount; i++)
         {
-            BufferedConsumerHarness.AppendPendingFetch(_consumer, Topic, 0, _records, 1,
+            BufferedConsumerHarness.AppendPendingFetch(consumer, Topic, 0, _records, 1,
                 RecordsPerFetch, (long)i * RecordsPerFetch);
         }
     }
@@ -74,7 +90,7 @@ public class ConsumerBufferedBatchBenchmarks
     [Benchmark(OperationsPerInvoke = MessageCount)]
     public async Task<int> Records()
     {
-        Seed();
+        Seed(_consumer);
         using var cancellation = new CancellationTokenSource();
         int count = 0;
         await foreach (ConsumeResult<Ignore, ReadOnlyMemory<byte>> record in _consumer.ConsumeAsync(cancellation.Token).ConfigureAwait(false))
@@ -89,14 +105,26 @@ public class ConsumerBufferedBatchBenchmarks
     }
 
     [Benchmark(OperationsPerInvoke = MessageCount)]
-    public async Task<int> BufferedBatches()
+    public Task<int> BufferedBatches()
     {
-        Seed();
+        return ConsumeBufferedBatches(_consumer);
+    }
+
+    /// <summary>An interceptor makes the consumer track where each fetch starts in a batch.</summary>
+    [Benchmark(OperationsPerInvoke = MessageCount)]
+    public Task<int> InterceptedBufferedBatches()
+    {
+        return ConsumeBufferedBatches(_interceptedConsumer);
+    }
+
+    private async Task<int> ConsumeBufferedBatches(KafkaConsumer<Ignore, ReadOnlyMemory<byte>> consumer)
+    {
+        Seed(consumer);
         using var cancellation = new CancellationTokenSource();
         int count = 0;
         // MessageCount is divisible by both batch sizes, so the final pull proves the
         // last batch and cancellation stops before another broker fetch.
-        await foreach (IReadOnlyList<ConsumeResult<Ignore, ReadOnlyMemory<byte>>> batch in _consumer.ConsumeAsync(cancellation.Token).Batch(BatchSize).ConfigureAwait(false))
+        await foreach (IReadOnlyList<ConsumeResult<Ignore, ReadOnlyMemory<byte>>> batch in consumer.ConsumeAsync(cancellation.Token).Batch(BatchSize).ConfigureAwait(false))
         {
             count += batch.Count;
             if (count == MessageCount)
@@ -141,6 +169,23 @@ public class ConsumerBufferedBatchBenchmarks
     public async Task Cleanup()
     {
         BufferedConsumerHarness.DrainPendingFetches(_consumer);
+        BufferedConsumerHarness.DrainPendingFetches(_interceptedConsumer);
         await _consumer.DisposeAsync().ConfigureAwait(false);
+        await _interceptedConsumer.DisposeAsync().ConfigureAwait(false);
+    }
+
+    private sealed class PassThroughInterceptor : IConsumerInterceptor<Ignore, ReadOnlyMemory<byte>>
+    {
+        public long Calls;
+
+        public ConsumeResult<Ignore, ReadOnlyMemory<byte>> OnConsume(ConsumeResult<Ignore, ReadOnlyMemory<byte>> result)
+        {
+            Calls++;
+            return result;
+        }
+
+        public void OnCommit(IReadOnlyList<TopicPartitionOffset> offsets)
+        {
+        }
     }
 }

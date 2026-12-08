@@ -48,13 +48,16 @@ public sealed partial class KafkaConsumer<TKey, TValue>
 
             proof = _bufferedBatchProof ?? new BufferedBatchProof();
             proof.PreserveForExplicitCommit();
+            proof.ClearReplacedPositions();
+            proof.ClearFillStarts();
             proof.Active = true;
             _bufferedBatchProof = proof;
         }
 
+        var batch = new List<ConsumeResult<TKey, TValue>>(batchSize);
+        bool filling = true;
         try
         {
-            var batch = new List<ConsumeResult<TKey, TValue>>(batchSize);
             await foreach (ConsumeResult<TKey, TValue> record in SelectConsumeCore<BufferedBatchProofMode>(cancellationToken).ConfigureAwait(false))
             {
                 batch.Add(record);
@@ -63,24 +66,193 @@ public sealed partial class KafkaConsumer<TKey, TValue>
                     continue;
                 }
 
+                filling = false;
                 yield return batch;
                 ProveBufferedBatch();
                 batch = new List<ConsumeResult<TKey, TValue>>(batchSize);
+                proof.ClearFillStarts();
+                filling = true;
             }
 
             if (batch.Count > 0)
             {
+                filling = false;
                 yield return batch;
                 ProveBufferedBatch();
             }
         }
         finally
         {
-            // Retain the last window for an explicit CommitAsync after a break. Close
+            // Retain the last returned window for an explicit CommitAsync after a break. Close
             // and auto-commit never vouch for these unprocessed offsets.
             lock (_coordinatorRevokedPartitionsPendingFetchClearLock)
             {
-                proof.Active = false;
+                try
+                {
+                    if (filling && batch.Count > 0)
+                    {
+                        RewindUnreturnedBatchLocked(proof, batch);
+                    }
+                }
+                finally
+                {
+                    proof.Active = false;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Moves each partition back to its first record in a batch that was cancelled or failed while
+    /// it was being filled. The application never received those records, so neither an explicit
+    /// commit nor a later read may pass them. Runs only when a fill fails. Caller holds
+    /// <c>_coordinatorRevokedPartitionsPendingFetchClearLock</c>.
+    /// </summary>
+    private void RewindUnreturnedBatchLocked(BufferedBatchProof proof, List<ConsumeResult<TKey, TValue>> batch)
+    {
+        // OnDelivery stages each record as it is read: at-most-once, also for an unreturned batch.
+        if (EagerOffsetStore || Volatile.Read(ref _consumerDisposed) != 0 || Volatile.Read(ref _closed) != 0)
+        {
+            return;
+        }
+
+        var firstOffsets = new Dictionary<TopicPartition, long>();
+        if (_interceptors is not null)
+        {
+            // An interceptor can return a result with other coordinates than the broker's record.
+            foreach (BufferedBatchFillStart start in proof.FillStarts)
+            {
+                AddRewindOffset(proof, firstOffsets, start.Partition, start.Offset, start.FetchGeneration);
+            }
+        }
+        else
+        {
+            foreach (ConsumeResult<TKey, TValue> record in batch)
+            {
+                if (!record.IsPartitionEof)
+                {
+                    AddRewindOffset(
+                        proof,
+                        firstOffsets,
+                        new TopicPartition(record.Topic, record.Partition),
+                        record.Offset,
+                        record.ResolveFetchGeneration());
+                }
+            }
+        }
+
+        // Bring the positions up to date with every delivered record before they are compared.
+        FlushDeliveredPositions(_pendingFetches, firstOffsets);
+        FlushDeliveredPositions(_pausedPendingFetches, firstOffsets);
+
+        var rewinds = new HashSet<TopicPartition>();
+        foreach ((TopicPartition partition, long firstOffset) in firstOffsets)
+        {
+            // A log truncation can already have moved the position to or below the first record.
+            if (!_positions.TryGetValue(partition, out long position) || position > firstOffset)
+            {
+                rewinds.Add(partition);
+            }
+        }
+
+        if (rewinds.Count == 0)
+        {
+            return;
+        }
+
+        // A truncation that is staged but not applied yet still bounds the rewound position.
+        ClearFetchBufferForRewindLocked(rewinds, preserveDivergingEpochResets: true);
+        foreach (TopicPartition partition in rewinds)
+        {
+            long firstOffset = firstOffsets[partition];
+            ClearLastConsumedLeaderEpoch(partition);
+            _positions[partition] = firstOffset;
+            SetFetchPosition(partition, firstOffset);
+            _eofEmitted.TryRemove(partition, out _);
+        }
+    }
+
+    private void AddRewindOffset(
+        BufferedBatchProof proof,
+        Dictionary<TopicPartition, long> firstOffsets,
+        TopicPartition partition,
+        long offset,
+        long fetchGeneration)
+    {
+        if (!IsCurrentlyAssigned(partition) || proof.WasPositionReplacedSince(partition, fetchGeneration))
+        {
+            return;
+        }
+
+        if (!firstOffsets.TryGetValue(partition, out long firstOffset) || offset < firstOffset)
+        {
+            firstOffsets[partition] = offset;
+        }
+    }
+
+    /// <summary>
+    /// Keeps the broker coordinates of the first record that each fetch adds to a batch. Called per
+    /// record, but only with interceptors, and adds at most one entry per fetch and batch.
+    /// </summary>
+    private void TrackInterceptedFillStart(PendingFetchData pending, long offset)
+    {
+        if (_bufferedBatchProof is { Active: true, FillStartTracked: false } proof)
+        {
+            proof.TrackFillStart(pending, offset);
+        }
+    }
+
+    private void FlushDeliveredPositions(Queue<PendingFetchData> fetches, Dictionary<TopicPartition, long> partitions)
+    {
+        foreach (PendingFetchData pending in fetches)
+        {
+            if (pending.LastYieldedOffset >= 0 && partitions.ContainsKey(pending.TopicPartition))
+            {
+                FlushConsumedPositions(pending);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Discards the partitions' fetched records for a rewind to a record that was not delivered.
+    /// Unlike a seek, this keeps the returned batches of earlier streams for an explicit commit:
+    /// they are all below the rewound position.
+    /// </summary>
+    private void ClearFetchBufferForRewindLocked(
+        HashSet<TopicPartition> partitions,
+        bool preserveDivergingEpochResets = false)
+    {
+        BufferedBatchProof? proof = _bufferedBatchProof;
+        if (proof is not null)
+        {
+            proof.KeepCommitPositions = true;
+        }
+
+        try
+        {
+            ClearFetchBufferForPartitions(partitions, preserveDivergingEpochResets: preserveDivergingEpochResets);
+        }
+        finally
+        {
+            if (proof is not null)
+            {
+                proof.KeepCommitPositions = false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Records that a seek, an assignment or ownership change, or a topic recreation decides where
+    /// the partition continues, so a failed fill does not rewind to a record read before it.
+    /// Control plane.
+    /// </summary>
+    private void MarkBufferedBatchPositionReplaced(TopicPartition partition)
+    {
+        lock (_coordinatorRevokedPartitionsPendingFetchClearLock)
+        {
+            if (_bufferedBatchProof is { Active: true } proof)
+            {
+                proof.MarkPositionReplaced(partition);
             }
         }
     }
@@ -93,6 +265,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
             {
                 proof.Pending = pending;
                 proof.HeaderGeneration = pending.HeaderGeneration;
+                proof.FillStartTracked = false;
                 return proof.Positions.ContainsKey(pending.TopicPartition)
                     || HasUnprovenCommitPosition(proof, pending.TopicPartition);
             }
@@ -228,11 +401,24 @@ public sealed partial class KafkaConsumer<TKey, TValue>
     private readonly record struct BufferedBatchPosition(
         long NextOffset, int LeaderEpoch, long Ownership, PendingFetchData Pending, int HeaderGeneration);
 
+    private readonly record struct BufferedBatchFillStart(TopicPartition Partition, long Offset, long FetchGeneration);
+
     private sealed class BufferedBatchProof
     {
         public bool Active = true;
         public PendingFetchData? Pending;
         public int HeaderGeneration;
+        public bool KeepCommitPositions;
+
+        // Used only with interceptors, by the thread that reads records. The list is reused.
+        public bool FillStartTracked;
+        public readonly List<BufferedBatchFillStart> FillStarts = [];
+
+        // Fetch generations are ordered, so they tell whether a record was read before or after
+        // its partition's position was replaced. Only control-plane operations write these.
+        private readonly Dictionary<TopicPartition, long> _replacedPositions = new();
+        private long _allPositionsReplaced;
+
         public Dictionary<TopicPartition, BufferedBatchPosition> Positions
         {
             get;
@@ -253,10 +439,50 @@ public sealed partial class KafkaConsumer<TKey, TValue>
             Pending = null;
         }
 
+        public void TrackFillStart(PendingFetchData pending, long offset)
+        {
+            pending.TryGetFetchGeneration(pending.HeaderGeneration, out long fetchGeneration);
+            FillStarts.Add(new BufferedBatchFillStart(pending.TopicPartition, offset, fetchGeneration));
+            FillStartTracked = true;
+        }
+
+        public void ClearFillStarts()
+        {
+            FillStarts.Clear();
+            FillStartTracked = false;
+        }
+
+        public void MarkPositionReplaced(TopicPartition partition)
+        {
+            _replacedPositions[partition] = PendingFetchData.NextFetchGeneration();
+        }
+
+        public void MarkAllPositionsReplaced()
+        {
+            _allPositionsReplaced = PendingFetchData.NextFetchGeneration();
+        }
+
+        public void ClearReplacedPositions()
+        {
+            _replacedPositions.Clear();
+            _allPositionsReplaced = 0;
+        }
+
+        // Generation 0 (unknown) is older than any replacement.
+        public bool WasPositionReplacedSince(TopicPartition partition, long fetchGeneration)
+        {
+            return fetchGeneration < _allPositionsReplaced
+                || (_replacedPositions.TryGetValue(partition, out long replaced) && fetchGeneration < replaced);
+        }
+
         public void Invalidate(TopicPartition partition)
         {
             Positions.Remove(partition);
-            CommitPositions.Remove(partition);
+            if (!KeepCommitPositions)
+            {
+                CommitPositions.Remove(partition);
+            }
+
             if (Pending is { } pending && pending.TopicPartition.Equals(partition))
             {
                 Pending = null;
@@ -268,6 +494,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
             Positions.Clear();
             CommitPositions.Clear();
             Pending = null;
+            MarkAllPositionsReplaced();
         }
     }
 }
