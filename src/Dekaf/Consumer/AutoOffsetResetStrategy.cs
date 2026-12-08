@@ -4,15 +4,21 @@ namespace Dekaf.Consumer;
 
 internal static class AutoOffsetResetStrategy
 {
+    /// <summary>The policy for a partition without a position. Partitions added to a topic later can have their own.</summary>
+    public static AutoOffsetReset GetPolicy(ConsumerOptions options, bool isNewPartition)
+    {
+        return isNewPartition && options.AutoOffsetResetNewPartitions is { } newPartitionPolicy
+            ? newPartitionPolicy
+            : options.AutoOffsetReset;
+    }
+
     public static long GetListOffsetsTimestamp(
         ConsumerOptions options,
         DateTimeOffset now,
         TopicPartition? partition = null,
         bool isNewPartition = false)
     {
-        AutoOffsetReset policy = isNewPartition && options.AutoOffsetResetNewPartitions is { } newPartitionPolicy
-            ? newPartitionPolicy
-            : options.AutoOffsetReset;
+        AutoOffsetReset policy = GetPolicy(options, isNewPartition);
         TimeSpan? duration = isNewPartition && options.AutoOffsetResetNewPartitions is not null
             ? options.AutoOffsetResetNewPartitionsDuration
             : options.AutoOffsetResetDuration;

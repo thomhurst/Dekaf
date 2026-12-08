@@ -3571,7 +3571,8 @@ public sealed partial class ConsumerAssignmentFastPathTests
         IRebalanceListener? rebalanceListener = null,
         IConsumerAwareRebalanceListener? consumerAwareRebalanceListener = null,
         IRebalanceListener[]? additionalRebalanceListeners = null,
-        bool enableAutoOffsetStore = true)
+        bool enableAutoOffsetStore = true,
+        Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null)
     {
         return new KafkaConsumer<string, string>(
             new ConsumerOptions
@@ -3596,7 +3597,8 @@ public sealed partial class ConsumerAssignmentFastPathTests
             Serializers.String,
             Serializers.String,
             connectionPool,
-            metadataManager);
+            metadataManager,
+            loggerFactory: loggerFactory);
     }
 
     private static MetadataManager CreateMetadataManager(IConnectionPool connectionPool)

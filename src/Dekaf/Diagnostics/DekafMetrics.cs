@@ -208,6 +208,28 @@ internal static class DekafMetrics
             unit: "{error}",
             description: "Number of record batches that failed protocol parsing.");
 
+    internal static readonly Counter<long> ConsumerOffsetResets =
+        DekafDiagnostics.Meter.CreateCounter<long>(
+            "dekaf.consumer.offset_resets",
+            unit: "{reset}",
+            description: "Times the consumer moved a partition to a position that no commit or seek chose.");
+
+    /// <summary>
+    /// Records an applied offset reset. A throwing listener must not escape: the position has
+    /// already changed, and the caller still has other partitions to position.
+    /// </summary>
+    internal static void RecordConsumerOffsetReset(System.Diagnostics.TagList tags)
+    {
+        try
+        {
+            ConsumerOffsetResets.Add(1, tags);
+        }
+        catch
+        {
+            // Dropping a telemetry sample is the correct trade.
+        }
+    }
+
     // Consumer lag — single static gauge with shared callback registry.
     // Each KafkaConsumer instance registers/unregisters its callback, avoiding
     // duplicate instrument registration and ensuring disposed consumers stop reporting.

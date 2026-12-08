@@ -12,6 +12,41 @@ namespace Dekaf.Tests.Unit.Consumer;
 public sealed partial class ConsumerRackAwarenessTests
 {
     [Test]
+    [Arguments(AutoOffsetReset.Earliest, "earliest", false)]
+    [Arguments(AutoOffsetReset.Latest, "latest", false)]
+    [Arguments(AutoOffsetReset.None, null, false)]
+    [Arguments(AutoOffsetReset.Earliest, "earliest", true)]
+    [Arguments(AutoOffsetReset.Latest, "latest", true)]
+    [Arguments(AutoOffsetReset.None, null, true)]
+    public async Task OffsetOutOfRange_CountsTheReset(AutoOffsetReset reset, string? policyTag, bool prefetch)
+    {
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection leader = Substitute.For<IKafkaConnection>();
+        leader.SendAsync<FetchRequest, FetchResponse>(
+                Arg.Any<FetchRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<FetchResponse>(CreateFetchResponse(-1, ErrorCode.OffsetOutOfRange)));
+        pool.GetConnectionByIndexAsync(1, 0, Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<IKafkaConnection>(leader));
+        await using Dekaf.Metadata.MetadataManager metadata = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadata, "rack-a", reset);
+        consumer.Assign(s_partition);
+        SetInitialFetchPosition(consumer, 42);
+        using var recorder = new OffsetResetRecorder();
+
+        if (reset == AutoOffsetReset.None)
+        {
+            await Assert.That(async () => await InvokeReplicaFetchAsync(consumer, 1, prefetch)).Throws<KafkaException>();
+            await Assert.That(recorder.Resets).IsEmpty();
+            return;
+        }
+
+        await InvokeReplicaFetchAsync(consumer, 1, prefetch);
+
+        await Assert.That(recorder.Resets).IsEquivalentTo(
+            [new OffsetReset(Topic, "0", Group: null, "out_of_range", policyTag)]);
+    }
+
+    [Test]
     [Arguments(false, 0)]
     [Arguments(true, 0)]
     [Arguments(false, 1)]

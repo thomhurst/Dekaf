@@ -147,6 +147,7 @@ Dekaf-specific instruments live under the `dekaf.*` prefix — the `messaging.*`
 | `dekaf.consumer.rebalance.duration` | Consumer group rebalance duration (Histogram, `s`) |
 | `dekaf.consumer.fetch.duration` | Fetch request round-trip time per broker (Histogram, `s`) |
 | `dekaf.consumer.batch.parse.errors` | Record batches that failed protocol parsing |
+| `dekaf.consumer.offset_resets` | Times a partition moved to a position that no commit or seek chose (Counter). See [Offset resets](#offset-resets) |
 | `dekaf.consumer.fetch_buffer.used_bytes` / `free_bytes` | Fetch response memory reserved vs available |
 | `dekaf.consumer.fetch_buffer.depleted_percent` / `depleted_duration` | Time spent waiting for fetch response memory |
 
@@ -177,6 +178,20 @@ These gauges explain why a partition's lag grows: whether fetched records wait f
 | `7` | Stopping | Fetching stopped until the consumer drops records buffered before a revocation or seek | `stopping` |
 
 To find a stuck partition, alert when `fetch_state` is neither `1` nor `2` for several minutes. When the lag grows while `fetch_state` is `1` and `buffered_records` stays above zero, the handler is the bottleneck.
+
+#### Offset resets
+
+A reset makes the consumer read records again (`earliest`) or skip them (`latest`). `dekaf.consumer.offset_resets` counts each one when the new position is applied. It has the same tags as `dekaf.consumer.lag` (`messaging.destination.name`, `messaging.destination.partition.id` and `messaging.consumer.group.name`), plus:
+
+| Tag | Value | Meaning |
+|-----|-------|---------|
+| `dekaf.offset_reset.reason` | `no_committed_offset` | The partition was assigned and has no committed offset: a new group, an expired offset, or a consumer without a group |
+| | `out_of_range` | The broker no longer has, or never had, the offset to fetch |
+| | `log_truncation` | The log was truncated after a leader change. The consumer resumes from the end offset the broker reports |
+| | `topic_recreated` | The topic was deleted and created again |
+| `dekaf.offset_reset.policy` | `earliest`, `latest`, `by_duration` | The `AutoOffsetReset` policy that chose the position, or the `AutoOffsetResetNewPartitions` policy for a partition added to the topic later. Not set for `log_truncation`, which uses no policy |
+
+The first start of a new group counts one `no_committed_offset` per partition. For a group that has committed before, the same reason means its offsets were lost, for example because they expired while the group was stopped. With `AutoOffsetReset.None` nothing is counted, because the consumer throws instead of resetting.
 
 All observable gauges are registered per client instance and stop reporting when the client is disposed.
 
