@@ -323,3 +323,5 @@ try {
 finally { Remove-Item -LiteralPath $checkoutRoot -Recurse -Force -ErrorAction SilentlyContinue }
 
 Write-Host 'Issue/PR loop survey, fingerprint and checkout tests passed.'
+# The failed fetch above leaves a nonzero $LASTEXITCODE, which GitHub Actions would report as a failed step.
+exit 0
