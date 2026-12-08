@@ -37,6 +37,34 @@ NON_STEADY_STATE = re.compile(r'IterationSetup|IterationCleanup|InvocationCount|
 CLASS_DECLARATION = re.compile(r'^\s*public\s+(?:sealed\s+)?(?:partial\s+)?class\s+(\w+Benchmarks?)\b', re.M)
 COMMENT = re.compile(r'//[^\n]*|/\*.*?\*/', re.S)
 
+# C# tokens that can hide or contain comment markers, for without_comments. Anything that matches no
+# alternative, such as an interpolated string with nested verbatim strings, makes the file uncertain.
+NEWLINES = r'\r\n\x85\u2028\u2029'
+BLANK = rf'[^\S{NEWLINES}]'
+STRING = rf'"(?!"")(?:[^"\\{NEWLINES}]|\\[^{NEWLINES}])*"(?!")'
+CHARACTER = rf"'(?:[^'\\{NEWLINES}]|\\[^{NEWLINES}])+'"
+HOLE = rf'\{{(?:[^"\'{{}}\\/@${NEWLINES}]|/(?![/*])|{STRING}|{CHARACTER})+\}}'
+CSHARP_TOKEN = re.compile(rf'''
+    (?P<comment> //[^{NEWLINES}]* | /\*.*?\*/ )
+  | (?<![^{NEWLINES}]){BLANK}*\#[^{NEWLINES}]*                              # preprocessor directive, kept whole
+  | @"(?:[^"]|"")*"(?!")                                                  # verbatim string
+  | (?P<raw>"{{3,}})(?!").*?(?<!")(?P=raw)(?!")                             # raw string
+  | (?:\$@|@\$)"[^"]*"(?!")                                               # interpolated verbatim string without quotes
+  | \$+(?P<interpolated>"{{3,}})[^"]+(?P=interpolated)(?!")                # interpolated raw string without quotes
+  | \$"(?!"")(?:[^"{{}}\\{NEWLINES}]|\\[^{NEWLINES}]|\{{\{{|\}}\}}|{HOLE})*"(?!")
+  | {STRING} | {CHARACTER}
+  | [{NEWLINES}] | [^"'$/@{NEWLINES}]+ | /(?![/*]) | @(?![$"])
+''', re.S | re.X)
+DIRECTIVE_INSIDE = re.compile(rf'[{NEWLINES}]{BLANK}*#')
+# without_comments replaces each comment with NUL, then removes it with the layout that only it needed.
+REMOVED = rf'\0(?:{BLANK}|\0)*'
+COMMENT_LAYOUT = (
+    (re.compile(rf'(?<![^{NEWLINES}]){BLANK}*{REMOVED}(?:\r\n|[{NEWLINES}]|\Z)'), ''),  # lines that hold only comments
+    (re.compile(rf'((?:(?<![^{NEWLINES}])|[(\[]){BLANK}*){REMOVED}'), r'\1'),  # first on a line or in brackets
+    (re.compile(rf'{BLANK}*{REMOVED}(?=[)\],;{NEWLINES}]|\Z)'), ''),  # last on a line or before punctuation
+    (re.compile(rf'{BLANK}*{REMOVED}'), ' '),
+)
+
 # Only product code on the per-message/per-batch path selects classes by path. Control-plane code
 # (Admin, Metadata, Streams, builders, *Options.cs, Dekaf.Testing, optional integrations) measures nothing unless
 # the PR touches a fixture. Fixture classes the PR adds or edits always run, so any other component
@@ -102,23 +130,64 @@ def fixture_classes(root):
     return classes
 
 
-def select(changed_files, root='.', fixtures=None):
-    """Sentinels for any hot-path change, component classes by directory, and every touched fixture class."""
+def classes_for(path, root):
+    """Benchmark classes that a change to one file selects by its path."""
+    if path.startswith(UNIT_FIXTURES) and path.endswith('.cs'):
+        file = Path(root) / path
+        return set(classes_in(file.read_text(encoding='utf-8-sig'))) if file.exists() else set()
+    if path.startswith(HOT_PATHS) and path.endswith(('.cs', '.proto')) and not path.endswith('Options.cs') \
+            or path in BUILD_INPUTS:
+        return set(SENTINELS).union(*(classes for prefix, classes in COMPONENTS.items() if path.startswith(prefix)))
+    return set()
+
+
+def without_comments(source):
+    """C# source with comments and the lines they filled removed; None when that is uncertain.
+
+    Text in an inactive #if branch is not tokenized by the compiler, so a comment or string that
+    seems to start there could hide active code after the branch. Any token that spans a
+    directive line is therefore uncertain."""
+    if '\0' in source:
+        return None
+    parts, position = [], 0
+    while position < len(source):
+        token = CSHARP_TOKEN.match(source, position)
+        if token is None or DIRECTIVE_INSIDE.search(token.group()):
+            return None
+        parts.append('\0' if token['comment'] else token.group())
+        position = token.end()
+    code = ''.join(parts)
+    for pattern, replacement in COMMENT_LAYOUT:
+        code = pattern.sub(replacement, code)
+    return code
+
+
+def only_comments_changed(base, head, path):
+    """True when a C# file exists in both revisions and certainly differs only in comments."""
+    versions = []
+    for revision in (base, head):
+        try:
+            # Bytes, because text mode would translate line endings inside string literals.
+            source = subprocess.check_output(['git', 'show', f'{revision}:{path}'], stderr=subprocess.DEVNULL)
+            versions.append(without_comments(source.decode('utf-8-sig')))
+        except (subprocess.CalledProcessError, UnicodeDecodeError):
+            return False
+    return versions[0] is not None and versions[0] == versions[1]
+
+
+def select(changed_files, root='.', fixtures=None, comments_only=lambda path: False):
+    """Sentinels for any hot-path change, component classes by directory, and every touched fixture class.
+
+    comments_only: tells whether a changed C# file differs only in comments, so it selects nothing."""
     fixtures = fixture_classes(root) if fixtures is None else fixtures
-    wanted = set()
+    wanted, selected, skipped = set(), [], []
     for path in changed_files:
         path = path.replace('\\', '/')
-        if path.startswith(UNIT_FIXTURES) and path.endswith('.cs'):
-            file = Path(root) / path
-            if file.exists():
-                wanted.update(classes_in(file.read_text(encoding='utf-8-sig')))
-        elif path.startswith(HOT_PATHS) and path.endswith(('.cs', '.proto')) and not path.endswith('Options.cs') \
-                or path in BUILD_INPUTS:
-            wanted.update(SENTINELS)
-            for prefix, classes in COMPONENTS.items():
-                if path.startswith(prefix):
-                    wanted.update(classes)
-    selected, skipped = [], []
+        classes = classes_for(path, root)
+        if classes and path.endswith('.cs') and comments_only(path):
+            skipped.append({'name': path, 'reason': 'only comments changed'})
+        else:
+            wanted.update(classes)
     for name in sorted(wanted):
         fixture = fixtures.get(name)
         if fixture is None:
@@ -414,7 +483,8 @@ def main(argv=None):
 
     if args.command == 'select':
         selection = explicit_selection(args.filters.split()) if args.filters.split() \
-            else select(changed_files(args.base, args.head), args.root)
+            else select(changed_files(args.base, args.head), args.root,
+                        comments_only=lambda path: only_comments_changed(args.base, args.head, path))
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(selection, indent=2) + '\n', encoding='utf-8')
         if args.github_output:

@@ -161,6 +161,121 @@ class SelectionTests(unittest.TestCase):
             self.assertEqual(set(), gate.changed_fixture_types('base', 'head'))
 
 
+class CommentOnlyTests(unittest.TestCase):
+    path = 'src/Dekaf/Consumer/Example.cs'
+
+    def assert_same(self, before, after):
+        self.assertIsNotNone(gate.without_comments(before))
+        self.assertEqual(gate.without_comments(before), gate.without_comments(after))
+
+    def assert_measured(self, before, after):
+        stripped = gate.without_comments(before)
+        self.assertTrue(stripped is None or stripped != gate.without_comments(after))
+
+    def test_comment_edits_leave_the_same_code(self):
+        for before, after in (
+                ('/// <summary>Old.</summary>\nint a;\n', '/// <summary>New.</summary>\n/// <remarks>More.</remarks>\nint a;\n'),
+                ('int a;\nint b;\n', 'int a;\n    // added\nint b; // trailing\n// last line'),
+                ('int a;\r\nint b;\r\n', 'int a;\r\n/* one\r\n   two */\r\nint b;\r\n'),
+                ('M(x, true);\n', 'M(/* first */ x, /* keep */ true /* last */);\n'),
+                ('var s = "//"; // a "quoted\n', 'var s = "//"; // it\'s\n'),
+                ('#if DEBUG\nint a; // x\n#endif\n', '#if DEBUG\nint a;\n#endif\n// y\n'),
+                ('    a();\n', '    /* why */ a();\n'),
+                ('a = b;\n', 'a /* why */ = b;\n')):
+            with self.subTest(after=after):
+                self.assert_same(before, after)
+
+    def test_comment_markers_inside_literals_are_code(self):
+        for literal in ('"http://{}"', '"/* {} */"', r'"\\" + "// {}"', r'"\"// {}"', r'@"\" + "// {}"', '@"""// {}"',
+                        '@"a\n// {}\n"', '"""a " // {}"""', '""""\n  """ // {}\n  """"', '$"{{x}}// {}"',
+                        '$"{{{{// {}"', '$"{{(a ? "}}" : "b")}} // {}"', '$@"\\// {}"', '@$"\n// {}"', '$$"""\n// {}\n"""',
+                        """'"' + "// {}\"""", """'\\'' + "// {}\""""):
+            before, after = (f'var s = {literal.format(value)};\n' for value in ('old', 'new'))
+            with self.subTest(literal=literal):
+                self.assertIsNotNone(gate.without_comments(before))
+                self.assert_measured(before, after)
+
+    def test_other_changes_are_code(self):
+        for before, after in (
+                ('int a = 1;\n', 'int a = 2;\n'),
+                ('int a = 1; // one\n', 'int a = 2; // two\n'),
+                ('a();\n', '// a();\n'),
+                ('#if DEBUG\na();\n#endif\n', '#if RELEASE\na();\n#endif\n'),
+                ('#define FAST\n', '//#define FAST\n'),
+                ('#pragma warning disable CS1 // a\n', '#pragma warning disable CS1 // b\n'),
+                ('// a\u2028b();\n', '// a\u2028c();\n'),
+                ('var s = @"a\n";\n', 'var s = @"a\r\n";\n'),
+                ('x = a + +b;\n', 'x = a ++b;\n')):
+            with self.subTest(after=after):
+                self.assert_measured(before, after)
+
+    def test_uncertain_source_is_not_stripped(self):
+        for source in ('/* never closed', 'var s = "never closed\n";', "#if NEVER\ndon't\n#endif\n",
+                       '#if NEVER\n/*\n#endif\na();\n#if NEVER\n*/\n#endif\n',
+                       '#if NEVER\n@"\n#endif\na("// x");\n#if NEVER\n"\n#endif\n',
+                       'var s = $"{F(@"\\")} // x";\n', 'var s = $"""{F("a")} // x""";\n', 'a\0b'):
+            with self.subTest(source=source):
+                self.assertIsNone(gate.without_comments(source))
+
+    def test_most_hot_path_files_can_be_compared(self):
+        files = [file for path in gate.HOT_PATHS for file in (REPO_ROOT / path).rglob('*.cs')
+                 if not {'bin', 'obj'} & set(file.parts)]
+        uncertain = [file.name for file in files if gate.without_comments(file.read_bytes().decode('utf-8-sig')) is None]
+        self.assertLess(len(uncertain), len(files) / 20, uncertain)
+
+    def select_between(self, before, after):
+        """Run the select command on two commits whose files are the given path-to-bytes mappings."""
+        with tempfile.TemporaryDirectory() as root:
+            def git(*arguments):
+                return subprocess.check_output(['git', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false',
+                                                '-c', 'core.autocrlf=false', '-C', root, *arguments], text=True).strip()
+
+            git('init', '-q')
+            unit = Path(root) / gate.UNIT_FIXTURES
+            unit.mkdir(parents=True)
+            for name in gate.SENTINELS:
+                (unit / f'{name}.cs').write_text(f'public class {name} {{ }}\n', encoding='utf-8')
+            commits = []
+            for files in (before, after):
+                for path in {*before, *after}:
+                    (Path(root) / path).unlink(missing_ok=True)
+                for path, content in files.items():
+                    file = Path(root) / path
+                    file.parent.mkdir(parents=True, exist_ok=True)
+                    file.write_bytes(content)
+                git('add', '-A')
+                git('commit', '-q', '--allow-empty', '-m', 'x')
+                commits.append(git('rev-parse', 'HEAD'))
+            output = Path(root) / 'selection.json'
+            check_output = subprocess.check_output
+            with mock.patch.object(gate.subprocess, 'check_output', lambda *a, **k: check_output(*a, cwd=root, **k)), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                gate.main(['select', '--base', commits[0], '--head', commits[1], '--root', root, '--output', str(output)])
+            return json.loads(output.read_text(encoding='utf-8'))
+
+    def test_select_command_skips_files_that_differ_only_in_comments(self):
+        fixture = gate.UNIT_FIXTURES + 'AccumulatorAppendBenchmarks.cs'
+        declaration = b'public class AccumulatorAppendBenchmarks { }\n'
+        selection = self.select_between({self.path: b'\xef\xbb\xbf/// Old.\r\nclass A;\r\n', fixture: declaration},
+                                        {self.path: b'\xef\xbb\xbf/// New.\r\n/// More.\r\nclass A;\r\n', fixture: b'// Why.\n' + declaration})
+        self.assertFalse(selection['applicable'])
+        self.assertEqual([], selection['classes'])
+        self.assertEqual([{'name': path, 'reason': 'only comments changed'} for path in (self.path, fixture)], selection['skipped'])
+
+    def test_select_command_measures_every_other_change(self):
+        source, other = b'// Old.\nclass A;\n', 'src/Dekaf/Consumer/Other.cs'
+        for name, before, after in (
+                ('edited', {self.path: source}, {self.path: b'// New.\nclass B;\n'}),
+                ('one of two edited', {self.path: source, other: source}, {self.path: b'class A;\n', other: b'class B;\n'}),
+                ('added', {}, {self.path: b'// Only a comment.\n'}),
+                ('deleted', {self.path: b'// Only a comment.\n'}, {}),
+                ('renamed', {self.path: source}, {other: source}),
+                ('not UTF-8', {self.path: b'// \xe9\nclass A;\n'}, {self.path: b'// e\nclass A;\n'})):
+            with self.subTest(name):
+                selection = self.select_between(before, after)
+                self.assertEqual(sorted(gate.SENTINELS), [item['name'] for item in selection['classes']])
+
+
 class ScreenTests(unittest.TestCase):
     def screen(self, *args, **kwargs):
         return gate.screen(*phases(*args, **kwargs))['cases'][0]
