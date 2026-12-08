@@ -2254,6 +2254,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     private int _consumerDisposed;
     private int _closed;
+    // Set once close has finished, unlike _closed, which is set when it starts: the stop listener and
+    // rebalance callbacks that close runs can still commit.
+    private int _closeCompleted;
     private volatile bool _initialized;
     private volatile bool _prefetchEnabled;
     // Set by StopFetching, cleared when a streaming consume call starts. Read per fetch, not per record.
@@ -3244,6 +3247,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     public void Subscribe(params string[] topics)
     {
+        ThrowIfClosed();
         _coordinator?.ResumeGroupMembership();
         _topicFilter = null;
         _topicPattern = null;
@@ -3258,6 +3262,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     public void Subscribe(Func<string, bool> topicFilter)
     {
+        ThrowIfClosed();
         ArgumentNullException.ThrowIfNull(topicFilter);
 
         _coordinator?.ResumeGroupMembership();
@@ -3270,6 +3275,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     public void SubscribePattern(string pattern)
     {
+        ThrowIfClosed();
         ArgumentNullException.ThrowIfNull(pattern);
         if (string.IsNullOrWhiteSpace(pattern))
         {
@@ -3291,6 +3297,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     public void Unsubscribe()
     {
+        ThrowIfClosed();
         // Before the subscription is cleared, so a poll that read it earlier cannot rejoin. The
         // coordinator revokes the owned partitions and leaves the group in the background.
         EndGroupMembership();
@@ -3732,6 +3739,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     public void Assign(params TopicPartition[] partitions)
     {
+        ThrowIfClosed();
         ThrowIfNewPartitionResetUsesManualAssignment();
         // Manual assignment ends group membership, as Unsubscribe does.
         EndGroupMembership();
@@ -3805,6 +3813,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     public void Unassign()
     {
+        ThrowIfClosed();
         if (IsGroupSubscribed)
         {
             throw new InvalidOperationException(
@@ -3844,6 +3853,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     public void IncrementalAssign(IEnumerable<TopicPartitionOffset> partitions)
     {
+        ThrowIfClosed();
         ThrowIfNewPartitionResetUsesManualAssignment();
         // Clear subscription since we're doing manual assignment; that ends group membership.
         EndGroupMembership();
@@ -3937,6 +3947,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     public void IncrementalUnassign(IEnumerable<TopicPartition> partitions)
     {
+        ThrowIfClosed();
         // The coordinator owns a subscribed consumer's assignment. Dropping partitions locally
         // would leave the coordinator assigning them to this member while nobody consumes them.
         if (IsGroupSubscribed)
@@ -4025,6 +4036,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             throw new ObjectDisposedException(nameof(KafkaConsumer<TKey, TValue>));
         }
 
+        ThrowIfClosed();
         ThrowIfNotInitialized();
         lock (_coordinatorRevokedPartitionsPendingFetchClearLock)
         {
@@ -4337,6 +4349,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             throw new ObjectDisposedException(nameof(KafkaConsumer<TKey, TValue>));
         }
 
+        ThrowIfClosed();
         ThrowIfNotInitialized();
 
         // Start auto-commit if enabled (only in Auto mode)
@@ -4378,6 +4391,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
             if (_assignmentSnapshot.Count == 0)
             {
+                // Close clears the assignment, so a stream read after it ends here.
+                ThrowIfClosed();
                 await DelayForForegroundPollAsync(100, cancellationToken).ConfigureAwait(false);
                 continue;
             }
@@ -5039,6 +5054,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             throw new ObjectDisposedException(nameof(KafkaConsumer<TKey, TValue>));
         }
 
+        ThrowIfClosed();
+
         if (_hasAsyncDeserializers)
         {
             throw new NotSupportedException(
@@ -5075,6 +5092,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
             if (_assignmentSnapshot.Count == 0)
             {
+                // Close clears the assignment, so a stream read after it ends here.
+                ThrowIfClosed();
                 await DelayForForegroundPollAsync(100, cancellationToken).ConfigureAwait(false);
                 continue;
             }
@@ -5260,6 +5279,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             throw new ObjectDisposedException(nameof(KafkaConsumer<TKey, TValue>));
         }
 
+        ThrowIfClosed();
         ThrowIfNotInitialized();
 
         // Start auto-commit if enabled (only in Auto mode)
@@ -5288,6 +5308,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
             if (_assignmentSnapshot.Count == 0)
             {
+                // Close clears the assignment, so a stream read after it ends here.
+                ThrowIfClosed();
                 await DelayForForegroundPollAsync(100, cancellationToken).ConfigureAwait(false);
                 continue;
             }
@@ -8044,6 +8066,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
         }
 
+        // Close drops the buffered records, so the fast path above needs no check of its own.
+        ThrowIfClosed();
+
         // Preserve non-blocking poll semantics: an immediately buffered accepted record may
         // win above, but a zero-timeout miss must not enter a CancelAfter(0) scheduling race.
         if (IsNonBlockingConsumeOneTimeout(timeout))
@@ -8315,6 +8340,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
             if (_assignmentSnapshot.Count == 0)
             {
+                ThrowIfClosed();
                 if (IsFetchingStopped)
                 {
                     return null;
@@ -10027,6 +10053,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     public async ValueTask CommitAsync(CancellationToken cancellationToken = default)
     {
+        ThrowIfClosed();
         ConsumerCoordinator coordinator = GetCommitCoordinator();
         using var apiTimeout = new ApiTimeoutScope(_options.DefaultApiTimeoutMs, cancellationToken);
         try
@@ -10502,6 +10529,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     public async ValueTask CommitAsync(IEnumerable<TopicPartitionOffset> offsets, CancellationToken cancellationToken = default)
     {
+        ThrowIfClosed();
         ConsumerCoordinator coordinator = GetCommitCoordinator();
         using var apiTimeout = new ApiTimeoutScope(_options.DefaultApiTimeoutMs, cancellationToken);
         (StoredOffsetSlot? Slot, long StoreCount)[]? coveredStoreCounts = null;
@@ -10859,6 +10887,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     public async ValueTask<long?> GetCommittedOffsetAsync(TopicPartition partition, CancellationToken cancellationToken = default)
     {
+        ThrowIfClosed();
         if (_coordinator is null)
         {
             return null;
@@ -10880,6 +10909,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         IReadOnlyCollection<TopicPartition> partitions,
         CancellationToken cancellationToken = default)
     {
+        ThrowIfClosed();
         ArgumentNullException.ThrowIfNull(partitions);
 
         if (partitions.Count == 0 || _coordinator is null)
@@ -12861,6 +12891,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             throw new ObjectDisposedException(nameof(KafkaConsumer<TKey, TValue>));
         }
 
+        ThrowIfClosed();
+
         int assignmentVersion = Volatile.Read(ref _assignmentEnsureVersion);
         if (!_assignmentSnapshot.Contains(partition)
             || ObservePosition(partition) is not { } position
@@ -12892,6 +12924,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             throw new ObjectDisposedException(nameof(KafkaConsumer<TKey, TValue>));
         }
 
+        ThrowIfClosed();
         ThrowIfNotInitialized();
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -13113,6 +13146,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             throw new ObjectDisposedException(nameof(KafkaConsumer<TKey, TValue>));
         }
 
+        ThrowIfClosed();
         ThrowIfNotInitialized();
 
         using var apiTimeout = new ApiTimeoutScope(_options.DefaultApiTimeoutMs, cancellationToken);
@@ -13374,6 +13408,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             throw new ObjectDisposedException(nameof(KafkaConsumer<TKey, TValue>));
         }
 
+        ThrowIfClosed();
+
         // Fast path: already initialized (volatile read provides acquire semantics)
         if (_initialized)
         {
@@ -13407,6 +13443,28 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         catch (OperationCanceledException ex) when (apiTimeout.DefaultTimeoutExpired)
         {
             throw apiTimeout.CreateTimeoutException(nameof(InitializeAsync), ex);
+        }
+    }
+
+    /// <summary>
+    /// Throws <see cref="ObjectDisposedException"/> once close has finished. A cancelled close can leave
+    /// rebalance callbacks running or queued for disposal to deliver; those can still use the consumer.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void ThrowIfClosed()
+    {
+        if (Volatile.Read(ref _closeCompleted) != 0)
+        {
+            ThrowClosedUnlessInRebalanceCallback();
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void ThrowClosedUnlessInRebalanceCallback()
+    {
+        if (_coordinator is not { IsInsideRebalanceCallback: true })
+        {
+            throw new ObjectDisposedException(nameof(KafkaConsumer<TKey, TValue>));
         }
     }
 
@@ -18074,6 +18132,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             throw apiTimeout.CreateTimeoutException(nameof(CloseAsync), ex);
         }
+        finally
+        {
+            Volatile.Write(ref _closeCompleted, 1);
+        }
     }
 
     /// <summary>
@@ -18446,6 +18508,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             throw new ObjectDisposedException(nameof(KafkaConsumer<TKey, TValue>));
         }
 
+        ThrowIfClosed();
         ThrowIfNotInitialized();
 
         using var apiTimeout = new ApiTimeoutScope(_options.DefaultApiTimeoutMs, cancellationToken);
@@ -18640,6 +18703,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             catch
             {
                 // Ignore errors during dispose
+            }
+            finally
+            {
+                Volatile.Write(ref _closeCompleted, 1);
             }
         }
 

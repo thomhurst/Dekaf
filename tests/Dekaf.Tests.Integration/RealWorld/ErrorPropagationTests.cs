@@ -107,7 +107,7 @@ public sealed class ErrorPropagationTests(KafkaTestContainer kafka) : KafkaInteg
     }
 
     [Test]
-    public async Task DisposedConsumer_CommitAsync_CompletesGracefully()
+    public async Task DisposedConsumer_CommitAsync_ThrowsObjectDisposedException()
     {
         // Arrange
         string topic = await KafkaContainer.CreateTestTopicAsync();
@@ -122,10 +122,8 @@ public sealed class ErrorPropagationTests(KafkaTestContainer kafka) : KafkaInteg
         consumer.Subscribe(topic);
         await consumer.DisposeAsync().ConfigureAwait(false);
 
-        // Act - CommitAsync on disposed consumer is a graceful no-op
-        await consumer.CommitAsync().ConfigureAwait(false);
-
-        // Assert - completes without throwing
+        // Act & Assert - throws even though there is nothing to commit
+        await Assert.That(async () => await consumer.CommitAsync()).Throws<ObjectDisposedException>();
     }
 
     [Test]

@@ -82,6 +82,58 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
     }
 
     [Test]
+    [Arguments(1)]
+    [Arguments(100_000)]
+    public async Task CloseAsync_ManualAssignment_LaterReadsAndCommitsThrow(int queuedMinMessages)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"closed-consumer-{Guid.NewGuid():N}";
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync(cts.Token);
+        for (int i = 0; i < 5; i++)
+        {
+            await producer.ProduceAsync(topic, "key", $"value-{i}", cts.Token);
+        }
+
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId(groupId)
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithOffsetCommitMode(OffsetCommitMode.Manual)
+            .WithQueuedMinMessages(queuedMinMessages)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync(cts.Token);
+        consumer.Partitions.Assign(new TopicPartition(topic, 0));
+
+        // One stream is already being read when the consumer closes.
+        await using IAsyncEnumerator<ConsumeResult<string, string>> stream =
+            consumer.ConsumeAsync(cts.Token).GetAsyncEnumerator(cts.Token);
+        await Assert.That(await stream.MoveNextAsync()).IsTrue();
+        await Assert.That(stream.Current.Offset).IsEqualTo(0);
+
+        await consumer.CloseAsync(cts.Token);
+
+        await Assert.That(async () => await stream.MoveNextAsync()).Throws<ObjectDisposedException>();
+        await Assert.That(async () => await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), cts.Token))
+            .Throws<ObjectDisposedException>();
+        await Assert.That(async () => await consumer.ConsumeAsync(cts.Token).FirstAsync(cts.Token))
+            .Throws<ObjectDisposedException>();
+        await Assert.That(async () => await consumer.CommitAsync([new TopicPartitionOffset(topic, 0, 3)], cts.Token))
+            .Throws<ObjectDisposedException>();
+
+        await using IKafkaConsumer<string, string> reader = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId(groupId)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync(cts.Token);
+        await Assert.That(await reader.Positions.GetCommittedOffsetAsync(new TopicPartition(topic, 0), cts.Token)).IsNull();
+    }
+
+    [Test]
     public async Task GracefulShutdown_CloseAsync_FiresPartitionStopCallbackBeforeLeavingGroup()
     {
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);

@@ -469,6 +469,10 @@ When a consumer leaves gracefully (`await using` or `CloseAsync`):
 4. Consumer sends `LeaveGroup` and releases resources
 5. Remaining consumers get its partitions
 
+A closed consumer cannot be used again. After `CloseAsync`, reads, commits, offset queries, and
+subscription and assignment changes throw `ObjectDisposedException`. Create a new consumer to read
+again.
+
 The stop callback timeout defaults to five seconds and is configured with
 `WithPartitionStopTimeout`. On expiry, Dekaf cancels the callback token and stops
 awaiting the callback so assignment cleanup and resource disposal can continue. A
