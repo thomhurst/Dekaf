@@ -91,6 +91,20 @@ public sealed class ProducerPartitionMetadataTests
     }
 
     [Test]
+    public async Task ProduceAsync_NonRetriableTopicError_ReportsBrokerErrorCode()
+    {
+        MetadataResponse response = CreateMetadataResponse(ErrorCode.InvalidTopicException);
+        await using NetworkProducerContext context = CreateNetworkProducer(_ => ValueTask.FromResult(response));
+
+        ProduceException? exception = await Assert.That(async () => await context.Producer.ProduceAsync(Topic, "key", "value"))
+            .Throws<ProduceException>();
+
+        await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.InvalidTopicException);
+        await Assert.That(exception.IsRetriable).IsFalse();
+        await Assert.That(exception.Topic).IsEqualTo(Topic);
+    }
+
+    [Test]
     public async Task GetPartitionsForAsync_MaxBlockExpires_ThrowsMetadataTimeout()
     {
         await using NetworkProducerContext context = CreateNetworkProducer(

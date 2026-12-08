@@ -152,6 +152,73 @@ public sealed class BrokerErrorCodeTests(KafkaTestContainer kafka) : KafkaIntegr
         await Assert.That(await TopicExistsAsync(missingTopic)).IsFalse();
     }
 
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task InvalidTopicName_ReportsInvalidTopicWithoutCreatingIt(bool allowAutoCreate, CancellationToken cancellationToken)
+    {
+        // InMemoryMissingTopicTests pins the same results for the in-memory clients.
+        const string InvalidTopic = "bad name!";
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithAllowAutoCreateTopics(allowAutoCreate)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync(cancellationToken);
+        await using IAdminClient admin = Kafka.CreateAdminClient()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .Build();
+
+        ProduceException? produce = await Assert.That(async () => await producer.ProduceAsync(InvalidTopic, "key", "value", cancellationToken))
+            .Throws<ProduceException>();
+        var delivery = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await producer.FireAsync(
+            new ProducerMessage<string, string> { Topic = InvalidTopic, Key = "key", Value = "value" },
+            (_, error) => delivery.TrySetResult(error));
+        var fire = await delivery.Task.WaitAsync(cancellationToken) as ProduceException;
+        KafkaException? partitions = await Assert.That(async () => await producer.GetPartitionsForAsync(InvalidTopic, cancellationToken))
+            .Throws<KafkaException>();
+        IReadOnlyDictionary<string, TopicDescription> described = await admin.DescribeTopicsAsync(
+            [InvalidTopic], new DescribeTopicsOptions { AllowAutoTopicCreation = allowAutoCreate }, cancellationToken);
+        IReadOnlyDictionary<string, TopicDescription> describedPartitions = await admin.DescribeTopicPartitionsAsync(
+            [InvalidTopic], cancellationToken: cancellationToken);
+
+        await Assert.That(produce!.ErrorCode).IsEqualTo(ErrorCode.InvalidTopicException);
+        await Assert.That(produce.IsRetriable).IsFalse();
+        await Assert.That(produce.Topic).IsEqualTo(InvalidTopic);
+        await Assert.That(fire?.ErrorCode).IsEqualTo(ErrorCode.InvalidTopicException);
+        await Assert.That(partitions!.ErrorCode).IsEqualTo(ErrorCode.InvalidTopicException);
+        await Assert.That(described[InvalidTopic].ErrorCode).IsEqualTo(ErrorCode.InvalidTopicException);
+        await Assert.That(describedPartitions[InvalidTopic].ErrorCode).IsEqualTo(ErrorCode.InvalidTopicException);
+        await Assert.That(await TopicExistsAsync(InvalidTopic)).IsFalse();
+    }
+
+    [Test]
+    public async Task AutoCreate_NameCollidesWithExistingTopic_ReportsMissingTopicWithoutCreatingIt(CancellationToken cancellationToken)
+    {
+        string suffix = Guid.NewGuid().ToString("N");
+        string colliding = $"auto_collision_{suffix}";
+        await KafkaContainer.CreateTopicAsync($"auto.collision.{suffix}", partitions: 1);
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithTopicMetadataPropagationTimeout(TimeSpan.FromSeconds(3))
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync(cancellationToken);
+        await using IAdminClient admin = Kafka.CreateAdminClient()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .Build();
+
+        ProduceException? produce = await Assert.That(async () => await producer.ProduceAsync(colliding, "key", "value", cancellationToken))
+            .Throws<ProduceException>();
+        IReadOnlyDictionary<string, TopicDescription> described = await admin.DescribeTopicsAsync(
+            [colliding], new DescribeTopicsOptions { AllowAutoTopicCreation = true }, cancellationToken);
+
+        await Assert.That(produce!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
+        await Assert.That(described[colliding].ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
+        await Assert.That(await TopicExistsAsync(colliding)).IsFalse();
+    }
+
     private async Task<bool> TopicExistsAsync(string topic)
     {
         await using IAdminClient adminClient = Kafka.CreateAdminClient()

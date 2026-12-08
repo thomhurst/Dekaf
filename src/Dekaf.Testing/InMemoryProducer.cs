@@ -254,7 +254,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
         if (!_cluster.TryGetTopicPartitionCount(topic, out int partitionCount))
         {
             throw KafkaException.FromErrorCode(
-                ErrorCode.UnknownTopicOrPartition,
+                InMemoryKafkaCluster.GetMissingTopicError(topic),
                 $"Topic '{topic}' does not exist.");
         }
 
