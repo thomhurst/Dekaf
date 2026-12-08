@@ -223,7 +223,7 @@ public sealed class InMemoryProducerFaultTests
     }
 
     [Test]
-    public async Task TransactionProduce_FailureIsScopedAndRetryable()
+    public async Task TransactionProduce_FailureIsScopedAndRequiresAbort()
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("orders", partitionCount: 2);
@@ -244,11 +244,61 @@ public sealed class InMemoryProducerFaultTests
 
         ProduceException? actual = await Assert.ThrowsAsync<ProduceException>(
             () => transaction.ProduceAsync(message).AsTask());
-        RecordMetadata recovered = await transaction.ProduceAsync(message);
-        await transaction.CommitAsync();
+        AbortableTransactionException? commit = await Assert.ThrowsAsync<AbortableTransactionException>(
+            () => transaction.CommitAsync().AsTask());
+        await transaction.AbortAsync();
+
+        await using ITransaction<string, string> next = producer.BeginTransaction();
+        RecordMetadata recovered = await next.ProduceAsync(message);
+        await next.CommitAsync();
 
         await Assert.That(actual).IsSameReferenceAs(failure);
+        await Assert.That(commit!.ErrorCode).IsEqualTo(ErrorCode.NotLeaderOrFollower);
+        await Assert.That(commit.InnerException).IsSameReferenceAs(failure);
         await Assert.That(recovered.Partition).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task TransactionProduce_SerializationErrorOrCancellationLeavesTheTransactionOpen(bool cancelled)
+    {
+        var cluster = new InMemoryKafkaCluster();
+        cluster.CreateTopic("orders", partitionCount: 1);
+        var producer = new InMemoryProducer<string, string>(cluster);
+        await producer.InitTransactionsAsync();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
+        await transaction.ProduceAsync("orders", "k", "kept");
+        if (cancelled)
+        {
+            await Assert.That(async () => await transaction.ProduceAsync("orders", "k", "v", new CancellationToken(canceled: true)))
+                .Throws<OperationCanceledException>();
+        }
+        else
+        {
+            cluster.FaultPlan.Fail(
+                new KafkaFaultScope(KafkaFaultOperation.TransactionProduce, "orders"),
+                new SerializationException("Cannot serialize."));
+            await Assert.That(async () => await transaction.ProduceAsync("orders", "k", "v"))
+                .Throws<SerializationException>();
+        }
+
+        await transaction.CommitAsync();
+    }
+
+    [Test]
+    public async Task TransactionProduce_ClusterAuthorizationFailureIsFatal()
+    {
+        var cluster = new InMemoryKafkaCluster();
+        var producer = new InMemoryProducer<string, string>(cluster);
+        cluster.FaultPlan.Fail(
+            new KafkaFaultScope(KafkaFaultOperation.TransactionProduce, "orders"),
+            new ProduceException(ErrorCode.ClusterAuthorizationFailed, "denied"));
+        await producer.InitTransactionsAsync();
+        ITransaction<string, string> transaction = producer.BeginTransaction();
+
+        await Assert.That(async () => await transaction.ProduceAsync("orders", "k", "v")).Throws<ProduceException>();
+        await Assert.That(() => producer.BeginTransaction()).Throws<FatalTransactionException>();
     }
 
     [Test]

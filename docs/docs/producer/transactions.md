@@ -82,6 +82,15 @@ If a produce started before `CommitAsync` is still waiting for topic metadata or
 
 You can commit or abort a transaction that has no records or offsets. The producer then sends nothing to the broker. If you tried to add records or offsets but all of them failed before they were sent, `CommitAsync` throws `AbortableTransactionException` and you must abort the transaction.
 
+If a record fails because of its topic, metadata, authorization, size or a full send buffer, the transaction can no longer commit. This applies even if you catch the error, or use `FireAsync` and never see it. `CommitAsync` and later produces throw `AbortableTransactionException`, with the first failure as the inner exception, and you must abort the transaction. With a retry policy, this applies only after the policy gives up. A cluster authorization failure throws `FatalTransactionException` instead, and you must close the producer.
+
+Two kinds of failure leave the transaction open, as in Java:
+
+- A serialization error, or an invalid argument such as a negative partition.
+- A `ProduceAsync` that you cancel before its record is queued. The record is not sent. If you cancel after the record is queued, it is still part of the transaction.
+
+`CommitAsync` then commits the other records. Abort the transaction if it must not commit without that one. If nothing else was sent, `CommitAsync` throws `AbortableTransactionException` and you must abort the transaction.
+
 ## Two-Phase Commit Participation
 
 For external transaction coordinators, enable KIP-939 two-phase commit participation:

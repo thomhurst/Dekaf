@@ -454,6 +454,61 @@ public class TransactionTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
         await Assert.That(consumed!.Value.Value).IsEqualTo("committed-value");
     }
 
+    /// <summary>
+    /// The failed record never reached a batch: the topic lookup or the size check refused it. The
+    /// commit must not hide that it is missing.
+    /// </summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    [Timeout(120_000)]
+    public async Task Transaction_RecordFailsBeforeItIsQueued_CommitThrowsAndNothingIsVisible(
+        bool invalidTopic,
+        CancellationToken cancellationToken)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithTransactionalId($"txn-unqueued-{Guid.NewGuid():N}")
+            .WithAcks(Acks.All)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync(cancellationToken);
+        await producer.InitTransactionsAsync(cancellationToken);
+
+        await using (ITransaction<string, string> transaction = producer.BeginTransaction())
+        {
+            await transaction.ProduceAsync(topic, "key", "aborted", cancellationToken);
+            await Assert.That(async () => await transaction.ProduceAsync(
+                    invalidTopic ? "bad name!" : topic,
+                    "key",
+                    invalidTopic ? "lost" : new string('x', 2 * 1024 * 1024),
+                    cancellationToken))
+                .Throws<KafkaException>();
+
+            await Assert.That(async () => await transaction.CommitAsync(cancellationToken))
+                .Throws<AbortableTransactionException>();
+            await transaction.AbortAsync(cancellationToken);
+        }
+
+        await using (ITransaction<string, string> next = producer.BeginTransaction())
+        {
+            await next.ProduceAsync(topic, "key", "committed", cancellationToken);
+            await next.CommitAsync(cancellationToken);
+        }
+
+        await using Consumer.IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId($"txn-unqueued-{Guid.NewGuid():N}")
+            .WithAutoOffsetReset(Consumer.AutoOffsetReset.Earliest)
+            .WithIsolationLevel(IsolationLevel.ReadCommitted)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync(cancellationToken);
+        consumer.Subscribe(topic);
+        Consumer.ConsumeResult<string, string>? first =
+            await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
+        await Assert.That(first?.Value).IsEqualTo("committed");
+    }
+
     [Test]
     public async Task Transaction_MultipleMessages_AllCommitted()
     {

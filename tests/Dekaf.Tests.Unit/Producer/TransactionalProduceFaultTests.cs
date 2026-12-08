@@ -948,6 +948,270 @@ public sealed class TransactionalProduceFaultTests
         await Assert.That(sent[0].RecordCount).IsEqualTo(1);
     }
 
+    public enum ProduceEntryPoint
+    {
+        HandleMessage,
+        HandleFields,
+        Producer,
+        Fire,
+        FireFields,
+        FireWithHandler
+    }
+
+    /// <summary>
+    /// A record that fails before it is appended has no batch to report it, so the produce itself
+    /// makes the transaction abortable, as Java's <c>KafkaProducer.doSend</c> does for an
+    /// <c>ApiException</c>. The other record of the transaction was already delivered.
+    /// </summary>
+    [Test]
+    [Arguments(ProduceEntryPoint.HandleMessage, false)]
+    [Arguments(ProduceEntryPoint.HandleFields, false)]
+    [Arguments(ProduceEntryPoint.Producer, false)]
+    [Arguments(ProduceEntryPoint.Fire, false)]
+    [Arguments(ProduceEntryPoint.FireFields, false)]
+    [Arguments(ProduceEntryPoint.FireWithHandler, false)]
+    [Arguments(ProduceEntryPoint.HandleMessage, true)]
+    [Arguments(ProduceEntryPoint.Fire, true)]
+    [Arguments(ProduceEntryPoint.FireWithHandler, true)]
+    [Timeout(60_000)]
+    public async Task CommitAsync_AfterARecordFailedBeforeAppend_ThrowsAbortableAndSendsNoCommit(
+        ProduceEntryPoint entryPoint,
+        bool asyncSerializer,
+        CancellationToken cancellationToken)
+    {
+        await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
+            transactionVersion: 2,
+            produceError: static (_, _) => ErrorCode.None,
+            asyncValueSerializer: asyncSerializer ? new HeldAsyncStringSerializer("never held") : null);
+        KafkaProducer<string, string> producer = harness.Producer;
+        string tooLarge = new('x', 2 * 1024 * 1024);
+        var message = new ProducerMessage<string, string> { Topic = Topic, Key = "key", Value = tooLarge, Partition = 1 };
+
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
+        await transaction.ProduceAsync(Message(partition: 0), cancellationToken);
+
+        Exception? failure = null;
+        try
+        {
+            switch (entryPoint)
+            {
+                case ProduceEntryPoint.HandleMessage:
+                    await transaction.ProduceAsync(message, cancellationToken);
+                    break;
+                case ProduceEntryPoint.HandleFields:
+                    await transaction.ProduceAsync(Topic, "key", tooLarge, cancellationToken);
+                    break;
+                case ProduceEntryPoint.Producer:
+                    await producer.ProduceAsync(message, cancellationToken);
+                    break;
+                case ProduceEntryPoint.Fire:
+                    await producer.FireAsync(message);
+                    break;
+                case ProduceEntryPoint.FireFields:
+                    await producer.FireAsync(Topic, "key", tooLarge);
+                    break;
+                case ProduceEntryPoint.FireWithHandler:
+                    await producer.FireAsync(message, (_, exception) => failure = exception);
+                    break;
+            }
+        }
+        catch (KafkaException exception)
+        {
+            failure = exception;
+        }
+
+        // Fire without a handler only logs the failure: the transaction is the one place that reports it.
+        if (entryPoint is not (ProduceEntryPoint.Fire or ProduceEntryPoint.FireFields))
+        {
+            await Assert.That((failure as KafkaException)?.ErrorCode).IsEqualTo(ErrorCode.MessageTooLarge);
+        }
+
+        AbortableTransactionException? commitException = await Assert.That(async () => await transaction.CommitAsync(cancellationToken))
+            .Throws<AbortableTransactionException>();
+        await Assert.That(commitException!.ErrorCode).IsEqualTo(ErrorCode.MessageTooLarge);
+        await Assert.That(commitException.InnerException).IsAssignableTo<KafkaException>();
+        await Assert.That(harness.Broker.CommitRequests).IsEqualTo(0);
+
+        await transaction.AbortAsync(cancellationToken);
+        await harness.CommitOneRecordAsync(partition: 0, cancellationToken);
+    }
+
+    /// <summary>
+    /// The reusable serialization buffers are not kept above 1 MB, so the append must read the
+    /// buffer the serializer wrote to, not the kept one.
+    /// </summary>
+    [Test]
+    [Arguments(true, false)]
+    [Arguments(false, false)]
+    [Arguments(true, true)]
+    [Arguments(false, true)]
+    [Timeout(60_000)]
+    public async Task FireAsync_KeyOrValueLargerThanTheReusableBuffer_IsSent(
+        bool largeKey,
+        bool preparedSerializer,
+        CancellationToken cancellationToken)
+    {
+        using BlockingPreparedStringSerializer? prepared = preparedSerializer ? new("never held") : null;
+        await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
+            transactionVersion: 2,
+            produceError: static (_, _) => ErrorCode.None,
+            valueSerializer: prepared,
+            maxRequestSize: 8 * 1024 * 1024);
+        string large = new('x', 2 * 1024 * 1024);
+
+        await using ITransaction<string, string> transaction = harness.Producer.BeginTransaction();
+        await harness.Producer.FireAsync(Topic, largeKey ? large : "key", largeKey ? "value" : large);
+        await transaction.CommitAsync(cancellationToken);
+
+        await Assert.That(harness.Broker.ProducedBatches.Sum(static batch => batch.RecordCount)).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// Java leaves a serialization error and an interrupted send to the caller; so does this
+    /// producer for a serialization error and a cancelled produce.
+    /// </summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    [Timeout(60_000)]
+    public async Task CommitAsync_AfterASerializationErrorOrCancellation_CommitsTheOtherRecords(
+        bool cancelled,
+        CancellationToken cancellationToken)
+    {
+        await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
+            transactionVersion: 2,
+            produceError: static (_, _) => ErrorCode.None,
+            valueSerializer: new FailingStringSerializer("bad", new SerializationException("Cannot serialize.")));
+
+        await using ITransaction<string, string> transaction = harness.Producer.BeginTransaction();
+        await transaction.ProduceAsync(Message(partition: 0), cancellationToken);
+        if (cancelled)
+        {
+            await Assert.That(async () => await transaction.ProduceAsync(Topic, "key", "value", new CancellationToken(canceled: true)))
+                .Throws<OperationCanceledException>();
+        }
+        else
+        {
+            await Assert.That(async () => await transaction.ProduceAsync(Topic, "key", "bad", cancellationToken))
+                .Throws<SerializationException>();
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        await Assert.That(harness.Broker.CommitRequests).IsEqualTo(1);
+    }
+
+    /// <summary>With a retry policy, only the failure that the policy gives up on loses the record.</summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    [Timeout(60_000)]
+    public async Task CommitAsync_AfterARetriedFailureBeforeAppend_FailsOnlyWhenTheRetriesGaveUp(
+        bool retrySucceeds,
+        CancellationToken cancellationToken)
+    {
+        ISerializer<string> serializer = retrySucceeds
+            ? new FailOnceStringSerializer(failingValue: "retried")
+            : new FailingStringSerializer("retried", new KafkaException(ErrorCode.NotEnoughReplicas, "Transient failure for the test."));
+        await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
+            transactionVersion: 2,
+            produceError: static (_, _) => ErrorCode.None,
+            valueSerializer: serializer,
+            retryPolicy: new ImmediateRetryPolicy());
+
+        await using ITransaction<string, string> transaction = harness.Producer.BeginTransaction();
+        await transaction.ProduceAsync(Message(partition: 0), cancellationToken);
+        if (retrySucceeds)
+        {
+            await transaction.ProduceAsync(Topic, "key", "retried", cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            await Assert.That(harness.Broker.CommitRequests).IsEqualTo(1);
+            return;
+        }
+
+        KafkaException? failure = await Assert.That(async () => await transaction.ProduceAsync(Topic, "key", "retried", cancellationToken))
+            .Throws<KafkaException>();
+        await Assert.That(failure!.ErrorCode).IsEqualTo(ErrorCode.NotEnoughReplicas);
+        await Assert.That(async () => await transaction.CommitAsync(cancellationToken))
+            .Throws<AbortableTransactionException>();
+        await Assert.That(harness.Broker.CommitRequests).IsEqualTo(0);
+    }
+
+    /// <summary>
+    /// A record handed to an append worker under buffer memory backpressure fails there, after
+    /// ProduceAsync returned. The worker reports it before the record completes.
+    /// </summary>
+    [Test]
+    [Timeout(60_000)]
+    public async Task AppendWorkerFailure_MakesTheTransactionAbortableBeforeTheRecordCompletes(
+        CancellationToken cancellationToken)
+    {
+        await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
+            transactionVersion: 2,
+            produceError: static (_, _) => ErrorCode.None);
+        KafkaProducer<string, string> producer = harness.Producer;
+        RecordAccumulator accumulator = producer.RecordAccumulator;
+        await using var sourcePool = new ValueTaskSourcePool<RecordMetadata>();
+        PooledValueTaskSource<RecordMetadata> source = sourcePool.Rent();
+        ValueTask<RecordMetadata> result = source.Task;
+        accumulator.BeforeAppendWorkerAppendForTest = static () =>
+            throw new KafkaTimeoutException("Buffer memory timeout for the test.");
+
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
+        accumulator.EnqueueAppend(
+            Topic, 0, 0, PooledMemory.Null, PooledMemory.Null, null, 0, source, cancellationToken,
+            transactionalGeneration: accumulator.TransactionalAppendGeneration);
+
+        await Assert.That(async () => await result).Throws<KafkaTimeoutException>();
+        await Assert.That(producer._transactionState).IsEqualTo(TransactionState.AbortableError);
+    }
+
+    /// <summary>
+    /// The failure of a produce admitted in an ended transaction says nothing about the next one,
+    /// and a cluster authorization failure is fatal, as it is for a failed batch.
+    /// </summary>
+    [Test]
+    [Timeout(60_000)]
+    public async Task ProduceFailedBeforeAppend_AppliesToItsOwnTransactionAndClusterAuthorizationIsFatal(
+        CancellationToken cancellationToken)
+    {
+        await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
+            transactionVersion: 2,
+            produceError: static (_, _) => ErrorCode.None);
+        KafkaProducer<string, string> producer = harness.Producer;
+        int endedGeneration;
+        await using (ITransaction<string, string> ended = producer.BeginTransaction())
+        {
+            endedGeneration = producer.TransactionHandleGeneration;
+            await ended.ProduceAsync(Message(partition: 0), cancellationToken);
+            await ended.CommitAsync(cancellationToken);
+        }
+
+        ITransaction<string, string> transaction = producer.BeginTransaction();
+        producer.OnProduceFailedBeforeAppend(new ProduceException("Topic not found"), endedGeneration);
+        await Assert.That(producer._transactionState).IsEqualTo(TransactionState.InTransaction);
+
+        producer.OnProduceFailedBeforeAppend(
+            KafkaException.FromErrorCode(ErrorCode.ClusterAuthorizationFailed, "denied"),
+            producer.TransactionHandleGeneration);
+        await Assert.That(async () => await transaction.CommitAsync(cancellationToken))
+            .Throws<FatalTransactionException>();
+    }
+
+    private sealed class FailingStringSerializer(string failingValue, Exception failure) : ISerializer<string>
+    {
+        public void Serialize<TWriter>(string value, ref TWriter destination, SerializationContext context)
+            where TWriter : System.Buffers.IBufferWriter<byte>
+            , allows ref struct
+        {
+            if (value == failingValue)
+            {
+                throw failure;
+            }
+
+            Serializers.String.Serialize(value, ref destination, context);
+        }
+    }
+
     private sealed class ImmediateRetryPolicy : Dekaf.Retry.IRetryPolicy
     {
         public TimeSpan? GetNextDelay(int attemptNumber, Exception exception)
@@ -1118,7 +1382,8 @@ public sealed class TransactionalProduceFaultTests
             ISerializer<string>? valueSerializer = null,
             Dekaf.Retry.IRetryPolicy? retryPolicy = null,
             IReadOnlyList<object>? interceptors = null,
-            bool enableTwoPhaseCommit = false)
+            bool enableTwoPhaseCommit = false,
+            int maxRequestSize = 1_048_576)
         {
             var broker = new ScriptedTransactionalBroker(produceError, bumpsEpochAtEndTxn: transactionVersion >= 2);
             var pool = new ConnectionPool(
@@ -1184,6 +1449,7 @@ public sealed class TransactionalProduceFaultTests
                     RetryBackoffMs = 10,
                     RetryBackoffMaxMs = 10,
                     MaxBlockMs = 10_000,
+                    MaxRequestSize = maxRequestSize,
                     CloseTimeoutMs = 1_000,
                     RetryPolicy = retryPolicy,
                     Interceptors = interceptors

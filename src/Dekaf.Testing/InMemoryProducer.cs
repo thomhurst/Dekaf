@@ -1140,12 +1140,6 @@ public sealed class InMemoryProducer<TKey, TValue> :
                 ExitMutation();
                 return operation;
             }
-            catch (AbortableTransactionException exception)
-            {
-                MarkAbortable(exception);
-                ExitMutation();
-                return FaultedProduce(exception);
-            }
             catch (OperationCanceledException exception)
             {
                 ExitMutation();
@@ -1153,6 +1147,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
             }
             catch (Exception exception)
             {
+                OnProduceFailed(exception);
                 ExitMutation();
                 return FaultedProduce(exception);
             }
@@ -1180,12 +1175,6 @@ public sealed class InMemoryProducer<TKey, TValue> :
                 ExitMutation();
                 return operation;
             }
-            catch (AbortableTransactionException exception)
-            {
-                MarkAbortable(exception);
-                ExitMutation();
-                return FaultedProduce(exception);
-            }
             catch (OperationCanceledException exception)
             {
                 ExitMutation();
@@ -1193,6 +1182,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
             }
             catch (Exception exception)
             {
+                OnProduceFailed(exception);
                 ExitMutation();
                 return FaultedProduce(exception);
             }
@@ -1222,9 +1212,9 @@ public sealed class InMemoryProducer<TKey, TValue> :
             {
                 return await operation.ConfigureAwait(false);
             }
-            catch (AbortableTransactionException exception)
+            catch (Exception exception)
             {
-                MarkAbortable(exception);
+                OnProduceFailed(exception);
                 throw;
             }
             finally
@@ -1712,6 +1702,45 @@ public sealed class InMemoryProducer<TKey, TValue> :
                 Volatile.Write(ref _mutationCompletion, null);
                 completion?.TrySetResult();
             }
+        }
+
+        /// <summary>
+        /// Makes the transaction abortable, or the producer fatal, for the produce failures that do so
+        /// in <see cref="KafkaProducer{TKey, TValue}"/>: the record is missing from the transaction.
+        /// </summary>
+        private void OnProduceFailed(Exception exception)
+        {
+            if (exception is AbortableTransactionException abortable)
+            {
+                MarkAbortable(abortable);
+                return;
+            }
+
+            if (!TransactionErrorClassifier.IsUnappendedRecordLoss(exception))
+            {
+                return;
+            }
+
+            ErrorCode errorCode = TransactionErrorClassifier.GetFailedBatchErrorCode(exception);
+            if (TransactionErrorClassifier.ClassifyFailedBatch(errorCode) == TransactionErrorClassification.Fatal)
+            {
+                _producer.CaptureFatalTransactionException(new FatalTransactionException(
+                    errorCode,
+                    "The producer is in a fatal error state and must be closed.",
+                    exception)
+                {
+                    TransactionalId = _producer._transactionalId
+                });
+                return;
+            }
+
+            MarkAbortable(new AbortableTransactionException(
+                errorCode,
+                "The current transaction has an abortable error and must be aborted.",
+                exception)
+            {
+                TransactionalId = _producer._transactionalId
+            });
         }
 
         private void MarkAbortable(AbortableTransactionException exception)
