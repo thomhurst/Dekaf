@@ -14,9 +14,10 @@ namespace Dekaf.Consumer;
 /// Fetch timing may be recorded by the prefetch loop.</para>
 /// <para>The feedback signal is the ratio of processing time to fetch latency:</para>
 /// <list type="bullet">
-/// <item><description>Ratio &lt; 1.0: consumer processes faster than it fetches (keeping up) — grow fetch size</description></item>
-/// <item><description>Ratio &gt; 1.0: consumer is CPU-bound or backlogged — arm shrinkage, applied only if memory pressure also occurs</description></item>
+/// <item><description>Ratio below <see cref="AdaptiveFetchSizingOptions.GrowThreshold"/>: consumer is keeping up — grow fetch size</description></item>
+/// <item><description>Any other ratio: fetch size stays the same</description></item>
 /// </list>
+/// <para>Only sustained memory pressure shrinks fetch sizes, whatever the ratio is.</para>
 /// <para>Growth is multiplicative (×1.5) and memory-pressure shrinkage is
 /// multiplicative (×0.75).</para>
 /// </remarks>
@@ -29,7 +30,6 @@ internal sealed class AdaptiveFetchSizer
     private readonly double _growthFactor;
     private readonly double _shrinkFactor;
     private readonly double _growThreshold;
-    private readonly double _shrinkThreshold;
     private readonly int _stableWindowCount;
 
     private int _currentPartitionFetchBytes;
@@ -68,7 +68,6 @@ internal sealed class AdaptiveFetchSizer
         _growthFactor = options.GrowthFactor;
         _shrinkFactor = options.ShrinkFactor;
         _growThreshold = options.GrowThreshold;
-        _shrinkThreshold = options.ShrinkThreshold;
         _stableWindowCount = options.StableWindowCount;
 
         _currentPartitionFetchBytes = options.InitialPartitionFetchBytes;
@@ -102,13 +101,6 @@ internal sealed class AdaptiveFetchSizer
         if (options.ShrinkFactor is <= 0.0 or >= 1.0)
         {
             throw new ArgumentException($"ShrinkFactor ({options.ShrinkFactor}) must be in the range (0.0, 1.0) exclusive.", nameof(options));
-        }
-
-        if (options.GrowThreshold >= options.ShrinkThreshold)
-        {
-            throw new ArgumentException(
-                $"GrowThreshold ({options.GrowThreshold}) must be less than ShrinkThreshold ({options.ShrinkThreshold}).",
-                nameof(options));
         }
 
         if (options.StableWindowCount < 1)
@@ -178,39 +170,31 @@ internal sealed class AdaptiveFetchSizer
     }
 
     /// <summary>
-    /// Evaluates the processing-to-fetch ratio and adjusts fetch sizes if thresholds
-    /// have been sustained for the required window count.
+    /// Evaluates the processing-to-fetch ratio and grows fetch sizes if it stays below the
+    /// grow threshold for the required window count. The ratio never shrinks fetch sizes.
     /// </summary>
     /// <param name="processingToFetchRatio">
     /// Ratio of processing time to fetch time.
     /// Values &lt; <see cref="_growThreshold"/> indicate the consumer is keeping up.
-    /// Values &gt; <see cref="_shrinkThreshold"/> indicate the consumer is falling behind.
     /// </param>
     internal void EvaluateAndAdjust(double processingToFetchRatio)
     {
-        switch (processingToFetchRatio)
+        if (processingToFetchRatio < _growThreshold)
         {
-            case var r when r < _growThreshold:
-                _consecutiveGrowSignals++;
+            _consecutiveGrowSignals++;
 
-                if (_consecutiveGrowSignals >= _stableWindowCount)
-                {
-                    Grow();
-                    _consecutiveGrowSignals = 0;
-                }
-
-                break;
-
-            case var r when r > _shrinkThreshold:
+            if (_consecutiveGrowSignals >= _stableWindowCount)
+            {
+                Grow();
                 _consecutiveGrowSignals = 0;
-                break;
+            }
 
-            default:
-                // In the stable zone — reset ratio-driven growth only. Memory-pressure
-                // signals accumulate independently until they trigger a shrink.
-                _consecutiveGrowSignals = 0;
-                break;
+            return;
         }
+
+        // Reset ratio-driven growth only. Memory-pressure signals accumulate
+        // independently until they trigger a shrink.
+        _consecutiveGrowSignals = 0;
     }
 
     private void Grow()
@@ -361,9 +345,10 @@ public sealed class AdaptiveFetchSizingOptions
     } = 0.5;
 
     /// <summary>
-    /// Processing-to-fetch ratio above which shrinkage is armed. Fetch sizes remain unchanged
-    /// until prefetch memory pressure is also reported. Default is 2.0.
+    /// Has no effect. Only sustained prefetch memory pressure shrinks fetch sizes, whatever the
+    /// processing-to-fetch ratio is. Default is 2.0.
     /// </summary>
+    [Obsolete("This option has no effect. Only sustained prefetch memory pressure shrinks fetch sizes.")]
     public double ShrinkThreshold
     {
         get; init;
