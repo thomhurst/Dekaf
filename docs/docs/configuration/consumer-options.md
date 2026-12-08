@@ -83,6 +83,7 @@ Configuration is applied before the optional fluent callback, so fluent calls ca
 | `WithProxy(...)` | `Proxy` | Proxy URI string, such as `socks5h://proxy.example:1080`. See [SOCKS5 proxy](./proxy.md) |
 | `WithGroupId(...)` | `GroupId` | String |
 | `WithGroupInstanceId(...)` | `GroupInstanceId` | String |
+| `WithClientRack(...)` | `ClientRack` | String; Kafka `client.rack`, default none. See [WithClientRack](#withclientrack) |
 | `WithGroupRemoteAssignor(...)` | `GroupRemoteAssignor` | Common values: `uniform`, `range` |
 | `WithOffsetCommitMode(...)` | `OffsetCommitMode` | `Auto` or `Manual` |
 | `WithOffsetStoreTiming(...)` | `OffsetStoreTiming` | `AfterProcessing` (default, at-least-once) or `OnDelivery` (at-most-once) |
@@ -105,6 +106,12 @@ Configuration is applied before the optional fluent callback, so fluent calls ca
 | `WithHeartbeatInterval(...)` | `HeartbeatIntervalMs` | Milliseconds |
 | `WithRebalanceTimeout(...)` | `RebalanceTimeoutMs` | Broker-visible KIP-848 rebalance window in milliseconds; default 60000 |
 | `WithRequestTimeout(...)` | `RequestTimeoutMs` | Milliseconds; Kafka `request.timeout.ms`, default 30000 |
+| `WithDefaultApiTimeout(...)` | `DefaultApiTimeoutMs` | Milliseconds; Kafka `default.api.timeout.ms`, default 60000 |
+| `WithRetryBackoff(...)` | `RetryBackoffMs` | Milliseconds; Kafka `retry.backoff.ms`, default 100 |
+| `WithRetryBackoffMax(...)` | `RetryBackoffMaxMs` | Milliseconds; Kafka `retry.backoff.max.ms`, default 1000 |
+| `WithReconnectBackoff(...)` | `ReconnectBackoffMs` | Milliseconds; Kafka `reconnect.backoff.ms`, default 50; `0` disables the delay |
+| `WithReconnectBackoffMax(...)` | `ReconnectBackoffMaxMs` | Milliseconds; Kafka `reconnect.backoff.max.ms`, default 1000, or `ReconnectBackoffMs` when only that key is set |
+| `WithCheckCrcs(...)` | `CheckCrcs` | Boolean; Kafka `check.crcs`, default `true` |
 | `WithIsolationLevel(...)` | `IsolationLevel` | `ReadUncommitted` or `ReadCommitted` |
 | `WithPartitionEof(...)` | `EnablePartitionEof` | Boolean |
 | `WithQueuedMinMessages(...)` | `QueuedMinMessages` | Integer |
@@ -122,9 +129,12 @@ Configuration is applied before the optional fluent callback, so fluent calls ca
 | `UseTls(...)` | `UseTls`, `TlsConfig` | `TlsConfig` can bind certificate path fields |
 | `WithRemoteCertificateValidationCallback(...)` | Runtime callback | Custom TLS certificate validation |
 | `WithSaslPlain(...)` / `WithSaslScramSha512(...)` | `SaslMechanism`, `SaslUsername`, `SaslPassword` | `SaslMechanism` values match the enum names |
+| `WithSaslScramSha256DelegationToken(...)` / `WithSaslScramSha512DelegationToken(...)` | `SaslMechanism`, `SaslUsername`, `SaslPassword`, `SaslScramTokenAuth` | Set `SaslScramTokenAuth` to `true` (default `false`). See [Delegation tokens](../security/sasl.md#delegation-tokens) |
+| `WithSaslScramMaxIterations(...)` | `SaslScramMaxIterations` | Integer; default 1000000. See [Server iteration limit](../security/sasl.md#server-iteration-limit) |
 | `WithGssapi(...)` | `SaslMechanism`, `GssapiConfig` | Use `SaslMechanism: Gssapi` |
 | `WithOAuthBearer(...)` | `SaslMechanism`, `OAuthBearerConfig` | Use `SaslMechanism: OAuthBearer` |
 | `WithOAuthBearerJwtBearer(...)` | Runtime callback | Signs JWT assertions with RSA/ECDSA keys |
+| `WithAwsMskIam(...)` | `SaslMechanism`, `AwsMskIamConfig` | Use `SaslMechanism: AwsMskIam`. See [AWS_MSK_IAM](../security/sasl.md#aws_msk_iam-amazon-msk-iam) |
 | `WithMetadataMaxAge(...)` | `MetadataMaxAgeMs` | How often the client refreshes cluster metadata, in milliseconds; Kafka `metadata.max.age.ms`. Minimum 1, default 900000 (15 minutes) |
 | `WithMetadataRecoveryStrategy(...)` | `MetadataRecoveryStrategy` | `None` or `Rebootstrap` |
 | `WithMetadataClusterCheck(...)` | `MetadataClusterCheckEnabled` | KIP-1242 identity check; default `true`, ignored with `None` recovery |
@@ -172,6 +182,21 @@ Static membership ID for faster rebalances:
 ```csharp
 .WithGroupInstanceId("instance-1")
 ```
+
+### WithClientRack
+
+The rack or availability zone that the consumer runs in, Kafka's `client.rack`:
+
+```csharp
+.WithClientRack("eu-west-1a")
+```
+
+Use the same names as the brokers' `broker.rack` setting. The consumer sends its rack to the brokers, which can use it in two ways:
+
+- **Fetching from a nearby replica:** the partition leader can direct the consumer to a replica in its own rack, which reduces traffic between zones. The brokers must set `replica.selector.class` to `org.apache.kafka.common.replica.RackAwareReplicaSelector`; by default, consumers always read from the leader. If the replica fails, the consumer returns to the leader.
+- **Assigning partitions:** the consumer sends its rack when it joins a group, so a rack-aware assignor on the broker can take it into account.
+
+By default no rack is set, and the consumer fetches from partition leaders.
 
 ## Offset Management
 
@@ -276,6 +301,17 @@ An adaptive or oversized first-batch response larger than the limit is admitted 
 it is the sole reservation. Coordinator responses do not consume this budget. Observe current pressure through
 `dekaf.consumer.fetch_buffer.used_bytes`, `free_bytes`,
 `depleted_percent`, and `depleted_duration`.
+
+### WithCheckCrcs
+
+Whether the consumer verifies the CRC-32C checksum of each record batch that it fetches, Kafka's `check.crcs`:
+
+```csharp
+.WithCheckCrcs(true)  // Default
+.WithCheckCrcs(false) // Less CPU work, but corrupted batches are not detected
+```
+
+`ForHighThroughput()` turns the check off. To keep it, call `WithCheckCrcs(true)` after the preset. See [Presets](./presets.md#consumer-presets).
 
 ## Session Settings
 
@@ -388,6 +424,29 @@ Keep the request timeout longer than `WithFetchMaxWait`, because a broker with n
 
 For a consumer created from a shared `KafkaClient`, the client's request timeout applies to each request. `WithRequestTimeout` on the consumer then only applies to those offset and leave operations. A start position lookup in progress can therefore outlast the consumer's value, up to the client's request timeout for each request.
 
+### WithDefaultApiTimeout
+
+Total time that one consumer operation can take, Kafka's `default.api.timeout.ms`:
+
+```csharp
+.WithDefaultApiTimeout(TimeSpan.FromSeconds(60)) // Default
+```
+
+It covers the whole operation, including metadata lookups, finding the group coordinator and retries, while `WithRequestTimeout` limits a single request. It applies to initialization, `CommitAsync`, reading committed offsets, querying watermarks, looking up offsets by timestamp, and `CloseAsync`. An operation that takes longer fails with a `KafkaTimeoutException`. `DisposeAsync` uses this value or 30 seconds, whichever is shorter, as the time limit for closing the consumer.
+
+The timeout does not apply to the `ConsumeAsync`, `ConsumeBatchAsync` and `ConsumeRawBatchAsync` streams. Use their cancellation token to stop them.
+
+### WithRetryBackoff / WithRetryBackoffMax
+
+Delay before the client retries a failed broker request, Kafka's `retry.backoff.ms` and `retry.backoff.max.ms`:
+
+```csharp
+.WithRetryBackoff(TimeSpan.FromMilliseconds(100)) // Default
+.WithRetryBackoffMax(TimeSpan.FromSeconds(1))     // Default
+```
+
+The consumer uses this delay when it retries requests such as offset commits, offset lookups and metadata requests. A partition whose fetch fails with a temporary broker error is not fetched again until the initial delay has passed. The delay doubles after each consecutive failure, up to the maximum, and then varies by ±20% so that clients do not all retry at the same moment. If the maximum is lower than the initial delay, the initial delay applies to every retry. Setting either value to zero removes the delay.
+
 ### WithRetryPolicy
 
 Retry a message in place when its handler fails in a [hosted service](../hosted-services.md#failure-handling):
@@ -429,6 +488,31 @@ Set a larger maximum to enable KIP-601 adaptive setup deadlines. Consecutive fai
 ```
 
 When only `WithConnectionTimeout` is set, the maximum follows the initial value, preserving fixed-timeout behavior. Failure progression follows the broker ID plus advertised `host:port`. DNS address rotation for that broker and endpoint retains it; a different broker ID or advertised endpoint starts fresh.
+
+### WithReconnectBackoff / WithReconnectBackoffMax
+
+Delay before the client connects again to a broker after a failed connection attempt, Kafka's `reconnect.backoff.ms` and `reconnect.backoff.max.ms`:
+
+```csharp
+.WithReconnectBackoff(TimeSpan.FromMilliseconds(50)) // Default
+.WithReconnectBackoffMax(TimeSpan.FromSeconds(1))    // Default
+```
+
+The delay doubles after each consecutive failure to connect to the same broker, up to the maximum, and then varies by ±20%. A successful connection resets it. `TimeSpan.Zero` as the initial delay disables the delay.
+
+If you set only `WithReconnectBackoff`, the maximum uses the same value, so the delay does not grow. Set both to keep exponential growth. Building the consumer fails when the maximum is lower than the initial delay.
+
+### WithMetadataMaxAge
+
+How often the client refreshes its view of the cluster (brokers, topics and partition leaders) in the background, Kafka's `metadata.max.age.ms`:
+
+```csharp
+.WithMetadataMaxAge(TimeSpan.FromMinutes(15)) // Default
+```
+
+Routing errors, such as a moved partition leader, also trigger a refresh, so a shorter interval is mainly useful to discover new partitions sooner. The interval must be between 1 millisecond and about 49.7 days (about 24.8 days in the .NET Standard 2.0 build). You can set it only in code: there is no configuration key.
+
+For consumers created from a shared `KafkaClient`, set the metadata age, the retry backoff and the reconnect backoff on `KafkaClientBuilder` instead; the consumer methods throw `InvalidOperationException`.
 
 ### WithTcpKeepAlive
 
@@ -476,6 +560,9 @@ Setting a callback enables TLS for the connection.
 .WithSaslPlain("username", "password")
 .WithSaslScramSha256("username", "password")
 .WithSaslScramSha512("username", "password")
+.WithSaslScramSha256DelegationToken(tokenId, tokenHmac)
+.WithSaslScramSha512DelegationToken(tokenId, tokenHmac)
+.WithAwsMskIam()
 .WithOAuthBearerJwtBearer(options =>
 {
     options.TokenEndpoint = "https://auth.example.com/oauth2/token";
@@ -485,6 +572,8 @@ Setting a callback enables TLS for the connection.
     options.Scopes = ["kafka:consume"];
 })
 ```
+
+See [SASL Authentication](../security/sasl.md) for each mechanism, including [delegation tokens](../security/sasl.md#delegation-tokens), [Amazon MSK IAM](../security/sasl.md#aws_msk_iam-amazon-msk-iam) and the [SCRAM iteration limit](../security/sasl.md#server-iteration-limit) (`WithSaslScramMaxIterations`).
 
 ## Serialization
 
@@ -536,6 +625,7 @@ For transactional reads:
 | `WithProxy` | null (connect directly) | [SOCKS5 proxy](./proxy.md) for broker connections |
 | `WithGroupId` | null | Consumer group ID |
 | `WithGroupInstanceId` | null | Static membership ID |
+| `WithClientRack` | null | Consumer rack, for fetching from a nearby replica and rack-aware assignment |
 | `WithOffsetCommitMode` | Auto | Offset management mode |
 | `WithOffsetStoreTiming` | AfterProcessing | When offsets become committable (at-least-once default) |
 | `WithAutoOffsetStore` | true | Automatic offset staging |
@@ -553,10 +643,19 @@ For transactional reads:
 | `WithHeartbeatInterval` | 3000ms | Fallback until the broker supplies a heartbeat interval |
 | `WithRebalanceTimeout` | 60000ms | KIP-848 rebalance timeout |
 | `WithRequestTimeout` | 30000ms | How long to wait for a broker to answer a request |
+| `WithDefaultApiTimeout` | 60000ms | Total time for one operation, such as a commit or an offset lookup |
+| `WithRetryBackoff` | 100ms | Initial delay before retrying a failed broker request |
+| `WithRetryBackoffMax` | 1000ms | Maximum delay before retrying a failed broker request |
+| `WithReconnectBackoff` | 50ms | Initial delay before reconnecting to a broker |
+| `WithReconnectBackoffMax` | 1000ms (same as `WithReconnectBackoff` when only that is set) | Maximum delay before reconnecting to a broker |
+| `WithMetadataMaxAge` | 15 minutes | Interval between background metadata refreshes |
+| `WithCheckCrcs` | true | Verify the checksum of fetched record batches |
 | `WithRetryPolicy` | null | In-place retries of failed messages in hosted services |
 | `SubscribeTo` | (none) | Topics to subscribe |
 | `SubscribeToPattern` | (none) | Broker-side topic regex subscription; Kafka 4.1+ |
 | `WithRebalanceListener` | null | Rebalance callbacks |
+| `AddRebalanceListener` | (none) | Add a listener that runs after the one set with `WithRebalanceListener` |
+| `WithCommitObserver` | null | [Observe automatic offset commits](../consumer/offset-management.md#observing-automatic-commits) |
 | `WithPartitionEof` | false | EOF notifications |
 | `WithQueuedMinMessages` | 100000 | Prefetch target count |
 | `WithQueuedMaxMessagesKbytes` | auto-tuned | Prefetch memory limit |
@@ -564,6 +663,8 @@ For transactional reads:
 | `WithConnectionsMaxIdle` | 540000ms | Close unused broker connections; `Timeout.InfiniteTimeSpan` disables |
 | `WithConnectionsPerBroker` | 2 | TCP connections per broker |
 | `WithAdaptiveConnections` | enabled (max 4) | Auto-scale connections under load |
+| `WithoutAdaptiveConnections` | - | Disable adaptive scaling |
+| `WithCachedStringValues` | off | Reuse strings for repeated values; only for the built-in string deserializer |
 | `WithConnectionTimeout` | 30000ms | Socket connection setup timeout |
 | `WithConnectionTimeoutMax` | Same as initial | Maximum adaptive connection setup timeout |
 | `WithTcpKeepAlive` | enabled | TCP keepalive; 2m idle, 30s interval, 3 retries |
@@ -571,3 +672,10 @@ For transactional reads:
 | `WithSocketReceiveBufferBytes` | OS default | TCP receive buffer size |
 | `UseTls` | false | Enable TLS |
 | `WithRemoteCertificateValidationCallback` | null | Custom TLS certificate validation |
+| `WithSaslScramSha256DelegationToken`, `WithSaslScramSha512DelegationToken` | not used | Authenticate with a [delegation token](../security/sasl.md#delegation-tokens) |
+| `WithSaslScramMaxIterations` | 1000000 | [Maximum SCRAM iterations](../security/sasl.md#server-iteration-limit) that a broker can request |
+| `WithAwsMskIam` | not used | [Amazon MSK IAM authentication](../security/sasl.md#aws_msk_iam-amazon-msk-iam) |
+| `WithOAuthBearerClientAssertion` | not used | OAuth with a [signed client assertion](../security/oauth.md#client-assertion-authentication-kip-1258) |
+| `WithOAuthBearerAzureImds` | not used | OAuth with an [Azure managed identity](../security/oauth.md#azure-imds-managed-identity) |
+| `AddInterceptor` | (none) | Add an [interceptor](../dependency-injection.md#per-instance-interceptors); interceptors run in the order they are added |
+| `RegisterMetricForSubscription`, `UnregisterMetricFromSubscription` | (none) | [Application metrics](../performance.md#broker-telemetry-application-metrics) that the client pushes to the brokers |

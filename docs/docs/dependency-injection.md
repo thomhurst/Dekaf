@@ -115,7 +115,6 @@ builder.Services.AddDekaf(dekaf =>
         .WithFetchMinBytes(1024)
         .WithFetchMaxBytes(50 * 1024 * 1024)
         .WithPrefetchPipelineDepth(4)
-        .WithRetryPolicy(retryPolicy)
         .SubscribeTo("orders"));
 });
 ```

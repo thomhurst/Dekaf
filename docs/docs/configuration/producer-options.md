@@ -95,6 +95,11 @@ Configuration is applied before the optional fluent callback, so fluent calls ca
 | `WithIdempotence(...)` | `EnableIdempotence` | Boolean |
 | `WithMaxInFlightRequestsPerConnection(...)` | `MaxInFlightRequestsPerConnection` | Integer; default 5 with idempotence (also the cap), 100 without |
 | `WithRetries(...)` | `Retries` | Maximum resends of a batch after a retriable failure; default unlimited, bounded by `DeliveryTimeoutMs`. Must be at least 1 with idempotence |
+| `WithRetryBackoff(...)` | `RetryBackoffMs` | Milliseconds; Kafka `retry.backoff.ms`, default 100 |
+| `WithRetryBackoffMax(...)` | `RetryBackoffMaxMs` | Milliseconds; Kafka `retry.backoff.max.ms`, default 1000 |
+| `WithRetryPolicy(...)` | Code only | Retries of failed `ProduceAsync` calls; default none. See [WithRetryPolicy](#withretrypolicy) |
+| `WithReconnectBackoff(...)` | `ReconnectBackoffMs` | Milliseconds; Kafka `reconnect.backoff.ms`, default 50; `0` disables the delay |
+| `WithReconnectBackoffMax(...)` | `ReconnectBackoffMaxMs` | Milliseconds; Kafka `reconnect.backoff.max.ms`, default 1000, or `ReconnectBackoffMs` when only that key is set |
 | `WithConnectionsMaxIdle(...)` | `ConnectionsMaxIdleMs` | Milliseconds; `-1` disables |
 | `WithConnectionTimeout(...)` | `ConnectionTimeout` | TimeSpan |
 | `WithConnectionTimeoutMax(...)` | `ConnectionTimeoutMax` | TimeSpan; Kafka `socket.connection.setup.timeout.max.ms` |
@@ -106,6 +111,7 @@ Configuration is applied before the optional fluent callback, so fluent calls ca
 | `UseCompression(...)` | `CompressionType` | `None`, `Gzip`, `Snappy`, `Lz4`, `Zstd` |
 | `WithCompressionLevel(...)` | `CompressionLevel` | Codec-specific integer |
 | `WithPartitioner(...)` | `Partitioner` | `Default`, `Sticky`, `RoundRobin` |
+| `WithCustomPartitioner(...)` | Code only | Your own `IPartitioner`; default none. See [WithCustomPartitioner](#withcustompartitioner) |
 | `WithAdaptivePartitioning(...)` | `EnableAdaptivePartitioning` | Boolean; Kafka `partitioner.adaptive.partitioning.enable` |
 | `WithPartitionerAvailabilityTimeout(...)` | `PartitionerAvailabilityTimeoutMs` | Milliseconds; Kafka `partitioner.availability.timeout.ms` |
 | `WithPartitionerIgnoreKeys(...)` | `IgnorePartitionerKeys` | Boolean; Kafka `partitioner.ignore.keys` |
@@ -114,11 +120,15 @@ Configuration is applied before the optional fluent callback, so fluent calls ca
 | `UseTls(...)` | `UseTls`, `TlsConfig` | `TlsConfig` can bind certificate path fields |
 | `WithRemoteCertificateValidationCallback(...)` | Runtime callback | Custom TLS certificate validation |
 | `WithSaslPlain(...)` / `WithSaslScramSha512(...)` | `SaslMechanism`, `SaslUsername`, `SaslPassword` | `SaslMechanism` values match the enum names |
+| `WithSaslScramSha256DelegationToken(...)` / `WithSaslScramSha512DelegationToken(...)` | `SaslMechanism`, `SaslUsername`, `SaslPassword`, `SaslScramTokenAuth` | Set `SaslScramTokenAuth` to `true` (default `false`). See [Delegation tokens](../security/sasl.md#delegation-tokens) |
+| `WithSaslScramMaxIterations(...)` | `SaslScramMaxIterations` | Integer; default 1000000. See [Server iteration limit](../security/sasl.md#server-iteration-limit) |
 | `WithGssapi(...)` | `SaslMechanism`, `GssapiConfig` | Use `SaslMechanism: Gssapi` |
 | `WithOAuthBearer(...)` | `SaslMechanism`, `OAuthBearerConfig` | Use `SaslMechanism: OAuthBearer` |
 | `WithOAuthBearerJwtBearer(...)` | Runtime callback | Signs JWT assertions with RSA/ECDSA keys |
+| `WithAwsMskIam(...)` | `SaslMechanism`, `AwsMskIamConfig` | Use `SaslMechanism: AwsMskIam`. See [AWS_MSK_IAM](../security/sasl.md#aws_msk_iam-amazon-msk-iam) |
 | `WithSocketSendBufferBytes(...)` | `SocketSendBufferBytes` | Bytes |
 | `WithSocketReceiveBufferBytes(...)` | `SocketReceiveBufferBytes` | Bytes |
+| `WithMetadataMaxAge(...)` | Code only | Kafka `metadata.max.age.ms`, default 15 minutes |
 | `WithMetadataMaxIdle(...)` | `MetadataMaxIdleMs` | How long a standalone producer retains metadata for an unused topic, in milliseconds. Minimum 1, default 300000 (5 minutes). Pending deliveries retain their routes. |
 | `WithMetadataMaxAge(...)` | `MetadataMaxAgeMs` | How often the client refreshes cluster metadata, in milliseconds; Kafka `metadata.max.age.ms`. Minimum 1, default 900000 (15 minutes) |
 | `WithMetadataRecoveryStrategy(...)` | `MetadataRecoveryStrategy` | `None` or `Rebootstrap` |
@@ -208,6 +218,34 @@ Maximum number of times a batch is resent after a retriable failure of a request
 
 By default the number of retries is unlimited and `WithDeliveryTimeout` bounds the total time. The delivery timeout still applies when you set a limit. With idempotence enabled, the value must be at least 1.
 
+### WithRetryBackoff / WithRetryBackoffMax
+
+Delay before the client retries a failed broker request, Kafka's `retry.backoff.ms` and `retry.backoff.max.ms`:
+
+```csharp
+.WithRetryBackoff(TimeSpan.FromMilliseconds(100)) // Default
+.WithRetryBackoffMax(TimeSpan.FromSeconds(1))     // Default
+```
+
+The producer uses this delay when it sends a failed batch again and when it retries transaction requests. `WithDeliveryTimeout` and `WithRetries` limit how long and how often a batch is retried. The delay doubles after each consecutive failure, up to the maximum, and then varies by ±20% so that clients do not all retry at the same moment. If the maximum is lower than the initial delay, the initial delay applies to every retry. Setting either value to zero removes the delay.
+
+### WithRetryPolicy
+
+Retry a `ProduceAsync` call that fails with a retriable error after the producer's own retries have ended:
+
+```csharp
+.WithRetryPolicy(new ExponentialBackoffRetryPolicy
+{
+    BaseDelay = TimeSpan.FromMilliseconds(100),
+    MaxDelay = TimeSpan.FromSeconds(30),
+    MaxAttempts = 3
+})
+```
+
+By default there is no policy, and the call fails. The policy is called only for a `KafkaException` with `IsRetriable` set to `true`, and it does not apply to `FireAsync`. Each retry produces the message as a new record, so it can write a duplicate if an earlier attempt did reach the broker, even with idempotence enabled.
+
+[Hosted services](../hosted-services.md#fixed-retry-delays) describes the built-in policies and their limits.
+
 ### WithCloseTimeout
 
 Time budget for disposing the producer:
@@ -289,6 +327,30 @@ The built-in default and sticky partitioners use KIP-794 behavior for sticky rec
 
 Sticky records are records with a null key, or any key when `.WithPartitionerIgnoreKeys()` is set. Like librdkafka, the built-in default and sticky partitioners also treat an **empty (zero-length) key** as keyless, so those records are sticky and rack-steered instead of hashed. The Java client hashes every non-null key with murmur2, including an empty one; if you migrate from Java and rely on empty keys mapping to one fixed partition, use a non-empty key or `PartitionerType.Murmur2Random`, which hashes every non-null key, including an empty one, as Java does. When a sticky partitioner switches partitions, it chooses only partitions that currently have a leader, and uses all partitions only when none of them has one.
 
+### WithCustomPartitioner
+
+Choose partitions with your own `IPartitioner`:
+
+```csharp
+using Dekaf.Producer;
+
+public sealed class FirstBytePartitioner : IPartitioner
+{
+    public int Partition(string topic, ReadOnlySpan<byte> key, bool keyIsNull, int partitionCount)
+    {
+        return keyIsNull || key.IsEmpty ? 0 : key[0] % partitionCount;
+    }
+}
+```
+
+```csharp
+.WithCustomPartitioner(new FirstBytePartitioner())
+```
+
+The partitioner receives the serialized key and must return a value from 0 to `partitionCount - 1`. The key span is valid only during the call. Concurrent produce calls can call the same instance at the same time, so it must be thread-safe, and it runs for every message without an explicit partition, so keep it fast.
+
+A custom partitioner takes precedence over `WithPartitioner`. The adaptive, availability timeout, ignore-keys and rack-aware settings apply only to the built-in default and sticky partitioners.
+
 ## Transactions
 
 ### WithTransactionalId
@@ -330,6 +392,9 @@ Enable TLS encryption:
 .WithSaslPlain("username", "password")
 .WithSaslScramSha256("username", "password")
 .WithSaslScramSha512("username", "password")
+.WithSaslScramSha256DelegationToken(tokenId, tokenHmac)
+.WithSaslScramSha512DelegationToken(tokenId, tokenHmac)
+.WithAwsMskIam()
 .WithGssapi(gssapiConfig)
 .WithOAuthBearer(oauthConfig)
 .WithOAuthBearerJwtBearer(options =>
@@ -341,6 +406,8 @@ Enable TLS encryption:
     options.Scopes = ["kafka:produce"];
 })
 ```
+
+See [SASL Authentication](../security/sasl.md) for each mechanism, including [delegation tokens](../security/sasl.md#delegation-tokens), [Amazon MSK IAM](../security/sasl.md#aws_msk_iam-amazon-msk-iam) and the [SCRAM iteration limit](../security/sasl.md#server-iteration-limit) (`WithSaslScramMaxIterations`).
 
 ## Serialization
 
@@ -392,6 +459,31 @@ Set a larger maximum to enable KIP-601 adaptive setup deadlines. Consecutive fai
 ```
 
 When only `WithConnectionTimeout` is set, the maximum follows the initial value, preserving fixed-timeout behavior. Failure progression follows the broker ID plus advertised `host:port`. DNS address rotation for that broker and endpoint retains it; a different broker ID or advertised endpoint starts fresh.
+
+### WithReconnectBackoff / WithReconnectBackoffMax
+
+Delay before the client connects again to a broker after a failed connection attempt, Kafka's `reconnect.backoff.ms` and `reconnect.backoff.max.ms`:
+
+```csharp
+.WithReconnectBackoff(TimeSpan.FromMilliseconds(50)) // Default
+.WithReconnectBackoffMax(TimeSpan.FromSeconds(1))    // Default
+```
+
+The delay doubles after each consecutive failure to connect to the same broker, up to the maximum, and then varies by ±20%. A successful connection resets it. `TimeSpan.Zero` as the initial delay disables the delay.
+
+If you set only `WithReconnectBackoff`, the maximum uses the same value, so the delay does not grow. Set both to keep exponential growth. Building the producer fails when the maximum is lower than the initial delay.
+
+### WithMetadataMaxAge
+
+How often the client refreshes its view of the cluster (brokers, topics and partition leaders) in the background, Kafka's `metadata.max.age.ms`:
+
+```csharp
+.WithMetadataMaxAge(TimeSpan.FromMinutes(15)) // Default
+```
+
+Routing errors, such as a moved partition leader, also trigger a refresh, so a shorter interval is mainly useful to discover new partitions sooner. The interval must be between 1 millisecond and about 49.7 days (about 24.8 days in the .NET Standard 2.0 build). You can set it only in code: there is no configuration key.
+
+For producers created from a shared `KafkaClient`, set the metadata age, the retry backoff and the reconnect backoff on `KafkaClientBuilder` instead; the producer methods throw `InvalidOperationException`.
 
 ### WithTcpKeepAlive
 
@@ -533,11 +625,19 @@ Enable logging:
 | `WithIdempotence` | true | Prevent duplicates |
 | `WithMaxInFlightRequestsPerConnection` | 5 (100 without idempotence) | Max outstanding requests per connection |
 | `WithRetries` | unlimited | Max resends of a batch, within the delivery timeout |
+| `WithRetryBackoff` | 100ms | Initial delay before retrying a failed broker request |
+| `WithRetryBackoffMax` | 1000ms | Maximum delay before retrying a failed broker request |
+| `WithReconnectBackoff` | 50ms | Initial delay before reconnecting to a broker |
+| `WithReconnectBackoffMax` | 1000ms (same as `WithReconnectBackoff` when only that is set) | Maximum delay before reconnecting to a broker |
+| `WithMetadataMaxAge` | 15 minutes | Interval between background metadata refreshes |
+| `WithRetryPolicy` | null | Application-level retries of failed `ProduceAsync` calls |
 | `WithTransactionalId` | null | Transaction ID |
 | `WithTransactionTimeout` | 60000ms | Transaction timeout |
+| `WithInlineTransactionCompletions` | true | Run code after a transactional `ProduceAsync` on the sender thread; see [Transactions](../producer/transactions.md#setting-up-a-transactional-producer) |
 | `UseCompression` | None | Compression codec |
 | `WithCompressionLevel` | null | Codec-specific compression level |
 | `WithPartitioner` | Default | Partition strategy |
+| `WithCustomPartitioner` | null | Your own `IPartitioner`; takes precedence over `WithPartitioner` |
 | `WithAdaptivePartitioning` | true | Adapt sticky partition choices to queued broker load |
 | `WithPartitionerAvailabilityTimeout` | 0ms | Exclude backed-up partitions after timeout; 0 disables |
 | `WithPartitionerIgnoreKeys` | false | Ignore keys for built-in sticky partitioning |
@@ -562,5 +662,12 @@ Enable logging:
 | `WithSocketReceiveBufferBytes` | OS default | TCP receive buffer size |
 | `UseTls` | false | Enable TLS |
 | `WithRemoteCertificateValidationCallback` | null | Custom TLS certificate validation |
+| `WithSaslScramSha256DelegationToken`, `WithSaslScramSha512DelegationToken` | not used | Authenticate with a [delegation token](../security/sasl.md#delegation-tokens) |
+| `WithSaslScramMaxIterations` | 1000000 | [Maximum SCRAM iterations](../security/sasl.md#server-iteration-limit) that a broker can request |
+| `WithAwsMskIam` | not used | [Amazon MSK IAM authentication](../security/sasl.md#aws_msk_iam-amazon-msk-iam) |
+| `WithOAuthBearerClientAssertion` | not used | OAuth with a [signed client assertion](../security/oauth.md#client-assertion-authentication-kip-1258) |
+| `WithOAuthBearerAzureImds` | not used | OAuth with an [Azure managed identity](../security/oauth.md#azure-imds-managed-identity) |
+| `AddInterceptor` | (none) | Add an [interceptor](../dependency-injection.md#per-instance-interceptors); interceptors run in the order they are added |
+| `RegisterMetricForSubscription`, `UnregisterMetricFromSubscription` | (none) | [Application metrics](../performance.md#broker-telemetry-application-metrics) that the client pushes to the brokers |
 | `WithKeySerializer` | inferred | Key serializer |
 | `WithValueSerializer` | inferred | Value serializer |
