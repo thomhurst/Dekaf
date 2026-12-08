@@ -214,6 +214,11 @@ public sealed partial class KafkaConnectionTests
             await Assert.That(exception!.CancellationToken).IsEqualTo(caller.Token);
         }
 
+        if (outcome != "silent")
+        {
+            UseLongReceiveTimeout(connection);
+        }
+
         memoryPool.Release(64);
         FetchResponse fetchResponse = await fetch.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
         fetchResponse.PooledMemoryOwner?.Dispose();
