@@ -4614,7 +4614,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
                 Volatile.Write(ref _lastHeartbeatFailure, ex.Message);
 
-                if (ex is BrokerVersionException or AuthorizationException or AuthenticationException)
+                if (ex is BrokerVersionException or AuthorizationException or AuthenticationException { IsRetriable: false })
                 {
                     await StoreFatalHeartbeatExceptionAsync((KafkaException)ex).ConfigureAwait(false);
                     break;

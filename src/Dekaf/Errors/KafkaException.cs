@@ -33,6 +33,11 @@ public class KafkaException : Exception
         ErrorCode = errorCode;
     }
 
+    private protected KafkaException(string message, bool isRetriable) : base(message)
+    {
+        _isRetriableOverride = isRetriable;
+    }
+
     internal KafkaException(ErrorCode errorCode, string message, bool isRetriable) : base(message)
     {
         ErrorCode = errorCode;
@@ -681,6 +686,19 @@ public sealed class AuthenticationException : KafkaException
         : base(message, innerException)
     {
         IsTlsHandshakeFailure = isTlsHandshakeFailure;
+    }
+
+    private AuthenticationException(string message, bool isRetriable) : base(message, isRetriable)
+    {
+    }
+
+    /// <summary>
+    /// The token endpoint could not issue a token right now. No broker rejected a credential, so
+    /// the failure is retriable, like a token endpoint that refuses the connection.
+    /// </summary>
+    internal static AuthenticationException FromTemporaryTokenEndpointFailure(string message)
+    {
+        return new(message, isRetriable: true);
     }
 
     internal static AuthenticationException FromTlsHandshake(string message, Exception innerException)

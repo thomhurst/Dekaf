@@ -33,6 +33,7 @@ public sealed class RetryHelperTests
         yield return ("retry override", static () => new KafkaException(ErrorCode.UnknownServerError, "retry", isRetriable: true), true, true);
         yield return ("fatal override", static () => new KafkaException(ErrorCode.RequestTimedOut, "terminal", isRetriable: false), false, false);
         yield return ("authentication", static () => new AuthenticationException("invalid credentials", new IOException("transport")), false, false);
+        yield return ("temporary token endpoint failure", static () => AuthenticationException.FromTemporaryTokenEndpointFailure("503"), true, true);
         yield return ("bootstrap deadline", static () => new BootstrapResolutionException(
             ["broker:9092"], TimeSpan.FromSeconds(1), new DnsResolutionException("broker", 9092)), false, false);
         yield return ("cancellation", static () => new OperationCanceledException(), false, false);
@@ -449,6 +450,48 @@ public sealed class RetryHelperTests
 
         await Assert.That(result).IsEqualTo(42);
         await Assert.That(attempts).IsEqualTo(11);
+    }
+
+    [Test]
+    public async Task DeadlineMode_TemporaryTokenEndpointFailure_IsNotBoundedByTheRetryCount()
+    {
+        // No broker answered, so the outage has the whole budget, like a refused connection.
+        await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
+        int attempts = 0;
+
+        int result = await RetryHelper.WithRetryAsync(
+            () => Interlocked.Increment(ref attempts) <= 10
+                ? ValueTask.FromException<int>(AuthenticationException.FromTemporaryTokenEndpointFailure(
+                    "OAuth token request failed with status ServiceUnavailable: "))
+                : ValueTask.FromResult(42),
+            metadataManager,
+            CancellationToken.None,
+            retryBackoffMs: 0,
+            retryBackoffMaxMs: 0,
+            maxRetries: 2,
+            deadline: new RetryDeadline("TestOperation", TimeSpan.FromSeconds(30)));
+
+        await Assert.That(result).IsEqualTo(42);
+        await Assert.That(attempts).IsEqualTo(11);
+    }
+
+    [Test]
+    public async Task DeadlineMode_TokenEndpointOutageOutlastsTheBudget_ReportsTheHttpStatus()
+    {
+        await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
+
+        KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
+            await RetryHelper.WithRetryAsync<int>(
+                static () => ValueTask.FromException<int>(AuthenticationException.FromTemporaryTokenEndpointFailure(
+                    "OAuth token request failed with status ServiceUnavailable: ")),
+                metadataManager,
+                CancellationToken.None,
+                retryBackoffMs: 10,
+                retryBackoffMaxMs: 10,
+                deadline: new RetryDeadline("TestOperation", TimeSpan.FromMilliseconds(100))));
+
+        await Assert.That(exception!.Message).Contains("ServiceUnavailable");
+        await Assert.That(exception.InnerException).IsTypeOf<AuthenticationException>();
     }
 
     [Test]

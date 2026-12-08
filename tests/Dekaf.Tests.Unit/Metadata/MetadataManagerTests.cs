@@ -1315,6 +1315,55 @@ public class MetadataManagerTests
     }
 
     [Test]
+    public async Task InitializeAsync_TemporaryTokenEndpointFailure_RetriesUntilItRecovers()
+    {
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = CreateSuccessfulMetadataConnection("localhost", 9092);
+        int attempts = 0;
+        pool.GetConnectionAsync("localhost", 9092, Arg.Any<CancellationToken>())
+            .Returns(_ => Interlocked.Increment(ref attempts) <= 2
+                ? ValueTask.FromException<IKafkaConnection>(CreateTokenEndpointFailure())
+                : ValueTask.FromResult(connection));
+        await using var manager = new MetadataManager(
+            pool,
+            ["localhost:9092"],
+            new MetadataOptions
+            {
+                EnableBackgroundRefresh = false,
+                RetryBackoffMs = 1,
+                RetryBackoffMaxMs = 1
+            });
+
+        await manager.InitializeAsync();
+
+        await Assert.That(attempts).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task InitializeAsync_TokenEndpointOutageOutlastsTheBudget_KeepsTheHttpStatus()
+    {
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        pool.GetConnectionAsync("localhost", 9092, Arg.Any<CancellationToken>())
+            .Returns(_ => ValueTask.FromException<IKafkaConnection>(CreateTokenEndpointFailure()));
+        await using var manager = new MetadataManager(
+            pool,
+            ["localhost:9092"],
+            new MetadataOptions
+            {
+                EnableBackgroundRefresh = false,
+                InitTimeoutMs = 50,
+                RetryBackoffMs = 10,
+                RetryBackoffMaxMs = 10
+            });
+
+        KafkaTimeoutException? exception = await Assert.That(() => manager.InitializeAsync().AsTask())
+            .Throws<KafkaTimeoutException>();
+
+        await Assert.That(exception!.GetBaseException()).IsTypeOf<AuthenticationException>();
+        await Assert.That(exception.ToString()).Contains("ServiceUnavailable");
+    }
+
+    [Test]
     public async Task InitializeAsync_TransientBootstrapDnsFailure_RecoversWithinDedicatedDeadline()
     {
         IConnectionPool pool = Substitute.For<IConnectionPool>();
@@ -2008,6 +2057,12 @@ public class MetadataManagerTests
         pool.GetConnectionAsync("localhost", 9092, Arg.Any<CancellationToken>())
             .Returns(_ => ValueTask.FromException<IKafkaConnection>(new SocketException()));
         return pool;
+    }
+
+    private static AuthenticationException CreateTokenEndpointFailure()
+    {
+        return AuthenticationException.FromTemporaryTokenEndpointFailure(
+            "OAuth token request failed with status ServiceUnavailable: ");
     }
 
     private static DnsResolutionException CreateDnsFailure(string host, int port)

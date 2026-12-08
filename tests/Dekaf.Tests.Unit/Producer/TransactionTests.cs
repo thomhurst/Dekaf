@@ -2003,13 +2003,18 @@ public sealed class TransactionTests
     }
 
     [Test]
-    public async Task InitTransactionsAsync_CoordinatorLookupSendFailure_RetriesAndSucceeds()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task InitTransactionsAsync_CoordinatorLookupSendFailure_RetriesAndSucceeds(bool closedBeforeSend)
     {
+        Exception failure = closedBeforeSend
+            ? new ConnectionClosedBeforeSendException()
+            : new IOException("Connection reset by peer");
         await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
-            findCoordinatorFailures: new Queue<Exception>([new IOException("Connection reset by peer")]),
+            findCoordinatorFailures: new Queue<Exception>([failure]),
             maxBlockMs: 60_000);
         harness.Producer._transactionState = TransactionState.Uninitialized;
 
@@ -2062,6 +2067,24 @@ public sealed class TransactionTests
         await Assert.That(exception.InnerException).IsTypeOf<SocketException>();
         await Assert.That(harness.FindCoordinatorRequests).IsEqualTo(3);
         await Assert.That(harness.InitProducerIdRequests).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task InitTransactionsAsync_TemporaryTokenEndpointFailure_Retries()
+    {
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
+            PreparedTransactionState.Empty,
+            currentProducerId: 2002,
+            currentProducerEpoch: 9,
+            connectionFailures: new Queue<Exception>(
+                [AuthenticationException.FromTemporaryTokenEndpointFailure("status ServiceUnavailable")]),
+            maxBlockMs: 60_000);
+        harness.Producer._transactionState = TransactionState.Uninitialized;
+
+        await harness.Producer.InitTransactionsAsync();
+
+        await Assert.That(harness.ConnectionAttempts).IsGreaterThan(1);
+        await Assert.That(harness.Producer._transactionState).IsEqualTo(TransactionState.Ready);
     }
 
     [Test]

@@ -4021,7 +4021,10 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     public async Task ConsumerProtocol_TransportFailureDuringHeartbeat_RediscoversAndKeepsBeating(
+        bool tokenEndpointFailure,
         CancellationToken cancellationToken)
     {
         // The coordinator connection drops once. Nothing polls (the application is busy in a
@@ -4073,7 +4076,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 if (Interlocked.Increment(ref heartbeatCount) == 1)
                 {
                     return ValueTask.FromException<ConsumerGroupHeartbeatResponse>(
-                        new IOException("coordinator connection closed"));
+                        tokenEndpointFailure
+                            ? AuthenticationException.FromTemporaryTokenEndpointFailure("status ServiceUnavailable")
+                            : new IOException("coordinator connection closed"));
                 }
 
                 recovered.TrySetResult(true);
@@ -4525,7 +4530,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         ConnectionResetDuringTlsHandshake,
         ConnectionRefused,
         DnsResolutionFailed,
-        ConnectionSetupTimedOut
+        ConnectionSetupTimedOut,
+        TokenEndpointUnavailable
     }
 
     private static Exception CreateCoordinatorTransportFailure(CoordinatorTransportFailure failure)
@@ -4541,6 +4547,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 9092,
                 new SocketException((int)SocketError.HostNotFound)),
             CoordinatorTransportFailure.ConnectionSetupTimedOut => new TimeoutException("Connection setup timed out."),
+            CoordinatorTransportFailure.TokenEndpointUnavailable =>
+                AuthenticationException.FromTemporaryTokenEndpointFailure("status ServiceUnavailable"),
             _ => throw new ArgumentOutOfRangeException(nameof(failure), failure, null)
         };
     }
@@ -4554,6 +4562,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Arguments(CoordinatorTransportFailure.ConnectionRefused)]
     [Arguments(CoordinatorTransportFailure.DnsResolutionFailed)]
     [Arguments(CoordinatorTransportFailure.ConnectionSetupTimedOut)]
+    [Arguments(CoordinatorTransportFailure.TokenEndpointUnavailable)]
     public async Task ConsumerProtocol_Join_CoordinatorConnectionFailure_RediscoversAndRetries(
         CoordinatorTransportFailure failure)
     {

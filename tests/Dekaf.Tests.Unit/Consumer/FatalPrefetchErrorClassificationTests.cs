@@ -109,6 +109,14 @@ public class FatalPrefetchErrorClassificationTests
     }
 
     [Test]
+    public async Task TemporaryTokenEndpointFailure_IsTransient()
+    {
+        var ex = AuthenticationException.FromTemporaryTokenEndpointFailure("status ServiceUnavailable");
+        await Assert.That(KafkaConsumer<string, string>.IsFatalPrefetchError(ex)).IsFalse();
+        await Assert.That(KafkaConsumer<string, string>.IsFatalFilterRefreshError(ex)).IsFalse();
+    }
+
+    [Test]
     public async Task IOException_IsTransient()
     {
         var ex = new IOException("connection reset");

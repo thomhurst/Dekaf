@@ -735,7 +735,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
     private bool IsFatalMetadataError(Exception ex)
     {
         if (ex is BrokerVersionException
-            or AuthenticationException
+            or AuthenticationException { IsRetriable: false }
             or AuthorizationException
             or BootstrapResolutionException)
         {
