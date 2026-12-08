@@ -203,6 +203,74 @@ public sealed class ProducerMetadataResilienceTests
     }
 
     [Test]
+    [Arguments(100)]
+    [Arguments(null)]
+    public async Task MaxBlockExpires_RequestStalledAfterMissingAnswer_HasNoErrorCode(
+        int? propagationTimeoutMs, CancellationToken cancellationToken)
+    {
+        // A broker that stops answering gives no new failure, only silence. The missing answer before
+        // it must not end the wait early, nor be reported as the cause when max.block.ms ends it.
+        await using ProducerInitializationHarness harness = CreateHarness(
+            maxBlockMs: 2_500, topicMetadataPropagationTimeoutMs: propagationTimeoutMs);
+        await harness.Producer.InitializeAsync(cancellationToken);
+        int requests = 0;
+        AnswerMetadata(harness, async token =>
+        {
+            if (Interlocked.Increment(ref requests) > 1)
+            {
+                await Task.Delay(Timeout.Infinite, token);
+            }
+
+            return CreateResponse(exists: false);
+        });
+
+        ProduceException? produce = await Assert.That(() => harness.Producer.ProduceAsync(
+                new ProducerMessage<string, string> { Topic = "orders", Key = "key", Value = "value" },
+                cancellationToken).AsTask())
+            .Throws<ProduceException>();
+        int produceRequests = requests;
+        requests = 0;
+        KafkaTimeoutException? partitions = await Assert.That(() =>
+                harness.Producer.GetPartitionsForAsync("orders", cancellationToken).AsTask())
+            .Throws<KafkaTimeoutException>();
+
+        await Assert.That(produceRequests).IsGreaterThanOrEqualTo(2);
+        await Assert.That(requests).IsGreaterThanOrEqualTo(2);
+        await Assert.That(produce!.ErrorCode).IsNull();
+        await Assert.That(produce.Message).Contains("max.block.ms");
+        await Assert.That(partitions!.ErrorCode).IsNull();
+    }
+
+    [Test]
+    public async Task GetTopicMetadataAsync_PropagationTimeoutEndsDuringRequest_ItsAnswerDecides(
+        CancellationToken cancellationToken)
+    {
+        await using ProducerInitializationHarness harness = CreateHarness(maxBlockMs: 60_000);
+        int requests = 0;
+        var secondRequest = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var inFlight = new TaskCompletionSource<MetadataResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        AnswerMetadata(harness, token =>
+        {
+            if (Interlocked.Increment(ref requests) == 1)
+            {
+                return new ValueTask<MetadataResponse>(CreateResponse(exists: false));
+            }
+
+            secondRequest.TrySetResult();
+            return new ValueTask<MetadataResponse>(inFlight.Task.WaitAsync(token));
+        });
+
+        Task<TopicInfo?> lookup = harness.Metadata.GetTopicMetadataAsync(
+            "orders", missingTopicTimeoutMs: 100, cancellationToken).AsTask();
+        await secondRequest.Task.WaitAsync(cancellationToken);
+        await Task.Delay(300, cancellationToken);
+        await Assert.That(lookup.IsCompleted).IsFalse();
+        inFlight.SetResult(CreateResponse(exists: false));
+
+        await Assert.That(() => lookup).Throws<MissingTopicException>();
+    }
+
+    [Test]
     public async Task GetTopicMetadataAsync_TopicCreatedWithinPropagationTimeout_ReturnsTheTopic(
         CancellationToken cancellationToken)
     {

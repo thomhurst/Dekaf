@@ -602,7 +602,8 @@ public sealed class ProducerOptions
     /// <para>
     /// Only time during which brokers report the topic missing counts. Buffer backpressure and an
     /// unreachable cluster are bounded by <see cref="MaxBlockMs"/> alone, which also remains the upper
-    /// limit of this wait.
+    /// limit of this wait. If a metadata request is unanswered when this time ends, the call waits for
+    /// its outcome, so that an outage is not reported as a missing topic.
     /// </para>
     /// <para>
     /// Equivalent to librdkafka's <c>topic.metadata.propagation.max.ms</c>. Must not be negative.

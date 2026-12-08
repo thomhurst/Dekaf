@@ -3084,6 +3084,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
         catch (MissingTopicException)
         {
+            // Only thrown when the option is set.
             var configured = TimeSpan.FromMilliseconds(_options.TopicMetadataPropagationTimeoutMs.GetValueOrDefault());
             throw new KafkaTimeoutException(
                 TimeoutKind.Metadata,

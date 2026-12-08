@@ -450,7 +450,7 @@ Limit how long a produce call waits for a topic that brokers report as missing:
 
 Default: wait for up to the `WithMaxBlock` duration. The call then fails with `ErrorCode.UnknownTopicOrPartition`: `ProduceAsync` throws a `ProduceException` and `FireAsync` a `KafkaTimeoutException`. An unreachable cluster never reports that error code, so you can branch on it, for example to create the topic with the admin client and produce again.
 
-Only time during which brokers report the topic missing counts. Buffer backpressure and an unreachable cluster are still bounded by `WithMaxBlock` alone, which also caps this wait. `TimeSpan.Zero` fails on the first missing-topic answer. If the broker creates topics automatically, allow enough time for it to do so.
+Only time during which brokers report the topic missing counts. Buffer backpressure and an unreachable cluster are still bounded by `WithMaxBlock` alone, which also caps this wait. If a metadata request is unanswered when the time ends, the call waits for its outcome, so that an outage is not reported as a missing topic. If `WithMaxBlock` expires first, a request that has been unanswered for a second or more counts as an outage. `TimeSpan.Zero` fails on the first missing-topic answer. If the broker creates topics automatically, allow enough time for it to do so.
 
 ### WithSocketSendBufferBytes / WithSocketReceiveBufferBytes
 

@@ -62,7 +62,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
     /// What the last metadata attempt of a <see cref="SharedTopicFetch"/> found. Immutable except for
     /// <see cref="Superseded"/>, which completes when the next attempt's report replaces this one.
     /// </summary>
-    private sealed class TopicFetchReport(Exception? failure, int attempt, long missingSinceMs)
+    private sealed class TopicFetchReport(Exception? failure, int attempt, long missingSinceMs, long reportedAtMs)
     {
         /// <summary>
         /// The failure being retried: a transport failure, or a <see cref="MissingTopicException"/>
@@ -88,6 +88,11 @@ public sealed partial class MetadataManager : IAsyncDisposable
             get;
         } = missingSinceMs;
 
+        public long ReportedAtMs
+        {
+            get;
+        } = reportedAtMs;
+
         public TaskCompletionSource Superseded
         {
             get;
@@ -96,8 +101,9 @@ public sealed partial class MetadataManager : IAsyncDisposable
 
     private sealed class SharedTopicFetch(CancellationTokenSource cancellation)
     {
-        private TopicFetchReport _lastReport = new(failure: null, attempt: 0, missingSinceMs: 0);
+        private TopicFetchReport _lastReport = new(failure: null, attempt: 0, missingSinceMs: 0, reportedAtMs: 0);
         private int _attemptsStarted;
+        private long _attemptStartedAtMs;
 
         public CancellationTokenSource Cancellation
         {
@@ -130,9 +136,24 @@ public sealed partial class MetadataManager : IAsyncDisposable
         /// </summary>
         public int AttemptsStarted => Volatile.Read(ref _attemptsStarted);
 
-        /// <summary>Marks the start of an attempt, before its request is sent. Only the fetch itself calls this.</summary>
-        public void BeginAttempt()
+        /// <summary>
+        /// The failure that explains why a waiter's budget ended now, or null when the last answer
+        /// no longer does (see <see cref="MetadataManager.ExplainExpiredWait"/>).
+        /// </summary>
+        public Exception? ExplainExpiredWait()
         {
+            // The report is read first: an attempt that finishes in between still counts as pending,
+            // never as answered by the older report.
+            TopicFetchReport report = LastReport;
+            return MetadataManager.ExplainExpiredWait(
+                report.Failure,
+                AttemptsStarted > report.Attempt ? Volatile.Read(ref _attemptStartedAtMs) : null);
+        }
+
+        /// <summary>Marks the start of an attempt, before its request is sent. Only the fetch itself calls this.</summary>
+        public void BeginAttempt(long startedAtMs)
+        {
+            Volatile.Write(ref _attemptStartedAtMs, startedAtMs);
             Interlocked.Increment(ref _attemptsStarted);
         }
 
@@ -142,12 +163,13 @@ public sealed partial class MetadataManager : IAsyncDisposable
             TopicFetchReport previous = _lastReport;
             long now = MonotonicClock.GetMilliseconds();
             long missingSinceMs = previous.Failure is MissingTopicException ? previous.MissingSinceMs : now;
-            Volatile.Write(ref _lastReport, new TopicFetchReport(failure, _attemptsStarted, missingSinceMs));
+            Volatile.Write(ref _lastReport, new TopicFetchReport(failure, _attemptsStarted, missingSinceMs, now));
             previous.Superseded.TrySetResult();
         }
     }
 
     private const int BootstrapWarningAttempt = 6;
+    private const int UnansweredRequestMs = 1_000;
 
     // Rebootstrap runs inside a metadata refresh that callers are waiting on, so each host's
     // lookup is capped independently of the initial BootstrapResolveTimeoutMs budget.
@@ -1011,7 +1033,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
         }
         catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested
             && ex.InnerException is null
-            && fetch.LastReport.Failure is { } lastRefreshFailure)
+            && fetch.ExplainExpiredWait() is { } lastRefreshFailure)
         {
             // The caller's budget expired while the cluster was still unreachable or the topic
             // still missing; report which as the cause (see GetTopicMetadataAsync).
@@ -1056,7 +1078,9 @@ public sealed partial class MetadataManager : IAsyncDisposable
     /// waiter has seen the topic reported missing for <paramref name="timeoutMs"/>. The clock
     /// starts at the later of the waiter joining and the first missing answer, and a failed
     /// attempt or any other answer restarts it. A waiter never gives up on the answer to a request
-    /// sent before it joined: the topic may have been created since.
+    /// sent before it joined: the topic may have been created since. Nor does it give up while a
+    /// request is unanswered: the cluster may have become unreachable, so that request's outcome
+    /// decides.
     /// </summary>
     private static async Task WaitWhileTopicMayAppearAsync(
         string topicName,
@@ -1072,13 +1096,16 @@ public sealed partial class MetadataManager : IAsyncDisposable
             TimeSpan wait = Timeout.InfiniteTimeSpan;
             if (report.Failure is MissingTopicException && report.Attempt > attemptsBeforeJoin)
             {
-                long remainingMs = Math.Max(report.MissingSinceMs, joinedAtMs) + timeoutMs - MonotonicClock.GetMilliseconds();
-                if (remainingMs <= 0)
+                long deadlineMs = Math.Max(report.MissingSinceMs, joinedAtMs) + timeoutMs;
+                long remainingMs = deadlineMs - MonotonicClock.GetMilliseconds();
+                if (remainingMs > 0)
+                {
+                    wait = TimeSpan.FromMilliseconds(remainingMs);
+                }
+                else if (report.ReportedAtMs >= deadlineMs || fetch.AttemptsStarted == report.Attempt)
                 {
                     throw new MissingTopicException(topicName);
                 }
-
-                wait = TimeSpan.FromMilliseconds(remainingMs);
             }
 
             try
@@ -1092,6 +1119,21 @@ public sealed partial class MetadataManager : IAsyncDisposable
                 // WhenAny never faults, so this is the deadline above. Loop to judge the latest report.
             }
         }
+    }
+
+    /// <summary>
+    /// Picks the failure to report when a wait for topic metadata runs out of time. A missing-topic
+    /// answer stops explaining the wait once the request after it has gone unanswered for
+    /// <see cref="UnansweredRequestMs"/>: the cluster may be unreachable. A shorter time is an
+    /// ordinary round trip that the deadline happened to interrupt.
+    /// </summary>
+    private static Exception? ExplainExpiredWait(Exception? lastFailure, long? pendingSinceMs)
+    {
+        return lastFailure is MissingTopicException
+            && pendingSinceMs is { } sinceMs
+            && MonotonicClock.GetMilliseconds() - sinceMs >= UnansweredRequestMs
+                ? null
+                : lastFailure;
     }
 
     /// <summary>
@@ -1289,6 +1331,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
         TopicInfo? topic = null;
         int failureCount = 0;
         Exception? lastRefreshFailure = null;
+        long? pendingSinceMs = null;
 
         int NextRetryDelayMs()
         {
@@ -1302,7 +1345,9 @@ public sealed partial class MetadataManager : IAsyncDisposable
         {
             while (!cancellationToken.IsCancellationRequested)
             {
-                sharedFetch?.BeginAttempt();
+                long startedAtMs = MonotonicClock.GetMilliseconds();
+                pendingSinceMs = startedAtMs;
+                sharedFetch?.BeginAttempt(startedAtMs);
 
                 // Refresh metadata for this topic. A broker that resets or refuses connections,
                 // a DNS miss (including bootstrap hostnames that have not resolved yet, which
@@ -1338,6 +1383,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                     // "Failed to refresh metadata from any broker" wraps the last endpoint's
                     // transport failure; that failure is the cause worth reporting to the caller.
                     lastRefreshFailure = ex is InvalidOperationException { InnerException: { } cause } ? cause : ex;
+                    pendingSinceMs = null;
                     sharedFetch?.Report(lastRefreshFailure);
 
                     await Task.Delay(retryDelayMs, cancellationToken).ConfigureAwait(false);
@@ -1358,6 +1404,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                     lastRefreshFailure = topic?.ErrorCode == ErrorCode.UnknownTopicOrPartition
                         ? lastRefreshFailure as MissingTopicException ?? new MissingTopicException(topicName)
                         : null;
+                    pendingSinceMs = null;
                     sharedFetch?.Report(lastRefreshFailure);
 
                     await Task.Delay(NextRetryDelayMs(), cancellationToken).ConfigureAwait(false);
@@ -1371,15 +1418,15 @@ public sealed partial class MetadataManager : IAsyncDisposable
             cancellationToken.ThrowIfCancellationRequested();
             return topic;
         }
-        catch (OperationCanceledException ex) when (lastRefreshFailure is not null
+        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested
             && ex.InnerException is null
-            && cancellationToken.IsCancellationRequested)
+            && ExplainExpiredWait(lastRefreshFailure, pendingSinceMs) is { } expiredWaitFailure)
         {
             // The caller's budget expired while the cluster was still unreachable or the topic
             // still missing; report which as the cause (see GetTopicMetadataAsync).
             throw new OperationCanceledException(
                 $"Metadata for topic '{topicName}' was still unavailable when the wait was cancelled.",
-                lastRefreshFailure,
+                expiredWaitFailure,
                 cancellationToken);
         }
     }
