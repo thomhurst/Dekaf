@@ -760,6 +760,14 @@ var tokenProvider = new VaultAppRoleTokenProvider(
     authMountPoint: "approle");
 ```
 
+Vault can stop accepting a token before its lease ends, for example after the token is revoked, after
+Vault is restored from a backup, or when `token_num_uses` is reached. When a Transit request gets HTTP
+403, `VaultTransitHttpClient` logs in again and sends the request once more. Concurrent requests
+rejected with the same token share that login. Vault also answers 403 when the policy does not allow
+the key, so each such call can add one login and one request before the 403 reaches the caller. Allow
+for these logins when you set `secret_id_num_uses`. If the new login fails, the caller gets the login
+error. Fixed tokens and custom `IVaultTokenProvider` implementations are not retried.
+
 Use KMS type `hcvault` and a Confluent-compatible key identifier in
 `https://<vault-address>/<mount>/keys/<key-name>` format, for example
 `https://vault.example:8200/transit/keys/orders-kek`. The provider extracts `transit` as the mount
