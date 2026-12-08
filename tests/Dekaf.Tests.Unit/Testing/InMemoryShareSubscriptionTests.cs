@@ -15,9 +15,11 @@ namespace Dekaf.Tests.Unit.Testing;
 public sealed class InMemoryShareSubscriptionTests
 {
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task AddDekafInMemory_KeepsConfiguredTopicsAndLaterPartitionCount(bool keyed)
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task AddDekafInMemory_KeepsConfiguredTopicsAndLaterPartitionCount(bool keyed, bool calledTwice)
     {
         var services = new ServiceCollection();
         services.AddDekaf(builder =>
@@ -32,6 +34,11 @@ public sealed class InMemoryShareSubscriptionTests
             }
         });
         services.AddDekafInMemory();
+        if (calledTwice)
+        {
+            services.AddDekafInMemory();
+        }
+
         await using ServiceProvider provider = services.BuildServiceProvider();
         IKafkaShareConsumer<string, string> consumer = keyed
             ? provider.GetRequiredKeyedService<IKafkaShareConsumer<string, string>>("worker")
