@@ -1,7 +1,11 @@
 using System.Buffers.Binary;
+using System.Text.Json;
+using Dekaf.SchemaRegistry;
 using Dekaf.Serialization;
 using Dekaf.Streams;
 using Dekaf.Streams.Testing;
+using Dekaf.Tests.Unit.SchemaRegistry;
+using ErrorResponse = Dekaf.Streams.ErrorResponse;
 
 namespace Dekaf.Tests.Unit.Streams;
 
@@ -849,6 +853,92 @@ public sealed class StreamsTopologyTests
     }
 
     [Test]
+    [Arguments("table", true)]
+    [Arguments("table", false)]
+    [Arguments("count", true)]
+    [Arguments("aggregate", true)]
+    [Arguments("aggregate", false)]
+    [Arguments("reduce", true)]
+    [Arguments("reduce", false)]
+    [Arguments("group-by", true)]
+    [Arguments("windowed-count", true)]
+    [Arguments("windowed-aggregate", true)]
+    [Arguments("windowed-aggregate", false)]
+    [Arguments("process-store", true)]
+    [Arguments("process-store", false)]
+    [Arguments("process-state", true)]
+    [Arguments("process-state", false)]
+    public async Task StateStore_RejectsASerdeThatWritesHeaders(string operation, bool writesKeyHeader)
+    {
+        ISerde<string> writer = Serde.Create(new HeaderWritingSerializer("id"), s_text);
+        ISerde<string> keySerde = writesKeyHeader ? writer : s_text;
+        ISerde<string> valueSerde = writesKeyHeader ? s_text : writer;
+
+        TopologyException? exception = await Assert.That(() => DeclareStore(operation, keySerde, valueSerde))
+            .Throws<TopologyException>();
+
+        await Assert.That(exception!.Message).Contains("'state'");
+        await Assert.That(exception.Message).Contains(writesKeyHeader ? "key serde" : "value serde");
+        await Assert.That(exception.Message).Contains("SchemaIdSerializerStrategy.Prefix");
+
+        // The same declaration is valid with serdes that write only the payload.
+        DeclareStore(operation, s_text, s_text);
+    }
+
+    [Test]
+    public async Task RepartitionTopics_AcceptASerdeThatWritesHeaders()
+    {
+        var writer = new HeaderWritingSerde();
+        var builder = new StreamsBuilder("app");
+        IStream<string, string> source = builder.Stream("in", s_text, s_text);
+        source.Repartition("again", writer, writer).ToTopic("out", s_text, s_text);
+
+        // The value serde of GroupBy is only used for the repartition topic, not for the store.
+        source.GroupBy(static (key, _) => key, s_text, writer).Count("counts");
+
+        using var driver = new TopologyTestDriver(builder.Build());
+        driver.CreateInputTopic("in", s_text, s_text).Pipe("k", "v");
+
+        Record<string, string> record = driver.CreateOutputTopic("out", s_text, s_text).ReadAll().Single();
+        await Assert.That(record.Headers!.GetFirstAsString("key")).IsEqualTo("k");
+        await Assert.That(record.Headers!.GetFirstAsString("value")).IsEqualTo("v");
+        await Assert.That(driver.GetKeyValueStore<string, long>("counts").TryGet("k", out long count)).IsTrue();
+        await Assert.That(count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Table_ReadsHeaderFramedRecordsWithAPrefixSerializer()
+    {
+        const string Schema = """{"type":"integer"}""";
+        using var registry = new MockSchemaRegistryClient();
+        await using var headerSerializer = new JsonSchemaRegistrySerializer<int>(
+            registry,
+            Schema,
+            (JsonSerializerOptions?)null,
+            new JsonSchemaSerializerConfig { SchemaIdStrategy = SchemaIdSerializerStrategy.Header });
+        await using var prefixSerializer = new JsonSchemaRegistrySerializer<int>(registry, Schema);
+        await using var deserializer = new JsonSchemaRegistryDeserializer<int>(registry);
+        ISerde<int> topicSerde = Serde.Create(headerSerializer, deserializer);
+        ISerde<int> storeSerde = Serde.Create(prefixSerializer, deserializer);
+
+        var rejected = new StreamsBuilder("app");
+        await Assert.That(() => rejected.Table("in", "numbers", s_text, topicSerde)).Throws<TopologyException>();
+
+        var builder = new StreamsBuilder("app");
+        builder.Table("in", "numbers", s_text, storeSerde).ToStream().ToTopic("out", s_text, topicSerde);
+
+        using var driver = new TopologyTestDriver(builder.Build());
+        driver.CreateInputTopic("in", s_text, topicSerde).Pipe("k", 42);
+
+        await Assert.That(driver.GetKeyValueStore<string, int>("numbers").TryGet("k", out int stored)).IsTrue();
+        await Assert.That(stored).IsEqualTo(42);
+
+        // The record is framed by its header: the payload has no schema ID prefix.
+        Record<string, string> output = driver.CreateOutputTopic("out", s_text, s_text).ReadAll().Single();
+        await Assert.That(output.Value).IsEqualTo("42");
+    }
+
+    [Test]
     public async Task OnError_AfterBuildIsRejected()
     {
         var builder = new StreamsBuilder("app");
@@ -1140,6 +1230,54 @@ public sealed class StreamsTopologyTests
             .ToTopic("out", Serializers.String, Serializers.Int64);
 
         return builder.Build();
+    }
+
+    private static void DeclareStore(string operation, ISerde<string> keySerde, ISerde<string> valueSerde)
+    {
+        var builder = new StreamsBuilder("app");
+        if (operation == "table")
+        {
+            builder.Table("in", "state", keySerde, valueSerde);
+            return;
+        }
+
+        IStream<string, string> stream = builder.Stream("in", keySerde, s_text);
+        var windows = TimeWindows.Tumbling(TimeSpan.FromSeconds(1));
+        switch (operation)
+        {
+            case "count":
+                stream.GroupByKey().Count("state");
+                break;
+            case "aggregate":
+                stream.GroupByKey().Aggregate("state", static () => "", static (_, value, _) => value, valueSerde);
+                break;
+            case "reduce":
+                stream.GroupByKey().Reduce("state", static (_, value) => value, valueSerde);
+                break;
+            case "group-by":
+                stream.GroupBy(static (_, value) => value, keySerde, s_text).Count("state");
+                break;
+            case "windowed-count":
+                stream.GroupByKey().WindowedBy(windows).Count("state");
+                break;
+            case "windowed-aggregate":
+                stream.GroupByKey().WindowedBy(windows)
+                    .Aggregate("state", static () => "", static (_, value, _) => value, valueSerde);
+                break;
+            case "process-store":
+                stream.Process<string, string>(
+                    "processor",
+                    static () => throw new NotSupportedException(),
+                    Stores.KeyValue("state", keySerde, valueSerde));
+                break;
+            case "process-state":
+                stream.Process<string, string, string>("state", valueSerde, static (in _, _, _) =>
+                {
+                });
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(operation), operation, null);
+        }
     }
 
     private sealed class HeaderWritingSerializer(string headerName) : ISerializer<string>, IRecordHeaderSerializer

@@ -45,6 +45,9 @@ public sealed class StreamsBuilder
     /// Reads a topic as a table: the latest value per key, kept in the store <paramref name="storeName"/>.
     /// A record with a null value deletes its key.
     /// </summary>
+    /// <exception cref="TopologyException">
+    /// The declaration is not valid, for example because a serde writes record headers, which a store cannot keep.
+    /// </exception>
     public ITable<TKey, TValue> Table<TKey, TValue>(
         string topic,
         string storeName,
@@ -54,7 +57,7 @@ public sealed class StreamsBuilder
         ArgumentNullException.ThrowIfNull(keySerde);
         ArgumentNullException.ThrowIfNull(valueSerde);
         RegisterSourceTopic(topic);
-        RegisterName(storeName);
+        RegisterStore(storeName, keySerde, valueSerde);
         TableSourceNode<TKey, TValue> node = Add(new TableSourceNode<TKey, TValue>(AutoName("table-source"), topic, storeName, keySerde, valueSerde));
         return new TableImpl<TKey, TValue>(this, node, storeName, keySerde, valueSerde);
     }
@@ -143,6 +146,14 @@ public sealed class StreamsBuilder
             throw new TopologyException($"The name '{name}' is used more than once. Operator and store names must be unique.");
         }
 
+        return name;
+    }
+
+    /// <summary>Reserves the name of a store and checks that the store can use its serdes.</summary>
+    internal string RegisterStore<TKey, TValue>(string name, ISerde<TKey> keySerde, ISerde<TValue> valueSerde)
+    {
+        RegisterName(name);
+        StoreDefinition.ThrowIfWritesHeaders(name, keySerde, valueSerde);
         return name;
     }
 

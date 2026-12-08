@@ -220,7 +220,7 @@ The settings are part of the topology, so on Kafka 4.4 they cannot be added to a
 
 ## Schema Registry
 
-A topology accepts the Schema Registry serializers and deserializers for its topics and its stores. Source topics, repartition topics and stores need a serde that does both, so combine a pair with `Serde.Create`:
+A topology accepts the Schema Registry serializers and deserializers for its topics and its stores, except that a store cannot use a serializer that writes [schema IDs in record headers](#schema-ids-in-record-headers). Source topics, repartition topics and stores need a serde that does both, so combine a pair with `Serde.Create`:
 
 ```csharp
 using Dekaf.SchemaRegistry;
@@ -248,6 +248,44 @@ public sealed record Order(int Id);
 - A registry request that fails is a failure of the record, and goes to [`OnError`](#failures). With `Continue`, the record is skipped, so use `Fail` for failures that are temporary.
 - If the application stops during the wait, the record is not skipped. The current commit interval is not committed, and its input is processed again after a restart. State on disk is then rebuilt from the changelog.
 - A store's serde is called with the store's changelog topic, `<application id>-<store name>-changelog`, or with the source topic of a table. Subjects and topic associations are looked up for that name.
+
+### Schema IDs in record headers
+
+A store keeps only key and value bytes, so its serde cannot write the schema ID to a record header. A serializer with `SchemaIdSerializerStrategy.Header` works for `ToTopic`, `Repartition` and the value serde of `GroupBy`. For a store, including the key serde of the stream that is grouped, it is rejected with a `TopologyException` that names the store.
+
+To keep a topic with header schema IDs in a store, combine a serializer that uses the default `Prefix` strategy with the default deserializer, which reads both formats:
+
+```csharp
+using System.Text.Json;
+using Dekaf.SchemaRegistry;
+using Dekaf.Serialization;
+using Dekaf.Streams;
+
+using var registry = new SchemaRegistryClient(new SchemaRegistryConfig { Url = "http://localhost:8081" });
+
+const string OrderSchema = """{"type":"object","properties":{"id":{"type":"integer"}}}""";
+await using var deserializer = new JsonSchemaRegistryDeserializer<Order>(registry);
+
+// Reads records with a header or a prefix, and stores values with a prefix.
+await using var storeSerializer = new JsonSchemaRegistrySerializer<Order>(registry, OrderSchema);
+ISerde<Order> storedOrders = Serde.Create(storeSerializer, deserializer);
+
+// Writes the schema ID of output records to a header.
+await using var headerSerializer = new JsonSchemaRegistrySerializer<Order>(
+    registry,
+    OrderSchema,
+    (JsonSerializerOptions?)null,
+    new JsonSchemaSerializerConfig { SchemaIdStrategy = SchemaIdSerializerStrategy.Header });
+
+var topology = new StreamsBuilder("orders");
+topology.Table("orders", "orders-store", Serializers.String, storedOrders)
+    .ToStream()
+    .ToTopic("order-updates", Serializers.String, headerSerializer);
+
+public sealed record Order(int Id);
+```
+
+### Other serializers that need preparation
 
 Any other serializer that implements `IAsyncSerializerPreparer<T>`, or deserializer that implements `IAsyncDeserializerPreparer<T>`, is prepared in the same way.
 
