@@ -217,6 +217,20 @@ ownership's pause and position are cleared, the callback's are kept. Until the
 consumer initializes the partition, `GetPosition` in that callback returns the seek it
 made, or `null`.
 
+#### Calls from a callback during a read
+
+A callback can run on a background task while your application reads or processes a record.
+Every `IRebalanceConsumer` call is safe then:
+
+- `CommitAsync()` commits the offsets that are already stored. It does not include a record that
+  your application is still processing, or the records of a fetch that it has only partly read. It
+  also leaves out the partitions being revoked. Use `CommitAsync(offsets)` to commit those.
+- `Seek`, `SeekToBeginning` and `SeekToEnd` change the position at once. The read discards the
+  records it fetched earlier before it returns the next one. A record that the read is already
+  returning can still arrive.
+- `GetPosition` returns the offset after the last record returned to your application, which can
+  be a record that it is still processing.
+
 Existing `IRebalanceListener` implementations and registrations require no changes.
 Migrate only listeners that need safe consumer operations by changing the implemented
 interface and adding the `IRebalanceConsumer` callback parameter.

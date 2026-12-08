@@ -39,10 +39,10 @@ namespace Dekaf.Consumer;
 /// calls from another thread, cancel the read, wait for it to end, make the call, and start a new read.
 /// </para>
 /// <para>
-/// Rebalance callbacks can run while a read is pending, so the same rules apply to the calls they
-/// make. To commit from a callback, pass the offsets to
-/// <see cref="CommitAsync(IEnumerable{TopicPartitionOffset}, CancellationToken)"/>. The one exception
-/// is the revocation that <see cref="Unsubscribe"/> describes.
+/// Rebalance callbacks can run while a read is pending. A callback can also make the calls that
+/// <see cref="IRebalanceConsumer"/> offers, on that interface or on this consumer. There,
+/// <see cref="CommitAsync(CancellationToken)"/> commits only the offsets that are already stored,
+/// except in the revocation that <see cref="Unsubscribe"/> describes.
 /// </para>
 /// </remarks>
 /// <typeparam name="TKey">Key type.</typeparam>
@@ -452,8 +452,7 @@ public interface IConsumerOffsetStoreTimingConfiguration : IConsumerCommitConfig
 /// <see cref="GetPosition"/>, <see cref="Seek"/>, <see cref="SeekToBeginning"/> and
 /// <see cref="SeekToEnd"/> are not: they use the fetched records that the read uses, so the read or
 /// the call can throw. To make one of these calls from another thread, cancel the read, wait for it
-/// to end, make the call, and start a new read. The exception is a call from
-/// <c>OnPartitionsAssignedAsync</c> for a partition that the callback reports as assigned: it is safe
+/// to end, make the call, and start a new read. A rebalance callback can make all of these calls
 /// during a read.
 /// </remarks>
 public interface IConsumerPositions

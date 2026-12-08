@@ -4971,6 +4971,12 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// True when the calling flow is one of this coordinator's rebalance callbacks. Such a flow can
+    /// run while the application reads, so it must not touch state that only the read owns.
+    /// </summary>
+    internal bool IsInsideRebalanceCallback => IsInsideOwnRebalanceCallback();
+
     private bool IsInsideOwnRebalanceCallback()
     {
         return s_drainScope.Value is { IsActive: true } scope && ReferenceEquals(scope.Coordinator, this);

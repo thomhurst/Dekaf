@@ -203,6 +203,9 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         consumer.StageRebalanceSeek(new TopicPartitionOffset(partition.Topic, partition.Partition, 42));
 
+        // The read owns the queue, so it discards the stale fetch before it delivers a record.
+        InvokePrivate(consumer, "RecoverAndClearFetchBufferForPendingCoordinatorRevocations");
+
         await Assert.That(GetPendingFetches(consumer)).IsEmpty();
         await Assert.That(GetFetchPositions(consumer)[partition]).IsEqualTo(42L);
         await Assert.That(consumer.GetPosition(partition)).IsEqualTo(42L);
