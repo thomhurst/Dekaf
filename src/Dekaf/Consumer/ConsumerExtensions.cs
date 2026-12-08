@@ -151,7 +151,13 @@ public static class ConsumerExtensions
     /// with <see cref="OffsetStoreTiming.AfterProcessing"/>, records in the batch become
     /// committable only when the next batch is requested. Breaking or throwing from the batch
     /// handler leaves the entire current batch unproven, including records from released fetches
-    /// and multiple partitions. Explicit commits still vouch for everything delivered.
+    /// and multiple partitions. Explicit commits still vouch for every returned batch.
+    /// </para>
+    /// <para>
+    /// When cancellation or an error ends the stream while a batch is still being filled, that
+    /// batch is not returned. An explicit commit does not include its records, and the consumer
+    /// moves back to the first of them, so the next read returns them again. This does not apply
+    /// to <see cref="OffsetStoreTiming.OnDelivery"/>, which stores each record as it is read.
     /// </para>
     /// <para>
     /// Intervening operators or other source implementations may request records ahead of the

@@ -205,6 +205,11 @@ request the next batch. With the default `AfterProcessing` timing, a failing bat
 uncommitted, including records from several fetches or partitions. Explicit `CommitAsync`
 still vouches for all records delivered so far, so call it only after processing succeeds.
 
+When the token is cancelled or a record fails while a batch is still being filled, that batch is
+not returned. `CommitAsync` then commits only the batches you received, and the consumer moves back
+to the first record of the unreturned batch, so the next read returns those records again. With
+`WithAtMostOnceProcessing()` each record is stored as it is read, so an unreturned batch can be lost.
+
 :::warning Keep Batch directly after ConsumeAsync for automatic proof
 An intervening operator such as `Where` hides the consume stream and can prove records
 before the batch handler runs. With intervening operators or another source implementation,
