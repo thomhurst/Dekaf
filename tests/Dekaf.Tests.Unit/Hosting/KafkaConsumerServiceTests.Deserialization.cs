@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Dekaf.Consumer;
@@ -20,6 +21,7 @@ public sealed partial class KafkaConsumerServiceTests
 {
     private static readonly byte[] s_malformedKey = [1, 2];
     private static readonly byte[] s_malformedValue = [0, 128, 255];
+    private static readonly long[] s_offsetPastRecord = [43];
 
     [Test]
     public async Task UndeserializableRecord_RoutedAtFirstFailure_ServiceContinuesPastIt()
@@ -238,6 +240,73 @@ public sealed partial class KafkaConsumerServiceTests
             _ => RecordOwnership.Owned
         });
         await Assert.That(consumer.GetPosition(s_fetchedPartition)).IsEqualTo(expectedPosition);
+        // The consumer does not store offsets itself: only the skip stages one.
+        await Assert.That(GetDirtyStoredOffsets(consumer).Values.ToArray())
+            .IsEquivalentTo(state == "owned" ? s_offsetPastRecord : []);
+    }
+
+    [Test]
+    [MatrixDataSource]
+    public async Task UndeserializableRecord_ApplicationStoresOffsets_StagedOnlyWhenApplicationDidNotSeek(
+        [Matrix(true, false)] bool decorated,
+        [Matrix(true, false)] bool deadLetterWriteFails,
+        [Matrix("none", "offset", "beginning")] string seek)
+    {
+        await using KafkaConsumer<string, string> inner = CreateGroupConsumer();
+        AssignAndInitialize(inner, s_fetchedPartition);
+        InvokeConsumer(inner, "SetPosition", s_fetchedPartition, 42L, false);
+        RecordDeserializationException exception;
+        using (var fetch = PendingFetchData.Create(
+                   s_fetchedPartition.Topic, s_fetchedPartition.Partition, Array.Empty<RecordBatch>()))
+        {
+            exception = new RecordDeserializationException(
+                DeserializationExceptionOrigin.Value, s_fetchedPartition, 42, 0, TimestampType.CreateTime,
+                s_malformedKey, s_malformedValue, headers: null, new JsonException())
+            {
+                FetchGeneration = fetch.HeaderGeneration
+            };
+        }
+
+        IKafkaProducer<byte[]?, byte[]?> producer = CreateRoutingProducer();
+        if (deadLetterWriteFails)
+        {
+            producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
+                .ThrowsAsync(new TimeoutException("dead-letter write"));
+        }
+
+        await using var service = new UndeserializableService(
+            decorated ? Decorate(inner) : inner, new DeadLetterOptions())
+        {
+            Disposition = MessageFailureDisposition.Discard,
+            DuringError = () =>
+            {
+                switch (seek)
+                {
+                    case "offset":
+                        inner.Seek(new TopicPartitionOffset(s_fetchedPartition.Topic, s_fetchedPartition.Partition, 7));
+                        break;
+                    case "beginning":
+                        inner.SeekToBeginning(s_fetchedPartition);
+                        break;
+                }
+            }
+        };
+        SetDlqProducer(service, producer);
+
+        MethodInfo deadLetter = typeof(KafkaConsumerService<string, string>).GetMethod(
+            "DeadLetterUndeserializableRecordAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        await (ValueTask)deadLetter.Invoke(service, [exception, CancellationToken.None])!;
+
+        await Assert.That(service.Contexts.Count).IsEqualTo(deadLetterWriteFails ? 1 : 0);
+        await Assert.That(inner.GetPosition(s_fetchedPartition)).IsEqualTo(seek switch
+        {
+            "none" => 43L,
+            "offset" => 7L,
+            _ => null
+        });
+        // A commit past the record would skip the replay the application asked for.
+        await Assert.That(GetDirtyStoredOffsets(inner).Values.ToArray())
+            .IsEquivalentTo(seek == "none" ? s_offsetPastRecord : []);
     }
 
     [Test]
@@ -338,6 +407,11 @@ public sealed partial class KafkaConsumerServiceTests
             get;
         } = [];
 
+        public Action? DuringError
+        {
+            get; init;
+        }
+
         public MessageFailureDisposition Disposition
         {
             get; init;
@@ -353,6 +427,7 @@ public sealed partial class KafkaConsumerServiceTests
             Exception exception, ConsumeResult<string, string>? result, CancellationToken cancellationToken)
         {
             Errors.Add((exception, result.HasValue));
+            DuringError?.Invoke();
             return ValueTask.CompletedTask;
         }
 

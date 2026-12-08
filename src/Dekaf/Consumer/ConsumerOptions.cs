@@ -1043,8 +1043,9 @@ internal interface IConsumerRecordOwnership<TKey, TValue>
 
     /// <summary>
     /// Moves the partition past a record that was never delivered because its deserializer rejected
-    /// it, in one step with the ownership check, if the record is Owned. A position the application
-    /// set meanwhile is kept. Returns the ownership found; nothing is applied otherwise.
+    /// it, and stages the next offset for commit, in one step with the ownership check, if the record
+    /// is Owned. A position the application set meanwhile is kept, and nothing is staged over it.
+    /// Returns the ownership found; nothing is applied otherwise.
     /// </summary>
     RecordOwnership SkipIfOwned(in ConsumeResult<TKey, TValue> result);
 }

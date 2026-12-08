@@ -10511,8 +10511,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 // The failed delivery left the position at the record.
                 if (_positions.TryGetValue(partition, out long position) && position == result.Offset)
                 {
-                    Seek(new TopicPartitionOffset(
-                        result.Topic, result.Partition, checked(result.Offset + 1), result.LeaderEpoch ?? -1));
+                    var next = new TopicPartitionOffset(
+                        result.Topic, result.Partition, checked(result.Offset + 1), result.LeaderEpoch ?? -1);
+                    Seek(next);
+                    // The seek stages the offset itself unless the application stores every offset.
+                    if (!_options.EnableAutoOffsetStore && _coordinator is not null)
+                    {
+                        StoreOffsetCore(partition, next.Offset, next.LeaderEpoch);
+                    }
                 }
             }
 

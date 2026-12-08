@@ -779,7 +779,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
                 return false;
             }
 
-            await ResolveUnhandledFailureAsync(
+            if (await ApplyFailureDispositionAsync(
                     result,
                     ex,
                     attempt,
@@ -787,7 +787,11 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
                     MessageFailureStage.DeadLetterRouting,
                     deadLetterException,
                     stoppingToken)
-                .ConfigureAwait(false);
+                .ConfigureAwait(false))
+            {
+                StoreResolvedOffsetIfRequired(result);
+            }
+
             return false;
         }
 
@@ -796,7 +800,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
             return !AbandonIfOwnershipChanged(result);
         }
 
-        await ResolveUnhandledFailureAsync(
+        if (await ApplyFailureDispositionAsync(
                 result,
                 ex,
                 attempt,
@@ -806,7 +810,11 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
                     : MessageFailureStage.Processing,
                 retryTopicOutcome.RoutingException,
                 stoppingToken)
-            .ConfigureAwait(false);
+            .ConfigureAwait(false))
+        {
+            StoreResolvedOffsetIfRequired(result);
+        }
+
         return false;
     }
 
@@ -833,6 +841,10 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
         try
         {
             var result = ConsumeResult<TKey, TValue>.CreateUndeserialized(exception);
+            // Read before the hooks, which can seek.
+            long? failedPosition = _recordOwnership is null
+                ? _consumer.Positions.GetPosition(exception.TopicPartition)
+                : null;
 
             // No result: an override could not tell its default key and value from deserialized ones.
             await OnErrorAsync(exception, result: null, cancellationToken).ConfigureAwait(false);
@@ -858,7 +870,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
                     cancellationToken)
                 .ConfigureAwait(false);
             if (deadLetterException is null
-                || await ResolveUnhandledFailureAsync(
+                || await ApplyFailureDispositionAsync(
                         result,
                         exception,
                         attemptNumber: 1,
@@ -866,9 +878,9 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
                         MessageFailureStage.DeadLetterRouting,
                         deadLetterException,
                         cancellationToken)
-                    .ConfigureAwait(false) == MessageFailureDisposition.Discard)
+                    .ConfigureAwait(false))
             {
-                SkipUndeserializableRecord(result);
+                SkipUndeserializableRecord(result, failedPosition);
             }
         }
         catch
@@ -880,9 +892,13 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
 
     /// <summary>
     /// Moves the partition past a resolved record that was never delivered, and stages its offset for
-    /// the next commit: the seek does so itself unless the application stores every offset.
+    /// the next commit. If the application moved the partition meanwhile, its position is kept and
+    /// nothing is staged: a commit past the record would skip the replay it asked for.
     /// </summary>
-    private void SkipUndeserializableRecord(ConsumeResult<TKey, TValue> result)
+    /// <param name="result">The resolved record.</param>
+    /// <param name="failedPosition">The partition's position when the record failed, for a consumer
+    /// that cannot check position and ownership in one step.</param>
+    private void SkipUndeserializableRecord(ConsumeResult<TKey, TValue> result, long? failedPosition)
     {
         RecordOwnership ownership;
         if (_recordOwnership is { } recordOwnership)
@@ -892,24 +908,26 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
         else
         {
             ownership = GetOwnership(result);
-            if (ownership == RecordOwnership.Owned)
+            if (ownership == RecordOwnership.Owned
+                && _consumer.Positions.GetPosition(new TopicPartition(result.Topic, result.Partition)) == failedPosition)
             {
                 _consumer.Positions.Seek(new TopicPartitionOffset(
                     result.Topic, result.Partition, checked(result.Offset + 1), result.LeaderEpoch ?? -1));
+                StoreResolvedOffsetIfRequired(result);
             }
         }
 
         if (ownership != RecordOwnership.Owned)
         {
             LogResolvedOffsetNotStoredForRevokedPartition(result.Topic, result.Partition, result.Offset);
-            return;
         }
-
-        StoreResolvedOffsetIfRequired(result);
     }
 
-    /// <summary>Applies the failure disposition and returns it. Throws for <see cref="MessageFailureDisposition.Retry"/>.</summary>
-    private async ValueTask<MessageFailureDisposition> ResolveUnhandledFailureAsync(
+    /// <summary>
+    /// Applies the failure disposition. Returns true for <see cref="MessageFailureDisposition.Discard"/>,
+    /// when the caller moves past the record, and throws for <see cref="MessageFailureDisposition.Retry"/>.
+    /// </summary>
+    private async ValueTask<bool> ApplyFailureDispositionAsync(
         ConsumeResult<TKey, TValue> result,
         Exception processingException,
         int attemptNumber,
@@ -929,24 +947,22 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
 
         if (disposition == MessageFailureDisposition.Discard)
         {
-            StoreResolvedOffsetIfRequired(result);
             LogMessageDiscarded(result.Topic, result.Partition, result.Offset, failureCount, stage);
-            return disposition;
+            return true;
         }
 
         if (disposition == MessageFailureDisposition.Redeliver)
         {
             RedeliverAfterBackoff(result, stage, cancellationToken);
-            return disposition;
+            return false;
         }
 
-        if (disposition != MessageFailureDisposition.Retry)
+        if (disposition == MessageFailureDisposition.Retry)
         {
-            throw new InvalidOperationException($"Unsupported message failure disposition: {disposition}.");
+            ExceptionDispatchInfo.Capture(routingException ?? processingException).Throw();
         }
 
-        ExceptionDispatchInfo.Capture(routingException ?? processingException).Throw();
-        return disposition;
+        throw new InvalidOperationException($"Unsupported message failure disposition: {disposition}.");
     }
 
     private void StoreResolvedOffsetIfRequired(ConsumeResult<TKey, TValue> result)
