@@ -79,8 +79,12 @@ public class OAuthBearerKafkaContainer : KafkaTestContainer
     public static OAuthBearerToken CreateToken(string principal, TimeSpan? lifetime = null)
     {
         TimeSpan ttl = lifetime ?? TimeSpan.FromHours(1);
-        DateTimeOffset issuedAt = DateTimeOffset.UtcNow;
-        DateTimeOffset expiresAt = issuedAt.Add(ttl);
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        DateTimeOffset expiresAt = now.Add(ttl);
+
+        // The broker allows no clock skew and rejects a token issued in its future, so a container
+        // clock slightly behind the host would fail at a second boundary.
+        DateTimeOffset issuedAt = now.AddMinutes(-1);
         return new OAuthBearerToken
         {
             TokenValue = BuildUnsecuredJws(principal, issuedAt, expiresAt),

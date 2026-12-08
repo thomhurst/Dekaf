@@ -7,7 +7,7 @@ using Dekaf.Security.Sasl;
 
 namespace Dekaf.Tests.Unit.Security.Sasl;
 
-public sealed class OAuthBearerTokenProviderTests
+public sealed partial class OAuthBearerTokenProviderTests
 {
     [Test]
     public async Task JwtBearerAssertion_WithRsaKey_SignsAssertionAndWritesClaims()
@@ -617,11 +617,14 @@ public sealed class OAuthBearerTokenProviderTests
             _ => Fail(failure),
             _ => Fail(failure),
             _ => JsonResponse("""{"access_token":"t2","expires_in":3600}"""));
-        using OAuthBearerTokenProvider provider = CreateAlwaysRefreshingProvider(azureImds, handler);
+        var clock = new TestClock();
+        using OAuthBearerTokenProvider provider = CreateAlwaysRefreshingProvider(azureImds, handler, clock);
 
         OAuthBearerToken first = await provider.GetTokenAsync();
         OAuthBearerToken second = await provider.GetTokenAsync();
+        clock.Advance(OAuthBearerTokenProvider.RefreshRetryInterval);
         OAuthBearerToken third = await provider.GetTokenAsync();
+        clock.Advance(OAuthBearerTokenProvider.RefreshRetryInterval);
         OAuthBearerToken refreshed = await provider.GetTokenAsync();
 
         await Assert.That(second).IsSameReferenceAs(first);
@@ -637,7 +640,7 @@ public sealed class OAuthBearerTokenProviderTests
         [Matrix(false, true)] bool hasExpiredToken,
         [Matrix("connection", "timeout", "503")] string failure)
     {
-        var handler = hasExpiredToken
+        ScriptedHandler handler = hasExpiredToken
             ? new ScriptedHandler(
                 _ => JsonResponse("""{"access_token":"t1","expires_in":0}"""),
                 _ => Fail(failure))
@@ -796,7 +799,11 @@ public sealed class OAuthBearerTokenProviderTests
     }
 
     // The refresh buffer is longer than every token lifetime in these tests, so each call refreshes.
-    private static OAuthBearerTokenProvider CreateAlwaysRefreshingProvider(bool azureImds, HttpMessageHandler handler)
+    private static OAuthBearerTokenProvider CreateAlwaysRefreshingProvider(
+        bool azureImds,
+        HttpMessageHandler handler,
+        TestClock? clock = null,
+        TimeSpan? refreshTimeout = null)
     {
         const int RefreshBufferSeconds = 7200;
         OAuthBearerConfig config = azureImds
@@ -813,7 +820,13 @@ public sealed class OAuthBearerTokenProviderTests
                 TokenRefreshBufferSeconds = RefreshBufferSeconds
             };
 
-        return new OAuthBearerTokenProvider(config, new HttpClient(handler));
+        return clock is null
+            ? new OAuthBearerTokenProvider(config, new HttpClient(handler))
+            : new OAuthBearerTokenProvider(
+                config,
+                new HttpClient(handler),
+                () => clock.UtcNow,
+                refreshTimeout ?? OAuthBearerTokenProvider.DefaultRefreshTimeout);
     }
 
     private static HttpResponseMessage JsonResponse(string json)
