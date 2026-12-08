@@ -7940,8 +7940,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 return false;
             }
 
-            // The resource pin keeps the batch from being recycled.
-            ReportFailedRecords(readyBatch.TopicPartition, readyBatch.CompletionSourcesCount, deliveredException);
+            // The resource pin keeps the batch from being recycled while its fields are read.
+            QueueFailedRecordsReport(
+                readyBatch.TopicPartition, readyBatch.CompletionSourcesCount, deliveredException);
             return true;
         }
         finally
@@ -10448,6 +10449,27 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             LogBatchCleanupStepFailed(ackEx);
         }
+    }
+
+    /// <summary>
+    /// <see cref="ReportFailedRecords"/> on a thread-pool thread, for the pre-serialization worker.
+    /// A purge that takes the batch waits for that worker and its resource pin, so an interceptor
+    /// that purges from the worker would wait for itself. Failure path only.
+    /// </summary>
+    private void QueueFailedRecordsReport(TopicPartition topicPartition, int awaitedCount, Exception exception)
+    {
+        if (OnRecordsFailed is null || awaitedCount == 0)
+        {
+            return;
+        }
+
+        ThreadPool.UnsafeQueueUserWorkItem(
+            static state =>
+            {
+                var report = ((RecordAccumulator Accumulator, TopicPartition TopicPartition, int AwaitedCount, Exception Exception))state!;
+                report.Accumulator.ReportFailedRecords(report.TopicPartition, report.AwaitedCount, report.Exception);
+            },
+            (this, topicPartition, awaitedCount, exception));
     }
 
     private void FailBatchAndCleanup(

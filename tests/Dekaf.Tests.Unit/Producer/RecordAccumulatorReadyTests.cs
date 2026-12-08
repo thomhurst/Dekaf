@@ -1620,6 +1620,65 @@ public class RecordAccumulatorReadyTests
             [(42L, (short)5, ErrorCode.UnknownServerError, false)]);
     }
 
+    /// <summary>
+    /// The failed batch is still queued, so the purge takes it and waits for its pre-serialization
+    /// worker. The report must not run on that worker.
+    /// </summary>
+    [Test]
+    [Timeout(30_000)]
+    public async Task PreSerialization_CompressionFails_InterceptorCanPurgeQueue(CancellationToken cancellationToken)
+    {
+        const string Topic = "test-topic";
+        var options = new ProducerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            ClientId = "test-producer",
+            BufferMemory = ulong.MaxValue,
+            BatchSize = 100_000,
+            LingerMs = 0,
+            CompressionType = CompressionType.Gzip
+        };
+        var compressionCodecs = new CompressionCodecRegistry();
+        compressionCodecs.Register(new ThrowingCompressionCodec(CompressionType.Gzip));
+
+        // Not disposed with await using: disposal would hang behind the deadlock this test detects.
+        var accumulator = new RecordAccumulator(options, compressionCodecs);
+        await using var pool = new ValueTaskSourcePool<RecordMetadata>();
+        PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+        ValueTask<RecordMetadata> completionTask = completion.Task;
+        var acknowledged = new ConcurrentQueue<(TopicPartition Partition, long Offset, int Count, Exception? Exception)>();
+        var purged = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        accumulator.OnRecordsFailed = (partition, offset, _, count, exception) =>
+        {
+            acknowledged.Enqueue((partition, offset, count, exception));
+            purged.TrySetResult(accumulator.Purge(
+                PurgeOptions.Queue, new ProduceException(ProduceErrorKind.Purged, "purged")));
+        };
+
+        bool appended = await accumulator.AppendAsync(
+            Topic,
+            partition: 0,
+            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            PooledMemory.Null,
+            PooledMemory.Null,
+            headers: null,
+            headerCount: 0,
+            completion,
+            callback: null,
+            cancellationToken);
+        await Assert.That(appended).IsTrue();
+
+        InvalidOperationException? failure = await Assert.ThrowsAsync<InvalidOperationException>(
+            async () => await completionTask);
+        await Assert.That(await purged.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken)).IsEqualTo(1);
+
+        // The purge does not report the batch again.
+        await Assert.That(acknowledged).IsEquivalentTo([(new TopicPartition(Topic, 0), -1L, 1, (Exception?)failure)]);
+        await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
+        await Assert.That(accumulator.InFlightBatchCount).IsEqualTo(0);
+        await accumulator.DisposeAsync();
+    }
+
     [Test]
     public async Task Drain_MultipleBatchesSamePartition_ReenqueuesRemaining()
     {
