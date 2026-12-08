@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Collections.ObjectModel;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using Dekaf.Consumer;
 using Dekaf.Errors;
 using Dekaf.Producer;
@@ -365,13 +366,39 @@ public sealed class InMemoryProducer<TKey, TValue> :
     {
         ArgumentNullException.ThrowIfNull(messages);
 
-        var result = new List<RecordMetadata>();
-        foreach (ProducerMessage<TKey, TValue> message in messages)
+        // Like the real producer, read the whole input before the first send.
+        ProducerMessage<TKey, TValue>[] batch = messages.ToArray();
+        var results = new RecordMetadata[batch.Length];
+        ExceptionDispatchInfo? failure = null;
+
+        // One at a time, so records for one partition keep their order when a send is delayed or paused.
+        for (int i = 0; i < batch.Length; i++)
         {
-            result.Add(await ProduceAsync(message, cancellationToken).ConfigureAwait(false));
+            ValueTask<RecordMetadata> pending;
+            try
+            {
+                pending = ProduceAsync(batch[i], cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                // The producer did not accept the message, for example because it is disposed or the
+                // token is cancelled. The real producer does not send the remaining messages either.
+                failure = SelectBatchFailure(failure, exception);
+                break;
+            }
+
+            try
+            {
+                results[i] = await pending.ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                failure = SelectBatchFailure(failure, exception);
+            }
         }
 
-        return result.ToArray();
+        failure?.Throw();
+        return results;
     }
 
     public async Task<RecordMetadata[]> ProduceAllAsync(
@@ -382,13 +409,24 @@ public sealed class InMemoryProducer<TKey, TValue> :
         ArgumentException.ThrowIfNullOrWhiteSpace(topic);
         ArgumentNullException.ThrowIfNull(messages);
 
-        var result = new List<RecordMetadata>();
-        foreach ((TKey? key, TValue value) in messages)
-        {
-            result.Add(await ProduceAsync(topic, key, value, cancellationToken).ConfigureAwait(false));
-        }
+        return await ProduceAllAsync(
+            messages.Select(message => new ProducerMessage<TKey, TValue>
+            {
+                Topic = topic,
+                Key = message.Key,
+                Value = message.Value
+            }),
+            cancellationToken).ConfigureAwait(false);
+    }
 
-        return result.ToArray();
+    // Same choice as ProduceAllCompletion: the first failure in input order, but any other failure
+    // replaces a cancellation.
+    private static ExceptionDispatchInfo SelectBatchFailure(ExceptionDispatchInfo? current, Exception candidate)
+    {
+        return current is null ||
+               (current.SourceException is OperationCanceledException && candidate is not OperationCanceledException)
+            ? ExceptionDispatchInfo.Capture(candidate)
+            : current;
     }
 
     public ValueTask FlushAsync(CancellationToken cancellationToken = default)
@@ -712,21 +750,30 @@ public sealed class InMemoryProducer<TKey, TValue> :
                 cancellationToken);
         }
 
-        byte[] keyBytes = Serialize(_keySerializer, key, topic, SerializationComponent.Key, headers, out bool isKeyNull);
-        byte[] valueBytes = Serialize(_valueSerializer, value, topic, SerializationComponent.Value, headers, out bool isValueNull);
+        try
+        {
+            byte[] keyBytes = Serialize(_keySerializer, key, topic, SerializationComponent.Key, headers, out bool isKeyNull);
+            byte[] valueBytes = Serialize(_valueSerializer, value, topic, SerializationComponent.Value, headers, out bool isValueNull);
 
-        return ObserveFatalAsync(_cluster.AppendAsync(
-            topic,
-            partition,
-            keyBytes,
-            isKeyNull,
-            valueBytes,
-            isValueNull,
-            headers?.ToList(),
-            timestamp,
-            cancellationToken,
-            faultOperation,
-            transactionMarker));
+            return ObserveFatalAsync(_cluster.AppendAsync(
+                topic,
+                partition,
+                keyBytes,
+                isKeyNull,
+                valueBytes,
+                isValueNull,
+                headers?.ToList(),
+                timestamp,
+                cancellationToken,
+                faultOperation,
+                transactionMarker));
+        }
+        catch (Exception exception)
+        {
+            // The real producer also reports a serializer or partition failure through the returned
+            // task. ProduceAllAsync depends on this to send the remaining messages.
+            return ValueTask.FromException<RecordMetadata>(exception);
+        }
     }
 
     private async ValueTask FireAndForgetCoreAsync(
