@@ -92,7 +92,7 @@ internal sealed partial class StreamThread
 
         try
         {
-            await StopAsync(clean: failure is null).ConfigureAwait(false);
+            await StopAsync(clean: failure is null && !IsInterrupted()).ConfigureAwait(false);
         }
         catch (Exception cleanupFailure) when (failure is not null)
         {
@@ -103,6 +103,23 @@ internal sealed partial class StreamThread
         {
             ExceptionDispatchInfo.Throw(failure);
         }
+    }
+
+    /// <summary>
+    /// Whether the stop ended the processing of a record half way. Its output so far is in the open
+    /// transaction, and a commit would keep it although the record is processed again after a restart.
+    /// </summary>
+    private bool IsInterrupted()
+    {
+        foreach (ActiveTask task in _tasks.Values)
+        {
+            if (task.Task.IsInterrupted)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private async ValueTask StartAsync(CancellationToken cancellationToken)
@@ -553,7 +570,7 @@ internal sealed partial class StreamThread
                 TaskDirectory? directory = _stateDirectory is null ? null : directories[i];
                 opened = i + 1;
                 var task = new StreamTask(
-                    _topology, id.Subtopology, id.Partition, _collector, _config.StoreEngine, directory?.Path);
+                    _topology, id.Subtopology, id.Partition, _collector, _config.StoreEngine, directory?.Path, cancellationToken);
                 created.Add(new ActiveTask(id, task, directory));
             }
 

@@ -66,6 +66,8 @@ public sealed class KafkaStreams
     /// <summary>
     /// Runs until <paramref name="cancellationToken"/> is cancelled, then commits, closes its tasks and
     /// leaves the group. Throws when a thread fails; the other threads are stopped first. An instance runs once.
+    /// A thread that is waiting for a serializer or deserializer to be prepared does not commit: it gives up the
+    /// wait, and its input since the last commit is processed again after a restart.
     /// </summary>
     public async Task RunAsync(CancellationToken cancellationToken)
     {

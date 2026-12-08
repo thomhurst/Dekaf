@@ -147,8 +147,8 @@ internal static class SourceReader
 {
     public static Record<TKey, TValue> Read<TKey, TValue>(
         string topic,
-        IDeserializer<TKey> keyDeserializer,
-        IDeserializer<TValue> valueDeserializer,
+        in TaskDeserializer<TKey> keyDeserializer,
+        in TaskDeserializer<TValue> valueDeserializer,
         in RawRecord raw)
     {
         TKey? key = raw.KeyIsNull
@@ -191,18 +191,26 @@ internal sealed class SourceNode<TKey, TValue>(
 
     public ISourceProcessor BuildSource(TaskBuilder builder)
     {
-        return new Processor(topic, keyDeserializer, valueDeserializer, BuildEmitter(builder));
+        SerdePreparation preparation = builder.Context.Preparation;
+        return new Processor(
+            topic,
+            new TaskDeserializer<TKey>(keyDeserializer, preparation),
+            new TaskDeserializer<TValue>(valueDeserializer, preparation),
+            BuildEmitter(builder));
     }
 
     private sealed class Processor(
         string topic,
-        IDeserializer<TKey> keyDeserializer,
-        IDeserializer<TValue> valueDeserializer,
+        TaskDeserializer<TKey> keyDeserializer,
+        TaskDeserializer<TValue> valueDeserializer,
         Emitter<TKey, TValue> output) : ISourceProcessor
     {
+        private readonly TaskDeserializer<TKey> _keyDeserializer = keyDeserializer;
+        private readonly TaskDeserializer<TValue> _valueDeserializer = valueDeserializer;
+
         public void Process(in RawRecord record)
         {
-            output.Forward(SourceReader.Read(topic, keyDeserializer, valueDeserializer, in record));
+            output.Forward(SourceReader.Read(topic, in _keyDeserializer, in _valueDeserializer, in record));
         }
     }
 }
@@ -242,11 +250,10 @@ internal sealed class TableSourceNode<TKey, TValue> : StreamNode<TKey, TValue>, 
 
     public ISourceProcessor BuildSource(TaskBuilder builder)
     {
-        return new Processor(this, builder.GetKeyValueStore<TKey, TValue>(_storeName), builder.Context, BuildEmitter(builder));
+        return new Processor(builder.GetKeyValueStore<TKey, TValue>(_storeName), builder.Context, BuildEmitter(builder));
     }
 
     private sealed class Processor(
-        TableSourceNode<TKey, TValue> node,
         KeyValueStore<TKey, TValue> store,
         TaskContext context,
         Emitter<TKey, TValue> output) : ISourceProcessor
@@ -259,7 +266,7 @@ internal sealed class TableSourceNode<TKey, TValue> : StreamNode<TKey, TValue>, 
                 return;
             }
 
-            Record<TKey, TValue> record = SourceReader.Read(node.Topic, node._keySerde, node._valueSerde, in raw);
+            Record<TKey, TValue> record = store.ReadSource(in raw);
             if (raw.ValueIsNull)
             {
                 store.Delete(record.Key);
@@ -289,15 +296,18 @@ internal sealed class SinkNode<TKey, TValue>(
 
     public Receiver<TKey, TValue> Build(TaskBuilder builder)
     {
-        return new Sink(topic, keySerializer, valueSerializer, builder.Context.Collector);
+        return new Sink(topic, keySerializer, valueSerializer, builder.Context);
     }
 
     private sealed class Sink(
         string topic,
         ISerializer<TKey> keySerializer,
         ISerializer<TValue> valueSerializer,
-        IRecordCollector collector) : Receiver<TKey, TValue>
+        TaskContext context) : Receiver<TKey, TValue>
     {
+        private readonly TaskSerializer<TKey> _keySerializer = new(keySerializer, context.Preparation);
+        private readonly TaskSerializer<TValue> _valueSerializer = new(valueSerializer, context.Preparation);
+        private readonly IRecordCollector _collector = context.Collector;
         private readonly IRecordHeaderSerializer? _keyHeaderSerializer = keySerializer as IRecordHeaderSerializer;
         private readonly IRecordHeaderSerializer? _valueHeaderSerializer = valueSerializer as IRecordHeaderSerializer;
         private readonly ReusableBufferWriter _keyBuffer = new();
@@ -312,7 +322,7 @@ internal sealed class SinkNode<TKey, TValue>(
                 || !valueIsNull && _valueHeaderSerializer is { ProducesRecordHeaders: true })
             {
                 // A sink may change its own output without changing records forwarded to sibling nodes.
-                Headers output = collector.GetWritableHeaders();
+                Headers output = _collector.GetWritableHeaders();
                 if (headers is not null)
                 {
                     int count = headers.Count;
@@ -328,24 +338,22 @@ internal sealed class SinkNode<TKey, TValue>(
             _keyBuffer.Reset();
             if (!keyIsNull)
             {
-                ReusableBufferWriter writer = _keyBuffer;
-                keySerializer.Serialize(
+                _keySerializer.Serialize(
                     record.Key,
-                    ref writer,
+                    _keyBuffer,
                     new SerializationContext { Topic = topic, Component = SerializationComponent.Key, Headers = headers });
             }
 
             _valueBuffer.Reset();
             if (!valueIsNull)
             {
-                ReusableBufferWriter writer = _valueBuffer;
-                valueSerializer.Serialize(
+                _valueSerializer.Serialize(
                     record.Value,
-                    ref writer,
+                    _valueBuffer,
                     new SerializationContext { Topic = topic, Component = SerializationComponent.Value, Headers = headers });
             }
 
-            collector.Send(
+            _collector.Send(
                 topic,
                 partition: -1,
                 _keyBuffer.WrittenSpan,

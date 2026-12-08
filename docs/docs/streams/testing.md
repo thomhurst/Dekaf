@@ -46,6 +46,7 @@ store.TryGet("hello", out var hello); // 2
 - Timestamps are the ones you pass, in Unix milliseconds or as a `DateTimeOffset`. Windowed operators therefore behave deterministically: a window closes when you pipe a record late enough to close it.
 - A null key or value is written as a null, so `input.Pipe(key, null!)` sends a tombstone to a table topic.
 - `CreateOutputTopic` reads any topic the topology writes, including changelog and repartition topics, which is useful for asserting what would be restored.
+- Serializers and deserializers that need preparation, such as those for [Schema Registry](index.md#schema-registry), are prepared before they are used, also by the input and output topics.
 - `DroppedRecordCount` includes records skipped for a null key, a null value in an aggregation, a closed window, a negative window timestamp, or a window end that exceeds `long.MaxValue`.
 - A processing failure follows the topology's `OnError` handler. With the default, `Pipe` throws `StreamsException` and discards the records still waiting on repartition topics, so the next `Pipe` processes only its own input. State and output written before the failure are kept. When the handler skips the failed record, the same `Pipe` call processes the remaining records.
 

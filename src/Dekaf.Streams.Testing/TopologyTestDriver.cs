@@ -1,4 +1,3 @@
-using System.Buffers;
 using Dekaf.Serialization;
 using Dekaf.Streams.Internal;
 
@@ -198,6 +197,7 @@ public sealed class TestInputTopic<TKey, TValue>
     private readonly string _topic;
     private readonly ISerializer<TKey> _keySerializer;
     private readonly ISerializer<TValue> _valueSerializer;
+    private readonly SerdePreparation _preparation = new(CancellationToken.None);
 
     internal TestInputTopic(
         TopologyTestDriver driver,
@@ -245,10 +245,10 @@ public sealed class TestInputTopic<TKey, TValue>
             return null;
         }
 
-        var buffer = new ArrayBufferWriter<byte>();
-        serializer.Serialize(
+        var buffer = new ReusableBufferWriter();
+        new TaskSerializer<T>(serializer, _preparation).Serialize(
             value,
-            ref buffer,
+            buffer,
             new SerializationContext { Topic = _topic, Component = component, Headers = headers });
         return buffer.WrittenSpan.ToArray();
     }
@@ -259,8 +259,8 @@ public sealed class TestOutputTopic<TKey, TValue>
 {
     private readonly string _topic;
     private readonly Queue<CapturedRecord> _records;
-    private readonly IDeserializer<TKey> _keyDeserializer;
-    private readonly IDeserializer<TValue> _valueDeserializer;
+    private readonly TaskDeserializer<TKey> _keyDeserializer;
+    private readonly TaskDeserializer<TValue> _valueDeserializer;
 
     internal TestOutputTopic(
         string topic,
@@ -270,8 +270,9 @@ public sealed class TestOutputTopic<TKey, TValue>
     {
         _topic = topic;
         _records = records;
-        _keyDeserializer = keyDeserializer;
-        _valueDeserializer = valueDeserializer;
+        var preparation = new SerdePreparation(CancellationToken.None);
+        _keyDeserializer = new TaskDeserializer<TKey>(keyDeserializer, preparation);
+        _valueDeserializer = new TaskDeserializer<TValue>(valueDeserializer, preparation);
     }
 
     /// <summary>Gets the number of records not read yet.</summary>

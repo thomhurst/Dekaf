@@ -107,6 +107,66 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     }
 
     [Test]
+    public async Task ToTopic_PreparesItsSerializerFirst()
+    {
+        string input = await CreateTopicAsync();
+        string output = await CreateTopicAsync();
+        var serializer = new PreparedSerializer();
+        serializer.Release.SetResult();
+        var builder = new StreamsBuilder($"streams-prepare-{Guid.NewGuid():N}");
+        builder.Stream(input, Serializers.String, Serializers.String)
+            .ToTopic(output, Serializers.String, serializer);
+
+        await using RunningApp app = Start(builder.Build());
+        await ProduceAsync(input, ("k", "first"), ("k", "second"));
+
+        List<(string Key, string Value)> records = await ReadAsync(output, Serializers.String, static records => records.Count == 2);
+        await Assert.That(records.Select(static r => r.Value))
+            .IsEquivalentTo(["first", "second"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await app.StopAsync();
+    }
+
+    [Test]
+    public async Task Stop_WhileASerializerIsPrepared_ProcessesTheRecordOnceAfterTheRestart()
+    {
+        string input = await CreateTopicAsync();
+        string output = await CreateTopicAsync();
+        string applicationId = $"streams-prepare-stop-{Guid.NewGuid():N}";
+        var blocked = new PreparedSerializer();
+        await ProduceAsync(input, ("k", "v"));
+        await using (RunningApp first = Start(Count(blocked)))
+        {
+            await Task.WhenAny(blocked.Entered.Task, first.Run).WaitAsync(s_timeout);
+
+            // The count is already written to the changelog, in the transaction that is open.
+            await first.StopAsync().WaitAsync(s_timeout);
+            await Assert.That(blocked.Entered.Task.IsCompletedSuccessfully).IsTrue();
+            await Assert.That(first.Streams.State).IsEqualTo(KafkaStreamsState.Stopped);
+        }
+
+        var prepared = new PreparedSerializer();
+        prepared.Release.SetResult();
+        await using RunningApp second = Start(Count(prepared));
+        List<(string Key, string Value)> counts = await ReadAsync(output, Serializers.String, static records => records.Count == 1);
+        await Assert.That(counts.Single()).IsEqualTo(("k", "1"));
+        await second.StopAsync();
+
+        Topology Count(ISerializer<string> serializer)
+        {
+            // A handler that skips failures must not skip the record that the stop interrupted.
+            var builder = new StreamsBuilder(applicationId);
+            builder.OnError(static _ => ErrorResponse.Continue);
+            builder.Stream(input, Serializers.String, Serializers.String)
+                .GroupByKey()
+                .Count("counts")
+                .ToStream()
+                .Select(static (_, count) => count.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .ToTopic(output, Serializers.String, serializer);
+            return builder.Build();
+        }
+    }
+
+    [Test]
     public async Task TimestampAfterTheYear9999_IsKeptInOutputAndDeadLetterRecords()
     {
         string input = await CreateTopicForAnyTimestampAsync();
@@ -2412,6 +2472,44 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         {
             record.Headers!.Remove("removed").Add("added", "4");
             _context.Forward(in record);
+        }
+    }
+
+    /// <summary>Fails unless it was prepared, like a Schema Registry serializer that looks up its subject.</summary>
+    private sealed class PreparedSerializer : ISerializer<string>, IAsyncSerializerPreparer<string>
+    {
+        private volatile bool _prepared;
+
+        public TaskCompletionSource Entered
+        {
+            get;
+        } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Release
+        {
+            get;
+        } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async ValueTask PrepareAsync(string value, SerializationContext context, CancellationToken cancellationToken = default)
+        {
+            if (!_prepared)
+            {
+                await Task.Yield();
+                Entered.TrySetResult();
+                await Release.Task.WaitAsync(cancellationToken);
+                _prepared = true;
+            }
+        }
+
+        public void Serialize<TWriter>(string value, ref TWriter destination, SerializationContext context)
+            where TWriter : System.Buffers.IBufferWriter<byte>, allows ref struct
+        {
+            if (!_prepared)
+            {
+                throw new InvalidOperationException("The serializer was not prepared.");
+            }
+
+            Serializers.String.Serialize(value, ref destination, context);
         }
     }
 
