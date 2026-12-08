@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using Dekaf.Errors;
 using Dekaf.Security.Sasl;
 
 namespace Dekaf.Tests.Integration.Security;
@@ -53,6 +54,28 @@ public sealed class AwsContainerCredentialsIntegrationTests
                 await Assert.That(afterFailure).IsSameReferenceAs(first);
                 await Assert.That(renewed.AccessKeyId).IsEqualTo("renewed-access");
                 await Assert.That(requests.Length).IsEqualTo(3);
+            });
+    }
+
+    [Test]
+    public async Task FirstLookupFailure_IsRetriableAndNextCallRecovers()
+    {
+        await RunWithServerAsync(
+            [
+                HttpResponse("503 Service Unavailable", string.Empty),
+                CredentialsResponse("recovered", DateTimeOffset.UtcNow.AddHours(1))
+            ],
+            async (provider, server, cancellationToken) =>
+            {
+                AuthenticationException? exception = await Assert.That(
+                    async () => await provider.GetCredentialsAsync(cancellationToken)).Throws<AuthenticationException>();
+                AwsCredentials recovered = await provider.GetCredentialsAsync(cancellationToken);
+                string[][] requests = await server;
+
+                await Assert.That(exception!.IsRetriable).IsTrue();
+                await Assert.That(exception.Message).Contains("container credentials");
+                await Assert.That(recovered.AccessKeyId).IsEqualTo("recovered-access");
+                await Assert.That(requests.Length).IsEqualTo(2);
             });
     }
 
