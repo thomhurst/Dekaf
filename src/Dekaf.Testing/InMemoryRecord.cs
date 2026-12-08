@@ -1,3 +1,4 @@
+using Dekaf.Consumer;
 using Dekaf.Serialization;
 
 namespace Dekaf.Testing;
@@ -44,6 +45,10 @@ public sealed record InMemoryRecord
         get; init;
     }
     public DateTimeOffset Timestamp => DateTimeOffset.FromUnixTimeMilliseconds(TimestampMs);
+    internal TimestampType TimestampType
+    {
+        get; init;
+    }
     internal InMemoryTransactionMarker? Transaction
     {
         get; init;

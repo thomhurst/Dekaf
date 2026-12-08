@@ -217,12 +217,37 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
     private static PendingFetchData CreatePendingFetch(BatchSelection selection)
     {
         List<InMemoryRecord> records = selection.Records;
-        InMemoryRecord first = records[0];
-        long maxTimestamp = first.TimestampMs;
-        var kafkaRecords = new Record[records.Count];
-        for (int index = 0; index < records.Count; index++)
+        var recordBatches = new List<RecordBatch>(1);
+        int start = 0;
+        for (int index = 1; index <= records.Count; index++)
         {
-            InMemoryRecord record = records[index];
+            if (index == records.Count || !CanShareRecordBatch(records[start], records[index]))
+            {
+                recordBatches.Add(CreateRecordBatch(records, start, index - start));
+                start = index;
+            }
+        }
+
+        var pending = PendingFetchData.Create(selection.Partition.Topic, selection.Partition.Partition, recordBatches);
+        pending.EagerParseAll();
+        return pending;
+    }
+
+    // A record batch has one timestamp type, and all records of a LogAppendTime batch have the same timestamp.
+    private static bool CanShareRecordBatch(InMemoryRecord first, InMemoryRecord next)
+    {
+        return first.TimestampType == next.TimestampType &&
+            (first.TimestampType != TimestampType.LogAppendTime || first.TimestampMs == next.TimestampMs);
+    }
+
+    private static RecordBatch CreateRecordBatch(List<InMemoryRecord> records, int start, int count)
+    {
+        InMemoryRecord first = records[start];
+        long maxTimestamp = first.TimestampMs;
+        var kafkaRecords = new Record[count];
+        for (int index = 0; index < count; index++)
+        {
+            InMemoryRecord record = records[start + index];
             Serialization.Header[]? headers = record.Headers.Count == 0 ? null : record.Headers.ToArray();
             maxTimestamp = Math.Max(maxTimestamp, record.TimestampMs);
             kafkaRecords[index] = new Record
@@ -243,12 +268,11 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
         recordBatch.BaseTimestamp = first.TimestampMs;
         recordBatch.MaxTimestamp = maxTimestamp;
         recordBatch.LastOffsetDelta = kafkaRecords[^1].OffsetDelta;
-        recordBatch.Attributes = RecordBatchAttributes.None;
+        recordBatch.Attributes = first.TimestampType == TimestampType.LogAppendTime
+            ? RecordBatchAttributes.TimestampTypeLogAppendTime
+            : RecordBatchAttributes.None;
         recordBatch.Records = kafkaRecords;
-
-        var pending = PendingFetchData.Create(selection.Partition.Topic, selection.Partition.Partition, [recordBatch]);
-        pending.EagerParseAll();
-        return pending;
+        return recordBatch;
     }
 
     // Stops iteration once the partition is revoked or repositioned, and holds the rest of

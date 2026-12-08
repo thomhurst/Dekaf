@@ -470,6 +470,67 @@ public class RoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kaf
     }
 
     [Test]
+    public async Task RoundTrip_TimestampTypeChanged_ExistingRecordKeepsTimestampAndType()
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        var createTime = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddHours(-1).ToUnixTimeMilliseconds());
+        var message = new ProducerMessage<string, string>
+        {
+            Topic = topic,
+            Key = "key",
+            Value = "value",
+            Timestamp = createTime
+        };
+
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+        await producer.ProduceAsync(message, CancellationToken.None);
+
+        await using (Admin.IAdminClient adminClient = Kafka.CreateAdminClient()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .Build())
+        {
+            await adminClient.IncrementalAlterConfigsAsync(
+                new Dictionary<Admin.ConfigResource, IReadOnlyList<Admin.ConfigAlter>>
+                {
+                    [Admin.ConfigResource.Topic(topic)] = [Admin.ConfigAlter.Set("message.timestamp.type", "LogAppendTime")]
+                });
+        }
+
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+        var partition = new TopicPartition(topic, 0);
+        consumer.Assign(partition);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+
+        // The broker applies the new setting asynchronously, so produce until a record shows it.
+        ConsumeResult<string, string>? consumed;
+        do
+        {
+            await producer.ProduceAsync(message, cts.Token);
+            consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+            await Assert.That(consumed).IsNotNull();
+        }
+        while (consumed!.Value.TimestampType != TimestampType.LogAppendTime);
+
+        await Assert.That(consumed.Value.Offset).IsGreaterThan(0);
+        await Assert.That(consumed.Value.Timestamp).IsGreaterThan(createTime.AddMinutes(30));
+
+        // Fetch the first record again, now that the setting applies.
+        consumer.Seek(new TopicPartitionOffset(topic, 0, 0));
+        ConsumeResult<string, string>? existing = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        await Assert.That(existing!.Value.Offset).IsEqualTo(0);
+        await Assert.That(existing.Value.TimestampType).IsEqualTo(TimestampType.CreateTime);
+        await Assert.That(existing.Value.Timestamp).IsEqualTo(createTime);
+    }
+
+    [Test]
     public async Task RoundTrip_ConcurrentProducers_AllMessagesConsumed()
     {
         // Arrange

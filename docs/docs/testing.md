@@ -276,7 +276,7 @@ Topic configuration overrides are stored in the shared `InMemoryKafkaCluster`, i
 
 For maintained create/alter/describe examples and assertions on changed overrides, see [InMemoryConfigTests](https://github.com/thomhurst/Dekaf/blob/main/tests/Dekaf.Tests.Unit/Testing/InMemoryConfigTests.cs). [InMemoryIncrementalConfigTests](https://github.com/thomhurst/Dekaf/blob/main/tests/Dekaf.Tests.Unit/Testing/InMemoryIncrementalConfigTests.cs) covers incremental operations, validation-only requests, and rejected list operations through both simple and detailed APIs.
 
-Group configuration models only `share.isolation.level` (`read_committed` or `read_uncommitted`, defaulting to `read_uncommitted`); other group settings are ignored. Broker configuration is not modeled: reads return empty results and mutations are accepted as no-ops. Stored topic overrides do not simulate broker behavior such as retention or compaction. ACL and SCRAM APIs also remain no-ops or return empty results.
+Group configuration models only `share.isolation.level` (`read_committed` or `read_uncommitted`, defaulting to `read_uncommitted`); other group settings are ignored. Broker configuration is not modeled: reads return empty results and mutations are accepted as no-ops. Of the topic overrides, `message.timestamp.type` and `errors.deadletterqueue.group.enable` change how the cluster behaves; others, such as retention and compaction settings, are only stored. With `message.timestamp.type=LogAppendTime`, records get the time of the append instead of the producer's timestamp. Changing the setting affects only new records. ACL and SCRAM APIs also remain no-ops or return empty results.
 
 Use Testcontainers or another real broker for protocol compatibility and integration coverage.
 

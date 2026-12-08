@@ -763,6 +763,13 @@ public sealed partial class InMemoryKafkaCluster
 
         PartitionState partitionState = state.Partitions[selectedPartition];
         long offset = partitionState.HighWatermark;
+        TimestampType timestampType = state.TimestampType;
+        if (timestampType == TimestampType.LogAppendTime)
+        {
+            // Kafka stores append times in whole milliseconds, and the metadata reports the stored time.
+            timestamp = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        }
+
         long timestampMs = timestamp.ToUnixTimeMilliseconds();
 
         var record = new InMemoryRecord
@@ -776,6 +783,7 @@ public sealed partial class InMemoryKafkaCluster
             IsValueNull = isValueNull,
             Headers = CopyHeaders(headers),
             TimestampMs = timestampMs,
+            TimestampType = timestampType,
             Transaction = transactionMarker
         };
 
@@ -2510,6 +2518,10 @@ public sealed partial class InMemoryKafkaCluster
         {
             get;
         }
+        public TimestampType TimestampType =>
+            Configs.TryGetValue("message.timestamp.type", out string? type) && type == nameof(TimestampType.LogAppendTime)
+                ? TimestampType.LogAppendTime
+                : TimestampType.CreateTime;
         public List<PartitionState> Partitions
         {
             get;
