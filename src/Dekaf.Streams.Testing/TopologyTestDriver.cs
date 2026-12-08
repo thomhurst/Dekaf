@@ -182,7 +182,8 @@ public sealed class TopologyTestDriver : IDisposable
 
             if (driver._topology.SubtopologyOfSourceTopic(topic) >= 0)
             {
-                driver._pending.Enqueue((topic, record));
+                // A test can read the written record and change its headers before this one is processed.
+                driver._pending.Enqueue((topic, record with { Headers = CopyHeaders(headers) }));
             }
         }
     }

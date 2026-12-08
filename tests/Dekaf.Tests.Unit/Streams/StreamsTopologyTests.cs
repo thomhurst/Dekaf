@@ -780,6 +780,37 @@ public sealed class StreamsTopologyTests
     }
 
     [Test]
+    public async Task OutputHeadersEditedWhileProcessing_DoNotChangeTheRecordReadDownstream()
+    {
+        TestOutputTopic<string, string>? middle = null;
+        var builder = new StreamsBuilder("app");
+        IStream<string, string> source = builder.Stream("in", s_text, s_text);
+        source.ToTopic("middle", s_text, s_text);
+        source
+            .Select((_, value) =>
+            {
+                // "middle" has been written here, but its subtopology has not processed the record yet.
+                if (!middle!.TryRead(out Record<string, string> written))
+                {
+                    throw new InvalidOperationException("The record was not written to the middle topic.");
+                }
+
+                written.Headers!.Remove("original").Add("edited", "2");
+                return value;
+            })
+            .ToTopic("other", s_text, s_text);
+        builder.Stream("middle", s_text, s_text).ToTopic("out", s_text, s_text);
+
+        using var driver = new TopologyTestDriver(builder.Build());
+        middle = driver.CreateOutputTopic("middle", s_text, s_text);
+        driver.CreateInputTopic("in", s_text, s_text).Pipe("k", "v", headers: new Headers().Add("original", "1"));
+
+        Record<string, string> output = driver.CreateOutputTopic("out", s_text, s_text).ReadAll().Single();
+        await Assert.That(output.Headers!.Select(static h => (h.Key, h.GetValueAsString())))
+            .IsEquivalentTo([("original", (string?)"1")]);
+    }
+
+    [Test]
     public async Task Build_RejectsTopologiesThatCannotRun()
     {
         await Assert.That(() => new StreamsBuilder("bad name")).Throws<TopologyException>();
