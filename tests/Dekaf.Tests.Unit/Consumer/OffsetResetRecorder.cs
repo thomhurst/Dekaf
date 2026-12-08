@@ -63,8 +63,8 @@ internal sealed class OffsetResetRecorder : IDisposable
             (string)values["messaging.destination.name"]!,
             (string)values["messaging.destination.partition.id"]!,
             (string?)values["messaging.consumer.group.name"],
-            (string)values["dekaf.offset_reset.reason"]!,
-            (string?)values.GetValueOrDefault("dekaf.offset_reset.policy"),
+            (string)values["dekaf.consumer.offset_reset.reason"]!,
+            (string?)values.GetValueOrDefault("dekaf.consumer.offset_reset.policy"),
             value));
 
         if (_throwOnMeasurement)

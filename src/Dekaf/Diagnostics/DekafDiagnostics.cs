@@ -56,8 +56,8 @@ public static class DekafDiagnostics
     internal const string DekafBrokerId = "dekaf.broker.id";
 
     // Tags of dekaf.consumer.offset_resets and the values of the reason tag.
-    internal const string DekafOffsetResetReason = "dekaf.offset_reset.reason";
-    internal const string DekafOffsetResetPolicy = "dekaf.offset_reset.policy";
+    internal const string DekafOffsetResetReason = "dekaf.consumer.offset_reset.reason";
+    internal const string DekafOffsetResetPolicy = "dekaf.consumer.offset_reset.policy";
     internal const string OffsetResetNoCommittedOffset = "no_committed_offset";
     internal const string OffsetResetOutOfRange = "out_of_range";
     internal const string OffsetResetLogTruncation = "log_truncation";

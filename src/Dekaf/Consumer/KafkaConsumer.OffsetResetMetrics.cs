@@ -48,6 +48,10 @@ public sealed partial class KafkaConsumer<TKey, TValue>
         };
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "No committed offset for {Topic}-{Partition}, starting at offset {Offset} (auto.offset.reset: {Reset})")]
+    // OpenTelemetry exports the event name, which would otherwise be this method's name.
+    [LoggerMessage(
+        EventName = "dekaf.consumer.offset_reset.no_committed_offset",
+        Level = LogLevel.Information,
+        Message = "No committed offset for {Topic}-{Partition}, starting at offset {Offset} (auto.offset.reset: {Reset})")]
     private partial void LogNoCommittedOffsetReset(string topic, int partition, long offset, string reset);
 }

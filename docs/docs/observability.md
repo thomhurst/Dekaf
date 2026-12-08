@@ -185,11 +185,11 @@ A reset makes the consumer read records again (`earliest`) or skip them (`latest
 
 | Tag | Value | Meaning |
 |-----|-------|---------|
-| `dekaf.offset_reset.reason` | `no_committed_offset` | The partition was assigned and has no committed offset: a new group, an expired offset, or a consumer without a group |
+| `dekaf.consumer.offset_reset.reason` | `no_committed_offset` | The partition was assigned and has no committed offset: a new group, an expired offset, or a consumer without a group |
 | | `out_of_range` | The broker no longer has, or never had, the offset to fetch |
 | | `log_truncation` | The log was truncated after a leader change. The consumer resumes from the end offset the broker reports |
 | | `topic_recreated` | The topic was deleted and created again |
-| `dekaf.offset_reset.policy` | `earliest`, `latest`, `by_duration` | The `AutoOffsetReset` policy that chose the position, or the `AutoOffsetResetNewPartitions` policy for a partition added to the topic later. Not set for `log_truncation`, which uses no policy |
+| `dekaf.consumer.offset_reset.policy` | `earliest`, `latest`, `by_duration` | The `AutoOffsetReset` policy that chose the position, or the `AutoOffsetResetNewPartitions` policy for a partition added to the topic later. Not set for `log_truncation`, which uses no policy |
 
 The first start of a new group counts one `no_committed_offset` per partition. For a group that has committed before, the same reason means its offsets were lost, for example because they expired while the group was stopped. With `AutoOffsetReset.None` nothing is counted, because the consumer throws instead of resetting.
 

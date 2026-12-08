@@ -110,7 +110,7 @@ public sealed class ConsumerOffsetResetMetricsTests(KafkaTestContainer kafka) : 
             if (Equals(values["messaging.destination.name"], topic))
             {
                 resets.Enqueue(
-                    $"{values["messaging.destination.partition.id"]}:{values["dekaf.offset_reset.reason"]}:{values["dekaf.offset_reset.policy"]}");
+                    $"{values["messaging.destination.partition.id"]}:{values["dekaf.consumer.offset_reset.reason"]}:{values["dekaf.consumer.offset_reset.policy"]}");
             }
         });
         listener.Start();
