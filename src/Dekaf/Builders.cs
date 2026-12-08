@@ -241,7 +241,8 @@ public sealed class ProducerBuilder<TKey, TValue>
     /// it fails with <see cref="Protocol.ErrorCode.UnknownTopicOrPartition"/>.
     /// </summary>
     /// <param name="timeout">
-    /// The maximum wait. <see cref="TimeSpan.Zero"/> fails on the first answer that the topic is missing.
+    /// The maximum wait. Must be at least one millisecond, or <see cref="TimeSpan.Zero"/> to fail on the
+    /// first answer that the topic is missing.
     /// </param>
     /// <remarks>
     /// <para>
@@ -252,7 +253,12 @@ public sealed class ProducerBuilder<TKey, TValue>
     /// </remarks>
     public ProducerBuilder<TKey, TValue> WithTopicMetadataPropagationTimeout(TimeSpan timeout)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(timeout, TimeSpan.Zero);
+        // Zero fails on the first missing-topic answer, so a positive value must not truncate to 0 ms.
+        if (timeout != TimeSpan.Zero && timeout < TimeSpan.FromMilliseconds(1))
+        {
+            throw new ArgumentOutOfRangeException(nameof(timeout), "Topic metadata propagation timeout must be zero or at least one millisecond");
+        }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout.TotalMilliseconds, int.MaxValue, nameof(timeout));
 
         _topicMetadataPropagationTimeoutMs = (int)timeout.TotalMilliseconds;
