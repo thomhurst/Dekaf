@@ -583,7 +583,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         MetadataOptions? metadataOptions)
     {
         // Reject invalid options before the pool exists: a constructor that throws afterwards
-        // hands the caller nothing to dispose, so the pool's timers would keep running.
+        // hands the caller nothing to dispose.
         ExponentialRetryBackoff.Validate(options.RetryBackoffMs, options.RetryBackoffMaxMs);
         ProducerOptions.ValidateRetries(options.EnableIdempotence, options.Retries);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MetadataMaxIdleMs);

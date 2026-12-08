@@ -1651,6 +1651,29 @@ public sealed class ConnectionPoolTests
     }
 
     [Test]
+    [Arguments(1)]
+    [Arguments(2)]
+    [Timeout(30_000)]
+    public async Task IdleReaper_FirstConnection_StartsBackgroundReaper(
+        int connectionsPerBroker,
+        CancellationToken cancellationToken)
+    {
+        var disposalStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var pool = new ConnectionPool(
+            clientId: "test-client",
+            connectionOptions: new ConnectionOptions { ConnectionsMaxIdleMs = 1 },
+            connectionsPerBroker: connectionsPerBroker,
+            connectionFactory: (brokerId, host, port, _, _) => ValueTask.FromResult<IKafkaConnection>(
+                new TestIdleConnection(brokerId, host, port) { DisposalStarted = disposalStarted }));
+        pool.RegisterBroker(1, "localhost", 9092);
+
+        await pool.GetConnectionAsync(1, cancellationToken);
+
+        // Nothing else disposes the connection while the pool is open.
+        await disposalStarted.Task.WaitAsync(cancellationToken);
+    }
+
+    [Test]
     public async Task ReapIdleConnectionsAsync_Disabled_DoesNotDisposeIdleConnection()
     {
         var connection = new TestIdleConnection(1, "localhost", 9092);
