@@ -2070,14 +2070,18 @@ public sealed class TransactionTests
     }
 
     [Test]
-    public async Task InitTransactionsAsync_TemporaryTokenEndpointFailure_Retries()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task InitTransactionsAsync_TemporaryCredentialServiceFailure_Retries(bool awsCredentials)
     {
+        AuthenticationException failure = awsCredentials
+            ? AuthenticationException.FromTemporaryAwsCredentialsFailure("status 503", new HttpRequestException("status 503"))
+            : AuthenticationException.FromTemporaryTokenEndpointFailure("status ServiceUnavailable");
         await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
-            connectionFailures: new Queue<Exception>(
-                [AuthenticationException.FromTemporaryTokenEndpointFailure("status ServiceUnavailable")]),
+            connectionFailures: new Queue<Exception>([failure]),
             maxBlockMs: 60_000);
         harness.Producer._transactionState = TransactionState.Uninitialized;
 

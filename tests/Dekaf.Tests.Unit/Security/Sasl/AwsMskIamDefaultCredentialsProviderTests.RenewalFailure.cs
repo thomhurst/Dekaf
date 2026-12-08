@@ -1,4 +1,5 @@
 using System.Net;
+using Dekaf.Errors;
 using Dekaf.Security.Sasl;
 
 namespace Dekaf.Tests.Unit.Security.Sasl;
@@ -74,10 +75,11 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
         // The second call proves that the failed source stays selected after the error.
         for (int attempt = 0; attempt < 2; attempt++)
         {
-            InvalidOperationException? exception = await Assert.That(async () => await provider.GetCredentialsAsync())
-                .Throws<InvalidOperationException>();
+            AuthenticationException? exception = await Assert.That(async () => await provider.GetCredentialsAsync())
+                .Throws<AuthenticationException>();
             await Assert.That(exception!.Message).Contains(sourceName);
             await Assert.That(exception.InnerException).IsTypeOf<HttpRequestException>();
+            await AssertRetriedByEveryPolicyAsync(exception, expected: true);
         }
 
         fail = false;

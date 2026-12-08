@@ -136,6 +136,14 @@ source can belong to a different IAM role. It keeps using the current credential
 them again each time a connection authenticates. After they expire, authentication fails with an error that names the
 source until it recovers. Only the first lookup continues with the next source after a temporary failure.
 
+When a temporary failure leaves Dekaf without credentials, it throws an `AuthenticationException` with `IsRetriable` set to
+`true`. Operations such as a group join or `InitTransactionsAsync` then retry with the limits that apply when a broker is
+unreachable. If the retries run out, the exception or one of its inner exceptions is that `AuthenticationException`. It
+names the source that failed and keeps the original error as its inner exception.
+
+Missing credentials are not retried: authentication fails immediately with an `InvalidOperationException`. An EC2 instance
+metadata service that has never answered counts as missing, because that is also how a computer outside AWS behaves.
+
 Set `ProfileName` to sign in with one specific shared AWS profile. Credentials then come only from that profile, even when
 environment variables or web identity are configured, and authentication fails if the profile is missing or has no access
 key. The `AWS_PROFILE` environment variable does not change the order: it only selects which profile the default chain reads.

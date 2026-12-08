@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using System.Xml.Linq;
+using Dekaf.Errors;
 
 namespace Dekaf.Security.Sasl;
 
@@ -36,6 +37,10 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
     private readonly Func<DateTimeOffset> _utcNow;
     private readonly string? _userProfileDirectory;
     private CachedCredentials? _cachedCredentials;
+
+    // Guarded by _refreshLock. Instance metadata is tried without any configuration, so only an earlier answer
+    // tells a temporary connection failure from a computer outside AWS.
+    private bool _instanceMetadataAnswered;
 
     /// <summary>
     /// Creates the default AWS credentials provider.
@@ -111,6 +116,9 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
+        Exception? temporaryFailure = null;
+        CredentialSource failedSource = default;
+
         foreach (CredentialSource source in s_defaultSources)
         {
             try
@@ -133,11 +141,26 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
                     // Read the clock again: the failed request may have outlasted the credentials.
                     return cached.Credentials.Expiration is not { } expiration || _utcNow() < expiration
                         ? cached
-                        : throw new InvalidOperationException(
+                        : throw AuthenticationException.FromTemporaryAwsCredentialsFailure(
                             $"Unable to renew expired AWS credentials for AWS_MSK_IAM. The request to {GetDisplayName(source)} failed temporarily.",
                             exception);
                 }
+
+                // Report the first failed source: it has the highest priority.
+                if (temporaryFailure is null &&
+                    (source != CredentialSource.InstanceMetadata || _instanceMetadataAnswered))
+                {
+                    temporaryFailure = exception;
+                    failedSource = source;
+                }
             }
+        }
+
+        if (temporaryFailure is not null)
+        {
+            throw AuthenticationException.FromTemporaryAwsCredentialsFailure(
+                $"Unable to resolve AWS credentials for AWS_MSK_IAM. The request to {GetDisplayName(failedSource)} failed temporarily, and no other source supplied credentials.",
+                temporaryFailure);
         }
 
         throw new InvalidOperationException(
@@ -416,6 +439,7 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
         request.Headers.Add("X-aws-ec2-metadata-token-ttl-seconds", "21600");
 
         using HttpResponseMessage response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        _instanceMetadataAnswered = true;
         return IsSuccessOrThrowIfTemporary(response)
             ? await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false)
             : null;

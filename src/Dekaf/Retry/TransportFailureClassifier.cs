@@ -58,8 +58,8 @@ internal sealed class TransportRetryPolicy
     /// <summary>
     /// Consumer and share-consumer group join loops. Typed group errors have dedicated handlers
     /// in those loops; broker-version, authentication (including a TLS handshake failure) and
-    /// authorization failures are fatal. A temporary token endpoint failure is the one
-    /// authentication failure that is retriable.
+    /// authorization failures are fatal. A temporary failure of an OAuth token endpoint or an AWS
+    /// credentials service is the only retriable authentication failure.
     /// </summary>
     internal static readonly TransportRetryPolicy GroupJoin = new(
         static exception => exception is GroupException or BrokerVersionException
@@ -69,7 +69,8 @@ internal sealed class TransportRetryPolicy
     /// <summary>
     /// Producer transaction control plane (coordinator lookup, InitProducerId, AddPartitionsToTxn,
     /// AddOffsetsToTxn, EndTxn). Typed transaction, timeout, broker-version, authentication and
-    /// authorization failures propagate, except a temporary token endpoint failure.
+    /// authorization failures propagate, except a temporary failure of an OAuth token endpoint or
+    /// an AWS credentials service.
     /// </summary>
     internal static readonly TransportRetryPolicy ProducerTransaction = new(
         static exception => exception is TransactionException or KafkaTimeoutException
@@ -88,8 +89,8 @@ internal static class TransportFailureClassifier
 {
     /// <summary>
     /// Socket-level and connection-setup failures raised by the networking layer. An OAuth token
-    /// endpoint that temporarily fails stops connection setup before a broker sees a credential,
-    /// so it has the same retry limits as one that refuses the connection.
+    /// endpoint or AWS credentials service that temporarily fails stops connection setup before a
+    /// broker sees a credential, so it has the same retry limits as a refused connection.
     /// </summary>
     internal static bool IsSocketLevelFailure(Exception exception)
     {

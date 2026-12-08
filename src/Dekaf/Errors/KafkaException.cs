@@ -38,6 +38,12 @@ public class KafkaException : Exception
         _isRetriableOverride = isRetriable;
     }
 
+    private protected KafkaException(string message, bool isRetriable, Exception innerException)
+        : base(message, innerException)
+    {
+        _isRetriableOverride = isRetriable;
+    }
+
     internal KafkaException(ErrorCode errorCode, string message, bool isRetriable) : base(message)
     {
         ErrorCode = errorCode;
@@ -692,6 +698,11 @@ public sealed class AuthenticationException : KafkaException
     {
     }
 
+    private AuthenticationException(string message, bool isRetriable, Exception innerException)
+        : base(message, isRetriable, innerException)
+    {
+    }
+
     /// <summary>
     /// The token endpoint could not issue a token right now. No broker rejected a credential, so
     /// the failure is retriable, like a token endpoint that refuses the connection.
@@ -699,6 +710,15 @@ public sealed class AuthenticationException : KafkaException
     internal static AuthenticationException FromTemporaryTokenEndpointFailure(string message)
     {
         return new(message, isRetriable: true);
+    }
+
+    /// <summary>
+    /// An AWS credentials service could not supply credentials right now. It is retriable for the
+    /// same reason as <see cref="FromTemporaryTokenEndpointFailure"/>.
+    /// </summary>
+    internal static AuthenticationException FromTemporaryAwsCredentialsFailure(string message, Exception innerException)
+    {
+        return new(message, isRetriable: true, innerException);
     }
 
     internal static AuthenticationException FromTlsHandshake(string message, Exception innerException)
