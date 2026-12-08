@@ -1,4 +1,6 @@
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -7,6 +9,7 @@ using Dekaf.Consumer.DeadLetter;
 using Dekaf.Errors;
 using Dekaf.Extensions.Hosting;
 using Dekaf.Producer;
+using Dekaf.SchemaRegistry;
 using Dekaf.Serialization;
 using Dekaf.Serialization.Json;
 using Microsoft.Extensions.Logging;
@@ -170,6 +173,69 @@ public sealed class HostedDeserializationFailureTests(KafkaTestContainer kafka) 
         await service.StopAsync(cancellationToken);
     }
 
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(120_000)]
+    public async Task SchemaRegistryUnavailableOnce_RecordIsReadAgain_ServiceContinues(
+        bool deadLetterQueue, CancellationToken cancellationToken)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string deadLetterTopic = topic + ".DLQ";
+        await KafkaContainer.CreateTopicAsync(deadLetterTopic, partitions: 1);
+        string groupId = $"hosted-registry-{Guid.NewGuid():N}";
+        var processed = new ConcurrentQueue<int>();
+        await using (IKafkaProducer<string, byte[]> producer = await Kafka.CreateProducer<string, byte[]>()
+                         .WithBootstrapServers(KafkaContainer.BootstrapServers)
+                         .BuildAsync(cancellationToken))
+        {
+            for (int id = 1; id <= 3; id++)
+            {
+                await producer.ProduceAsync(topic, ValidKey, CreateRegistryPayload(id), cancellationToken);
+            }
+        }
+
+        using var handler = new UnavailableOnceHandler(failingSchemaId: 2);
+        using var registry = new SchemaRegistryClient(new SchemaRegistryConfig { Url = "http://registry.invalid" }, handler);
+        await using var deserializer = new JsonSchemaRegistryDeserializer<Order>(registry, HostedOrderJsonContext.Default.Order);
+        IKafkaConsumer<string, Order> consumer = await Kafka.CreateConsumer<string, Order>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId(groupId)
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithKeyDeserializer(new JsonSerializer<string>(HostedOrderJsonContext.Default.String))
+            .WithValueDeserializer(deserializer)
+            .BuildAsync(cancellationToken);
+        DeadLetterOptions? options = deadLetterQueue
+            ? new DeadLetterOptions { BootstrapServers = KafkaContainer.BootstrapServers }
+            : null;
+        await using (var service = new OrderService(consumer, topic, processed, options, policy: null, storeOffsets: false))
+        {
+            await service.StartAsync(cancellationToken);
+            await WaitForConditionAsync(
+                () => processed.Contains(3) || service.ExecuteTask!.IsCompleted, TimeSpan.FromSeconds(45));
+            await Assert.That(service.ExecuteTask!.IsCompleted).IsFalse();
+            await service.StopAsync(cancellationToken);
+        }
+
+        await Assert.That(handler.Failures).IsEqualTo(1);
+        await Assert.That(processed.SequenceEqual([1, 2, 3])).IsTrue();
+        await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+        IReadOnlyDictionary<TopicPartition, long> offsets = await admin.ListConsumerGroupOffsetsAsync(
+            groupId, cancellationToken: cancellationToken);
+        await Assert.That(offsets[new TopicPartition(topic, 0)]).IsEqualTo(3L);
+        await Assert.That(await ReadAllAsync(deadLetterTopic, 0, cancellationToken)).IsEmpty();
+    }
+
+    /// <summary>Schema Registry wire format: a zero byte, the big-endian schema ID, then the JSON.</summary>
+    private static byte[] CreateRegistryPayload(int id)
+    {
+        byte[] json = Encoding.UTF8.GetBytes($$"""{"id":{{id}}}""");
+        byte[] payload = new byte[5 + json.Length];
+        BinaryPrimitives.WriteInt32BigEndian(payload.AsSpan(1), id);
+        json.CopyTo(payload, 5);
+        return payload;
+    }
+
     private async Task<IKafkaProducer<string, string>> CreateProducerAsync(CancellationToken cancellationToken)
     {
         return await Kafka.CreateProducer<string, string>()
@@ -251,6 +317,30 @@ public sealed class HostedDeserializationFailureTests(KafkaTestContainer kafka) 
     }
 
     internal sealed record Order(int Id);
+
+    /// <summary>Answers every schema lookup, except the first one for a given ID, which gets HTTP 503.</summary>
+    private sealed class UnavailableOnceHandler(int failingSchemaId) : HttpMessageHandler
+    {
+        private int _failures;
+
+        public int Failures => Volatile.Read(ref _failures);
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith($"/schemas/ids/{failingSchemaId}", StringComparison.Ordinal)
+                && Interlocked.CompareExchange(ref _failures, 1, 0) == 0)
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """{"schemaType":"JSON","schema":"{\"type\":\"object\"}"}""", Encoding.UTF8, "application/json")
+            });
+        }
+    }
 
     private sealed class FailOncePolicy(string topic) : IDeadLetterPolicy<string, Order>
     {

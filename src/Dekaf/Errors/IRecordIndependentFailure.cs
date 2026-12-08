@@ -10,4 +10,10 @@ internal interface IRecordIndependentFailure
     {
         get;
     }
+
+    /// <summary>Whether the failure may heal without operator action, so reading the record again can succeed.</summary>
+    bool IsTransient
+    {
+        get;
+    }
 }

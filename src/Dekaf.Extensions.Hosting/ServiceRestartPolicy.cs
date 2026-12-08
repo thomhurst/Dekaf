@@ -31,6 +31,22 @@ internal static class ServiceRestartPolicy
         };
     }
 
+    /// <summary>
+    /// Whether polling may continue after a failure to read a record. In addition to
+    /// <see cref="CanRestartAfter"/>, this covers a temporary failure of something the deserializer
+    /// depends on, such as a schema registry. Do not use it for an exception from record processing.
+    /// </summary>
+    public static bool CanRestartPollAfter(Exception exception)
+    {
+        return exception switch
+        {
+            RecordDeserializationException failure => DeserializationFailure.IsTransient(failure),
+            // The consumer does not wrap a cancellation, and HttpClient reports its own timeout as one.
+            OperationCanceledException { InnerException: TimeoutException } => true,
+            _ => CanRestartAfter(exception)
+        };
+    }
+
     private static bool AllCanRestart(AggregateException aggregate)
     {
         foreach (Exception inner in aggregate.InnerExceptions)

@@ -408,7 +408,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                 }
                 catch (Exception exception) when (current is null && _acknowledgementFailure is null &&
                     !_pollCancellation.IsCancellationRequested && !_processingCancellation.IsCancellationRequested &&
-                    (CanRestartPollAfter(exception) ||
+                    (ServiceRestartPolicy.CanRestartPollAfter(exception) ||
                      IsStaleAcquisitionFailure(exception) || IsRecoverableAcknowledgementFailure(exception)))
                 {
                     // The failed iterator has been disposed. Start a new poll after backoff;
@@ -507,18 +507,6 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                 ExceptionDispatchInfo.Capture(finalAcknowledgementFailure).Throw();
             }
         }
-    }
-
-    // A deserializer can fail because of a dependency, such as a schema registry that times out.
-    private static bool CanRestartPollAfter(Exception exception)
-    {
-        return exception switch
-        {
-            RecordDeserializationException failure => DeserializationFailure.IsTransient(failure),
-            // The consumer does not wrap a cancellation, and HttpClient reports its own timeout as one.
-            OperationCanceledException { InnerException: TimeoutException } => true,
-            _ => ServiceRestartPolicy.CanRestartAfter(exception)
-        };
     }
 
     /// <summary>

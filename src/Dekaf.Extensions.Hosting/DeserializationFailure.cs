@@ -64,6 +64,7 @@ internal static class DeserializationFailure
         {
             return ServiceRestartPolicy.CanRestartAfter(exception)
                 || (exception is HttpRequestException http && IsTransientHttpFailure(http))
+                || exception is IRecordIndependentFailure { IsTransient: true }
                 || (exception.InnerException is { } cause && CanHeal(cause));
         }
 
