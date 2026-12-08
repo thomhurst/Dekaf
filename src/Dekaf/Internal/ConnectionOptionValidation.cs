@@ -27,6 +27,23 @@ internal static class ConnectionOptionValidation
         return interval;
     }
 
+    /// <summary>
+    /// Validates a fixed retry delay that is passed to <see cref="Task.Delay(TimeSpan)"/>. Zero means no delay.
+    /// </summary>
+    public static TimeSpan ValidateRetryDelay(TimeSpan delay, string paramName)
+    {
+        if (delay < TimeSpan.Zero
+            || delay.Ticks > MaxTaskDelayMilliseconds * TimeSpan.TicksPerMillisecond)
+        {
+            throw new ArgumentOutOfRangeException(
+                paramName,
+                delay,
+                $"Retry delay must be between 0 and {MaxTaskDelayMilliseconds} milliseconds");
+        }
+
+        return delay;
+    }
+
     public static TimeSpan ValidatePositiveTimeout(TimeSpan timeout, string paramName, string message)
     {
         if (timeout <= TimeSpan.Zero)

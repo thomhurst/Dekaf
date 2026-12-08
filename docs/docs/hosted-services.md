@@ -250,6 +250,14 @@ public sealed class OrderProcessorService : KafkaConsumerService<string, Order>
 
 When you supply a DLQ callback to `AddConsumerService`, it passes the registered `DeadLetterOptions` into your constructor directly (see [Dead Letter Queues](consumer/dead-letter-queues.md#enabling-the-dlq)). The options are registered keyed per consumer registration — never as a plain singleton — so one consumer's DLQ settings cannot leak into another service. If you wire the hosted service manually with `AddHostedService`, resolve them with `[FromKeyedServices(typeof(IKafkaConsumer<TKey, TValue>))]` (or your service key).
 
+### Fixed retry delays
+
+`FixedDelayRetryPolicy` waits for `Delay` before each retry. `Delay` must be between
+zero and 4,294,967,294 milliseconds (about 49.7 days). The .NET Standard 2.0 build
+allows at most 2,147,483,647 milliseconds (about 24.8 days). `MaxAttempts` must be
+nonnegative, and zero disables retries. Any other value throws
+`ArgumentOutOfRangeException` when you create the policy.
+
 ### Exponential retry delays
 
 `ExponentialBackoffRetryPolicy` calculates `min(BaseDelay * 2^(attempt - 1), MaxDelay)`
