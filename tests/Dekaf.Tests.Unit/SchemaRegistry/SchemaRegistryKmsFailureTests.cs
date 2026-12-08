@@ -239,6 +239,25 @@ public sealed class SchemaRegistryKmsFailureTests
             expected, hidesSdkError: false);
     }
 
+    [Test]
+    public async Task Vault_RejectsCiphertextAfterNewLogin_MovesRecord()
+    {
+        int logins = 0;
+        int requests = 0;
+        using var http = new HttpClient(new StubHandler(_ => Respond(
+            200, $"{{\"auth\":{{\"client_token\":\"token-{++logins}\",\"lease_duration\":3600}}}}")));
+
+        SchemaRegistryKmsException exception = await FailVaultUnwrapAsync(
+            new VaultAppRoleTokenProvider(http, "role", "secret"),
+            _ => ++requests == 1
+                ? Respond(403, "{}")
+                : Respond(400, "{\"errors\":[\"cipher: message authentication failed\"]}"));
+
+        await AssertOutcomeAsync(exception, Outcome.MovesRecord, hidesSdkError: false);
+        await Assert.That(logins).IsEqualTo(2);
+        await Assert.That(requests).IsEqualTo(2);
+    }
+
     public static IEnumerable<Func<(Exception Failure, Outcome Expected)>> VaultTransportFailures()
     {
         yield return () => (new HttpRequestException(HttpRequestError.ConnectionError, "refused", new SocketException()), Outcome.ReadsAgain);
