@@ -349,3 +349,9 @@ static Dekaf.SchemaRegistry.SchemaRegistryExtensions.UseJsonSchemaRegistry<TKey,
 static Dekaf.SchemaRegistry.SchemaRegistryExtensions.UseJsonSchemaRegistry<TKey, TValue>(this Dekaf.ConsumerBuilder<TKey, TValue>! builder, Dekaf.SchemaRegistry.ISchemaRegistryClient! schemaRegistry, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue>! jsonTypeInfo, Dekaf.SchemaRegistry.SchemaRegistryDeserializerConfig! config) -> Dekaf.ConsumerBuilder<TKey, TValue>!
 static Dekaf.SchemaRegistry.SchemaRegistryExtensions.UseJsonSchemaRegistry<TKey, TValue>(this Dekaf.ProducerBuilder<TKey, TValue>! builder, Dekaf.SchemaRegistry.ISchemaRegistryClient! schemaRegistry, string! jsonSchema, System.Text.Json.JsonSerializerOptions? jsonOptions, Dekaf.SchemaRegistry.JsonSchemaSerializerConfig! config) -> Dekaf.ProducerBuilder<TKey, TValue>!
 static Dekaf.SchemaRegistry.SchemaRegistryExtensions.UseJsonSchemaRegistry<TKey, TValue>(this Dekaf.ProducerBuilder<TKey, TValue>! builder, Dekaf.SchemaRegistry.ISchemaRegistryClient! schemaRegistry, string! jsonSchema, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue>! jsonTypeInfo, Dekaf.SchemaRegistry.JsonSchemaSerializerConfig! config) -> Dekaf.ProducerBuilder<TKey, TValue>!
+Dekaf.SchemaRegistry.SchemaRegistryConfig.MaxRetries.get -> int
+Dekaf.SchemaRegistry.SchemaRegistryConfig.MaxRetries.init -> void
+Dekaf.SchemaRegistry.SchemaRegistryConfig.RetryBackoffMaxMs.get -> int
+Dekaf.SchemaRegistry.SchemaRegistryConfig.RetryBackoffMaxMs.init -> void
+Dekaf.SchemaRegistry.SchemaRegistryConfig.RetryBackoffMs.get -> int
+Dekaf.SchemaRegistry.SchemaRegistryConfig.RetryBackoffMs.init -> void

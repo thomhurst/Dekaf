@@ -1,3 +1,4 @@
+using System.Net;
 using Avro.Generic;
 using Dekaf.Consumer;
 using Dekaf.Producer;
@@ -36,7 +37,8 @@ public sealed class SchemaRegistryErrorTests(KafkaWithSchemaRegistryContainer te
         using var badRegistryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
             Url = "http://localhost:1",
-            RequestTimeoutMs = 5000
+            RequestTimeoutMs = 5000,
+            MaxRetries = 0
         });
 
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(badRegistryClient);
@@ -66,13 +68,47 @@ public sealed class SchemaRegistryErrorTests(KafkaWithSchemaRegistryContainer te
     }
 
     [Test]
+    public async Task SchemaRegistry_TemporaryFailure_ProduceAsyncSucceeds(CancellationToken cancellationToken)
+    {
+        string topic = await testInfra.CreateTestTopicAsync();
+        var handler = new FirstRequestFailsHandler();
+        using var registryClient = new SchemaRegistryClient(
+            new SchemaRegistryConfig { Url = testInfra.RegistryUrl, RetryBackoffMs = 50 },
+            () => handler);
+        await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(registryClient);
+
+        var schema = (Avro.RecordSchema)AvroSchema.Parse(SimpleRecordSchema);
+        var record = new GenericRecord(schema);
+        record.Add("id", 1);
+        record.Add("name", "retry-test");
+
+        await using IKafkaProducer<string, GenericRecord> producer = await Kafka.CreateProducer<string, GenericRecord>()
+            .WithBootstrapServers(testInfra.BootstrapServers)
+            .WithClientId("retry-test-producer")
+            .WithValueSerializer(serializer)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync(cancellationToken);
+
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, GenericRecord>
+        {
+            Topic = topic,
+            Key = "test-key",
+            Value = record
+        }, cancellationToken);
+
+        await Assert.That(metadata.Offset).IsGreaterThanOrEqualTo(0);
+        await Assert.That(handler.RequestCount).IsGreaterThan(1);
+    }
+
+    [Test]
     public async Task SchemaRegistry_RequestTimeout_Behavior(CancellationToken cancellationToken)
     {
         // Arrange - use an unreachable URL with a very short timeout
         using var timeoutRegistryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
             Url = "http://192.0.2.1:8081", // RFC 5737 TEST-NET, guaranteed unreachable
-            RequestTimeoutMs = 2000
+            RequestTimeoutMs = 2000,
+            MaxRetries = 0
         });
 
         string subject = $"timeout-test-{Guid.NewGuid():N}-value";
@@ -228,5 +264,21 @@ public sealed class SchemaRegistryErrorTests(KafkaWithSchemaRegistryContainer te
         // With GenericRecord using a v1 reader schema, the email field should not be present.
         bool hasEmailField = consumedRecord.Schema.Fields.Any(f => f.Name == "email");
         await Assert.That(hasEmailField).IsFalse();
+    }
+
+    private sealed class FirstRequestFailsHandler() : DelegatingHandler(new SocketsHttpHandler())
+    {
+        private int _requestCount;
+
+        public int RequestCount => Volatile.Read(ref _requestCount);
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            return Interlocked.Increment(ref _requestCount) == 1
+                ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable))
+                : base.SendAsync(request, cancellationToken);
+        }
     }
 }

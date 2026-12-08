@@ -148,6 +148,8 @@ public sealed class SchemaRegistryHttpPipelineIntegrationTests(KafkaWithSchemaRe
 }
 
 [Category("Tls")]
+// On macOS, .NET keeps private keys in a keychain, and creating certificates in parallel there loses keys.
+[NotInParallel(nameof(SchemaRegistryTlsIntegrationTests))]
 public sealed class SchemaRegistryTlsIntegrationTests
 {
     [Test]
@@ -224,6 +226,7 @@ public sealed class SchemaRegistryTlsIntegrationTests
         using var client = new SchemaRegistryClient(new SchemaRegistryConfig
         {
             Url = server.Url,
+            MaxRetries = 0,
             Tls = new SchemaRegistryTlsConfig { CaCertificate = trustedRoot }
         });
 
@@ -262,6 +265,7 @@ public sealed class SchemaRegistryTlsIntegrationTests
         using var client = new SchemaRegistryClient(new SchemaRegistryConfig
         {
             Url = server.Url,
+            MaxRetries = 0,
             Tls = new SchemaRegistryTlsConfig { CaCertificate = root }
         });
 
@@ -392,6 +396,7 @@ public sealed class SchemaRegistryTlsIntegrationTests
         using var client = new SchemaRegistryClient(new SchemaRegistryConfig
         {
             Url = server.Url,
+            MaxRetries = 0,
             Tls = new SchemaRegistryTlsConfig { CaCertificate = root }
         });
 
@@ -415,6 +420,7 @@ public sealed class SchemaRegistryTlsIntegrationTests
         using var client = new SchemaRegistryClient(new SchemaRegistryConfig
         {
             Url = server.Url,
+            MaxRetries = 0,
             Tls = new SchemaRegistryTlsConfig
             {
                 CaCertificate = trustedRoot,
