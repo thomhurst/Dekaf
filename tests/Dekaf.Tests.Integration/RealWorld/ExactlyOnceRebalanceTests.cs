@@ -55,16 +55,16 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
 
         await foreach (ConsumeBatch<string, string> batch in scenario.Consumer.ConsumeBatchAsync(scenario.Token))
         {
-            (int committed, Exception? failure) = await TransactionsGuideLoop.ProcessAsync(
+            (int committed, IReadOnlyList<Exception> failures) = await TransactionsGuideLoop.ProcessAsync(
                 scenario.Consumer,
                 scenario.Producer,
                 batch,
                 scenario.OutputTopic,
                 scenario.Token,
-                afterProcessing: scenario.MovePartitionAsync);
+                afterProcessing: _ => scenario.MovePartitionAsync());
 
             await Assert.That(committed).IsEqualTo(0);
-            await Assert.That(failure).IsNull();
+            await Assert.That(failures).IsEmpty();
             break;
         }
 
@@ -74,37 +74,44 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
 
     /// <summary>
     /// The partition comes back before the check, so the first consumer owns it again, but not the
-    /// records it read earlier. A failure must not seek back to them either.
+    /// records it read earlier. A retry must not commit them either, whether the partition moved before
+    /// the failure or after it.
     /// </summary>
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task GuideLoop_PartitionRevokedAndReturned_DoesNotCommitOrSeekBack(bool failProcessing)
+    [Arguments(0, null)]
+    [Arguments(0, 0)]
+    [Arguments(1, 0)]
+    public async Task GuideLoop_PartitionRevokedAndReturned_DoesNotCommitOrMoveBack(int moveOnAttempt, int? failOnAttempt)
     {
         await using Scenario scenario = await StartScenarioAsync();
 
         await foreach (ConsumeBatch<string, string> batch in scenario.Consumer.ConsumeBatchAsync(scenario.Token))
         {
             TopicPartition partition = batch.TopicPartition;
-            (int committed, Exception? failure) = await TransactionsGuideLoop.ProcessAsync(
+            (int committed, IReadOnlyList<Exception> failures) = await TransactionsGuideLoop.ProcessAsync(
                 scenario.Consumer,
                 scenario.Producer,
                 batch,
                 scenario.OutputTopic,
                 scenario.Token,
-                afterProcessing: async () =>
+                afterProcessing: async attempt =>
                 {
-                    await scenario.MovePartitionAsync();
-                    await scenario.ReturnPartitionAsync();
-                    if (failProcessing)
+                    if (attempt == moveOnAttempt)
+                    {
+                        await scenario.MovePartitionAsync();
+                        await scenario.ReturnPartitionAsync();
+                    }
+
+                    if (attempt == failOnAttempt)
                     {
                         throw new IOException("Injected processing failure");
                     }
                 });
 
             await Assert.That(committed).IsEqualTo(0);
-            await Assert.That(failure is IOException).IsEqualTo(failProcessing);
-            // A seek back would set the position to offset 0.
+            await Assert.That(failures).Count().IsEqualTo(failOnAttempt is null ? 0 : 1);
+            await Assert.That(failures.All(static failure => failure is IOException)).IsTrue();
+            // Moving back to the batch would set the position to offset 0.
             await Assert.That(scenario.Consumer.Positions.GetPosition(partition)).IsNotEqualTo(0L);
             break;
         }
@@ -115,7 +122,7 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
 
     /// <summary>
     /// The metadata is read before the ownership check, so a partition that moves after the check
-    /// leaves the transaction with an old epoch, which the broker rejects.
+    /// leaves the transaction with an old epoch, which the broker rejects. The retry then sees the move.
     /// </summary>
     [Test]
     public async Task GuideLoop_PartitionRevokedAfterOwnershipCheck_BrokerRejectsOffsets()
@@ -124,16 +131,16 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
 
         await foreach (ConsumeBatch<string, string> batch in scenario.Consumer.ConsumeBatchAsync(scenario.Token))
         {
-            (int committed, Exception? failure) = await TransactionsGuideLoop.ProcessAsync(
+            (int committed, IReadOnlyList<Exception> failures) = await TransactionsGuideLoop.ProcessAsync(
                 scenario.Consumer,
                 scenario.Producer,
                 batch,
                 scenario.OutputTopic,
                 scenario.Token,
-                afterOwnershipCheck: scenario.MovePartitionAsync);
+                afterOwnershipCheck: _ => scenario.MovePartitionAsync());
 
             await Assert.That(committed).IsEqualTo(0);
-            await Assert.That(failure).IsNotNull();
+            await Assert.That(failures).Count().IsEqualTo(1);
             break;
         }
 
@@ -219,7 +226,7 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
             int processed = 0;
             await foreach (ConsumeBatch<string, string> batch in consumer.ConsumeBatchAsync(Token))
             {
-                (int committed, Exception? _) = await TransactionsGuideLoop.ProcessAsync(
+                (int committed, _) = await TransactionsGuideLoop.ProcessAsync(
                     consumer, producer, batch, outputTopic, Token);
                 processed += committed;
                 if (processed >= MessageCount)

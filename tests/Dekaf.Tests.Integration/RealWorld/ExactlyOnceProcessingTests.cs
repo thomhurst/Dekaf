@@ -124,7 +124,7 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Kafka
     /// Runs the loop of the exactly-once examples in docs/docs/producer/transactions.md.
     /// </summary>
     [Test]
-    public async Task BatchConsumeTransformProduce_FailedTransaction_SeekReprocessesEveryPartition()
+    public async Task BatchConsumeTransformProduce_FailedTransaction_RetryProcessesEveryPartition()
     {
         const int PartitionCount = 2;
         const int MessagesPerPartition = 4;
@@ -183,19 +183,19 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Kafka
         await foreach (ConsumeBatch<string, string> batch in consumer.ConsumeBatchAsync(cts.Token))
         {
             int partition = batch.Partition;
-            (int batchCommitted, Exception? failure) = await TransactionsGuideLoop.ProcessAsync(
+            (int batchCommitted, IReadOnlyList<Exception> failures) = await TransactionsGuideLoop.ProcessAsync(
                 consumer,
                 producer,
                 batch,
                 outputTopic,
                 cts.Token,
-                afterProcessing: () => failedPartitions.Add(partition)
+                afterProcessing: _ => failedPartitions.Add(partition)
                     ? throw new IOException("Injected processing failure")
                     : Task.CompletedTask);
 
-            if (failure is not null and not IOException)
+            if (failures.FirstOrDefault(static failure => failure is not IOException) is { } unexpected)
             {
-                throw new InvalidOperationException("The transaction failed for another reason.", failure);
+                throw new InvalidOperationException("The transaction failed for another reason.", unexpected);
             }
 
             committed += batchCommitted;
@@ -277,7 +277,7 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Kafka
             {
                 await foreach (ConsumeBatch<string, string> batch in consumer.ConsumeBatchAsync(cts.Token))
                 {
-                    (int batchCommitted, Exception? _) = await TransactionsGuideLoop.ProcessAsync(
+                    (int batchCommitted, _) = await TransactionsGuideLoop.ProcessAsync(
                         consumer, producer, batch, outputTopic, cts.Token);
                     committed += batchCommitted;
                     if (committed >= MessageCount)
