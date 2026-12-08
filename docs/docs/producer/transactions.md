@@ -146,47 +146,82 @@ await using var producer = await Kafka.CreateProducer<string, string>()
 
 await producer.InitTransactionsAsync();
 
-await foreach (var message in consumer.ConsumeAsync(ct))
+// Each batch holds messages of one partition
+await foreach (var batch in consumer.ConsumeBatchAsync(ct))
 {
     // Outside the try block: if the producer cannot begin a transaction, the loop stops
     await using var transaction = producer.BeginTransaction();
+    TopicPartitionOffset? firstMessage = null;
 
     try
     {
         // Process and produce output
-        var result = message.Value.ToUpperInvariant();
-        await transaction.ProduceAsync("output-topic", message.Key, result);
+        foreach (var message in batch)
+        {
+            firstMessage ??= new TopicPartitionOffset(message.Topic, message.Partition, message.Offset);
+            var result = message.Value.ToUpperInvariant();
+            await transaction.ProduceAsync("output-topic", message.Key, result);
+        }
+
+        // Read the group metadata first, then check that this consumer still owns the partition
+        var groupMetadata = consumer.ConsumerGroupMetadata;
+        if (groupMetadata is null || !batch.TryGetNextOffset(out var nextOffset))
+        {
+            // Disposal aborts the transaction; the partition's new owner processes these messages
+            continue;
+        }
 
         // Commit offsets within the transaction
-        await transaction.SendOffsetsToTransactionAsync(
-            new[] { new TopicPartitionOffset(message.Topic, message.Partition, message.Offset + 1) },
-            consumer.ConsumerGroupMetadata
-        );
-
+        await transaction.SendOffsetsToTransactionAsync(new[] { nextOffset }, groupMetadata);
         await transaction.CommitAsync();
     }
     catch (Exception ex) when (ex is not FatalTransactionException)
     {
-        _logger.LogError(ex, "Failed to process message; retrying it in a new transaction");
+        _logger.LogError(ex, "Transaction failed; it will be aborted");
 
-        // Disposal aborts the transaction, but only a seek makes the consumer read the message again
-        consumer.Seek(new TopicPartitionOffset(message.Topic, message.Partition, message.Offset));
+        // Only a seek makes the consumer read the messages again. Skip it if the partition has moved
+        if (firstMessage is { } first && batch.TryGetNextOffset(out _))
+        {
+            consumer.Seek(first);
+        }
     }
 }
 ```
 
 In this pattern:
 - Consumer offsets are committed atomically with outputs
-- A message whose transaction aborts is processed again, and `ReadCommitted` consumers never see the aborted output
+- Messages whose transaction aborts are processed again, and `ReadCommitted` consumers never see the aborted output
+- If a partition moves to another consumer during processing, only one of the two consumers can commit its messages
 - Each input message therefore affects the committed output once, although your processing code can run more than once
+
+### Rebalances During Processing
+
+A rebalance can move a partition to another consumer while you process its messages. The broker
+checks that the group metadata you send is current. It does not check that your consumer still owns
+the partitions in `offsets`. If you read `ConsumerGroupMetadata` after the rebalance, the broker
+accepts the commit, and both consumers commit output for the same messages.
+
+Before you send offsets, do these steps in this order:
+
+1. Read `consumer.ConsumerGroupMetadata` into a variable.
+2. Call `batch.TryGetNextOffset`. It returns `false` if the partition was revoked or lost after the
+   batch was read, even if the partition has since come back. Do not commit the transaction then.
+3. Send the offset with the metadata from step 1.
+
+If the partition moves after step 2, the metadata is out of date and the broker rejects the offsets.
+If you read the metadata after the check, a rebalance between the two steps goes unnoticed.
+
+Do not use `consumer.ConsumeAsync(ct).Batch(n)` for this loop. It waits until it has `n` messages, a
+rebalance can happen during that wait, and its batches do not have `TryGetNextOffset`.
+`consumer.Partitions.Assignment` does not replace the check, because it can still contain a partition
+that was just revoked.
 
 ### Retrying After a Failure
 
 Aborting a transaction does not move the consumer back. The consumer has already moved past the
-failed message, so without the `Seek` call the next transaction commits an offset after that
-message, and the message is never processed. If a transaction covers several messages, move each
-partition back to its first offset in that transaction, as the
-[complete example](#complete-example) does.
+failed messages, so without the `Seek` call the next transaction commits an offset after them, and
+they are never processed. Seek only while the consumer still owns the partition. After a rebalance,
+the new owner continues from the last committed offset.
 
 A message that always fails is retried until your application handles it, and the messages after it
 in the same partition wait. To continue past it, limit the number of attempts, then produce the
@@ -196,7 +231,7 @@ Do not retry after a `FatalTransactionException`. Both examples let it end the l
 producer and the consumer and create new ones: the new consumer continues from the last committed
 offsets.
 
-This loop processes one message per transaction. To process partitions and keys in
+This loop processes one batch per transaction. To process partitions and keys in
 parallel with the same guarantee, use `RunPartitionedAsync` with
 `PartitionCommitPolicy.CommitCompletedInTransaction`; see
 [Exactly-once processing](../consumer/partitioned-processing-api.md#exactly-once-processing).
@@ -335,49 +370,41 @@ public class ExactlyOnceProcessor
     {
         await _producer.InitTransactionsAsync();
 
-        await foreach (var batch in _consumer.ConsumeAsync(ct).Batch(100))
+        await foreach (var batch in _consumer.ConsumeBatchAsync(ct))
         {
             // Outside the try block: if the producer cannot begin a transaction, the loop stops
             await using var transaction = _producer.BeginTransaction();
+            TopicPartitionOffset? firstMessage = null;
 
             try
             {
-                var offsets = new List<TopicPartitionOffset>();
-
                 foreach (var msg in batch)
                 {
-                    var result = Transform(msg.Value);
-                    await transaction.ProduceAsync("output", msg.Key, result);
-                    offsets.Add(new TopicPartitionOffset(msg.Topic, msg.Partition, msg.Offset + 1));
+                    firstMessage ??= new TopicPartitionOffset(msg.Topic, msg.Partition, msg.Offset);
+                    await transaction.ProduceAsync("output", msg.Key, Transform(msg.Value));
                 }
 
-                await transaction.SendOffsetsToTransactionAsync(
-                    offsets,
-                    _consumer.ConsumerGroupMetadata
-                );
+                // Read the group metadata first, then check that this consumer still owns the partition
+                var groupMetadata = _consumer.ConsumerGroupMetadata;
+                if (groupMetadata is null || !batch.TryGetNextOffset(out var nextOffset))
+                {
+                    _logger.LogInformation("{Partition} has moved; its new owner processes the batch", batch.TopicPartition);
+                    continue;
+                }
 
+                await transaction.SendOffsetsToTransactionAsync(new[] { nextOffset }, groupMetadata);
                 await transaction.CommitAsync();
                 _logger.LogInformation("Committed batch of {Count} messages", batch.Count);
             }
             catch (Exception ex) when (ex is not FatalTransactionException)
             {
-                _logger.LogError(ex, "Transaction failed; retrying its messages in a new transaction");
-                SeekToStartOf(batch);
-            }
-        }
-    }
+                _logger.LogError(ex, "Transaction failed; it will be aborted");
 
-    // Disposal aborts the transaction, but only a seek makes the consumer read the messages again
-    private void SeekToStartOf(IReadOnlyList<ConsumeResult<string, string>> batch)
-    {
-        var partitions = new HashSet<TopicPartition>();
-
-        foreach (var msg in batch)
-        {
-            // The first message of each partition in the batch has its lowest offset
-            if (partitions.Add(new TopicPartition(msg.Topic, msg.Partition)))
-            {
-                _consumer.Seek(new TopicPartitionOffset(msg.Topic, msg.Partition, msg.Offset));
+                // Only a seek makes the consumer read the messages again. Skip it if the partition has moved
+                if (firstMessage is { } first && batch.TryGetNextOffset(out _))
+                {
+                    _consumer.Seek(first);
+                }
             }
         }
     }

@@ -449,7 +449,9 @@ it, open a new one, and retry. `FatalTransactionException` means the producer it
 because another instance fenced it, for example. Dispose it and create a new producer.
 
 For consume-transform-produce, call `transaction.SendOffsetsToTransactionAsync` with the
-consumer's next offsets and its `ConsumerGroupMetadata`. Give each live producer its own
+consumer's next offsets and its `ConsumerGroupMetadata`. A rebalance can run while you process
+records, so [check that the consumer still owns the partition](./producer/transactions.md#rebalances-during-processing)
+before you send them. Give each live producer its own
 transactional ID, and test fencing and recovery before you roll out. See
 [Transactions](./producer/transactions.md).
 

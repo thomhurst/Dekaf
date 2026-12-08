@@ -119,7 +119,7 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Kafka
     }
 
     /// <summary>
-    /// Runs the batch loop of the "Complete Example" in docs/docs/producer/transactions.md.
+    /// Runs the loop of the exactly-once examples in docs/docs/producer/transactions.md.
     /// </summary>
     [Test]
     public async Task BatchConsumeTransformProduce_FailedTransaction_SeekReprocessesEveryPartition()
@@ -174,56 +174,36 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Kafka
         await producer.InitTransactionsAsync(cts.Token);
         consumer.Subscribe(inputTopic);
 
-        int failures = 0;
+        var failedPartitions = new HashSet<int>();
         int committed = 0;
-        int partitionsInFailedBatch = 0;
 
-        // The first batch holds every input record, so the failed transaction covers both partitions.
-        await foreach (IReadOnlyList<ConsumeResult<string, string>> batch in consumer.ConsumeAsync(cts.Token).Batch(MessageCount))
+        // The first transaction of each partition fails after it produced its output.
+        await foreach (ConsumeBatch<string, string> batch in consumer.ConsumeBatchAsync(cts.Token))
         {
-            await using ITransaction<string, string> transaction = producer.BeginTransaction();
+            int partition = batch.Partition;
+            (int batchCommitted, Exception? failure) = await TransactionsGuideLoop.ProcessAsync(
+                consumer,
+                producer,
+                batch,
+                outputTopic,
+                cts.Token,
+                afterProcessing: () => failedPartitions.Add(partition)
+                    ? throw new IOException("Injected processing failure")
+                    : Task.CompletedTask);
 
-            try
+            if (failure is not null and not IOException)
             {
-                var offsets = new List<TopicPartitionOffset>();
-                foreach (ConsumeResult<string, string> message in batch)
-                {
-                    await transaction.ProduceAsync(outputTopic, message.Key, message.Value.ToUpperInvariant(), cts.Token);
-                    offsets.Add(new TopicPartitionOffset(message.Topic, message.Partition, message.Offset + 1));
-
-                    if (failures == 0 && offsets.Count == MessageCount - 1)
-                    {
-                        failures++;
-                        throw new IOException("Injected processing failure");
-                    }
-                }
-
-                await transaction.SendOffsetsToTransactionAsync(offsets, consumer.ConsumerGroupMetadata!, cts.Token);
-                await transaction.CommitAsync(cts.Token);
-                committed += batch.Count;
-            }
-            catch (IOException)
-            {
-                var partitions = new HashSet<TopicPartition>();
-                foreach (ConsumeResult<string, string> message in batch)
-                {
-                    if (partitions.Add(new TopicPartition(message.Topic, message.Partition)))
-                    {
-                        consumer.Seek(new TopicPartitionOffset(message.Topic, message.Partition, message.Offset));
-                    }
-                }
-
-                partitionsInFailedBatch = partitions.Count;
+                throw new InvalidOperationException("The transaction failed for another reason.", failure);
             }
 
+            committed += batchCommitted;
             if (committed >= MessageCount)
             {
                 break;
             }
         }
 
-        await Assert.That(failures).IsEqualTo(1);
-        await Assert.That(partitionsInFailedBatch).IsEqualTo(PartitionCount);
+        await Assert.That(failedPartitions).Count().IsEqualTo(PartitionCount);
 
         for (int partition = 0; partition < PartitionCount; partition++)
         {

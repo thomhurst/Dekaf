@@ -456,7 +456,9 @@ True exactly-once requires coordinating offset commits with your output:
 // Using transactions
 await using var transaction = producer.BeginTransaction();
 await transaction.ProduceAsync("output", key, result);
-await transaction.SendOffsetsToTransactionAsync(offsets, consumer.ConsumerGroupMetadata);
+var groupMetadata = consumer.ConsumerGroupMetadata;
+// Check here that the consumer still owns the partitions in offsets
+await transaction.SendOffsetsToTransactionAsync(offsets, groupMetadata);
 await transaction.CommitAsync();
 
 // Or with a database transaction
@@ -465,6 +467,10 @@ await SaveResultAsync(result, dbTransaction);
 await SaveOffsetAsync(message.TopicPartitionOffset, dbTransaction);
 await dbTransaction.CommitAsync();
 ```
+
+A rebalance can move a partition while you process its messages.
+[Rebalances During Processing](../producer/transactions.md#rebalances-during-processing) shows how to
+check ownership before you send the offsets.
 
 ## Best Practices
 
