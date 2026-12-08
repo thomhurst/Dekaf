@@ -995,6 +995,37 @@ public sealed class InMemoryRebalanceListenerTests
     }
 
     [Test]
+    [Arguments(1, false)]
+    [Arguments(1, true)]
+    [Arguments(2, false)]
+    [Arguments(2, true)]
+    public async Task LeavingAfterTheFirstListenerCancelsItsAssignment_RevokesIt(int listenerCount, bool close)
+    {
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
+        RecordingListener[] listeners = [.. Enumerable.Range(0, listenerCount).Select(static _ => new RecordingListener())];
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(
+            cluster, "a", listenerCount == 1 ? listeners[0] : new CompositeRebalanceListener(listeners));
+        listeners[0].OnAssigned = CancelFirstCall();
+        consumer.Subscribe("topic");
+        await Assert.That(async () => await consumer.ConsumeOneAsync(TimeSpan.Zero)).Throws<OperationCanceledException>();
+
+        if (close)
+        {
+            await consumer.CloseAsync();
+        }
+        else
+        {
+            consumer.Unsubscribe();
+        }
+
+        await Assert.That(listeners[0].Events).IsEquivalentTo(["assigned topic-0", "revoked topic-0"], CollectionOrdering.Matching);
+        foreach (RecordingListener listener in listeners.Skip(1))
+        {
+            await Assert.That(listener.Events).IsEmpty();
+        }
+    }
+
+    [Test]
     public async Task SeveralListeners_PartitionTakenAfterACancelledAssignmentIsRevoked()
     {
         InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);

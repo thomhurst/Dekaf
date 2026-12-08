@@ -142,12 +142,9 @@ public static class ServiceCollectionExtensions
             EnableAutoOffsetStore = configuration.EnableAutoOffsetStore,
             OffsetStoreTiming = configuration.OffsetStoreTiming,
             IsolationLevel = configuration.IsolationLevel,
-            RebalanceListener = configuration.RebalanceListeners.Count switch
-            {
-                0 => null,
-                1 => configuration.RebalanceListeners[0],
-                _ => new CompositeRebalanceListener(configuration.RebalanceListeners)
-            }
+            RebalanceListener = configuration.RebalanceListeners.Count == 0
+                ? null
+                : new CompositeRebalanceListener(configuration.RebalanceListeners)
         };
         object consumer = ActivatorUtilities.CreateInstance(provider, implementationType, options);
         var subscriber = (IInMemoryConsumerSubscription)consumer;

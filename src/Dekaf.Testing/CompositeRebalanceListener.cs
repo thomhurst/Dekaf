@@ -3,7 +3,7 @@ using Dekaf.Consumer;
 namespace Dekaf.Testing;
 
 /// <summary>
-/// Runs several listeners in order. As in <c>KafkaConsumer</c>, an exception other than
+/// Runs one or more listeners in order. As in <c>KafkaConsumer</c>, an exception other than
 /// cancellation does not prevent later listeners from running, and repeating a notification that
 /// cancellation interrupted resumes at the interrupted listener. Each listener is told about a
 /// revocation or loss only for partitions whose assignment it was told about.
@@ -90,16 +90,16 @@ internal sealed class CompositeRebalanceListener : IRebalanceListener
     }
 
     /// <summary>
-    /// Whether any listener completed its assigned callback for the partition and has not been
-    /// told since that the partition was revoked or lost.
+    /// Whether any listener was told that the partition is assigned, even if its callback was
+    /// interrupted, and has not been told since that the partition was revoked or lost.
     /// </summary>
-    public bool IsAssignedToAnyListener(TopicPartition partition)
+    public bool IsKnownToAnyListener(TopicPartition partition)
     {
         lock (_gate)
         {
             foreach (Dictionary<TopicPartition, bool> assignment in _assignments)
             {
-                if (assignment.GetValueOrDefault(partition))
+                if (assignment.ContainsKey(partition))
                 {
                     return true;
                 }
