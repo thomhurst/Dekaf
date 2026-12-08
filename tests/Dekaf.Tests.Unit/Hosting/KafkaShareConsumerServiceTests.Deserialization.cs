@@ -110,7 +110,7 @@ public sealed partial class KafkaShareConsumerServiceTests
 
         await Assert.That(consumer.Acknowledgements.Select(x => (x.Record.Offset, x.Type)))
             .IsEquivalentTo([(0L, expected), (1L, AcknowledgeType.Accept)]);
-        await Assert.That(service.RoutingFailures).IsEqualTo(1);
+        await Assert.That(service.DeadLetterRoutingFailures).Count().IsEqualTo(1);
         await Assert.That(service.FailureContext!.Value.ProcessingException).IsSameReferenceAs(failure);
         await Assert.That(service.FailureContext.Value.RoutingException).IsSameReferenceAs(routingError);
         await Assert.That(service.FailureContext.Value.Stage).IsEqualTo(MessageFailureStage.DeadLetterRouting);

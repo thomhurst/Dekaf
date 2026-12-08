@@ -241,13 +241,16 @@ public sealed partial class KafkaConsumerServiceTests
             deadLetterOptions: new DeadLetterOptions(),
             failureDisposition: MessageFailureDisposition.Retry);
         SetDlqProducer(service, producer);
+        // The copies written to other topics drop this header; the hook gets the record as consumed.
+        ConsumeResult<string, string> result = CreateResult(
+            "orders", partition: 1, offset: 42, headers: [StringHeader(RetryTopicHeaders.SourceTopicKey, "spoofed")]);
 
         InvalidOperationException? caught = null;
         try
         {
             await ProcessWithRetriesAsync(
                 service,
-                CreateResult("orders", partition: 1, offset: 42),
+                result,
                 CancellationToken.None);
         }
         catch (InvalidOperationException ex)
@@ -262,6 +265,13 @@ public sealed partial class KafkaConsumerServiceTests
         await Assert.That(context.Stage).IsEqualTo(MessageFailureStage.DeadLetterRouting);
         await Assert.That(context.RoutingException).IsSameReferenceAs(routingException);
         await Assert.That(context.ProcessingException.Message).IsEqualTo("Processing failed");
+
+        await Assert.That(service.DeadLetterRoutingFailures).Count().IsEqualTo(1);
+        (Exception reported, ConsumeResult<string, string> reportedResult) = service.DeadLetterRoutingFailures[0];
+        await Assert.That(reported).IsSameReferenceAs(routingException);
+        await Assert.That((reportedResult.Topic, reportedResult.Partition, reportedResult.Offset)).IsEqualTo(("orders", 1, 42L));
+        await Assert.That(CountHeaders(reportedResult.Headers, RetryTopicHeaders.SourceTopicKey)).IsEqualTo(1);
+        await Assert.That(service.RetryTopicRoutingFailures).IsEmpty();
     }
 
     [Test]
@@ -286,13 +296,16 @@ public sealed partial class KafkaConsumerServiceTests
             },
             failureDisposition: MessageFailureDisposition.Retry);
         SetDlqProducer(service, producer);
+        // The copies written to other topics drop this header; the hook gets the record as consumed.
+        ConsumeResult<string, string> result = CreateResult(
+            "orders", partition: 1, offset: 42, headers: [StringHeader(RetryTopicHeaders.SourceTopicKey, "spoofed")]);
 
         InvalidOperationException? caught = null;
         try
         {
             await ProcessWithRetriesAsync(
                 service,
-                CreateResult("orders", partition: 1, offset: 42),
+                result,
                 CancellationToken.None);
         }
         catch (InvalidOperationException ex)
@@ -307,6 +320,13 @@ public sealed partial class KafkaConsumerServiceTests
         await Assert.That(context.Stage).IsEqualTo(MessageFailureStage.RetryTopicRouting);
         await Assert.That(context.RoutingException).IsSameReferenceAs(routingException);
         await Assert.That(context.ProcessingException.Message).IsEqualTo("Processing failed");
+
+        await Assert.That(service.RetryTopicRoutingFailures).Count().IsEqualTo(1);
+        (Exception reported, ConsumeResult<string, string> reportedResult) = service.RetryTopicRoutingFailures[0];
+        await Assert.That(reported).IsSameReferenceAs(routingException);
+        await Assert.That((reportedResult.Topic, reportedResult.Partition, reportedResult.Offset)).IsEqualTo(("orders", 1, 42L));
+        await Assert.That(CountHeaders(reportedResult.Headers, RetryTopicHeaders.SourceTopicKey)).IsEqualTo(1);
+        await Assert.That(service.DeadLetterRoutingFailures).IsEmpty();
     }
 
     [Test]
@@ -640,7 +660,9 @@ public sealed partial class KafkaConsumerServiceTests
     }
 
     [Test]
-    public async Task StopAsync_ShutdownCancelsDlqWrite_SkipsDrainSoInDoubtRecordIsNotCommitted()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task StopAsync_ShutdownCancelsRoutingWrite_SkipsDrainSoInDoubtRecordIsNotCommitted(bool retryTopics)
     {
         IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         consumer.ConsumeAsync(Arg.Any<CancellationToken>())
@@ -648,26 +670,34 @@ public sealed partial class KafkaConsumerServiceTests
                 CreateResult("orders", partition: 1, offset: 42),
                 callInfo.ArgAt<CancellationToken>(0)));
 
-        var dlqWriteStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writeStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => new ValueTask<RecordMetadata>(
-                BlockUntilCancelledAsync(dlqWriteStarted, callInfo.ArgAt<CancellationToken>(1))));
+                BlockUntilCancelledAsync(writeStarted, callInfo.ArgAt<CancellationToken>(1))));
 
         var service = new FailingConsumerService(
-            consumer, ["orders"], deadLetterOptions: new DeadLetterOptions());
+            consumer, ["orders"], deadLetterOptions: CreateRoutingOptions(retryTopics));
         SetDlqProducer(service, producer);
 
         await service.StartAsync(CancellationToken.None);
-        await dlqWriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await writeStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
         await service.StopAsync(CancellationToken.None);
 
         // Draining would prove the in-doubt record processed, and an explicit CommitAsync
         // vouches for the in-doubt record itself — both must be skipped so the record is
-        // redelivered on restart instead of committed away without its dead-letter copy.
+        // redelivered on restart instead of committed away without its routed copy.
         // (The consumer's own close path commits proven offsets only, during disposal.)
         await consumer.DidNotReceive().ConsumeOneAsync(Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
         await consumer.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
+
+        // A write that shutdown cancelled did not fail, so it must not raise an alert.
+        await producer.Received(1).ProduceAsync(
+            Arg.Is<ProducerMessage<byte[]?, byte[]?>>(message =>
+                message != null && message.Topic == (retryTopics ? "orders-retry-1s" : "orders.DLQ")),
+            Arg.Any<CancellationToken>());
+        await Assert.That(service.RetryTopicRoutingFailures).IsEmpty();
+        await Assert.That(service.DeadLetterRoutingFailures).IsEmpty();
     }
 
     private static async IAsyncEnumerable<ConsumeResult<string, string>> YieldOneThenWait(
@@ -1590,6 +1620,15 @@ public sealed partial class KafkaConsumerServiceTests
             get;
         } = [];
 
+        public List<(Exception Exception, ConsumeResult<string, string> Result)> RetryTopicRoutingFailures
+        {
+            get;
+        } = [];
+        public List<(Exception Exception, ConsumeResult<string, string> Result)> DeadLetterRoutingFailures
+        {
+            get;
+        } = [];
+
         public FailingConsumerService(
             IKafkaConsumer<string, string> consumer,
             string[] topics,
@@ -1612,6 +1651,20 @@ public sealed partial class KafkaConsumerServiceTests
         protected override ValueTask OnErrorAsync(Exception exception, ConsumeResult<string, string>? result, CancellationToken cancellationToken)
         {
             Errors.Add(exception);
+            return ValueTask.CompletedTask;
+        }
+
+        protected override ValueTask OnRetryTopicRoutingFailedAsync(
+            Exception exception, ConsumeResult<string, string> result, CancellationToken cancellationToken)
+        {
+            RetryTopicRoutingFailures.Add((exception, result));
+            return ValueTask.CompletedTask;
+        }
+
+        protected override ValueTask OnDeadLetterRoutingFailedAsync(
+            Exception exception, ConsumeResult<string, string> result, CancellationToken cancellationToken)
+        {
+            DeadLetterRoutingFailures.Add((exception, result));
             return ValueTask.CompletedTask;
         }
 
