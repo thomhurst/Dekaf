@@ -369,6 +369,49 @@ public sealed class ConsumerCloseLeaveBudgetTests
         await Assert.That(broker.PendingRequestCount).IsEqualTo(0);
     }
 
+    [Test]
+    public async Task CloseAsync_StopListenerCommits_CommitIsSent()
+    {
+        var harness = new Harness(defaultApiTimeoutMs: 30_000);
+        var listener = new CommittingListener();
+        harness.RebalanceListener = listener;
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer();
+        listener.Consumer = consumer;
+        Harness.KnowCoordinator(consumer);
+        consumer.Assign(new TopicPartition(Topic, 0));
+
+        await consumer.CloseAsync();
+
+        // The listener's failure would only be logged, so the outcome is read from the listener.
+        await listener.Commit;
+        await Assert.That(harness.CompletedOffsetCommits).IsEqualTo(1);
+        await Assert.That(async () => await consumer.CommitAsync()).Throws<ObjectDisposedException>();
+    }
+
+    [Test]
+    [Timeout(30_000)]
+    public async Task CloseAsync_CancelledWhileACallbackRuns_TheCallbackCanStillCommit(CancellationToken cancellationToken)
+    {
+        // The callback ignores its token, so it outlives the cancelled close.
+        using var closeCancellation = new CancellationTokenSource();
+        var harness = new Harness(defaultApiTimeoutMs: 60_000);
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer();
+        ConsumerCoordinator coordinator = Harness.KnowCoordinator(consumer);
+        var listener = new CommittingListener { Consumer = consumer, HoldLostCallback = true };
+        using IDisposable registration = coordinator.RegisterRuntimeRebalanceListener(listener);
+        Harness.QueueLostCallback(coordinator, new TopicPartition(Topic, 0));
+
+        Task close = consumer.CloseAsync(closeCancellation.Token).AsTask();
+        await listener.LostCallbackStarted.WaitAsync(cancellationToken);
+        await closeCancellation.CancelAsync();
+        await Assert.That(async () => await close).Throws<OperationCanceledException>();
+
+        await Assert.That(async () => await consumer.CommitAsync()).Throws<ObjectDisposedException>();
+        listener.ReleaseLostCallback();
+        await listener.Commit.WaitAsync(cancellationToken);
+        await Assert.That(harness.CompletedOffsetCommits).IsEqualTo(1);
+    }
+
     private static ConsumeResult<string, string> CreateConsumeResult(long offset)
     {
         return new(
@@ -438,6 +481,11 @@ public sealed class ConsumerCloseLeaveBudgetTests
         public IKafkaConnection? Connection
         {
             get; init;
+        }
+
+        public IRebalanceListener? RebalanceListener
+        {
+            get; set;
         }
 
         public ILoggerFactory? LoggerFactory
@@ -531,6 +579,7 @@ public sealed class ConsumerCloseLeaveBudgetTests
                     GroupId = "group-a",
                     OffsetCommitMode = OffsetCommitMode.Auto,
                     EnableAutoOffsetStore = false,
+                    RebalanceListener = RebalanceListener,
                     DefaultApiTimeoutMs = defaultApiTimeoutMs,
                     RetryBackoffMs = retryBackoffMs,
                     RetryBackoffMaxMs = retryBackoffMs
@@ -834,6 +883,72 @@ public sealed class ConsumerCloseLeaveBudgetTests
     }
 
     /// <summary>An OnPartitionsLost that runs until its token is cancelled.</summary>
+    /// <summary>Commits offset 42 from its stop or lost callback.</summary>
+    private sealed class CommittingListener : IRebalanceListener, IPartitionStopListener
+    {
+        private readonly TaskCompletionSource _commit = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _lostCallbackStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _releaseLostCallback = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public IKafkaConsumer<string, string>? Consumer
+        {
+            get; set;
+        }
+
+        public bool HoldLostCallback
+        {
+            get; init;
+        }
+
+        public Task Commit => _commit.Task;
+
+        public Task LostCallbackStarted => _lostCallbackStarted.Task;
+
+        public void ReleaseLostCallback()
+        {
+            _releaseLostCallback.TrySetResult();
+        }
+
+        public ValueTask OnPartitionsAssignedAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask OnPartitionsRevokedAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        public async ValueTask OnPartitionsLostAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
+        {
+            _lostCallbackStarted.TrySetResult();
+            if (HoldLostCallback)
+            {
+                await _releaseLostCallback.Task;
+            }
+
+            await CommitAsync();
+        }
+
+        public ValueTask OnPartitionsStoppedAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
+        {
+            return CommitAsync();
+        }
+
+        private async ValueTask CommitAsync()
+        {
+            try
+            {
+                await Consumer!.CommitAsync([new TopicPartitionOffset(Topic, 0, 42)]);
+                _commit.TrySetResult();
+            }
+            catch (Exception exception)
+            {
+                _commit.TrySetException(exception);
+            }
+        }
+    }
+
     private sealed class BlockingLostListener : IRebalanceListener
     {
         private readonly TaskCompletionSource _firstCallStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);

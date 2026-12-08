@@ -132,4 +132,125 @@ public class ConsumerCloseTests
     }
 
     #endregion
+
+    #region Use After Close Tests
+
+    [Test]
+    [MethodDataSource(nameof(CallsRejectedAfterClose))]
+    public async Task AfterCloseAsync_CallThrowsObjectDisposedException(RejectedCall call)
+    {
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer();
+        consumer.Assign(s_partition);
+        await consumer.CloseAsync();
+
+        await Assert.That(async () => await call.Invoke(consumer)).Throws<ObjectDisposedException>();
+    }
+
+    [Test]
+    public async Task AfterDisposeAsync_CommitAndAssignThrowObjectDisposedException()
+    {
+        KafkaConsumer<string, string> consumer = CreateGroupConsumer();
+        consumer.Assign(s_partition);
+        await consumer.DisposeAsync();
+
+        await Assert.That(async () => await consumer.CommitAsync()).Throws<ObjectDisposedException>();
+        await Assert.That(() => consumer.Assign(s_partition)).Throws<ObjectDisposedException>();
+    }
+
+    [Test]
+    public async Task AfterCancelledCloseAsync_ReadThrowsAndCloseAndDisposeCanBeRepeated()
+    {
+        KafkaConsumer<string, string> consumer = CreateGroupConsumer();
+        consumer.Assign(s_partition);
+
+        await Assert.That(async () => await consumer.CloseAsync(new CancellationToken(canceled: true)))
+            .Throws<OperationCanceledException>();
+
+        await Assert.That(async () => await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1)))
+            .Throws<ObjectDisposedException>();
+        await consumer.CloseAsync();
+        await consumer.DisposeAsync();
+        await consumer.DisposeAsync();
+        await consumer.CloseAsync();
+    }
+
+    private static readonly TopicPartition s_partition = new("topic-a", 0);
+
+    public sealed record RejectedCall(string Name, Func<IKafkaConsumer<string, string>, ValueTask> Invoke)
+    {
+        public override string ToString()
+        {
+            return Name;
+        }
+    }
+
+    public static IEnumerable<Func<RejectedCall>> CallsRejectedAfterClose()
+    {
+        yield return () => new("ConsumeOneAsync", static async c => await c.ConsumeOneAsync(TimeSpan.FromSeconds(1)));
+        yield return () => new("ConsumeOneAsync without waiting", static async c => await c.ConsumeOneAsync(TimeSpan.Zero));
+        yield return () => new("ConsumeAsync", static c => ReadFirstAsync(c.ConsumeAsync()));
+        yield return () => new("ConsumeAsync in batches", static c => ReadFirstAsync(c.ConsumeAsync().Batch(2)));
+        yield return () => new("ConsumeBatchAsync", static c => ReadFirstAsync(c.ConsumeBatchAsync()));
+        yield return () => new("ConsumeRawBatchAsync", static c => ReadFirstAsync(c.ConsumeRawBatchAsync()));
+        yield return () => new("ConsumeSnapshotAsync", static c => ReadFirstAsync(c.ConsumeSnapshotAsync()));
+        yield return () => new("InitializeAsync", static c => c.InitializeAsync());
+        yield return () => new("Subscribe", static c => Run(() => c.Subscribe("topic-a")));
+        yield return () => new("Subscribe with a filter", static c => Run(() => c.Subscribe(static _ => true)));
+        yield return () => new("SubscribePattern", static c => Run(() => c.SubscribePattern("topic-.*")));
+        yield return () => new("Unsubscribe", static c => Run(c.Unsubscribe));
+        yield return () => new("Assign", static c => Run(() => c.Partitions.Assign(s_partition)));
+        yield return () => new("Unassign", static c => Run(c.Partitions.Unassign));
+        yield return () => new(
+            "IncrementalAssign",
+            static c => Run(() => c.Partitions.IncrementalAssign([new TopicPartitionOffset("topic-a", 0, 1)])));
+        yield return () => new("IncrementalUnassign", static c => Run(() => c.Partitions.IncrementalUnassign([s_partition])));
+        yield return () => new("CommitAsync", static c => c.CommitAsync());
+        yield return () => new("CommitAsync with offsets", static c => c.CommitAsync([new TopicPartitionOffset("topic-a", 0, 1)]));
+        yield return () => new(
+            "GetCommittedOffsetAsync",
+            static async c => await c.Positions.GetCommittedOffsetAsync(s_partition));
+        yield return () => new(
+            "GetCommittedOffsetsAsync",
+            static async c => await ((KafkaConsumer<string, string>)c).GetCommittedOffsetsAsync([s_partition]));
+        yield return () => new(
+            "SeekToTailAsync",
+            static async c => await ((KafkaConsumer<string, string>)c).SeekToTailAsync(s_partition, 1));
+        yield return () => new("GetCurrentLag", static c => Run(() => ((KafkaConsumer<string, string>)c).GetCurrentLag(s_partition)));
+        yield return () => new(
+            "QueryCurrentLagAsync",
+            static async c => await ((KafkaConsumer<string, string>)c).QueryCurrentLagAsync(s_partition));
+        yield return () => new(
+            "QueryWatermarkOffsetsAsync",
+            static async c => await c.Offsets.QueryWatermarkOffsetsAsync(s_partition));
+        yield return () => new(
+            "GetOffsetsForTimesAsync",
+            static async c => await c.Offsets.GetOffsetsForTimesAsync([new TopicPartitionTimestamp("topic-a", 0, 1)]));
+    }
+
+    private static ValueTask Run(Action action)
+    {
+        action();
+        return ValueTask.CompletedTask;
+    }
+
+    private static async ValueTask ReadFirstAsync<T>(IAsyncEnumerable<T> stream)
+    {
+        await using IAsyncEnumerator<T> enumerator = stream.GetAsyncEnumerator();
+        await enumerator.MoveNextAsync();
+    }
+
+    private static KafkaConsumer<string, string> CreateGroupConsumer()
+    {
+        return new KafkaConsumer<string, string>(
+            new ConsumerOptions
+            {
+                BootstrapServers = ["localhost:9092"],
+                GroupId = "group-a",
+                OffsetCommitMode = OffsetCommitMode.Manual
+            },
+            Serializers.String,
+            Serializers.String);
+    }
+
+    #endregion
 }

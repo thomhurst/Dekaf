@@ -295,6 +295,11 @@ public interface IKafkaConsumer<TKey, TValue> : IInitializableKafkaClient, IAsyn
     /// return immediately with no side effects. It is also safe to call <c>DisposeAsync</c>
     /// after <c>CloseAsync</c> — disposal will detect that close has already completed and
     /// skip the close step.</para>
+    /// <para><b>Final:</b> the consumer cannot be used after <c>CloseAsync</c> returns or throws because
+    /// it was cancelled or timed out. Reads, commits, offset queries, and subscription and assignment
+    /// changes then throw <see cref="ObjectDisposedException"/>. Create a new consumer to read again.
+    /// An <see cref="IPartitionStopListener"/> or rebalance callback that runs during the close can
+    /// still commit.</para>
     /// <para><b>Leaving the group:</b> the final commit cannot use the whole close budget. When the
     /// coordinator does not answer, the commit is abandoned with up to five seconds (at most half the
     /// budget) still left, and that time goes to the LeaveGroup request, so the rest of the group can
@@ -313,6 +318,9 @@ public interface IKafkaConsumer<TKey, TValue> : IInitializableKafkaClient, IAsyn
     /// <summary>
     /// Gracefully closes the consumer using the specified group-membership behavior.
     /// </summary>
+    /// <remarks>
+    /// The consumer cannot be used afterwards, as described for <see cref="CloseAsync(CancellationToken)"/>.
+    /// </remarks>
     /// <param name="options">Close options.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A task representing the asynchronous close operation.</returns>
