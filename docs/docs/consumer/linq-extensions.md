@@ -250,6 +250,41 @@ await foreach (var batch in consumer.ConsumeAsync(ct).Batch(500))
 }
 ```
 
+### A partial batch waits for more records
+
+`Batch(n)` returns a batch only when it holds `n` records or the source ends. It has no time limit,
+and a live consumer stream does not normally end. With `Batch(100)`, up to 99 records can wait
+until enough new records arrive, however long that takes. After an operator such as `Where`, only
+the records that pass the filter count.
+
+:::warning Cancellation does not flush a partial batch
+When you cancel the token while `Batch` waits for more records, the loop normally throws
+`OperationCanceledException` and the partial batch is not returned. Do not call `CommitAsync()`
+without offsets after that: it can commit records from the partial batch that your code never
+received ([#4545](https://github.com/thomhurst/Dekaf/issues/4545)). Commit inside the loop, after
+each batch succeeds.
+:::
+
+When records must not wait for a fixed count, use `ConsumeBatchAsync`. Each batch holds the records
+of one fetch from one partition, so its size varies:
+
+```csharp
+await foreach (var batch in consumer.ConsumeBatchAsync(ct))
+{
+    var values = new List<string>();
+
+    foreach (var msg in batch)
+    {
+        values.Add(msg.Value);
+    }
+
+    await BulkInsertAsync(values);
+}
+```
+
+`ConsumeBatchAsync` does not support asynchronous deserializers. To commit its batches yourself, see
+[batch offset checkpoints](./basics.md#batch-offset-checkpoints).
+
 ## ForEachAsync - Simple Processing
 
 For simple message processing loops:
@@ -338,7 +373,7 @@ await foreach (var item in consumer.ConsumeAsync(ct)
 Choose batch sizes based on your use case:
 
 ```csharp
-// Small batches for low-latency processing
+// Smaller batches: less work to repeat when a batch fails
 consumer.ConsumeAsync(ct).Batch(10);
 
 // Larger batches for bulk operations
@@ -347,6 +382,10 @@ consumer.ConsumeAsync(ct).Batch(1000);
 // Consider memory when batching large messages
 consumer.ConsumeAsync(ct).Batch(100);  // If messages are large
 ```
+
+A small batch size does not limit latency on a quiet topic: with `Batch(10)`, up to 9 records can
+still [wait without a time limit](#a-partial-batch-waits-for-more-records). Use `ConsumeBatchAsync`
+when records must not wait for a fixed count.
 
 ## Real-World Examples
 
