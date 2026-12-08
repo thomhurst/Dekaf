@@ -32,6 +32,6 @@ Dekaf's built-in and in-memory admin clients expose this operation through `ITra
 
 `ForceTerminateTransactionAsync` resolves a `Transaction` coordinator and negotiates `InitProducerId`; it does not route through a topic leader or the KRaft controller. A broker that does not advertise `InitProducerId` produces `BrokerVersionException`. Controller-only bootstrap endpoints reject this coordinator operation with `UnsupportedEndpointType`.
 
-Successful termination returns the newly allocated producer ID and epoch. A non-retriable broker response is preserved in `ErrorCode`; `IsRetriable` applies Dekaf's Kafka error classification. Retriable coordinator and transport failures use the admin client's configured retry policy and throw a `KafkaException` if retries are exhausted.
+Successful termination returns the newly allocated producer ID and epoch. A non-retriable broker response is preserved in `ErrorCode`; `IsRetriable` applies Dekaf's Kafka error classification. Transport failures and a coordinator that moved or is still loading are retried until the call's timeout; other retriable errors are retried up to three times. The call then throws a `KafkaException`.
 
 Force termination fences the current producer. Any later operation from that producer should be treated as failed, and applications must create or initialize a new producer before continuing.

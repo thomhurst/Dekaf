@@ -35,7 +35,7 @@ public sealed partial class AdminClient : IConsumerGroupOffsetQueryAdminClient
         }
 
         return ExecuteWithTimeoutAsync(
-            token => ListConsumerGroupOffsetDetailsCoreAsync(requests, opts.RequireStable, token),
+            token => ListConsumerGroupOffsetDetailsCoreAsync(requests, opts.RequireStable, token, cancellationToken),
             opts.TimeoutMs,
             nameof(ListConsumerGroupOffsetsAsync),
             cancellationToken);
@@ -44,7 +44,8 @@ public sealed partial class AdminClient : IConsumerGroupOffsetQueryAdminClient
     private async ValueTask<IReadOnlyDictionary<string, ConsumerGroupOffsetsResult>> ListConsumerGroupOffsetDetailsCoreAsync(
         Dictionary<string, IReadOnlyList<TopicPartition>?> requests,
         bool requireStable,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        CancellationToken callerToken)
     {
         var results = new Dictionary<string, ConsumerGroupOffsetsResult>(requests.Count, StringComparer.Ordinal);
         Dictionary<string, IReadOnlyList<TopicPartition>?> pending = requests;
@@ -57,7 +58,7 @@ public sealed partial class AdminClient : IConsumerGroupOffsetQueryAdminClient
             try
             {
                 fetched = await ListStreamsGroupOffsetsCoreAsync(
-                    pending, requireStable, cancellationToken, deferUnstableOffsets: requireStable).ConfigureAwait(false);
+                    pending, requireStable, cancellationToken, callerToken, deferUnstableOffsets: requireStable).ConfigureAwait(false);
             }
             catch (Exception exception) when (cancellationToken.IsCancellationRequested &&
                 Retry.RetryHelper.IsRetriableRequestFailure(exception))
@@ -67,7 +68,9 @@ public sealed partial class AdminClient : IConsumerGroupOffsetQueryAdminClient
                 throw CancellationWithCause(exception, cancellationToken);
             }
 
-            cancellationToken.ThrowIfCancellationRequested();
+            // The deadline may have ended the retries of a coordinator that is not ready. Its error
+            // and the other groups' offsets are still returned.
+            callerToken.ThrowIfCancellationRequested();
             Dictionary<string, IReadOnlyList<TopicPartition>?>? unstable = null;
             foreach ((string? groupId, StreamsGroupOffsetsResult? result) in fetched)
             {

@@ -29,7 +29,7 @@ var outcomes = await admin.AlterShareGroupOffsetsDetailedAsync(
     "workers", requested, new ShareGroupOffsetMutationOptions { TimeoutMs = 10_000 });
 
 // Only confirmed coordinator rejections are safe to select for this retry.
-// The built-in client already performs bounded retries for these rejections.
+// The built-in client already retries these rejections until TimeoutMs.
 var retry = requested.Where(item =>
     outcomes[item.TopicPartition].Outcome == AdminMutationOutcome.Failed &&
     outcomes[item.TopicPartition].ErrorCode is ErrorCode.NotCoordinator

@@ -2500,7 +2500,12 @@ public sealed partial class AdminClient :
                     };
                     if (groupResult.ErrorCode.IsRetriable())
                     {
-                        failure ??= groupFailure;
+                        // A coordinator error is retried until the deadline. It must not hide a
+                        // sibling's error that has a retry limit.
+                        if (failure is null || RetryHelper.IsCoordinatorUnavailable(failure))
+                        {
+                            failure = groupFailure;
+                        }
                     }
                     else
                     {
@@ -6152,7 +6157,42 @@ public sealed partial class AdminClient :
         var ambiguousGroups = new HashSet<string>(StringComparer.Ordinal);
         var shareWriteContext = new KafkaRequestWriteContext(CancellationToken.None);
 
-        return await WithRetryAsync<IReadOnlyDictionary<string, DeleteShareGroupResult>>(async attemptToken =>
+        var retries = new BatchRetryTracker<string, DeleteShareGroupResult>(
+            results,
+            CreateRetryDeadline(nameof(DeleteShareGroupsAsync), Timeout.Infinite),
+            failCallWhenExhausted: true);
+
+        try
+        {
+            await WithRetryAsync(DeletePendingGroupsAsync, cancellationToken).ConfigureAwait(false);
+        }
+        catch (KafkaException exception) when (!cancellationToken.IsCancellationRequested
+            && (exception is Errors.KafkaTimeoutException || RetryHelper.IsCoordinatorUnavailable(exception))
+            && retries.HasOnlyCoordinatorFailures(groupIdList))
+        {
+            // The API timeout ended the wait for a coordinator. The other groups keep their results.
+            retries.CompleteWithLastFailures();
+        }
+
+        var orderedResults = new Dictionary<string, DeleteShareGroupResult>(groupIdList.Length, StringComparer.Ordinal);
+        foreach (string groupId in groupIdList)
+        {
+            orderedResults[groupId] = results[groupId];
+        }
+
+        return orderedResults;
+
+        void Fail(string groupId, Exception failure, string? errorMessage = null)
+        {
+            retries.Fail(groupId, failure, new DeleteShareGroupResult
+            {
+                GroupId = groupId,
+                ErrorCode = GetRetryErrorCode(failure),
+                ErrorMessage = errorMessage
+            });
+        }
+
+        async ValueTask DeletePendingGroupsAsync(CancellationToken attemptToken)
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
             var groupsByCoordinator = new Dictionary<int, List<string>>();
@@ -6181,6 +6221,11 @@ public sealed partial class AdminClient :
                     };
                     continue;
                 }
+                catch (Errors.GroupException exception) when (RetryHelper.IsCoordinatorUnavailable(exception))
+                {
+                    Fail(groupId, exception);
+                    continue;
+                }
 
                 if (!groupsByCoordinator.TryGetValue(coordinatorId, out List<string>? coordinatorGroups))
                 {
@@ -6191,7 +6236,6 @@ public sealed partial class AdminClient :
                 coordinatorGroups.Add(groupId);
             }
 
-            Exception? retryFailure = null;
             foreach ((int coordinatorId, List<string>? coordinatorGroups) in groupsByCoordinator)
             {
                 using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(
@@ -6204,6 +6248,7 @@ public sealed partial class AdminClient :
                     DeleteGroupsRequest.LowestSupportedVersion,
                     DeleteGroupsRequest.HighestSupportedVersion);
 
+                retries.Sending(coordinatorGroups);
                 DeleteGroupsResponse response;
                 try
                 {
@@ -6222,7 +6267,11 @@ public sealed partial class AdminClient :
                         ambiguousGroups.UnionWith(coordinatorGroups);
                     }
 
-                    retryFailure ??= exception;
+                    foreach (string groupId in coordinatorGroups)
+                    {
+                        Fail(groupId, exception);
+                    }
+
                     continue;
                 }
 
@@ -6244,12 +6293,15 @@ public sealed partial class AdminClient :
                             ambiguousGroups.Add(groupResult.GroupId);
                         }
 
-                        retryFailure ??= new Errors.GroupException(
-                            errorCode,
-                            FormatDeleteGroupFailure("DeleteShareGroups", groupResult))
-                        {
-                            GroupId = groupResult.GroupId
-                        };
+                        Fail(
+                            groupResult.GroupId,
+                            new Errors.GroupException(
+                                errorCode,
+                                FormatDeleteGroupFailure("DeleteShareGroups", groupResult))
+                            {
+                                GroupId = groupResult.GroupId
+                            },
+                            groupResult.ErrorMessage);
                         continue;
                     }
 
@@ -6280,19 +6332,8 @@ public sealed partial class AdminClient :
                 }
             }
 
-            if (retryFailure is not null)
-            {
-                throw retryFailure;
-            }
-
-            var orderedResults = new Dictionary<string, DeleteShareGroupResult>(groupIdList.Length, StringComparer.Ordinal);
-            foreach (string groupId in groupIdList)
-            {
-                orderedResults[groupId] = results[groupId];
-            }
-
-            return orderedResults;
-        }, cancellationToken).ConfigureAwait(false);
+            retries.ThrowIfRetryNeeded();
+        }
     }
 
     public async ValueTask<IReadOnlyList<ShareGroupOffsetDescription>> DescribeShareGroupOffsetsAsync(
@@ -6743,7 +6784,8 @@ public sealed partial class AdminClient :
     // Transport failures (a broker that refuses connections or drops them) are retried until
     // the call's API timeout, not for a fixed number of attempts: a broker killed without a
     // clean shutdown stays in cluster metadata until its session expires, and a count-bounded
-    // retry spends every attempt inside that window and surfaces a raw socket exception. Errors
+    // retry spends every attempt inside that window and surfaces a raw socket exception. A
+    // coordinator that answers that it moved or is still loading is retried as long. Other errors
     // a broker answered with keep the RetryHelper.MaxRetries bound. Mutations that cannot be
     // replayed safely detect a lost response inside their operation.
     //
@@ -6951,7 +6993,9 @@ public sealed partial class AdminClient :
 
     // For per-group result APIs (Streams group offsets and deletion) that report a group whose
     // coordinator stays unreachable as that group's error after RetryHelper.MaxRetries, so the
-    // rest of the batch still returns promptly. They are rejected on controller bootstrap.
+    // rest of the batch still returns promptly. A coordinator that answers that it is not ready is
+    // retried until cancellationToken, which carries the call's deadline. They are rejected on
+    // controller bootstrap.
     private ValueTask<T> WithCountedRetryAsync<T>(Func<ValueTask<T>> operation, CancellationToken cancellationToken)
     {
         return RetryHelper.WithRetryAsync(
@@ -6959,15 +7003,27 @@ public sealed partial class AdminClient :
             _metadataManager,
             cancellationToken,
             _options.RetryBackoffMs,
-            _options.RetryBackoffMaxMs);
+            _options.RetryBackoffMaxMs,
+            deadline: s_countedRetryDeadline);
     }
 
+    // A disposed connection is not retried here: these mutations cannot tell whether it was used.
+    private static readonly RetryDeadline s_countedRetryDeadline = new(
+        "Group operation",
+        Timeout.InfiniteTimeSpan,
+        IsOwnerDisposed: static () => true,
+        RetryCoordinatorErrors: true,
+        BoundTransportFailures: true);
+
+    // Only a coordinator answers with the coordinator errors, so every admin call can retry them
+    // until its deadline. They reject a request before it is processed, so a mutation is safe too.
     private RetryDeadline CreateRetryDeadline(string operationName, int timeoutMs)
     {
         return new(
             operationName,
             TimeSpan.FromMilliseconds(timeoutMs),
-            _isDisposed ??= () => Volatile.Read(ref _disposed) != 0);
+            _isDisposed ??= () => Volatile.Read(ref _disposed) != 0,
+            RetryCoordinatorErrors: true);
     }
 
     private static void EnsureControllerOperationSupported(string operation)

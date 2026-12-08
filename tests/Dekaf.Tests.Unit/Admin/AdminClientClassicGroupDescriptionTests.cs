@@ -305,7 +305,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
-    public async Task CoordinatorRetry_PreservesCompletedGroupsAndReportsExhaustion(bool exhaust)
+    public async Task CoordinatorRetry_PreservesCompletedGroupsAndReportsErrorAtDeadline(bool exhaust)
     {
         (AdminClient admin, IKafkaConnection connection, IConnectionPool pool) = CreateAdmin();
         await using AdminClient disposal = admin;
@@ -325,10 +325,19 @@ public sealed class AdminClientClassicGroupDescriptionTests
                         ? ErrorCode.NotCoordinator : ErrorCode.None)).ToArray()
                 });
             });
-        IReadOnlyDictionary<string, ClassicGroupDescriptionResult> results = await admin.DescribeClassicGroupsAsync(["ok", "retry"]);
+        IReadOnlyDictionary<string, ClassicGroupDescriptionResult> results = await admin.DescribeClassicGroupsAsync(
+            ["ok", "retry"], new() { TimeoutMs = exhaust ? 300 : 30_000 });
         await Assert.That(results["ok"].ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(results["retry"].ErrorCode).IsEqualTo(exhaust ? ErrorCode.NotCoordinator : ErrorCode.None);
-        await Assert.That(calls).IsEqualTo(exhaust ? 4 : 2);
+        if (exhaust)
+        {
+            await Assert.That(calls).IsGreaterThan(4);
+        }
+        else
+        {
+            await Assert.That(calls).IsEqualTo(2);
+        }
+
         await pool.Received().GetConnectionAsync(2, Arg.Any<CancellationToken>());
         await connection.Received(1).SendAsync<DescribeGroupsRequest, DescribeGroupsResponse>(
             Arg.Is<DescribeGroupsRequest>(r => r.Groups.Contains("ok")), Arg.Any<short>(), Arg.Any<CancellationToken>());

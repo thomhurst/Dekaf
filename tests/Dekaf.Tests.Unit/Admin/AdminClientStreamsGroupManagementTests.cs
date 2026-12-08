@@ -386,7 +386,8 @@ public sealed class AdminClientStreamsGroupManagementTests
                 [FirstGroup] = new() { TopicPartitions = [new TopicPartition(Topic, 0)] },
                 [SecondGroup] = new() { TopicPartitions = [new TopicPartition(Topic, 0)] },
                 [ThirdGroup] = new() { TopicPartitions = [new TopicPartition(Topic, 0)] }
-            });
+            },
+            new ListStreamsGroupOffsetsOptions { TimeoutMs = 300 });
 
         await Assert.That(results[FirstGroup].ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(results[FirstGroup].Offsets[new TopicPartition(Topic, 0)].Offset).IsEqualTo(42);
@@ -394,8 +395,10 @@ public sealed class AdminClientStreamsGroupManagementTests
         await Assert.That(results[SecondGroup].Offsets).IsEmpty();
         await Assert.That(results[ThirdGroup].ErrorCode).IsEqualTo(ErrorCode.CoordinatorLoadInProgress);
         await Assert.That(results[ThirdGroup].Offsets).IsEmpty();
+        // The second group's error has a retry limit. The third group's coordinator is not ready, so
+        // it is retried until the deadline.
         await connection.Received(4).SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
-            Arg.Any<OffsetFetchRequest>(),
+            Arg.Is<OffsetFetchRequest>(request => request.Groups!.Any(group => group.GroupId == SecondGroup)),
             10,
             Arg.Any<CancellationToken>());
     }
@@ -1641,7 +1644,9 @@ public sealed class AdminClientStreamsGroupManagementTests
                 ]
             }));
 
-        IReadOnlyDictionary<string, DeleteStreamsGroupResult> results = await admin.DeleteStreamsGroupsAsync([FirstGroup]);
+        IReadOnlyDictionary<string, DeleteStreamsGroupResult> results = await admin.DeleteStreamsGroupsAsync(
+            [FirstGroup],
+            new DeleteStreamsGroupsOptions { TimeoutMs = 300 });
 
         await Assert.That(results[FirstGroup].ErrorCode).IsEqualTo(ErrorCode.CoordinatorLoadInProgress);
         await Assert.That(results[FirstGroup].ErrorMessage).IsEqualTo("coordinator is still loading");

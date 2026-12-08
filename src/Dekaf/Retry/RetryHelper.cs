@@ -28,11 +28,16 @@ namespace Dekaf.Retry;
 /// coordinator moved or is still loading its offsets partition, which on a freshly started
 /// broker can outlast that count; the Java client retries them until its timer ends too.
 /// </param>
+/// <param name="BoundTransportFailures">
+/// True when transport failures spend the retry count as well, for a call that reports an
+/// unreachable coordinator as one group's result instead of waiting for it until the deadline.
+/// </param>
 internal readonly record struct RetryDeadline(
     string Operation,
     TimeSpan Budget,
     Func<bool>? IsOwnerDisposed = null,
-    bool RetryCoordinatorErrors = false);
+    bool RetryCoordinatorErrors = false,
+    bool BoundTransportFailures = false);
 
 /// <summary>
 /// Centralized retry logic for retriable Kafka errors.
@@ -327,13 +332,13 @@ internal static class RetryHelper
     // A retriable error a live broker answered with spends the retry count. A transport failure
     // and, for a coordinator request, a coordinator that moved or is still loading are retried
     // until the deadline instead.
-    private static bool IsBoundedByRetryCount(Exception exception, RetryDeadline deadline)
+    internal static bool IsBoundedByRetryCount(Exception exception, RetryDeadline deadline)
     {
-        return !HasTransportCause(exception)
+        return (deadline.BoundTransportFailures || !HasTransportCause(exception))
         && !(deadline.RetryCoordinatorErrors && IsCoordinatorUnavailable(exception));
     }
 
-    private static bool IsCoordinatorUnavailable(Exception exception)
+    internal static bool IsCoordinatorUnavailable(Exception exception)
     {
         return exception is KafkaException
         {
