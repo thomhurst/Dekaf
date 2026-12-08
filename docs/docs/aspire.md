@@ -195,7 +195,7 @@ Type arguments are written as full .NET type names, for example `Dekaf_producer<
 
 ## Telemetry
 
-Each registration subscribes OpenTelemetry to Dekaf's meter and activity source. Set `DisableMetrics` or `DisableTracing` to opt a registration out. Dekaf uses one meter and one source for all clients, so another registration can still collect the same signals. See [observability](./observability).
+Each registration subscribes OpenTelemetry to Dekaf's [meters](./observability#meters) and activity source. Set `DisableMetrics` or `DisableTracing` to opt a registration out. All clients share the same meters and source, so another registration can still collect the same signals. See [observability](./observability).
 
 ## Migrating from Aspire.Confluent.Kafka
 

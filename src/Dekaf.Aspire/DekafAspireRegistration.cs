@@ -111,9 +111,9 @@ internal static class DekafAspireRegistration
         return true;
     }
 
-    /// <summary>Subscribes OpenTelemetry to Dekaf's shared meter and activity source unless disabled.</summary>
+    /// <summary>Subscribes OpenTelemetry to Dekaf's shared meters and activity source unless disabled.</summary>
     /// <remarks>
-    /// Dekaf uses one meter and one activity source for all clients. Disabling telemetry for one
+    /// All clients share Dekaf's meters and activity source. Disabling telemetry for one
     /// registration stops it subscribing; another registration can still collect the same signals.
     /// </remarks>
     internal static void AddTelemetry(IHostApplicationBuilder builder, IDekafAspireSettings settings)

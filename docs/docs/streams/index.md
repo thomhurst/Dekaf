@@ -230,7 +230,7 @@ By default, Kafka rejects a record whose timestamp is more than one hour ahead o
 
 ## Observability
 
-Logs go to the logger factory passed to `WithLoggerFactory`. Metrics are published on the `Dekaf.Streams` meter:
+Logs go to the logger factory passed to `WithLoggerFactory`. Metrics are published on the `Dekaf.Streams` meter. [`AddDekafInstrumentation()`](../observability.md#quick-start) from `Dekaf.OpenTelemetry` collects it; without that package, add `.AddMeter("Dekaf.Streams")` to the `MeterProviderBuilder`.
 
 | Instrument | Meaning |
 | --- | --- |

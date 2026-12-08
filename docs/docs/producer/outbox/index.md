@@ -212,7 +212,7 @@ builder.Services.AddDekaf(dekaf => dekaf.AddOutboxRelay(
 
 ## Operational metrics
 
-The relay exposes the `Dekaf.Outbox` meter through `OutboxDiagnostics.MeterName`. Subscribe with your existing .NET metrics pipeline; for example, add `.AddMeter(OutboxDiagnostics.MeterName)` to an OpenTelemetry `MeterProviderBuilder`. Meter callbacks read cached state; they never query the database.
+The relay exposes the `Dekaf.Outbox` meter through `OutboxDiagnostics.MeterName`. [`AddDekafInstrumentation()`](../../observability.md#quick-start) from `Dekaf.OpenTelemetry` collects it; without that package, add `.AddMeter(OutboxDiagnostics.MeterName)` to the OpenTelemetry `MeterProviderBuilder`, or subscribe with your existing .NET metrics pipeline. Meter callbacks read cached state; they never query the database.
 
 Every instrument has only one library tag, `outbox.name`. Do not put message IDs, keys, tenant IDs, or generated `RelayId` values in `MetricsName`. Exporter resource attributes can identify service instances. Counters and histograms are recorded once per batch or cycle, without a per-message instrumentation loop. Their listener callbacks execute inline, so exporters must keep callbacks fast. Listener exceptions do not change publication or deletion outcomes.
 
@@ -231,9 +231,19 @@ Every instrument has only one library tag, `outbox.name`. Do not put message IDs
 
 Acknowledgements count attempts, not unique messages. For example, publishing two rows successfully and then failing to delete them adds two acknowledgements. A successful retry adds two more. Later acknowledgements outside a failed batch's contiguous prefix cannot be inferred from `IOutboxPublisher` and are not counted. This counter cannot prove exactly-once delivery; consumers still need message-ID deduplication.
 
+### Backlog sampling
+
 Backlog sampling is optional. Existing `IOutboxStore` implementations keep working without implementing `IOutboxMetricsStore`; their backlog is **unavailable**, not zero. A known empty snapshot emits count `0` and age `0`. A nonempty snapshot without a timestamp emits its count but omits age. Failed, timed-out, or null samples clear the previous snapshot and omit both count and age until a successful sample. Stopping or disposing a relay unregisters its observations.
 
 The optional collector runs separately from publication, with at most one outstanding query per relay. It queries only while a pending instrument has a listener, then waits `MetricsCollectionInterval` after completion. There is no query per message or per scrape. Sampling is concurrent with ordinary store operations, so implement this capability with a separate database context/connection and honor the supplied cancellation token. A custom store that ignores cancellation can delay shutdown; the relay does not abandon queries and start overlapping replacements.
+
+`AddDekafInstrumentation()` listens to the pending instruments, so it turns these queries on. To collect the other outbox metrics without them, drop the pending instruments with a view:
+
+```csharp
+metrics
+    .AddDekafInstrumentation()
+    .AddView("dekaf.outbox.pending.*", MetricStreamConfiguration.Drop);
+```
 
 Both store packages implement this capability. The DynamoDB store bounds its count, because DynamoDB bills a count as a read of every item; see [its cost notes](./dynamodb.md#cost-and-metrics). `EfCoreOutboxStore` uses a separate context. Where supported, one aggregate query computes count and minimum timestamp together rather than issuing two independent queries. It still reads the whole backlog; coordinated sampling reduces duplicate work across relays. No new timestamp index is added to enqueue/delete paths. SQLite's native `DateTimeOffset` mapping cannot translate timestamp aggregation, so SQLite supplies the count and leaves nonempty age unavailable. No schema conversion or client-side timestamp scan is performed. See the [EF Core SQLite limitations](https://learn.microsoft.com/en-us/ef/core/providers/sqlite/limitations).
 
