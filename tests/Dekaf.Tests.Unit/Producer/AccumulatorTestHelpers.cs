@@ -29,6 +29,19 @@ internal static class AccumulatorTestHelpers
     }
 
     /// <summary>
+    /// Fails the batches a test leaves queued or drained. Call it before disposing an accumulator
+    /// that has no sender: nothing else takes a drained batch out of the pipeline, so disposal
+    /// would wait its full 5 s for it. Slow tests also lengthen Stryker's per-mutant timeouts,
+    /// which are based on the summed duration of the covering tests (#4593).
+    /// </summary>
+    public static void PurgeUndelivered(RecordAccumulator accumulator)
+    {
+        accumulator.Purge(
+            PurgeOptions.Queue | PurgeOptions.InFlight,
+            new ObjectDisposedException(nameof(RecordAccumulator)));
+    }
+
+    /// <summary>
     /// Appends one null-key/null-value record carrying a freshly rented completion source
     /// (an awaited produce). Returns the append result.
     /// </summary>

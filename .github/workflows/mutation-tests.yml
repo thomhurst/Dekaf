@@ -36,9 +36,11 @@ jobs:
             config: stryker-config.json
           # Producer campaign split per mutated file so the legs run on
           # parallel runners; --mutate overrides the config's combined list.
-          # RecordAccumulator.cs has about 2900 tested mutants, more than one
-          # runner finishes in the job timeout, so it is split again into
+          # RecordAccumulator.cs (about 2900 tested mutants) and BrokerSender.cs
+          # (about 2500) are too much for one runner, so they are split again into
           # member-aligned character spans (.github/scripts/mutation_shard.py).
+          # Stryker 5.2 bases a mutant's timeout on the summed durations of its covering
+          # tests, so a slow test in the linked suites makes every hanging mutant slower.
           - campaign: producer-accumulator-1
             project_dir: src/Dekaf
             config: stryker-producer-config.json
@@ -57,10 +59,18 @@ jobs:
             shard_file: Producer/RecordAccumulator.cs
             shard: 3
             shards: 3
-          - campaign: producer-sender
+          - campaign: producer-sender-1
             project_dir: src/Dekaf
             config: stryker-producer-config.json
-            extra_args: --mutate "Producer/BrokerSender.cs"
+            shard_file: Producer/BrokerSender.cs
+            shard: 1
+            shards: 2
+          - campaign: producer-sender-2
+            project_dir: src/Dekaf
+            config: stryker-producer-config.json
+            shard_file: Producer/BrokerSender.cs
+            shard: 2
+            shards: 2
           - campaign: producer-client
             project_dir: src/Dekaf
             config: stryker-producer-config.json

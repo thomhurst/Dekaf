@@ -201,14 +201,13 @@ public sealed class MaxBlockMsTests
     [Test]
     public async Task RecordAccumulator_UsesMaxBlockMs_ForBufferTimeout()
     {
-        // Create options with a very small buffer and short MaxBlockMs.
-        // Use 2000ms (not 50ms) because CI runners with 16+ parallel tests suffer
-        // severe thread pool starvation that delays timer callbacks by 30-60s.
+        // Create options with a very small buffer and short MaxBlockMs. A starved CI runner
+        // only fires the timer late, and no assertion bounds how late.
         var options = new ProducerOptions
         {
             BootstrapServers = ["localhost:9092"],
             BufferMemory = 1, // 1 byte - effectively always full
-            MaxBlockMs = 2000 // 2s timeout — generous enough for CI thread pool starvation
+            MaxBlockMs = 250
         };
 
         await using var accumulator = new RecordAccumulator(options);
@@ -219,16 +218,14 @@ public sealed class MaxBlockMsTests
                 .ConfigureAwait(false));
 
         await Assert.That(ex!.TimeoutKind).IsEqualTo(TimeoutKind.MaxBlock);
-        await Assert.That(ex.Configured).IsEqualTo(TimeSpan.FromMilliseconds(2000));
+        await Assert.That(ex.Configured).IsEqualTo(TimeSpan.FromMilliseconds(250));
         await Assert.That(ex.Elapsed).IsGreaterThanOrEqualTo(TimeSpan.Zero);
     }
 
     [Test]
     public async Task RecordAccumulator_TimeoutMessage_ContainsMaxBlockMs()
     {
-        // Use a generous MaxBlockMs to give timer callbacks headroom on CI runners
-        // where thread pool starvation can delay async callbacks significantly.
-        int maxBlockMs = 5000;
+        int maxBlockMs = 250;
         var options = new ProducerOptions
         {
             BootstrapServers = ["localhost:9092"],
