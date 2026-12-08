@@ -20,9 +20,19 @@ internal static class TlsCertificateLoader
     /// </summary>
     internal static X509Certificate2Collection LoadCaCertificates(string path)
     {
-        X509Certificate2Collection certificates = IsPkcs12(path)
-            ? LoadPkcs12CaCertificates(path)
-            : LoadPemCertificates(path);
+        X509Certificate2Collection certificates;
+        try
+        {
+            certificates = IsPkcs12(path)
+                ? LoadPkcs12CaCertificates(path)
+                : LoadPemCertificates(path);
+        }
+        catch (CryptographicException ex)
+        {
+            // A damaged file, or a PKCS#12 file with a password.
+            throw CreateCaFileException($"The CA certificate file '{path}' could not be read: {ex.Message}", ex);
+        }
+
         if (certificates.Count != 0)
         {
             return certificates;
@@ -111,13 +121,18 @@ internal static class TlsCertificateLoader
         }
     }
 
-    // Fatal like a rejected handshake: every broker connection reads the same file, so trying
-    // the other brokers only hides the cause.
     private static AuthenticationException CreateNoCaCertificateException(string path, Exception innerException)
     {
-        return AuthenticationException.FromTlsHandshake(
+        return CreateCaFileException(
             $"No certificate was found in the CA certificate file '{path}'.",
             innerException);
+    }
+
+    // Fatal like a rejected handshake: every broker connection reads the same file, so trying
+    // the other brokers only hides the cause.
+    private static AuthenticationException CreateCaFileException(string message, Exception innerException)
+    {
+        return AuthenticationException.FromTlsHandshake(message, innerException);
     }
 
     /// <summary>

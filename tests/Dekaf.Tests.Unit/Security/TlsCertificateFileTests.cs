@@ -176,6 +176,26 @@ public sealed class TlsCertificateFileTests : IDisposable
         await Assert.That(exception.IsRetriable).IsFalse();
     }
 
+    [Test]
+    [Arguments("invalid.pem")]
+    [Arguments("text.p12")]
+    [Arguments("password.p12")]
+    [Timeout(30_000)]
+    public async Task UnreadableCaFile_FailsWithPath(string fileName, CancellationToken cancellationToken)
+    {
+        string path = WriteUnreadableCaFile(fileName);
+
+        Dekaf.Errors.AuthenticationException? exception =
+            await Assert.ThrowsAsync<Dekaf.Errors.AuthenticationException>(async () => await ConnectAsync(
+                new TlsConfig { CaCertificatePath = path },
+                cancellationToken));
+
+        await Assert.That(exception!.Message).Contains("could not be read");
+        await Assert.That(exception.Message).Contains(path);
+        await Assert.That(exception.InnerException).IsAssignableTo<CryptographicException>();
+        await Assert.That(exception.IsRetriable).IsFalse();
+    }
+
     // Both test targets load a modern asset, so call the netstandard2.0 build directly.
     [Test]
     public async Task NetStandardAsset_LoadsEveryCaFileFormat()
@@ -205,6 +225,14 @@ public sealed class TlsCertificateFileTests : IDisposable
             foreach (string fileName in (string[])["empty.pem", "text.crt", "empty.p12"])
             {
                 string path = WriteFileWithoutCertificate(fileName);
+                TargetInvocationException? exception = await Assert.That(() => load.Invoke(null, [path]))
+                    .Throws<TargetInvocationException>();
+                await Assert.That(exception!.InnerException!.Message).Contains(path);
+            }
+
+            foreach (string fileName in (string[])["invalid.pem", "text.p12", "password.p12"])
+            {
+                string path = WriteUnreadableCaFile(fileName);
                 TargetInvocationException? exception = await Assert.That(() => load.Invoke(null, [path]))
                     .Throws<TargetInvocationException>();
                 await Assert.That(exception!.InnerException!.Message).Contains(path);
@@ -403,6 +431,18 @@ public sealed class TlsCertificateFileTests : IDisposable
             "empty.pem" => [],
             "text.crt" => "not a certificate"u8.ToArray(),
             _ => ExportPkcs12()
+        });
+        return path;
+    }
+
+    private string WriteUnreadableCaFile(string fileName)
+    {
+        string path = Path.Combine(_directory, fileName);
+        File.WriteAllBytes(path, fileName switch
+        {
+            "invalid.pem" => "-----BEGIN CERTIFICATE-----\nAQID\n-----END CERTIFICATE-----\n"u8.ToArray(),
+            "text.p12" => "not a certificate"u8.ToArray(),
+            _ => _root.Export(X509ContentType.Pfx, "password")
         });
         return path;
     }

@@ -48,7 +48,7 @@ var inMemoryCertificateProducer = await Kafka.CreateProducer<string, string>()
 | DER (binary) | any extension except `.pfx` and `.p12`, usually `.crt` or `.cer` | the one certificate in the file |
 | PKCS#12 without a password | `.pfx` or `.p12` | every certificate in the file |
 
-If the file contains no certificate, the connection fails with an `AuthenticationException` that names the file.
+If the file contains no certificate, is damaged, or is a PKCS#12 file with a password, the connection fails with an `AuthenticationException` that names the file.
 
 ## Mutual TLS (mTLS)
 
