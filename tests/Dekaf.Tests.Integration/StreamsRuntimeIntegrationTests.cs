@@ -1072,6 +1072,12 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
                 [Admin.ConfigResource.Topic(changelog)] = [Admin.ConfigAlter.Set("cleanup.policy", "compact")]
             },
             cancellationToken: cancellationToken);
+        // The broker applies an acknowledged change a moment later.
+        await TestWait.WaitForConditionAsync(
+            () => ReadTopicConfigAsync(admin, changelog, "cleanup.policy"),
+            static policy => policy == "compact",
+            maxRetries: 20,
+            description: "the broker applies the new cleanup policy");
         await using RunningApp restarted = Start(WindowedCount(applicationId, input, output));
         await ProduceAsync(input, ("k", "2"));
         await ReadAsync<long>(output, Serializers.Int64, static records => records.Count == 2);
