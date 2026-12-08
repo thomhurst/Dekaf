@@ -1106,7 +1106,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
             new TopicPartition(record.Topic, record.Partition),
             record.Offset,
             record.TimestampMs,
-            TimestampType.CreateTime,
+            record.TimestampType,
             record.IsKeyNull ? (ReadOnlyMemory<byte>?)null : record.Key,
             record.IsValueNull ? (ReadOnlyMemory<byte>?)null : record.Value,
             record.Headers,
