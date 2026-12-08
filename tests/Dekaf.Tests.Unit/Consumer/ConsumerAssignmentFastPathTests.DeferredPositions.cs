@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Reflection;
 using Dekaf.Consumer;
 using Dekaf.Errors;
@@ -19,6 +20,14 @@ public sealed partial class ConsumerAssignmentFastPathTests
             "_deferredPositionRetryDueMs",
             BindingFlags.NonPublic | BindingFlags.Instance)
         ?? throw new InvalidOperationException("_deferredPositionRetryDueMs field not found.");
+
+    private static ConcurrentDictionary<TopicPartition, PartitionFetchState> GetPartitionFetchStates(
+        KafkaConsumer<string, string> consumer)
+    {
+        return (ConcurrentDictionary<TopicPartition, PartitionFetchState>)typeof(KafkaConsumer<string, string>)
+            .GetField("_partitionFetchStates", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(consumer)!;
+    }
 
     [Test]
     public async Task EnsureAssignmentAsync_UnstableOffsetCommit_InitializesStablePartitionsAndRetriesTheUnstableOneLater()
@@ -161,6 +170,9 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await consumer.EnsureAssignmentAsync(timeout.Token);
+        ConcurrentDictionary<TopicPartition, PartitionFetchState> fetchStates = GetPartitionFetchStates(consumer);
+        var deferredPartition = new TopicPartition("test-topic", 1);
+        PartitionFetchState deferredState = fetchStates[deferredPartition];
         failing = true;
 
         // Each due retry must return after one failed request, rather than enter a retry delay
@@ -181,6 +193,8 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await Assert.That(consumer.Assignment).Count().IsEqualTo(2);
         await Assert.That(GetFetchPositions(consumer).ContainsKey(new TopicPartition("test-topic", 1))).IsFalse();
         await Assert.That((long)s_deferredPositionRetryDueField.GetValue(consumer)!).IsNotEqualTo(0L);
+        // A new state would restart the time since the last fetch on every retry.
+        await Assert.That(fetchStates[deferredPartition]).IsSameReferenceAs(deferredState);
 
         SetupOffsetFetch(connection);
         s_deferredPositionRetryDueField.SetValue(consumer, 1L);

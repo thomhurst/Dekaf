@@ -51,6 +51,12 @@ public sealed class DekafMetricInstrumentTests
         await Assert.That(instrumentNames).Contains("dekaf.consumer.rebalance.duration");
         await Assert.That(instrumentNames).Contains("dekaf.consumer.fetch.duration");
         await Assert.That(instrumentNames).Contains("dekaf.consumer.lag");
+        await Assert.That(instrumentNames).Contains("dekaf.consumer.partition.fetch_state");
+        await Assert.That(instrumentNames).Contains("dekaf.consumer.partition.time_since_last_fetch");
+        await Assert.That(instrumentNames).Contains("dekaf.consumer.partition.buffered_records");
+        await Assert.That(instrumentNames).Contains("dekaf.consumer.partition.buffered_bytes");
+        await Assert.That(instrumentNames).Contains("dekaf.consumer.partition.committed_offset");
+        await Assert.That(instrumentNames).Contains("dekaf.consumer.partition.leader_id");
         await Assert.That(instrumentNames).Contains("dekaf.consumer.fetch_buffer.used_bytes");
         await Assert.That(instrumentNames).Contains("dekaf.consumer.fetch_buffer.free_bytes");
         await Assert.That(instrumentNames).Contains("dekaf.consumer.fetch_buffer.depleted_percent");

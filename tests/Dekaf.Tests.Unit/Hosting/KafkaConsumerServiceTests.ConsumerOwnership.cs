@@ -326,7 +326,7 @@ public sealed partial class KafkaConsumerServiceTests
     {
         typeof(KafkaConsumer<string, string>)
             .GetMethod("PublishAssignmentSnapshotCore", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .Invoke(consumer, [reassigned]);
+            .Invoke(consumer, [reassigned, reassigned?.ToHashSet()]);
         if (drained is not null)
         {
             typeof(KafkaConsumer<string, string>)

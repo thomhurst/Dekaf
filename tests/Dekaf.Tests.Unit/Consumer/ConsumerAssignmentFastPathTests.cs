@@ -772,6 +772,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         OffsetCommitRequest commit = commits.Single();
         await Assert.That(commit.MemberId).IsEqualTo("member-1");
         await Assert.That(commit.Topics.Single().Partitions.Single().CommittedOffset).IsEqualTo(5L);
+        await Assert.That(consumer.ObservePartitionFetchStates().Single().CommittedOffset).IsEqualTo(5L);
     }
 
     [Test]
@@ -1196,6 +1197,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await consumer.EnsureAssignmentAsync(CancellationToken.None);
 
         var reassignedPartition = new TopicPartition("test-topic", 1);
+        PartitionFetchState previousFetchState = GetPartitionFetchStates(consumer)[reassignedPartition];
         PendingFetchData stalePendingFetch = CreateFetch(partition: 1, baseOffset: 0, value: "stale-pending");
         PendingFetchData stalePrefetch = CreateFetch(partition: 1, baseOffset: 1_999_999, value: "stale-prefetch");
         int staleFetchBufferEpoch = GetFetchBufferEpoch(consumer);
@@ -1222,6 +1224,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await WritePrefetchedItemsAsync(consumer, [stalePrefetch], staleFetchBufferEpoch);
 
         await Assert.That(consumer.Assignment).Contains(reassignedPartition);
+        await Assert.That(GetPartitionFetchStates(consumer)[reassignedPartition]).IsNotSameReferenceAs(previousFetchState);
         await Assert.That(GetFetchPositions(consumer)[reassignedPartition]).IsEqualTo(20L);
         await Assert.That(GetPrefetchBuffer(consumer).TryRead(out _)).IsFalse();
         await Assert.That(GetPrefetchedBytes(consumer)).IsEqualTo(0L);

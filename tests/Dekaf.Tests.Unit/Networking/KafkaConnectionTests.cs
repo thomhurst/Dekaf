@@ -1178,6 +1178,7 @@ public sealed partial class KafkaConnectionTests
             await Assert.That(connection.IsConnected).IsTrue();
             await Assert.That(GetPrivateField<int>(connection, "_receiveTimeoutExpired")).IsEqualTo(0);
 
+            UseLongReceiveTimeout(connection);
             buffered.Dispose();
 
             FetchResponse response = await sendTask.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
@@ -1968,6 +1969,16 @@ public sealed partial class KafkaConnectionTests
         }
 
         return (RemoteCertificateValidationCallback?)method.Invoke(connection, null);
+    }
+
+    /// <summary>
+    /// Lengthens the deadline that the end of an admission wait stamps. A request stays pending
+    /// until its continuation runs, so with a short timeout a busy thread pool can let the
+    /// receive timeout close the connection after the response has already arrived.
+    /// </summary>
+    private static void UseLongReceiveTimeout(KafkaConnection connection)
+    {
+        SetPrivateField(connection, "_receiveTimeoutStopwatchTicks", Stopwatch.Frequency * 60);
     }
 
     private static void InvokeReceiveTimeout(KafkaConnection connection)

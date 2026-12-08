@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using System.Runtime.CompilerServices;
+using Dekaf.Consumer;
 using Dekaf.Producer;
 
 namespace Dekaf.Diagnostics;
@@ -248,6 +249,90 @@ internal static class DekafMetrics
             observeValues: static () => ObserveConsumerFetchBuffers(static source => source.DepletedDuration()),
             unit: "s",
             description: "Total duration spent waiting for Fetch response memory.");
+
+    // Per-partition fetch state — same registry pattern as consumer lag, same tags.
+    private static readonly ConcurrentDictionary<Func<IEnumerable<PartitionFetchSnapshot>>, byte> s_consumerPartitionCallbacks = new();
+
+    internal static readonly ObservableGauge<long> ConsumerPartitionFetchState = PartitionGauge<long>(
+        "dekaf.consumer.partition.fetch_state", "1",
+        "Fetch state: 0 not started, 1 active, 2 paused, 3 resolving position, 4 waiting for leader, 5 validating epoch, 6 backing off after a failed fetch, 7 stopping.",
+        static snapshot => (long)snapshot.Status);
+
+    internal static readonly ObservableGauge<double> ConsumerPartitionTimeSinceLastFetch = PartitionGauge<double>(
+        "dekaf.consumer.partition.time_since_last_fetch", "s",
+        "Time since a fetch last returned records for the partition, or since its assignment when none has.",
+        static snapshot => snapshot.TimeSinceProgress.TotalSeconds);
+
+    internal static readonly ObservableGauge<long> ConsumerPartitionBufferedRecords = PartitionGauge<long>(
+        "dekaf.consumer.partition.buffered_records", "{record}",
+        "Fetched records of the partition that the consumer has not finished delivering.",
+        static snapshot => snapshot.BufferedRecords);
+
+    internal static readonly ObservableGauge<long> ConsumerPartitionBufferedBytes = PartitionGauge<long>(
+        "dekaf.consumer.partition.buffered_bytes", "By",
+        "Encoded record-batch bytes of the partition that the consumer has not finished delivering.",
+        static snapshot => snapshot.BufferedBytes);
+
+    internal static readonly ObservableGauge<long> ConsumerPartitionCommittedOffset = PartitionGauge<long>(
+        "dekaf.consumer.partition.committed_offset", "{offset}",
+        "Last committed offset of the partition known to this consumer.",
+        static snapshot => snapshot.CommittedOffset);
+
+    internal static readonly ObservableGauge<long> ConsumerPartitionLeaderId = PartitionGauge<long>(
+        "dekaf.consumer.partition.leader_id", "1",
+        "Broker ID of the partition leader, or -1 when no leader is available.",
+        static snapshot => snapshot.LeaderId);
+
+    /// <summary>
+    /// Registers a per-partition fetch state callback. Called from <c>KafkaConsumer</c> constructor.
+    /// </summary>
+    internal static void RegisterConsumerPartitionCallback(Func<IEnumerable<PartitionFetchSnapshot>> callback)
+    {
+        s_consumerPartitionCallbacks.TryAdd(callback, 0);
+    }
+
+    /// <summary>
+    /// Unregisters a per-partition fetch state callback. Called from <c>KafkaConsumer.DisposeAsync</c>.
+    /// </summary>
+    internal static void UnregisterConsumerPartitionCallback(Func<IEnumerable<PartitionFetchSnapshot>> callback)
+    {
+        s_consumerPartitionCallbacks.TryRemove(callback, out _);
+    }
+
+    private static ObservableGauge<T> PartitionGauge<T>(
+        string name, string unit, string description, Func<PartitionFetchSnapshot, T?> selector)
+        where T : struct
+    {
+        return DekafDiagnostics.Meter.CreateObservableGauge(
+            name, () => ObserveConsumerPartitions(selector), unit, description);
+    }
+
+    // A null value means the partition has nothing to report for that gauge. A consumer that
+    // throws (e.g. mid-disposal) is skipped, as in ObserveProducers.
+    private static List<Measurement<T>> ObserveConsumerPartitions<T>(Func<PartitionFetchSnapshot, T?> selector)
+        where T : struct
+    {
+        var measurements = new List<Measurement<T>>();
+        foreach ((Func<IEnumerable<PartitionFetchSnapshot>>? callback, _) in s_consumerPartitionCallbacks)
+        {
+            try
+            {
+                foreach (PartitionFetchSnapshot snapshot in callback())
+                {
+                    if (selector(snapshot) is { } value)
+                    {
+                        measurements.Add(new Measurement<T>(value, snapshot.Tags));
+                    }
+                }
+            }
+            catch
+            {
+                // Keep what the other consumers report.
+            }
+        }
+
+        return measurements;
+    }
 
     /// <summary>
     /// Registers a consumer lag observation callback. Called from <c>KafkaConsumer</c> constructor.
