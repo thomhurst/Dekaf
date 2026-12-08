@@ -1983,7 +1983,7 @@ public class MetadataManagerTests
         var manager = new MetadataManager(
             pool,
             ["localhost:9092"],
-            new MetadataOptions { MetadataRefreshInterval = TimeSpan.Zero });
+            new MetadataOptions { MetadataRefreshInterval = TimeSpan.FromMilliseconds(1) });
         SetMetadataApiVersion(manager);
         SetInstanceField(manager, "_initialized", true);
 
@@ -2015,7 +2015,7 @@ public class MetadataManagerTests
         var manager = new MetadataManager(
             pool,
             ["localhost:9092"],
-            new MetadataOptions { MetadataRefreshInterval = TimeSpan.Zero });
+            new MetadataOptions { MetadataRefreshInterval = TimeSpan.FromMilliseconds(1) });
         SetInstanceField(manager, "_initialized", true);
 
         Task loop = InvokeBackgroundRefreshLoop(manager, CancellationToken.None);

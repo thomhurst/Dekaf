@@ -314,6 +314,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
         MetadataOptions? options = null,
         ILogger<MetadataManager>? logger = null)
     {
+        options?.ValidateRefreshInterval();
         _connectionPool = connectionPool;
         _options = options ?? new MetadataOptions();
         if (connectionPool is IConnectionPoolDnsRouting { ResolveDnsThroughProxy: true })
@@ -2801,6 +2802,12 @@ public sealed class MetadataOptions
     /// Metadata is never considered stale - it refreshes periodically and swaps in silently.
     /// Default matches Confluent's metadata.max.age.ms (15 minutes).
     /// </summary>
+    /// <remarks>
+    /// When <see cref="EnableBackgroundRefresh"/> is true, must be at least one millisecond and at most
+    /// 4,294,967,294 milliseconds (about 49.7 days). The .NET Standard 2.0 build allows at most
+    /// 2,147,483,647 milliseconds (about 24.8 days). Client constructors throw
+    /// <see cref="ArgumentOutOfRangeException"/> for a value outside this range.
+    /// </remarks>
     public TimeSpan MetadataRefreshInterval
     {
         get; init;
@@ -2813,6 +2820,17 @@ public sealed class MetadataOptions
     {
         get; init;
     } = true;
+
+    /// <summary>
+    /// Client constructors call this before they create a connection pool, which starts a background timer.
+    /// </summary>
+    internal void ValidateRefreshInterval()
+    {
+        if (EnableBackgroundRefresh)
+        {
+            ConnectionOptionValidation.ValidateMetadataMaxAge(MetadataRefreshInterval, nameof(MetadataRefreshInterval));
+        }
+    }
 
     /// <summary>
     /// Whether topic metadata lookups ask the broker to auto-create missing topics.

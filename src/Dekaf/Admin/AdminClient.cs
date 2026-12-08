@@ -60,6 +60,7 @@ public sealed partial class AdminClient :
         TimeSpan metadataMaxAge = ConnectionOptionValidation.MetadataMaxAgeFromMilliseconds(
             options.MetadataMaxAgeMs,
             nameof(options.MetadataMaxAgeMs));
+        metadataOptions?.ValidateRefreshInterval();
         int reconnectBackoffMaxMs = ReconnectBackoffValidation.ResolveMaximumMilliseconds(
             options.ReconnectBackoffMs,
             options.ReconnectBackoffMaxMs,
