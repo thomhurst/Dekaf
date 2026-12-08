@@ -173,6 +173,7 @@ public sealed partial class InMemoryAdminClient :
             await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
+        KafkaException? failure = null;
         foreach (Guid topicId in ids)
         {
             await ApplyAdminFaultAsync(
@@ -180,8 +181,13 @@ public sealed partial class InMemoryAdminClient :
                 topic: _cluster.GetTopicName(topicId)).ConfigureAwait(false);
             if (!_cluster.DeleteTopic(topicId))
             {
-                throw new KafkaException(ErrorCode.UnknownTopicId, $"Topic ID '{topicId}' does not exist.");
+                failure ??= new KafkaException(ErrorCode.UnknownTopicId, $"Topic ID '{topicId}' does not exist.");
             }
+        }
+
+        if (failure is not null)
+        {
+            throw failure;
         }
     }
 
