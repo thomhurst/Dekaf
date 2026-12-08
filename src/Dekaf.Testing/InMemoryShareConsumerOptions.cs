@@ -63,11 +63,13 @@ public sealed class InMemoryShareConsumerOptions
     }
 
     /// <summary>
-    /// Models the group-level broker dead-letter queue (KIP-1191). When set, each rejected record is
-    /// written to this topic with the <see cref="Dekaf.Consumer.DeadLetter.ShareGroupDeadLetterHeaders"/>
-    /// context headers. As on the broker, the topic must already exist with the topic config
-    /// <c>errors.deadletterqueue.group.enable=true</c>; otherwise nothing is written. The in-memory
-    /// cluster dead-letters explicit rejects only; delivery-limit archival does not write a dead-letter record.
+    /// Models the group-level broker dead-letter queue (KIP-1191). When set, each record that is
+    /// rejected or that reaches <see cref="InMemoryKafkaClusterOptions.DeliveryCountLimit"/> is written to
+    /// this topic with the <see cref="Dekaf.Consumer.DeadLetter.ShareGroupDeadLetterHeaders"/> context headers.
+    /// The setting applies to every member of the group from the next subscription; null leaves the group's
+    /// setting unchanged. A record whose consumer left without releasing it is written when the group next
+    /// polls its partition. As on the broker, the topic must already exist with the topic config
+    /// <c>errors.deadletterqueue.group.enable=true</c>; otherwise nothing is written.
     /// </summary>
     public string? DeadLetterQueueTopic
     {
@@ -75,7 +77,7 @@ public sealed class InMemoryShareConsumerOptions
     }
 
     /// <summary>
-    /// True copies the rejected record's key and value into the dead-letter record; false writes a null
+    /// True copies the source record's key and value into the dead-letter record; false writes a null
     /// key and value. Like Kafka 4.4.0, the dead-letter record carries only the context headers.
     /// </summary>
     public bool DeadLetterQueueCopyRecord

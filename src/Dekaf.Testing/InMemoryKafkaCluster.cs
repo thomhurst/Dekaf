@@ -991,8 +991,10 @@ public sealed partial class InMemoryKafkaCluster
         PartitionState partition = topic.Partitions[topicPartition.Partition];
         Dictionary<long, ShareRecordState> records = GetShareRecordPartition(groupId, topicPartition, create: true)!;
         IsolationLevel isolationLevel = GetShareIsolationUnderLock(groupId);
-        foreach (InMemoryRecord candidate in partition.Records)
+        // Not foreach: a dead-letter write can append to this partition.
+        for (int index = 0; index < partition.Records.Count; index++)
         {
+            InMemoryRecord candidate = partition.Records[index];
             if (isolationLevel == IsolationLevel.ReadCommitted &&
                 candidate.Offset >= partition.FirstUnstableOffset)
             {
@@ -1021,6 +1023,7 @@ public sealed partial class InMemoryKafkaCluster
             {
                 candidateState.Registration = null;
                 candidateState.Archived = true;
+                AppendShareDeadLetterRecordUnderLock(groupId, candidate, candidateState.DeliveryCount, DeliveryLimitReason);
                 AdvanceShareStartOffsetUnderLock(groupId, topicPartition, records);
                 offset = Math.Max(offset, GetCommittedShareOffset(groupId, topicPartition) ?? offset);
                 continue;
@@ -1090,18 +1093,13 @@ public sealed partial class InMemoryKafkaCluster
         string memberId,
         ShareGroupMemberRegistration registration,
         InMemoryShareRecordCompletion[] records,
-        int recordCount,
-        Span<bool> deadLetterEligible = default)
+        int recordCount)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
         ArgumentException.ThrowIfNullOrWhiteSpace(memberId);
         ArgumentNullException.ThrowIfNull(records);
         ArgumentOutOfRangeException.ThrowIfNegative(recordCount);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(recordCount, records.Length);
-        if (!deadLetterEligible.IsEmpty)
-        {
-            ArgumentOutOfRangeException.ThrowIfGreaterThan(recordCount, deadLetterEligible.Length);
-        }
 
         lock (_gate)
         {
@@ -1109,14 +1107,7 @@ public sealed partial class InMemoryKafkaCluster
             for (int index = 0; index < recordCount; index++)
             {
                 InMemoryShareRecordCompletion record = records[index];
-                bool archived = CompleteShareRecordUnderLock(groupId, memberId, registration, record.Record, record.Type);
-                // Only the current lease's accepted Reject may write a dead-letter record.
-                if (!deadLetterEligible.IsEmpty)
-                {
-                    deadLetterEligible[index] = archived && record.Type == AcknowledgeType.Reject;
-                }
-
-                if (archived)
+                if (CompleteShareRecordUnderLock(groupId, memberId, registration, record.Record, record.Type))
                 {
                     (archivedPartitions ??= []).Add(new TopicPartition(record.Record.Topic, record.Record.Partition));
                 }
@@ -1163,6 +1154,15 @@ public sealed partial class InMemoryKafkaCluster
         state.Registration = null;
         state.Archived = type is AcknowledgeType.Accept or AcknowledgeType.Reject ||
                          state.DeliveryCount >= _options.DeliveryCountLimit;
+        if (state.Archived && type != AcknowledgeType.Accept)
+        {
+            AppendShareDeadLetterRecordUnderLock(
+                groupId,
+                record,
+                state.DeliveryCount,
+                type == AcknowledgeType.Reject ? RejectedReason : DeliveryLimitReason);
+        }
+
         return state.Archived;
     }
 
@@ -1605,6 +1605,7 @@ public sealed partial class InMemoryKafkaCluster
             _shareRecords.Remove(groupId);
             _shareGroupsWithMemberHistory.Remove(groupId);
             _shareOffsetResetOptions.Remove(groupId);
+            _shareDeadLetterQueueOptions.Remove(groupId);
             ForgetSharePollsOfMissingTopicsUnderLock(groupId);
             return ErrorCode.None;
         }
