@@ -6,7 +6,9 @@
 #
 # The script, not the agent, does the cheap deterministic work of each unit:
 #   1. Checks that the lock Redis answers. When it does not (for example Docker is
-#      down), it backs off without starting an agent.
+#      down), it backs off without starting an agent. Then it fast-forwards this checkout to
+#      origin/main, because agents run the scripts and read the instructions in it. When it
+#      cannot and those files differ from origin/main, the loop stops and says why.
 #   2. Runs the merged-worktree sweep and surveys open PRs and issues with `gh`. When
 #      the latest push CI run of any workflow on main failed, fixing main comes first.
 #   3. Includes draft PRs, which need review processing and promotion. Skips `needs-human`
@@ -965,6 +967,39 @@ function Invoke-Agent([string]$Prompt, [string]$Effort, [string]$Log) {
     return [pscustomobject]@{ ExitCode = $exitCode; Text = ($finalText -join "`n") }
 }
 
+# Fast-forwards a clean `main` checkout to origin/main. Returns why the loop must stop when
+# the checkout cannot move and its agent files differ from origin/main, otherwise nothing.
+# Throws when a retry can succeed: a failed fetch, or a merge that another copy raced.
+function Update-Checkout([string]$Path) {
+    $output = @(git -C $Path fetch --quiet origin main 2>&1)
+    if ($LASTEXITCODE -ne 0) { throw "git fetch failed: $($output -join ' ')" }
+
+    $branch = git -C $Path symbolic-ref --quiet --short HEAD
+    # Untracked files do not block a fast-forward, and Git refuses to overwrite them.
+    $changes = @(git -C $Path status --porcelain --untracked-files=no)
+    if ($LASTEXITCODE -ne 0) { throw "git status failed in $Path" }
+    $ahead = [int](git -C $Path rev-list --count origin/main..HEAD)
+    if ($LASTEXITCODE -ne 0) { throw "git rev-list failed in $Path" }
+
+    $blocker = if (-not $branch) { 'it has a detached HEAD' }
+    elseif ($branch -ne 'main') { "it is on branch $branch" }
+    elseif ($changes.Count -gt 0) { 'it has uncommitted changes' }
+    elseif ($ahead -gt 0) { "main has $ahead local commit(s)" }
+    $mergeError = ''
+    if (-not $blocker) {
+        $output = @(git -C $Path merge --ff-only --quiet origin/main 2>&1)
+        if ($LASTEXITCODE -eq 0) { return }
+        $mergeError = $output -join ' '
+    }
+
+    # Compares the working tree, so uncommitted edits count as a difference.
+    $stale = @(git -C $Path diff --name-only origin/main -- scripts .agents .claude AGENTS.md)
+    if ($LASTEXITCODE -ne 0) { throw "git diff failed in $Path" }
+    if ($stale.Count -eq 0) { return }
+    if ($mergeError) { throw "git merge --ff-only origin/main failed: $mergeError" }
+    return "cannot fast-forward $Path to origin/main because $blocker, and these agent files differ from origin/main: $($stale -join ', ')"
+}
+
 function Wait-Backoff([string]$Reason) {
     $seconds = [Math]::Max(60, [Math]::Min($IdleSeconds, 300))
     Write-Host "issue-pr-loop: $Reason; retrying in $seconds s"
@@ -1029,6 +1064,7 @@ $sinceTriage = 0
 # Item numbers that a deferral named as open blockers; the next survey ranks them first.
 $script:promoted = [Collections.Generic.HashSet[int]]::new()
 $script:lastIssues = $null
+$stopReason = $null
 while (-not (Test-StopRequested $stopFile $startedUtc)) {
     if ($MaxUnits -gt 0 -and $units -ge $MaxUnits) { break }
 
@@ -1042,6 +1078,13 @@ while (-not (Test-StopRequested $stopFile $startedUtc)) {
         Wait-Backoff "lock Redis unavailable (exit $($ping.ExitCode): $($ping.Output))"
         continue
     }
+
+    try { $stopReason = Update-Checkout $repo }
+    catch {
+        Wait-Backoff "checkout update failed: $($_.Exception.Message)"
+        continue
+    }
+    if ($stopReason) { break }
 
     $sweep = @(& pwsh -NoProfile -WorkingDirectory $repo -File $sweepScript 2>&1 | ForEach-Object { $_.ToString() })
     $sweep | Set-Content -LiteralPath (Join-Path $LogDirectory "$runId.sweep.log")
@@ -1167,4 +1210,5 @@ while (-not (Test-StopRequested $stopFile $startedUtc)) {
 }
 
 Remove-Item -Path "Env:$ownerVariable" -ErrorAction SilentlyContinue
-Write-Host "issue-pr-loop: stopped after $units unit(s)"
+Write-Host "issue-pr-loop: stopped after $units unit(s)$(if ($stopReason) { ": $stopReason" })"
+if ($stopReason) { exit 1 }
