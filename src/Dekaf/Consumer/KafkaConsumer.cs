@@ -2533,6 +2533,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         TimeSpan metadataMaxAge = ConnectionOptionValidation.MetadataMaxAgeFromMilliseconds(
             options.MetadataMaxAgeMs,
             nameof(options.MetadataMaxAgeMs));
+        metadataOptions?.ValidateRefreshInterval();
         var telemetryMetricCollector = new ClientTelemetryMetricCollector(ClientTelemetryClientRole.Consumer);
         var fetchBufferMemoryPool = new FetchBufferMemoryPool(options.FetchBufferMemoryBytes);
         var connectionPool = new ConnectionPool(

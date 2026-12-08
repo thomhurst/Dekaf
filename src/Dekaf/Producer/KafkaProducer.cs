@@ -596,6 +596,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             ArgumentException.ThrowIfNullOrWhiteSpace(options.TransactionalId);
         }
 
+        metadataOptions?.ValidateRefreshInterval();
         int reconnectBackoffMaxMs = ReconnectBackoffValidation.ResolveMaximumMilliseconds(
             options.ReconnectBackoffMs,
             options.ReconnectBackoffMaxMs,
