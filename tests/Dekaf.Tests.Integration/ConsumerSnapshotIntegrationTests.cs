@@ -380,6 +380,55 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
             .Throws<InvalidOperationException>();
     }
 
+    [Test]
+    [Arguments(1, 1)]
+    [Arguments(1, 10)]
+    [Arguments(3, 1)]
+    [Arguments(3, 10)]
+    public async Task ConsumeSnapshotAsync_ReadAfterCloseThrowsObjectDisposedException(
+        int recordCount,
+        int queuedMinMessages)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        await ProduceRangeAsync(topic, partition: 0, count: recordCount).ConfigureAwait(false);
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(queuedMinMessages).ConfigureAwait(false);
+        consumer.Partitions.Assign(new TopicPartition(topic, 0));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync(timeout.Token).GetAsyncEnumerator();
+        await Assert.That(await snapshot.MoveNextAsync()).IsTrue();
+
+        await consumer.CloseAsync(timeout.Token).ConfigureAwait(false);
+
+        await Assert.That(async () => await snapshot.MoveNextAsync().AsTask())
+            .Throws<ObjectDisposedException>();
+    }
+
+    [Test]
+    public async Task ConsumeSnapshotAsync_CloseDuringAsyncDeserializationThrowsObjectDisposedException()
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        await ProduceRangeAsync(topic, partition: 0, count: 1).ConfigureAwait(false);
+        var deserializer = new BlockingAsyncDeserializer(blockOnCall: 1);
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithQueuedMinMessages(1)
+            .WithValueDeserializer(deserializer)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync().ConfigureAwait(false);
+        consumer.Partitions.Assign(new TopicPartition(topic, 0));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync(timeout.Token).GetAsyncEnumerator();
+        Task<bool> moveNext = snapshot.MoveNextAsync().AsTask();
+        await deserializer.WaitUntilBlockedAsync(timeout.Token).ConfigureAwait(false);
+
+        await consumer.CloseAsync(timeout.Token).ConfigureAwait(false);
+        deserializer.Release();
+
+        await Assert.That(async () => await moveNext.ConfigureAwait(false))
+            .Throws<ObjectDisposedException>();
+    }
+
     private async ValueTask<IKafkaConsumer<string, string>> CreateConsumerAsync(
         int queuedMinMessages,
         IsolationLevel isolationLevel = IsolationLevel.ReadUncommitted,

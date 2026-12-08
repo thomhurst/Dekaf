@@ -48,7 +48,7 @@ public sealed class SnapshotConsumptionTests
     }
 
     [Test]
-    public async Task SnapshotState_AssignmentChangeThrows()
+    public async Task SnapshotState_AssignmentChangeIsDetected()
     {
         var assignment = new HashSet<TopicPartition> { s_partition0 };
         var paused = new HashSet<TopicPartition>();
@@ -57,14 +57,15 @@ public sealed class SnapshotConsumptionTests
             [s_partition0] = 10
         }, assignment, paused);
 
-        await Assert.That(() => state.ThrowIfConsumerStateChanged(
+        await Assert.That(state.HasConsumerStateChanged(assignment, paused)).IsFalse();
+        await Assert.That(state.HasConsumerStateChanged(
                 new HashSet<TopicPartition> { s_partition1 },
                 paused))
-            .Throws<InvalidOperationException>();
+            .IsTrue();
     }
 
     [Test]
-    public async Task SnapshotState_ExplicitInvalidationThrows()
+    public async Task SnapshotState_ExplicitInvalidationIsDetected()
     {
         var assignment = new HashSet<TopicPartition> { s_partition0 };
         var paused = new HashSet<TopicPartition>();
@@ -75,8 +76,7 @@ public sealed class SnapshotConsumptionTests
 
         state.InvalidateConsumerState();
 
-        await Assert.That(() => state.ThrowIfConsumerStateChanged(assignment, paused))
-            .Throws<InvalidOperationException>();
+        await Assert.That(state.HasConsumerStateChanged(assignment, paused)).IsTrue();
     }
 
     [Test]

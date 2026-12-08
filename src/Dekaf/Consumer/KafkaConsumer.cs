@@ -1589,16 +1589,13 @@ internal sealed class SnapshotConsumeState
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void ThrowIfConsumerStateChanged(
+    public bool HasConsumerStateChanged(
         TopicPartitionSet assignment,
         TopicPartitionSet paused)
     {
-        if (Volatile.Read(ref _consumerStateInvalidated) != 0
+        return Volatile.Read(ref _consumerStateInvalidated) != 0
             || !ReferenceEquals(_assignment, assignment)
-            || !ReferenceEquals(_paused, paused))
-        {
-            throw new SnapshotStateChangedException();
-        }
+            || !ReferenceEquals(_paused, paused);
     }
 }
 
@@ -4302,14 +4299,25 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ThrowIfSnapshotStateChanged(SnapshotConsumeState snapshot)
     {
-        snapshot.ThrowIfConsumerStateChanged(_assignmentSnapshot, _pausedSnapshot);
-
-        ConsumerCoordinator? coordinator = _coordinator;
-        if (coordinator is not null &&
-            coordinator.AssignmentVersion != Volatile.Read(ref _lastCoordinatorAssignmentVersion))
+        if (HasSnapshotStateChanged(snapshot))
         {
+            // Close clears the assignment, so a snapshot read after it ends here.
+            ThrowIfClosed();
             throw new SnapshotStateChangedException();
         }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool HasSnapshotStateChanged(SnapshotConsumeState snapshot)
+    {
+        if (snapshot.HasConsumerStateChanged(_assignmentSnapshot, _pausedSnapshot))
+        {
+            return true;
+        }
+
+        ConsumerCoordinator? coordinator = _coordinator;
+        return coordinator is not null &&
+            coordinator.AssignmentVersion != Volatile.Read(ref _lastCoordinatorAssignmentVersion);
     }
 
 #pragma warning disable CS8424 // Preserve shipped metadata; the returned async-iterator core performs token merging.
@@ -4910,6 +4918,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         }
                         catch (SnapshotStateChangedException)
                         {
+                            ThrowIfClosed();
                             throw;
                         }
                         catch (Exception ex) when (!readingProtocolData)
@@ -7050,7 +7059,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 try
                 {
-                    ThrowIfSnapshotStateChanged(snapshot);
+                    if (HasSnapshotStateChanged(snapshot))
+                    {
+                        // The caller checks for a close. An ObjectDisposedException from here would be
+                        // handled as a failed delivery.
+                        throw new SnapshotStateChangedException();
+                    }
+
                     TrackConsumedPosition(pending, offset, messageBytes);
                     return RecordIterationStatus.Continue;
                 }
