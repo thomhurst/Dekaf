@@ -128,6 +128,46 @@ public sealed class InMemoryPartitionExpansionTests
     }
 
     [Test]
+    [Arguments("orders", 3, ErrorCode.InvalidPartitions)]
+    [Arguments("orders", 2, ErrorCode.InvalidPartitions)]
+    [Arguments("missing", 2, ErrorCode.UnknownTopicOrPartition)]
+    public async Task CountOnlyExpansion_RejectsInvalidTopicAndChangesNothing(string topic, int total, ErrorCode expected)
+    {
+        var cluster = new InMemoryKafkaCluster(new InMemoryKafkaClusterOptions { AutoCreateTopics = true });
+        cluster.CreateTopic("orders", partitionCount: 3);
+        await using var admin = new InMemoryAdminClient(cluster);
+
+        KafkaException? error = await Assert.ThrowsAsync<KafkaException>(() => admin.CreatePartitionsAsync(
+            new Dictionary<string, int> { [topic] = total }).AsTask());
+
+        await Assert.That(error!.ErrorCode).IsEqualTo(expected);
+        await Assert.That(await admin.ListTopicsAsync()).Count().IsEqualTo(1);
+        await Assert.That(cluster.DescribeTopics(["orders"])["orders"].Partitions.Count).IsEqualTo(3);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task RejectedTopic_DoesNotStopValidTopics(bool countOnly)
+    {
+        var cluster = new InMemoryKafkaCluster();
+        cluster.CreateTopic("orders");
+        await using var admin = new InMemoryAdminClient(cluster);
+        IAdminClient client = admin;
+
+        KafkaException? error = await Assert.ThrowsAsync<KafkaException>(() => (countOnly
+            ? client.CreatePartitionsAsync(new Dictionary<string, int> { ["missing"] = 2, ["orders"] = 2 })
+            : client.CreatePartitionsAsync(new Dictionary<string, NewPartitions>
+            {
+                ["missing"] = new() { TotalCount = 2 },
+                ["orders"] = new() { TotalCount = 2 }
+            })).AsTask());
+
+        await Assert.That(error!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
+        await Assert.That(cluster.DescribeTopics(["orders"])["orders"].Partitions.Count).IsEqualTo(2);
+    }
+
+    [Test]
     [Arguments(0, 30000)]
     [Arguments(2, -1)]
     public async Task InvalidCountOrTimeout_PreservesFault(int total, int timeoutMs)

@@ -1,6 +1,8 @@
 using Dekaf.Admin;
 using Dekaf.Consumer;
+using Dekaf.Errors;
 using Dekaf.Producer;
+using Dekaf.Protocol;
 
 namespace Dekaf.Tests.Integration;
 
@@ -376,6 +378,70 @@ public class DeleteRecordsTests(KafkaTestContainer kafka) : KafkaIntegrationTest
         await Assert.That(highOffsets[tp0].Offset).IsEqualTo(10);
         await Assert.That(highOffsets[tp1].Offset).IsEqualTo(8);
         await Assert.That(highOffsets[tp2].Offset).IsEqualTo(6);
+    }
+
+    #endregion
+
+    #region DeleteRecords Offset Validation
+
+    [Test]
+    public async Task DeleteRecordsAsync_MinusOne_DeletesToHighWatermark()
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        await ProduceMessagesAsync(topic, 5).ConfigureAwait(false);
+        await using IAdminClient admin = CreateAdminClient();
+        var partition = new TopicPartition(topic, 0);
+
+        IReadOnlyDictionary<TopicPartition, long> result = await admin.DeleteRecordsAsync(
+            new Dictionary<TopicPartition, long> { [partition] = -1 }).ConfigureAwait(false);
+
+        await Assert.That(result[partition]).IsEqualTo(5);
+
+        // An offset below the log start is accepted and deletes nothing.
+        result = await admin.DeleteRecordsAsync(
+            new Dictionary<TopicPartition, long> { [partition] = 2 }).ConfigureAwait(false);
+        await Assert.That(result[partition]).IsEqualTo(5);
+    }
+
+    [Test]
+    [Arguments(-2L)]
+    [Arguments(100L)]
+    public async Task DeleteRecordsAsync_OffsetOutOfRange_DeletesOnlyFromValidPartitions(long offset)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2).ConfigureAwait(false);
+        await ProduceMessagesAsync(topic, 5, partition: 0).ConfigureAwait(false);
+        await ProduceMessagesAsync(topic, 5, partition: 1).ConfigureAwait(false);
+        await using IAdminClient admin = CreateAdminClient();
+        var invalid = new TopicPartition(topic, 0);
+        var valid = new TopicPartition(topic, 1);
+
+        KafkaException? error = await Assert.ThrowsAsync<KafkaException>(async () => await admin.DeleteRecordsAsync(
+            new Dictionary<TopicPartition, long> { [invalid] = offset, [valid] = 3 }));
+
+        await Assert.That(error!.ErrorCode).IsEqualTo(ErrorCode.OffsetOutOfRange);
+
+        // Offset 0 is at or below the log start, so the result is the current log start of each partition.
+        IReadOnlyDictionary<TopicPartition, long> logStarts = await admin.DeleteRecordsAsync(
+            new Dictionary<TopicPartition, long> { [invalid] = 0, [valid] = 0 }).ConfigureAwait(false);
+        await Assert.That(logStarts[invalid]).IsEqualTo(0);
+        await Assert.That(logStarts[valid]).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task DeleteRecordsAsync_MissingPartition_DeletesNothing()
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        await ProduceMessagesAsync(topic, 5).ConfigureAwait(false);
+        await using IAdminClient admin = CreateAdminClient();
+        var existing = new TopicPartition(topic, 0);
+
+        KafkaException? error = await Assert.ThrowsAsync<KafkaException>(async () => await admin.DeleteRecordsAsync(
+            new Dictionary<TopicPartition, long> { [existing] = 3, [new TopicPartition(topic, 7)] = 0 }));
+
+        await Assert.That(error!.ErrorCode).IsEqualTo(ErrorCode.LeaderNotAvailable);
+        IReadOnlyDictionary<TopicPartition, long> logStart = await admin.DeleteRecordsAsync(
+            new Dictionary<TopicPartition, long> { [existing] = 0 }).ConfigureAwait(false);
+        await Assert.That(logStart[existing]).IsEqualTo(0);
     }
 
     #endregion
