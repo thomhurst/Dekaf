@@ -17,8 +17,14 @@ public sealed class AwsMskIamConfig
 
     /// <summary>
     /// AWS profile name to use from shared AWS credentials/config files.
-    /// When null, AWS_PROFILE or the default profile is used.
     /// </summary>
+    /// <remarks>
+    /// When set, credentials come only from this profile, even when environment variables or web identity are configured.
+    /// Authentication fails if the profile is missing or has no access key.
+    /// When null or blank, the default credential chain is used: environment variables, web identity, the AWS_PROFILE or
+    /// default profile, container credentials, then EC2 instance metadata.
+    /// Ignored when <see cref="CredentialsProvider"/> or <see cref="CredentialsProviderFunc"/> is set.
+    /// </remarks>
     public string? ProfileName
     {
         get; init;
