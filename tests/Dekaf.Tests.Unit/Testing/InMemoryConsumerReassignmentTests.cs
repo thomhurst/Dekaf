@@ -7,16 +7,12 @@ namespace Dekaf.Tests.Unit.Testing;
 public sealed class InMemoryConsumerReassignmentTests
 {
     [Test]
-    [Arguments(OffsetCommitMode.Auto, false, false)]
-    [Arguments(OffsetCommitMode.Auto, true, false)]
-    [Arguments(OffsetCommitMode.Manual, false, false)]
-    [Arguments(OffsetCommitMode.Manual, true, false)]
-    [Arguments(OffsetCommitMode.Auto, false, true)]
-    [Arguments(OffsetCommitMode.Auto, true, true)]
-    [Arguments(OffsetCommitMode.Manual, false, true)]
-    [Arguments(OffsetCommitMode.Manual, true, true)]
+    [Arguments(OffsetCommitMode.Auto, false)]
+    [Arguments(OffsetCommitMode.Auto, true)]
+    [Arguments(OffsetCommitMode.Manual, false)]
+    [Arguments(OffsetCommitMode.Manual, true)]
     public async Task Reassignment_ResumesAtNewOwnersCommitWithoutRegressingOffsets(
-        OffsetCommitMode mode, bool observeRevocation, bool manualAssignment)
+        OffsetCommitMode mode, bool observeRevocation)
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("topic", 2);
@@ -25,14 +21,7 @@ public sealed class InMemoryConsumerReassignmentTests
         await Produce(producer, 1, "second");
         await Produce(producer, 1, "third");
         await using InMemoryConsumer<string, string> first = CreateConsumer(cluster, "a", mode);
-        if (manualAssignment)
-        {
-            first.Assign(new TopicPartition("topic", 0), new TopicPartition("topic", 1));
-        }
-        else
-        {
-            first.Subscribe("topic");
-        }
+        first.Subscribe("topic");
 
         await Assert.That((await first.ConsumeOneAsync(TimeSpan.Zero))!.Value.Offset).IsEqualTo(0);
         await first.CommitAsync();
@@ -41,14 +30,7 @@ public sealed class InMemoryConsumerReassignmentTests
         var moved = new TopicPartition("topic", 1);
         first.Pause(moved);
         await using InMemoryConsumer<string, string> second = CreateConsumer(cluster, "b", mode);
-        if (manualAssignment)
-        {
-            second.Assign(new TopicPartition("topic", 0), new TopicPartition("topic", 1));
-        }
-        else
-        {
-            second.Subscribe("topic");
-        }
+        second.Subscribe("topic");
 
         if (observeRevocation)
         {
@@ -59,14 +41,7 @@ public sealed class InMemoryConsumerReassignmentTests
 
         await Assert.That((await second.ConsumeOneAsync(TimeSpan.Zero))!.Value.Offset).IsEqualTo(1);
         await second.CommitAsync();
-        if (manualAssignment)
-        {
-            second.Unassign();
-        }
-        else
-        {
-            second.Unsubscribe();
-        }
+        second.Unsubscribe();
 
         // No Assignment read here: consumption must discover even an unobserved loss and regain.
         await Produce(producer, 0, "unrelated");
@@ -79,12 +54,9 @@ public sealed class InMemoryConsumerReassignmentTests
     }
 
     [Test]
-    [Arguments(false, false)]
-    [Arguments(false, true)]
-    [Arguments(true, false)]
-    [Arguments(true, true)]
-    public async Task IncrementalAssign_AfterReassignment_PreservesRequestedOffset(
-        bool manualAssignment, bool observeRevocation)
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task IncrementalAssign_AfterReassignment_PreservesRequestedOffset(bool observeRevocation)
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("topic", 2);
@@ -96,14 +68,7 @@ public sealed class InMemoryConsumerReassignmentTests
 
         var moved = new TopicPartition("topic", 1);
         await using InMemoryConsumer<string, string> first = CreateConsumer(cluster, "a", OffsetCommitMode.Manual);
-        if (manualAssignment)
-        {
-            first.Assign(new TopicPartition("topic", 0), moved);
-        }
-        else
-        {
-            first.Subscribe("topic");
-        }
+        first.Subscribe("topic");
 
         _ = await first.ConsumeOneAsync(TimeSpan.Zero);
         first.StoreOffset(new TopicPartitionOffset("topic", 1, 1));
@@ -129,28 +94,18 @@ public sealed class InMemoryConsumerReassignmentTests
     }
 
     [Test]
-    [Arguments("Seek", false, false)]
-    [Arguments("Seek", false, true)]
-    [Arguments("Seek", true, false)]
-    [Arguments("Seek", true, true)]
-    [Arguments("SeekToBeginning", false, false)]
-    [Arguments("SeekToBeginning", false, true)]
-    [Arguments("SeekToBeginning", true, false)]
-    [Arguments("SeekToBeginning", true, true)]
-    [Arguments("SeekToEnd", false, false)]
-    [Arguments("SeekToEnd", false, true)]
-    [Arguments("SeekToEnd", true, false)]
-    [Arguments("SeekToEnd", true, true)]
-    [Arguments("SeekAllToBeginning", false, false)]
-    [Arguments("SeekAllToBeginning", false, true)]
-    [Arguments("SeekAllToBeginning", true, false)]
-    [Arguments("SeekAllToBeginning", true, true)]
-    [Arguments("SeekAllToEnd", false, false)]
-    [Arguments("SeekAllToEnd", false, true)]
-    [Arguments("SeekAllToEnd", true, false)]
-    [Arguments("SeekAllToEnd", true, true)]
+    [Arguments("Seek", false)]
+    [Arguments("Seek", true)]
+    [Arguments("SeekToBeginning", false)]
+    [Arguments("SeekToBeginning", true)]
+    [Arguments("SeekToEnd", false)]
+    [Arguments("SeekToEnd", true)]
+    [Arguments("SeekAllToBeginning", false)]
+    [Arguments("SeekAllToBeginning", true)]
+    [Arguments("SeekAllToEnd", false)]
+    [Arguments("SeekAllToEnd", true)]
     public async Task Seek_AfterReassignment_PreservesRequestedPosition(
-        string method, bool manualAssignment, bool observeRevocation)
+        string method, bool observeRevocation)
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("topic", 2);
@@ -162,14 +117,7 @@ public sealed class InMemoryConsumerReassignmentTests
 
         var moved = new TopicPartition("topic", 1);
         await using InMemoryConsumer<string, string> first = CreateConsumer(cluster, "a", OffsetCommitMode.Manual);
-        if (manualAssignment)
-        {
-            first.Assign(new TopicPartition("topic", 0), moved);
-        }
-        else
-        {
-            first.Subscribe("topic");
-        }
+        first.Subscribe("topic");
 
         _ = await first.ConsumeOneAsync(TimeSpan.Zero);
         first.Pause(moved);
@@ -221,16 +169,12 @@ public sealed class InMemoryConsumerReassignmentTests
     }
 
     [Test]
-    [Arguments(false, false, false)]
-    [Arguments(false, true, false)]
-    [Arguments(true, false, false)]
-    [Arguments(true, true, false)]
-    [Arguments(false, false, true)]
-    [Arguments(false, true, true)]
-    [Arguments(true, false, true)]
-    [Arguments(true, true, true)]
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    [Arguments(true, true)]
     public async Task Pause_AfterReassignment_PreservesRequestedPause(
-        bool manualAssignment, bool observeRevocation, bool pendingCommit)
+        bool observeRevocation, bool pendingCommit)
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("topic", 2);
@@ -239,14 +183,7 @@ public sealed class InMemoryConsumerReassignmentTests
         await Produce(producer, 1, "second");
         var moved = new TopicPartition("topic", 1);
         await using InMemoryConsumer<string, string> first = CreateConsumer(cluster, "a", pendingCommit ? OffsetCommitMode.Auto : OffsetCommitMode.Manual);
-        if (manualAssignment)
-        {
-            first.Assign(new TopicPartition("topic", 0), moved);
-        }
-        else
-        {
-            first.Subscribe("topic");
-        }
+        first.Subscribe("topic");
 
         KafkaFaultBarrier? barrier = pendingCommit
             ? cluster.FaultPlan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: "group"))

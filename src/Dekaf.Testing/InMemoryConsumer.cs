@@ -596,7 +596,6 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             _paused.Clear();
             _positions.Clear();
             MarkAllRepositionedUnderLock();
-            _assignmentOwnership = new Dictionary<TopicPartition, int>();
             _storedOffsets.Clear();
             _storedOffsetsVersion++;
             ClearInDoubtRecordUnderLock();
@@ -1666,18 +1665,17 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         {
             ThrowIfAutoCommitAdvancementPendingUnderLock();
             ObserveListenerMembershipLossUnderLock();
-            // Reconcile any unseen handoff first, so a partition lost and regained does not keep old state.
-            IReadOnlySet<TopicPartition>? retainable = _subscriptionTopologyVersion < 0
-                ? GetCurrentAssignmentUnderLock()
-                : null;
+            IReadOnlySet<TopicPartition>? retainable = _subscriptionTopologyVersion < 0 ? _assignment : null;
             _subscriptionPattern = null;
             _subscriptionRegex = null;
             _topicFilter = null;
             _subscriptionTopologyVersion = -1;
             _subscriptionTopicIds.Clear();
             _subscription.Clear();
+            UnregisterConsumerGroupMemberUnderLock();
             ReplaceAssignment(partitions, retainable: retainable);
-            RegisterConsumerGroupMemberUnderLock();
+            // A consume call that is waiting for records must read from the new assignment.
+            _cluster.SignalRecordsChanged();
         }
     }
 
@@ -1701,7 +1699,6 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             _paused.Clear();
             _positions.Clear();
             MarkAllRepositionedUnderLock();
-            _assignmentOwnership = new Dictionary<TopicPartition, int>();
             _storedOffsets.Clear();
             _storedOffsetsVersion++;
             ClearInDoubtRecordUnderLock();
@@ -1719,7 +1716,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         {
             ThrowIfAutoCommitAdvancementPendingUnderLock();
             // Reconcile any unseen handoff before explicit offsets replace the old positions.
-            _ = GetCurrentAssignmentUnderLock();
+            IReadOnlySet<TopicPartition> current = GetCurrentAssignmentUnderLock();
             ObserveListenerMembershipLossUnderLock();
             // The listener's revocation commit still sees the subscribed partitions' offsets.
             foreach (TopicPartition partition in _listenerAssignment)
@@ -1729,12 +1726,19 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             // Manual assignment replaces any subscription, as KafkaConsumer.IncrementalAssign does,
             // even for an empty enumerable, so ending one must also reach the listener.
             bool changed = _subscriptionTopologyVersion >= 0;
+            if (changed)
+            {
+                // Keep only the partitions the group gave this member, not all of the subscribed ones.
+                _assignment.IntersectWith(current);
+            }
+
             _subscriptionPattern = null;
             _subscriptionRegex = null;
             _topicFilter = null;
             _subscriptionTopologyVersion = -1;
             _subscriptionTopicIds.Clear();
             _subscription.Clear();
+            UnregisterConsumerGroupMemberUnderLock();
             foreach (TopicPartitionOffset offset in partitions)
             {
                 changed = true;
@@ -1755,9 +1759,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             {
                 EnsureCommitOffsetCapacity(_assignment.Count);
                 _consumerStateVersion++;
+                _cluster.SignalRecordsChanged();
             }
-
-            RegisterConsumerGroupMemberUnderLock();
         }
     }
 
@@ -1796,8 +1799,6 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             {
                 _consumerStateVersion++;
             }
-
-            RegisterConsumerGroupMemberUnderLock();
         }
     }
 
@@ -2894,11 +2895,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         }
 
         _storedOffsetsVersion++;
-        if (retainable is null)
-        {
-            _assignmentOwnership = new Dictionary<TopicPartition, int>();
-        }
-
+        _assignmentOwnership = new Dictionary<TopicPartition, int>();
         ClearInDoubtRecordUnderLock();
 
         foreach ((TopicPartition partition, long position) in nextPositions)
@@ -3814,9 +3811,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         int storedOffsetsVersion = requiresStoredOffset
             ? Volatile.Read(ref _storedOffsetsVersion)
             : -1;
-        int consumerGroupGeneration = _groupId is null
-            ? -1
-            : _cluster.GetConsumerGroupGeneration(_groupId);
+        int consumerGroupGeneration = GetObservedConsumerGroupGeneration();
         if (expectedConsumerStateVersion >= 0)
         {
             ThrowIfDisposed();
@@ -3888,9 +3883,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         RefreshSubscriptionUnderLock();
         while (true)
         {
-            consumerGroupGeneration = _groupId is null
-                ? -1
-                : _cluster.GetConsumerGroupGeneration(_groupId);
+            consumerGroupGeneration = GetObservedConsumerGroupGeneration();
             if (_potentialFaultAssignment is not null &&
                 _potentialFaultAssignmentConsumerStateVersion == _consumerStateVersion &&
                 _potentialFaultAssignmentConsumerGroupGeneration == consumerGroupGeneration)
@@ -3997,6 +3990,14 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         _storedOffsetsVersion++;
     }
 
+    // Rebalances of the group do not affect a manually assigned consumer, because it is not a member.
+    private int GetObservedConsumerGroupGeneration()
+    {
+        return _groupId is null || Volatile.Read(ref _subscriptionTopologyVersion) < 0
+            ? -1
+            : _cluster.GetConsumerGroupGeneration(_groupId);
+    }
+
     private IReadOnlySet<TopicPartition> GetCurrentAssignmentUnderLock()
     {
         return GetCurrentAssignmentUnderLock(out _);
@@ -4038,7 +4039,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     private IReadOnlySet<TopicPartition> GetCurrentAssignmentUnderLock(out int consumerGroupGeneration)
     {
         RefreshSubscriptionUnderLock();
-        if (_groupId is null || _memberId is null)
+        // The group assigns partitions only to subscribed consumers.
+        if (_groupId is null || _memberId is null || _subscriptionTopologyVersion < 0)
         {
             consumerGroupGeneration = -1;
             return _assignment;
@@ -4063,20 +4065,13 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             if (!_assignmentOwnership.TryGetValue(partition, out int previousOwnership) ||
                 previousOwnership != ownership[partition] || !_positions.ContainsKey(partition))
             {
-                // Manual assignment may supply an explicit position before registration.
-                addedPositions[partition] = _subscriptionTopologyVersion < 0 &&
-                                            !_assignmentOwnership.ContainsKey(partition) &&
-                                            _positions.TryGetValue(partition, out long position)
-                    ? position
-                    : GetStartOffset(partition);
+                addedPositions[partition] = GetStartOffset(partition);
             }
         }
 
         foreach (TopicPartition partition in _positions.Keys.ToArray())
         {
-            if (!current.Contains(partition) ||
-                addedPositions.ContainsKey(partition) &&
-                (_subscriptionTopologyVersion >= 0 || _assignmentOwnership.ContainsKey(partition)))
+            if (!current.Contains(partition) || addedPositions.ContainsKey(partition))
             {
                 RevokePartitionUnderLock(partition);
             }
@@ -4710,6 +4705,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             _consumerGroupRegistrationId);
         _consumerGroupGeneration = -1;
         _consumerGroupRegistrationId = 0;
+        _assignmentOwnership = new Dictionary<TopicPartition, int>();
     }
 
     private void ApplyGroupTransitionFaults()

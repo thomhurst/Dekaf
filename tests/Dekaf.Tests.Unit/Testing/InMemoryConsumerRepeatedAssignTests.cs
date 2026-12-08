@@ -190,7 +190,7 @@ public sealed class InMemoryConsumerRepeatedAssignTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
-    public async Task RepeatedAssignment_AfterAnotherMemberOwnedThePartition_UsesItsCommit(bool incremental)
+    public async Task RepeatedAssignment_AfterAnotherConsumerUsedThePartition_KeepsState(bool incremental)
     {
         InMemoryKafkaCluster cluster = await CreateClusterAsync();
         await using InMemoryConsumer<string, string> consumer = CreateConsumer(
@@ -205,7 +205,6 @@ public sealed class InMemoryConsumerRepeatedAssignTests
         await other.CommitAsync([new TopicPartitionOffset(Topic, 1, 2)]);
         other.Unassign();
 
-        // The consumer has not observed the loss yet.
         if (incremental)
         {
             consumer.IncrementalAssign([new TopicPartitionOffset(Topic, 1, -1)]);
@@ -215,10 +214,10 @@ public sealed class InMemoryConsumerRepeatedAssignTests
             consumer.Assign(s_first, s_second);
         }
 
-        await Assert.That(consumer.GetPosition(s_second)).IsEqualTo(2);
-        await Assert.That(consumer.Paused).IsEmpty();
+        await Assert.That(consumer.GetPosition(s_second)).IsEqualTo(0);
+        await Assert.That(consumer.Paused.Contains(s_second)).IsTrue();
         await consumer.CommitAsync();
-        await Assert.That(cluster.GetCommittedOffset(Group, s_second)).IsEqualTo(2);
+        await Assert.That(cluster.GetCommittedOffset(Group, s_second)).IsEqualTo(1);
     }
 
     private static async Task<InMemoryKafkaCluster> CreateClusterAsync()

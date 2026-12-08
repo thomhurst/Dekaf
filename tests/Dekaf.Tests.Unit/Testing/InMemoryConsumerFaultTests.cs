@@ -548,7 +548,7 @@ public sealed class InMemoryConsumerFaultTests
     }
 
     [Test]
-    public async Task CommitAsync_AssignmentChangeDuringBarrierSkipsCapturedOffsets()
+    public async Task CommitAsync_ManualUnassignDuringBarrierCommitsCapturedOffsets()
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic(Topic, partitionCount: 2);
@@ -569,12 +569,12 @@ public sealed class InMemoryConsumerFaultTests
         await Assert.That(barrier.Release()).IsTrue();
         await commit;
 
-        await Assert.That(cluster.GetCommittedOffset(GroupId, s_partition)).IsNull();
-        await Assert.That(cluster.GetCommittedOffset(GroupId, secondPartition)).IsNull();
+        await Assert.That(cluster.GetCommittedOffset(GroupId, s_partition)).IsEqualTo(1);
+        await Assert.That(cluster.GetCommittedOffset(GroupId, secondPartition)).IsEqualTo(1);
 
         await consumer.CommitAsync();
 
-        await Assert.That(cluster.GetCommittedOffset(GroupId, s_partition)).IsNull();
+        await Assert.That(cluster.GetCommittedOffset(GroupId, s_partition)).IsEqualTo(1);
         await Assert.That(cluster.GetCommittedOffset(GroupId, secondPartition)).IsEqualTo(9);
     }
 
