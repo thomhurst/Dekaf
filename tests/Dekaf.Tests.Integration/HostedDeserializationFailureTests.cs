@@ -196,7 +196,9 @@ public sealed class HostedDeserializationFailureTests(KafkaTestContainer kafka) 
         }
 
         using var handler = new UnavailableOnceHandler(failingSchemaId: 2);
-        using var registry = new SchemaRegistryClient(new SchemaRegistryConfig { Url = "http://registry.invalid" }, handler);
+        // Without client retries, so that the service has to recover from the failure.
+        using var registry = new SchemaRegistryClient(
+            new SchemaRegistryConfig { Url = "http://registry.invalid", MaxRetries = 0 }, handler);
         await using var deserializer = new JsonSchemaRegistryDeserializer<Order>(registry, HostedOrderJsonContext.Default.Order);
         IKafkaConsumer<string, Order> consumer = await Kafka.CreateConsumer<string, Order>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)

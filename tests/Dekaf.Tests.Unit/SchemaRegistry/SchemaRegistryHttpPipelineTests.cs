@@ -295,7 +295,8 @@ public sealed class SchemaRegistryHttpPipelineTests
     [Arguments("no healthy upstream", 503)]
     public async Task SchemaLookup_ServiceUnavailable_IsTransient(string body, int expectedErrorCode)
     {
-        using var client = new SchemaRegistryClient(NewConfig(), new UnavailableHandler(body));
+        var config = new SchemaRegistryConfig { Url = "http://registry.example", MaxRetries = 0 };
+        using var client = new SchemaRegistryClient(config, new UnavailableHandler(body));
 
         SchemaRegistryException? exception = await Assert.That(async () => await client.GetSchemaAsync(1))
             .Throws<SchemaRegistryException>();
