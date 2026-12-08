@@ -1621,8 +1621,8 @@ public class RecordAccumulatorReadyTests
     }
 
     /// <summary>
-    /// The failed batch is still queued, so the purge takes it and waits for its pre-serialization
-    /// worker. The report must not run on that worker.
+    /// The failed batch leaves its partition queue before it is reported, so the purge neither
+    /// counts it nor waits for its pre-serialization worker.
     /// </summary>
     [Test]
     [Timeout(30_000)]
@@ -1670,7 +1670,10 @@ public class RecordAccumulatorReadyTests
 
         InvalidOperationException? failure = await Assert.ThrowsAsync<InvalidOperationException>(
             async () => await completionTask);
-        await Assert.That(await purged.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken)).IsEqualTo(1);
+        await Assert.That(await purged.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken)).IsEqualTo(0);
+
+        // The batch is cleaned up after the report returns.
+        await accumulator.FlushAsync(cancellationToken).AsTask().WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
 
         // The purge does not report the batch again.
         await Assert.That(acknowledged).IsEquivalentTo([(new TopicPartition(Topic, 0), -1L, 1, (Exception?)failure)]);
