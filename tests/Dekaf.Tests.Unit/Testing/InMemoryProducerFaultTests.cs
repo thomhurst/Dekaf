@@ -287,6 +287,23 @@ public sealed class InMemoryProducerFaultTests
     }
 
     [Test]
+    public async Task TransactionProduce_InvalidTopicNameRequiresAbort()
+    {
+        var cluster = new InMemoryKafkaCluster();
+        var producer = new InMemoryProducer<string, string>(cluster);
+        await producer.InitTransactionsAsync();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
+        await transaction.ProduceAsync("orders", "k", "v");
+        await Assert.That(async () => await transaction.ProduceAsync("bad name!", "k", "lost"))
+            .Throws<ProduceException>();
+
+        AbortableTransactionException? commit = await Assert.That(async () => await transaction.CommitAsync())
+            .Throws<AbortableTransactionException>();
+        await Assert.That(commit!.ErrorCode).IsEqualTo(ErrorCode.InvalidTopicException);
+        await transaction.AbortAsync();
+    }
+
+    [Test]
     public async Task TransactionProduce_ClusterAuthorizationFailureIsFatal()
     {
         var cluster = new InMemoryKafkaCluster();
