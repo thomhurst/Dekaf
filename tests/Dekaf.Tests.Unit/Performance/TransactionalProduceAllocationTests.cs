@@ -21,6 +21,11 @@ namespace Dekaf.Tests.Unit.Performance;
 /// and the EndTxn commit path. Those are pooled per-request paths measured by the stress lane's
 /// Memory &amp; GC table and by <c>TransactionalProduceAllocationBenchmarks</c>.</para>
 /// </remarks>
+// Every cycle rents a batch arena from BatchArena's process-wide pool. A producer test running
+// alongside can rent the warmed arena, return a smaller one, or release the pool when its producer
+// is disposed. The next cycle then allocates a 1,179,672-byte arena (BatchSize + 12.5% + header).
+// Every producer test uses the pool, so a NotInParallel key would not be enough.
+[NotInParallel]
 public class TransactionalProduceAllocationTests
 {
     private const string Topic = "txn-allocation-gate";
@@ -28,15 +33,10 @@ public class TransactionalProduceAllocationTests
     private const int MeasuredIterations = 1_024;
 
     /// <summary>
-    /// The cycle rents its batch buffers from the process-wide <c>ArrayPool&lt;byte&gt;.Shared</c>,
-    /// which drops cached buffers on a Gen2 collection. Any of this assembly's other tests can
-    /// cause that collection, and the refill that follows costs one fresh megabyte-scale array
-    /// inside whichever window it lands in (observed: 2,359,344 bytes — a 2 MiB plus a 256 KiB
-    /// rent — against a 256 KiB cap). That is cold-path pool churn, not a per-cycle regression.
-    /// Measuring several windows and gating on the cleanest one removes the noise without
-    /// weakening the gate: a real per-cycle allocation appears in every window, so the cleanest
-    /// window still fails. Each window takes its own Gen2 collection first, then refills the
-    /// pool, so a trim is unlikely to land mid-window at all.
+    /// The class runs alone, but background work that an earlier test left behind can still touch
+    /// the process-wide pools and make one window refill them. Gating on the cleanest of several
+    /// windows ignores such a one-off refill without weakening the gate: a real per-cycle
+    /// allocation appears in every window, so the cleanest window still fails.
     /// </summary>
     private const int MeasurementWindows = 3;
     private const int PoolRefillIterations = 256;
@@ -240,8 +240,8 @@ public class TransactionalProduceAllocationTests
         var best = default(AllocationMeasurement);
         for (int window = 0; window < MeasurementWindows; window++)
         {
-            // Take the Gen2 collection — and the pool trim it may trigger — before the
-            // window, then re-rent the cycle's buffers so the window starts pool-warm.
+            // Collect garbage left by earlier tests before the window, then run unmeasured
+            // cycles so the window starts with warm pools.
             GC.Collect(2, GCCollectionMode.Forced, blocking: true);
             for (int i = 0; i < PoolRefillIterations; i++, cycles++)
             {
