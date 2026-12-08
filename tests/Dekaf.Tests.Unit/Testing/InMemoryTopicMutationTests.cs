@@ -184,6 +184,73 @@ public sealed class InMemoryTopicMutationTests
         await Assert.That(topic.Partitions.Count).IsEqualTo(1);
     }
 
+    public static IEnumerable<string> InvalidTopicNames()
+    {
+        yield return "bad name!";
+        yield return "caf\u00e9";
+        yield return ".";
+        yield return "..";
+        yield return new string('a', 250);
+    }
+
+    [Test]
+    [MatrixDataSource]
+    public async Task CreateTopics_InvalidName_ThrowsWithoutCreatingTopic(
+        [MatrixMethod<InMemoryTopicMutationTests>(nameof(InvalidTopicNames))] string name,
+        [Matrix(false, true)] bool validateOnly)
+    {
+        var cluster = new InMemoryKafkaCluster();
+        await using var admin = new InMemoryAdminClient(cluster);
+
+        async Task Create()
+        {
+            await admin.CreateTopicsAsync([new() { Name = name }], new()
+            {
+                ValidateOnly = validateOnly
+            });
+        }
+
+        KafkaException? exception = await Assert.That(Create).Throws<KafkaException>();
+        await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.InvalidTopicException);
+        await Assert.That(cluster.ListTopics()).IsEmpty();
+    }
+
+    [Test]
+    [MatrixDataSource]
+    public async Task CreateTopicsDetailed_InvalidName_ReportsErrorAndProcessesSiblings(
+        [MatrixMethod<InMemoryTopicMutationTests>(nameof(InvalidTopicNames))] string name,
+        [Matrix(false, true)] bool validateOnly)
+    {
+        var cluster = new InMemoryKafkaCluster();
+        await using var admin = new InMemoryAdminClient(cluster);
+
+        IReadOnlyDictionary<string, AdminMutationResult> results = await admin.CreateTopicsDetailedAsync(
+            [new() { Name = "before" }, new() { Name = name }, new() { Name = "after" }],
+            new()
+            {
+                ValidateOnly = validateOnly
+            });
+
+        await Assert.That(results[name].ErrorCode).IsEqualTo(ErrorCode.InvalidTopicException);
+        await Assert.That(results["before"].IsSuccess).IsTrue();
+        await Assert.That(results["after"].IsSuccess).IsTrue();
+        string[] expected = validateOnly ? [] : ["before", "after"];
+        await Assert.That(cluster.ListTopics()).IsEquivalentTo(expected);
+    }
+
+    [Test]
+    public async Task CreateTopics_LongestNameWithEveryAllowedCharacter_CreatesTopic()
+    {
+        const string AllowedCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-";
+        string name = AllowedCharacters.PadRight(249, 'a');
+        var cluster = new InMemoryKafkaCluster();
+        await using var admin = new InMemoryAdminClient(cluster);
+
+        await admin.CreateTopicsAsync([new() { Name = name }]);
+
+        await Assert.That(cluster.ListTopics()).IsEquivalentTo([name]);
+    }
+
     [Test]
     public async Task DescribeTopics_ByDefault_ReportsMissingTopicAndDescribesExistingTopic()
     {

@@ -5,6 +5,8 @@ namespace Dekaf.Testing;
 
 public sealed partial class InMemoryKafkaCluster
 {
+    private const int MaxTopicNameLength = 249;
+
     internal ErrorCode CreateTopicDetailed(CreateTopicData topic, bool validateOnly)
     {
         lock (_gate)
@@ -12,6 +14,11 @@ public sealed partial class InMemoryKafkaCluster
             if (_topics.ContainsKey(topic.Name))
             {
                 return ErrorCode.TopicAlreadyExists;
+            }
+
+            if (!IsValidTopicName(topic.Name))
+            {
+                return ErrorCode.InvalidTopicException;
             }
 
             int partitions = topic.NumPartitions == -1 ? _options.DefaultPartitionCount : topic.NumPartitions;
@@ -45,6 +52,24 @@ public sealed partial class InMemoryKafkaCluster
 
             return ErrorCode.None;
         }
+    }
+
+    private static bool IsValidTopicName(string name)
+    {
+        if (name is "" or "." or ".." || name.Length > MaxTopicNameLength)
+        {
+            return false;
+        }
+
+        foreach (char c in name)
+        {
+            if (c is not ((>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '.' or '_' or '-'))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     internal ErrorCode AlterPartitionReassignmentDetailed(TopicPartition partition, int[]? replicas)
