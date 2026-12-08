@@ -168,7 +168,7 @@ A scope per message is the standard pattern and its cost is negligible next to a
 
 When `ProcessAsync` throws, the service works through these layers:
 
-1. **In-place retries** — if an `IRetryPolicy` was passed to the base constructor, the message is retried in place with the policy's delays until the policy is exhausted.
+1. **In-place retries** — if an `IRetryPolicy` is configured, the message is retried in place with the policy's delays until the policy is exhausted. Set it with `WithRetryPolicy` on the consumer builder, or pass it to the base constructor. The constructor's policy takes precedence; pass `NoRetryPolicy.Instance` to turn off the builder's policy for one service.
 2. **Retry topics** — if `DeadLetterOptions.RetryTopics` is configured, the message is produced to the next retry tier and the offset moves on. See [Dead Letter Queues](consumer/dead-letter-queues.md#tiered-retry-topics).
 3. **Dead letter queue** — if `DeadLetterOptions` is configured and the failure count reaches `MaxFailures` (or all retry tiers are exhausted), the original bytes are produced to the DLQ topic.
 4. **Terminal disposition** — if no configured retry or durable routing operation succeeds, `GetFailureDispositionAsync` decides whether to redeliver, preserve, or discard the record.
@@ -179,6 +179,8 @@ If a rebalance revokes or loses the record's partition while the record is being
 
 :::note Decorated consumers
 These checks ask the Dekaf consumer which ownership each record was fetched under. If you pass the service your own decorator around a Dekaf consumer, the service cannot ask that, so it falls back to the decorator's `Assignment`: it notices a revocation only once the consumer has applied it, and it cannot tell when a partition was revoked and then assigned back, so it may still retry, rewind or copy such a record to a retry topic or DLQ. The wrapped Dekaf consumer still refuses to store or commit offsets for records it no longer owns, as long as your decorator forwards `StoreOffset` and the commit calls.
+
+The service also cannot read the builder's `WithRetryPolicy` through a decorator, so pass the policy to the base constructor instead.
 :::
 
 | Terminal decision | Offset | Service behavior |
@@ -408,7 +410,9 @@ keys when resolving multiple consumers directly. To reach a specific worker's ow
 ### Processing, Retries, and Durable Routing
 
 The service handles one delivered record at a time. A successful `ProcessAsync` stages `Accept`.
-In-place retries use `IRetryPolicy.GetNextDelay`; otherwise `DeadLetterOptions.MaxFailures` can
+In-place retries use the `IRetryPolicy` passed to the base constructor, or else the one set with
+`WithRetryPolicy` on the share consumer builder. If you wrap the consumer in your own decorator, pass
+the policy to the constructor. Without a policy, `DeadLetterOptions.MaxFailures` can
 supply the in-place attempt limit. With retry topics enabled, an exhausted in-place policy advances
 one retry tier per delivery. Retry-topic due times delay processing while the record remains acquired.
 This deliberately holds up this worker; other share workers can continue acquiring work.

@@ -1745,6 +1745,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     IConsumerOffsetStoreTimingConfiguration,
     IConsumerConfigurationInfo,
     IConsumerBatchOffsetStore,
+    IProcessingRetryPolicySource,
     DeadLetter.IRawRecordAccessor,
     IBudgetedInstance
 {
@@ -3132,6 +3133,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     bool IConsumerRebalanceEventSource.IsLeavingGroup => _coordinator?.IsLeaveInProgress ?? false;
 
     ILoggerFactory? IConsumerLoggerFactorySource.LoggerFactory => _loggerFactory;
+
+    IRetryPolicy? IProcessingRetryPolicySource.RetryPolicy => _options.RetryPolicy;
 
     OffsetCommitMode IConsumerCommitConfiguration.OffsetCommitMode => _options.OffsetCommitMode;
 

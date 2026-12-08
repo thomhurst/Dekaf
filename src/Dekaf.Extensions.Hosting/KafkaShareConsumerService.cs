@@ -53,7 +53,10 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
     private int _shutdownStarted;
     private int _disposeStarted;
 
-    /// <summary>Creates a hosted share consumer. The service owns consumer and routing producer cleanup.</summary>
+    /// <summary>
+    /// Creates a hosted share consumer. The service owns consumer and routing producer cleanup. Without a
+    /// <paramref name="retryPolicy"/>, it uses the policy set with <c>WithRetryPolicy</c> on the consumer's builder.
+    /// </summary>
     protected KafkaShareConsumerService(
         IKafkaShareConsumer<TKey, TValue> consumer, ILogger logger,
         DeadLetterOptions? deadLetterOptions = null, IRetryPolicy? retryPolicy = null,
@@ -71,7 +74,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
         _consumer = consumer;
         _logger = logger;
         _deadLetterOptions = deadLetterOptions;
-        _retryPolicy = retryPolicy;
+        _retryPolicy = retryPolicy ?? (consumer as IProcessingRetryPolicySource)?.RetryPolicy;
         _options = serviceOptions ?? new KafkaShareConsumerServiceOptions();
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(_options.ShutdownTimeout, TimeSpan.Zero);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(_options.ShutdownTimeout.TotalMilliseconds, uint.MaxValue - 1);

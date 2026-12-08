@@ -142,6 +142,7 @@ public static class ServiceCollectionExtensions
             EnableAutoOffsetStore = configuration.EnableAutoOffsetStore,
             OffsetStoreTiming = configuration.OffsetStoreTiming,
             IsolationLevel = configuration.IsolationLevel,
+            RetryPolicy = configuration.RetryPolicy,
             RebalanceListener = configuration.RebalanceListeners.Count == 0
                 ? null
                 : new CompositeRebalanceListener(configuration.RebalanceListeners)
@@ -174,7 +175,8 @@ public static class ServiceCollectionExtensions
             MaxPollRecords = options.MaxPollRecords,
             AcknowledgementMode = options.AcknowledgementMode,
             DeadLetterQueueTopic = options.DeadLetterQueueTopic,
-            DeadLetterQueueCopyRecord = options.DeadLetterQueueCopyRecord ?? false
+            DeadLetterQueueCopyRecord = options.DeadLetterQueueCopyRecord ?? false,
+            RetryPolicy = options.RetryPolicy
         };
         object consumer = ActivatorUtilities.CreateInstance(provider, implementationType, inMemoryOptions);
         string[] topics = registration.GetTopics(provider);

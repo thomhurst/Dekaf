@@ -130,6 +130,7 @@ Configuration is applied before the optional fluent callback, so fluent calls ca
 | `WithAllowAutoCreateTopics(...)` | `AllowAutoCreateTopics` | Boolean; Kafka `allow.auto.create.topics`, default `false` |
 | `WithMetricsPush(...)` | `EnableMetricsPush` | Boolean; Kafka `enable.metrics.push` (KIP-714 telemetry), default `true` |
 | `WithMetadataRecoveryRebootstrapTrigger(...)` | `MetadataRecoveryRebootstrapTriggerMs` | Milliseconds |
+| `WithRetryPolicy(...)` | Code only | In-place retries in hosted services; default none. See [WithRetryPolicy](#withretrypolicy) |
 
 Topics, deserializers, rebalance listeners, interceptors, and retry policies are objects or runtime choices, so configure those in the fluent callback.
 
@@ -386,6 +387,20 @@ Keep the request timeout longer than `WithFetchMaxWait`, because a broker with n
 
 For a consumer created from a shared `KafkaClient`, the client's request timeout applies to each request. `WithRequestTimeout` on the consumer then only applies to those offset and leave operations. A start position lookup in progress can therefore outlast the consumer's value, up to the client's request timeout for each request.
 
+### WithRetryPolicy
+
+Retry a message in place when its handler fails in a [hosted service](../hosted-services.md#failure-handling):
+
+```csharp
+.WithRetryPolicy(new FixedDelayRetryPolicy
+{
+    Delay = TimeSpan.FromMilliseconds(100),
+    MaxAttempts = 3
+})
+```
+
+`KafkaConsumerService` and `KafkaShareConsumerService` use this policy when their constructor receives none. A policy passed to the constructor takes precedence. The consumer itself does not use the policy, so it has no effect on fetching or on messages that you consume without a hosted service.
+
 ### WithConnectionsMaxIdle
 
 Maximum time an unused broker connection stays open before the client closes it:
@@ -537,6 +552,7 @@ For transactional reads:
 | `WithHeartbeatInterval` | 3000ms | Fallback until the broker supplies a heartbeat interval |
 | `WithRebalanceTimeout` | 60000ms | KIP-848 rebalance timeout |
 | `WithRequestTimeout` | 30000ms | How long to wait for a broker to answer a request |
+| `WithRetryPolicy` | null | In-place retries of failed messages in hosted services |
 | `SubscribeTo` | (none) | Topics to subscribe |
 | `SubscribeToPattern` | (none) | Broker-side topic regex subscription; Kafka 4.1+ |
 | `WithRebalanceListener` | null | Rebalance callbacks |

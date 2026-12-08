@@ -811,8 +811,8 @@ public sealed class ConsumerOptions
 
     /// <summary>
     /// Application-level retry policy for message processing in hosted consumer services.
-    /// When set, the consumer service will use this policy to determine delays between retries.
-    /// When <c>null</c>, existing retry behavior is unchanged.
+    /// The service uses it to decide the delays between retries, unless its constructor received a policy.
+    /// The consumer itself does not use it.
     /// </summary>
     public IRetryPolicy? RetryPolicy
     {

@@ -1,4 +1,5 @@
 using Dekaf.Consumer;
+using Dekaf.Retry;
 using Dekaf.ShareConsumer;
 
 namespace Dekaf.Testing;
@@ -78,6 +79,12 @@ public sealed class InMemoryShareConsumerOptions
     /// key and value. Like Kafka 4.4.0, the dead-letter record carries only the context headers.
     /// </summary>
     public bool DeadLetterQueueCopyRecord
+    {
+        get; init;
+    }
+
+    /// <summary>The builder's policy for hosted services. Set when a registered client is replaced.</summary>
+    internal IRetryPolicy? RetryPolicy
     {
         get; init;
     }
