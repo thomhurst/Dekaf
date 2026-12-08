@@ -955,6 +955,62 @@ public class ConsumerBuilderValidationTests
     }
 
     [Test]
+    [Arguments(1)]
+    [Arguments(512 * 1024)]
+    [Arguments(1024 * 1024)]
+    [Arguments(16 * 1024 * 1024)]
+    [Arguments(32 * 1024 * 1024)]
+    [Arguments(int.MaxValue)]
+    public async Task WithAdaptiveFetchSizing_NullOptions_AcceptsPartitionFetchSize(int maxPartitionFetchBytes)
+    {
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers("localhost:9092")
+            .WithMaxPartitionFetchBytes(maxPartitionFetchBytes)
+            .WithAdaptiveFetchSizing()
+            .Build();
+
+        ConsumerDiagnosticSnapshot snapshot = ((KafkaConsumer<string, string>)consumer).CaptureDiagnosticSnapshot();
+
+        await Assert.That(snapshot.AdaptivePartitionFetchBytes).IsEqualTo(maxPartitionFetchBytes);
+    }
+
+    [Test]
+    [Arguments(1)]
+    [Arguments(512 * 1024)]
+    [Arguments(1024 * 1024)]
+    [Arguments(100 * 1024 * 1024)]
+    [Arguments(200 * 1024 * 1024)]
+    [Arguments(int.MaxValue)]
+    public async Task WithAdaptiveFetchSizing_NullOptions_AcceptsTotalFetchSize(int fetchMaxBytes)
+    {
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers("localhost:9092")
+            .WithFetchMaxBytes(fetchMaxBytes)
+            .WithFetchBufferMemory(int.MaxValue)
+            .WithAdaptiveFetchSizing()
+            .Build();
+
+        ConsumerDiagnosticSnapshot snapshot = ((KafkaConsumer<string, string>)consumer).CaptureDiagnosticSnapshot();
+
+        await Assert.That(snapshot.AdaptiveFetchMaxBytes).IsEqualTo(fetchMaxBytes);
+    }
+
+    [Test]
+    public async Task WithAdaptiveFetchSizing_ExplicitOptionsOutOfRange_Throws()
+    {
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers("localhost:9092")
+            .WithAdaptiveFetchSizing(new AdaptiveFetchSizingOptions
+            {
+                InitialPartitionFetchBytes = 512 * 1024
+            });
+
+        await Assert.That(() => builder.Build())
+            .Throws<ArgumentException>()
+            .WithMessageContaining("MinPartitionFetchBytes");
+    }
+
+    [Test]
     public async Task ForHighThroughput_ThenWithCheckCrcs_OverridesPreset()
     {
         await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()

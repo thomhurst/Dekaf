@@ -928,7 +928,9 @@ public sealed class ConsumerOptions
 
     /// <summary>
     /// Configuration for adaptive fetch sizing. Only used when <see cref="EnableAdaptiveFetchSizing"/>
-    /// is true. When null and adaptive sizing is enabled, sensible defaults are used.
+    /// is true. When null and adaptive sizing is enabled, sizing starts from
+    /// <see cref="MaxPartitionFetchBytes"/> and <see cref="FetchMaxBytes"/>, and the default limits
+    /// widen when needed to include them.
     /// </summary>
     public AdaptiveFetchSizingOptions? AdaptiveFetchSizingOptions
     {

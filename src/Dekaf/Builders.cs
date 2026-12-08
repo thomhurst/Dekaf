@@ -2402,10 +2402,11 @@ public sealed class ConsumerBuilder<TKey, TValue>
     /// Enables adaptive fetch sizing, which automatically adjusts <c>MaxPartitionFetchBytes</c>
     /// and <c>FetchMaxBytes</c> based on consumer throughput. When the consumer is keeping up
     /// (processing faster than fetching), fetch sizes grow to reduce round-trip overhead.
-    /// When falling behind, fetch sizes shrink to reduce memory pressure.
+    /// Under sustained prefetch memory pressure, fetch sizes shrink.
     /// </summary>
     /// <param name="options">
-    /// Optional configuration for the adaptive sizing algorithm. When null, sensible defaults are used.
+    /// Optional configuration for the adaptive sizing algorithm. When null, sizing starts from the
+    /// configured fetch sizes, and the default limits widen when needed to include them.
     /// </param>
     /// <returns>The builder instance for method chaining.</returns>
     public ConsumerBuilder<TKey, TValue> WithAdaptiveFetchSizing(AdaptiveFetchSizingOptions? options = null)
