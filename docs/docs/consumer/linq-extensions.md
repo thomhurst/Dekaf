@@ -170,9 +170,24 @@ await foreach (var msg in consumer.ConsumeAsync(ct)
 }
 ```
 
-:::caution
+:::caution The next run reads the message that ended the loop first
 
-The first message that fails the predicate (the `"STOP"` message above) is consumed but never yielded to your loop, and its offset can be committed like any [skipped message](#filtering-skips-messages-permanently) — a restarted consumer resumes *after* it. Don't rely on seeing that boundary message again.
+The first message that fails the predicate (the `"STOP"` message above) ends the loop, and your loop never receives it. With the default settings it is not committed, so the next run of the consumer group reads it first. This is what the deadline example needs, because that message belongs to the next run. With a marker such as `"STOP"`, the next run would end at once without processing anything.
+
+To continue after a marker, call `CommitAsync` after the loop:
+
+```csharp
+await foreach (var msg in consumer.ConsumeAsync(ct)
+    .TakeWhile(m => m.Value != "STOP"))
+{
+    await ProcessAsync(msg);
+}
+await consumer.CommitAsync(); // also commits the "STOP" message
+```
+
+This skips the message that ended the loop for the whole consumer group, so do not do it when a later run must process that message.
+
+With `WithAtMostOnceProcessing()`, a message can be committed as soon as it is read. The message that ended the loop is then committed automatically, at the latest when the consumer closes normally, and the next run starts after it.
 
 :::
 
