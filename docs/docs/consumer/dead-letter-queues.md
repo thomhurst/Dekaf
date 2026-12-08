@@ -95,12 +95,12 @@ A record whose key or value the deserializer rejects, for example invalid JSON, 
 - `OnErrorAsync` is called with a `RecordDeserializationException` and a `null` result. The exception has the topic, partition, offset, headers, and original bytes. `dlq.error.type` is `RecordDeserializationException`.
 - The [delivery guarantee](#delivery-guarantee) is the same as for other records: the offset is committed only after the DLQ write succeeds. If the write fails, `OnDeadLetterRoutingFailedAsync` and `GetFailureDispositionAsync` are called as usual, and by default the record is read again after a backoff. In both hooks, the key and value of the record are the default values of their types.
 
-Some deserialization failures are not caused by the record. When the deserializer reports a network error, a timeout, or a Schema Registry error, the record is not moved, because an outage would otherwise move every valid record to the DLQ. The record stays uncommitted, and what happens next depends on the failure, with or without a DLQ:
+Some deserialization failures are not caused by the record. When the deserializer reports a network error, a timeout, a Schema Registry error, or a failure to get an OAuth token for Schema Registry, the record is not moved, because an outage would otherwise move every valid record to the DLQ. The record stays uncommitted, and what happens next depends on the failure, with or without a DLQ:
 
 - **Temporary:** the service logs a warning, waits, and reads the record again. It uses the [restart delay](../hosted-services.md#startup-and-polling-failures) for polling failures. Temporary failures are timeouts, connection errors, retriable Kafka errors, HTTP 408, 429, and 5xx responses, and the registry's own 500xx error codes.
-- **Not temporary:** the service stops, for example when the registry answers 401 or 403.
+- **Not temporary:** the service stops, for example when the registry answers 401 or 403, or when the OAuth token endpoint rejects the client or sends a response that is not a token.
 
-Two kinds of Schema Registry error do move the record: the registry's own "not found" (404xx) and "unprocessable" (422xx) error codes, for example for a schema ID that does not exist. A plain HTTP 404 or 422, which a wrong URL or a proxy returns, does not. A custom deserializer gets the same behavior when it throws `HttpRequestException`, `SocketException`, `TimeoutException`, or a retriable `KafkaException`, directly or as an inner exception.
+Two kinds of Schema Registry error do move the record: the registry's own "not found" (404xx) and "unprocessable" (422xx) error codes, for example for a schema ID that does not exist. A plain HTTP 404 or 422, which a wrong URL or a proxy returns, does not. A custom deserializer gets the same behavior when it throws `HttpRequestException`, `SocketException`, `TimeoutException`, Dekaf's `AuthenticationException`, or a retriable `KafkaException`, directly or as an inner exception.
 
 [Hosted share consumers](#hosted-share-consumers) handle such a record in the same way, except that they report a temporary failure through `OnErrorAsync`.
 
@@ -232,7 +232,7 @@ A record whose key or value cannot be deserialized never reaches `ProcessAsync`.
 
 - The record is moved at the first failure. `MaxFailures`, the `IRetryPolicy`, retry topics, and `ShouldDeadLetter` of a custom policy do not apply, because the same bytes fail again. The policy still chooses the topic.
 - `OnErrorAsync` receives a `RecordDeserializationException` and a `null` result. If the DLQ write fails, `OnDeadLetterRoutingFailedAsync` and `GetFailureDispositionAsync` are called as usual, with a record whose key and value are the default values of their types.
-- A failure that the record did not cause, such as a network error, a timeout, or an unavailable Schema Registry, does not move the record. With or without a DLQ, the service [polls again after a backoff](share-consumers.md#hosted-polling-retries) if the error is [temporary](#records-that-cannot-be-deserialized), and stops otherwise.
+- A failure that the record did not cause, such as a network error, a timeout, an unavailable Schema Registry, or a rejected OAuth token request, does not move the record. With or without a DLQ, the service [polls again after a backoff](share-consumers.md#hosted-polling-retries) if the error is [temporary](#records-that-cannot-be-deserialized), and stops otherwise.
 
 ## Topic Provisioning
 

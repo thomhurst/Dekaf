@@ -10,6 +10,7 @@ using Dekaf.Errors;
 using Dekaf.Extensions.Hosting;
 using Dekaf.Producer;
 using Dekaf.SchemaRegistry;
+using Dekaf.Security.Sasl;
 using Dekaf.Serialization;
 using Dekaf.Serialization.Json;
 using Microsoft.Extensions.Logging;
@@ -228,6 +229,64 @@ public sealed class HostedDeserializationFailureTests(KafkaTestContainer kafka) 
         await Assert.That(await ReadAllAsync(deadLetterTopic, 0, cancellationToken)).IsEmpty();
     }
 
+    [Test]
+    [Arguments(HttpStatusCode.Unauthorized, """{"error":"invalid_client"}""")]
+    [Arguments(HttpStatusCode.OK, "<html>Sign in</html>")]
+    [Timeout(120_000)]
+    public async Task SchemaRegistryTokenRequestFails_ServiceStops_RecordIsNotMovedOrCommitted(
+        HttpStatusCode status, string body, CancellationToken cancellationToken)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string deadLetterTopic = topic + ".DLQ";
+        await KafkaContainer.CreateTopicAsync(deadLetterTopic, partitions: 1);
+        string groupId = $"hosted-token-{Guid.NewGuid():N}";
+        var processed = new ConcurrentQueue<int>();
+        await using (IKafkaProducer<string, byte[]> producer = await Kafka.CreateProducer<string, byte[]>()
+                         .WithBootstrapServers(KafkaContainer.BootstrapServers)
+                         .BuildAsync(cancellationToken))
+        {
+            await producer.ProduceAsync(topic, ValidKey, CreateRegistryPayload(1), cancellationToken);
+        }
+
+        using var tokenClient = new HttpClient(new TokenEndpointHandler(status, body));
+        using var tokenProvider = new OAuthBearerTokenProvider(
+            new OAuthBearerConfig { TokenEndpointUrl = "http://auth.invalid/token", ClientId = "orders", ClientSecret = "expired" },
+            tokenClient);
+        using var handler = new UnavailableOnceHandler(failingSchemaId: 0);
+        using var registry = new SchemaRegistryClient(
+            new SchemaRegistryConfig
+            {
+                Url = "http://registry.invalid",
+                OAuthBearerTokenProvider = tokenProvider.GetTokenAsync
+            },
+            handler);
+        await using var deserializer = new JsonSchemaRegistryDeserializer<Order>(registry, HostedOrderJsonContext.Default.Order);
+        IKafkaConsumer<string, Order> consumer = await Kafka.CreateConsumer<string, Order>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId(groupId)
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithKeyDeserializer(new JsonSerializer<string>(HostedOrderJsonContext.Default.String))
+            .WithValueDeserializer(deserializer)
+            .BuildAsync(cancellationToken);
+        var options = new DeadLetterOptions { BootstrapServers = KafkaContainer.BootstrapServers };
+        await using (var service = new OrderService(consumer, topic, processed, options, policy: null, storeOffsets: false))
+        {
+            await service.StartAsync(cancellationToken);
+            RecordDeserializationException? exception = await Assert.That(
+                    async () => await service.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(60), cancellationToken))
+                .Throws<RecordDeserializationException>();
+            await Assert.That(exception!.Offset).IsEqualTo(0L);
+            await service.StopAsync(cancellationToken);
+        }
+
+        await Assert.That(processed).IsEmpty();
+        await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+        IReadOnlyDictionary<TopicPartition, long> offsets = await admin.ListConsumerGroupOffsetsAsync(
+            groupId, cancellationToken: cancellationToken);
+        await Assert.That(offsets.GetValueOrDefault(new TopicPartition(topic, 0))).IsLessThanOrEqualTo(0L);
+        await Assert.That(await ReadAllAsync(deadLetterTopic, 0, cancellationToken)).IsEmpty();
+    }
+
     /// <summary>Schema Registry wire format: a zero byte, the big-endian schema ID, then the JSON.</summary>
     private static byte[] CreateRegistryPayload(int id)
     {
@@ -341,6 +400,15 @@ public sealed class HostedDeserializationFailureTests(KafkaTestContainer kafka) 
                 Content = new StringContent(
                     """{"schemaType":"JSON","schema":"{\"type\":\"object\"}"}""", Encoding.UTF8, "application/json")
             });
+        }
+    }
+
+    private sealed class TokenEndpointHandler(HttpStatusCode status, string body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
         }
     }
 

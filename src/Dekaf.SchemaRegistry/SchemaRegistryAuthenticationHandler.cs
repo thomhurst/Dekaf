@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using System.Text;
+using Dekaf.Errors;
 using Dekaf.Security.Sasl;
 
 namespace Dekaf.SchemaRegistry;
@@ -60,7 +61,7 @@ internal sealed class SchemaRegistryAuthenticationHandler : DelegatingHandler
                 return SendWithTokenAsync(request, token, cancellationToken);
             }
 
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Result.TokenValue);
+            SetBearerToken(request, token.Result);
         }
         else if (_staticAuthorization is not null)
         {
@@ -75,9 +76,42 @@ internal sealed class SchemaRegistryAuthenticationHandler : DelegatingHandler
         ValueTask<OAuthBearerToken> pendingToken,
         CancellationToken cancellationToken)
     {
-        OAuthBearerToken token = await pendingToken.ConfigureAwait(false);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.TokenValue);
+        OAuthBearerToken token;
+        try
+        {
+            token = await pendingToken.ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!IsRecognizedTokenFailure(ex))
+        {
+            // A token provider can report a cancelled request with its own exception type.
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // Without this, an unreadable token response looks like an unreadable record: both are a JsonException.
+            throw new AuthenticationException("Could not get an OAuth token for the Schema Registry request.", ex);
+        }
+
+        SetBearerToken(request, token);
         return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+    }
+
+    // These already say that the record is not at fault. HttpRequestException and cancellation also
+    // decide whether the client tries the next URL, so they must keep their type.
+    private static bool IsRecognizedTokenFailure(Exception exception)
+    {
+        return exception is AuthenticationException
+            or HttpRequestException
+            or OperationCanceledException
+            or KafkaException { IsRetriable: true };
+    }
+
+    private static void SetBearerToken(HttpRequestMessage request, OAuthBearerToken? token)
+    {
+        if (token is null)
+        {
+            throw new AuthenticationException("The OAuth token provider for Schema Registry returned no token.");
+        }
+
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.TokenValue);
     }
 
     protected override void Dispose(bool disposing)
