@@ -7865,7 +7865,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// <summary>
     /// Takes the batch out of its partition queue, then fails it, so that a purge from a delivery
     /// handler cannot find it. The batch leaves the pipeline after its handlers have run, so
-    /// <see cref="FlushAsync"/> still waits for them. Does nothing when a purge or disposal took
+    /// <see cref="FlushAsync"/> still waits for them; an in-flight purge skips it until then
+    /// (<see cref="ReadyBatch.IsFailingAfterQueueRemoval"/>). Does nothing when a purge or disposal took
     /// the batch first: that path fails it.
     /// </summary>
     private void FailQueuedBatch(
@@ -7887,6 +7888,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 return;
             }
 
+            batch.IsFailingAfterQueueRemoval = true;
             hasQueuedBatch = pd.Count > 0;
         }
 
@@ -10470,7 +10472,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         int purgedCount = 0;
         foreach (ReadyBatch batch in snapshot)
         {
-            if (IsBatchStillQueued(batch))
+            if (IsBatchQueuedOrFailing(batch))
             {
                 continue;
             }
@@ -10492,7 +10494,11 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         return purgedCount;
     }
 
-    private bool IsBatchStillQueued(ReadyBatch batch)
+    /// <summary>
+    /// True when the batch is in its partition queue, or <see cref="FailQueuedBatch"/> took it from
+    /// there and owns its cleanup. One lock covers both, so a purge cannot see it between the two.
+    /// </summary>
+    private bool IsBatchQueuedOrFailing(ReadyBatch batch)
     {
         if (!_partitionDeques.TryGetValue(batch.TopicPartition, out PartitionDeque? pd))
         {
@@ -10500,7 +10506,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         }
 
         using var guard = new SpinLockGuard(ref pd.Lock);
-        return pd.Contains(batch);
+        return batch.IsFailingAfterQueueRemoval || pd.Contains(batch);
     }
 
     /// <summary>
@@ -13729,6 +13735,14 @@ internal sealed class ReadyBatch
     /// </summary>
     internal int DeliveryAccountingArmed;
 
+    /// <summary>
+    /// True from when <see cref="RecordAccumulator"/> takes a batch whose compression failed out of
+    /// its partition queue until the batch is recycled. An in-flight purge must not take the batch:
+    /// its delivery handlers can still be running, and <c>FlushAsync</c> waits for them. Set and
+    /// read under the partition lock; cleared in <see cref="Reset"/>.
+    /// </summary>
+    internal bool IsFailingAfterQueueRemoval;
+
     // Intrusive linked list pointers for RecordAccumulator._inFlightBatchList.
     // Using embedded pointers eliminates per-batch ConcurrentDictionary.Node allocations
     // that caused pathological Gen2 GC promotion (nodes survived Gen0 during network
@@ -14550,6 +14564,7 @@ internal sealed class ReadyBatch
         InFlightPrev = null;
         InFlightNext = null;
         InFlightLinked = false;
+        IsFailingAfterQueueRemoval = false;
         // NOTE: _memoryReleased is NOT reset here — it stays complete while in pool,
         // so stale references calling TrySetMemoryReleased() return false (safe no-op).
         // Cleared in Initialize() at the start of the next lifecycle.

@@ -1718,8 +1718,12 @@ public class RecordAccumulatorReadyTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     [Timeout(60_000)]
-    public async Task PreSerialization_CompressionFails_FlushWaitsForDeliveryHandler(CancellationToken cancellationToken)
+    public async Task PreSerialization_CompressionFails_FlushWaitsForDeliveryHandler(
+        bool handlerPurges,
+        CancellationToken cancellationToken)
     {
         await using RecordAccumulator accumulator = CreateAccumulatorWithFailingCompression();
         using var releaseHandler = new ManualResetEventSlim();
@@ -1729,6 +1733,12 @@ public class RecordAccumulatorReadyTests
             accumulator,
             (_, _) =>
             {
+                if (handlerPurges)
+                {
+                    // Must leave the batch in the pipeline until this handler returns.
+                    accumulator.Purge(PurgeOptions.All, new ProduceException(ProduceErrorKind.Purged, "purged"));
+                }
+
                 handlerEntered.TrySetResult();
                 releaseHandler.Wait(cancellationToken);
             },
