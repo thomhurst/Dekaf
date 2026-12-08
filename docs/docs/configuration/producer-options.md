@@ -128,7 +128,6 @@ Configuration is applied before the optional fluent callback, so fluent calls ca
 | `WithAwsMskIam(...)` | `SaslMechanism`, `AwsMskIamConfig` | Use `SaslMechanism: AwsMskIam`. See [AWS_MSK_IAM](../security/sasl.md#aws_msk_iam-amazon-msk-iam) |
 | `WithSocketSendBufferBytes(...)` | `SocketSendBufferBytes` | Bytes |
 | `WithSocketReceiveBufferBytes(...)` | `SocketReceiveBufferBytes` | Bytes |
-| `WithMetadataMaxAge(...)` | Code only | Kafka `metadata.max.age.ms`, default 15 minutes |
 | `WithMetadataMaxIdle(...)` | `MetadataMaxIdleMs` | How long a standalone producer retains metadata for an unused topic, in milliseconds. Minimum 1, default 300000 (5 minutes). Pending deliveries retain their routes. |
 | `WithMetadataMaxAge(...)` | `MetadataMaxAgeMs` | How often the client refreshes cluster metadata, in milliseconds; Kafka `metadata.max.age.ms`. Minimum 1, default 900000 (15 minutes) |
 | `WithMetadataRecoveryStrategy(...)` | `MetadataRecoveryStrategy` | `None` or `Rebootstrap` |
@@ -481,7 +480,7 @@ How often the client refreshes its view of the cluster (brokers, topics and part
 .WithMetadataMaxAge(TimeSpan.FromMinutes(15)) // Default
 ```
 
-Routing errors, such as a moved partition leader, also trigger a refresh, so a shorter interval is mainly useful to discover new partitions sooner. The interval must be between 1 millisecond and about 49.7 days (about 24.8 days in the .NET Standard 2.0 build). You can set it only in code: there is no configuration key.
+Routing errors, such as a moved partition leader, also trigger a refresh, so a shorter interval is mainly useful to discover new partitions sooner. The interval must be between 1 millisecond and about 49.7 days (about 24.8 days in the .NET Standard 2.0 build). The configuration key is `MetadataMaxAgeMs`, in milliseconds.
 
 For producers created from a shared `KafkaClient`, set the metadata age, the retry backoff and the reconnect backoff on `KafkaClientBuilder` instead; the producer methods throw `InvalidOperationException`.
 

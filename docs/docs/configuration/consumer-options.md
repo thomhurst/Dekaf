@@ -510,7 +510,7 @@ How often the client refreshes its view of the cluster (brokers, topics and part
 .WithMetadataMaxAge(TimeSpan.FromMinutes(15)) // Default
 ```
 
-Routing errors, such as a moved partition leader, also trigger a refresh, so a shorter interval is mainly useful to discover new partitions sooner. The interval must be between 1 millisecond and about 49.7 days (about 24.8 days in the .NET Standard 2.0 build). You can set it only in code: there is no configuration key.
+Routing errors, such as a moved partition leader, also trigger a refresh, so a shorter interval is mainly useful to discover new partitions sooner. The interval must be between 1 millisecond and about 49.7 days (about 24.8 days in the .NET Standard 2.0 build). The configuration key is `MetadataMaxAgeMs`, in milliseconds.
 
 For consumers created from a shared `KafkaClient`, set the metadata age, the retry backoff and the reconnect backoff on `KafkaClientBuilder` instead; the consumer methods throw `InvalidOperationException`.
 
