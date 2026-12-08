@@ -169,7 +169,7 @@ internal sealed class PendingFetchData : IDisposable
     /// Inspired by librdkafka's batch-level position tracking.
     /// </summary>
     /// <remarks>
-    /// Written only by the read that owns this fetch. A rebalance callback can read it meanwhile
+    /// Written only by the read that owns this fetch. Another thread can read it meanwhile
     /// (see <see cref="IsStillInUse"/>), so a 32-bit process must not tear it. The JIT removes the
     /// size check: a 64-bit process uses a plain load and store.
     /// </remarks>
@@ -2081,8 +2081,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     // here preserves its iterator, pooled storage, offsets, and per-partition order.
     private readonly Queue<PendingFetchData> _pausedPendingFetches = new();
     private readonly Queue<PendingFetchData> _pendingFetchScratch = new();
-    // The head of _pendingFetches, for a rebalance callback that reads a position while the
-    // application reads. Written by the queue's owner when the head changes, never per record.
+    // The head of _pendingFetches, for another thread that reads a position while the application
+    // reads. Written by the queue's owner when the head changes, never per record, and always
+    // before a removed head is disposed: a pooled fetch can be reused at once.
     private PendingFetchData? _headFetch;
     // Reused by the consume loop to rewind a skipped batch without allocating a set.
     private readonly HashSet<TopicPartition> _skippedBatchPartitions = [];
@@ -10920,26 +10921,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return GetAssignedCallbackPosition(coordinator, partition);
         }
 
-        if (_coordinator is { IsInsideRebalanceCallback: true }
-            || _pendingCallbackSeeks.ContainsKey(partition))
-        {
-            return GetPositionWithoutCaching(partition);
-        }
-
-        if (TryGetActiveConsumedPosition(partition, out long activePosition, out int leaderEpoch))
-        {
-            // Materialize the snapshot into _positions for consistency, but do NOT stage it
-            // for commit: the position includes the record currently being processed, and a
-            // read-only query must not make an unproven record committable.
-            _positions[partition] = activePosition;
-            SetLastConsumedLeaderEpoch(partition, leaderEpoch);
-            return activePosition;
-        }
-
-        return _positions.TryGetValue(partition, out long position) ? position : null;
+        return ObservePosition(partition);
     }
 
-    private long? GetPositionWithoutCaching(TopicPartition partition)
+    /// <summary>
+    /// The position, read without changing the consumer or touching the queues that the read owns,
+    /// so any thread can call it during a read. Control plane.
+    /// </summary>
+    private long? ObservePosition(TopicPartition partition)
     {
         if (_pendingCallbackSeeks.TryGetValue(partition, out TopicPartitionOffset seek))
         {
@@ -10947,18 +10936,16 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
 
         // With automatic commits the active position is a snapshot any thread can read. Otherwise
-        // it comes from the head fetch, which a callback must not take from the queue.
-        if (_options.OffsetCommitMode != OffsetCommitMode.Auto
-            && _coordinator is { IsInsideRebalanceCallback: true })
+        // it comes from the published head fetch, never from the queue.
+        bool active = _options.OffsetCommitMode == OffsetCommitMode.Auto
+            ? TryGetActiveConsumedPosition(partition, out long activePosition, out _)
+            : TryObserveHeadFetchPosition(partition, out activePosition);
+        if (active)
         {
-            return TryObserveHeadFetchPosition(partition, out long observedPosition)
-                ? observedPosition
-                : _positions.TryGetValue(partition, out long flushedPosition) ? flushedPosition : null;
+            return activePosition;
         }
 
-        return TryGetActiveConsumedPosition(partition, out long activePosition, out _)
-            ? activePosition
-            : _positions.TryGetValue(partition, out long position) ? position : null;
+        return _positions.TryGetValue(partition, out long position) ? position : null;
     }
 
     /// <summary>
@@ -11024,7 +11011,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return null;
         }
 
-        return GetPositionWithoutCaching(partition);
+        return ObservePosition(partition);
     }
 
     /// <param name="offset">The seek an OnPartitionsAssigned callback requested.</param>
@@ -11968,6 +11955,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
         }
 
+        // A removed head is disposed below, so stop publishing it first.
+        if (_pendingFetches.TryPeek(out PendingFetchData? head) && removeSet.Contains(head.TopicPartition))
+        {
+            Volatile.Write(ref _headFetch, null);
+        }
+
         // Filter in-place without allocating a temporary queue
         // Dequeue all items and re-enqueue only those we want to keep
         int count = _pendingFetches.Count;
@@ -12850,7 +12843,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         int assignmentVersion = Volatile.Read(ref _assignmentEnsureVersion);
         if (!_assignmentSnapshot.Contains(partition)
-            || GetPositionWithoutCaching(partition) is not { } position
+            || ObservePosition(partition) is not { } position
             || position < 0
             || !_watermarks.TryGetValue(partition, out WatermarkCacheEntry? watermarks))
         {
@@ -12883,7 +12876,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         cancellationToken.ThrowIfCancellationRequested();
 
         if (!_assignmentSnapshot.Contains(partition)
-            || GetPositionWithoutCaching(partition) is not { } position
+            || ObservePosition(partition) is not { } position
             || position < 0
             || !_watermarkAssignmentVersions.TryGetValue(partition, out int assignmentVersion))
         {
@@ -12903,7 +12896,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         lock (_snapshotStateGate)
         {
             if (!_assignmentSnapshot.Contains(partition)
-                || GetPositionWithoutCaching(partition) is not { } position
+                || ObservePosition(partition) is not { } position
                 || position < 0
                 || !_watermarkAssignmentVersions.TryGetValue(partition, out int currentVersion)
                 || currentVersion != assignmentVersion)

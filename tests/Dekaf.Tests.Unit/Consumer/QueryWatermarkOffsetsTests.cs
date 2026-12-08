@@ -9,7 +9,7 @@ using NSubstitute;
 
 namespace Dekaf.Tests.Unit.Consumer;
 
-public sealed class QueryWatermarkOffsetsTests
+public sealed partial class QueryWatermarkOffsetsTests
 {
     private const string Topic = "watermark-topic";
     private const int Partition = 0;

@@ -1,5 +1,6 @@
 using Dekaf.Consumer;
 using Dekaf.Extensions.HealthChecks;
+using Dekaf.Producer;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace Dekaf.Tests.Integration;
@@ -47,6 +48,96 @@ public sealed class ConsumerHealthCheckIntegrationTests(KafkaTestContainer kafka
         {
             await cancellation.CancelAsync();
             await Task.WhenAll(firstPoll, secondPoll);
+        }
+    }
+
+    [Test]
+    [Timeout(120_000)]
+    [Arguments(OffsetCommitMode.Auto)]
+    [Arguments(OffsetCommitMode.Manual)]
+    public async Task HealthCheckAndLag_DuringRead_DoNotDisturbTheRead(
+        OffsetCommitMode commitMode,
+        CancellationToken cancellationToken)
+    {
+        const int partitionCount = 2;
+        const int messagesPerPartition = 5_000;
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
+        await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+                         .WithBootstrapServers(KafkaContainer.BootstrapServers)
+                         .BuildAsync(cancellationToken))
+        {
+            var deliveries = new List<Task>(partitionCount * messagesPerPartition);
+            for (int i = 0; i < partitionCount * messagesPerPartition; i++)
+            {
+                deliveries.Add(producer.ProduceAsync(
+                    new ProducerMessage<string, string>
+                    {
+                        Topic = topic,
+                        Partition = i % partitionCount,
+                        Value = "value"
+                    },
+                    cancellationToken).AsTask());
+            }
+
+            await Task.WhenAll(deliveries);
+        }
+
+        // Small fetches, so that the read changes its queue of fetched records often.
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId($"health-check-read-{Guid.NewGuid():N}")
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithOffsetCommitMode(commitMode)
+            .WithMaxPartitionFetchBytes(1024)
+            .BuildAsync(cancellationToken);
+        TopicPartition[] partitions = [new(topic, 0), new(topic, 1)];
+        consumer.Partitions.Assign(partitions);
+        var healthCheck = new DekafConsumerHealthCheck<string, string>(
+            consumer,
+            new DekafConsumerHealthCheckOptions
+            {
+                DegradedThreshold = long.MaxValue - 1,
+                UnhealthyThreshold = long.MaxValue
+            });
+
+        long[] next = new long[partitionCount];
+        Task reading = Task.Run(ReadAllAsync, cancellationToken);
+        int checks = 0;
+        while (!reading.IsCompleted)
+        {
+            HealthCheckResult result = await healthCheck.CheckHealthAsync(new HealthCheckContext(), cancellationToken);
+            await Assert.That(result.Exception).IsNull();
+            await Assert.That(result.Status).IsNotEqualTo(HealthStatus.Unhealthy);
+            foreach (TopicPartition partition in partitions)
+            {
+                _ = consumer.GetCurrentLag(partition);
+                await consumer.QueryCurrentLagAsync(partition, cancellationToken);
+            }
+
+            checks++;
+        }
+
+        await reading;
+        await Assert.That(checks).IsGreaterThan(0);
+        foreach (TopicPartition partition in partitions)
+        {
+            await Assert.That(consumer.Positions.GetPosition(partition)).IsEqualTo(messagesPerPartition);
+            await Assert.That(await consumer.QueryCurrentLagAsync(partition, cancellationToken)).IsEqualTo(0);
+        }
+
+        async Task ReadAllAsync()
+        {
+            int remaining = partitionCount * messagesPerPartition;
+            await foreach (ConsumeResult<string, string> record in consumer.ConsumeAsync(cancellationToken))
+            {
+                // Every record arrives once and in order.
+                await Assert.That(record.Offset).IsEqualTo(next[record.Partition]);
+                next[record.Partition]++;
+                if (--remaining == 0)
+                {
+                    return;
+                }
+            }
         }
     }
 

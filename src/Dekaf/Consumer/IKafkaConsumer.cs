@@ -448,8 +448,8 @@ public interface IConsumerOffsetStoreTimingConfiguration : IConsumerCommitConfig
 /// Position and seek operations for a Kafka consumer.
 /// </summary>
 /// <remarks>
-/// <see cref="GetCommittedOffsetAsync"/> is safe to call from any thread while a read is pending.
-/// <see cref="GetPosition"/>, <see cref="Seek"/>, <see cref="SeekToBeginning"/> and
+/// <see cref="GetCommittedOffsetAsync"/> and <see cref="GetPosition"/> are safe to call from any
+/// thread while a read is pending. <see cref="Seek"/>, <see cref="SeekToBeginning"/> and
 /// <see cref="SeekToEnd"/> are not: they use the fetched records that the read uses, so the read or
 /// the call can throw. To make one of these calls from another thread, cancel the read, wait for it
 /// to end, make the call, and start a new read. A rebalance callback can make all of these calls
@@ -518,9 +518,7 @@ public interface IConsumerCommittedOffsets
 /// Dekaf's built-in consumers implement this interface. The separate capability keeps existing
 /// <see cref="IKafkaConsumer{TKey,TValue}"/> implementations binary compatible while
 /// <c>ConsumerFacetExtensions</c> provides the API on every consumer.
-/// With <see cref="OffsetCommitMode.Manual"/>, these methods read the position from the fetched
-/// records that a pending read uses, so do not call them while a read is pending. With
-/// <see cref="OffsetCommitMode.Auto"/> they are safe to call from any thread during a read.
+/// These methods are safe to call from any thread while a read is pending.
 /// </remarks>
 public interface IConsumerLag
 {
