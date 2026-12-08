@@ -127,11 +127,18 @@ public sealed partial class KafkaConsumerServiceTests
     [Arguments("404")]
     [Arguments("token rejected")]
     [Arguments("token html")]
+    [Arguments("rule handler missing")]
+    [Arguments("rule action missing")]
     public async Task UndeserializableRecord_DependencyFailureNeedsOperator_FaultsServiceWithoutRouting(string failure)
     {
-        Exception cause = failure.StartsWith("token ", StringComparison.Ordinal)
-            ? await SchemaRegistryTokenFailureTests.GetFailureAsync(failure["token ".Length..])
-            : new SchemaRegistryException(int.Parse(failure, CultureInfo.InvariantCulture), "refused");
+        Exception cause = failure switch
+        {
+            "rule handler missing" => SchemaRegistryRuleFailureTests.FailMissingHandler(),
+            "rule action missing" => SchemaRegistryRuleFailureTests.FailMissingAction(),
+            "token rejected" or "token html" =>
+                await SchemaRegistryTokenFailureTests.GetFailureAsync(failure["token ".Length..]),
+            _ => new SchemaRegistryException(int.Parse(failure, CultureInfo.InvariantCulture), "refused")
+        };
 
         // Wrong credentials or a wrong URL would otherwise move every readable record to the dead-letter topic.
         IKafkaConsumer<string, string> consumer = CreateConsumerReading(
@@ -153,9 +160,13 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     [Arguments(HttpStatusCode.ServiceUnavailable, true)]
     [Arguments(HttpStatusCode.Forbidden, false)]
-    public async Task KmsFailure_IsNotDeadLettered_AndTemporaryOneIsReadAgain(HttpStatusCode status, bool temporary)
+    // No KMS provider is registered, so there is no response.
+    [Arguments(null, false)]
+    public async Task KmsFailure_IsNotDeadLettered_AndTemporaryOneIsReadAgain(HttpStatusCode? status, bool temporary)
     {
-        Exception cause = await SchemaRegistryKmsFailureTests.FailAwsUnwrapAsync(status);
+        Exception cause = status is { } response
+            ? await SchemaRegistryKmsFailureTests.FailAwsUnwrapAsync(response)
+            : await SchemaRegistryKmsFailureTests.FailMissingProviderAsync();
         IKafkaConsumer<string, string> consumer = CreateConsumerReading(
             CreateMalformed(41, cause), CreateResult("orders", 0, 41));
         IKafkaProducer<byte[]?, byte[]?> producer = CreateRoutingProducer();

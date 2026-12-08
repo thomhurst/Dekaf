@@ -155,7 +155,8 @@ public sealed class SchemaRegistryKmsProviderRegistry
         }
 
         throw new SchemaRegistryKmsException(
-            $"No Schema Registry KMS provider is registered for KMS type '{kmsType}'.");
+            $"No Schema Registry KMS provider is registered for KMS type '{kmsType}'.",
+            SchemaRegistryKmsFailure.NeedsOperator);
     }
 
     /// <summary>
@@ -301,7 +302,8 @@ public sealed class LocalKmsProvider : ISchemaRegistryKmsProvider
         if (!string.Equals(Type, keyReference.KmsType, StringComparison.OrdinalIgnoreCase))
         {
             throw new SchemaRegistryKmsException(
-                $"Local KMS provider '{Type}' cannot resolve KMS type '{keyReference.KmsType}'.");
+                $"Local KMS provider '{Type}' cannot resolve KMS type '{keyReference.KmsType}'.",
+                SchemaRegistryKmsFailure.NeedsOperator);
         }
 
         if (_keysById.TryGetValue(keyReference.KmsKeyId, out byte[]? kek))
@@ -310,7 +312,8 @@ public sealed class LocalKmsProvider : ISchemaRegistryKmsProvider
         }
 
         throw new SchemaRegistryKmsException(
-            $"Local KMS key '{keyReference.KmsKeyId}' is not registered.");
+            $"Local KMS key '{keyReference.KmsKeyId}' is not registered.",
+            SchemaRegistryKmsFailure.NeedsOperator);
     }
 
     private static bool IsValidAesKeyLength(int length)

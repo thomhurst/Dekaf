@@ -820,9 +820,11 @@ public sealed class SchemaRegistryMigrationTests
         byte[] wire = new byte[6];
         BinaryPrimitives.WriteInt32BigEndian(wire.AsSpan(1, 4), writerId);
 
-        await Assert.That(() => deserializer.Deserialize(wire, s_serializationContext))
+        SchemaRegistryRuleException? failure = await Assert.That(
+                () => deserializer.Deserialize(wire, s_serializationContext))
             .Throws<SchemaRegistryRuleException>()
             .WithMessageContaining(nameof(SchemaRegistryRuleExecutor));
+        await SchemaRegistryRuleFailureTests.AssertStopsAsync(failure!);
     }
 
     [Test]

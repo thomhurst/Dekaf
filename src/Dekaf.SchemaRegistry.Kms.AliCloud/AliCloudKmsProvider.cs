@@ -445,7 +445,8 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
         if (!string.Equals(Type, keyReference.KmsType, StringComparison.OrdinalIgnoreCase))
         {
             throw new SchemaRegistryKmsException(
-                $"Alibaba Cloud KMS provider '{Type}' cannot resolve KMS type '{keyReference.KmsType}'.");
+                $"Alibaba Cloud KMS provider '{Type}' cannot resolve KMS type '{keyReference.KmsType}'.",
+                SchemaRegistryKmsFailure.NeedsOperator);
         }
 
         string keyUriValue = keyReference.KmsKeyId;
@@ -457,7 +458,8 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
             || keyUri.AbsolutePath.Length <= 1)
         {
             throw new SchemaRegistryKmsException(
-                "Alibaba Cloud KMS key identifier must use 'alicloud-kms://<region>/<key>'.");
+                "Alibaba Cloud KMS key identifier must use 'alicloud-kms://<region>/<key>'.",
+                SchemaRegistryKmsFailure.NeedsOperator);
         }
 
         string regionId = keyUri.Host;
@@ -465,7 +467,8 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
         if (string.IsNullOrWhiteSpace(keyId) || ContainsInvalidKeyCharacter(keyId))
         {
             throw new SchemaRegistryKmsException(
-                "Alibaba Cloud KMS key identifier must use 'alicloud-kms://<region>/<key>'.");
+                "Alibaba Cloud KMS key identifier must use 'alicloud-kms://<region>/<key>'.",
+                SchemaRegistryKmsFailure.NeedsOperator);
         }
 
         return new OperationConfiguration(
@@ -516,7 +519,8 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
             && (accessKeyId is null) != (accessKeySecret is null))
         {
             throw new SchemaRegistryKmsException(
-                "Alibaba Cloud KMS access key ID and secret must be configured together.");
+                "Alibaba Cloud KMS access key ID and secret must be configured together.",
+                SchemaRegistryKmsFailure.NeedsOperator);
         }
 
         if (credentialType == CredentialKind.RamRoleArn
@@ -524,26 +528,30 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
             && accessKeyId is null)
         {
             throw new SchemaRegistryKmsException(
-                "Alibaba Cloud KMS access key ID and secret must be configured together when a RAM role security token is provided.");
+                "Alibaba Cloud KMS access key ID and secret must be configured together when a RAM role security token is provided.",
+                SchemaRegistryKmsFailure.NeedsOperator);
         }
 
         if (credentialType is CredentialKind.AccessKey or CredentialKind.Sts
             && (accessKeyId is null || accessKeySecret is null))
         {
             throw new SchemaRegistryKmsException(
-                "Alibaba Cloud KMS access key ID and secret must be configured together.");
+                "Alibaba Cloud KMS access key ID and secret must be configured together.",
+                SchemaRegistryKmsFailure.NeedsOperator);
         }
 
         if (credentialType == CredentialKind.Sts && securityToken is null)
         {
             throw new SchemaRegistryKmsException(
-                $"Alibaba Cloud KMS credential type 'sts' requires property '{SecurityTokenProperty}'.");
+                $"Alibaba Cloud KMS credential type 'sts' requires property '{SecurityTokenProperty}'.",
+                SchemaRegistryKmsFailure.NeedsOperator);
         }
 
         if (credentialType == CredentialKind.RamRoleArn && roleArn is null)
         {
             throw new SchemaRegistryKmsException(
-                "Alibaba Cloud KMS RAM role credentials require a role ARN.");
+                "Alibaba Cloud KMS RAM role credentials require a role ARN.",
+                SchemaRegistryKmsFailure.NeedsOperator);
         }
 
         if (credentialType == CredentialKind.Default)
@@ -615,7 +623,8 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
         if (_options.RoleSessionExpiration is < 900)
         {
             throw new SchemaRegistryKmsException(
-                $"Alibaba Cloud KMS property '{RoleSessionExpirationProperty}' must be at least 900 seconds.");
+                $"Alibaba Cloud KMS property '{RoleSessionExpirationProperty}' must be at least 900 seconds.",
+                SchemaRegistryKmsFailure.NeedsOperator);
         }
 
         return _options.RoleSessionExpiration
@@ -633,13 +642,15 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
                 out int parsed))
         {
             throw new SchemaRegistryKmsException(
-                $"Alibaba Cloud KMS property '{RoleSessionExpirationProperty}' must be an integer.");
+                $"Alibaba Cloud KMS property '{RoleSessionExpirationProperty}' must be an integer.",
+                SchemaRegistryKmsFailure.NeedsOperator);
         }
 
         if (parsed < 900)
         {
             throw new SchemaRegistryKmsException(
-                $"Alibaba Cloud KMS property '{RoleSessionExpirationProperty}' must be at least 900 seconds.");
+                $"Alibaba Cloud KMS property '{RoleSessionExpirationProperty}' must be at least 900 seconds.",
+                SchemaRegistryKmsFailure.NeedsOperator);
         }
 
         return parsed;
@@ -682,7 +693,8 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
             "sts" => CredentialKind.Sts,
             "ram_role_arn" => CredentialKind.RamRoleArn,
             _ => throw new SchemaRegistryKmsException(
-                $"Alibaba Cloud KMS property '{CredentialTypeProperty}' must be default, access_key, sts, or ram_role_arn.")
+                $"Alibaba Cloud KMS property '{CredentialTypeProperty}' must be default, access_key, sts, or ram_role_arn.",
+                SchemaRegistryKmsFailure.NeedsOperator)
         };
     }
 
@@ -768,7 +780,9 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
             string content = File.ReadAllText(file);
             if (string.IsNullOrWhiteSpace(content))
             {
-                throw new SchemaRegistryKmsException("Alibaba Cloud KMS CA file cannot be empty.");
+                throw new SchemaRegistryKmsException(
+                    "Alibaba Cloud KMS CA file cannot be empty.",
+                    SchemaRegistryKmsFailure.NeedsOperator);
             }
 
             return content;
@@ -782,6 +796,7 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
         {
             throw new SchemaRegistryKmsException(
                 "Alibaba Cloud KMS CA file could not be read.",
+                SchemaRegistryKmsFailure.NeedsOperator,
                 ex);
         }
     }

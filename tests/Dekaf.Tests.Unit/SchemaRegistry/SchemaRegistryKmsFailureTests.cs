@@ -311,6 +311,100 @@ public sealed class SchemaRegistryKmsFailureTests
     }
 
     [Test]
+    public async Task MissingProvider_Stops()
+    {
+        await AssertOutcomeAsync(await FailMissingProviderAsync(), Outcome.Stops, hidesSdkError: true);
+    }
+
+    public static IEnumerable<Func<(ISchemaRegistryKmsProvider Provider, string InvalidKeyId)>> InvalidKeyIds()
+    {
+        yield return () => (CreateUnusedAwsProvider(), " ");
+        yield return () => (CreateUnusedAwsProvider(), "aws-kms://");
+        yield return () => (CreateUnusedAzureProvider(), " ");
+        yield return () => (CreateUnusedAzureProvider(), "https://orders.example/keys/orders-kek");
+        yield return () => (CreateUnusedAzureProvider(), "https://orders.vault.azure.net/secrets/orders-kek");
+        yield return () => (CreateUnusedGcpProvider(), " ");
+        yield return () => (CreateUnusedGcpProvider(), "projects/p/cryptoKeys/k");
+        yield return () => (CreateUnusedAliCloudProvider(), "orders-kek");
+        yield return () => (CreateUnusedAliCloudProvider(), "alicloud-kms://cn-hangzhou/orders%20kek");
+        yield return () => (CreateUnusedVaultProvider(), "orders-kek");
+        yield return () => (CreateUnusedVaultProvider(), "https://other.example/transit/keys/orders-kek");
+        yield return () => (CreateUnusedVaultProvider(), "https://vault.example/transit/orders-kek");
+        yield return () => (CreateUnusedVaultProvider(), "https://vault.example/transit/other/orders-kek");
+        yield return () => (CreateUnusedVaultProvider(), "https://vault.example/transit/keys/%20");
+        yield return () => (CreateUnusedVaultProvider(), "https://vault.example/transit/keys/orders%2Fkek");
+        yield return () => (CreateLocalProvider(), "other-kek");
+    }
+
+    [Test]
+    [MethodDataSource(nameof(InvalidKeyIds))]
+    public async Task InvalidKeyId_Stops(ISchemaRegistryKmsProvider provider, string invalidKeyId)
+    {
+        await AssertOutcomeAsync(
+            await FailUnwrapAsync(provider, invalidKeyId), Outcome.Stops, hidesSdkError: false);
+    }
+
+    [Test]
+    public async Task Aws_KeyArnWithInvalidRegion_Stops()
+    {
+        using var provider = new AwsKmsProvider(new AmazonKeyManagementServiceConfig
+        {
+            // A service URL would turn off the routing by region.
+            RegionEndpoint = Amazon.RegionEndpoint.EUWest2,
+            DefaultAWSCredentials = new BasicAWSCredentials("access", "secret")
+        });
+
+        await AssertOutcomeAsync(
+            await FailUnwrapAsync(provider, "arn:aws:kms:EU_WEST:123456789012:key/orders-kek"),
+            Outcome.Stops, hidesSdkError: true);
+    }
+
+    public static IEnumerable<Func<AliCloudKmsProviderOptions>> InvalidAliCloudOptions()
+    {
+        yield return static () => new AliCloudKmsProviderOptions { AccessKeyId = "access" };
+        yield return static () => new AliCloudKmsProviderOptions { CredentialType = "access_key" };
+        yield return static () => new AliCloudKmsProviderOptions { CredentialType = "other" };
+        yield return static () => new AliCloudKmsProviderOptions { CredentialType = "ram_role_arn" };
+        yield return static () => new AliCloudKmsProviderOptions { RoleArn = "role", SecurityToken = "token" };
+        yield return static () => new AliCloudKmsProviderOptions { RoleArn = "role", RoleSessionExpiration = 1 };
+        yield return static () => new AliCloudKmsProviderOptions
+        {
+            CredentialType = "sts",
+            AccessKeyId = "access",
+            AccessKeySecret = "secret"
+        };
+    }
+
+    [Test]
+    [MethodDataSource(nameof(InvalidAliCloudOptions))]
+    public async Task AliCloud_InvalidCredentialConfiguration_Stops(AliCloudKmsProviderOptions options)
+    {
+        await AssertOutcomeAsync(
+            await FailUnwrapAsync(CreateUnusedAliCloudProvider(options), "alicloud-kms://cn-hangzhou/orders-kek"),
+            Outcome.Stops, hidesSdkError: true);
+    }
+
+    public static IEnumerable<Func<(ISchemaRegistryKmsProvider Provider, string KeyId, byte[] WrappedKey)>> InvalidWrappedKeys()
+    {
+        yield return () => (CreateUnusedAwsProvider(), "alias/orders-kek", []);
+        yield return () => (CreateUnusedAzureProvider(), "https://orders.vault.azure.net/keys/orders-kek", []);
+        yield return () => (CreateUnusedAzureProvider(), "https://orders.vault.azure.net/keys/orders-kek", "azure:v1:x"u8.ToArray());
+        yield return () => (CreateUnusedGcpProvider(), GcpKeyId, []);
+        yield return () => (CreateUnusedAliCloudProvider(), "alicloud-kms://cn-hangzhou/orders-kek", []);
+        yield return () => (CreateUnusedVaultProvider(), "https://vault.example/transit/keys/orders-kek", []);
+        yield return () => (CreateLocalProvider(), "orders-kek", []);
+        yield return () => (CreateLocalProvider(), "orders-kek", [1, 2, 3]);
+    }
+
+    [Test]
+    [MethodDataSource(nameof(InvalidWrappedKeys))]
+    public async Task InvalidWrappedKey_MovesRecord(ISchemaRegistryKmsProvider provider, string keyId, byte[] wrappedKey)
+    {
+        await AssertOutcomeAsync(
+            await FailUnwrapAsync(provider, keyId, wrappedKey), Outcome.MovesRecord, hidesSdkError: false);
+    }
+
+    [Test]
     public async Task UnclassifiedFailure_InnerExceptionDecides()
     {
         // What a custom KMS provider throws.
@@ -325,6 +419,51 @@ public sealed class SchemaRegistryKmsFailureTests
     internal static Task<SchemaRegistryKmsException> FailAwsUnwrapAsync(HttpStatusCode status)
     {
         return FailAwsUnwrapAsync(Aws(status, "error"));
+    }
+
+    internal static async Task<SchemaRegistryKmsException> FailMissingProviderAsync()
+    {
+        var registry = new SchemaRegistryKmsProviderRegistry([]);
+        var key = new SchemaRegistryKmsKeyReference
+        {
+            KmsType = AwsKmsProvider.DefaultType,
+            KmsKeyId = "alias/orders-kek"
+        };
+        SchemaRegistryKmsException? exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
+            async () => await registry.UnwrapKeyAsync(s_wrappedKey, key));
+        return exception!;
+    }
+
+    // These providers fail before they call the KMS.
+    private static AwsKmsProvider CreateUnusedAwsProvider()
+    {
+        return new AwsKmsProvider(Substitute.For<IAmazonKeyManagementService>());
+    }
+
+    private static AzureKeyVaultKmsProvider CreateUnusedAzureProvider()
+    {
+        return new AzureKeyVaultKmsProvider(Substitute.For<IAzureKeyVaultCryptographyClientFactory>());
+    }
+
+    private static GcpKmsProvider CreateUnusedGcpProvider()
+    {
+        return new GcpKmsProvider(Substitute.For<KeyManagementServiceClient>());
+    }
+
+    private static AliCloudKmsProvider CreateUnusedAliCloudProvider(AliCloudKmsProviderOptions? options = null)
+    {
+        return new AliCloudKmsProvider(
+            Substitute.For<IAliCloudKmsClientFactory>(), options, AliCloudKmsProvider.DefaultType, static _ => null, null);
+    }
+
+    private static VaultKmsProvider CreateUnusedVaultProvider()
+    {
+        return new VaultKmsProvider(Substitute.For<IVaultTransitClient>(), new Uri("https://vault.example"));
+    }
+
+    private static LocalKmsProvider CreateLocalProvider()
+    {
+        return new LocalKmsProvider(new Dictionary<string, byte[]> { ["orders-kek"] = new byte[32] });
     }
 
     private static async Task<SchemaRegistryKmsException> FailAwsUnwrapAsync(Exception failure)

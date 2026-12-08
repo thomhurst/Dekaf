@@ -308,13 +308,16 @@ public sealed partial class AwsKmsProvider : ISchemaRegistryKmsProvider, IDispos
         if (!string.Equals(keyReference.KmsType, Type, StringComparison.OrdinalIgnoreCase))
         {
             throw new SchemaRegistryKmsException(
-                $"AWS KMS provider '{Type}' cannot resolve KMS type '{keyReference.KmsType}'.");
+                $"AWS KMS provider '{Type}' cannot resolve KMS type '{keyReference.KmsType}'.",
+                SchemaRegistryKmsFailure.NeedsOperator);
         }
 
         string keyId = keyReference.KmsKeyId;
         if (string.IsNullOrWhiteSpace(keyId))
         {
-            throw new SchemaRegistryKmsException("AWS KMS key identifier cannot be null or whitespace.");
+            throw new SchemaRegistryKmsException(
+                "AWS KMS key identifier cannot be null or whitespace.",
+                SchemaRegistryKmsFailure.NeedsOperator);
         }
 
         if (keyId.StartsWith(KeyUriPrefix, StringComparison.OrdinalIgnoreCase))
@@ -324,7 +327,9 @@ public sealed partial class AwsKmsProvider : ISchemaRegistryKmsProvider, IDispos
 
         if (string.IsNullOrWhiteSpace(keyId))
         {
-            throw new SchemaRegistryKmsException("AWS KMS key identifier cannot be null or whitespace.");
+            throw new SchemaRegistryKmsException(
+                "AWS KMS key identifier cannot be null or whitespace.",
+                SchemaRegistryKmsFailure.NeedsOperator);
         }
 
         return keyId;

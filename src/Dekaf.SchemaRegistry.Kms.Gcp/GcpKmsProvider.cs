@@ -213,13 +213,16 @@ public sealed class GcpKmsProvider : ISchemaRegistryKmsProvider
         if (!string.Equals(Type, keyReference.KmsType, StringComparison.OrdinalIgnoreCase))
         {
             throw new SchemaRegistryKmsException(
-                $"Google Cloud KMS provider '{Type}' cannot resolve KMS type '{keyReference.KmsType}'.");
+                $"Google Cloud KMS provider '{Type}' cannot resolve KMS type '{keyReference.KmsType}'.",
+                SchemaRegistryKmsFailure.NeedsOperator);
         }
 
         string keyId = keyReference.KmsKeyId;
         if (string.IsNullOrWhiteSpace(keyId))
         {
-            throw new SchemaRegistryKmsException("Google Cloud KMS key identifier cannot be null or whitespace.");
+            throw new SchemaRegistryKmsException(
+                "Google Cloud KMS key identifier cannot be null or whitespace.",
+                SchemaRegistryKmsFailure.NeedsOperator);
         }
 
         if (keyId.StartsWith(KeyUriPrefix, StringComparison.OrdinalIgnoreCase))
@@ -231,7 +234,8 @@ public sealed class GcpKmsProvider : ISchemaRegistryKmsProvider
         {
             throw new SchemaRegistryKmsException(
                 "Google Cloud KMS key identifier must use "
-                + "'projects/<project>/locations/<location>/keyRings/<key-ring>/cryptoKeys/<key>'.");
+                + "'projects/<project>/locations/<location>/keyRings/<key-ring>/cryptoKeys/<key>'.",
+                SchemaRegistryKmsFailure.NeedsOperator);
         }
 
         return keyName;

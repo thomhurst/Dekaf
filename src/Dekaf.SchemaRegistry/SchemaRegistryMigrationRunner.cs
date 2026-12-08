@@ -175,7 +175,10 @@ internal sealed class SchemaRegistryMigrationRunner
             if (plan.Steps.Length != 0)
             {
                 throw new SchemaRegistryRuleException(
-                    $"Migration rules require {nameof(SchemaRegistryRuleExecutor)}.");
+                    $"Migration rules require {nameof(SchemaRegistryRuleExecutor)}.")
+                {
+                    IsMissingRegistration = true
+                };
             }
 
             if (_ruleExecutor is null || ReferenceEquals(_ruleExecutor, MarkerRuleExecutor))
@@ -355,7 +358,10 @@ internal sealed class SchemaRegistryMigrationRunner
             if (plan.Steps.Length != 0)
             {
                 throw new SchemaRegistryRuleException(
-                    $"Migration rules require {nameof(SchemaRegistryRuleExecutor)}.");
+                    $"Migration rules require {nameof(SchemaRegistryRuleExecutor)}.")
+                {
+                    IsMissingRegistration = true
+                };
             }
 
             if (_ruleExecutor is null || ReferenceEquals(_ruleExecutor, MarkerRuleExecutor))
