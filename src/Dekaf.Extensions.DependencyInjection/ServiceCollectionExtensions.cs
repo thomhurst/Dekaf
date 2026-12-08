@@ -1100,6 +1100,16 @@ public sealed class AdminClientServiceBuilder
         return this;
     }
 
+    /// <summary>
+    /// Sets the maximum age of metadata before it is refreshed, replacing a value bound from
+    /// configuration or typed options. See <see cref="AdminClientBuilder.WithMetadataMaxAge"/>.
+    /// </summary>
+    public AdminClientServiceBuilder WithMetadataMaxAge(TimeSpan interval)
+    {
+        _builder.WithMetadataMaxAge(interval);
+        return this;
+    }
+
     public AdminClientServiceBuilder WithBootstrapResolveTimeout(TimeSpan timeout)
     {
         _builder.WithBootstrapResolveTimeout(timeout);
@@ -1286,6 +1296,9 @@ internal static partial class DekafOptionsBinding
         builder.WithArenaCapacity(options.ArenaCapacity);
         builder.WithInitialBatchRecordCapacity(options.InitialBatchRecordCapacity);
         builder.WithMetadataMaxIdle(TimeSpan.FromMilliseconds(options.MetadataMaxIdleMs));
+        builder.WithMetadataMaxAge(ConnectionOptionValidation.MetadataMaxAgeFromMilliseconds(
+            options.MetadataMaxAgeMs,
+            nameof(options.MetadataMaxAgeMs)));
         builder.WithMetadataRecoveryStrategy(options.MetadataRecoveryStrategy);
         builder.WithMetadataClusterCheck(options.MetadataClusterCheckEnabled);
         builder.WithAllowAutoCreateTopics(options.AllowAutoCreateTopics);
@@ -1476,6 +1489,9 @@ internal static partial class DekafOptionsBinding
         }
 
         builder.WithIsolationLevel(options.IsolationLevel);
+        builder.WithMetadataMaxAge(ConnectionOptionValidation.MetadataMaxAgeFromMilliseconds(
+            options.MetadataMaxAgeMs,
+            nameof(options.MetadataMaxAgeMs)));
         builder.WithMetadataRecoveryStrategy(options.MetadataRecoveryStrategy);
         builder.WithMetadataClusterCheck(options.MetadataClusterCheckEnabled);
         builder.WithAllowAutoCreateTopics(options.AllowAutoCreateTopics);
@@ -1592,6 +1608,9 @@ internal static partial class DekafOptionsBinding
 
         builder.WithSaslScramMaxIterations(options.SaslScramMaxIterations);
 
+        builder.WithMetadataMaxAge(ConnectionOptionValidation.MetadataMaxAgeFromMilliseconds(
+            options.MetadataMaxAgeMs,
+            nameof(options.MetadataMaxAgeMs)));
         builder.WithMetadataRecoveryStrategy(options.MetadataRecoveryStrategy);
         builder.WithMetadataClusterCheck(options.MetadataClusterCheckEnabled);
         builder.WithMetadataRecoveryRebootstrapTrigger(TimeSpan.FromMilliseconds(options.MetadataRecoveryRebootstrapTriggerMs));
@@ -1981,6 +2000,13 @@ internal static class DekafConfigurationBinding
             builder.WithMetadataMaxIdle(TimeSpan.FromMilliseconds(metadataMaxIdleMs));
         }
 
+        if (TryGetValue<long>(configuration, nameof(ProducerOptions.MetadataMaxAgeMs), out long metadataMaxAgeMs))
+        {
+            builder.WithMetadataMaxAge(ConnectionOptionValidation.MetadataMaxAgeFromMilliseconds(
+                metadataMaxAgeMs,
+                nameof(ProducerOptions.MetadataMaxAgeMs)));
+        }
+
         if (TryGetValue<MetadataRecoveryStrategy>(configuration, nameof(ProducerOptions.MetadataRecoveryStrategy), out MetadataRecoveryStrategy metadataRecoveryStrategy))
         {
             builder.WithMetadataRecoveryStrategy(metadataRecoveryStrategy);
@@ -2264,6 +2290,13 @@ internal static class DekafConfigurationBinding
             builder.WithQueuedMaxMessagesKbytes(queuedMaxMessagesKbytes);
         }
 
+        if (TryGetValue<long>(configuration, nameof(ConsumerOptions.MetadataMaxAgeMs), out long metadataMaxAgeMs))
+        {
+            builder.WithMetadataMaxAge(ConnectionOptionValidation.MetadataMaxAgeFromMilliseconds(
+                metadataMaxAgeMs,
+                nameof(ConsumerOptions.MetadataMaxAgeMs)));
+        }
+
         if (TryGetValue<MetadataRecoveryStrategy>(configuration, nameof(ConsumerOptions.MetadataRecoveryStrategy), out MetadataRecoveryStrategy metadataRecoveryStrategy))
         {
             builder.WithMetadataRecoveryStrategy(metadataRecoveryStrategy);
@@ -2385,6 +2418,13 @@ internal static class DekafConfigurationBinding
         if (TryGetValue<int>(configuration, nameof(AdminClientOptions.SaslScramMaxIterations), out int maxScramIterations))
         {
             builder.WithSaslScramMaxIterations(maxScramIterations);
+        }
+
+        if (TryGetValue<long>(configuration, nameof(AdminClientOptions.MetadataMaxAgeMs), out long metadataMaxAgeMs))
+        {
+            builder.WithMetadataMaxAge(ConnectionOptionValidation.MetadataMaxAgeFromMilliseconds(
+                metadataMaxAgeMs,
+                nameof(AdminClientOptions.MetadataMaxAgeMs)));
         }
 
         if (TryGetValue<MetadataRecoveryStrategy>(configuration, nameof(AdminClientOptions.MetadataRecoveryStrategy), out MetadataRecoveryStrategy metadataRecoveryStrategy))
@@ -2588,6 +2628,23 @@ internal static class DekafConfigurationBinding
         if (TryGetValue<ClientDnsLookup>(configuration, nameof(ShareConsumerOptions.ClientDnsLookup), out ClientDnsLookup clientDnsLookup))
         {
             builder.WithClientDnsLookup(clientDnsLookup);
+        }
+
+        if (TryGetValue<long>(configuration, nameof(ShareConsumerOptions.MetadataMaxAgeMs), out long metadataMaxAgeMs))
+        {
+            builder.WithMetadataMaxAge(ConnectionOptionValidation.MetadataMaxAgeFromMilliseconds(
+                metadataMaxAgeMs,
+                nameof(ShareConsumerOptions.MetadataMaxAgeMs)));
+        }
+
+        if (TryGetValue<MetadataRecoveryStrategy>(configuration, nameof(ShareConsumerOptions.MetadataRecoveryStrategy), out MetadataRecoveryStrategy metadataRecoveryStrategy))
+        {
+            builder.WithMetadataRecoveryStrategy(metadataRecoveryStrategy);
+        }
+
+        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.MetadataRecoveryRebootstrapTriggerMs), out int rebootstrapMs))
+        {
+            builder.WithMetadataRecoveryRebootstrapTrigger(TimeSpan.FromMilliseconds(rebootstrapMs));
         }
 
         if (TryGetValue<bool>(configuration, nameof(ShareConsumerOptions.MetadataClusterCheckEnabled), out bool metadataClusterCheckEnabled))

@@ -1,4 +1,5 @@
 using System.Net.Security;
+using Dekaf.Internal;
 using Dekaf.Metadata;
 using Dekaf.Networking;
 using Dekaf.Protocol.Messages;
@@ -731,6 +732,20 @@ public sealed class ConsumerOptions
     {
         get; init;
     }
+
+    /// <summary>
+    /// Maximum age of cluster metadata in milliseconds before the client refreshes it in the background.
+    /// Equivalent to Kafka's <c>metadata.max.age.ms</c>. Must be between 1 and 4294967294 (about 49.7 days);
+    /// the .NET Standard 2.0 build allows at most 2147483647 (about 24.8 days).
+    /// Default is 900000 (15 minutes).
+    /// </summary>
+    /// <remarks>
+    /// A <see cref="MetadataOptions"/> passed to the client constructor overrides this value.
+    /// </remarks>
+    public long MetadataMaxAgeMs
+    {
+        get; init;
+    } = ConnectionOptionValidation.DefaultMetadataMaxAgeMs;
 
     /// <summary>
     /// Strategy for recovering cluster metadata when all known brokers become unavailable.

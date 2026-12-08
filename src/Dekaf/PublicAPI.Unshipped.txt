@@ -335,3 +335,18 @@ static Dekaf.ShareConsumer.ShareConsumerDeserializationExtensions.Acknowledge<TK
 Dekaf.Producer.ProducerOptions.TopicMetadataPropagationTimeoutMs.get -> int?
 Dekaf.Producer.ProducerOptions.TopicMetadataPropagationTimeoutMs.init -> void
 Dekaf.ProducerBuilder<TKey, TValue>.WithTopicMetadataPropagationTimeout(System.TimeSpan timeout) -> Dekaf.ProducerBuilder<TKey, TValue>!
+Dekaf.Admin.AdminClientOptions.MetadataMaxAgeMs.get -> long
+Dekaf.Admin.AdminClientOptions.MetadataMaxAgeMs.init -> void
+Dekaf.Consumer.ConsumerOptions.MetadataMaxAgeMs.get -> long
+Dekaf.Consumer.ConsumerOptions.MetadataMaxAgeMs.init -> void
+Dekaf.Producer.ProducerOptions.MetadataMaxAgeMs.get -> long
+Dekaf.Producer.ProducerOptions.MetadataMaxAgeMs.init -> void
+Dekaf.ShareConsumer.ShareConsumerOptions.MetadataMaxAgeMs.get -> long
+Dekaf.ShareConsumer.ShareConsumerOptions.MetadataMaxAgeMs.init -> void
+Dekaf.ShareConsumer.ShareConsumerOptions.MetadataRecoveryRebootstrapTriggerMs.get -> int
+Dekaf.ShareConsumer.ShareConsumerOptions.MetadataRecoveryRebootstrapTriggerMs.init -> void
+Dekaf.ShareConsumer.ShareConsumerOptions.MetadataRecoveryStrategy.get -> Dekaf.Metadata.MetadataRecoveryStrategy
+Dekaf.ShareConsumer.ShareConsumerOptions.MetadataRecoveryStrategy.init -> void
+Dekaf.ShareConsumerBuilder<TKey, TValue>.WithMetadataMaxAge(System.TimeSpan interval) -> Dekaf.ShareConsumerBuilder<TKey, TValue>!
+Dekaf.ShareConsumerBuilder<TKey, TValue>.WithMetadataRecoveryRebootstrapTrigger(System.TimeSpan trigger) -> Dekaf.ShareConsumerBuilder<TKey, TValue>!
+Dekaf.ShareConsumerBuilder<TKey, TValue>.WithMetadataRecoveryStrategy(Dekaf.Metadata.MetadataRecoveryStrategy strategy) -> Dekaf.ShareConsumerBuilder<TKey, TValue>!

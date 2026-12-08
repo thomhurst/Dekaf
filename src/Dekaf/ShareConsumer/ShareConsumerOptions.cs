@@ -1,5 +1,7 @@
 using System.Net.Security;
 using Dekaf.Consumer;
+using Dekaf.Internal;
+using Dekaf.Metadata;
 using Dekaf.Networking;
 using Dekaf.Retry;
 using Dekaf.Security;
@@ -466,8 +468,43 @@ public sealed class ShareConsumerOptions
     }
 
     /// <summary>
+    /// Maximum age of cluster metadata in milliseconds before the client refreshes it in the background.
+    /// Equivalent to Kafka's <c>metadata.max.age.ms</c>. Must be between 1 and 4294967294 (about 49.7 days);
+    /// the .NET Standard 2.0 build allows at most 2147483647 (about 24.8 days).
+    /// Default is 900000 (15 minutes).
+    /// </summary>
+    public long MetadataMaxAgeMs
+    {
+        get; init;
+    } = ConnectionOptionValidation.DefaultMetadataMaxAgeMs;
+
+    /// <summary>
+    /// Strategy for recovering cluster metadata when all known brokers become unavailable.
+    /// <see cref="MetadataRecoveryStrategy.Rebootstrap"/> re-resolves bootstrap server DNS
+    /// to discover new broker IPs, which is critical in cloud environments where broker IPs
+    /// change during rolling upgrades.
+    /// Default is <see cref="MetadataRecoveryStrategy.Rebootstrap"/>.
+    /// </summary>
+    public MetadataRecoveryStrategy MetadataRecoveryStrategy
+    {
+        get; init;
+    } = MetadataRecoveryStrategy.Rebootstrap;
+
+    /// <summary>
+    /// How long in milliseconds to wait before triggering a rebootstrap when all known brokers
+    /// are unavailable. Only applies when <see cref="MetadataRecoveryStrategy"/> is
+    /// <see cref="MetadataRecoveryStrategy.Rebootstrap"/>.
+    /// Default is 300000 (5 minutes).
+    /// </summary>
+    public int MetadataRecoveryRebootstrapTriggerMs
+    {
+        get; init;
+    } = 300000;
+
+    /// <summary>
     /// Whether new broker connections verify the expected cluster and node identity (KIP-1242).
-    /// Default is true.
+    /// Default is true; ignored when <see cref="MetadataRecoveryStrategy"/> is
+    /// <see cref="MetadataRecoveryStrategy.None"/>.
     /// </summary>
     public bool MetadataClusterCheckEnabled
     {

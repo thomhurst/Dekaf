@@ -10,6 +10,7 @@ public sealed class MetadataMaxAgeBuilderTests
     [
         static interval => Kafka.CreateProducer<string, string>().WithMetadataMaxAge(interval),
         static interval => Kafka.CreateConsumer<string, string>().WithMetadataMaxAge(interval),
+        static interval => Kafka.CreateShareConsumer<string, string>().WithMetadataMaxAge(interval),
         static interval => new AdminClientBuilder().WithMetadataMaxAge(interval),
         static interval => new KafkaClientBuilder().WithMetadataMaxAge(interval)
     ];

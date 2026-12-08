@@ -9,6 +9,8 @@ internal static class ConnectionOptionValidation
     public const long MaxTaskDelayMilliseconds = uint.MaxValue - 1L;
 #endif
 
+    public const long DefaultMetadataMaxAgeMs = 900_000;
+
     /// <summary>
     /// Validates the interval that the background metadata refresh passes to <see cref="Task.Delay(TimeSpan)"/>,
     /// which truncates it to whole milliseconds.
@@ -25,6 +27,23 @@ internal static class ConnectionOptionValidation
         }
 
         return interval;
+    }
+
+    /// <summary>
+    /// Converts a <c>MetadataMaxAgeMs</c> option and applies the range of <see cref="ValidateMetadataMaxAge"/>.
+    /// The error reports the configured milliseconds, which can be too large for a <see cref="TimeSpan"/>.
+    /// </summary>
+    public static TimeSpan MetadataMaxAgeFromMilliseconds(long metadataMaxAgeMs, string paramName)
+    {
+        if (metadataMaxAgeMs is < 1 or > MaxTaskDelayMilliseconds)
+        {
+            throw new ArgumentOutOfRangeException(
+                paramName,
+                metadataMaxAgeMs,
+                $"Metadata max age must be between 1 and {MaxTaskDelayMilliseconds} milliseconds");
+        }
+
+        return TimeSpan.FromTicks(metadataMaxAgeMs * TimeSpan.TicksPerMillisecond);
     }
 
     /// <summary>

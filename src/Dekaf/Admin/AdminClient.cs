@@ -57,6 +57,9 @@ public sealed partial class AdminClient :
     {
         ValidateBootstrapOptions(options);
         ExponentialRetryBackoff.Validate(options.RetryBackoffMs, options.RetryBackoffMaxMs);
+        TimeSpan metadataMaxAge = ConnectionOptionValidation.MetadataMaxAgeFromMilliseconds(
+            options.MetadataMaxAgeMs,
+            nameof(options.MetadataMaxAgeMs));
         int reconnectBackoffMaxMs = ReconnectBackoffValidation.ResolveMaximumMilliseconds(
             options.ReconnectBackoffMs,
             options.ReconnectBackoffMaxMs,
@@ -103,6 +106,7 @@ public sealed partial class AdminClient :
 
         metadataOptions ??= new MetadataOptions
         {
+            MetadataRefreshInterval = metadataMaxAge,
             MetadataRecoveryStrategy = options.MetadataRecoveryStrategy,
             MetadataClusterCheckEnabled = options.MetadataClusterCheckEnabled,
             RetryBackoffMs = options.RetryBackoffMs,
@@ -7791,6 +7795,20 @@ public sealed class AdminClientOptions
     }
 
     /// <summary>
+    /// Maximum age of cluster metadata in milliseconds before the client refreshes it in the background.
+    /// Equivalent to Kafka's <c>metadata.max.age.ms</c>. Must be between 1 and 4294967294 (about 49.7 days);
+    /// the .NET Standard 2.0 build allows at most 2147483647 (about 24.8 days).
+    /// Default is 900000 (15 minutes).
+    /// </summary>
+    /// <remarks>
+    /// A <see cref="MetadataOptions"/> passed to the client constructor overrides this value.
+    /// </remarks>
+    public long MetadataMaxAgeMs
+    {
+        get; init;
+    } = ConnectionOptionValidation.DefaultMetadataMaxAgeMs;
+
+    /// <summary>
     /// Strategy for recovering cluster metadata when all known brokers become unavailable.
     /// Default is <see cref="MetadataRecoveryStrategy.Rebootstrap"/>.
     /// </summary>
@@ -7908,7 +7926,7 @@ public sealed class AdminClientBuilder
     private ClientDnsLookup _clientDnsLookup = ClientDnsLookup.UseAllDnsIps;
     private int _bootstrapResolveTimeoutMs = 120000;
     private ProxyConfig? _proxy;
-    private TimeSpan? _metadataMaxAge;
+    private TimeSpan _metadataMaxAge = TimeSpan.FromMilliseconds(ConnectionOptionValidation.DefaultMetadataMaxAgeMs);
     private bool _allowAutoTopicCreation;
     private readonly Dictionary<string, ApplicationTelemetryMetric> _applicationMetrics = new(StringComparer.Ordinal);
     private bool _enableMetricsPush = true;
@@ -8653,6 +8671,7 @@ public sealed class AdminClientBuilder
             OAuthBearerConfig = _oauthConfig,
             OAuthBearerTokenProvider = _oauthTokenProvider,
             AwsMskIamConfig = _awsMskIamConfig,
+            MetadataMaxAgeMs = (long)_metadataMaxAge.TotalMilliseconds,
             MetadataRecoveryStrategy = _metadataRecoveryStrategy,
             MetadataClusterCheckEnabled = _metadataClusterCheckEnabled,
             MetadataRecoveryRebootstrapTriggerMs = _metadataRecoveryRebootstrapTriggerMs,
@@ -8665,7 +8684,7 @@ public sealed class AdminClientBuilder
 
         var metadataOptions = new MetadataOptions
         {
-            MetadataRefreshInterval = _metadataMaxAge ?? TimeSpan.FromMinutes(15),
+            MetadataRefreshInterval = _metadataMaxAge,
             AllowAutoTopicCreation = _allowAutoTopicCreation,
             MetadataRecoveryStrategy = _metadataRecoveryStrategy,
             MetadataClusterCheckEnabled = _metadataClusterCheckEnabled,
