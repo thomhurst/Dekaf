@@ -665,11 +665,22 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         CancellationToken cancellationToken, ref BorrowedParserState state,
         out BorrowedRecordPreparation pending)
     {
-        return state.MeasureBytes
-            ? ParseBorrowedRecordsCore<RecordTelemetryEnabled>(partition, source, storage, acquiredRecords,
-                capacity, cancellationToken, ref state, out pending)
-            : ParseBorrowedRecordsCore<RecordTelemetryDisabled>(partition, source, storage, acquiredRecords,
-                capacity, cancellationToken, ref state, out pending);
+        // One handler per batch. Inside the record loop it would keep every record's locals on the stack.
+        try
+        {
+            return state.MeasureBytes
+                ? ParseBorrowedRecordsCore<RecordTelemetryEnabled>(partition, source, storage, acquiredRecords,
+                    capacity, cancellationToken, ref state, out pending)
+                : ParseBorrowedRecordsCore<RecordTelemetryDisabled>(partition, source, storage, acquiredRecords,
+                    capacity, cancellationToken, ref state, out pending);
+        }
+        catch (Exception exception) when (state.Stage != BorrowedRecordStage.Parse
+            && exception is not OperationCanceledException)
+        {
+            CaptureBatchDeserializationFailure(partition, source, in state, exception);
+            pending = default;
+            return false;
+        }
     }
 
     private bool ParseBorrowedRecordsCore<TRecordTelemetry>(
@@ -685,11 +696,13 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         while (!reader.End && storage.Count < capacity
             && state.ParsedCount < source.UnparsedLazyRecordCount)
         {
+            state.Stage = BorrowedRecordStage.Parse;
             cancellationToken.ThrowIfCancellationRequested();
             ShareBatchRecordData raw;
             try
             {
                 int startOffset = state.ByteOffset;
+                state.RecordByteOffset = startOffset;
                 raw = ShareBatchRecordReader.Read(ref reader);
                 // Commit only complete records. A cold preparer resumes here with a new
                 // reader; a truncated tail is still classified from the record's start.
@@ -741,49 +754,43 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 Headers = routing.KeyRequiresMaterializedHeaders ? _recordHeaderDeserializationHeaders : null
             };
             TKey? key = default;
-            TValue value = default!;
-            try
+            state.Stage = BorrowedRecordStage.Key;
+            if (!raw.IsKeyNull)
             {
-                if (!raw.IsKeyNull)
+                if (_keyDeserializerPreparer is { } keyPreparer)
                 {
-                    if (_keyDeserializerPreparer is { } keyPreparer)
+                    if (!TryDeserializePrepared(keyPreparer, raw.Key, context, in routing, out key))
                     {
-                        if (!TryDeserializePrepared(keyPreparer, raw.Key, context, in routing, out key))
-                        {
-                            pending = new(raw, routing, context, default, deliveryCount);
-                            return true;
-                        }
-                    }
-                    else
-                    {
-                        key = RecordHeaderDeserializer.Deserialize(_keyDeserializer, raw.Key, context, in routing);
+                        pending = new(raw, routing, context, default, deliveryCount);
+                        return true;
                     }
                 }
-
-                context.Component = SerializationComponent.Value;
-                context.KeyData = SerializationContext.NormalizeKeyData(raw.Key, raw.IsKeyNull);
-                context.IsNull = raw.IsValueNull;
-                context.Headers = routing.ValueRequiresMaterializedHeaders ? _recordHeaderDeserializationHeaders : null;
-                if (!raw.IsValueNull)
+                else
                 {
-                    if (_valueDeserializerPreparer is { } valuePreparer)
-                    {
-                        if (!TryDeserializePrepared(valuePreparer, raw.Value, context, in routing, out value))
-                        {
-                            pending = new(raw, routing, context, key, deliveryCount);
-                            return true;
-                        }
-                    }
-                    else
-                    {
-                        value = RecordHeaderDeserializer.Deserialize(_valueDeserializer, raw.Value, context, in routing);
-                    }
+                    key = RecordHeaderDeserializer.Deserialize(_keyDeserializer, raw.Key, context, in routing);
                 }
             }
-            catch (Exception exception) when (exception is not OperationCanceledException)
+
+            context.Component = SerializationComponent.Value;
+            context.KeyData = SerializationContext.NormalizeKeyData(raw.Key, raw.IsKeyNull);
+            context.IsNull = raw.IsValueNull;
+            context.Headers = routing.ValueRequiresMaterializedHeaders ? _recordHeaderDeserializationHeaders : null;
+            TValue value = default!;
+            state.Stage = BorrowedRecordStage.Value;
+            if (!raw.IsValueNull)
             {
-                CaptureBatchDeserializationFailure(context.Component, partition, source, in raw, in state, exception);
-                break;
+                if (_valueDeserializerPreparer is { } valuePreparer)
+                {
+                    if (!TryDeserializePrepared(valuePreparer, raw.Value, context, in routing, out value))
+                    {
+                        pending = new(raw, routing, context, key, deliveryCount);
+                        return true;
+                    }
+                }
+                else
+                {
+                    value = RecordHeaderDeserializer.Deserialize(_valueDeserializer, raw.Value, context, in routing);
+                }
             }
 
             storage.Entries[storage.Count++] = new ShareBatchEntry<TKey, TValue>
@@ -803,8 +810,18 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         return false;
     }
 
+    // Tells a deserializer's exception from a parser's, and which component failed.
+    private enum BorrowedRecordStage : byte
+    {
+        Parse,
+        Key,
+        Value
+    }
+
     private struct BorrowedParserState
     {
+        internal BorrowedRecordStage Stage;
+        internal int RecordByteOffset;
         internal bool MeasureBytes;
         internal int CurrentRecordBytes;
         internal long CompletedBytes;

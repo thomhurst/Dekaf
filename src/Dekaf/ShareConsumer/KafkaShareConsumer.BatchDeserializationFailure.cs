@@ -16,6 +16,17 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     // Handed from the batch parser to PollBatchesAsync, which takes it as soon as the parser returns.
     private BatchDeserializationFailure? _batchDeserializationFailure;
 
+    // The record loop does not keep the failed record for its handler, so read it again.
+    private void CaptureBatchDeserializationFailure(
+        TopicPartition partition, RecordBatch source, in BorrowedParserState state, Exception exception)
+    {
+        var reader = new KafkaProtocolReader(source.GetUnparsedRecordData()[state.RecordByteOffset..]);
+        ShareBatchRecordData raw = ShareBatchRecordReader.Read(ref reader);
+        CaptureBatchDeserializationFailure(
+            state.Stage == BorrowedRecordStage.Key ? SerializationComponent.Key : SerializationComponent.Value,
+            partition, source, in raw, in state, exception);
+    }
+
     private void CaptureBatchDeserializationFailure(
         SerializationComponent component,
         TopicPartition partition,
