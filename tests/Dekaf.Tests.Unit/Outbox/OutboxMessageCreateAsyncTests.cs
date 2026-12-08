@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Diagnostics;
 using Dekaf.Outbox;
 using Dekaf.Outbox.EntityFrameworkCore;
@@ -12,6 +13,7 @@ namespace Dekaf.Tests.Unit.Outbox;
 public sealed class OutboxMessageCreateAsyncTests
 {
     private const string Topic = "orders";
+    private const string ClusterId = "lkc-test";
 
     [Test]
     public async Task CreateAsync_AssociationBackedSerializer_PreparesAndMatchesCreate()
@@ -46,6 +48,31 @@ public sealed class OutboxMessageCreateAsyncTests
         OutboxMessage message = await creation;
 
         await Assert.That(message.Value).IsNotNull();
+    }
+
+    [Test]
+    public async Task CreateAsync_CacheInvalidatedAfterPreparation_SerializesWithThePreparedSchema()
+    {
+        using MockSchemaRegistryClient client = await CreateAssociatedClientAsync();
+        var resolver = new AssociatedNameStrategy(
+            client, new AssociatedNameStrategyOptions { KafkaClusterId = ClusterId });
+        await using var inner = new SchemaRegistrySerializer<int>(
+            client, WriteByte, resolver, static () => CreateSchema());
+        ResolvedSchemaContext prepared = await inner.PrepareAsync(Topic, 42);
+        resolver.ClearCache();
+        int lookupsBefore = client.AssociationLookupCallCount;
+        var serializer = new InvalidatingSerializer(inner, resolver.ClearCache);
+
+        OutboxMessage message = await OutboxMessage.CreateAsync(Topic, "key", 42, Serializers.String, serializer);
+
+        await Assert.That(client.AssociationLookupCallCount - lookupsBefore).IsEqualTo(1);
+        await Assert.That(message.Value!.Length).IsEqualTo(6);
+        await Assert.That(BinaryPrimitives.ReadInt32BigEndian(message.Value.AsSpan(1))).IsEqualTo(prepared.SchemaId);
+        await Assert.That(message.Value[5]).IsEqualTo((byte)42);
+
+        // The invalidation was effective: serialization that relies on the cache fails.
+        await Assert.That(() => OutboxMessage.Create(Topic, "key", 42, Serializers.String, inner))
+            .Throws<InvalidOperationException>();
     }
 
     [Test]
@@ -220,13 +247,20 @@ public sealed class OutboxMessageCreateAsyncTests
     {
         return new(
             client,
-            static (value, writer) =>
-            {
-                writer.GetSpan(1)[0] = (byte)value;
-                writer.Advance(1);
-            },
-            static () => new Schema { SchemaType = SchemaType.Json, SchemaString = "{\"type\":\"integer\"}" },
+            WriteByte,
+            static () => CreateSchema(),
             SubjectNameStrategy.AssociatedName);
+    }
+
+    private static void WriteByte(int value, IBufferWriter<byte> writer)
+    {
+        writer.GetSpan(1)[0] = (byte)value;
+        writer.Advance(1);
+    }
+
+    private static Schema CreateSchema()
+    {
+        return new() { SchemaType = SchemaType.Json, SchemaString = "{\"type\":\"integer\"}" };
     }
 
     private static async Task<MockSchemaRegistryClient> CreateAssociatedClientAsync()
@@ -235,8 +269,8 @@ public sealed class OutboxMessageCreateAsyncTests
         await client.CreateAssociationAsync(new AssociationCreateOrUpdateRequest
         {
             ResourceName = Topic,
-            ResourceNamespace = "lkc-test",
-            ResourceId = $"lkc-test:{Topic}",
+            ResourceNamespace = ClusterId,
+            ResourceId = $"{ClusterId}:{Topic}",
             ResourceType = "topic",
             Associations =
             [
@@ -249,6 +283,46 @@ public sealed class OutboxMessageCreateAsyncTests
             ]
         });
         return client;
+    }
+
+    // Invalidates the cache after either form of preparation, before the caller can serialize.
+    private sealed class InvalidatingSerializer(SchemaRegistrySerializer<int> inner, Action invalidate) :
+        ISerializer<int>,
+        IAsyncSerializerPreparationAdmission<int>
+    {
+        private readonly IAsyncSerializerPreparationAdmission<int> _admission = inner;
+
+        public async ValueTask PrepareAsync(
+            int value, SerializationContext context, CancellationToken cancellationToken = default)
+        {
+            await _admission.PrepareAsync(value, context, cancellationToken);
+            invalidate();
+        }
+
+        public async ValueTask<SerializerPreparationAdmission> PrepareForSerializationAsync(
+            int value, SerializationContext context, CancellationToken cancellationToken = default)
+        {
+            SerializerPreparationAdmission admission =
+                await _admission.PrepareForSerializationAsync(value, context, cancellationToken);
+            invalidate();
+            return admission;
+        }
+
+        public void Serialize<TWriter>(int value, ref TWriter destination, SerializationContext context)
+            where TWriter : IBufferWriter<byte>, allows ref struct
+        {
+            inner.Serialize(value, ref destination, context);
+        }
+
+        public void SerializePrepared<TWriter>(
+            int value,
+            ref TWriter destination,
+            SerializationContext context,
+            in SerializerPreparationAdmission admission)
+            where TWriter : IBufferWriter<byte>, allows ref struct
+        {
+            _admission.SerializePrepared(value, ref destination, context, in admission);
+        }
     }
 
     private sealed class PreparingSerializer : ISerializer<string>, IAsyncSerializerPreparer<string>
