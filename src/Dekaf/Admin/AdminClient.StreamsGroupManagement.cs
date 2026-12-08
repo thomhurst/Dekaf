@@ -196,6 +196,15 @@ public sealed partial class AdminClient
                     catch (Exception exception) when (RetryHelper.IsRetriableRequestFailure(exception) &&
                         !cancellationToken.IsCancellationRequested)
                     {
+                        if (RetryHelper.IsCoordinatorUnavailable(exception))
+                        {
+                            OverlayRetriableGroupError(
+                                groupId,
+                                GetRetryErrorCode(exception),
+                                retryResults,
+                                mappingRetryResults);
+                        }
+
                         Fail(groupId, exception);
                         continue;
                     }
@@ -286,7 +295,7 @@ public sealed partial class AdminClient
 
                 retries.ThrowIfRetryNeeded();
                 return OrderGroupResults(requests.Keys, results);
-            }, cancellationToken).ConfigureAwait(false);
+            }, retries.IsCounted, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (retries.CanCompleteAtDeadline(exception, requests.Keys, cancellationToken, callerToken) &&
             !(deferUnstableOffsets && results.Values.Any(HasUnstableOffsets)))
@@ -697,21 +706,20 @@ public sealed partial class AdminClient
                 }
                 catch (Exception exception) when (RetryHelper.IsRetriableRequestFailure(exception))
                 {
-                    // Nothing was answered per partition, so every partition without a result failed.
+                    // Nothing was answered per partition, so every partition that was to be sent failed.
+                    // One without a topic ID was not, and keeps that error.
                     foreach (TopicPartition topicPartition in requestedPartitions)
                     {
-                        if (!results.ContainsKey(topicPartition))
+                        if (retries.IsUnanswered(topicPartition))
                         {
                             Fail(topicPartition, exception);
                         }
                     }
-
-                    throw;
                 }
 
                 retries.ThrowIfRetryNeeded();
                 return OrderPartitionResults(requestedPartitions, results);
-            }, cancellationToken).ConfigureAwait(false);
+            }, retries.IsCounted, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (retries.CanCompleteAtDeadline(exception, requestedPartitions, cancellationToken, callerToken))
         {
@@ -892,18 +900,16 @@ public sealed partial class AdminClient
                     // Nothing was answered per partition, so every partition without a result failed.
                     foreach (TopicPartition topicPartition in partitions)
                     {
-                        if (!results.ContainsKey(topicPartition))
+                        if (retries.IsUnanswered(topicPartition))
                         {
                             Fail(topicPartition, exception);
                         }
                     }
-
-                    throw;
                 }
 
                 retries.ThrowIfRetryNeeded();
                 return OrderPartitionResults(partitions, results);
-            }, cancellationToken).ConfigureAwait(false);
+            }, retries.IsCounted, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (retries.CanCompleteAtDeadline(exception, partitions, cancellationToken, callerToken))
         {
@@ -1187,9 +1193,26 @@ public sealed partial class AdminClient
                     }
                 }
 
+                if (retries.AnyFailedInAttempt)
+                {
+                    // A group the response left out is sent again with the others, up to its own
+                    // retry limit. It may already be deleted.
+                    foreach (string groupId in groupIds)
+                    {
+                        if (retries.IsUnanswered(groupId))
+                        {
+                            ambiguousGroups.Add(groupId);
+                            retries.Fail(
+                                groupId,
+                                OmittedResult(groupId, "DeleteStreamsGroups"),
+                                DeleteGroupResult(groupId, Protocol.ErrorCode.UnknownServerError));
+                        }
+                    }
+                }
+
                 retries.ThrowIfRetryNeeded();
                 return CompleteDeleteGroupResults(groupIds, results);
-            }, cancellationToken).ConfigureAwait(false);
+            }, retries.IsCounted, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (retries.CanCompleteAtDeadline(exception, groupIds, cancellationToken, callerToken) ||
             (RetryHelper.IsRetriableRequestFailure(exception) && !cancellationToken.IsCancellationRequested))

@@ -190,7 +190,7 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
                         results[groupId] = error;
                     }
                 }
-            }, cancellationToken, Timeout.Infinite, nameof(ListShareGroupOffsetsAsync)).ConfigureAwait(false);
+            }, cancellationToken, Timeout.Infinite, nameof(ListShareGroupOffsetsAsync), retries.IsCounted).ConfigureAwait(false);
         }
         catch (Exception exception) when (retries.CanCompleteAtDeadline(exception, requests.Keys, cancellationToken, callerToken))
         {

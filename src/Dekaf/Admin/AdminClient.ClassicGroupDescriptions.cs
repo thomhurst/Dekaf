@@ -196,7 +196,7 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
 
                 attemptToken.ThrowIfCancellationRequested();
                 retries.ThrowIfRetryNeeded();
-            }, cancellationToken, Timeout.Infinite, nameof(DescribeClassicGroupsAsync)).ConfigureAwait(false);
+            }, cancellationToken, Timeout.Infinite, nameof(DescribeClassicGroupsAsync), retries.IsCounted).ConfigureAwait(false);
         }
         catch (Exception exception) when (retries.CanCompleteAtDeadline(exception, groupIds, cancellationToken, callerToken))
         {

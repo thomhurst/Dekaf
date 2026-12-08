@@ -7,7 +7,8 @@ namespace Dekaf.Admin;
 /// loop sees one failure per attempt, but the entities can fail for different reasons: a coordinator
 /// that is not ready is retried until the deadline, any other broker answer only
 /// <see cref="RetryHelper.MaxRetries"/> times. Each entity therefore has its own count, so neither
-/// failure decides how long the other is retried.
+/// failure decides how long the other is retried. The loop must get <see cref="IsCounted"/>, so that
+/// it does not count the same failures for the whole call.
 /// </summary>
 /// <param name="results">
 /// The call's final results. An entity in it is finished and is not sent again.
@@ -15,6 +16,7 @@ namespace Dekaf.Admin;
 /// <param name="deadline">The policy of the retry loop the attempts run in.</param>
 /// <param name="failCallWhenExhausted">
 /// True when an entity that used up its retries fails the whole call instead of becoming a result.
+/// The caller then calls <see cref="ThrowIfExhausted"/> after the retry loop.
 /// </param>
 internal sealed class BatchRetryTracker<TKey, TResult>(
     Dictionary<TKey, TResult> results,
@@ -25,6 +27,26 @@ internal sealed class BatchRetryTracker<TKey, TResult>(
     private readonly Dictionary<TKey, (Exception Failure, TResult Result)> _lastFailures = [];
     private readonly Dictionary<TKey, int> _boundedFailures = [];
     private readonly HashSet<TKey> _failedInAttempt = [];
+    private Exception? _retryFailure;
+    private Exception? _exhaustedFailure;
+
+    internal bool AnyFailedInAttempt => _failedInAttempt.Count > 0;
+
+    /// <summary>
+    /// True for the failure <see cref="ThrowIfRetryNeeded"/> threw. It is already counted per entity.
+    /// </summary>
+    internal bool IsCounted(Exception failure)
+    {
+        return ReferenceEquals(failure, _retryFailure);
+    }
+
+    /// <summary>
+    /// True when the entity has neither a result nor a failure from the current attempt.
+    /// </summary>
+    internal bool IsUnanswered(TKey key)
+    {
+        return !results.ContainsKey(key) && !_failedInAttempt.Contains(key);
+    }
 
     /// <summary>
     /// Records a retriable failure, with the result to report if the entity is not retried again.
@@ -48,8 +70,8 @@ internal sealed class BatchRetryTracker<TKey, TResult>(
     }
 
     /// <summary>
-    /// Ends an attempt. Entities that used up their retries become results. If others failed, throws
-    /// the failure that makes the retry loop start another attempt.
+    /// Ends an attempt. Entities that used up their retries become results, or end the call. If others
+    /// failed, throws the failure that makes the retry loop start another attempt.
     /// </summary>
     internal void ThrowIfRetryNeeded()
     {
@@ -65,20 +87,26 @@ internal sealed class BatchRetryTracker<TKey, TResult>(
 
             (Exception failure, TResult result) = last;
             bool bounded = RetryHelper.IsBoundedByRetryCount(failure, deadline);
-            if (bounded && !failCallWhenExhausted)
+            if (bounded)
             {
                 _boundedFailures.TryGetValue(key, out int count);
                 _boundedFailures[key] = ++count;
                 if (count > RetryHelper.MaxRetries)
                 {
+                    if (failCallWhenExhausted)
+                    {
+                        _exhaustedFailure = failure;
+                        return;
+                    }
+
                     results[key] = result;
                     continue;
                 }
             }
 
-            // The loop counts bounded failures itself and ends the call after the last one. That is
-            // right only when every remaining entity is bounded, or when one of them fails the call.
-            if (retry is null || (bounded != retryIsBounded && bounded == failCallWhenExhausted))
+            // At the deadline a coordinator error can still become a result, but any other failure
+            // ends the call, so that one is the cause to report.
+            if (retry is null || (bounded && !retryIsBounded))
             {
                 retry = failure;
                 retryIsBounded = bounded;
@@ -86,9 +114,21 @@ internal sealed class BatchRetryTracker<TKey, TResult>(
         }
 
         _failedInAttempt.Clear();
+        _retryFailure = retry;
         if (retry is not null)
         {
             throw retry;
+        }
+    }
+
+    /// <summary>
+    /// Throws the failure of an entity that used up its retries, when that fails the whole call.
+    /// </summary>
+    internal void ThrowIfExhausted()
+    {
+        if (_exhaustedFailure is not null)
+        {
+            throw _exhaustedFailure;
         }
     }
 

@@ -32,12 +32,17 @@ namespace Dekaf.Retry;
 /// True when transport failures spend the retry count as well, for a call that reports an
 /// unreachable coordinator as one group's result instead of waiting for it until the deadline.
 /// </param>
+/// <param name="IsCountedByOperation">
+/// Reports whether the operation already counted this failure against a retry limit of its own (one
+/// per group or partition). The loop then only recovers and backs off, and does not count it again.
+/// </param>
 internal readonly record struct RetryDeadline(
     string Operation,
     TimeSpan Budget,
     Func<bool>? IsOwnerDisposed = null,
     bool RetryCoordinatorErrors = false,
-    bool BoundTransportFailures = false);
+    bool BoundTransportFailures = false,
+    Func<Exception, bool>? IsCountedByOperation = null);
 
 /// <summary>
 /// Centralized retry logic for retriable Kafka errors.
@@ -245,7 +250,7 @@ internal static class RetryHelper
                 }
                 catch (Exception ex) when (IsRetriableUntilDeadline(ex, deadline))
                 {
-                    if (IsBoundedByRetryCount(ex, deadline) && ++brokerAnsweredRetries > maxRetries)
+                    if (SpendsRetryCount(ex, deadline) && ++brokerAnsweredRetries > maxRetries)
                     {
                         throw;
                     }
@@ -271,7 +276,7 @@ internal static class RetryHelper
                         }
                         catch (Exception recoveryFailure) when (IsRetriableUntilDeadline(recoveryFailure, deadline))
                         {
-                            if (IsBoundedByRetryCount(recoveryFailure, deadline) && ++brokerAnsweredRetries > maxRetries)
+                            if (SpendsRetryCount(recoveryFailure, deadline) && ++brokerAnsweredRetries > maxRetries)
                             {
                                 throw;
                             }
@@ -327,6 +332,12 @@ internal static class RetryHelper
                 $"{deadline.Operation} did not complete within {(int)deadline.Budget.TotalMilliseconds}ms: {failure.Message}",
                 failure);
         }
+    }
+
+    private static bool SpendsRetryCount(Exception exception, RetryDeadline deadline)
+    {
+        return IsBoundedByRetryCount(exception, deadline)
+            && deadline.IsCountedByOperation?.Invoke(exception) != true;
     }
 
     // A retriable error a live broker answered with spends the retry count. A transport failure

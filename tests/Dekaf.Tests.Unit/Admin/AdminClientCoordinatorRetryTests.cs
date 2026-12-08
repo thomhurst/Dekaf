@@ -147,6 +147,58 @@ public sealed class AdminClientCoordinatorRetryTests
     }
 
     [Test]
+    public async Task DeleteShareGroups_RetriesOfOneGroupAreNotChargedToAnother()
+    {
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
+        SetupLookup(connection, _ => ErrorCode.None);
+        int readyRequests = 0;
+        int slowRequests = 0;
+        // The groups swap errors on the fourth attempt, so neither has used up its own retries.
+        SetupRequests(connection, group => (group == Ready ? ++readyRequests : ++slowRequests) switch
+        {
+            <= 3 => group == Ready ? ErrorCode.RequestTimedOut : ErrorCode.NotCoordinator,
+            4 => group == Ready ? ErrorCode.NotCoordinator : ErrorCode.RequestTimedOut,
+            _ => ErrorCode.None
+        });
+
+        IReadOnlyDictionary<string, DeleteShareGroupResult> results = await admin.DeleteShareGroupsAsync([Ready, Slow]);
+
+        await Assert.That(results[Ready].ErrorCode).IsEqualTo(ErrorCode.None);
+        await Assert.That(results[Slow].ErrorCode).IsEqualTo(ErrorCode.None);
+        await Assert.That(readyRequests).IsEqualTo(5);
+        await Assert.That(slowRequests).IsEqualTo(5);
+    }
+
+    [Test]
+    public async Task StableOffsetQuery_RetriesOfOneGroupAreNotChargedToAnother()
+    {
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
+        SetupLookup(connection, _ => ErrorCode.None);
+        int readyRequests = 0;
+        int slowRequests = 0;
+        // The unstable group fails for the first time when the other group has used three retries.
+        SetupRequests(connection, group => group == Slow
+            ? ++slowRequests <= 3 ? ErrorCode.RequestTimedOut : ErrorCode.None
+            : ++readyRequests switch
+            {
+                <= 3 => ErrorCode.UnstableOffsetCommit,
+                4 => ErrorCode.RequestTimedOut,
+                _ => ErrorCode.None
+            });
+
+        IReadOnlyDictionary<string, ConsumerGroupOffsetsResult> results = await admin.ListConsumerGroupOffsetsAsync(
+            new Dictionary<string, ListConsumerGroupOffsetsSpec> { [Ready] = new(), [Slow] = new() },
+            new ListConsumerGroupOffsetsOptions { RequireStable = true });
+
+        await Assert.That(results[Ready].ErrorCode).IsEqualTo(ErrorCode.None);
+        await Assert.That(results[Slow].ErrorCode).IsEqualTo(ErrorCode.None);
+        await Assert.That(readyRequests).IsEqualTo(5);
+        await Assert.That(slowRequests).IsEqualTo(4);
+    }
+
+    [Test]
     public async Task TransportFailureInOneGroup_DoesNotEndRetriesOfCoordinatorInAnother()
     {
         (AdminClient admin, IKafkaConnection connection) = CreateAdmin();

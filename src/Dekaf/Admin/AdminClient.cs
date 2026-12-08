@@ -6164,7 +6164,7 @@ public sealed partial class AdminClient :
 
         try
         {
-            await WithRetryAsync(DeletePendingGroupsAsync, cancellationToken).ConfigureAwait(false);
+            await WithRetryAsync(DeletePendingGroupsAsync, cancellationToken, isCounted: retries.IsCounted).ConfigureAwait(false);
         }
         catch (KafkaException exception) when (!cancellationToken.IsCancellationRequested
             && (exception is Errors.KafkaTimeoutException || RetryHelper.IsCoordinatorUnavailable(exception))
@@ -6173,6 +6173,8 @@ public sealed partial class AdminClient :
             // The API timeout ended the wait for a coordinator. The other groups keep their results.
             retries.CompleteWithLastFailures();
         }
+
+        retries.ThrowIfExhausted();
 
         var orderedResults = new Dictionary<string, DeleteShareGroupResult>(groupIdList.Length, StringComparer.Ordinal);
         foreach (string groupId in groupIdList)
@@ -6805,9 +6807,10 @@ public sealed partial class AdminClient :
         Func<CancellationToken, ValueTask> operation,
         CancellationToken cancellationToken,
         int? timeoutMs = null,
-        [CallerMemberName] string operationName = "")
+        [CallerMemberName] string operationName = "",
+        Func<Exception, bool>? isCounted = null)
     {
-        return WithRetryCoreAsync(s_invokeVoidOperation, operation, timeoutMs, operationName, cancellationToken);
+        return WithRetryCoreAsync(s_invokeVoidOperation, operation, timeoutMs, operationName, cancellationToken, isCounted);
     }
 
     private static readonly Func<Func<CancellationToken, ValueTask>, CancellationToken, ValueTask<bool>> s_invokeVoidOperation =
@@ -6853,7 +6856,8 @@ public sealed partial class AdminClient :
         TOperation operation,
         int? timeoutMs,
         string operationName,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<Exception, bool>? isCounted = null)
     {
         if (timeoutMs == 0)
         {
@@ -6867,7 +6871,10 @@ public sealed partial class AdminClient :
         }
 
         int budgetMs = timeoutMs ?? DefaultApiTimeoutBudgetMs;
-        RetryDeadline deadline = CreateRetryDeadline(operationName, budgetMs);
+        RetryDeadline deadline = CreateRetryDeadline(operationName, budgetMs) with
+        {
+            IsCountedByOperation = isCounted
+        };
         if (budgetMs == Timeout.Infinite)
         {
             return RetryHelper.WithRetryUntilDeadlineAsync(
@@ -6996,7 +7003,10 @@ public sealed partial class AdminClient :
     // rest of the batch still returns promptly. A coordinator that answers that it is not ready is
     // retried until cancellationToken, which carries the call's deadline. They are rejected on
     // controller bootstrap.
-    private ValueTask<T> WithCountedRetryAsync<T>(Func<ValueTask<T>> operation, CancellationToken cancellationToken)
+    private ValueTask<T> WithCountedRetryAsync<T>(
+        Func<ValueTask<T>> operation,
+        Func<Exception, bool> isCounted,
+        CancellationToken cancellationToken)
     {
         return RetryHelper.WithRetryAsync(
             operation,
@@ -7004,7 +7014,10 @@ public sealed partial class AdminClient :
             cancellationToken,
             _options.RetryBackoffMs,
             _options.RetryBackoffMaxMs,
-            deadline: s_countedRetryDeadline);
+            deadline: s_countedRetryDeadline with
+            {
+                IsCountedByOperation = isCounted
+            });
     }
 
     // A disposed connection is not retried here: these mutations cannot tell whether it was used.

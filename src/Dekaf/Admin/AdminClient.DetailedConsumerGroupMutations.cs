@@ -167,7 +167,7 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                 }
 
                 retries.ThrowIfRetryNeeded();
-            }, token, Timeout.Infinite, Operation).ConfigureAwait(false);
+            }, token, Timeout.Infinite, Operation, retries.IsCounted).ConfigureAwait(false);
         }
         catch (Exception exception) when (IsDetailedMutationFailure(exception) || exception is InvalidOperationException or MalformedProtocolDataException)
         {
