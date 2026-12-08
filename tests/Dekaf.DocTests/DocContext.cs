@@ -62,6 +62,8 @@ public static class DocContext
     public static readonly string privateKeyPassword = "password";
     public static readonly string apiKey = "api-key";
     public static readonly string apiSecret = "api-secret";
+    public static readonly string tokenId = "token-id";
+    public static readonly string tokenHmac = "token-hmac";
     public static readonly string orderJson = "{}";
     public static readonly string orderJson1 = "{}";
     public static readonly string orderJson2 = "{}";
@@ -385,6 +387,14 @@ public record OrderCreated : OrderEvent
 }
 
 public record OrderCreatedEvent : OrderEvent;
+
+public sealed class FirstBytePartitioner : IPartitioner
+{
+    public int Partition(string topic, ReadOnlySpan<byte> key, bool keyIsNull, int partitionCount)
+    {
+        return keyIsNull || key.IsEmpty ? 0 : key[0] % partitionCount;
+    }
+}
 
 public record MyCustomType;
 

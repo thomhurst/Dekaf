@@ -1,6 +1,6 @@
 ---
 sidebar_position: 2
-description: "SASL/PLAIN, SCRAM, GSSAPI (Kerberos), and AWS_MSK_IAM authentication for Dekaf, including Confluent Cloud setup and securing credentials."
+description: "SASL/PLAIN, SCRAM, delegation token, GSSAPI (Kerberos), and AWS_MSK_IAM authentication for Dekaf, including Confluent Cloud setup and securing credentials."
 ---
 
 # SASL Authentication
@@ -69,6 +69,61 @@ var producer = await Kafka.CreateProducer<string, string>()
 `WithSaslScramMaxIterations` is available on producer, consumer, share consumer, admin, and shared `KafkaClient` builders. Configure it on the shared client when connections are shared. Options objects and dependency injection configuration use `SaslScramMaxIterations`. The value must be positive; it limits both SCRAM hashes and delegation-token authentication, without changing the broker's iteration count.
 
 Malformed challenges, duplicate attributes, unsupported mandatory extensions, invalid encodings, and excessive iteration counts fail with `Dekaf.Errors.AuthenticationException`. Valid optional extensions are ignored, and server signatures use constant-time comparison. These checks follow the SCRAM message grammar and extension handling in [RFC 5802](https://datatracker.ietf.org/doc/html/rfc5802).
+
+### Delegation tokens
+
+A delegation token is a credential that a broker issues to an already authenticated client. You can hand it to other processes, such as short-lived workers, so that they do not need the main credentials. Tokens use SCRAM: the token ID is the username and the Base64-encoded HMAC is the password.
+
+Create a token with the admin client:
+
+```csharp
+using Dekaf;
+
+await using var admin = Kafka.CreateAdminClient()
+    .WithBootstrapServers("kafka.example.com:9092")
+    .UseTls()
+    .WithSaslScramSha512("username", "password")
+    .Build();
+
+var token = await admin.CreateDelegationTokenAsync(maxLifetime: TimeSpan.FromHours(24));
+
+var tokenId = token.TokenId;
+var tokenHmac = Convert.ToBase64String(token.Hmac);
+```
+
+Then authenticate with the token ID and HMAC:
+
+```csharp
+using Dekaf;
+
+var producer = await Kafka.CreateProducer<string, string>()
+    .WithBootstrapServers("kafka.example.com:9092")
+    .UseTls()
+    .WithSaslScramSha512DelegationToken(tokenId, tokenHmac)
+    .BuildAsync();
+```
+
+Use `WithSaslScramSha256DelegationToken` when the listener enables SCRAM-SHA-256 instead. Both methods are available on producer, consumer, share consumer, admin, and shared `KafkaClient` builders. Configure them on the shared client when connections are shared.
+
+For [configuration binding](../configuration/producer-options.md#configuration-binding), set `SaslScramTokenAuth` to `true` with a SCRAM mechanism:
+
+```json
+{
+  "UseTls": true,
+  "SaslMechanism": "ScramSha512",
+  "SaslUsername": "<token ID>",
+  "SaslPassword": "<Base64-encoded HMAC>",
+  "SaslScramTokenAuth": true
+}
+```
+
+Keep the following in mind:
+
+- Delegation tokens must be enabled on the brokers, and the listener must enable the SCRAM mechanism that you use.
+- A new token can take a moment to reach every broker. Until then, authentication with it can fail.
+- A token expires unless it is renewed, and it cannot be renewed past its maximum lifetime. Dekaf does not renew tokens for you. Call `RenewDelegationTokenAsync(token.Hmac)` on an admin client before `ExpiryTimestamp`. Renewal keeps the token ID and HMAC, so clients that use the token need no change.
+- After the maximum lifetime, create a new token and build new clients with it.
+- `ExpireDelegationTokenAsync(token.Hmac, TimeSpan.Zero)` revokes a token immediately.
 
 ## SASL/GSSAPI (Kerberos)
 
