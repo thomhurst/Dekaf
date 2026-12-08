@@ -205,6 +205,10 @@ var consumer = await Kafka.CreateConsumer<string, string>()
     .BuildAsync();
 ```
 
+### Share consumers
+
+Some SASL methods have different names on the share consumer builder, for example `WithSaslScram512` instead of `WithSaslScramSha512`. See [Connecting a share consumer with TLS and SASL](../consumer/share-consumers.md#connecting-with-tls-and-sasl).
+
 ## Confluent Cloud Example
 
 ```csharp

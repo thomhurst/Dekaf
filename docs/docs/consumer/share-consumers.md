@@ -438,11 +438,12 @@ During share coordinator discovery, an empty broker list in cached metadata is a
 
 ## Configuration
 
-Common builder options beyond the connection/TLS/SASL settings shared with other clients:
+Common builder options. For TLS and SASL, see [Connecting with TLS and SASL](#connecting-with-tls-and-sasl).
 
 | Option | Default | Description |
 |--------|---------|-------------|
 | `WithGroupId` | — (required) | Share group ID |
+| `WithRackId` | — (not set) | Rack ID that the consumer sends to the group coordinator when it joins (`client.rack`); configuration key `RackId`. Producers and consumers use `WithClientRack` |
 | `WithAcknowledgementMode` | `Implicit` | Implicit vs explicit acknowledgement (`share.acknowledgement.mode`) |
 | `WithAcknowledgementCommitCallback` | — | Reports ordered per-partition broker outcomes after retries and internal bookkeeping |
 | `WithShareAcquireMode` | `BatchOptimized` | `BatchOptimized` acquires along producer batch boundaries; `RecordLimit` strictly caps at `MaxPollRecords` (`share.acquire.mode`) |
@@ -450,12 +451,67 @@ Common builder options beyond the connection/TLS/SASL settings shared with other
 | `WithFetchMinBytes` / `WithFetchMaxBytes` | 1 / 50 MiB | Broker fetch accumulation bounds |
 | `WithMaxPartitionFetchBytes` | 1 MiB | Per-partition fetch cap for ShareFetch version 0 (Kafka 4.0 early access) only. No effect on Kafka 4.1 and later; use `WithFetchMaxBytes` to limit the whole fetch response |
 | `WithFetchMaxWaitMs` | 200 | Max broker wait in milliseconds for `FetchMinBytes`; 0 makes the broker answer immediately |
+| `WithRequestTimeoutMs` | 30000 | Timeout for broker requests, in milliseconds (`request.timeout.ms`); configuration key `RequestTimeoutMs`. Producers and consumers use `WithRequestTimeout`, which takes a `TimeSpan` |
 | `WithSessionTimeoutMs` | 45000 | Coordinator removes the member without a heartbeat within this window |
 | `WithHeartbeatIntervalMs` | 3000 | Initial heartbeat interval (broker may adjust) |
 | `WithMetadataMaxAge` | 15 minutes | How often the client refreshes cluster metadata (`metadata.max.age.ms`); configuration key `MetadataMaxAgeMs`, in milliseconds |
 | `WithMetadataRecoveryStrategy` | `Rebootstrap` | `Rebootstrap` uses the bootstrap servers again when no known broker is reachable; `None` does not (`metadata.recovery.strategy`); configuration key `MetadataRecoveryStrategy` |
 | `WithMetadataRecoveryRebootstrapTrigger` | 5 minutes | How long all known brokers must be unreachable before a rebootstrap (`metadata.recovery.rebootstrap.trigger.ms`); configuration key `MetadataRecoveryRebootstrapTriggerMs`, in milliseconds |
 | `WithProxy` | — (connect directly) | [SOCKS5 proxy](../configuration/proxy.md) for broker connections; configuration key `Proxy` |
+
+### Connecting with TLS and SASL
+
+Share consumers support the same TLS and SASL features as producers and consumers, but some builder methods have different names. This example connects with TLS and SCRAM-SHA-512:
+
+```csharp
+using Dekaf;
+
+await using var consumer = await Kafka.CreateShareConsumer<string, string>()
+    .WithBootstrapServers("kafka.example.com:9093")
+    .WithGroupId("order-workers")
+    .WithTls()
+    .WithSaslScram512("username", "password")
+    .SubscribeTo("orders")
+    .BuildAsync();
+```
+
+For mutual TLS, create a `TlsConfig` and pass it to `WithTlsConfig`, which also enables TLS:
+
+```csharp
+using Dekaf;
+using Dekaf.Security;
+
+var tlsConfig = TlsConfig.CreateMutualTls(
+    caCertPath: "/path/to/ca.crt",
+    clientCertPath: "/path/to/client.crt",
+    clientKeyPath: "/path/to/client.key",
+    keyPassword: "optional-password");
+
+await using var consumer = await Kafka.CreateShareConsumer<string, string>()
+    .WithBootstrapServers("kafka.example.com:9093")
+    .WithGroupId("order-workers")
+    .WithTlsConfig(tlsConfig)
+    .SubscribeTo("orders")
+    .BuildAsync();
+```
+
+`TlsConfig.CreateMutualTls` also accepts `X509Certificate2` objects.
+
+When you copy an example from the [TLS](../security/tls.md), [SASL](../security/sasl.md) or [OAuth](../security/oauth.md) page, replace these names:
+
+| Producer and consumer builders | Share consumer builder |
+|--------------------------------|------------------------|
+| `UseTls()` | `WithTls()` |
+| `UseTls(tlsConfig)` | `WithTlsConfig(tlsConfig)` |
+| `UseMutualTls(...)` | `WithTlsConfig(TlsConfig.CreateMutualTls(...))` |
+| `WithSaslScramSha256(...)` | `WithSaslScram256(...)` |
+| `WithSaslScramSha512(...)` | `WithSaslScram512(...)` |
+| `WithGssapi(gssapiConfig)` | `WithGssapiConfig(gssapiConfig)` |
+| `WithOAuthBearer(tokenProvider)` | `WithOAuthBearerTokenProvider(tokenProvider)` |
+
+The other TLS and SASL methods on those pages, such as `WithSaslPlain`, `WithOAuthBearer(oauthConfig)` and `WithAwsMskIam`, have the same names.
+
+A share consumer created from a root `KafkaClient` uses the client's connections. Configure TLS and SASL on the client builder, which uses `UseTls` and the SASL names in the left column. The TLS and SASL methods on the share consumer builder then throw `InvalidOperationException`.
 
 ## Built-in client telemetry
 

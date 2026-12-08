@@ -50,6 +50,8 @@ var producer = await Kafka.CreateProducer<string, string>()
     .BuildAsync();
 ```
 
+On a share consumer, pass the token provider to `WithOAuthBearerTokenProvider` instead. See [Connecting a share consumer with TLS and SASL](../consumer/share-consumers.md#connecting-with-tls-and-sasl).
+
 ## JWT-Bearer Grant
 
 Use the JWT-bearer grant when your identity provider exchanges a signed assertion for
