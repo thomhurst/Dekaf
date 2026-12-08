@@ -4038,6 +4038,14 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 {
                     if (_assignmentOwnership.TryGetValue(partition, out int ownership))
                     {
+                        // Lost and regained since an interrupted assigned callback: this is a new
+                        // assignment, not a retry. A revocation delivered first may be a retry.
+                        if (revoked is null && _listenerOwnership.TryGetValue(partition, out int reportedOwnership) &&
+                            reportedOwnership != ownership)
+                        {
+                            (listener as CompositeRebalanceListener)?.ForgetInterruptedNotification();
+                        }
+
                         _listenerOwnership[partition] = ownership;
                     }
                 }
@@ -4344,6 +4352,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
             if (revoked.Length == 0)
             {
+                // An assigned callback interrupted before leaving is not retried.
+                (listener as CompositeRebalanceListener)?.ForgetInterruptedNotification();
                 return;
             }
 

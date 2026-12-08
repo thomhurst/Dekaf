@@ -870,6 +870,82 @@ public sealed class InMemoryRebalanceListenerTests
     }
 
     [Test]
+    public async Task SeveralListeners_CancelledAssignmentResumesAtTheInterruptedListener()
+    {
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
+        RecordingListener[] listeners = [new(), new(), new()];
+        await using InMemoryConsumer<string, string> consumer =
+            CreateConsumer(cluster, "a", new CompositeRebalanceListener(listeners));
+        listeners[1].OnAssigned = CancelFirstCall();
+        consumer.Subscribe("topic");
+
+        await Assert.That(async () => await consumer.ConsumeOneAsync(TimeSpan.Zero)).Throws<OperationCanceledException>();
+        await consumer.ConsumeOneAsync(TimeSpan.Zero);
+
+        await Assert.That(listeners[0].Events).IsEquivalentTo(["assigned topic-0"], CollectionOrdering.Matching);
+        await Assert.That(listeners[1].Events).IsEquivalentTo(["assigned topic-0", "assigned topic-0"], CollectionOrdering.Matching);
+        await Assert.That(listeners[2].Events).IsEquivalentTo(["assigned topic-0"], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task SeveralListeners_CancelledRevocationResumesAtTheInterruptedListener()
+    {
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
+        cluster.CreateTopic("other", 1);
+        RecordingListener[] listeners = [new(), new()];
+        await using InMemoryConsumer<string, string> consumer =
+            CreateConsumer(cluster, "a", new CompositeRebalanceListener(listeners));
+        listeners[1].OnRevoked = CancelFirstCall();
+        consumer.Subscribe("topic");
+        await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        consumer.Subscribe("other");
+
+        await Assert.That(async () => await consumer.ConsumeOneAsync(TimeSpan.Zero)).Throws<OperationCanceledException>();
+        await consumer.ConsumeOneAsync(TimeSpan.Zero);
+
+        // The second listener records a revocation only when it completes.
+        foreach (RecordingListener listener in listeners)
+        {
+            await Assert.That(listener.Events).IsEquivalentTo(
+                ["assigned topic-0", "revoked topic-0", "assigned other-0"], CollectionOrdering.Matching);
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task SeveralListeners_NewAssignmentAfterACancelledOneNotifiesEveryListener(bool resubscribe)
+    {
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);
+        RecordingListener[] listeners = [new(), new()];
+        await using InMemoryConsumer<string, string> consumer =
+            CreateConsumer(cluster, "a", new CompositeRebalanceListener(listeners));
+        listeners[1].OnAssigned = CancelFirstCall();
+        consumer.Subscribe("topic");
+        await Assert.That(async () => await consumer.ConsumeOneAsync(TimeSpan.Zero)).Throws<OperationCanceledException>();
+
+        if (resubscribe)
+        {
+            consumer.Unsubscribe();
+            consumer.Subscribe("topic");
+        }
+        else
+        {
+            // Another member takes one partition and gives it back before the next consume call.
+            await using InMemoryConsumer<string, string> other = CreateConsumer(cluster, "b", new RecordingListener());
+            other.Subscribe("topic");
+        }
+
+        await consumer.ConsumeOneAsync(TimeSpan.Zero);
+
+        foreach (RecordingListener listener in listeners)
+        {
+            await Assert.That(listener.Events).IsEquivalentTo(
+                ["assigned topic-0,topic-1", "assigned topic-0,topic-1"], CollectionOrdering.Matching);
+        }
+    }
+
+    [Test]
     public async Task ManualAssignment_DoesNotInvokeTheListener()
     {
         InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);
@@ -936,6 +1012,14 @@ public sealed class InMemoryRebalanceListenerTests
             OffsetCommitMode = mode,
             RebalanceListener = listener
         });
+    }
+
+    private static Func<ValueTask> CancelFirstCall()
+    {
+        int calls = 0;
+        return () => Interlocked.Increment(ref calls) == 1
+            ? throw new OperationCanceledException()
+            : ValueTask.CompletedTask;
     }
 
     private static async Task ProduceAsync(InMemoryKafkaCluster cluster, int count, int partition = 0)
