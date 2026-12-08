@@ -6309,7 +6309,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         catch (Exception ex) when (IsFatalPrefetchError(ex))
         {
             _prefetchFailureTracker.Reset(failureKey);
-            RecordPartitionFetchFailures(partitions, partitionStartIndex, partitionCount);
+            RecordPartitionFetchFailures(partitions, partitionStartIndex, partitionCount, fetchBufferEpoch);
             // Non-recoverable errors that should propagate to the broker prefetch loop's
             // consecutive error counter. See IsFatalPrefetchError for classification logic.
             LogFatalPrefetchError(ex, brokerId);
@@ -6317,7 +6317,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
         catch (Exception ex)
         {
-            RecordPartitionFetchFailures(partitions, partitionStartIndex, partitionCount);
+            RecordPartitionFetchFailures(partitions, partitionStartIndex, partitionCount, fetchBufferEpoch);
             PrefetchPosition[] positions = CapturePrefetchPositions(
                 partitions,
                 partitionStartIndex,
@@ -6512,7 +6512,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             if (response.ErrorCode != ErrorCode.None)
             {
                 fetchSessionHandler?.HandleResponse(response);
-                RecordPartitionFetchFailures(partitions, partitionStartIndex, partitionCount);
+                RecordPartitionFetchFailures(partitions, partitionStartIndex, partitionCount, fetchBufferEpoch);
                 ClearPreferredReadReplicasForBroker(brokerId, partitions, partitionStartIndex, partitionCount);
                 LogFetchSessionError(brokerId, response.ErrorCode);
                 response.ReturnToPool();
@@ -14697,13 +14697,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
         catch (Exception ex) when (IsFatalPrefetchError(ex))
         {
-            RecordPartitionFetchFailures(partitions, 0, partitions.Count);
+            RecordPartitionFetchFailures(partitions, 0, partitions.Count, fetchBufferEpoch);
             LogFatalPrefetchError(ex, brokerId);
             throw;
         }
         catch (Exception ex)
         {
-            RecordPartitionFetchFailures(partitions, 0, partitions.Count);
+            RecordPartitionFetchFailures(partitions, 0, partitions.Count, fetchBufferEpoch);
             ClearPreferredReadReplicasForBroker(brokerId, partitions);
             LogFetchFromBrokerError(ex, brokerId);
             return null;
@@ -15632,7 +15632,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         if (response.ErrorCode != ErrorCode.None)
         {
             fetchSessionHandler?.HandleResponse(response);
-            RecordPartitionFetchFailures(partitions, 0, partitions.Count);
+            RecordPartitionFetchFailures(partitions, 0, partitions.Count, fetchBufferEpoch);
             ClearPreferredReadReplicasForBroker(brokerId, partitions);
             LogFetchSessionError(brokerId, response.ErrorCode);
             response.ReturnToPool();

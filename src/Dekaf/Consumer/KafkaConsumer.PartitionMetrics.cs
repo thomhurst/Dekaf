@@ -38,13 +38,27 @@ public sealed partial class KafkaConsumer<TKey, TValue>
         }
     }
 
-    /// <summary>Records a failed fetch request for every partition it carried. Error path only.</summary>
-    private void RecordPartitionFetchFailures(List<TopicPartition> partitions, int startIndex, int count)
+    /// <summary>
+    /// Records a failed fetch request for every partition it carried, except those unassigned,
+    /// reassigned or repositioned since the request started. Error path only.
+    /// </summary>
+    private void RecordPartitionFetchFailures(
+        List<TopicPartition> partitions,
+        int startIndex,
+        int count,
+        int fetchBufferEpoch)
     {
         int endIndex = startIndex + count;
         for (int i = startIndex; i < endIndex; i++)
         {
-            RecordPartitionFetchFailure(partitions[i]);
+            TopicPartition partition = partitions[i];
+
+            // State before epoch: a reassignment between the two leaves the failure in the old state.
+            if (_partitionFetchStates.TryGetValue(partition, out PartitionFetchState? state)
+                && !ShouldDropStaleFetchPartition(partition, fetchBufferEpoch))
+            {
+                state.RecordFailure();
+            }
         }
     }
 

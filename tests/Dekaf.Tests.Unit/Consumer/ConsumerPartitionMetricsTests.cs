@@ -109,6 +109,38 @@ public sealed class ConsumerPartitionMetricsTests
     }
 
     [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task RequestFailureOfAnEndedAssignment_IsNotReportedByTheNextOne(bool prefetch, bool incremental)
+    {
+        Harness? current = null;
+        await using var harness = new Harness(() =>
+        {
+            // The partition is unassigned and assigned again while the request is in flight.
+            if (incremental)
+            {
+                current!.Consumer.IncrementalUnassign([current.Partition]);
+            }
+            else
+            {
+                current!.Consumer.Unassign();
+            }
+
+            current.Consumer.IncrementalAssign([new TopicPartitionOffset(current.Topic, 0, 0)]);
+            throw new IOException("broker is down");
+        });
+        current = harness;
+        PartitionFetchState oldState = harness.GetState();
+
+        await harness.FetchWithErrorHandlingAsync(prefetch);
+
+        await Assert.That(harness.GetState()).IsNotSameReferenceAs(oldState);
+        await Assert.That(harness.GetState().LastFetchFailed).IsFalse();
+    }
+
+    [Test]
     public async Task EmptyFetch_IsActiveButDoesNotResetTimeSinceLastFetch()
     {
         bool records = false;
