@@ -3052,6 +3052,79 @@ public sealed class TransactionTests
         }
     }
 
+    /// <summary>Records whose enumeration failed were lost, so the transaction is not empty.</summary>
+    [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    [Arguments(2)]
+    public async Task CommitAsync_AfterProduceAllEnumerationFailed_Throws(int overload)
+    {
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
+            new PreparedTransactionState(42, 5),
+            currentProducerId: 42,
+            currentProducerEpoch: 5);
+        KafkaProducer<string, string> producer = harness.Producer;
+        producer._preparedTransactionState = PreparedTransactionState.Empty;
+        producer._transactionState = TransactionState.Ready;
+
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
+        await Assert.That(() => overload switch
+        {
+            0 => producer.ProduceAllAsync(Failing<ProducerMessage<string, string>>()),
+            1 => producer.ProduceAllAsync("orders", Failing<(string? Key, string Value)>()),
+            _ => ((IProducerFastPath<string, string>)producer).ProduceAllAsync(
+                "orders", Failing<TopicProducerMessage<string, string>>(), CancellationToken.None)
+        }).Throws<FormatException>();
+
+        await Assert.That(() => transaction.CommitAsync().AsTask()).Throws<AbortableTransactionException>();
+        await Assert.That(harness.EndTxnRequests).IsEqualTo(0);
+
+        static IEnumerable<T> Failing<T>()
+        {
+            foreach (int _ in Enumerable.Range(0, 1))
+            {
+                throw new FormatException("Messages could not be read.");
+            }
+
+            yield break;
+        }
+    }
+
+    /// <summary>
+    /// Offsets refused by a token that is already cancelled were lost, so the transaction is not empty.
+    /// An empty list loses nothing.
+    /// </summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task CommitAsync_AfterSendOffsetsWithCancelledToken_ThrowsOnlyIfOffsetsWereLost(bool hasOffsets)
+    {
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
+            new PreparedTransactionState(42, 5),
+            currentProducerId: 42,
+            currentProducerEpoch: 5);
+        harness.Producer._preparedTransactionState = PreparedTransactionState.Empty;
+        harness.Producer._transactionState = TransactionState.Ready;
+        TopicPartitionOffset[] offsets = hasOffsets ? [new TopicPartitionOffset("orders", 0, 10)] : [];
+
+        await using ITransaction<string, string> transaction = harness.Producer.BeginTransaction();
+        await Assert.That(() => transaction.SendOffsetsToTransactionAsync(
+                offsets, "group-1", new CancellationToken(canceled: true)).AsTask())
+            .Throws<OperationCanceledException>();
+
+        if (hasOffsets)
+        {
+            await Assert.That(() => transaction.CommitAsync().AsTask()).Throws<AbortableTransactionException>();
+            await transaction.AbortAsync();
+        }
+        else
+        {
+            await transaction.CommitAsync();
+        }
+
+        await Assert.That(harness.EndTxnRequests).IsEqualTo(0);
+    }
+
     /// <summary>
     /// A transaction whose only produce failed before its record was appended sent nothing, but it
     /// is not empty: completing it would hide the lost record. The abort has nothing to end.

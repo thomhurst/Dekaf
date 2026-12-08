@@ -3269,7 +3269,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         int transactionalGeneration = ReadAdmissionTransactionalGeneration();
 
         // Convert to list to get count and allow multiple enumeration
-        IList<ProducerMessage<TKey, TValue>> messageList = messages as IList<ProducerMessage<TKey, TValue>> ?? messages.ToList();
+        IList<ProducerMessage<TKey, TValue>> messageList = MaterializeMessages(messages, transactionalGeneration);
         if (messageList.Count == 0)
         {
             return [];
@@ -3347,7 +3347,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // carries it to the append commit point.
         int transactionalGeneration = ReadAdmissionTransactionalGeneration();
 
-        IList<TMessage> list = messages as IList<TMessage> ?? messages.ToList();
+        IList<TMessage> list = MaterializeMessages(messages, transactionalGeneration);
         int count = list.Count;
         if (count == 0)
         {
@@ -3379,6 +3379,28 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
 
         return await completion.WaitAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The messages of a bulk produce as a list. If the caller's enumerable fails, its records are lost
+    /// before any of them is admitted, so the failure itself records that the transaction is not empty.
+    /// </summary>
+    private IList<TMessage> MaterializeMessages<TMessage>(IEnumerable<TMessage> messages, int transactionalGeneration)
+    {
+        if (messages is IList<TMessage> list)
+        {
+            return list;
+        }
+
+        try
+        {
+            return messages.ToList();
+        }
+        catch
+        {
+            MarkTransactionWorkAttempted(transactionalGeneration);
+            throw;
+        }
     }
 
     // The constrained struct call lets the JIT inline tuple access for each batch shape.
@@ -3455,7 +3477,18 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         // Materialize before entering the bulk scope so arbitrary caller enumeration cannot
         // suppress the accumulator's app-limited seal gate for an unbounded duration.
-        var messageBuffer = PooledReadOnlyList<TopicProducerMessage<TKey, TValue>>.Rent(messages);
+        PooledReadOnlyList<TopicProducerMessage<TKey, TValue>> messageBuffer;
+        try
+        {
+            messageBuffer = PooledReadOnlyList<TopicProducerMessage<TKey, TValue>>.Rent(messages);
+        }
+        catch
+        {
+            // See MaterializeMessages.
+            MarkTransactionWorkAttempted(transactionalGeneration);
+            throw;
+        }
+
         if (messageBuffer.Count == 0)
         {
             messageBuffer.Dispose();
@@ -5420,49 +5453,24 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         bool tv2 = _currentTransactionUsesTV2;
         int attempt = 0;
         Exception? lastTransportException = null;
+
+        // Before the cancellation check: offsets refused by a token that is already cancelled are lost,
+        // so they count as attempted work, like a cancelled produce.
+        Dictionary<string, List<TxnOffsetCommitRequestPartition>> topicOffsets =
+            MaterializeTransactionOffsets(offsets, transactionalGeneration);
+
         using CancellationTokenSource timeoutCts = CreateTransactionRetryCancellationSource(retryBudget, cancellationToken);
         CancellationToken retryCancellationToken = timeoutCts.Token;
 
+        // Nothing to enroll, as in Java. A broker does not add the group to the transaction for
+        // an empty TxnOffsetCommit, so sending one would leave EndTxn without a transaction.
+        if (topicOffsets.Count == 0)
+        {
+            return;
+        }
+
         try
         {
-            // Materialize once so a lost response can retry safely even when the caller supplied
-            // a single-use enumerable.
-            var topicOffsets = new Dictionary<string, List<TxnOffsetCommitRequestPartition>>();
-            try
-            {
-                foreach (TopicPartitionOffset offset in offsets)
-                {
-                    if (!topicOffsets.TryGetValue(offset.Topic, out List<TxnOffsetCommitRequestPartition>? list))
-                    {
-                        list = [];
-                        topicOffsets[offset.Topic] = list;
-                    }
-
-                    list.Add(new TxnOffsetCommitRequestPartition
-                    {
-                        PartitionIndex = offset.Partition,
-                        CommittedOffset = offset.Offset,
-                        CommittedLeaderEpoch = offset.LeaderEpoch,
-                        CommittedMetadata = offset.Metadata
-                    });
-                }
-            }
-            catch
-            {
-                // The caller's enumerable failed, so its offsets are lost: the transaction is not empty.
-                MarkTransactionWorkAttempted(transactionalGeneration);
-                throw;
-            }
-
-            // Nothing to enroll, as in Java. A broker does not add the group to the transaction for
-            // an empty TxnOffsetCommit, so sending one would leave EndTxn without a transaction.
-            if (topicOffsets.Count == 0)
-            {
-                return;
-            }
-
-            MarkTransactionWorkAttempted(transactionalGeneration);
-
             while (true)
             {
                 if (!TryGetTransactionRemainingMilliseconds(retryBudget, out _))
@@ -5788,6 +5796,49 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             retryBudget,
             attempt + 1,
             lastTransportException);
+    }
+
+    /// <summary>
+    /// Groups the offsets by topic, once, so a lost response can retry safely even when the caller
+    /// supplied a single-use enumerable. Records the attempt unless the enumerable is empty.
+    /// </summary>
+    private Dictionary<string, List<TxnOffsetCommitRequestPartition>> MaterializeTransactionOffsets(
+        IEnumerable<TopicPartitionOffset> offsets,
+        int transactionalGeneration)
+    {
+        var topicOffsets = new Dictionary<string, List<TxnOffsetCommitRequestPartition>>();
+        try
+        {
+            foreach (TopicPartitionOffset offset in offsets)
+            {
+                if (!topicOffsets.TryGetValue(offset.Topic, out List<TxnOffsetCommitRequestPartition>? list))
+                {
+                    list = [];
+                    topicOffsets[offset.Topic] = list;
+                }
+
+                list.Add(new TxnOffsetCommitRequestPartition
+                {
+                    PartitionIndex = offset.Partition,
+                    CommittedOffset = offset.Offset,
+                    CommittedLeaderEpoch = offset.LeaderEpoch,
+                    CommittedMetadata = offset.Metadata
+                });
+            }
+        }
+        catch
+        {
+            // The caller's enumerable failed, so its offsets are lost: the transaction is not empty.
+            MarkTransactionWorkAttempted(transactionalGeneration);
+            throw;
+        }
+
+        if (topicOffsets.Count > 0)
+        {
+            MarkTransactionWorkAttempted(transactionalGeneration);
+        }
+
+        return topicOffsets;
     }
 
     /// <summary>
@@ -7224,8 +7275,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// would open a transaction the producer does not track: it would join the next transaction
     /// or be aborted at <c>transaction.timeout.ms</c> after its produce reported success. This
     /// also covers KIP-1050 fail-fast, so the caller must abort (abortable) or close the producer
-    /// (fatal) before continuing. Two volatile reads on the hot path, for transactional producers
-    /// only.
+    /// (fatal) before continuing. An admitted produce also marks the transaction as not empty
+    /// (<see cref="MarkTransactionWorkAttempted"/>). Two volatile reads on the hot path, for
+    /// transactional producers only.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ThrowIfTransactionCannotProduce(int transactionalGeneration)
