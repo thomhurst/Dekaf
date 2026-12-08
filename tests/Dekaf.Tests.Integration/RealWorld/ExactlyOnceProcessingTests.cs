@@ -118,6 +118,147 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Kafka
         }
     }
 
+    /// <summary>
+    /// Runs the batch loop of the "Complete Example" in docs/docs/producer/transactions.md.
+    /// </summary>
+    [Test]
+    public async Task BatchConsumeTransformProduce_FailedTransaction_SeekReprocessesEveryPartition()
+    {
+        const int PartitionCount = 2;
+        const int MessagesPerPartition = 4;
+        const int MessageCount = PartitionCount * MessagesPerPartition;
+
+        string inputTopic = await KafkaContainer.CreateTestTopicAsync(PartitionCount);
+        string outputTopic = await KafkaContainer.CreateTestTopicAsync();
+        string consumerGroupId = $"eo-batch-retry-{Guid.NewGuid():N}";
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+
+        await using IKafkaProducer<string, string> sourceProducer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+
+        var expected = new List<string>();
+        for (int partition = 0; partition < PartitionCount; partition++)
+        {
+            for (int i = 0; i < MessagesPerPartition; i++)
+            {
+                string value = $"p{partition}-v{i}";
+                expected.Add(value.ToUpperInvariant());
+                await sourceProducer.ProduceAsync(new ProducerMessage<string, string>
+                {
+                    Topic = inputTopic,
+                    Partition = partition,
+                    Key = value,
+                    Value = value
+                }, cts.Token);
+            }
+        }
+
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId(consumerGroupId)
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithOffsetCommitMode(OffsetCommitMode.Manual)
+            .WithIsolationLevel(IsolationLevel.ReadCommitted)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithTransactionalId($"eo-batch-retry-txn-{Guid.NewGuid():N}")
+            .WithAcks(Acks.All)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+
+        await producer.InitTransactionsAsync(cts.Token);
+        consumer.Subscribe(inputTopic);
+
+        int failures = 0;
+        int committed = 0;
+        int partitionsInFailedBatch = 0;
+
+        // The first batch holds every input record, so the failed transaction covers both partitions.
+        await foreach (IReadOnlyList<ConsumeResult<string, string>> batch in consumer.ConsumeAsync(cts.Token).Batch(MessageCount))
+        {
+            await using ITransaction<string, string> transaction = producer.BeginTransaction();
+
+            try
+            {
+                var offsets = new List<TopicPartitionOffset>();
+                foreach (ConsumeResult<string, string> message in batch)
+                {
+                    await transaction.ProduceAsync(outputTopic, message.Key, message.Value.ToUpperInvariant(), cts.Token);
+                    offsets.Add(new TopicPartitionOffset(message.Topic, message.Partition, message.Offset + 1));
+
+                    if (failures == 0 && offsets.Count == MessageCount - 1)
+                    {
+                        failures++;
+                        throw new IOException("Injected processing failure");
+                    }
+                }
+
+                await transaction.SendOffsetsToTransactionAsync(offsets, consumer.ConsumerGroupMetadata!, cts.Token);
+                await transaction.CommitAsync(cts.Token);
+                committed += batch.Count;
+            }
+            catch (IOException)
+            {
+                var partitions = new HashSet<TopicPartition>();
+                foreach (ConsumeResult<string, string> message in batch)
+                {
+                    if (partitions.Add(new TopicPartition(message.Topic, message.Partition)))
+                    {
+                        consumer.Seek(new TopicPartitionOffset(message.Topic, message.Partition, message.Offset));
+                    }
+                }
+
+                partitionsInFailedBatch = partitions.Count;
+            }
+
+            if (committed >= MessageCount)
+            {
+                break;
+            }
+        }
+
+        await Assert.That(failures).IsEqualTo(1);
+        await Assert.That(partitionsInFailedBatch).IsEqualTo(PartitionCount);
+
+        for (int partition = 0; partition < PartitionCount; partition++)
+        {
+            long? committedOffset = await consumer.GetCommittedOffsetAsync(new TopicPartition(inputTopic, partition), cts.Token);
+            await Assert.That(committedOffset).IsEqualTo(MessagesPerPartition);
+        }
+
+        // A marker after the output bounds the read, so a duplicate record cannot go unnoticed.
+        const string Marker = "end-of-output";
+        await sourceProducer.ProduceAsync(outputTopic, Marker, Marker, cts.Token);
+
+        await using IKafkaConsumer<string, string> outputConsumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId($"eo-batch-retry-verify-{Guid.NewGuid():N}")
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithIsolationLevel(IsolationLevel.ReadCommitted)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+
+        outputConsumer.Subscribe(outputTopic);
+
+        var output = new List<string>();
+        await foreach (ConsumeResult<string, string> message in outputConsumer.ConsumeAsync(cts.Token))
+        {
+            if (message.Key == Marker)
+            {
+                break;
+            }
+
+            output.Add(message.Value);
+        }
+
+        await Assert.That(output).IsEquivalentTo(expected);
+    }
+
     [Test]
     public async Task AbortDuringProcessing_ReadCommittedConsumerSeesOnlyCommitted()
     {

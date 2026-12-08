@@ -148,10 +148,11 @@ await producer.InitTransactionsAsync();
 
 await foreach (var message in consumer.ConsumeAsync(ct))
 {
+    // Outside the try block: if the producer cannot begin a transaction, the loop stops
+    await using var transaction = producer.BeginTransaction();
+
     try
     {
-        await using var transaction = producer.BeginTransaction();
-
         // Process and produce output
         var result = message.Value.ToUpperInvariant();
         await transaction.ProduceAsync("output-topic", message.Key, result);
@@ -164,17 +165,36 @@ await foreach (var message in consumer.ConsumeAsync(ct))
 
         await transaction.CommitAsync();
     }
-    catch (Exception ex)
+    catch (Exception ex) when (ex is not FatalTransactionException)
     {
-        _logger.LogError(ex, "Failed to process message; transaction disposal aborts it");
+        _logger.LogError(ex, "Failed to process message; retrying it in a new transaction");
+
+        // Disposal aborts the transaction, but only a seek makes the consumer read the message again
+        consumer.Seek(new TopicPartitionOffset(message.Topic, message.Partition, message.Offset));
     }
 }
 ```
 
-This pattern guarantees:
-- Each input message is processed exactly once
-- Output messages are produced exactly once
+In this pattern:
 - Consumer offsets are committed atomically with outputs
+- A message whose transaction aborts is processed again, and `ReadCommitted` consumers never see the aborted output
+- Each input message therefore affects the committed output once, although your processing code can run more than once
+
+### Retrying After a Failure
+
+Aborting a transaction does not move the consumer back. The consumer has already moved past the
+failed message, so without the `Seek` call the next transaction commits an offset after that
+message, and the message is never processed. If a transaction covers several messages, move each
+partition back to its first offset in that transaction, as the
+[complete example](#complete-example) does.
+
+A message that always fails is retried until your application handles it, and the messages after it
+in the same partition wait. To continue past it, limit the number of attempts, then produce the
+message to a dead-letter topic and commit its offset in one transaction.
+
+Do not retry after a `FatalTransactionException`. Both examples let it end the loop. Dispose the
+producer and the consumer and create new ones: the new consumer continues from the last committed
+offsets.
 
 This loop processes one message per transaction. To process partitions and keys in
 parallel with the same guarantee, use `RunPartitionedAsync` with
@@ -317,10 +337,11 @@ public class ExactlyOnceProcessor
 
         await foreach (var batch in _consumer.ConsumeAsync(ct).Batch(100))
         {
+            // Outside the try block: if the producer cannot begin a transaction, the loop stops
+            await using var transaction = _producer.BeginTransaction();
+
             try
             {
-                await using var transaction = _producer.BeginTransaction();
-
                 var offsets = new List<TopicPartitionOffset>();
 
                 foreach (var msg in batch)
@@ -338,9 +359,25 @@ public class ExactlyOnceProcessor
                 await transaction.CommitAsync();
                 _logger.LogInformation("Committed batch of {Count} messages", batch.Count);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not FatalTransactionException)
             {
-                _logger.LogError(ex, "Transaction failed; transaction disposal aborts it");
+                _logger.LogError(ex, "Transaction failed; retrying its messages in a new transaction");
+                SeekToStartOf(batch);
+            }
+        }
+    }
+
+    // Disposal aborts the transaction, but only a seek makes the consumer read the messages again
+    private void SeekToStartOf(IReadOnlyList<ConsumeResult<string, string>> batch)
+    {
+        var partitions = new HashSet<TopicPartition>();
+
+        foreach (var msg in batch)
+        {
+            // The first message of each partition in the batch has its lowest offset
+            if (partitions.Add(new TopicPartition(msg.Topic, msg.Partition)))
+            {
+                _consumer.Seek(new TopicPartitionOffset(msg.Topic, msg.Partition, msg.Offset));
             }
         }
     }
