@@ -12,7 +12,11 @@ namespace Dekaf.SchemaRegistry.Json;
 /// </summary>
 public sealed class StreamingJsonSchemaValidatorOptions
 {
-    /// <summary>Maximum time allowed to resolve Schema Registry references. Default is 30 seconds.</summary>
+    /// <summary>Maximum time allowed to resolve each Schema Registry reference. Default is 30 seconds.</summary>
+    /// <remarks>
+    /// Must be greater than <see cref="TimeSpan.Zero"/> and at most 4,294,967,294 milliseconds (about 49.7 days).
+    /// <see cref="Timeout.InfiniteTimeSpan"/> is not supported.
+    /// </remarks>
     public TimeSpan ReferenceResolutionTimeout
     {
         get; init;
@@ -44,12 +48,13 @@ public sealed class StreamingJsonSchemaValidatorFactory : IJsonSchemaValidatorFa
     {
         _schemaRegistry = schemaRegistry ?? throw new ArgumentNullException(nameof(schemaRegistry));
         _options = options ?? new StreamingJsonSchemaValidatorOptions();
-        if (_options.ReferenceResolutionTimeout <= TimeSpan.Zero)
+        if (_options.ReferenceResolutionTimeout <= TimeSpan.Zero ||
+            _options.ReferenceResolutionTimeout > SchemaRegistryOperationTimeout.MaxTimeout)
         {
             throw new ArgumentOutOfRangeException(
                 nameof(options),
                 _options.ReferenceResolutionTimeout,
-                "Reference resolution timeout must be greater than zero.");
+                $"{nameof(StreamingJsonSchemaValidatorOptions.ReferenceResolutionTimeout)} must be greater than zero and at most 4294967294 milliseconds.");
         }
 
         if (_options.MaxSchemaDepth is < 1 or > 512)

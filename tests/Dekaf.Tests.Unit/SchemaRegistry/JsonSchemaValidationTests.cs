@@ -528,6 +528,55 @@ public sealed class JsonSchemaValidationTests
     }
 
     [Test]
+    [Arguments(0L)]
+    [Arguments(-1L)]
+    [Arguments(Timeout.Infinite * TimeSpan.TicksPerMillisecond)]
+    [Arguments((uint.MaxValue - 1L) * TimeSpan.TicksPerMillisecond + 1)]
+    [Arguments(long.MaxValue)]
+    public async Task Factory_InvalidReferenceResolutionTimeout_Throws(long ticks)
+    {
+        using var registry = new MockSchemaRegistryClient();
+        var options = new StreamingJsonSchemaValidatorOptions { ReferenceResolutionTimeout = TimeSpan.FromTicks(ticks) };
+
+        ArgumentOutOfRangeException? exception = await Assert.That(
+            () => new StreamingJsonSchemaValidatorFactory(registry, options)).Throws<ArgumentOutOfRangeException>();
+
+        await Assert.That(exception!.ParamName).IsEqualTo("options");
+        await Assert.That(exception.Message).Contains(nameof(options.ReferenceResolutionTimeout));
+        await Assert.That(exception.Message).Contains("4294967294");
+    }
+
+    [Test]
+    public void Factory_LongestReferenceResolutionTimeout_ResolvesReference()
+    {
+        ISchemaRegistryClient registry = Substitute.For<ISchemaRegistryClient>();
+        registry.GetSchemaBySubjectAsync("reference-value", "1", Arg.Any<CancellationToken>())
+            .Returns(new RegisteredSchema
+            {
+                Id = 1,
+                Subject = "reference-value",
+                Version = 1,
+                Schema = CreateSchema("""{"type":"object"}""")
+            });
+        var factory = new StreamingJsonSchemaValidatorFactory(
+            registry,
+            new StreamingJsonSchemaValidatorOptions
+            {
+                ReferenceResolutionTimeout = TimeSpan.FromMilliseconds(uint.MaxValue - 1L)
+            });
+        Schema schema = CreateSchema(
+            """{"$ref":"https://example.test/reference.json"}""",
+            [new SchemaReference
+            {
+                Name = "https://example.test/reference.json",
+                Subject = "reference-value",
+                Version = 1
+            }]);
+
+        factory.GetOrCreate(schema).Validate("{}"u8, 1);
+    }
+
+    [Test]
     public async Task Serializer_ValidationModesAreIndependent()
     {
         const string IncompatibleSchema = """

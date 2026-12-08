@@ -62,6 +62,15 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
     /// <summary>
     /// Creates a CSFLE rule handler.
     /// </summary>
+    /// <param name="schemaRegistryClient">The client that reads and registers encryption keys.</param>
+    /// <param name="kmsProviders">The KMS providers that wrap and unwrap data encryption keys.</param>
+    /// <param name="operationTimeout">
+    /// The maximum time to wait for each Schema Registry or KMS call. <see langword="null"/> uses the default of
+    /// 30 seconds. Must be greater than <see cref="TimeSpan.Zero"/> and at most 4,294,967,294 milliseconds
+    /// (about 49.7 days), or <see cref="Timeout.InfiniteTimeSpan"/> for no limit.
+    /// </param>
+    /// <param name="type">The rule type that this handler processes.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="operationTimeout"/> is outside the valid range.</exception>
     public SchemaRegistryCsfleRuleHandler(
         ISchemaRegistryClient schemaRegistryClient,
         SchemaRegistryKmsProviderRegistry kmsProviders,
@@ -75,6 +84,16 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
             throw new ArgumentException("Rule handler type cannot be null or whitespace.", nameof(type));
         }
 
+        if (operationTimeout is { } timeout &&
+            timeout != Timeout.InfiniteTimeSpan &&
+            (timeout <= TimeSpan.Zero || timeout > SchemaRegistryOperationTimeout.MaxTimeout))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(operationTimeout),
+                timeout,
+                "Operation timeout must be greater than zero and at most 4294967294 milliseconds, or Timeout.InfiniteTimeSpan.");
+        }
+
         _schemaRegistryClient = schemaRegistryClient;
         _kmsProviders = kmsProviders;
         _operationTimeout = operationTimeout ?? s_defaultOperationTimeout;
@@ -84,6 +103,15 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
     /// <summary>
     /// Creates a CSFLE rule handler.
     /// </summary>
+    /// <param name="schemaRegistryClient">The client that reads and registers encryption keys.</param>
+    /// <param name="kmsProviders">The KMS providers that wrap and unwrap data encryption keys.</param>
+    /// <param name="operationTimeout">
+    /// The maximum time to wait for each Schema Registry or KMS call. <see langword="null"/> uses the default of
+    /// 30 seconds. Must be greater than <see cref="TimeSpan.Zero"/> and at most 4,294,967,294 milliseconds
+    /// (about 49.7 days), or <see cref="Timeout.InfiniteTimeSpan"/> for no limit.
+    /// </param>
+    /// <param name="type">The rule type that this handler processes.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="operationTimeout"/> is outside the valid range.</exception>
     public SchemaRegistryCsfleRuleHandler(
         ISchemaRegistryClient schemaRegistryClient,
         IEnumerable<ISchemaRegistryKmsProvider> kmsProviders,
