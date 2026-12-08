@@ -76,6 +76,28 @@ public sealed class InMemoryDeleteConsumerGroupOffsetsTests
         await AssertDeleteFailsAsync(admin, "missing-group", [], ErrorCode.GroupIdNotFound);
     }
 
+    [Test]
+    public async Task FaultOnLaterPartition_KeepsEveryOffset()
+    {
+        InMemoryKafkaCluster cluster = CreateCluster();
+        await using var admin = new InMemoryAdminClient(cluster);
+        await admin.AlterConsumerGroupOffsetsAsync(
+            Group,
+            [new(Subscribed.Topic, Subscribed.Partition, 1), new(Other.Topic, Other.Partition, 2)]);
+        var failure = new InvalidOperationException("scripted failure");
+        cluster.FaultPlan.Fail(
+            new KafkaFaultScope(KafkaFaultOperation.Admin, topic: Other.Topic, partition: Other.Partition),
+            failure);
+
+        InvalidOperationException? thrown = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await admin.DeleteConsumerGroupOffsetsAsync(Group, [Subscribed, Other]));
+
+        await Assert.That(thrown).IsSameReferenceAs(failure);
+        IReadOnlyDictionary<TopicPartition, long> offsets = await admin.ListConsumerGroupOffsetsAsync(Group);
+        await Assert.That(offsets).ContainsKey(Subscribed);
+        await Assert.That(offsets).ContainsKey(Other);
+    }
+
     private static InMemoryKafkaCluster CreateCluster()
     {
         var cluster = new InMemoryKafkaCluster();
