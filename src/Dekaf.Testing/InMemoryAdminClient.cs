@@ -94,6 +94,7 @@ public sealed partial class InMemoryAdminClient :
             await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
+        var createdByRequest = new HashSet<string>(StringComparer.Ordinal);
         KafkaException? failure = null;
         for (int index = 0; index < topicList.Count; index++)
         {
@@ -102,7 +103,7 @@ public sealed partial class InMemoryAdminClient :
                 cancellationToken,
                 topic: topic.Name).ConfigureAwait(false);
 
-            ErrorCode error = _cluster.CreateTopicDetailed(topic, options?.ValidateOnly == true);
+            ErrorCode error = _cluster.CreateTopicDetailed(topic, options?.ValidateOnly == true, createdByRequest);
             if (error != ErrorCode.None)
             {
                 failure ??= new KafkaException(error, $"Topic '{topic.Name}' could not be created: {error}.");

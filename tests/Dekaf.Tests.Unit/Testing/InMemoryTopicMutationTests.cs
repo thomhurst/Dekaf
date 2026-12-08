@@ -239,6 +239,71 @@ public sealed class InMemoryTopicMutationTests
     }
 
     [Test]
+    [MatrixDataSource]
+    public async Task CreateTopics_NameCollidesWithExistingTopic_ThrowsWithoutCreatingTopic(
+        [Matrix("a.b_c", "a_b.c", "a_b_c")] string name,
+        [Matrix(false, true)] bool validateOnly)
+    {
+        var cluster = new InMemoryKafkaCluster();
+        cluster.CreateTopic("a.b.c");
+        await using var admin = new InMemoryAdminClient(cluster);
+
+        async Task Create()
+        {
+            await admin.CreateTopicsAsync([new() { Name = name }], new()
+            {
+                ValidateOnly = validateOnly
+            });
+        }
+
+        KafkaException? exception = await Assert.That(Create).Throws<KafkaException>();
+        await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.InvalidTopicException);
+        await Assert.That(cluster.ListTopics()).IsEquivalentTo(["a.b.c"]);
+    }
+
+    // AdminDetailedMutationTests runs the same request against a broker.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task CreateTopicsDetailed_CollidingNames_AreComparedOnlyWithTopicsThatExistedBeforeTheRequest(bool validateOnly)
+    {
+        var cluster = new InMemoryKafkaCluster();
+        cluster.CreateTopic("existing.topic");
+        await using var admin = new InMemoryAdminClient(cluster);
+
+        IReadOnlyDictionary<string, AdminMutationResult> results = await admin.CreateTopicsDetailedAsync(
+            [new() { Name = "existing.topic" }, new() { Name = "existing_topic" }, new() { Name = "new.topic" }, new() { Name = "new_topic" }],
+            new()
+            {
+                ValidateOnly = validateOnly
+            });
+
+        await Assert.That(results["existing.topic"].ErrorCode).IsEqualTo(ErrorCode.TopicAlreadyExists);
+        await Assert.That(results["existing_topic"].ErrorCode).IsEqualTo(ErrorCode.InvalidTopicException);
+        await Assert.That(results["new.topic"].IsSuccess).IsTrue();
+        await Assert.That(results["new_topic"].IsSuccess).IsTrue();
+        string[] expected = validateOnly ? ["existing.topic"] : ["existing.topic", "new.topic", "new_topic"];
+        await Assert.That(cluster.ListTopics()).IsEquivalentTo(expected);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task CreateTopics_CollidingNamesInOneRequest_Succeeds(bool validateOnly)
+    {
+        var cluster = new InMemoryKafkaCluster();
+        await using var admin = new InMemoryAdminClient(cluster);
+
+        await admin.CreateTopicsAsync([new() { Name = "new.topic" }, new() { Name = "new_topic" }], new()
+        {
+            ValidateOnly = validateOnly
+        });
+
+        string[] expected = validateOnly ? [] : ["new.topic", "new_topic"];
+        await Assert.That(cluster.ListTopics()).IsEquivalentTo(expected);
+    }
+
+    [Test]
     public async Task CreateTopics_LongestNameWithEveryAllowedCharacter_CreatesTopic()
     {
         const string AllowedCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-";
