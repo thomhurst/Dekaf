@@ -4,7 +4,8 @@
 #
 # Exits 0 ONLY when PR #<N> is provably safe to merge:
 #   - state OPEN and not a draft
-#   - mergeable == MERGEABLE
+#   - mergeable == MERGEABLE (while GitHub still reports UNKNOWN, the state is read again for
+#     about a minute before denying; a conflict denies at once)
 #   - mergeStateStatus == CLEAN
 #   - every current status check is terminal AND passing (CheckRun: status=COMPLETED and
 #     conclusion in SUCCESS/SKIPPED/NEUTRAL; StatusContext: state=SUCCESS). Only the newest
@@ -64,14 +65,24 @@ else {
     $owner, $name = $nwo.Trim() -split '/', 2
 }
 
-# Re-fetch fresh — survey output goes stale within seconds.
-$raw = gh pr view $Pr @repoArgs --json number,state,isDraft,isCrossRepository,autoMergeRequest,baseRefName,headRefOid,mergeable,mergeStateStatus,statusCheckRollup,latestReviews,commits 2>$null
-if ($LASTEXITCODE -ne 0) { Deny "gh pr view failed (exit $LASTEXITCODE)" }
-try {
-    $view = $raw | ConvertFrom-Json
-}
-catch {
-    Deny "could not parse PR state: $($_.Exception.Message)"
+# Re-fetch fresh — survey output goes stale within seconds. GitHub computes mergeability in the
+# background and reports UNKNOWN until it is done, for example right after `gh pr ready`, so read
+# the whole state again for a limited time. A merged or closed PR can stay UNKNOWN; don't wait for it.
+$rereads = 12
+while ($true) {
+    $raw = gh pr view $Pr @repoArgs --json number,state,isDraft,isCrossRepository,autoMergeRequest,baseRefName,headRefOid,mergeable,mergeStateStatus,statusCheckRollup,latestReviews,commits 2>$null
+    if ($LASTEXITCODE -ne 0) { Deny "gh pr view failed (exit $LASTEXITCODE)" }
+    try {
+        $view = $raw | ConvertFrom-Json
+    }
+    catch {
+        Deny "could not parse PR state: $($_.Exception.Message)"
+    }
+
+    $computing = $view.state -eq 'OPEN' -and -not $view.isDraft -and $view.mergeable -ne 'CONFLICTING' -and
+        @($view.mergeable, $view.mergeStateStatus) -contains 'UNKNOWN'
+    if (-not $computing -or $rereads-- -le 0) { break }
+    Start-Sleep -Seconds 5
 }
 
 if ($view.state -ne 'OPEN') { Deny "state=$($view.state) (need OPEN)" }

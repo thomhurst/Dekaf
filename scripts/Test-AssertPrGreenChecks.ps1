@@ -124,10 +124,13 @@ Assert-Equal (Test-ClaudeReviewForHead -Comments @($forged) -Head 'abc') $false 
 # The full arming script against both ruleset settings. Every other condition is satisfied.
 & {
     $calls = [Collections.Generic.List[string]]::new()
-    $state = @{ Draft = $true }
-    function Start-Sleep { throw 'The ready run is already registered; nothing should wait' }
+    $state = @{ Draft = $true; Pr = 'OPEN' }
+    # GitHub's successive mergeability answers; the last one repeats.
+    $merge = @{ States = @('MERGEABLE/BLOCKED'); Reads = 0; Sleeps = 0 }
+    function Start-Sleep { $merge.Sleeps++ }
     function gh {
-        $call = $args -join ' '
+        # An unquoted `a,b` list reaches a function as a nested array; gh receives it comma-joined.
+        $call = @($args | ForEach-Object { $_ -join ',' }) -join ' '
         $calls.Add($call)
         $global:LASTEXITCODE = 0
         switch -Wildcard ($call) {
@@ -135,12 +138,14 @@ Assert-Equal (Test-ClaudeReviewForHead -Comments @($forged) -Head 'abc') $false 
             'pr merge *' { return }
             'pr view * --jq .headRefOid' { return 'abc' }
             'pr view * --jq *' { return '1' }
-            'pr view *' {
+            'pr view * --json *,mergeable,*' {
+                $mergeable, $mergeState = $merge.States[[Math]::Min($merge.Reads++, $merge.States.Count - 1)] -split '/'
                 return @{
-                    state = 'OPEN'; isDraft = $state.Draft; isCrossRepository = $false; baseRefName = 'release/1.x'; headRefOid = 'abc'
-                    mergeable = 'MERGEABLE'; mergeStateStatus = 'BLOCKED'; statusCheckRollup = $rollup; latestReviews = @(); commits = @()
+                    state = $state.Pr; isDraft = $state.Draft; isCrossRepository = $false; baseRefName = 'release/1.x'; headRefOid = 'abc'
+                    mergeable = $mergeable; mergeStateStatus = $mergeState; statusCheckRollup = $rollup; latestReviews = @(); commits = @()
                 } | ConvertTo-Json -Depth 5
             }
+            'pr view *' { return @{ isDraft = $state.Draft; headRefOid = 'abc'; statusCheckRollup = $rollup } | ConvertTo-Json -Depth 5 }
             'api --paginate repos/owner/repo/rules/branches/release%2F1.x*' { $global:LASTEXITCODE = $rulesExit; return $rules }
             'api repos/owner/repo/issues/42/comments *' { return '<!-- REVIEW_RUN: 1/1; HEAD: abc -->' }
             'api graphql *' { return '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}' }
@@ -149,6 +154,7 @@ Assert-Equal (Test-ClaudeReviewForHead -Comments @($forged) -Head 'abc') $false 
     }
     function Invoke-Enable([switch]$MarkReady) {
         $calls.Clear()
+        $merge.Reads = $merge.Sleeps = 0
         $state.Draft = [bool]$MarkReady
         # The scripts write denials to the process's stderr, which PowerShell redirection misses.
         $stderr = [Console]::Error
@@ -161,6 +167,7 @@ Assert-Equal (Test-ClaudeReviewForHead -Comments @($forged) -Head 'abc') $false 
             Ready  = @($calls | Where-Object { $_ -like 'pr ready*' })
             Merges = @($calls | Where-Object { $_ -like 'pr merge*' })
             Error  = $captured.ToString()
+            Sleeps = $merge.Sleeps
         }
     }
     $ready = @('pr ready 42 --repo owner/repo')
@@ -170,7 +177,25 @@ Assert-Equal (Test-ClaudeReviewForHead -Comments @($forged) -Head 'abc') $false 
     $rollup = @($plan, $measuring, $pendingCi)
     $rules = $withScreen
     $result = Invoke-Enable -MarkReady
-    Assert-Equal @($result.Exit, $result.Ready, $result.Merges) @(0, $ready, $armed) 'A required benchmark check may be pending when arming'
+    Assert-Equal @($result.Exit, $result.Ready, $result.Merges, $result.Sleeps) @(0, $ready, $armed, 0) 'A required benchmark check may be pending when arming, and nothing waits'
+
+    # GitHub reports UNKNOWN while it recomputes mergeability after the promotion.
+    foreach ($case in @(
+        @{ States = @('UNKNOWN/UNKNOWN', 'UNKNOWN/UNKNOWN', 'MERGEABLE/BLOCKED'); Exit = 0; Merges = $armed; Sleeps = 2; Because = 'UNKNOWN is read again until it is MERGEABLE' }
+        @{ States = @('MERGEABLE/UNKNOWN', 'MERGEABLE/BLOCKED'); Exit = 0; Merges = $armed; Sleeps = 1; Because = 'An UNKNOWN merge state is read again too' }
+        @{ States = @('UNKNOWN/UNKNOWN'); Exit = 1; Merges = @(); Sleeps = 12; Error = 'mergeable=UNKNOWN'; Because = 'UNKNOWN denies when the time is up' }
+        @{ States = @('CONFLICTING/DIRTY', 'MERGEABLE/BLOCKED'); Exit = 1; Merges = @(); Sleeps = 0; Error = 'mergeable=CONFLICTING'; Because = 'A conflict denies at once' }
+        @{ States = @('UNKNOWN/UNKNOWN', 'CONFLICTING/DIRTY', 'MERGEABLE/BLOCKED'); Exit = 1; Merges = @(); Sleeps = 1; Error = 'mergeable=CONFLICTING'; Because = 'A conflict found after UNKNOWN denies at once' }
+        @{ Pr = 'MERGED'; States = @('UNKNOWN/UNKNOWN'); Exit = 1; Merges = @(); Sleeps = 0; Error = 'state=MERGED'; Because = 'A merged PR is not waited for' }
+    )) {
+        $merge.States = $case.States
+        $state.Pr = $case.Pr ?? 'OPEN'
+        $result = Invoke-Enable -MarkReady
+        Assert-Equal @($result.Exit, $result.Ready, $result.Merges, $result.Sleeps) @($case.Exit, $ready, $case.Merges, $case.Sleeps) $case.Because
+        if ($case.Error -and -not $result.Error.Contains($case.Error)) { throw "$($case.Because). Expected '$($case.Error)', got: $($result.Error)" }
+    }
+    $merge.States = @('MERGEABLE/BLOCKED')
+    $state.Pr = 'OPEN'
 
     $rules = $withoutScreen
     $result = Invoke-Enable -MarkReady
