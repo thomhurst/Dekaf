@@ -45,8 +45,8 @@ public sealed class BrokerMetricsIntegrationTests(BrokerMetricsKafkaContainer ka
 
         foreach (string clientId in new[] { "idle-producer", "idle-consumer" })
         {
-            await metrics.WaitForAsync("dekaf.broker.disconnects", clientId, brokerId, cancellationToken);
-            await metrics.WaitForAsync("dekaf.broker.connection.failures", clientId, brokerId, cancellationToken);
+            await metrics.WaitForAsync("dekaf.broker.disconnects", clientId, brokerId, errorType: null, cancellationToken);
+            await metrics.WaitForAsync("dekaf.broker.connection.attempts", clientId, brokerId, "transport", cancellationToken);
         }
     }
 
@@ -70,7 +70,7 @@ public sealed class BrokerMetricsIntegrationTests(BrokerMetricsKafkaContainer ka
         try
         {
             delivery = producer.ProduceAsync(topic, "key", "unanswered", cancellationToken).AsTask();
-            await metrics.WaitForAsync("dekaf.broker.request.timeouts", "unanswered-producer", brokerId, cancellationToken);
+            await metrics.WaitForAsync("dekaf.broker.request.failures", "unanswered-producer", brokerId, "timeout", cancellationToken);
         }
         finally
         {
@@ -89,7 +89,7 @@ public sealed class BrokerMetricsIntegrationTests(BrokerMetricsKafkaContainer ka
 
     private sealed class BrokerMetricsRecorder : IDisposable
     {
-        private readonly ConcurrentDictionary<(string Instrument, string? ClientId, int BrokerId), TaskCompletionSource> _seen = new();
+        private readonly ConcurrentDictionary<(string Instrument, string? ClientId, int BrokerId, string? ErrorType), TaskCompletionSource> _seen = new();
         private readonly MeterListener _listener;
 
         public BrokerMetricsRecorder()
@@ -109,6 +109,7 @@ public sealed class BrokerMetricsIntegrationTests(BrokerMetricsKafkaContainer ka
             {
                 string? clientId = null;
                 int brokerId = int.MinValue;
+                string? errorType = null;
                 foreach (KeyValuePair<string, object?> tag in tags)
                 {
                     if (tag.Key == "messaging.client.id")
@@ -119,16 +120,21 @@ public sealed class BrokerMetricsIntegrationTests(BrokerMetricsKafkaContainer ka
                     {
                         brokerId = id;
                     }
+                    else if (tag.Key == "error.type")
+                    {
+                        errorType = tag.Value as string;
+                    }
                 }
 
-                GetSignal(instrument.Name, clientId, brokerId).TrySetResult();
+                GetSignal(instrument.Name, clientId, brokerId, errorType).TrySetResult();
             });
             _listener.Start();
         }
 
-        public Task WaitForAsync(string instrument, string clientId, int brokerId, CancellationToken cancellationToken)
+        public Task WaitForAsync(
+            string instrument, string clientId, int brokerId, string? errorType, CancellationToken cancellationToken)
         {
-            return GetSignal(instrument, clientId, brokerId).Task.WaitAsync(cancellationToken);
+            return GetSignal(instrument, clientId, brokerId, errorType).Task.WaitAsync(cancellationToken);
         }
 
         public void Dispose()
@@ -136,10 +142,10 @@ public sealed class BrokerMetricsIntegrationTests(BrokerMetricsKafkaContainer ka
             _listener.Dispose();
         }
 
-        private TaskCompletionSource GetSignal(string instrument, string? clientId, int brokerId)
+        private TaskCompletionSource GetSignal(string instrument, string? clientId, int brokerId, string? errorType)
         {
             return _seen.GetOrAdd(
-                (instrument, clientId, brokerId),
+                (instrument, clientId, brokerId, errorType),
                 static _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
         }
     }

@@ -1764,7 +1764,6 @@ public sealed partial class ConnectionPool :
         var setupKey = new ConnectionSetupKey(brokerId, host, port);
         TimeSpan timeout = setupTimeoutOverride ?? GetConnectionSetupTimeout(setupKey);
         _connectionSetupTimeoutObserver?.Invoke(timeout);
-        BrokerMetrics.RecordConnectionAttempt(GetMetricBrokerId(brokerId, host, port), _clientId);
         using var timeoutCts = new CancellationTokenSource(timeout);
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(
             operationCancellationToken,
@@ -1782,6 +1781,7 @@ public sealed partial class ConnectionPool :
                 RecordConnectionSetupFailure(setupKey);
             }
 
+            BrokerMetrics.RecordConnectionSuccess(GetMetricBrokerId(brokerId, host, port), _clientId);
             return connection;
         }
         catch (TimeoutException)

@@ -16,9 +16,7 @@ namespace Dekaf.Tests.Unit.Networking;
 public sealed partial class KafkaConnectionTests
 {
     private const string Attempts = "dekaf.broker.connection.attempts";
-    private const string ConnectionFailures = "dekaf.broker.connection.failures";
     private const string Disconnects = "dekaf.broker.disconnects";
-    private const string RequestTimeouts = "dekaf.broker.request.timeouts";
     private const string RequestFailures = "dekaf.broker.request.failures";
     private const string ThrottleDuration = "dekaf.broker.throttle.duration";
 
@@ -42,9 +40,8 @@ public sealed partial class KafkaConnectionTests
         await metrics.WaitForAsync(Disconnects, cancellationToken);
         await Assert.That(async () => await pool.GetConnectionAsync(7, cancellationToken)).Throws<Exception>();
 
-        await Assert.That(metrics.Describe(Attempts)).IsEquivalentTo(["7", "7"]);
+        await Assert.That(metrics.Describe(Attempts)).IsEquivalentTo(["7", "7 transport"]);
         await Assert.That(metrics.Describe(Disconnects)).IsEquivalentTo(["7 peer_closed"]);
-        await Assert.That(metrics.Describe(ConnectionFailures)).IsEquivalentTo(["7 transport"]);
     }
 
     [Test]
@@ -82,9 +79,29 @@ public sealed partial class KafkaConnectionTests
 
         await Assert.That(async () => await pool.GetConnectionAsync(1, cancellationToken)).Throws<KafkaException>();
 
-        await Assert.That(metrics.Describe(ConnectionFailures)).IsNotEmpty();
-        await Assert.That(metrics.Describe(ConnectionFailures).Distinct()).IsEquivalentTo(["1 timeout"]);
+        await Assert.That(metrics.Describe(Attempts)).IsNotEmpty();
+        await Assert.That(metrics.Describe(Attempts).Distinct()).IsEquivalentTo(["1 timeout"]);
         await Assert.That(metrics.Describe(Disconnects)).IsEmpty();
+    }
+
+    // An attempt without error.type counts as successful, so an abandoned one must not be recorded.
+    [Test]
+    [Timeout(30_000)]
+    public async Task BrokerMetrics_CallerCancelsConnectionAttempt_CountsNothing(CancellationToken cancellationToken)
+    {
+        using var metrics = new BrokerMetricsCapture();
+        using TcpListener listener = StartListener(out int port);
+        await using ConnectionPool pool = CreateMetricsPool(metrics.ClientId);
+        pool.RegisterBroker(1, "127.0.0.1", port);
+        using var callerCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+        Task<IKafkaConnection> connect = pool.GetConnectionAsync(1, callerCts.Token).AsTask();
+        using TcpClient client = await listener.AcceptTcpClientAsync(cancellationToken);
+        await callerCts.CancelAsync();
+        await Assert.That(async () => await connect).Throws<OperationCanceledException>();
+        await pool.DisposeAsync();
+
+        await Assert.That(metrics.Describe(Attempts)).IsEmpty();
     }
 
     [Test]
@@ -125,8 +142,7 @@ public sealed partial class KafkaConnectionTests
         await Assert.That(async () => await SendApiVersionsAsync(connection, pipelined, cancellationToken))
             .Throws<Exception>();
 
-        await Assert.That(metrics.Describe(RequestTimeouts)).IsEquivalentTo(["5"]);
-        await Assert.That(metrics.Describe(RequestFailures)).IsEmpty();
+        await Assert.That(metrics.Describe(RequestFailures)).IsEquivalentTo(["5 timeout"]);
     }
 
     [Test]
@@ -150,7 +166,6 @@ public sealed partial class KafkaConnectionTests
         await Assert.That(async () => await send).Throws<Exception>();
 
         await Assert.That(metrics.Describe(RequestFailures)).IsEquivalentTo(["5 transport"]);
-        await Assert.That(metrics.Describe(RequestTimeouts)).IsEmpty();
         await Assert.That(metrics.Describe(Disconnects)).IsEquivalentTo(["5 peer_closed"]);
     }
 
@@ -177,7 +192,6 @@ public sealed partial class KafkaConnectionTests
         await Assert.That(async () => await send).Throws<Exception>();
 
         await Assert.That(metrics.Describe(RequestFailures)).IsEmpty();
-        await Assert.That(metrics.Describe(RequestTimeouts)).IsEmpty();
         await Assert.That(metrics.Describe(Disconnects)).IsEquivalentTo(["5 client_close"]);
     }
 
@@ -203,7 +217,6 @@ public sealed partial class KafkaConnectionTests
         await Assert.That(async () => await send).Throws<OperationCanceledException>();
 
         await Assert.That(metrics.Describe(RequestFailures)).IsEmpty();
-        await Assert.That(metrics.Describe(RequestTimeouts)).IsEmpty();
     }
 
     [Test]
@@ -297,9 +310,8 @@ public sealed partial class KafkaConnectionTests
             await Assert.That(async () => await send).Throws<KafkaException>();
         }
 
-        string[] expectedTimeouts = shutdown ? [] : ["5"];
-        await Assert.That(metrics.Describe(RequestTimeouts)).IsEquivalentTo(expectedTimeouts);
-        await Assert.That(metrics.Describe(RequestFailures)).IsEmpty();
+        string[] expectedFailures = shutdown ? [] : ["5 timeout"];
+        await Assert.That(metrics.Describe(RequestFailures)).IsEquivalentTo(expectedFailures);
     }
 
     [Test]

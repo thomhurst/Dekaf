@@ -82,9 +82,7 @@ public sealed class DekafMetricInstrumentTests
 
         // Connection and request health, shared by every client type
         await Assert.That(instrumentNames).Contains("dekaf.broker.connection.attempts");
-        await Assert.That(instrumentNames).Contains("dekaf.broker.connection.failures");
         await Assert.That(instrumentNames).Contains("dekaf.broker.disconnects");
-        await Assert.That(instrumentNames).Contains("dekaf.broker.request.timeouts");
         await Assert.That(instrumentNames).Contains("dekaf.broker.request.failures");
         await Assert.That(instrumentNames).Contains("dekaf.broker.throttle.duration");
     }

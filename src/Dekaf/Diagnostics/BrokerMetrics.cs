@@ -33,7 +33,7 @@ internal static class BrokerMetrics
     /// <summary>The broker ID tag of a bootstrap connection whose broker is not known yet.</summary>
     internal const int UnknownBrokerId = -1;
 
-    internal const string DisconnectReasonTag = "dekaf.disconnect.reason";
+    internal const string DisconnectReasonTag = "dekaf.broker.disconnect.reason";
 
     internal const string ErrorTimeout = "timeout";
     internal const string ErrorTransport = "transport";
@@ -49,13 +49,7 @@ internal static class BrokerMetrics
         DekafDiagnostics.Meter.CreateCounter<long>(
             "dekaf.broker.connection.attempts",
             unit: "{attempt}",
-            description: "Broker connection attempts, successful or not.");
-
-    internal static readonly Counter<long> ConnectionFailures =
-        DekafDiagnostics.Meter.CreateCounter<long>(
-            "dekaf.broker.connection.failures",
-            unit: "{attempt}",
-            description: "Broker connection attempts that failed before the connection was ready.");
+            description: "Completed broker connection attempts; error.type is set only on those that failed.");
 
     internal static readonly Counter<long> Disconnects =
         DekafDiagnostics.Meter.CreateCounter<long>(
@@ -63,32 +57,33 @@ internal static class BrokerMetrics
             unit: "{connection}",
             description: "Established broker connections that ended, by reason.");
 
-    internal static readonly Counter<long> RequestTimeouts =
-        DekafDiagnostics.Meter.CreateCounter<long>(
-            "dekaf.broker.request.timeouts",
-            unit: "{request}",
-            description: "Requests that a broker did not answer within the request timeout.");
-
     internal static readonly Counter<long> RequestFailures =
         DekafDiagnostics.Meter.CreateCounter<long>(
             "dekaf.broker.request.failures",
             unit: "{request}",
-            description: "Requests that failed without a usable broker response, excluding timeouts.");
+            description: "Requests that failed without a usable broker response, including timeouts.");
 
     internal static readonly Histogram<double> ThrottleDuration =
         DekafDiagnostics.Meter.CreateHistogram<double>(
             "dekaf.broker.throttle.duration",
             unit: "s",
-            description: "Nonzero throttle time reported in broker responses.");
+            description: "Nonzero throttle time reported in broker responses.",
+            tags: null,
+            // The SDK's default buckets suit milliseconds, not seconds.
+            advice: new InstrumentAdvice<double>
+            {
+                HistogramBucketBoundaries =
+                    [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60]
+            });
 
-    internal static void RecordConnectionAttempt(int brokerId, string? clientId)
+    internal static void RecordConnectionSuccess(int brokerId, string? clientId)
     {
         Add(ConnectionAttempts, brokerId, clientId);
     }
 
     internal static void RecordConnectionFailure(int brokerId, string? clientId, Exception exception)
     {
-        Add(ConnectionFailures, brokerId, clientId, DekafDiagnostics.ErrorType,
+        Add(ConnectionAttempts, brokerId, clientId, DekafDiagnostics.ErrorType,
             ClassifyConnectionFailure(exception));
     }
 
@@ -99,12 +94,6 @@ internal static class BrokerMetrics
 
     internal static void RecordRequestFailure(int brokerId, string? clientId, string errorType)
     {
-        if (errorType == ErrorTimeout)
-        {
-            Add(RequestTimeouts, brokerId, clientId);
-            return;
-        }
-
         Add(RequestFailures, brokerId, clientId, DekafDiagnostics.ErrorType, errorType);
     }
 
