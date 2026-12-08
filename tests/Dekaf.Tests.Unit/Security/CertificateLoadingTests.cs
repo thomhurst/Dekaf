@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Dekaf.Networking;
@@ -153,7 +152,7 @@ public class CertificateLoadingTests : IDisposable
         using X509Certificate2 ca2 = TestCertificateHelper.CreateSelfSignedCertificate("CN=CA2");
 
         string pemPath = WriteMultipleCertificatesToPem([ca1, ca2], "connection-ca-bundle.pem");
-        X509Certificate2Collection collection = InvokeLoadCertificatesFromFile(pemPath);
+        X509Certificate2Collection collection = TlsCertificateLoader.LoadCaCertificates(pemPath);
 
         try
         {
@@ -174,18 +173,23 @@ public class CertificateLoadingTests : IDisposable
         using X509Certificate2 clientCert = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Test Client");
         (string certPath, string keyPath) = WriteCertificateAndKeyToPem(clientCert, "connection-client.pem", "connection-client.key");
 
-        await using var connection = new KafkaConnection("localhost", 9092);
-        X509Certificate2? loaded = InvokeLoadClientCertificateWithOwnership(
-            connection,
+        X509Certificate2Collection loaded = TlsCertificateLoader.LoadClientCertificates(
             new TlsConfig
             {
                 ClientCertificatePath = certPath,
                 ClientKeyPath = keyPath
             });
 
-        await Assert.That(loaded).IsNotNull();
-        await Assert.That(loaded!.Subject).IsEqualTo(clientCert.Subject);
-        await Assert.That(loaded.HasPrivateKey).IsTrue();
+        try
+        {
+            await Assert.That(loaded.Count).IsEqualTo(1);
+            await Assert.That(loaded[0].Subject).IsEqualTo(clientCert.Subject);
+            await Assert.That(loaded[0].HasPrivateKey).IsTrue();
+        }
+        finally
+        {
+            TlsCertificateLoader.DisposeAll(loaded);
+        }
     }
 
     [Test]
@@ -279,27 +283,5 @@ public class CertificateLoadingTests : IDisposable
         }
 
         return (certPath, keyPath);
-    }
-
-    private static X509Certificate2Collection InvokeLoadCertificatesFromFile(string path)
-    {
-        MethodInfo method = typeof(KafkaConnection).GetMethod(
-            "LoadCertificatesFromFile",
-            BindingFlags.NonPublic | BindingFlags.Static)
-            ?? throw new InvalidOperationException("LoadCertificatesFromFile was not found.");
-
-        return (X509Certificate2Collection)method.Invoke(obj: null, parameters: [path])!;
-    }
-
-    private static X509Certificate2? InvokeLoadClientCertificateWithOwnership(
-        KafkaConnection connection,
-        TlsConfig tlsConfig)
-    {
-        MethodInfo method = typeof(KafkaConnection).GetMethod(
-            "LoadClientCertificateWithOwnership",
-            BindingFlags.NonPublic | BindingFlags.Instance)
-            ?? throw new InvalidOperationException("LoadClientCertificateWithOwnership was not found.");
-
-        return (X509Certificate2?)method.Invoke(connection, [tlsConfig]);
     }
 }

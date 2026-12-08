@@ -49,6 +49,7 @@ Runtimes older than .NET 10 that implement .NET Standard 2.0 resolve the
 | Compression | Gzip uses array-based stream calls instead of span-based ones, with an extra copy when decompressing. |
 | GSSAPI (Kerberos) | The configuration types exist, but authenticating throws `PlatformNotSupportedException`. |
 | PEM certificates | Encrypted PEM client keys throw `PlatformNotSupportedException`. Other PEM files need a runtime that can load them. Use PFX/P12 files otherwise. |
+| Mutual TLS | Only the client certificate is sent. Intermediate certificates in the client certificate file are ignored. |
 | TCP keepalive | `WithTcpKeepAlive` turns keepalive on or off; its time, interval, and retry count are ignored. |
 | Trimming and Native AOT | Not supported, because protocol metadata is read through reflection. |
 

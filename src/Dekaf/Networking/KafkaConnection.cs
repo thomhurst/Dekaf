@@ -218,7 +218,7 @@ public sealed partial class KafkaConnection :
 
     // Certificates loaded from files that we own and must dispose
     private X509Certificate2Collection? _loadedCaCertificates;
-    private X509Certificate2? _loadedClientCertificate;
+    private X509Certificate2Collection? _loadedClientCertificates;
     private string? _tlsCertificateValidationFailure;
 
     public int BrokerId
@@ -4021,7 +4021,7 @@ public sealed partial class KafkaConnection :
         CancellationToken cancellationToken)
     {
         TlsConfig? tlsConfig = _options.TlsConfig;
-        X509CertificateCollection? clientCertificates = BuildClientCertificates(tlsConfig);
+        X509Certificate2Collection? clientCertificates = LoadClientCertificatesWithOwnership(tlsConfig);
         System.Security.Authentication.SslProtocols enabledProtocols = tlsConfig?.EnabledSslProtocols ?? System.Security.Authentication.SslProtocols.None;
         bool checkCertificateRevocation = tlsConfig?.CheckCertificateRevocation ?? false;
 
@@ -4061,8 +4061,17 @@ public sealed partial class KafkaConnection :
         }
 
         // Configure client certificate for mTLS
-        X509CertificateCollection? clientCertificates = BuildClientCertificates(tlsConfig);
-        if (clientCertificates is not null)
+        X509Certificate2Collection? clientCertificates = LoadClientCertificatesWithOwnership(tlsConfig);
+        if (clientCertificates is { Count: > 1 })
+        {
+            // ClientCertificates never sends intermediates from the collection; a context does.
+            // Offline: connecting must not wait for certificate downloads.
+            options.ClientCertificateContext = SslStreamCertificateContext.Create(
+                clientCertificates[0],
+                clientCertificates,
+                offline: true);
+        }
+        else if (clientCertificates is not null)
         {
             options.ClientCertificates = clientCertificates;
         }
@@ -4130,24 +4139,6 @@ public sealed partial class KafkaConnection :
         return validateServerCertificateHostName
             ? sslPolicyErrors
             : sslPolicyErrors & ~SslPolicyErrors.RemoteCertificateNameMismatch;
-    }
-
-    private X509CertificateCollection? BuildClientCertificates(TlsConfig? tlsConfig)
-    {
-        if (tlsConfig is null)
-        {
-            return null;
-        }
-
-        X509Certificate2? clientCert = LoadClientCertificateWithOwnership(tlsConfig);
-        if (clientCert is null)
-        {
-            return null;
-        }
-
-        var certificates = new X509CertificateCollection();
-        certificates.Add(clientCert);
-        return certificates;
     }
 
     private void ConfigureTcpKeepAlive(Socket socket)
@@ -4240,7 +4231,7 @@ public sealed partial class KafkaConnection :
         if (tlsConfig.CaCertificatePath is not null)
         {
             // Owned - loaded from file, must dispose
-            X509Certificate2Collection collection = LoadCertificatesFromFile(tlsConfig.CaCertificatePath);
+            X509Certificate2Collection collection = TlsCertificateLoader.LoadCaCertificates(tlsConfig.CaCertificatePath);
             _loadedCaCertificates = collection;
             return collection;
         }
@@ -4248,204 +4239,28 @@ public sealed partial class KafkaConnection :
         return [];
     }
 
-    private static X509Certificate2Collection LoadCertificatesFromFile(string path)
-    {
-        var collection = new X509Certificate2Collection();
-        string extension = Path.GetExtension(path).ToLowerInvariant();
-
-        if (extension is ".pfx" or ".p12")
-        {
-#if !NET9_0_OR_GREATER
-#pragma warning disable SYSLIB0057
-            collection.Add(new X509Certificate2(path));
-#pragma warning restore SYSLIB0057
-#else
-            // Load PFX/PKCS12 file using modern API
-            collection.Add(X509CertificateLoader.LoadPkcs12FromFile(path, password: null));
-#endif
-        }
-        else
-        {
-#if NETSTANDARD2_0
-            ImportCertificatesFromPemFile(collection, path);
-#else
-            // Assume PEM format - can contain multiple certificates
-            collection.ImportFromPemFile(path);
-#endif
-        }
-
-        return collection;
-    }
-
     /// <summary>
-    /// Loads client certificate and tracks ownership for disposal.
+    /// Loads the client certificate, followed by any intermediates from its file, and tracks ownership for disposal.
     /// Certificates loaded from files are owned by this instance and will be disposed.
     /// Certificates provided directly via TlsConfig are NOT owned.
     /// </summary>
-    private X509Certificate2? LoadClientCertificateWithOwnership(TlsConfig tlsConfig)
+    private X509Certificate2Collection? LoadClientCertificatesWithOwnership(TlsConfig? tlsConfig)
     {
-        // If an in-memory certificate is provided, use it directly (not owned)
-        if (tlsConfig.ClientCertificate is not null)
+        if (tlsConfig?.ClientCertificate is not null)
         {
-            return tlsConfig.ClientCertificate;
+            // Not owned - provided by caller
+            return [tlsConfig.ClientCertificate];
         }
 
-        // If certificate path is provided, load from file (owned - must dispose)
-        if (tlsConfig.ClientCertificatePath is not null)
+        if (tlsConfig?.ClientCertificatePath is not null)
         {
-            string certPath = tlsConfig.ClientCertificatePath;
-            string extension = Path.GetExtension(certPath).ToLowerInvariant();
-
-            X509Certificate2 cert;
-            if (extension is ".pfx" or ".p12")
-            {
-#if !NET9_0_OR_GREATER
-#pragma warning disable SYSLIB0057
-                cert = string.IsNullOrEmpty(tlsConfig.ClientKeyPassword)
-                    ? new X509Certificate2(certPath)
-                    : new X509Certificate2(certPath, tlsConfig.ClientKeyPassword);
-#pragma warning restore SYSLIB0057
-#else
-                // Load PFX/PKCS12 file (contains both certificate and private key) using modern API
-                cert = X509CertificateLoader.LoadPkcs12FromFile(
-                    certPath,
-                    string.IsNullOrEmpty(tlsConfig.ClientKeyPassword) ? null : tlsConfig.ClientKeyPassword);
-#endif
-            }
-            else
-            {
-#if NETSTANDARD2_0
-                if (!string.IsNullOrEmpty(tlsConfig.ClientKeyPassword))
-                {
-                    throw new PlatformNotSupportedException(
-                        "Encrypted PEM client certificates require net10.0 or later. Use a PFX/P12 client certificate for netstandard2.0.");
-                }
-
-                if (tlsConfig.ClientKeyPath is null)
-                {
-                    throw new InvalidOperationException(
-                        "Client key path is required when using PEM certificate format");
-                }
-
-                cert = PreparePemClientCertificate(
-                    CreateCertificateFromPemFile(certPath, tlsConfig.ClientKeyPath));
-#else
-                // PEM format - need separate key file
-                if (tlsConfig.ClientKeyPath is null)
-                {
-                    throw new InvalidOperationException(
-                        "Client key path is required when using PEM certificate format");
-                }
-
-                X509Certificate2 pemCertificate = string.IsNullOrEmpty(tlsConfig.ClientKeyPassword)
-                    ? X509Certificate2.CreateFromPemFile(certPath, tlsConfig.ClientKeyPath)
-                    : X509Certificate2.CreateFromEncryptedPemFile(certPath, tlsConfig.ClientKeyPassword, tlsConfig.ClientKeyPath);
-                cert = PreparePemClientCertificate(pemCertificate);
-#endif
-            }
-
-            _loadedClientCertificate = cert;
-            return cert;
+            // Owned - loaded from file, must dispose
+            _loadedClientCertificates = TlsCertificateLoader.LoadClientCertificates(tlsConfig);
+            return _loadedClientCertificates;
         }
 
         return null;
     }
-
-    /// <summary>
-    /// Re-imports a PEM certificate/key pair through PKCS#12 so Windows Schannel receives
-    /// a persisted key-provider handle. The ephemeral key returned by CreateFromPemFile can
-    /// otherwise fail client-credential acquisition with SEC_E_UNKNOWN_CREDENTIALS.
-    /// </summary>
-    private static X509Certificate2 PreparePemClientCertificate(X509Certificate2 certificate)
-    {
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-        {
-            return certificate;
-        }
-
-        byte[]? pkcs12 = null;
-        try
-        {
-            pkcs12 = certificate.Export(X509ContentType.Pfx);
-#if !NET9_0_OR_GREATER
-#pragma warning disable SYSLIB0057
-            return new X509Certificate2(
-                pkcs12,
-                password: (string?)null,
-                X509KeyStorageFlags.DefaultKeySet);
-#pragma warning restore SYSLIB0057
-#else
-            return X509CertificateLoader.LoadPkcs12(
-                pkcs12,
-                password: null,
-                X509KeyStorageFlags.DefaultKeySet);
-#endif
-        }
-        finally
-        {
-            if (pkcs12 is not null)
-            {
-                CryptographicOperations.ZeroMemory(pkcs12);
-            }
-
-            certificate.Dispose();
-        }
-    }
-
-#if NETSTANDARD2_0
-    private static void ImportCertificatesFromPemFile(X509Certificate2Collection collection, string path)
-    {
-        System.Reflection.MethodInfo method = typeof(X509Certificate2Collection).GetMethod(
-            "ImportFromPemFile",
-            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance,
-            binder: null,
-            types: [typeof(string)],
-            modifiers: null);
-
-        if (method is null)
-        {
-            throw new PlatformNotSupportedException(
-                "PEM CA certificate files require a runtime with X509Certificate2Collection.ImportFromPemFile support. Use a PFX/P12 CA file instead.");
-        }
-
-        InvokeCertificateApi(() =>
-        {
-            method.Invoke(collection, [path]);
-            return null;
-        });
-    }
-
-    private static X509Certificate2 CreateCertificateFromPemFile(string certPath, string keyPath)
-    {
-        System.Reflection.MethodInfo method = typeof(X509Certificate2).GetMethod(
-            "CreateFromPemFile",
-            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static,
-            binder: null,
-            types: [typeof(string), typeof(string)],
-            modifiers: null);
-
-        if (method is null)
-        {
-            throw new PlatformNotSupportedException(
-                "PEM client certificates require a runtime with X509Certificate2.CreateFromPemFile support. Use a PFX/P12 client certificate instead.");
-        }
-
-        return (X509Certificate2)InvokeCertificateApi(() => method.Invoke(obj: null, parameters: [certPath, keyPath]))!;
-    }
-
-    private static object? InvokeCertificateApi(Func<object?> action)
-    {
-        try
-        {
-            return action();
-        }
-        catch (System.Reflection.TargetInvocationException ex) when (ex.InnerException is not null)
-        {
-            ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
-            throw;
-        }
-    }
-#endif
 
     // id-kp-serverAuth (RFC 5280); SslStream requires it of a server certificate.
     private const string ServerAuthenticationOid = "1.3.6.1.5.5.7.3.1";
@@ -5463,15 +5278,8 @@ public sealed partial class KafkaConnection :
         _ownedTokenProvider?.Dispose();
 
         // Dispose certificates loaded from files
-        if (_loadedCaCertificates is not null)
-        {
-            foreach (X509Certificate2 cert in _loadedCaCertificates)
-            {
-                cert.Dispose();
-            }
-        }
-
-        _loadedClientCertificate?.Dispose();
+        TlsCertificateLoader.DisposeAll(_loadedCaCertificates);
+        TlsCertificateLoader.DisposeAll(_loadedClientCertificates);
 
         FailAllPendingRequests(new ObjectDisposedException(nameof(KafkaConnection)));
         Task pendingRequestsDrained = WaitForPendingRequestsDrainedAsync();

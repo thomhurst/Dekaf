@@ -288,6 +288,18 @@ internal sealed class TestCertificateGenerator : IDisposable
     }
 
     /// <summary>
+    /// Generates a TLS client certificate, with its private key, signed by <paramref name="issuer"/>.
+    /// </summary>
+    public static X509Certificate2 GenerateClientCertificate(X509Certificate2 issuer, out string privateKeyPem)
+    {
+        return GenerateSignedCertificate(
+            issuer,
+            "CN=kafka-intermediate-client, O=Dekaf Test, C=US",
+            isServer: false,
+            out privateKeyPem);
+    }
+
+    /// <summary>
     /// Generates an intermediate CA certificate, with its private key, signed by this generator's CA.
     /// </summary>
     public X509Certificate2 GenerateIntermediateCaCertificate()
