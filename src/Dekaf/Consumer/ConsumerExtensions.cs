@@ -302,9 +302,19 @@ public static class ConsumerExtensions
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>An async enumerable of consume results while the predicate is satisfied.</returns>
     /// <remarks>
-    /// The first message that fails the predicate is consumed but never yielded, and its offset
-    /// may be committed like any skipped message — a restarted consumer resumes after it. Do not
-    /// rely on the boundary message being redelivered.
+    /// <para>
+    /// The first message that fails the predicate ends the sequence and is never yielded. With the
+    /// default settings it is not committed, so the next run of the consumer group reads it first.
+    /// </para>
+    /// <para>
+    /// To continue after that message, for example when it is an end marker, call
+    /// <see cref="IKafkaConsumer{TKey, TValue}.CommitAsync(CancellationToken)"/> after the loop. This
+    /// skips the message for the whole consumer group.
+    /// </para>
+    /// <para>
+    /// With <see cref="ConsumerBuilder{TKey, TValue}.WithAtMostOnceProcessing"/>, the message is
+    /// committed automatically and the next run starts after it.
+    /// </para>
     /// </remarks>
     public static async IAsyncEnumerable<ConsumeResult<TKey, TValue>> TakeWhile<TKey, TValue>(
         this IAsyncEnumerable<ConsumeResult<TKey, TValue>> source,
