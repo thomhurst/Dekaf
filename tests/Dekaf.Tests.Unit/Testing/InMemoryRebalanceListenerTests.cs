@@ -1,5 +1,6 @@
 using Dekaf.Admin;
 using Dekaf.Consumer;
+using Dekaf.Errors;
 using Dekaf.Producer;
 using Dekaf.Testing;
 using TUnit.Assertions.Enums;
@@ -770,6 +771,30 @@ public sealed class InMemoryRebalanceListenerTests
 
         await Assert.That(listener.Events).IsEquivalentTo(["assigned topic-0", "revoked topic-0"], CollectionOrdering.Matching);
         await Assert.That(cluster.GetCommittedOffset("group", s_partition0)).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task SwitchToManualAssignment_ListenerCommitSucceedsWhileGroupHasOtherMembers()
+    {
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);
+        var listener = new RecordingListener();
+        await using InMemoryConsumer<string, string> switching = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
+        await using InMemoryConsumer<string, string> other = CreateConsumer(
+            cluster, "b", new RecordingListener(), OffsetCommitMode.Manual);
+        switching.Subscribe("topic");
+        other.Subscribe("topic");
+        await switching.ConsumeOneAsync(TimeSpan.Zero);
+        TopicPartition owned = switching.Assignment.Single();
+        listener.OnRevoked = () => switching.CommitAsync([new TopicPartitionOffset(owned.Topic, owned.Partition, 7)]);
+
+        switching.Assign(owned);
+        await switching.ConsumeOneAsync(TimeSpan.Zero);
+
+        // KafkaConsumer runs the callback before it leaves the group, so the member still commits.
+        await Assert.That(cluster.GetCommittedOffset("group", owned)).IsEqualTo(7);
+        await Assert.That(async () => await switching.CommitAsync([new TopicPartitionOffset(owned.Topic, owned.Partition, 8)]))
+            .Throws<GroupException>();
+        await Assert.That(cluster.GetCommittedOffset("group", owned)).IsEqualTo(7);
     }
 
     [Test]

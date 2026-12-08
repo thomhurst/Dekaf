@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Dekaf.Consumer;
 using Dekaf.Errors;
 using Dekaf.Internal;
+using Dekaf.Protocol;
 using Dekaf.Retry;
 using Dekaf.Serialization;
 using Dekaf.Telemetry;
@@ -1135,7 +1136,10 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 ClearInDoubtRecordUnderLock();
             }
 
-            CommitCapturedOffsetsUnderLock(in capturedCommit);
+            if (!TryCommitCapturedOffsetsUnderLock(in capturedCommit))
+            {
+                throw CreateNonMemberCommitException(groupId, capturedCommit.Offsets[0]);
+            }
         }
     }
 
@@ -1156,8 +1160,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             lock (_gate)
             {
                 ThrowIfDisposed();
-                _cluster.CommitOffsets(groupId, offsetList);
-                MarkOffsetsCommittedUnderLock(offsetList);
+                CommitExplicitOffsetsUnderLock(groupId, offsetList);
             }
 
             return;
@@ -1249,9 +1252,42 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         lock (_gate)
         {
             ThrowIfDisposed();
-            _cluster.CommitOffsets(groupId, offsetList);
-            MarkOffsetsCommittedUnderLock(offsetList);
+            CommitExplicitOffsetsUnderLock(groupId, offsetList);
         }
+    }
+
+    private void CommitExplicitOffsetsUnderLock(string groupId, IReadOnlyList<TopicPartitionOffset> offsets)
+    {
+        // A commit without offsets has no partition for the broker to report an error on.
+        if (offsets.Count == 0)
+        {
+            return;
+        }
+
+        if (!_cluster.CommitOffsets(groupId, offsets, IsCommittingAsMemberUnderLock()))
+        {
+            throw CreateNonMemberCommitException(groupId, offsets[0]);
+        }
+
+        MarkOffsetsCommittedUnderLock(offsets);
+    }
+
+    // Kafka lets a consumer that is not a group member commit only while the group has no members.
+    // KafkaConsumer runs the revocation callback before it leaves the group, but this consumer can
+    // run it afterwards, so a commit from the callback still counts as the member's.
+    private bool IsCommittingAsMemberUnderLock()
+    {
+        return _subscriptionTopologyVersion >= 0 || ReferenceEquals(s_rebalanceCallbackOwner.Value, this);
+    }
+
+    private static GroupException CreateNonMemberCommitException(string groupId, TopicPartitionOffset offset)
+    {
+        return new GroupException(
+            ErrorCode.UnknownMemberId,
+            $"OffsetCommit failed for {offset.Topic}-{offset.Partition}: {ErrorCode.UnknownMemberId}")
+        {
+            GroupId = groupId
+        };
     }
 
     private string GetCommitGroupId()
@@ -3157,7 +3193,12 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             return;
         }
 
-        _cluster.CommitOffsets(_groupId, _commitOffsets, count);
+        // KafkaConsumer ignores a rejected automatic commit and keeps the offsets for the next one.
+        if (!_cluster.CommitOffsets(_groupId, _commitOffsets, count, IsCommittingAsMemberUnderLock()))
+        {
+            return;
+        }
+
         for (int index = 0; index < count; index++)
         {
             MarkOffsetCommittedUnderLock(_commitOffsets[index]);
@@ -3780,15 +3821,27 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
     private void CommitCapturedOffsetsUnderLock(in CapturedCommitOffsets capturedCommit)
     {
+        // KafkaConsumer ignores a rejected automatic commit and keeps the offsets for the next one.
+        _ = TryCommitCapturedOffsetsUnderLock(in capturedCommit);
+    }
+
+    /// <summary>Returns false when the group rejects the commit because this consumer is not a member.</summary>
+    private bool TryCommitCapturedOffsetsUnderLock(in CapturedCommitOffsets capturedCommit)
+    {
         if (_groupId is null ||
             capturedCommit.Offsets.Length == 0 ||
             !IsCapturedCommitCurrentUnderLock(in capturedCommit))
         {
-            return;
+            return true;
         }
 
-        _cluster.CommitOffsets(_groupId, capturedCommit.Offsets);
+        if (!_cluster.CommitOffsets(_groupId, capturedCommit.Offsets, IsCommittingAsMemberUnderLock()))
+        {
+            return false;
+        }
+
         MarkOffsetsCommittedUnderLock(capturedCommit.Offsets);
+        return true;
     }
 
     private bool IsCapturedCommitCurrentUnderLock(in CapturedCommitOffsets capturedCommit)
