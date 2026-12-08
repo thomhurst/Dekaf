@@ -2,6 +2,9 @@ namespace Dekaf.SchemaRegistry;
 
 internal static class SchemaRegistryOperationTimeout
 {
+    /// <summary>The longest finite timeout that CancellationTokenSource and Task.WaitAsync accept.</summary>
+    internal static readonly TimeSpan MaxTimeout = TimeSpan.FromMilliseconds(uint.MaxValue - 1L);
+
     internal static async Task<T> ExecuteAsync<T>(
         Func<CancellationToken, Task<T>> operationFactory,
         TimeSpan timeout,

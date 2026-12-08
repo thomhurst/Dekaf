@@ -2332,12 +2332,66 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         await Assert.That(client.GetKekCallCount).IsEqualTo(0);
     }
 
+    [Test]
+    [Arguments(0L)]
+    [Arguments(-1L)]
+    [Arguments(-5 * TimeSpan.TicksPerSecond)]
+    [Arguments((uint.MaxValue - 1L) * TimeSpan.TicksPerMillisecond + 1)]
+    [Arguments(long.MaxValue)]
+    public async Task Constructor_InvalidOperationTimeout_Throws(long ticks)
+    {
+        FakeDekRegistryClient client = CreateDekClient();
+        var timeout = TimeSpan.FromTicks(ticks);
+        LocalKmsProvider provider = CreateKmsProvider();
+        Func<SchemaRegistryCsfleRuleHandler>[] constructors =
+        [
+            () => new SchemaRegistryCsfleRuleHandler(client, [provider], timeout),
+            () => new SchemaRegistryCsfleRuleHandler(client, new SchemaRegistryKmsProviderRegistry([provider]), timeout)
+        ];
+
+        foreach (Func<SchemaRegistryCsfleRuleHandler> constructor in constructors)
+        {
+            ArgumentOutOfRangeException? exception = await Assert.That(constructor).Throws<ArgumentOutOfRangeException>();
+            await Assert.That(exception!.ParamName).IsEqualTo("operationTimeout");
+        }
+    }
+
+    [Test]
+    [Arguments(null)]
+    [Arguments(Timeout.Infinite * TimeSpan.TicksPerMillisecond)]
+    [Arguments((uint.MaxValue - 1L) * TimeSpan.TicksPerMillisecond)]
+    public async Task Constructor_ValidOperationTimeout_EncryptsAndDecrypts(long? ticks)
+    {
+        TimeSpan? timeout = ticks is { } value ? TimeSpan.FromTicks(value) : null;
+        LocalKmsProvider provider = CreateKmsProvider();
+        SchemaRegistryCsfleRuleHandler[] handlers =
+        [
+            new(CreateDekClient(), [provider], timeout),
+            new(CreateDekClient(), new SchemaRegistryKmsProviderRegistry([provider]), timeout)
+        ];
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(CreateRule());
+        byte[] payload = "plain payload"u8.ToArray();
+
+        foreach (SchemaRegistryCsfleRuleHandler handler in handlers)
+        {
+            ReadOnlyMemory<byte> encrypted = handler.TransformSerializedPayload(payload, context);
+            ReadOnlyMemory<byte> decrypted = handler.TransformDeserializedPayload(encrypted, context);
+
+            await Assert.That(decrypted.ToArray()).IsEquivalentTo(payload);
+        }
+    }
+
     private static SchemaRegistryCsfleRuleHandler CreateHandler(FakeDekRegistryClient client)
     {
-        return new(client, [new LocalKmsProvider(new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        return new(client, [CreateKmsProvider()]);
+    }
+
+    private static LocalKmsProvider CreateKmsProvider()
+    {
+        return new(new Dictionary<string, byte[]>(StringComparer.Ordinal)
         {
             ["local://payments"] = s_kekMaterial
-        })]);
+        });
     }
 
     private sealed class AliCloudTestClientFactory : IAliCloudKmsClientFactory, IAliCloudKmsClient

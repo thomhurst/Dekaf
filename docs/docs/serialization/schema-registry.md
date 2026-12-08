@@ -377,6 +377,10 @@ var factory = new StreamingJsonSchemaValidatorFactory(registry, new StreamingJso
 });
 ```
 
+`ReferenceResolutionTimeout` applies to each reference. It must be greater than zero and at most
+4,294,967,294 milliseconds (about 49.7 days); `Timeout.InfiniteTimeSpan` is not supported. The
+factory constructor throws `ArgumentOutOfRangeException` for any other value.
+
 Invalid payloads throw `JsonSchemaValidationException`. `SchemaId`, `Keyword`, and `JsonPath`
 identify the failure. Exception messages never include payload contents. Validation has measurable
 CPU cost when enabled because each payload must be parsed and evaluated. Steady-state validation is
