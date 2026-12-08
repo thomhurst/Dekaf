@@ -64,6 +64,7 @@ public sealed class VaultStaticTokenProvider : IVaultTokenProvider
 
 /// <summary>
 /// Logs in with Vault AppRole and caches tokens until shortly before their lease expires.
+/// <see cref="VaultTransitHttpClient"/> logs in again when Vault rejects a cached token with HTTP 403.
 /// </summary>
 public sealed class VaultAppRoleTokenProvider : IVaultTokenProvider
 {
@@ -122,6 +123,22 @@ public sealed class VaultAppRoleTokenProvider : IVaultTokenProvider
         string? vaultNamespace,
         CancellationToken cancellationToken = default)
     {
+        return GetTokenAsync(vaultAddress, vaultNamespace, rejectedToken: null, cancellationToken);
+    }
+
+    /// <summary>
+    /// Gets a token other than <paramref name="rejectedToken"/>, logging in when that token is still the cached one.
+    /// </summary>
+    /// <remarks>
+    /// A successful login replaces the rejected token. A failed login leaves it cached: Vault also answers 403 when
+    /// the policy denies one key, and the token can still be valid for other keys.
+    /// </remarks>
+    internal ValueTask<string> GetTokenAsync(
+        Uri vaultAddress,
+        string? vaultNamespace,
+        string? rejectedToken,
+        CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(vaultAddress);
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -129,20 +146,21 @@ public sealed class VaultAppRoleTokenProvider : IVaultTokenProvider
             VaultTransitHttpClient.NormalizeAddress(vaultAddress),
             VaultTransitHttpClient.NormalizeNamespace(vaultNamespace));
         TokenState state = _tokens.GetOrAdd(scope, static _ => new TokenState());
-        return state.TryGetToken(_timeProvider.GetUtcNow(), out string token)
+        return state.TryGetToken(_timeProvider.GetUtcNow(), rejectedToken, out string token)
             ? new ValueTask<string>(token)
-            : RefreshTokenAsync(scope, state, cancellationToken);
+            : RefreshTokenAsync(scope, state, rejectedToken, cancellationToken);
     }
 
     private async ValueTask<string> RefreshTokenAsync(
         AuthScope scope,
         TokenState state,
+        string? rejectedToken,
         CancellationToken cancellationToken)
     {
         await state.RefreshGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (state.TryGetToken(_timeProvider.GetUtcNow(), out string cachedToken))
+            if (state.TryGetToken(_timeProvider.GetUtcNow(), rejectedToken, out string cachedToken))
             {
                 return cachedToken;
             }
@@ -224,11 +242,13 @@ public sealed class VaultAppRoleTokenProvider : IVaultTokenProvider
             get;
         } = new(1, 1);
 
-        internal bool TryGetToken(DateTimeOffset now, out string token)
+        internal bool TryGetToken(DateTimeOffset now, string? rejectedToken, out string token)
         {
             long expiresAtUtcTicks = Volatile.Read(ref _expiresAtUtcTicks);
             string? cachedToken = Volatile.Read(ref _token);
-            if (expiresAtUtcTicks > now.UtcTicks && cachedToken is { Length: > 0 })
+            if (expiresAtUtcTicks > now.UtcTicks
+                && cachedToken is { Length: > 0 }
+                && !string.Equals(cachedToken, rejectedToken, StringComparison.Ordinal))
             {
                 token = cachedToken;
                 return true;
@@ -554,17 +574,58 @@ public sealed class VaultTransitHttpClient : IVaultTransitClient
         }
 
         string path = $"v1/{EncodeMountPoint(normalizedMountPoint)}/{operation}/{Uri.EscapeDataString(keyName)}";
-        using var request = new HttpRequestMessage(HttpMethod.Post, BuildUri(vaultAddress, path));
+        Uri requestUri = BuildUri(vaultAddress, path);
+        HttpResponseMessage response = await PostAsync(
+                requestUri, token, vaultNamespace, payload, payloadLength, cancellationToken)
+            .ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.Forbidden
+            && _tokenProvider is VaultAppRoleTokenProvider appRoleTokenProvider)
+        {
+            // Vault can stop accepting a token before its lease ends. It also answers 403 when the policy denies
+            // the key, so log in and send the request again only once.
+            response.Dispose();
+            token = await appRoleTokenProvider
+                .GetTokenAsync(vaultAddress, vaultNamespace, rejectedToken: token, cancellationToken)
+                .ConfigureAwait(false);
+            response = await PostAsync(
+                    requestUri, token, vaultNamespace, payload, payloadLength, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        using (response)
+        {
+            EnsureSuccess(response);
+            return await ReadKeyMaterialAsync(response.Content, responseProperty, responseIsBase64, cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
+    private async ValueTask<HttpResponseMessage> PostAsync(
+        Uri requestUri,
+        string token,
+        string? vaultNamespace,
+        byte[] payload,
+        int payloadLength,
+        CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, requestUri);
         request.Headers.TryAddWithoutValidation("X-Vault-Token", token);
         AddNamespaceHeader(request, vaultNamespace);
         request.Content = new ByteArrayContent(payload, 0, payloadLength);
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
 
-        using HttpResponseMessage response = await _httpClient
+        return await _httpClient
             .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
             .ConfigureAwait(false);
-        EnsureSuccess(response);
-        byte[] responseBytes = await ReadResponseBytesAsync(response.Content, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async ValueTask<byte[]> ReadKeyMaterialAsync(
+        HttpContent content,
+        string responseProperty,
+        bool responseIsBase64,
+        CancellationToken cancellationToken)
+    {
+        byte[] responseBytes = await ReadResponseBytesAsync(content, cancellationToken).ConfigureAwait(false);
         try
         {
             using var document = JsonDocument.Parse(responseBytes);
