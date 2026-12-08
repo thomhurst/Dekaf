@@ -73,6 +73,56 @@ public sealed class ProducerPendingRecordsTests : ScriptedProduceResponseFixture
         await Assert.That(accumulator.GetPendingRecordCount()).IsEqualTo(0);
     }
 
+    /// <summary>
+    /// Disposal runs delivery callbacks inline, so it must not hold the partition lock that the
+    /// pending count takes: that lock is not reentrant.
+    /// </summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Dispose_DeliveryCallbackCanReadThePendingCount(bool sealBatch, CancellationToken cancellationToken)
+    {
+        var accumulator = new RecordAccumulator(CreateOptions());
+        long pendingInCallback = -1;
+        await AppendAsync(accumulator, partition: 0, count: 1,
+            (_, _) => pendingInCallback = accumulator.GetPendingRecordCount());
+        if (sealBatch)
+        {
+            await AccumulatorTestHelpers.SealAllAsync(accumulator);
+        }
+
+        // Skip the graceful flush, as if it had timed out.
+        AccumulatorTestHelpers.SetPrivateField(accumulator, "_closed", 1);
+
+        // On its own thread, so that a deadlock fails the test instead of blocking it.
+        await Task.Factory.StartNew(
+                () => accumulator.DisposeAsync().AsTask(),
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning,
+                TaskScheduler.Default)
+            .Unwrap()
+            .WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
+
+        await Assert.That(pendingInCallback).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task RejectedSealedBatch_IsNotPendingInItsDeliveryCallback(CancellationToken cancellationToken)
+    {
+        await using var accumulator = new RecordAccumulator(CreateOptions(batchSize: 100));
+        long pendingInCallback = -1;
+        await AppendAsync(accumulator, partition: 0, count: 1,
+            (_, _) => pendingInCallback = accumulator.GetPendingRecordCount());
+
+        // The abort starts after the rotation sealed the first batch and before it is enqueued.
+        accumulator.AfterTwoPhaseRotationCompletedForTest = accumulator.CloseTransactionalAppends;
+        await Assert.That(async () => await AppendAsync(accumulator, partition: 0, count: 100))
+            .Throws<ProduceException>();
+
+        await Assert.That(pendingInCallback).IsEqualTo(0);
+        await Assert.That(accumulator.GetPendingRecordCount()).IsEqualTo(0);
+    }
+
     [Test]
     public async Task SplitBatch_KeepsThePendingCount(CancellationToken cancellationToken)
     {
@@ -220,7 +270,7 @@ public sealed class ProducerPendingRecordsTests : ScriptedProduceResponseFixture
         return AccumulatorTestHelpers.GetTag(measurement.Tags, DekafDiagnostics.MessagingDestinationPartitionId);
     }
 
-    private static ProducerOptions CreateOptions(int retryBackoffMs = 1)
+    private static ProducerOptions CreateOptions(int retryBackoffMs = 1, int batchSize = 1_048_576)
     {
         return new()
         {
@@ -228,6 +278,7 @@ public sealed class ProducerPendingRecordsTests : ScriptedProduceResponseFixture
             ConnectionsPerBroker = 1,
             EnableAdaptiveConnections = false,
             EnableIdempotence = false,
+            BatchSize = batchSize,
             LingerMs = 60_000,
             RetryBackoffMs = retryBackoffMs,
             RetryBackoffMaxMs = retryBackoffMs,
