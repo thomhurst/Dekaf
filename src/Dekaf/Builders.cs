@@ -188,7 +188,8 @@ public sealed class ProducerBuilder<TKey, TValue>
     /// When the buffer is full, <see cref="KafkaProducer{TKey,TValue}.ProduceAsync(ProducerMessage{TKey,TValue}, CancellationToken)"/>
     /// will block until space becomes available or <see cref="ProducerOptions.MaxBlockMs"/> expires.
     /// Records larger than the current limit fail immediately. By default, the limit is auto-tuned
-    /// from the global memory budget; an explicit value overrides auto-tuning.
+    /// from a memory budget; an explicit value overrides auto-tuning. See
+    /// <see cref="ProducerOptions.BufferMemory"/>.
     /// </remarks>
     public ProducerBuilder<TKey, TValue> WithBufferMemory(ulong bufferMemory)
     {
@@ -2992,7 +2993,8 @@ public sealed class ConsumerBuilder<TKey, TValue>
 
     /// <summary>
     /// Sets an explicit upper bound on prefetched message bytes (in kilobytes),
-    /// overriding the auto-tuned share of <see cref="DekafMemoryBudget"/>.
+    /// overriding the auto-tuned share of the memory budget. See
+    /// <see cref="ConsumerOptions.QueuedMaxMessagesKbytes"/>.
     /// </summary>
     /// <param name="kbytes">Maximum prefetched bytes in KB. Must be at least 1.</param>
     public ConsumerBuilder<TKey, TValue> WithQueuedMaxMessagesKbytes(int kbytes)

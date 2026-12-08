@@ -678,6 +678,17 @@ public sealed class KafkaClientBuilder
         return this;
     }
 
+    /// <summary>
+    /// Sets the memory budget shared by the producers and consumers created from this root client.
+    /// </summary>
+    /// <param name="bytes">The budget in bytes. Must be greater than zero.</param>
+    /// <remarks>
+    /// Each root client has its own budget, which defaults to 40% of available system memory
+    /// (respecting container cgroup limits). <c>DekafMemoryBudget.SetBudget</c> does not change it. If
+    /// an application has several root clients, call this method on each one. See
+    /// <see cref="ProducerOptions.BufferMemory"/> and <see cref="ConsumerOptions.QueuedMaxMessagesKbytes"/>
+    /// for how producers and consumers share the budget.
+    /// </remarks>
     public KafkaClientBuilder WithMemoryBudget(ulong bytes)
     {
         ArgumentOutOfRangeException.ThrowIfZero(bytes);

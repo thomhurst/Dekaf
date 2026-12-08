@@ -672,19 +672,22 @@ public sealed class ConsumerOptions
     /// Maximum total size of prefetched messages in kilobytes.
     /// Limits memory usage when prefetching is enabled.
     /// <para>
-    /// <b>Default (auto-tuned):</b> When not set explicitly, this value is derived from the
-    /// process-global <c>DekafMemoryBudget</c>, which claims 40% of available system memory
-    /// (respecting container cgroup limits). The budget is split across all live producer and
-    /// consumer instances: when both roles exist, consumers share 25% and producers share 75%;
+    /// <b>Default (auto-tuned):</b> When not set explicitly, this value is derived from a memory
+    /// budget, which defaults to 40% of available system memory (respecting container cgroup
+    /// limits). A consumer created from a <see cref="KafkaClient"/> uses that root client's own budget,
+    /// set with <see cref="KafkaClientBuilder.WithMemoryBudget"/>. Any other consumer uses the
+    /// process-wide <c>DekafMemoryBudget</c>, set with <c>DekafMemoryBudget.SetBudget</c>, which does
+    /// not affect root clients. A budget is split across the live producers and consumers that use
+    /// it: when both roles exist, consumers share 25% and producers share 75%;
     /// when only consumers exist, they get 100%. Each role's share is divided equally among
     /// its instances, and instances are rebalanced live as producers/consumers are built or
     /// disposed.
     /// </para>
     /// <para>
     /// <b>Explicit override:</b> Setting this property or calling <c>WithQueuedMaxMessagesKbytes()</c>
-    /// opts this consumer out of auto-tuning. The explicit amount is subtracted from the
-    /// global budget before auto-tuned instances are sized, so explicit overrides still count
-    /// against the process-wide total.
+    /// opts this consumer out of auto-tuning. The explicit amount is subtracted from the budget the
+    /// consumer would otherwise use before auto-tuned instances are sized, so explicit overrides
+    /// still count against that budget.
     /// </para>
     /// </summary>
     public int QueuedMaxMessagesKbytes
@@ -703,7 +706,7 @@ public sealed class ConsumerOptions
     }
 
     /// <summary>
-    /// True when QueuedMaxMessagesKbytes was auto-tuned from the global memory budget.
+    /// True when QueuedMaxMessagesKbytes was auto-tuned from a memory budget.
     /// </summary>
     internal bool IsAutoTuned
     {

@@ -225,6 +225,8 @@ await using var consumer = await kafka.CreateConsumer<string, string>("orders")
 
 Configure cluster-level connection settings such as TLS, SASL, socket buffers, and the root memory budget on `Kafka.Connect(...)`. Configure per-client behavior on the producer or consumer builders.
 
+Each root client has its own memory budget, which you set with `WithMemoryBudget`. `DekafMemoryBudget.SetBudget` does not change it. See [Memory Budget](./configuration/memory-budget.md).
+
 ## Configuration-First Services
 
 For ASP.NET Core or worker services, add `Dekaf.Extensions.DependencyInjection` and bind clients from `appsettings.json`:

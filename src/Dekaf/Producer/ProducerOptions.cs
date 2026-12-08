@@ -234,10 +234,13 @@ public sealed class ProducerOptions
     /// <see cref="KafkaProducer{TKey,TValue}.ProduceAsync(ProducerMessage{TKey,TValue}, CancellationToken)"/>
     /// block until space is available (controlled by <see cref="MaxBlockMs"/>).
     /// <para>
-    /// <b>Default (auto-tuned):</b> When not set explicitly, this value is derived from the
-    /// process-global <c>DekafMemoryBudget</c>, which claims 40% of available system memory
-    /// (respecting container cgroup limits). The budget is split across all live producer and
-    /// consumer instances: when both roles exist, producers share 75% and consumers share 25%;
+    /// <b>Default (auto-tuned):</b> When not set explicitly, this value is derived from a memory
+    /// budget, which defaults to 40% of available system memory (respecting container cgroup
+    /// limits). A producer created from a <see cref="KafkaClient"/> uses that root client's own budget,
+    /// set with <see cref="KafkaClientBuilder.WithMemoryBudget"/>. Any other producer uses the
+    /// process-wide <c>DekafMemoryBudget</c>, set with <c>DekafMemoryBudget.SetBudget</c>, which does
+    /// not affect root clients. A budget is split across the live producers and consumers that use
+    /// it: when both roles exist, producers share 75% and consumers share 25%;
     /// when only one role exists, it gets 100%. Each role's share is divided equally among
     /// its instances, and instances are rebalanced live as producers/consumers are built or
     /// disposed. BufferMemory tracks only records pending in the accumulator, while the
@@ -248,9 +251,9 @@ public sealed class ProducerOptions
     /// </para>
     /// <para>
     /// <b>Explicit override:</b> Setting this property or calling <c>WithBufferMemory()</c> opts this
-    /// producer out of auto-tuning. The explicit amount is subtracted from the global budget
-    /// before auto-tuned instances are sized, so explicit overrides still count against the
-    /// process-wide total.
+    /// producer out of auto-tuning. The explicit amount is subtracted from the budget the producer
+    /// would otherwise use before auto-tuned instances are sized, so explicit overrides still count
+    /// against that budget.
     /// </para>
     /// <para>
     /// <b>Tuning guidance:</b> Increase this value if produce calls frequently wait for
@@ -284,7 +287,7 @@ public sealed class ProducerOptions
     }
 
     /// <summary>
-    /// True when BufferMemory was auto-tuned from the global memory budget.
+    /// True when BufferMemory was auto-tuned from a memory budget.
     /// False when the user explicitly set BufferMemory via WithBufferMemory().
     /// </summary>
     internal bool IsAutoTuned

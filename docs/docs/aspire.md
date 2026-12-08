@@ -122,6 +122,8 @@ builder.AddDekafShareConsumerService<ShareOrderWorker, string, string>("messagin
 builder.AddDekafClient("messaging", configureBuilder: (services, client) => client.WithClientId("orders"));
 ```
 
+Each root client has its own memory budget. Set it with `WithMemoryBudget` in `configureBuilder`; `DekafMemoryBudget.SetBudget` does not change it. See [Memory Budget](./configuration/memory-budget.md).
+
 The host owns the root client. Initialize and dispose the child clients you create from it.
 
 ## Configuration

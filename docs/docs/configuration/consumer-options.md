@@ -302,6 +302,16 @@ it is the sole reservation. Coordinator responses do not consume this budget. Ob
 `dekaf.consumer.fetch_buffer.used_bytes`, `free_bytes`,
 `depleted_percent`, and `depleted_duration`.
 
+### WithQueuedMaxMessagesKbytes
+
+Maximum size of the messages the consumer prefetches, in KiB:
+
+```csharp
+.WithQueuedMaxMessagesKbytes(64 * 1024)  // 64 MiB
+```
+
+Default: auto-tuned from the [memory budget](./memory-budget.md) of the root client that created the consumer, or from the process-wide budget if there is no root client.
+
 ### WithCheckCrcs
 
 Whether the consumer verifies the CRC-32C checksum of each record batch that it fetches, Kafka's `check.crcs`:
@@ -658,7 +668,7 @@ For transactional reads:
 | `WithCommitObserver` | null | [Observe automatic offset commits](../consumer/offset-management.md#observing-automatic-commits) |
 | `WithPartitionEof` | false | EOF notifications |
 | `WithQueuedMinMessages` | 100000 | Prefetch target count |
-| `WithQueuedMaxMessagesKbytes` | auto-tuned | Prefetch memory limit |
+| `WithQueuedMaxMessagesKbytes` | auto-tuned | Prefetch memory limit; see [Memory Budget](./memory-budget.md) |
 | `WithPrefetchPipelineDepth` | 3 | Overlapping prefetch operations |
 | `WithConnectionsMaxIdle` | 540000ms | Close unused broker connections; `Timeout.InfiniteTimeSpan` disables |
 | `WithConnectionsPerBroker` | 2 | TCP connections per broker |
