@@ -99,6 +99,32 @@ internal static class TransactionErrorClassifier
     }
 
     /// <summary>
+    /// Whether a produce that failed with <paramref name="exception"/> before its record was appended
+    /// breaks its transaction, as a Java <c>ApiException</c> from <c>KafkaProducer.doSend</c> does:
+    /// a topic, metadata, authorization, record size or buffer memory failure. Not a serialization
+    /// or argument error, nor caller cancellation, which Java leaves to the caller too. A
+    /// <see cref="Errors.TransactionException"/>, a purge and <c>TransactionAborted</c> report a state
+    /// the transaction already has. Only the exception type counts, as in Java, not where it was
+    /// thrown: a timeout or authentication failure thrown by a serializer is a loss. Error paths only.
+    /// </summary>
+    internal static bool IsUnappendedRecordLoss(Exception exception)
+    {
+        return exception switch
+        {
+            Errors.SerializationException or Errors.TransactionException => false,
+            Errors.ProduceException produce => produce.Kind
+                is not (Errors.ProduceErrorKind.Purged or Errors.ProduceErrorKind.TransactionAborted),
+            Errors.KafkaTimeoutException
+                or Errors.AuthenticationException
+                or Errors.AuthorizationException
+                or Errors.BrokerVersionException => true,
+            // Validation failures of the serializer packages are KafkaExceptions without a code.
+            Errors.KafkaException kafka => kafka.ErrorCode is not null,
+            _ => false
+        };
+    }
+
+    /// <summary>
     /// Classifies a produce batch of a transactional producer that failed terminally (Java
     /// <c>TransactionManager.maybeTransitionToErrorState</c>). A fence or an authorization failure
     /// leaves the producer unusable; every other failure means records the caller produced are not

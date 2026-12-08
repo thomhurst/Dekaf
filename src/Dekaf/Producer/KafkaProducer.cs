@@ -876,6 +876,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             if (options.TransactionalId is not null)
             {
                 _accumulator.OnTransactionalBatchFailed = OnTransactionalBatchFailed;
+                _accumulator.OnTransactionalAppendFailed = OnAwaitedProduceFailedBeforeAppend;
             }
 
             if (_interceptors is not null)
@@ -1125,6 +1126,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             {
                 // A preparer that throws synchronously must still stop and tag the started span,
                 // matching the invariant AwaitWithActivity enforces on every other completion path.
+                OnAwaitedProduceFailedBeforeAppend(ex, transactionalGeneration);
                 RecordActivityFault(activity, headers, ex);
                 throw;
             }
@@ -1261,6 +1263,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         {
             // Preparation faulted (e.g. Schema Registry unreachable or cancelled mid-fetch) before the
             // message was appended. Stop and error-tag the span here; ProduceAfterPrepare never runs.
+            OnAwaitedProduceFailedBeforeAppend(ex, transactionalGeneration);
             RecordActivityFault(activity, headers, ex);
             throw;
         }
@@ -1434,6 +1437,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             }
             catch (Exception ex)
             {
+                OnAwaitedProduceFailedBeforeAppend(ex, transactionalGeneration);
                 RecordActivityFault(activity, headers, ex);
                 throw;
             }
@@ -1564,6 +1568,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
         catch (Exception ex)
         {
+            OnAwaitedProduceFailedBeforeAppend(ex, transactionalGeneration);
             RecordActivityFault(activity, headers, ex);
             throw;
         }
@@ -1596,6 +1601,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // first attempt (or bound to the transaction handle), and is passed to every attempt: a
         // retry after an abort started would otherwise be admitted again in the next
         // transaction's state and read that transaction's generation.
+        //
+        // An attempt can also fail after its record was appended. Reporting that failure below
+        // changes nothing: its batch reported it before the record completed, so the transaction is
+        // already abortable or fatal, or it has ended and the generation is stale (an abort advances
+        // the generation before it replaces the producer identity).
         int attempt = 0;
         while (true)
         {
@@ -1619,10 +1629,16 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 TimeSpan? delay = _retryPolicy!.GetNextDelay(attempt, ex);
                 if (delay is null)
                 {
+                    OnProduceFailedBeforeAppend(ex, transactionalGeneration);
                     throw;
                 }
 
                 await Task.Delay(delay.Value, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                OnProduceFailedBeforeAppend(ex, transactionalGeneration);
+                throw;
             }
         }
     }
@@ -1920,6 +1936,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
         catch (Exception ex)
         {
+            OnAwaitedProduceFailedBeforeAppend(ex, transactionalGeneration);
             headers?.RemoveDeferredTraceContext(activity);
             completion.TrySetException(ex);
         }
@@ -2028,14 +2045,16 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     headers,
                     CancellationToken.None);
             }
-            catch (KafkaTimeoutException)
+            catch (KafkaTimeoutException ex)
             {
+                OnProduceFailedBeforeAppend(ex, transactionalGeneration);
                 headers?.RemoveDeferredTraceContext(activity);
                 activity?.Dispose();
                 throw;
             }
             catch (Exception ex)
             {
+                OnProduceFailedBeforeAppend(ex, transactionalGeneration);
                 LogFireAndForgetProduceFailed(ex, message.Topic);
                 headers?.RemoveDeferredTraceContext(activity);
                 activity?.Dispose();
@@ -2116,10 +2135,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 }
 
                 // Buffer was full — appendResult is a real async ValueTask
-                return FinishProduceAsync(appendResult, activity, message.Topic);
+                return FinishProduceAsync(appendResult, activity, message.Topic, transactionalGeneration);
             }
             catch (KafkaTimeoutException ex)
             {
+                OnProduceFailedBeforeAppend(ex, transactionalGeneration);
                 // BufferMemory backpressure timeout must propagate
                 if (activity is not null)
                 {
@@ -2132,6 +2152,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             }
             catch (Exception ex)
             {
+                OnProduceFailedBeforeAppend(ex, transactionalGeneration);
                 // Fire-and-forget: swallow exception but log
                 LogFireAndForgetProduceFailed(ex, message.Topic);
                 headers?.RemoveDeferredTraceContext(activity);
@@ -2218,12 +2239,14 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     headers,
                     CancellationToken.None);
             }
-            catch (KafkaTimeoutException)
+            catch (KafkaTimeoutException ex)
             {
+                OnProduceFailedBeforeAppend(ex, transactionalGeneration);
                 throw;
             }
             catch (Exception ex)
             {
+                OnProduceFailedBeforeAppend(ex, transactionalGeneration);
                 LogFireAndForgetProduceFailed(ex, topic);
                 return default;
             }
@@ -2299,14 +2322,16 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     return default;
                 }
 
-                return FinishProduceAsync(appendResult, activity: null, topic);
+                return FinishProduceAsync(appendResult, activity: null, topic, transactionalGeneration);
             }
-            catch (KafkaTimeoutException)
+            catch (KafkaTimeoutException ex)
             {
+                OnProduceFailedBeforeAppend(ex, transactionalGeneration);
                 throw;
             }
             catch (Exception ex)
             {
+                OnProduceFailedBeforeAppend(ex, transactionalGeneration);
                 LogFireAndForgetProduceFailed(ex, topic);
                 return default;
             }
@@ -2609,6 +2634,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         {
             RecordAccumulator.ReturnPooledHeaders(pooledHeaderArray, headerCount);
             RestoreCustomPartitionerKeyBuffer(cache, ref customPartitionerKeyBuffer);
+            OnAwaitedProduceFailedBeforeAppend(ex, transactionalGeneration);
             if (ex is not ObjectDisposedException)
             {
                 completion.TrySetException(ex);
@@ -2976,6 +3002,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             }
             catch (Exception ex)
             {
+                OnProduceFailedBeforeAppend(ex, transactionalGeneration);
                 try
                 {
                     deliveryHandler(default, ex);
@@ -3062,10 +3089,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
                 // Buffer was full — appendResult is a real async ValueTask
                 // Use callback-aware finish so exceptions route to deliveryHandler, not thrown
-                return FinishProduceAsyncWithCallback(appendResult, deliveryHandler);
+                return FinishProduceAsyncWithCallback(appendResult, deliveryHandler, transactionalGeneration);
             }
             catch (Exception ex)
             {
+                OnProduceFailedBeforeAppend(ex, transactionalGeneration);
                 // Deliver exception to callback - don't throw for fire-and-forget style
                 try
                 {
@@ -3943,7 +3971,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // generation after the state write rejects every such append (TransactionAborted), as
         // the commit does; FlushPreparedTransactionAsync sends what appended before that.
         // Prepare path only.
-        _accumulator.AdvanceTransactionalAppendGeneration();
+        FenceTransactionalAppends();
         return preparedState;
     }
 
@@ -4986,7 +5014,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 // generation rejects every such append from here on (TransactionAborted); the
                 // second flush sends what appended before that, so it joins this commit. Usually
                 // the fast path: nothing appended since the first flush. Commit path only.
-                _accumulator.AdvanceTransactionalAppendGeneration();
+                FenceTransactionalAppends();
                 await FlushAsync(timeoutCts.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
@@ -6919,9 +6947,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// <summary>
     /// Refuses to complete a transaction in which a produce or SendOffsets was attempted but no
     /// enrolling request was sent. After the flush, that means every produce failed before its record
-    /// was appended (topic metadata, serialization, record size, cancellation) and every SendOffsets
-    /// failed before its commit (group coordinator lookup), so this is not an empty transaction and
-    /// completing it would hide the loss. Runs after the flush that follows the append fence.
+    /// was appended, in a way that leaves the transaction open (serialization, invalid argument,
+    /// cancellation; <see cref="OnProduceFailedBeforeAppend"/> reports the others), and every
+    /// SendOffsets failed before its commit (group coordinator lookup), so this is not an empty
+    /// transaction and completing it would hide the loss. Runs after the flush that follows the
+    /// append fence.
     /// Once per commit or prepare.
     /// </summary>
     private void ThrowIfAllWorkFailedBeforeSend(string operation)
@@ -7023,6 +7053,80 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             MarkTransactionAbortable(errorCode);
             LogTransactionalBatchFailedAbortable(errorCode, _options.TransactionalId);
             return true;
+        }
+    }
+
+    /// <summary>
+    /// A record of this transactional producer failed before it was appended, so no batch can report
+    /// the loss (Java <c>KafkaProducer.doSend</c> calls <c>maybeTransitionToErrorState</c>). Called
+    /// before the caller sees the failure. The record belongs to the open transaction only while
+    /// <paramref name="transactionalGeneration"/>, read at its admission, is current: an ended or
+    /// sealed transaction is left alone. Failures that do not count:
+    /// <see cref="TransactionErrorClassifier.IsUnappendedRecordLoss"/>. Error paths only.
+    /// </summary>
+    internal void OnProduceFailedBeforeAppend(Exception exception, int transactionalGeneration)
+    {
+        if (_options.TransactionalId is null || !TransactionErrorClassifier.IsUnappendedRecordLoss(exception))
+        {
+            return;
+        }
+
+        ErrorCode errorCode = TransactionErrorClassifier.GetFailedBatchErrorCode(exception);
+        lock (_partitionsInTransactionLock)
+        {
+            if (transactionalGeneration != _accumulator.TransactionalAppendGeneration
+                || _transactionState == TransactionState.FatalError)
+            {
+                return;
+            }
+
+            // Before the state filter, as in OnTransactionalBatchFailed: a fatal failure also
+            // replaces an abortable one that another produce of the transaction reported first.
+            if (TransactionErrorClassifier.ClassifyFailedBatch(errorCode) == TransactionErrorClassification.Fatal)
+            {
+                MarkTransactionFatal(errorCode);
+            }
+            else
+            {
+                if (_transactionState is not (TransactionState.InTransaction
+                    or TransactionState.CommittingTransaction
+                    or TransactionState.PreparedTransaction))
+                {
+                    return;
+                }
+
+                _transactionBatchFailure ??= exception;
+                MarkTransactionAbortable(errorCode);
+            }
+        }
+
+        LogTransactionalProduceFailedBeforeAppend(errorCode, _options.TransactionalId);
+    }
+
+    /// <summary>
+    /// <see cref="OnProduceFailedBeforeAppend"/> for one attempt of an awaited produce. With a retry
+    /// policy a later attempt can still append the record, so <see cref="ProduceAsyncWithRetry"/>
+    /// reports the failure once it gives up. Error paths only.
+    /// </summary>
+    private void OnAwaitedProduceFailedBeforeAppend(Exception exception, int transactionalGeneration)
+    {
+        if (_retryPolicy is null)
+        {
+            OnProduceFailedBeforeAppend(exception, transactionalGeneration);
+        }
+    }
+
+    /// <summary>
+    /// Rejects every append admitted so far that has not committed. Under the lock of
+    /// <see cref="OnProduceFailedBeforeAppend"/>, so a failed produce is reported either before the
+    /// flush and error check that follow, or not at all; it never makes a transaction abortable
+    /// while its EndTxn is in flight. Once per commit or prepare.
+    /// </summary>
+    private void FenceTransactionalAppends()
+    {
+        lock (_partitionsInTransactionLock)
+        {
+            _accumulator.AdvanceTransactionalAppendGeneration();
         }
     }
 
@@ -7587,6 +7691,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             if (topicInfo is null || topicInfo.PartitionCount == 0)
             {
                 Exception ex = NoUsablePartitionsException(message.Topic, topicInfo);
+                OnProduceFailedBeforeAppend(ex, transactionalGeneration);
                 LogFireAndForgetMetadataFetchFailed(ex, message.Topic);
                 return;
             }
@@ -7624,6 +7729,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
         catch (KafkaTimeoutException ex)
         {
+            OnProduceFailedBeforeAppend(ex, transactionalGeneration);
             if (activity is not null)
             {
                 Diagnostics.DekafDiagnostics.RecordException(activity, ex);
@@ -7633,6 +7739,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
         catch (Exception ex)
         {
+            OnProduceFailedBeforeAppend(ex, transactionalGeneration);
             LogFireAndForgetProduceFailed(ex, message.Topic);
         }
         finally
@@ -7725,6 +7832,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
         catch (Exception ex)
         {
+            OnProduceFailedBeforeAppend(ex, transactionalGeneration);
             // Deliver exception to callback
             try
             {
@@ -7755,7 +7863,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         ProducerThreadCache cache = GetOrCreateCache();
         bool keyIsNull = key is null;
-        int keyLength = 0;
+        ReadOnlySpan<byte> keySpan = ReadOnlySpan<byte>.Empty;
 
         if (!keyIsNull)
         {
@@ -7765,11 +7873,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             cache.SerializationContext.Headers = headers;
             _keySerializer.Serialize(key!, ref keyWriter, cache.SerializationContext);
             keyWriter.UpdateBufferRef(ref cache.KeySerializationBuffer);
-            keyLength = keyWriter.WrittenCount;
+            keySpan = keyWriter.WrittenSpan;
         }
 
         bool valueIsNull = value is null;
-        int valueLength = 0;
+        ReadOnlySpan<byte> valueSpan = ReadOnlySpan<byte>.Empty;
 
         if (!valueIsNull)
         {
@@ -7779,10 +7887,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             cache.SerializationContext.Headers = headers;
             _valueSerializer.Serialize(value!, ref valueWriter, cache.SerializationContext);
             valueWriter.UpdateBufferRef(ref cache.ValueSerializationBuffer);
-            valueLength = valueWriter.WrittenCount;
+            valueSpan = valueWriter.WrittenSpan;
         }
 
-        ReadOnlySpan<byte> keySpan = keyIsNull ? ReadOnlySpan<byte>.Empty : cache.KeySerializationBuffer.AsSpan(0, keyLength);
         int resolvedPartition = partition
             ?? _partitioner.Partition(topic, keySpan, keyIsNull, topicInfo.PartitionCount);
         int batchCompletionPartitionCount = GetUniformStickyPartitionCount(
@@ -7803,7 +7910,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         return _accumulator.AppendFromSpansAsync(
             topic, resolvedPartition, timestampMs,
             keySpan, keyIsNull,
-            valueIsNull ? ReadOnlySpan<byte>.Empty : cache.ValueSerializationBuffer.AsSpan(0, valueLength),
+            valueSpan,
             valueIsNull,
             pooledHeaderArray, headerCount, callback, CancellationToken.None, batchCompletionPartitionCount, transactionalGeneration);
     }
@@ -7827,7 +7934,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             }
 
             bool keyIsNull = key is null;
-            int keyLength = 0;
+            ReadOnlySpan<byte> keySpan = ReadOnlySpan<byte>.Empty;
 
             if (!keyIsNull)
             {
@@ -7837,11 +7944,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 cache.SerializationContext.Headers = serializationHeaders;
                 _keySerializer.Serialize(key!, ref keyWriter, cache.SerializationContext);
                 keyWriter.UpdateBufferRef(ref cache.KeySerializationBuffer);
-                keyLength = keyWriter.WrittenCount;
+                keySpan = keyWriter.WrittenSpan;
             }
 
             bool valueIsNull = value is null;
-            int valueLength = 0;
+            ReadOnlySpan<byte> valueSpan = ReadOnlySpan<byte>.Empty;
 
             if (!valueIsNull)
             {
@@ -7851,15 +7958,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 cache.SerializationContext.Headers = serializationHeaders;
                 _valueSerializer.Serialize(value!, ref valueWriter, cache.SerializationContext);
                 valueWriter.UpdateBufferRef(ref cache.ValueSerializationBuffer);
-                valueLength = valueWriter.WrittenCount;
+                valueSpan = valueWriter.WrittenSpan;
             }
 
-            ReadOnlySpan<byte> keySpan = keyIsNull
-                ? ReadOnlySpan<byte>.Empty
-                : cache.KeySerializationBuffer.AsSpan(0, keyLength);
-            ReadOnlySpan<byte> valueSpan = valueIsNull
-                ? ReadOnlySpan<byte>.Empty
-                : cache.ValueSerializationBuffer.AsSpan(0, valueLength);
             int resolvedPartition = partition
                 ?? _partitioner.Partition(topic, keySpan, keyIsNull, topicInfo.PartitionCount);
             int batchCompletionPartitionCount = GetUniformStickyPartitionCount(
@@ -8036,7 +8137,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         SerializerPreparationAdmission keyPreparationAdmission = preparationLease.Key;
         SerializerPreparationAdmission valuePreparationAdmission = preparationLease.Value;
         bool keyIsNull = key is null;
-        int keyLength = 0;
+        ReadOnlySpan<byte> keySpan = ReadOnlySpan<byte>.Empty;
 
         if (!keyIsNull)
         {
@@ -8058,11 +8159,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             }
 
             keyWriter.UpdateBufferRef(ref cache.KeySerializationBuffer);
-            keyLength = keyWriter.WrittenCount;
+            keySpan = keyWriter.WrittenSpan;
         }
 
         bool valueIsNull = value is null;
-        int valueLength = 0;
+        ReadOnlySpan<byte> valueSpan = ReadOnlySpan<byte>.Empty;
 
         if (!valueIsNull)
         {
@@ -8084,10 +8185,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             }
 
             valueWriter.UpdateBufferRef(ref cache.ValueSerializationBuffer);
-            valueLength = valueWriter.WrittenCount;
+            valueSpan = valueWriter.WrittenSpan;
         }
 
-        ReadOnlySpan<byte> keySpan = keyIsNull ? ReadOnlySpan<byte>.Empty : cache.KeySerializationBuffer.AsSpan(0, keyLength);
         int resolvedPartition = partition
             ?? _partitioner.Partition(topic, keySpan, keyIsNull, topicInfo.PartitionCount);
         int batchCompletionPartitionCount = GetUniformStickyPartitionCount(
@@ -8108,7 +8208,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         return _accumulator.AppendFromSpansAsync(
             topic, resolvedPartition, timestampMs,
             keySpan, keyIsNull,
-            valueIsNull ? ReadOnlySpan<byte>.Empty : cache.ValueSerializationBuffer.AsSpan(0, valueLength),
+            valueSpan,
             valueIsNull,
             pooledHeaderArray, headerCount, callback, CancellationToken.None, batchCompletionPartitionCount, transactionalGeneration);
     }
@@ -8120,7 +8220,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     [RuntimeAsyncMethodGeneration(false)]
     [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]
 #endif
-    private async ValueTask FinishProduceAsync(ValueTask<bool> appendResult, Activity? activity, string topic)
+    private async ValueTask FinishProduceAsync(
+        ValueTask<bool> appendResult,
+        Activity? activity,
+        string topic,
+        int transactionalGeneration)
     {
         try
         {
@@ -8132,6 +8236,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
         catch (KafkaTimeoutException ex)
         {
+            OnProduceFailedBeforeAppend(ex, transactionalGeneration);
             if (activity is not null)
             {
                 Diagnostics.DekafDiagnostics.RecordException(activity, ex);
@@ -8141,6 +8246,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
         catch (Exception ex) when (ex is not ObjectDisposedException)
         {
+            OnProduceFailedBeforeAppend(ex, transactionalGeneration);
             LogFireAndForgetProduceFailed(ex, topic);
         }
         finally
@@ -8159,7 +8265,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 #endif
     private async ValueTask FinishProduceAsyncWithCallback(
         ValueTask<bool> appendResult,
-        Action<RecordMetadata, Exception?> deliveryHandler)
+        Action<RecordMetadata, Exception?> deliveryHandler,
+        int transactionalGeneration)
     {
         try
         {
@@ -8171,6 +8278,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
         catch (Exception ex)
         {
+            OnProduceFailedBeforeAppend(ex, transactionalGeneration);
             try
             {
                 deliveryHandler(default, ex);
@@ -8604,6 +8712,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
         catch (Exception ex)
         {
+            OnAwaitedProduceFailedBeforeAppend(ex, transactionalGeneration);
             headers?.RemoveDeferredTraceContext(activity);
             completion.TrySetException(ex);
         }
@@ -8721,6 +8830,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 if (deliveryHandler is null)
                 {
                     // Parity with FireAsyncSlow: log and drop rather than throw.
+                    OnProduceFailedBeforeAppend(metadataException, transactionalGeneration);
                     LogFireAndForgetMetadataFetchFailed(metadataException, message.Topic);
                     return;
                 }
@@ -8783,6 +8893,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
         catch (KafkaTimeoutException ex) when (deliveryHandler is null)
         {
+            OnProduceFailedBeforeAppend(ex, transactionalGeneration);
             // Metadata/BufferMemory backpressure timeout must propagate (parity with FireAsync).
             if (activity is not null)
             {
@@ -8793,6 +8904,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
         catch (Exception ex)
         {
+            OnProduceFailedBeforeAppend(ex, transactionalGeneration);
             if (activity is not null)
             {
                 Diagnostics.DekafDiagnostics.RecordException(activity, ex);
@@ -9395,6 +9507,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Transaction {TransactionalId} moved to AbortableError: a produce batch failed with {ErrorCode}, so its records are not part of the transaction")]
     private partial void LogTransactionalBatchFailedAbortable(ErrorCode errorCode, string? transactionalId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A record failed before it was queued ({ErrorCode}) for transactional id {TransactionalId}; the transaction cannot be committed")]
+    private partial void LogTransactionalProduceFailedBeforeAppend(ErrorCode errorCode, string? transactionalId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Ignoring failed batch ({ErrorCode}) of transactional producer {TransactionalId} stamped with producer ID {ProducerId} epoch {ProducerEpoch}: it belongs to an earlier, aborted transaction")]
     private partial void LogTransactionalBatchFailureFromEarlierEpochIgnored(

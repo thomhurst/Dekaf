@@ -1905,6 +1905,16 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     }
 
     /// <summary>
+    /// Transactional producers only (null otherwise): told about a record that an append worker
+    /// could not append, with the generation its produce was admitted in, before the record
+    /// completes. Failure path only.
+    /// </summary>
+    internal Action<Exception, int>? OnTransactionalAppendFailed
+    {
+        get; set;
+    }
+
+    /// <summary>
     /// Acknowledgement report (interceptors) for records that fail outside a BrokerSender,
     /// for example in a purge. Same arguments as the BrokerSender report. Only the path that
     /// completes a batch reports it, so each record is reported once. Failure paths only.
@@ -4832,6 +4842,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             }
             catch (Exception ex)
             {
+                OnTransactionalAppendFailed?.Invoke(ex, workItem.TransactionalGeneration);
                 PooledCompletionSource.TrySetException(workItem.Completion, ex);
             }
             finally
