@@ -1,9 +1,11 @@
 using Dekaf.Admin;
 using Dekaf.Consumer;
 using Dekaf.Errors;
+using Dekaf.Extensions.DependencyInjection;
 using Dekaf.Protocol;
 using Dekaf.ShareConsumer;
 using Dekaf.Testing;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Dekaf.Tests.Unit.Testing;
 
@@ -112,6 +114,45 @@ public sealed class InMemoryShareRecordStateTests
         await using InMemoryShareConsumer<string, string> third = CreateConsumer(cluster);
         await Assert.That(await third.PollAsync().ToListAsync()).IsEmpty();
         await Assert.That(cluster.GetCommittedShareOffset("workers", new TopicPartition("shared", 0))).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task AddDekafInMemory_RegisteredClusterOptionsLimitDeliveries()
+    {
+        var services = new ServiceCollection();
+        services.AddDekaf(builder => builder.AddShareConsumer<string, string>(consumer => consumer
+            .WithBootstrapServers("unused:9092")
+            .WithGroupId("workers")
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .SubscribeTo("shared")));
+        services.AddDekafInMemory();
+        services.AddSingleton(new InMemoryKafkaClusterOptions { DeliveryCountLimit = 2 });
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        InMemoryKafkaCluster cluster = provider.GetRequiredService<InMemoryKafkaCluster>();
+        IKafkaShareConsumer<string, string> consumer = provider.GetRequiredService<IKafkaShareConsumer<string, string>>();
+        await ProduceRecords(cluster, 1);
+
+        for (int delivery = 1; delivery <= 2; delivery++)
+        {
+            ShareConsumeResult<string, string> record = await consumer.PollAsync().FirstAsync();
+            await Assert.That(record.DeliveryCount).IsEqualTo(delivery);
+            consumer.Acknowledge(record, AcknowledgeType.Release);
+            await consumer.CommitAsync();
+        }
+
+        await Assert.That(await consumer.PollAsync().ToListAsync()).IsEmpty();
+    }
+
+    [Test]
+    public async Task AddDekafInMemory_RegisteredClusterOptionsRejectInvalidDeliveryCountLimit()
+    {
+        var services = new ServiceCollection();
+        services.AddDekafInMemory();
+        services.AddSingleton(new InMemoryKafkaClusterOptions { DeliveryCountLimit = 0 });
+        await using ServiceProvider provider = services.BuildServiceProvider();
+
+        await Assert.That(() => provider.GetRequiredService<InMemoryKafkaCluster>())
+            .Throws<ArgumentOutOfRangeException>();
     }
 
     [Test]
