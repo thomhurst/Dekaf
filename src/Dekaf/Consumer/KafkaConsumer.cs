@@ -2126,6 +2126,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     // because the batch APIs are single-consumer: one stream enumerates at a time.
     private bool _batchLoopExitRequested;
     private int _observedPausedSnapshotVersion;
+    // Incremented after publishing state that the consume loop must act on without new data:
+    // a queued EOF, a pending fetch clear or a fetch stop. Only the consume loop writes the observed value.
+    private int _foregroundWakeVersion;
+    private int _observedForegroundWakeVersion;
     private int _recordIterationEpochSeed;
     private int _pendingFetchDepth;
     // ConsumeOne callbacks run on the documented single application thread. If one
@@ -5951,6 +5955,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         if (_prefetchEnabled)
         {
             CancelActiveConsumeOperations();
+            WakeForeground();
         }
     }
 
@@ -7873,6 +7878,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
             _pendingEofEvents.Enqueue((partition, fetchPosition));
         }
+
+        WakeForeground();
     }
 
     /// <summary>
@@ -7951,10 +7958,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             int observedPausedSnapshotVersion = _observedPausedSnapshotVersion;
             ValueTask<bool> wait = _prefetchBuffer.WaitToReadAsync(_options.FetchMaxWaitMs, cancellationToken);
             if (!wait.IsCompleted
-                && Volatile.Read(ref _pausedSnapshotVersion) != observedPausedSnapshotVersion)
+                && (Volatile.Read(ref _pausedSnapshotVersion) != observedPausedSnapshotVersion
+                    || Volatile.Read(ref _foregroundWakeVersion) != _observedForegroundWakeVersion))
             {
-                // Resume can publish immediately before the buffer installs its waiter.
-                // Recheck after registration so that race cannot delay retained data.
+                // Resume or WakeForeground can publish immediately before the buffer installs
+                // its waiter. Recheck after registration so that race cannot delay the change.
                 _prefetchBuffer.SignalReader();
             }
 
@@ -7962,9 +7970,24 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
         finally
         {
+            // Read before the caller checks for EOFs and pending clears. A later publication
+            // therefore costs at most one extra pass, and an item that stays queued (a held EOF)
+            // cannot make the loop spin.
+            _observedForegroundWakeVersion = Volatile.Read(ref _foregroundWakeVersion);
             _coordinator?.EndForegroundPollActivity();
             _telemetryMetricCollector.StandardMetrics?.EndPollWait();
         }
+    }
+
+    /// <summary>
+    /// Wakes a consume loop that waits for prefetched data, so that it acts on state published
+    /// before this call instead of after its wait times out (<see cref="ConsumerOptions.FetchMaxWaitMs"/>).
+    /// Runs per EOF or revocation, never per record or per empty fetch.
+    /// </summary>
+    private void WakeForeground()
+    {
+        Interlocked.Increment(ref _foregroundWakeVersion);
+        _prefetchBuffer.SignalReader();
     }
 
     private void TrackPrefetchedBytes(PendingFetchData pending, bool release)
@@ -12196,6 +12219,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 _batchIterationEpoch.EndPublication();
             }
         }
+
+        // Prefetch stops for every partition until the consume loop has cleared these.
+        WakeForeground();
     }
 
     private bool StageDivergingEpochReset(
@@ -12263,6 +12289,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 Volatile.Write(ref _coordinatorRevokedPartitionsPendingFetchClearPending, 1);
             }
         }
+
+        WakeForeground();
     }
 
     private bool ClearFetchBufferForPendingCoordinatorRevocations()

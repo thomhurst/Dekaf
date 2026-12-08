@@ -119,7 +119,7 @@ var consumer = await Kafka.CreateConsumer<string, string>()
 |---------|-------|--------|
 | MaxPollRecords | 1000 | Larger batches |
 | FetchMinBytes | 1KB | Wait for more data |
-| FetchMaxWaitMs | 200ms | Same as the default; higher values stall when the prefetch pipeline restarts after hitting memory limits |
+| FetchMaxWaitMs | 200ms | Below the 500ms default; with the larger FetchMinBytes, higher values stall when the prefetch pipeline restarts after hitting memory limits |
 | MaxPartitionFetchBytes | 4MB | Larger fetch responses reduce round-trip overhead per byte |
 | FetchMaxBytes | 100MB, adapting up to 200MB | Larger fetch responses across partitions |
 | FetchBufferMemory | 1000MB unless configured | Bounds queued and in-flight fetch responses (pipeline depth × adaptive fetch maximum) |
