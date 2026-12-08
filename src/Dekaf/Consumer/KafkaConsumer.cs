@@ -11264,6 +11264,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         SetPosition(partition, offset.Offset, dirty);
         SetFetchPosition(partition, offset.Offset);
+        _pendingOffsetResetReasons.TryRemove(partition, out _);
         _eofEmitted.TryRemove(partition, out _);
         MarkBufferedBatchPositionReplaced(partition);
     }
@@ -11327,6 +11328,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     ClearLastConsumedLeaderEpoch(partition);
                     SetPosition(partition, sentinel, dirty: true);
                     SetFetchPosition(partition, sentinel);
+                    _pendingOffsetResetReasons.TryRemove(partition, out _);
                     _eofEmitted.TryRemove(partition, out _);
                     MarkBufferedBatchPositionReplaced(partition);
                 }
@@ -11481,6 +11483,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             _positions.TryRemove(partition, out _);
             RemoveStoredOffset(partition);
             _fetchPositions.TryRemove(partition, out _);
+            _pendingOffsetResetReasons.TryRemove(partition, out _);
             if (!reassigned)
             {
                 _pendingRebalanceSeeks.TryRemove(partition, out _);
@@ -14516,6 +14519,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         Exception? failure = null;
         foreach ((TopicPartition partition, OffsetResolution? resolution) in resolutions)
         {
+            string? resetReason;
+
             // Seeks write positions under this lock. A seek during ListOffsets must win.
             lock (_coordinatorRevokedPartitionsPendingFetchClearLock)
             {
@@ -14544,6 +14549,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 }
 
                 ClearLastConsumedLeaderEpoch(partition);
+                _pendingOffsetResetReasons.TryRemove(partition, out resetReason);
+            }
+
+            if (resetReason is not null)
+            {
+                RecordOffsetReset(partition, resetReason, _options.AutoOffsetReset);
             }
         }
 
@@ -15380,6 +15391,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         {
                             _positions.TryRemove(partition, out _);
                             _fetchPositions.TryRemove(partition, out _);
+                            _pendingOffsetResetReasons.TryRemove(partition, out _);
                             ClearLastConsumedLeaderEpoch(partition);
                             _lastFetchedLeaderEpochs.TryRemove(partition, out _);
                             continue;
@@ -16812,7 +16824,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             if (policy == AutoOffsetReset.None)
             {
                 // Deciding to throw needs the same atomic leader/assignment validation as a reset.
-                TryApplyOffsetReset(partition, fetchBufferEpoch, allowedPendingFetchClearVersion,
+                TryApplyOffsetReset(partition, fetchBufferEpoch, reason, allowedPendingFetchClearVersion,
                     resetOffset: null, expectedLeader, expectedMetadataSnapshot);
                 return default;
             }
@@ -16826,11 +16838,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // the position-write lock; duration lookups still validate before and after awaiting.
         long resetOffset = policy == AutoOffsetReset.Earliest ? EarliestOffsetTimestamp : LatestOffsetTimestamp;
         if (TryApplyOffsetReset(
-                partition, fetchBufferEpoch, allowedPendingFetchClearVersion,
+                partition, fetchBufferEpoch, reason, allowedPendingFetchClearVersion,
                 resetOffset, expectedLeader, expectedMetadataSnapshot))
         {
             LogOffsetOutOfRangeReset(partition.Topic, partition.Partition, GetAutoOffsetResetName());
-            RecordOffsetReset(partition, reason, policy);
         }
 
         return default;
@@ -16865,6 +16876,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         if (!TryApplyOffsetReset(
                 partition,
                 fetchBufferEpoch,
+                reason,
                 allowedPendingFetchClearVersion,
                 resetOffset,
                 expectedLeader))
@@ -16873,12 +16885,16 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
 
         LogOffsetOutOfRangeReset(partition.Topic, partition.Partition, GetAutoOffsetResetName());
-        RecordOffsetReset(partition, reason, _options.AutoOffsetReset);
+        if (resetOffset >= 0)
+        {
+            RecordOffsetReset(partition, reason, _options.AutoOffsetReset);
+        }
     }
 
     private bool TryApplyOffsetReset(
         TopicPartition partition,
         int fetchBufferEpoch,
+        string reason,
         long allowedPendingFetchClearVersion,
         long? resetOffset,
         PartitionInfo? expectedLeader,
@@ -16920,6 +16936,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 SetFetchPosition(partition, offset);
                 SetPosition(partition, offset, dirty: false);
                 ClearLastConsumedLeaderEpoch(partition);
+                if (offset < 0)
+                {
+                    // ResolveSpecialOffsetsAsync counts the reset when it applies the real offset.
+                    _pendingOffsetResetReasons[partition] = reason;
+                }
+
                 return true;
             }
             finally

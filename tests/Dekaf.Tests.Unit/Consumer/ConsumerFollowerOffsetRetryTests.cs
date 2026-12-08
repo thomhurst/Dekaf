@@ -25,9 +25,20 @@ public sealed partial class ConsumerRackAwarenessTests
         leader.SendAsync<FetchRequest, FetchResponse>(
                 Arg.Any<FetchRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(_ => new ValueTask<FetchResponse>(CreateFetchResponse(-1, ErrorCode.OffsetOutOfRange)));
-        pool.GetConnectionByIndexAsync(1, 0, Arg.Any<CancellationToken>())
+        leader.SendAsync<ListOffsetsRequest, ListOffsetsResponse>(
+                Arg.Any<ListOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<ListOffsetsResponse>(new ListOffsetsResponse
+            {
+                Topics = [new ListOffsetsResponseTopic
+                {
+                    Name = Topic,
+                    Partitions = [new ListOffsetsResponsePartition { PartitionIndex = 0, ErrorCode = ErrorCode.None, Offset = 10 }]
+                }]
+            }));
+        pool.GetConnectionByIndexAsync(1, Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<IKafkaConnection>(leader));
         await using Dekaf.Metadata.MetadataManager metadata = CreateMetadataManager(pool);
+        metadata.SetApiVersion(ApiKey.ListOffsets, ListOffsetsRequest.LowestSupportedVersion, ListOffsetsRequest.HighestSupportedVersion);
         await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadata, "rack-a", reset);
         consumer.Assign(s_partition);
         SetInitialFetchPosition(consumer, 42);
@@ -40,6 +51,10 @@ public sealed partial class ConsumerRackAwarenessTests
             return;
         }
 
+        await InvokeReplicaFetchAsync(consumer, 1, prefetch);
+        await Assert.That(recorder.Resets).IsEmpty();
+
+        // The next fetch looks up the offset first. Its own out-of-range error starts another reset.
         await InvokeReplicaFetchAsync(consumer, 1, prefetch);
 
         await Assert.That(recorder.Resets).IsEquivalentTo(

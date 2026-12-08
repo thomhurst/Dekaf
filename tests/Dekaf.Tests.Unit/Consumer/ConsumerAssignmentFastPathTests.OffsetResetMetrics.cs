@@ -221,9 +221,74 @@ public sealed partial class ConsumerAssignmentFastPathTests
         using var recorder = new OffsetResetRecorder();
 
         await InvokeHandleTopicIdentityChangesAsync(consumer);
+        await InvokeResolveSpecialOffsetsAsync(consumer, [s_partition0]);
+        await InvokeResolveSpecialOffsetsAsync(consumer, [s_partition0]);
 
         await Assert.That(recorder.Resets).IsEquivalentTo(
             [new OffsetReset("test-topic", "0", "group-a", "topic_recreated", policyTag)]);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task OffsetResets_SeekDuringTheLookupOfAnAppliedReset_IsNotCounted(bool seekToBeginning)
+    {
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
+        await using Dekaf.Metadata.MetadataManager metadata = SetupOffsetResetCluster(connection);
+        await using KafkaConsumer<string, string> consumer = CreateOffsetResetConsumer(connection, metadata);
+        using var recorder = new OffsetResetRecorder();
+        await ResetRecreatedTopicAsync(consumer, metadata);
+        SetupListOffsets(connection, _ =>
+        {
+            if (seekToBeginning)
+            {
+                // Writes the same marker as the reset, so only the dropped reason tells them apart.
+                consumer.SeekToBeginning(s_partition0);
+            }
+            else
+            {
+                consumer.Seek(new TopicPartitionOffset("test-topic", 0, 42));
+            }
+        });
+
+        await InvokeResolveSpecialOffsetsAsync(consumer, [s_partition0]);
+
+        await Assert.That(GetFetchPositions(consumer)[s_partition0]).IsEqualTo(seekToBeginning ? 100L : 42L);
+        await Assert.That(recorder.Resets).IsEmpty();
+    }
+
+    [Test]
+    public async Task OffsetResets_FailedLookupOfAnAppliedReset_IsCountedOnlyWhenTheRetrySucceeds()
+    {
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
+        await using Dekaf.Metadata.MetadataManager metadata = SetupOffsetResetCluster(connection);
+        await using KafkaConsumer<string, string> consumer = CreateOffsetResetConsumer(connection, metadata);
+        using var recorder = new OffsetResetRecorder();
+        await ResetRecreatedTopicAsync(consumer, metadata);
+        connection.SendAsync<ListOffsetsRequest, ListOffsetsResponse>(
+                Arg.Any<ListOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
+            .Returns(call => ValueTask.FromResult(CreateOffsetResetResponse(
+                call.Arg<ListOffsetsRequest>(),
+                static _ => (-1, ErrorCode.TopicAuthorizationFailed))));
+
+        await Assert.That(async () => await InvokeResolveSpecialOffsetsAsync(consumer, [s_partition0])).Throws<KafkaException>();
+        await Assert.That(recorder.Resets).IsEmpty();
+
+        SetupListOffsets(connection);
+        await InvokeResolveSpecialOffsetsAsync(consumer, [s_partition0]);
+
+        await Assert.That(recorder.Resets).IsEquivalentTo(
+            [new OffsetReset("test-topic", "0", "group-a", "topic_recreated", "earliest")]);
+    }
+
+    private static async Task ResetRecreatedTopicAsync(
+        KafkaConsumer<string, string> consumer,
+        Dekaf.Metadata.MetadataManager metadata)
+    {
+        consumer.IncrementalAssign([new TopicPartitionOffset("test-topic", 0, 10)]);
+        await InvokeHandleTopicIdentityChangesAsync(consumer);
+        metadata.Metadata.Update(CreateMetadataResponse(Guid.NewGuid(), partitionCount: 2));
+        await InvokeHandleTopicIdentityChangesAsync(consumer);
     }
 
     private static Dekaf.Metadata.MetadataManager SetupOffsetResetCluster(

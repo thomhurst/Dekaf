@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using Dekaf.Diagnostics;
 using Microsoft.Extensions.Logging;
@@ -6,6 +7,12 @@ namespace Dekaf.Consumer;
 
 public sealed partial class KafkaConsumer<TKey, TValue>
 {
+    // Why a partition is at the beginning or end marker while its offset is still looked up. The
+    // reset is counted when ResolveSpecialOffsetsAsync applies the offset. A seek removes the entry,
+    // because it can write the same marker. Written under _coordinatorRevokedPartitionsPendingFetchClearLock,
+    // except when the partition is removed.
+    private readonly ConcurrentDictionary<TopicPartition, string> _pendingOffsetResetReasons = new();
+
     /// <summary>
     /// Counts a reset whose position was applied. Runs per reset, never per message.
     /// </summary>
