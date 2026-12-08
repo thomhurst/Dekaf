@@ -2557,6 +2557,30 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return false;
         }
 
+        /// <summary>Removes the batch, keeping the order of the others. O(n), failure paths only.</summary>
+        public bool Remove(ReadyBatch batch)
+        {
+            for (int i = 0; i < _count; i++)
+            {
+                if (!ReferenceEquals(_items[(_head + i) % _items.Length], batch))
+                {
+                    continue;
+                }
+
+                // Move the batches before it back by one, so that the freed slot is the first one.
+                for (int j = i; j > 0; j--)
+                {
+                    _items[(_head + j) % _items.Length] = _items[(_head + j - 1) % _items.Length];
+                }
+
+                _items[_head] = batch;
+                PollFirst();
+                return true;
+            }
+
+            return false;
+        }
+
         /// <summary>
         /// Insert a batch in ascending sequence order for idempotent reenqueue.
         /// Walks to the first position that is unsequenced (&lt; 0) or &gt;= batch's sequence,
@@ -3448,6 +3472,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         ReleaseBatchMemory(source);
         ReturnReadyBatch(source);
 
+        // Read first: a child whose compression fails can be recycled once its task has started.
+        string topic = splitBatches[0].TopicPartition.Topic;
         foreach (ReadyBatch child in splitBatches)
         {
             if (reenqueue)
@@ -3460,7 +3486,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             }
         }
 
-        Diagnostics.DekafMetrics.RecordBatchSplit(splitBatches[0].TopicPartition.Topic);
+        Diagnostics.DekafMetrics.RecordBatchSplit(topic);
         if (reenqueue)
         {
             SignalWakeup();
@@ -7810,10 +7836,73 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
     private void PreSerializeAndPublishBatch(ReadyBatch readyBatch, int generation)
     {
-        if (PrepareBatchForPublish(readyBatch, generation) && readyBatch.IsCurrentIncarnation(generation))
+        if (PrepareBatchForPublish(readyBatch, generation, queueFailure: true)
+            && readyBatch.IsCurrentIncarnation(generation))
         {
             PublishSealedBatch(readyBatch);
         }
+    }
+
+    /// <summary>
+    /// Fails a queued batch from a separate thread-pool work item, after its compression failed.
+    /// Delivery handlers must not run on the pre-serialization worker while the batch is queued:
+    /// a purge takes the batch and waits for that worker, so a handler that purges would wait for
+    /// itself (#4682). Called by the worker while it holds a resource pin. Failure path only.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void QueuePreSerializationFailure(ReadyBatch readyBatch, int generation, Exception exception)
+    {
+        ThreadPool.UnsafeQueueUserWorkItem(
+            static state =>
+            {
+                var failure = ((RecordAccumulator Accumulator, TopicPartition TopicPartition, ReadyBatch Batch, int Generation, Exception Exception))state!;
+                failure.Accumulator.FailQueuedBatch(
+                    failure.TopicPartition, failure.Batch, failure.Generation, failure.Exception);
+            },
+            (this, readyBatch.TopicPartition, readyBatch, generation, exception));
+    }
+
+    /// <summary>
+    /// Takes the batch out of its partition queue, then fails it, so that a purge from a delivery
+    /// handler cannot find it. The batch leaves the pipeline after its handlers have run, so
+    /// <see cref="FlushAsync"/> still waits for them. Does nothing when a purge or disposal took
+    /// the batch first: that path fails it.
+    /// </summary>
+    private void FailQueuedBatch(
+        TopicPartition topicPartition,
+        ReadyBatch batch,
+        int generation,
+        Exception exception)
+    {
+        if (!_partitionDeques.TryGetValue(topicPartition, out PartitionDeque? pd))
+        {
+            return;
+        }
+
+        bool hasQueuedBatch;
+        {
+            using var guard = new SpinLockGuard(ref pd.Lock);
+            if (!batch.IsCurrentIncarnation(generation) || !pd.Remove(batch))
+            {
+                return;
+            }
+
+            hasQueuedBatch = pd.Count > 0;
+        }
+
+        // The sender skipped the batches behind this one. Publish them before user code runs.
+        if (hasQueuedBatch)
+        {
+            _readyPartitions.Enqueue(topicPartition);
+            SignalWakeup();
+        }
+
+        FailBatchAndCleanup(
+            batch,
+            exception,
+            beforeFailure: null,
+            removeFromPipeline: true,
+            returnToPool: true);
     }
 
     private void PreSerializeSenderRetryBatch(ReadyBatch readyBatch, int generation, Action senderWakeup)
@@ -7883,7 +7972,13 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// batches where <see cref="ReadyBatch.IsPreSerialized"/> is false, so the sender only
     /// picks up wire-ready batches.
     /// </summary>
-    private bool PrepareBatchForPublish(ReadyBatch readyBatch, int generation)
+    /// <param name="readyBatch">The sealed batch.</param>
+    /// <param name="generation">The incarnation of the batch to prepare.</param>
+    /// <param name="queueFailure">
+    /// True when the batch is in its partition queue: a failure is then handled by
+    /// <see cref="QueuePreSerializationFailure"/> instead of on this thread.
+    /// </param>
+    private bool PrepareBatchForPublish(ReadyBatch readyBatch, int generation, bool queueFailure = false)
     {
         if (!readyBatch.TryAcquireResourcePin(generation))
         {
@@ -7919,6 +8014,13 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
             if (!readyBatch.IsCurrentIncarnation(generation))
             {
+                return false;
+            }
+
+            if (failure is not null && queueFailure)
+            {
+                // Not marked as pre-serialized, so the sender cannot take the batch first.
+                QueuePreSerializationFailure(readyBatch, generation, failure);
                 return false;
             }
 

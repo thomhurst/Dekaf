@@ -1680,6 +1680,163 @@ public class RecordAccumulatorReadyTests
     }
 
     [Test]
+    [Arguments(PurgeOptions.Queue)]
+    [Arguments(PurgeOptions.All)]
+    [Timeout(60_000)]
+    public async Task PreSerialization_CompressionFails_DeliveryHandlerCanPurge(
+        PurgeOptions purgeOptions,
+        CancellationToken cancellationToken)
+    {
+        // Not disposed with await using: disposal would hang behind the deadlock this test detects.
+        RecordAccumulator accumulator = CreateAccumulatorWithFailingCompression();
+        var failures = new ConcurrentQueue<Exception?>();
+        var purged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await AppendWithHandlerAsync(
+            accumulator,
+            (_, exception) =>
+            {
+                failures.Enqueue(exception);
+                accumulator.Purge(purgeOptions, new ProduceException(ProduceErrorKind.Purged, "purged"));
+                purged.TrySetResult();
+            },
+            cancellationToken);
+        await accumulator.ExpireLingerAsync(cancellationToken);
+
+        await purged.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+        await accumulator.FlushAsync(cancellationToken).AsTask().WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+
+        // The purge does not call the handler again.
+        await Assert.That(failures).Count().IsEqualTo(1);
+        await Assert.That(failures.Single()).IsTypeOf<InvalidOperationException>();
+        await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
+        await Assert.That(accumulator.InFlightBatchCount).IsEqualTo(0);
+        await accumulator.DisposeAsync();
+    }
+
+    [Test]
+    [Timeout(60_000)]
+    public async Task PreSerialization_CompressionFails_FlushWaitsForDeliveryHandler(CancellationToken cancellationToken)
+    {
+        await using RecordAccumulator accumulator = CreateAccumulatorWithFailingCompression();
+        using var releaseHandler = new ManualResetEventSlim();
+        var handlerEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await AppendWithHandlerAsync(
+            accumulator,
+            (_, _) =>
+            {
+                handlerEntered.TrySetResult();
+                releaseHandler.Wait(cancellationToken);
+            },
+            cancellationToken);
+        await accumulator.ExpireLingerAsync(cancellationToken);
+
+        try
+        {
+            await handlerEntered.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+            Task flush = accumulator.FlushAsync(cancellationToken).AsTask();
+            await Assert.That(flush.IsCompleted).IsFalse();
+
+            releaseHandler.Set();
+            await flush.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+        }
+        finally
+        {
+            releaseHandler.Set();
+        }
+    }
+
+    [Test]
+    [Timeout(60_000)]
+    public async Task PreSerialization_CompressionFails_KeepsOtherQueuedBatchesInOrder(CancellationToken cancellationToken)
+    {
+        const byte FailingValue = 2;
+        var options = new ProducerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            ClientId = "test-producer",
+            BufferMemory = ulong.MaxValue,
+            BatchSize = 300,
+            LingerMs = 60_000,
+            CompressionType = CompressionType.Gzip
+        };
+        var compressionCodecs = new CompressionCodecRegistry();
+        compressionCodecs.Register(new ThrowingCompressionCodec(CompressionType.Gzip, FailingValue));
+        await using var accumulator = new RecordAccumulator(options, compressionCodecs);
+        var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // One record fits in a batch, so each append seals the batch before it.
+        for (byte i = 1; i <= 5; i++)
+        {
+            byte[] value = ProducerDataPool.BytePool.Rent(200);
+            value.AsSpan().Fill(i);
+            bool appended = await accumulator.AppendAsync(
+                "test-topic",
+                partition: 0,
+                timestamp: i,
+                PooledMemory.Null,
+                new PooledMemory(value, 200),
+                headers: null,
+                headerCount: 0,
+                completionSource: null,
+                i == FailingValue ? (_, _) => failed.TrySetResult() : null,
+                cancellationToken);
+            await Assert.That(appended).IsTrue();
+        }
+
+        await failed.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+
+        var timestamps = new List<long>();
+        while (accumulator.TryDrainBatch(out ReadyBatch? batch))
+        {
+            timestamps.Add(batch!.RecordBatch.BaseTimestamp);
+            accumulator.ReleaseMemory(batch.DataSize);
+            batch.TrySetMemoryReleased();
+            batch.CompleteSend(0, DateTimeOffset.UtcNow);
+            accumulator.OnBatchExitsPipeline(batch);
+            accumulator.ReturnReadyBatch(batch);
+        }
+
+        await Assert.That(string.Join(",", timestamps)).IsEqualTo("1,3,4");
+    }
+
+    private static RecordAccumulator CreateAccumulatorWithFailingCompression()
+    {
+        var options = new ProducerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            ClientId = "test-producer",
+            BufferMemory = ulong.MaxValue,
+            BatchSize = 100_000,
+            LingerMs = 0,
+            CompressionType = CompressionType.Gzip
+        };
+        var compressionCodecs = new CompressionCodecRegistry();
+        compressionCodecs.Register(new ThrowingCompressionCodec(CompressionType.Gzip));
+        return new RecordAccumulator(options, compressionCodecs);
+    }
+
+    private static async Task AppendWithHandlerAsync(
+        RecordAccumulator accumulator,
+        Action<RecordMetadata, Exception?> handler,
+        CancellationToken cancellationToken)
+    {
+        bool appended = await accumulator.AppendAsync(
+            "test-topic",
+            partition: 0,
+            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            PooledMemory.Null,
+            PooledMemory.Null,
+            headers: null,
+            headerCount: 0,
+            completionSource: null,
+            handler,
+            cancellationToken);
+        await Assert.That(appended).IsTrue();
+    }
+
+    [Test]
     public async Task Drain_MultipleBatchesSamePartition_ReenqueuesRemaining()
     {
         // Regression test: when PollFirst drains one batch from a partition that has
@@ -2045,7 +2202,7 @@ public class RecordAccumulatorReadyTests
         }
     }
 
-    private sealed class ThrowingCompressionCodec(CompressionType type) : ICompressionCodec
+    private sealed class ThrowingCompressionCodec(CompressionType type, byte? failingValue = null) : ICompressionCodec
     {
         public CompressionType Type
         {
@@ -2054,7 +2211,15 @@ public class RecordAccumulatorReadyTests
 
         public void Compress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
         {
-            throw new InvalidOperationException("Injected compression failure.");
+            if (failingValue is null || source.ToArray().Count(value => value == failingValue) >= 100)
+            {
+                throw new InvalidOperationException("Injected compression failure.");
+            }
+
+            foreach (ReadOnlyMemory<byte> segment in source)
+            {
+                destination.Write(segment.Span);
+            }
         }
 
         public void Decompress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
