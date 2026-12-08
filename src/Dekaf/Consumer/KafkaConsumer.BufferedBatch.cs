@@ -12,7 +12,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
     private BufferedBatchProof? _bufferedBatchProof;
 
     internal sealed class ConsumeStream(KafkaConsumer<TKey, TValue> consumer, CancellationToken sourceToken)
-        : IAsyncEnumerable<ConsumeResult<TKey, TValue>>
+        : IAsyncEnumerable<ConsumeResult<TKey, TValue>>, IProcessedRecordStream
     {
         public IAsyncEnumerator<ConsumeResult<TKey, TValue>> GetAsyncEnumerator(CancellationToken cancellationToken = default)
         {
@@ -32,6 +32,19 @@ public sealed partial class KafkaConsumer<TKey, TValue>
         internal IAsyncEnumerable<IReadOnlyList<ConsumeResult<TKey, TValue>>> Batch(int batchSize)
         {
             return consumer.ConsumeBufferedBatchesAsync(batchSize, sourceToken);
+        }
+
+        // The stream is suspended at its yield, so the fetch of the last returned record is still at
+        // the head of the queue. A seek or assignment change in the loop body has removed it, and a
+        // fetch that has returned nothing has nothing to mark. Disposing the enumerator stages it.
+        public ValueTask MarkLastRecordProcessedAsync()
+        {
+            if (consumer._pendingFetches.Count > 0)
+            {
+                consumer._pendingFetches.Peek().MarkYieldedProcessed();
+            }
+
+            return default;
         }
     }
 

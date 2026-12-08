@@ -149,6 +149,32 @@ await foreach (var msg in consumer.ConsumeAsync(ct).Take(10))
 }
 ```
 
+When `Take(n)` directly follows `ConsumeAsync` and your loop finishes all `n` records, automatic
+commits include the last one, so the next run of the consumer group starts after it. `Take` does not
+fetch or wait for another record to do this. If the loop body throws or breaks on a record, including
+the last one, that record is not committed.
+
+:::caution Keep Take directly after ConsumeAsync, or commit after the loop
+
+With another operator in between, such as `Where`, `Take` cannot tell the consumer that the last record
+was processed. That record is not committed, and the next run reads it again. Call `CommitAsync` after
+the loop to commit it:
+
+```csharp
+await foreach (var msg in consumer.ConsumeAsync(ct)
+    .Where(m => m.Value.Contains("important"))
+    .Take(100))
+{
+    await ProcessAsync(msg);
+}
+await consumer.CommitAsync();
+```
+
+The same applies if the file has no `using Dekaf.Consumer;`: `Take` is then the .NET
+`System.Linq` method, which does not know about offsets.
+
+:::
+
 ## TakeWhile - Conditional Limiting
 
 Consume while a condition is true:

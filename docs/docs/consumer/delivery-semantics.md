@@ -140,6 +140,12 @@ Shutting down by cancelling the consume token does *not* have this caveat — ca
 observed while waiting for the next record, after the previous one was proven.
 :::
 
+`ConsumeAsync(ct).Take(n)` does not have this caveat either when the loop finishes all `n` records:
+asking `Take` for another record proves the last one, without fetching more. A `break` or an exception
+on any record, including the last one, still leaves it unproven. With another operator in between, such
+as `ConsumeAsync(ct).Where(...).Take(n)`, the last record stays unproven, so call `CommitAsync` after
+the loop. See [Take](linq-extensions.md#take---limiting-messages).
+
 `KafkaConsumer.ConsumeAsync(ct).Batch(n)` preserves the same at-least-once contract when
 `Batch` is applied directly to the consume stream. Requesting the next application batch
 proves every record in the previous batch, even across fetches and partitions. A handler
