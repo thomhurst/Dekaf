@@ -20,7 +20,7 @@ public sealed partial class InMemoryKafkaCluster
                 return ConsumerOffsetError(error);
             }
 
-            GetOrCreateConsumerGroupOffsetsUnderLock(groupId)[partition] = offset;
+            StoreConsumerGroupOffsetUnderLock(groupId, GetOrCreateConsumerGroupOffsetsUnderLock(groupId), offset);
             return ErrorCode.None;
         }
     }

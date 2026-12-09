@@ -1412,7 +1412,7 @@ public sealed partial class InMemoryKafkaCluster
                     var partition = new TopicPartition(offset.Topic, offset.Partition);
                     if (missingPartition is null || ContainsTopicPartitionUnderLock(partition))
                     {
-                        groupOffsets[partition] = offset;
+                        StoreConsumerGroupOffsetUnderLock(groupId, groupOffsets, offset);
                     }
                 }
             }
@@ -1708,7 +1708,7 @@ public sealed partial class InMemoryKafkaCluster
                 }
 
                 groupOffsets ??= GetOrCreateConsumerGroupOffsetsUnderLock(groupId);
-                groupOffsets[partition] = offset;
+                StoreConsumerGroupOffsetUnderLock(groupId, groupOffsets, offset);
                 results[partition] = ErrorCode.None;
             }
 
@@ -2175,7 +2175,7 @@ public sealed partial class InMemoryKafkaCluster
         Dictionary<TopicPartition, TopicPartitionOffset> groupOffsets = GetOrCreateConsumerGroupOffsetsUnderLock(groupId);
         foreach (TopicPartitionOffset offset in offsets)
         {
-            groupOffsets[new TopicPartition(offset.Topic, offset.Partition)] = offset;
+            StoreConsumerGroupOffsetUnderLock(groupId, groupOffsets, offset);
         }
     }
 

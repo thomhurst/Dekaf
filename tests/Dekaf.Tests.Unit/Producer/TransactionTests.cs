@@ -2,6 +2,7 @@ using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks.Sources;
+using Dekaf.Consumer;
 using Dekaf.Errors;
 using Dekaf.Internal;
 using Dekaf.Metadata;
@@ -3050,6 +3051,48 @@ public sealed class TransactionTests
 
             throw new FormatException("Offsets could not be read.");
         }
+    }
+
+    /// <summary>
+    /// A broker accepts a negative offset and the commit then removes the group's committed offset, so the
+    /// producer sends none of the offsets (#4747).
+    /// </summary>
+    [Test]
+    [Arguments(false, false, false)]
+    [Arguments(false, true, true)]
+    [Arguments(true, false, true)]
+    [Arguments(true, true, false)]
+    public async Task SendOffsetsToTransactionAsync_NegativeOffset_ThrowsWithoutSending(
+        bool withMetadata,
+        bool mixed,
+        bool commit)
+    {
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
+            new PreparedTransactionState(42, 5),
+            currentProducerId: 42,
+            currentProducerEpoch: 5);
+        harness.Producer._transactionState = TransactionState.Ready;
+        TopicPartitionOffset[] offsets = mixed
+            ? [new TopicPartitionOffset("orders", 0, 10), new TopicPartitionOffset("orders", 1, -1)]
+            : [new TopicPartitionOffset("orders", 0, -1)];
+
+        await using ITransaction<string, string> transaction = harness.Producer.BeginTransaction();
+        await Assert.That(() => (withMetadata
+                ? transaction.SendOffsetsToTransactionAsync(
+                    offsets,
+                    new ConsumerGroupMetadata { GroupId = "group-1", GenerationId = 1, MemberId = "member-1" })
+                : transaction.SendOffsetsToTransactionAsync(offsets, "group-1")).AsTask())
+            .Throws<ArgumentOutOfRangeException>();
+        await Assert.That(harness.FindCoordinatorRequests).IsEqualTo(0);
+
+        if (commit)
+        {
+            await Assert.That(() => transaction.CommitAsync().AsTask()).Throws<AbortableTransactionException>();
+            await Assert.That(harness.EndTxnRequests).IsEqualTo(0);
+        }
+
+        await transaction.AbortAsync();
+        await Assert.That(harness.Producer._transactionState).IsEqualTo(TransactionState.Ready);
     }
 
     /// <summary>Records whose enumeration failed were lost, so the transaction is not empty.</summary>

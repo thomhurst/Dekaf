@@ -218,6 +218,9 @@ In this pattern:
 - If a partition moves to another consumer during processing, only one of the two consumers can commit its messages
 - Each input message therefore affects the committed output once, although your processing code can run more than once
 
+`SendOffsetsToTransactionAsync` throws `ArgumentOutOfRangeException` for a negative offset and sends none of
+the offsets. Abort the transaction then, because its input offsets were not added.
+
 ### Rebalances During Processing
 
 A rebalance can move a partition to another consumer while you process its messages. The broker

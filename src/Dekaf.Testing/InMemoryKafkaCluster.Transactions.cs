@@ -199,12 +199,7 @@ public sealed partial class InMemoryKafkaCluster
             {
                 foreach ((string groupId, InMemoryPendingGroupOffsets pending) in pendingOffsets)
                 {
-                    Dictionary<TopicPartition, TopicPartitionOffset> groupOffsets = GetOrCreateConsumerGroupOffsetsUnderLock(groupId);
-                    for (int i = 0; i < pending.Offsets.Count; i++)
-                    {
-                        TopicPartitionOffset offset = pending.Offsets[i];
-                        groupOffsets[new TopicPartition(offset.Topic, offset.Partition)] = offset;
-                    }
+                    StorePendingConsumerGroupOffsetsUnderLock(groupId, pending);
                 }
             }
 

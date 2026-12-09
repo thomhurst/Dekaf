@@ -14,10 +14,21 @@ internal sealed class InMemoryPendingGroupOffsets
     {
         get;
     } = [];
+
+    /// <summary>
+    /// When the transaction last sent an offset for each partition. A partition is removed when a newer offset is
+    /// committed for it. The commit of this transaction then keeps that offset.
+    /// </summary>
+    public Dictionary<TopicPartition, long> SendOrder
+    {
+        get;
+    } = [];
 }
 
 public sealed partial class InMemoryKafkaCluster
 {
+    private long _lastGroupOffsetSendOrder;
+
     /// <summary>
     /// Adds the offsets to the transaction. Returns the first offset whose partition does not exist, or null.
     /// Like the real producer, this creates a missing topic when the cluster allows that, and keeps the other offsets.
@@ -69,6 +80,11 @@ public sealed partial class InMemoryKafkaCluster
             }
 
             pending.Offsets.AddRange(existing);
+            foreach (TopicPartitionOffset offset in existing)
+            {
+                pending.SendOrder[new TopicPartition(offset.Topic, offset.Partition)] = ++_lastGroupOffsetSendOrder;
+            }
+
             if (existing.Count != 0)
             {
                 _pendingConsumerGroupOffsets ??= [];
@@ -80,6 +96,57 @@ public sealed partial class InMemoryKafkaCluster
             }
 
             return missing;
+        }
+    }
+
+    /// <summary>Stores an offset that is committed outside a transaction.</summary>
+    private void StoreConsumerGroupOffsetUnderLock(
+        string groupId,
+        Dictionary<TopicPartition, TopicPartitionOffset> groupOffsets,
+        TopicPartitionOffset offset)
+    {
+        var partition = new TopicPartition(offset.Topic, offset.Partition);
+        groupOffsets[partition] = offset;
+        SupersedePendingConsumerGroupOffsetsUnderLock(groupId, partition, long.MaxValue);
+    }
+
+    /// <summary>
+    /// Stores the offsets of a committed transaction. Like a broker, the offset that was sent last wins, not the
+    /// transaction that commits last.
+    /// </summary>
+    private void StorePendingConsumerGroupOffsetsUnderLock(string groupId, InMemoryPendingGroupOffsets pending)
+    {
+        Dictionary<TopicPartition, TopicPartitionOffset> groupOffsets = GetOrCreateConsumerGroupOffsetsUnderLock(groupId);
+        foreach (TopicPartitionOffset offset in pending.Offsets)
+        {
+            var partition = new TopicPartition(offset.Topic, offset.Partition);
+            if (pending.SendOrder.TryGetValue(partition, out long sendOrder))
+            {
+                groupOffsets[partition] = offset;
+                SupersedePendingConsumerGroupOffsetsUnderLock(groupId, partition, sendOrder);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Marks the offsets that open transactions sent before <paramref name="sendOrder"/> as older than the committed
+    /// offset. They stay pending, so queries for stable offsets still wait for their transactions.
+    /// </summary>
+    private void SupersedePendingConsumerGroupOffsetsUnderLock(string groupId, TopicPartition partition, long sendOrder)
+    {
+        if (_pendingConsumerGroupOffsets is null)
+        {
+            return;
+        }
+
+        foreach (Dictionary<string, InMemoryPendingGroupOffsets> groups in _pendingConsumerGroupOffsets.Values)
+        {
+            if (groups.TryGetValue(groupId, out InMemoryPendingGroupOffsets? pending) &&
+                pending.SendOrder.TryGetValue(partition, out long pendingOrder) &&
+                pendingOrder < sendOrder)
+            {
+                pending.SendOrder.Remove(partition);
+            }
         }
     }
 
