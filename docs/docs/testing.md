@@ -84,6 +84,30 @@ producer-level `ProduceAsync`, `ProduceAllAsync`, and `FireAsync` reject sends w
 `TransactionException` and `ErrorCode.InvalidTxnState`. The `FireAsync` delivery handler receives
 the error when supplied. Use a separate producer for ordinary records.
 
+As with a broker, `CommitAsync` and `PrepareAsync` throw `AbortableTransactionException` with
+`ErrorCode.InvalidTxnState` when every record and offset of the transaction failed before it was sent,
+for example because it was cancelled or could not be serialized. Abort the transaction, then start a new one.
+
+### Fencing
+
+A transactional ID belongs to one producer at a time. When a second producer with the same
+`TransactionalId` calls `InitTransactionsAsync()`, or the admin client calls `FenceProducersAsync`,
+the cluster aborts the open transaction of the first producer and discards its pending consumer offsets.
+The first producer then fails as it does against Kafka:
+
+- `CommitAsync`, `AbortAsync` and `InitTransactionsAsync` throw `FatalTransactionException` with `ErrorCode.ProducerFenced`.
+- `ProduceAsync` throws `AbortableTransactionException` with `ErrorCode.InvalidProducerEpoch`, and the abort that follows reports the fence.
+- `SendOffsetsToTransactionAsync` throws `FatalTransactionException` with `ErrorCode.InvalidProducerEpoch`.
+
+After a `FatalTransactionException`, close the producer and create a new one. Producers without a `TransactionalId` never fence each other.
+
+### Describing transactions
+
+`ListTransactionsAsync` and `DescribeTransactionsAsync` report the transactional IDs that were used, with
+the states of a broker: `Empty`, `Ongoing`, `CompleteCommit` and `CompleteAbort`. A prepared transaction is `Ongoing`.
+`DescribeProducersAsync` reports the producers that wrote to a partition in a transaction, but not the ones that
+wrote outside a transaction.
+
 ## Prepared transaction recovery
 
 Set `InMemoryProducerOptions.TransactionalId` when testing prepared transaction recovery (KIP-939).
@@ -92,6 +116,7 @@ Pass the same identity to the original producer and each replacement producer, u
 Without an explicit identity, each producer has a private identity and cannot recover another
 producer's prepared transaction.
 
+`InitTransactionsAsync` on a replacement producer fences the original one, so only the replacement can complete the prepared transaction.
 After `InitTransactionsAsync(keepPreparedTransaction: true)` adopts a prepared transaction,
 `BeginTransaction()` rejects new work until `CompletePreparedTransactionAsync` completes it.
 The default `InitTransactionsAsync()` and the explicit `false` overload abort a prepared transaction

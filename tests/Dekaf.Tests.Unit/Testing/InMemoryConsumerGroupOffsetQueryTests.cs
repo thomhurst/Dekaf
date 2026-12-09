@@ -29,7 +29,11 @@ public sealed class InMemoryConsumerGroupOffsetQueryTests
         Dekaf.Producer.PreparedTransactionState state = prepared ? await transaction.PrepareAsync() : default;
         await using var recoveryProducer = new InMemoryProducer<string, string>(cluster,
             new InMemoryProducerOptions { TransactionalId = "writer" });
-        await recoveryProducer.InitTransactionsAsync(keepPreparedTransaction: true);
+        if (recoverWithReplacement)
+        {
+            await recoveryProducer.InitTransactionsAsync(keepPreparedTransaction: true);
+        }
+
         InMemoryProducer<string, string> completionProducer = recoverWithReplacement ? recoveryProducer : producer;
         await using var replacement = new InMemoryConsumer<string, string>(cluster,
             new InMemoryConsumerOptions { GroupId = "group" });

@@ -1260,6 +1260,7 @@ public sealed class InMemoryKafkaClusterTests
     public async Task Admin_TransactionIntrospection_ReturnsEmptyInMemoryState()
     {
         var cluster = new InMemoryKafkaCluster();
+        cluster.CreateTopic("events");
         var admin = new InMemoryAdminClient(cluster);
         var topicPartition = new TopicPartition("events", 0);
 

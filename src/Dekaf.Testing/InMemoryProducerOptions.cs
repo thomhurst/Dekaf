@@ -6,8 +6,9 @@ namespace Dekaf.Testing;
 public sealed class InMemoryProducerOptions
 {
     /// <summary>
-    /// Identity shared by replacement producers to recover prepared transactions.
-    /// When null, the producer has a private identity and cannot recover another producer's transaction.
+    /// Identity shared by replacement producers. A producer that initializes transactions fences the
+    /// producer that used the same identity before, and can recover its prepared transaction.
+    /// When null, the producer has a private identity: it cannot fence another producer or recover its transaction.
     /// </summary>
     public string? TransactionalId
     {

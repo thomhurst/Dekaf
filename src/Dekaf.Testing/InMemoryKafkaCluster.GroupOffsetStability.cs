@@ -51,6 +51,12 @@ public sealed partial class InMemoryKafkaCluster
                 return missing;
             }
 
+            // The broker drops the offsets of missing partitions before it checks the producer epoch.
+            if (existing.Count != 0)
+            {
+                ThrowIfOffsetsFencedUnderLock(transactionMarker, groupId);
+            }
+
             if (!pendingOffsets.TryGetValue(groupId, out InMemoryPendingGroupOffsets? pending))
             {
                 pending = new InMemoryPendingGroupOffsets();
@@ -67,6 +73,7 @@ public sealed partial class InMemoryKafkaCluster
             {
                 _pendingConsumerGroupOffsets ??= [];
                 _pendingConsumerGroupOffsets.TryAdd(transactionMarker, pendingOffsets);
+                JoinTransactionUnderLock(transactionMarker, GetGroupOffsetsPartition(groupId));
             }
 
             return missing;

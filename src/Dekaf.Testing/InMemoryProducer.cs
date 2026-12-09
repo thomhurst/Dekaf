@@ -38,6 +38,11 @@ internal interface IInMemoryPreparedTransaction
 
 internal interface IInMemoryTransactionRecoveryContext
 {
+    InMemoryProducerSession Session
+    {
+        get;
+    }
+
     void ThrowIfFatalTransactionError();
     ValueTask ApplyFaultAsync(KafkaFaultScope scope, CancellationToken cancellationToken);
     FatalTransactionException CaptureFatalTransactionException(FatalTransactionException exception);
@@ -68,9 +73,11 @@ public sealed class InMemoryProducer<TKey, TValue> :
     private readonly bool _keyProducesRecordHeaders;
     private readonly bool _valueProducesRecordHeaders;
     private readonly object _transactionGate = new();
-    private readonly long _producerId;
     private readonly string? _transactionalId;
     private readonly object _transactionalIdentity;
+    // Both are set by the first InitTransactionsAsync that reaches the cluster.
+    private InMemoryTransactionalId? _coordinatorState;
+    private InMemoryProducerSession? _session;
     private InMemoryTransaction? _activeTransaction;
     private FatalTransactionException? _fatalTransactionException;
     private IInMemoryPreparedTransaction? _pendingPreparedTransaction;
@@ -216,7 +223,6 @@ public sealed class InMemoryProducer<TKey, TValue> :
         InMemoryProducerOptions? options = null)
     {
         _cluster = cluster ?? throw new ArgumentNullException(nameof(cluster));
-        _producerId = _cluster.AllocateProducerId();
         _transactionalId = options?.TransactionalId;
         _transactionalIdentity = (object?)_transactionalId ?? new object();
         _asyncKeySerializer = asyncKeySerializer;
@@ -373,7 +379,18 @@ public sealed class InMemoryProducer<TKey, TValue> :
         ArgumentNullException.ThrowIfNull(messages);
 
         // Like the real producer, read the whole input before the first send.
-        ProducerMessage<TKey, TValue>[] batch = messages.ToArray();
+        ProducerMessage<TKey, TValue>[] batch;
+        try
+        {
+            batch = messages.ToArray();
+        }
+        catch
+        {
+            // The records are lost, so the real producer does not treat an open transaction as empty.
+            Volatile.Read(ref _activeTransaction)?.MarkWorkAttempted();
+            throw;
+        }
+
         var results = new RecordMetadata[batch.Length];
         ExceptionDispatchInfo? failure = null;
 
@@ -505,7 +522,8 @@ public sealed class InMemoryProducer<TKey, TValue> :
                 throw new InvalidOperationException("A transaction is already active.");
             }
 
-            var transaction = new InMemoryTransaction(this);
+            var transaction = new InMemoryTransaction(
+                this, new InMemoryTransactionMarker(_coordinatorState!, _session!));
             Volatile.Write(ref _activeTransaction, transaction);
             return transaction;
         }
@@ -538,7 +556,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
                 new KafkaFaultScope(KafkaFaultOperation.InitializeTransactions),
                 cancellationToken).ConfigureAwait(false);
 
-            IInMemoryPreparedTransaction? transaction = _cluster.GetPreparedTransaction(_transactionalIdentity);
+            IInMemoryPreparedTransaction? transaction = StartInitialization();
             lock (_transactionGate)
             {
                 Volatile.Write(ref _pendingPreparedTransaction, transaction);
@@ -549,11 +567,34 @@ public sealed class InMemoryProducer<TKey, TValue> :
                 await transaction.CompletePreparedAsync(this, committed: false, cancellationToken).ConfigureAwait(false);
             }
 
+            _cluster.FinishProducerInitialization(_coordinatorState!, _session!);
             Volatile.Write(ref _transactionsInitialized, true);
         }
         finally
         {
             FinishPreparedRecovery(recoveryCompletion);
+        }
+    }
+
+    // Runs inside the recovery that StartPreparedRecovery claimed, so no other initialization of this producer runs.
+    private IInMemoryPreparedTransaction? StartInitialization()
+    {
+        _coordinatorState ??= _transactionalId is null
+            ? _cluster.CreatePrivateTransactionalId()
+            : _cluster.GetOrCreateTransactionalId(_transactionalId);
+        try
+        {
+            // A producer that was never initialized has no epoch to fence, so its retry takes the ID over again.
+            _session = _cluster.StartProducerInitialization(
+                _coordinatorState,
+                Volatile.Read(ref _transactionsInitialized) ? _session : null,
+                _transactionalIdentity,
+                out IInMemoryPreparedTransaction? preparedTransaction);
+            return preparedTransaction;
+        }
+        catch (FatalTransactionException exception)
+        {
+            throw CaptureFatalTransactionException(exception);
         }
     }
 
@@ -961,6 +1002,8 @@ public sealed class InMemoryProducer<TKey, TValue> :
         return Interlocked.CompareExchange(ref _fatalTransactionException, exception, null) ?? exception;
     }
 
+    InMemoryProducerSession IInMemoryTransactionRecoveryContext.Session => _session!;
+
     void IInMemoryTransactionRecoveryContext.ThrowIfFatalTransactionError()
     {
         ThrowIfFatalTransactionError();
@@ -1133,12 +1176,14 @@ public sealed class InMemoryProducer<TKey, TValue> :
         private TaskCompletionSource? _mutationCompletion;
         private long _lifecycle;
         private AbortableTransactionException? _abortableException;
+        private PreparedTransactionState _preparedState;
         private bool _prepared;
+        private bool _workAttempted;
 
-        public InMemoryTransaction(InMemoryProducer<TKey, TValue> producer)
+        public InMemoryTransaction(InMemoryProducer<TKey, TValue> producer, InMemoryTransactionMarker transactionMarker)
         {
             _producer = producer;
-            TransactionMarker = InMemoryKafkaCluster.CreateTransactionMarker();
+            TransactionMarker = transactionMarker;
         }
 
         public InMemoryTransactionMarker TransactionMarker
@@ -1154,7 +1199,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
             GetState(Volatile.Read(ref _lifecycle)) == TransactionLifecycleState.Preparing;
 
         public PreparedTransactionState PreparedState => Volatile.Read(ref _prepared)
-            ? new PreparedTransactionState(_producer._producerId, 0)
+            ? _preparedState
             : PreparedTransactionState.Empty;
 
         public ValueTask<RecordMetadata> ProduceAsync(
@@ -1166,6 +1211,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
                 return ValueTask.FromException<RecordMetadata>(admissionException);
             }
 
+            MarkWorkAttempted();
             try
             {
                 ValueTask<RecordMetadata> operation = _producer.ProduceTransactionAsync(this, message, cancellationToken);
@@ -1201,6 +1247,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
                 return ValueTask.FromException<RecordMetadata>(admissionException);
             }
 
+            MarkWorkAttempted();
             try
             {
                 ValueTask<RecordMetadata> operation = _producer.ProduceTransactionAsync(this, topic, key, value, cancellationToken);
@@ -1265,6 +1312,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
             TransactionLifecycleState previousState = EnterCompletion("Cannot commit transaction", allowAbortable: false);
             try
             {
+                ThrowIfAllWorkFailed("Cannot commit transaction", previousState);
                 await _producer.ApplyFaultAsync(
                     new KafkaFaultScope(KafkaFaultOperation.CommitTransaction),
                     cancellationToken).ConfigureAwait(false);
@@ -1295,10 +1343,19 @@ public sealed class InMemoryProducer<TKey, TValue> :
             TransitionToPrepared();
             try
             {
+                ThrowIfAllWorkFailed("Cannot prepare transaction", TransactionLifecycleState.Active);
+                _preparedState = new PreparedTransactionState(
+                    TransactionMarker.Session.ProducerId, TransactionMarker.Session.ProducerEpoch);
                 Volatile.Write(ref _prepared, true);
-                _producer._cluster.RegisterPreparedTransaction(this);
+                _producer._cluster.RegisterPreparedTransaction(this, TransactionMarker);
                 Volatile.Write(ref _lifecycle, Pack(TransactionLifecycleState.Prepared));
                 return ValueTask.FromResult(PreparedState);
+            }
+            catch (AbortableTransactionException exception)
+            {
+                Volatile.Write(ref _lifecycle, Pack(TransactionLifecycleState.Active));
+                MarkAbortable(exception);
+                throw;
             }
             catch
             {
@@ -1318,6 +1375,11 @@ public sealed class InMemoryProducer<TKey, TValue> :
                     cancellationToken).ConfigureAwait(false);
 
                 Complete(committed: false);
+            }
+            catch (FatalTransactionException exception)
+            {
+                RestoreAfterFailedCompletion(previousState);
+                throw _producer.CaptureFatalTransactionException(exception);
             }
             catch (AbortableTransactionException exception)
             {
@@ -1339,10 +1401,10 @@ public sealed class InMemoryProducer<TKey, TValue> :
         {
             ArgumentNullException.ThrowIfNull(offsets);
             ArgumentException.ThrowIfNullOrWhiteSpace(consumerGroupId);
-            TopicPartitionOffset[] snapshot = offsets.ToArray();
             EnterMutation("Cannot send offsets to transaction");
             try
             {
+                TopicPartitionOffset[] snapshot = MaterializeOffsets(offsets);
                 await _producer.ApplyFaultAsync(
                     new KafkaFaultScope(
                         KafkaFaultOperation.SendOffsetsToTransaction,
@@ -1350,6 +1412,10 @@ public sealed class InMemoryProducer<TKey, TValue> :
                     cancellationToken).ConfigureAwait(false);
 
                 StageOffsets(consumerGroupId, snapshot, metadata: null);
+            }
+            catch (FatalTransactionException exception)
+            {
+                throw _producer.CaptureFatalTransactionException(exception);
             }
             catch (AbortableTransactionException exception)
             {
@@ -1370,10 +1436,10 @@ public sealed class InMemoryProducer<TKey, TValue> :
             ArgumentNullException.ThrowIfNull(offsets);
             ArgumentNullException.ThrowIfNull(consumerGroupMetadata);
             ArgumentException.ThrowIfNullOrWhiteSpace(consumerGroupMetadata.GroupId);
-            TopicPartitionOffset[] snapshot = offsets.ToArray();
             EnterMutation("Cannot send offsets to transaction");
             try
             {
+                TopicPartitionOffset[] snapshot = MaterializeOffsets(offsets);
                 await _producer.ApplyFaultAsync(
                     new KafkaFaultScope(
                         KafkaFaultOperation.SendOffsetsToTransaction,
@@ -1381,6 +1447,10 @@ public sealed class InMemoryProducer<TKey, TValue> :
                     cancellationToken).ConfigureAwait(false);
 
                 StageOffsets(consumerGroupMetadata.GroupId, snapshot, consumerGroupMetadata);
+            }
+            catch (FatalTransactionException exception)
+            {
+                throw _producer.CaptureFatalTransactionException(exception);
             }
             catch (AbortableTransactionException exception)
             {
@@ -1407,7 +1477,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
                         await mutationCompletion.ConfigureAwait(false);
                     }
 
-                    Complete(committed: false);
+                    CompleteForDisposal();
                     return;
                 }
 
@@ -1497,6 +1567,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
             {
                 failure = _producer._cluster.CompleteTransaction(
                     TransactionMarker,
+                    (recoveryContext ?? _producer).Session,
                     committed,
                     _pendingOffsets,
                     this);
@@ -1513,6 +1584,67 @@ public sealed class InMemoryProducer<TKey, TValue> :
             {
                 throw failure;
             }
+        }
+
+        private void CompleteForDisposal()
+        {
+            try
+            {
+                Complete(committed: false);
+            }
+            catch (FatalTransactionException exception)
+            {
+                // The producer is fenced, so the cluster already aborted the transaction.
+                _producer.CaptureFatalTransactionException(exception);
+                _producer.CompleteTransaction(this);
+            }
+        }
+
+        // The same materialization as the real producer: an enumerable that fails loses offsets, an empty one does not.
+        private TopicPartitionOffset[] MaterializeOffsets(IEnumerable<TopicPartitionOffset> offsets)
+        {
+            try
+            {
+                TopicPartitionOffset[] snapshot = offsets.ToArray();
+                if (snapshot.Length != 0)
+                {
+                    MarkWorkAttempted();
+                }
+
+                return snapshot;
+            }
+            catch
+            {
+                MarkWorkAttempted();
+                throw;
+            }
+        }
+
+        internal void MarkWorkAttempted()
+        {
+            Volatile.Write(ref _workAttempted, true);
+        }
+
+        /// <summary>
+        /// Refuses to complete a transaction in which something was sent but nothing reached the cluster, as
+        /// <see cref="KafkaProducer{TKey, TValue}"/> does: it is not empty, and completing it would hide the loss.
+        /// </summary>
+        private void ThrowIfAllWorkFailed(string operation, TransactionLifecycleState state)
+        {
+            if (state == TransactionLifecycleState.Prepared ||
+                !Volatile.Read(ref _workAttempted) ||
+                _producer._cluster.HasReachedCluster(TransactionMarker))
+            {
+                return;
+            }
+
+            throw new AbortableTransactionException(
+                ErrorCode.InvalidTxnState,
+                $"{operation}: every record and offset of the transaction failed before it was sent, so the " +
+                "transaction must be aborted.")
+            {
+                TransactionalId = _producer._transactionalId
+            };
         }
 
         private void EnterMutation(string operation)

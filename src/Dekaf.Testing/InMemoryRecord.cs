@@ -59,8 +59,29 @@ public sealed record InMemoryRecord
     }
 }
 
-internal sealed class InMemoryTransactionMarker
+internal sealed class InMemoryTransactionMarker(InMemoryTransactionalId transactionalId, InMemoryProducerSession session)
 {
+    public InMemoryTransactionalId TransactionalId
+    {
+        get;
+    } = transactionalId;
+
+    /// <summary>The session of the producer that began the transaction.</summary>
+    public InMemoryProducerSession Session
+    {
+        get;
+    } = session;
+
+    /// <summary>
+    /// True after a record or offset reached the cluster, also when the cluster rejected it because the producer
+    /// is fenced. The producer ends a transaction without any on its own, so it does not notice a fence then.
+    /// Guarded by the cluster lock.
+    /// </summary>
+    public bool ReachedCluster
+    {
+        get; set;
+    }
+
     public InMemoryTransactionState State
     {
         get; set;
