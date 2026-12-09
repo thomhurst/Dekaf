@@ -74,6 +74,9 @@ public sealed partial class InMemoryKafkaCluster
                 _pendingConsumerGroupOffsets ??= [];
                 _pendingConsumerGroupOffsets.TryAdd(transactionMarker, pendingOffsets);
                 JoinTransactionUnderLock(transactionMarker, GetGroupOffsetsPartition(groupId));
+
+                // Like a broker, create the group now and keep it when the transaction aborts.
+                GetOrCreateConsumerGroupOffsetsUnderLock(groupId);
             }
 
             return missing;
@@ -128,14 +131,74 @@ public sealed partial class InMemoryKafkaCluster
         if (removed != 0)
         {
             // Queries that wait for stable offsets check again. They may have waited only for this topic.
-            _groupOffsetsChanged?.TrySetResult();
-            _groupOffsetsChanged = null;
+            SignalGroupOffsetsChangedUnderLock();
         }
+    }
+
+    /// <summary>
+    /// Removes a deleted group's offsets from open transactions. Kafka does not commit them later, so the commit
+    /// does not create the group again.
+    /// </summary>
+    private void RemovePendingConsumerGroupUnderLock(string groupId)
+    {
+        if (_pendingConsumerGroupOffsets is null)
+        {
+            return;
+        }
+
+        bool removed = false;
+        foreach (Dictionary<string, InMemoryPendingGroupOffsets> groups in _pendingConsumerGroupOffsets.Values)
+        {
+            removed |= groups.Remove(groupId);
+        }
+
+        if (removed)
+        {
+            SignalGroupOffsetsChangedUnderLock();
+        }
+    }
+
+    /// <summary>
+    /// Removes a partition's offsets from open transactions when the group's offset for it is deleted. Kafka does
+    /// not commit them later.
+    /// </summary>
+    private void RemovePendingConsumerGroupOffsetUnderLock(string groupId, TopicPartition partition)
+    {
+        if (_pendingConsumerGroupOffsets is null)
+        {
+            return;
+        }
+
+        int removed = 0;
+        foreach (Dictionary<string, InMemoryPendingGroupOffsets> groups in _pendingConsumerGroupOffsets.Values)
+        {
+            if (groups.TryGetValue(groupId, out InMemoryPendingGroupOffsets? pending))
+            {
+                removed += pending.Offsets.RemoveAll(offset => new TopicPartition(offset.Topic, offset.Partition) == partition);
+            }
+        }
+
+        if (removed != 0)
+        {
+            SignalGroupOffsetsChangedUnderLock();
+        }
+    }
+
+    private void SignalGroupOffsetsChangedUnderLock()
+    {
+        _groupOffsetsChanged?.TrySetResult();
+        _groupOffsetsChanged = null;
     }
 
     private bool HasPendingConsumerGroupOffsetsUnderLock(string groupId, TopicPartition[]? selectedPartitions)
     {
         if (_pendingConsumerGroupOffsets is null || selectedPartitions is { Length: 0 })
+        {
+            return false;
+        }
+
+        Dictionary<TopicPartition, TopicPartitionOffset>? committed = null;
+        if (selectedPartitions is null && !_consumerGroupOffsets.TryGetValue(groupId, out committed))
         {
             return false;
         }
@@ -149,19 +212,20 @@ public sealed partial class InMemoryKafkaCluster
                 continue;
             }
 
-            if (selectedPartitions is null)
-            {
-                if (pending.Offsets.Count != 0)
-                {
-                    return true;
-                }
-
-                continue;
-            }
-
             for (int i = 0; i < pending.Offsets.Count; i++)
             {
                 TopicPartitionOffset offset = pending.Offsets[i];
+                if (selectedPartitions is null)
+                {
+                    // Like a broker, a query for all partitions checks only the partitions with a committed offset.
+                    if (committed!.ContainsKey(new TopicPartition(offset.Topic, offset.Partition)))
+                    {
+                        return true;
+                    }
+
+                    continue;
+                }
+
                 for (int j = 0; j < selectedPartitions.Length; j++)
                 {
                     TopicPartition selected = selectedPartitions[j];
