@@ -61,7 +61,7 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
             pool, options, accumulator, (_, _, _, _, _) =>
             {
             },
-            bumpEpoch: (expectedEpoch, _) =>
+            bumpEpoch: (expectedEpoch, _, _) =>
             {
                 ProducerIdAndEpoch current = state.Read();
                 if (current.Epoch == expectedEpoch)
@@ -194,7 +194,7 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
             pool, options, accumulator, (_, _, _, _, _) =>
             {
             },
-            bumpEpoch: (_, _) =>
+            bumpEpoch: (_, _, _) =>
             {
                 Interlocked.Increment(ref bumps);
                 return new ValueTask<ProducerIdAndEpoch>(state);

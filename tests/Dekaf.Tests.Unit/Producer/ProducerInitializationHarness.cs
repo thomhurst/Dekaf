@@ -59,7 +59,8 @@ internal sealed class ProducerInitializationHarness : IAsyncDisposable
         MetadataOptions? metadataOptions = null,
         bool manualMaxBlock = false,
         int? topicMetadataPropagationTimeoutMs = null,
-        IRetryPolicy? retryPolicy = null)
+        IRetryPolicy? retryPolicy = null,
+        string clientId = ProducerOptions.DefaultClientId)
     {
         Connect = (id, _) => ValueTask.FromResult(Connections[id]);
         _pool = new ConnectionPool("idempotent-init-test", new ConnectionOptions { ReconnectBackoff = TimeSpan.Zero }, 1,
@@ -109,6 +110,7 @@ internal sealed class ProducerInitializationHarness : IAsyncDisposable
         Producer = new KafkaProducer<string, string>(new ProducerOptions
         {
             BootstrapServers = ["localhost:9092"],
+            ClientId = clientId,
             EnableIdempotence = idempotent,
             TransactionalId = transactionalId,
             MaxBlockMs = maxBlockMs,

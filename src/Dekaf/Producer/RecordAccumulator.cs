@@ -1711,14 +1711,15 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     // Incremented/decremented once per bulk call, never per message.
     private int _bulkProduceScopeCount;
 
-    // Sealed batches whose delivery has not yet completed. Unlike _inFlightBatchCount —
+    // Records in sealed batches whose delivery has not yet completed. Unlike _inFlightBatchCount —
     // which is decremented in OnBatchExitsPipeline, AFTER CompleteSend has already resumed
     // the awaiting caller (so a serial awaited caller's next append races the sender's
     // bookkeeping and loses ~99% of the time) — this counter is decremented by the sender
     // immediately BEFORE completion sources fire, so that next append deterministically
-    // observes zero. Read only by the app-limited bypass gate (#2510); flush/dispose
-    // continue to key on _inFlightBatchCount.
-    private long _undeliveredBatchCount;
+    // observes zero. Read by the app-limited bypass gate (#2510) and by PendingRecordCount
+    // (#4713); flush/dispose continue to key on _inFlightBatchCount. One Interlocked op per
+    // batch, not per record.
+    private long _undeliveredRecordCount;
 
     // Push-based notification queue for partitions with an unsealed CurrentBatch.
     // Linger drains this instead of scanning _partitionDeques every 1ms, making awaited-produce
@@ -1935,6 +1936,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     internal Exception ReportBatchFailure(ReadyBatch batch, Exception exception)
     {
+        // Every failure path reports here: a caller that sees the failure must not still see the
+        // records as pending.
+        MarkBatchDeliveryComplete(batch);
+
         if (OnTransactionalBatchFailed is not { } report || batch.RecordBatch is not { } recordBatch)
         {
             return exception;
@@ -2446,6 +2451,14 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         /// Appenders wait for the ready batch to be enqueued before creating or rotating another batch.
         /// </summary>
         public bool RotationInProgress;
+
+        /// <summary>
+        /// Records and encoded bytes of the batch a rotation has detached and not yet enqueued, so
+        /// the pending record count does not miss it in between. Zero otherwise. Written by the
+        /// rotation owner, once or twice per batch.
+        /// </summary>
+        public int RotatingRecordCount;
+        public int RotatingBytes;
 
         /// <summary>
         /// True while a thread has reserved space in CurrentBatch and is encoding record bytes outside Lock.
@@ -5986,7 +5999,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                         sealedBatchToEnqueue = CompleteDetachedBatch(
                             batchToComplete,
                             out sealedBatchBytesToRelease,
-                            releaseMemoryOnFailure: false);
+                            releaseMemoryOnFailure: false,
+                            rotatingDeque: pd);
                         if (sealedBatchToEnqueue is not null)
                         {
                             AttributeUntrackedBudget(
@@ -6738,7 +6752,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                         sealedBatchToEnqueue = CompleteDetachedBatch(
                             batchToComplete,
                             out sealedBatchBytesToRelease,
-                            releaseMemoryOnFailure: false);
+                            releaseMemoryOnFailure: false,
+                            rotatingDeque: pd);
                         if (sealedBatchToEnqueue is not null)
                         {
                             AttributeUntrackedBudget(
@@ -7274,6 +7289,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     private PartitionBatch DetachCurrentBatchForSealUnderLock(PartitionDeque pd, PartitionBatch currentBatch)
     {
         pd.CurrentBatch = null;
+        pd.RotatingRecordCount = currentBatch.RecordCount;
+        pd.RotatingBytes = currentBatch.EstimatedSize;
         ClearLingerPartitionTracking(pd);
         // Count the gate before uncounting the open batch, so the flush fast path always sees
         // the batch through one of the two counters until it is counted in flight. An owner
@@ -7293,12 +7310,15 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// The caller must release <paramref name="bytesToRelease"/> after the partition
     /// rotation gate is cleared. On success this is the seal-time overestimate refund.
     /// On failure this is the whole reserved batch size unless released here.
+    /// A rotation owner passes its <paramref name="rotatingDeque"/>, so that records which fail here
+    /// are no longer pending when their callbacks run.
     /// </summary>
     private ReadyBatch? CompleteDetachedBatch(
         PartitionBatch currentBatch,
         out int bytesToRelease,
         bool preSerialize = true,
-        bool releaseMemoryOnFailure = true)
+        bool releaseMemoryOnFailure = true,
+        PartitionDeque? rotatingDeque = null)
     {
         bytesToRelease = currentBatch.OverestimatedBytes;
         int completionSourcesCount = currentBatch.CompletionSourcesCount;
@@ -7334,6 +7354,11 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         catch (Exception ex)
         {
             ReleasePendingAwaitedProduceBatch(completionSourcesCount, ref pendingAwaitedProduceBatchReleased);
+            if (rotatingDeque is not null)
+            {
+                ClearRotatingBacklog(rotatingDeque);
+            }
+
             bytesToRelease = currentBatch.FailCompleteFailure(ex);
             try
             {
@@ -7508,7 +7533,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             && batch.RecordCount == 1
             && Volatile.Read(ref _pendingAwaitedProduceCount) == 1
             && Volatile.Read(ref _unsealedBatchCount) == 1
-            && Volatile.Read(ref _undeliveredBatchCount) == 0
+            && Volatile.Read(ref _undeliveredRecordCount) == 0
             && Volatile.Read(ref _bulkProduceScopeCount) == 0;
     }
 
@@ -7583,7 +7608,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             readyBatch = CompleteDetachedBatch(
                 batchToComplete,
                 out bytesToRelease,
-                releaseMemoryOnFailure: false);
+                releaseMemoryOnFailure: false,
+                rotatingDeque: pd);
         }
         catch
         {
@@ -7685,7 +7711,19 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         }
 
         ClearAdmissionFlushRequestUnderLock(pd);
+        // Already zero for an enqueued batch. A rejected batch is failed before the gate is
+        // released, and its callbacks must not still see its records as pending.
+        ClearRotatingBacklog(pd);
         return true;
+    }
+
+    /// <summary>
+    /// The detached batch is enqueued or about to fail. Only the rotation gate's owner calls this.
+    /// </summary>
+    private static void ClearRotatingBacklog(PartitionDeque pd)
+    {
+        pd.RotatingRecordCount = 0;
+        pd.RotatingBytes = 0;
     }
 
     /// <summary>
@@ -7716,6 +7754,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     private void EnqueueCompletedBatchUnderLock(PartitionDeque pd, ReadyBatch readyBatch)
     {
         OnBatchEntersPipeline(pd, readyBatch);
+        ClearRotatingBacklog(pd);
         pd.AddLast(readyBatch);
         ProducerDebugCounters.RecordBatchQueuedToReady();
     }
@@ -7742,6 +7781,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return;
         }
 
+        // Already zero unless the detached batch failed instead of being enqueued.
+        ClearRotatingBacklog(pd);
         Volatile.Write(ref pd.RotationInProgress, false);
         Interlocked.Decrement(ref _rotatingPartitionCount);
     }
@@ -8091,6 +8132,107 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// reservations were orphaned (a refund leak), not that the network is slow.
     /// </summary>
     internal long InFlightBatchCount => Volatile.Read(ref _inFlightBatchCount);
+
+    /// <summary>
+    /// Records appended and not yet delivered or failed. Computed on demand from the open batches
+    /// and the per-batch undelivered count, so appends pay nothing for it; costs one short lock per
+    /// partition. Open batches are read first: a batch sealed meanwhile is counted twice for that
+    /// one reading, never missed, so zero means that nothing appended before the call is pending.
+    /// </summary>
+    internal long GetPendingRecordCount()
+    {
+        long openRecords = 0;
+        foreach (KeyValuePair<TopicPartition, PartitionDeque> entry in _partitionDeques)
+        {
+            openRecords += ReadOpenBacklog(entry.Value).Records;
+        }
+
+        return openRecords + Volatile.Read(ref _undeliveredRecordCount);
+    }
+
+    /// <summary>
+    /// Backlog of every partition the producer currently tracks, for the per-partition gauges.
+    /// Runs when metrics are collected: copies the in-flight list under its lock and aggregates
+    /// outside it.
+    /// </summary>
+    internal Dictionary<TopicPartition, ProducerPartitionBacklog> GetPartitionBacklogs()
+    {
+        var backlogs = new Dictionary<TopicPartition, ProducerPartitionBacklog>();
+        foreach (KeyValuePair<TopicPartition, PartitionDeque> entry in _partitionDeques)
+        {
+            (int records, int bytes) = ReadOpenBacklog(entry.Value);
+            backlogs[entry.Key] = new ProducerPartitionBacklog(records, bytes, InFlightRecords: 0);
+        }
+
+        // Sized before the lock, with room for batches sealed meanwhile.
+        var sealedBatches = new List<SealedBatchBacklog>((int)InFlightBatchCount + 64);
+        CopySealedBacklog(sealedBatches);
+        foreach (SealedBatchBacklog batch in sealedBatches)
+        {
+            backlogs.TryGetValue(batch.TopicPartition, out ProducerPartitionBacklog backlog);
+            backlogs[batch.TopicPartition] = batch.AwaitingResponse
+                ? new ProducerPartitionBacklog(
+                    backlog.QueuedRecords, backlog.QueuedBytes, backlog.InFlightRecords + batch.Records)
+                : new ProducerPartitionBacklog(
+                    backlog.QueuedRecords + batch.Records, backlog.QueuedBytes + batch.Bytes, backlog.InFlightRecords);
+        }
+
+        return backlogs;
+    }
+
+    /// <summary>Topic partitions the producer currently tracks. Metric collection only.</summary>
+    internal IEnumerable<TopicPartition> GetTrackedPartitions()
+    {
+        foreach (KeyValuePair<TopicPartition, PartitionDeque> entry in _partitionDeques)
+        {
+            yield return entry.Key;
+        }
+    }
+
+    private static (int Records, int Bytes) ReadOpenBacklog(PartitionDeque pd)
+    {
+        using var guard = new SpinLockGuard(ref pd.Lock);
+        int records = pd.RotatingRecordCount;
+        int bytes = pd.RotatingBytes;
+        if (pd.CurrentBatch is { } currentBatch)
+        {
+            records += currentBatch.RecordCount;
+            bytes += currentBatch.EstimatedSize;
+        }
+
+        return (records, bytes);
+    }
+
+    private void CopySealedBacklog(List<SealedBatchBacklog> target)
+    {
+        bool lockTaken = false;
+        try
+        {
+            _inFlightBatchLock.Enter(ref lockTaken);
+
+            for (ReadyBatch? current = _inFlightBatchHead; current is not null; current = current.InFlightNext)
+            {
+                // A delivered or failed batch stays linked until its cleanup finishes.
+                if (Volatile.Read(ref current.DeliveryAccountingArmed) == 0)
+                {
+                    continue;
+                }
+
+                target.Add(new SealedBatchBacklog(
+                    current.TopicPartition, current.RecordCount, current.DataSize, current.AwaitingResponse));
+            }
+        }
+        finally
+        {
+            if (lockTaken)
+            {
+                _inFlightBatchLock.Exit();
+            }
+        }
+    }
+
+    private readonly record struct SealedBatchBacklog(
+        TopicPartition TopicPartition, int Records, int Bytes, bool AwaitingResponse);
 
     /// <summary>Open (not yet sealed) batches. See <see cref="InFlightBatchCount"/>.</summary>
     internal int UnsealedBatchCount => Volatile.Read(ref _unsealedBatchCount);
@@ -8938,7 +9080,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         }
 
         batch.DeliveryAccountingArmed = 1;
-        Interlocked.Increment(ref _undeliveredBatchCount);
+        Interlocked.Add(ref _undeliveredRecordCount, batch.RecordCount);
         // Links the batch and counts it in _inFlightBatchCount in one critical section.
         InFlightBatchListAdd(batch, replaces);
         AfterBatchCountedInFlightForTest?.Invoke();
@@ -8946,22 +9088,23 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
     /// <summary>
     /// Marks a pipeline batch's delivery as complete for the app-limited bypass gate
-    /// (#2510). Idempotent per flight: only the call that disarms
+    /// (#2510) and the pending record count (#4713). Idempotent per flight: only the call that disarms
     /// <see cref="ReadyBatch.DeliveryAccountingArmed"/> decrements, and batches that never
     /// entered the pipeline are unarmed no-ops. The sender calls this immediately before
     /// CompleteSend on the ack path so a serial awaited caller's next append sees zero
-    /// undelivered batches; OnBatchExitsPipeline calls it as the fallback covering every
-    /// failure, purge, sweep, and dispose path.
+    /// undelivered records, and <see cref="ReportBatchFailure"/> calls it before failed records
+    /// complete; OnBatchExitsPipeline calls it as the fallback covering every other path.
     /// </summary>
     internal void MarkBatchDeliveryComplete(ReadyBatch batch)
     {
+        int recordCount = batch.RecordCount;
         if (Interlocked.Exchange(ref batch.DeliveryAccountingArmed, 0) != 1)
         {
             return;
         }
 
-        long count = Interlocked.Decrement(ref _undeliveredBatchCount);
-        Debug.Assert(count >= 0, $"Undelivered batch count went negative ({count}) — mismatched enter/complete accounting");
+        long count = Interlocked.Add(ref _undeliveredRecordCount, -recordCount);
+        Debug.Assert(count >= 0, $"Undelivered record count went negative ({count}) — mismatched enter/complete accounting");
     }
 
     /// <summary>
@@ -8980,8 +9123,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return false;
         }
 
-        // Fallback for paths that never reached the sender's pre-CompleteSend call
-        // (failures, purge, sweeps, dispose). No-op when already marked.
+        // Fallback for paths that neither delivered nor failed the records (for example a split
+        // source, whose children now carry them). No-op when already marked.
         MarkBatchDeliveryComplete(batch);
 
         if (Interlocked.Exchange(ref batch.UnackedBudget, null) is { } unackedBudget)
@@ -11368,6 +11511,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             {
                 bool waitForAppend = false;
                 bool appendWaitTimedOut = false;
+                PartitionBatch? openBatch = null;
+                List<ReadyBatch>? sealedBatches = null;
 
                 {
                     using var guard = new SpinLockGuard(ref pd.Lock);
@@ -11381,43 +11526,26 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
                     if (!waitForAppend)
                     {
-                        if (appendWaitTimedOut)
+                        // After a timed-out wait, the appender may still write to the open batch.
+                        if (!appendWaitTimedOut && pd.CurrentBatch is { } current)
                         {
-                            DrainReadyBatchesForDisposeUnderLock(pd, disposedException);
+                            openBatch = current;
+                            pd.CurrentBatch = null;
+                            ClearLingerPartitionTracking(pd);
+                            ClearAdmissionFlushRequestUnderLock(pd);
+                            Interlocked.Decrement(ref _unsealedBatchCount);
                         }
-                        else
-                        {
-                            // Fail current unsealed batch
-                            if (pd.CurrentBatch is { } current)
-                            {
-                                pd.CurrentBatch = null;
-                                ClearLingerPartitionTracking(pd);
-                                ClearAdmissionFlushRequestUnderLock(pd);
-                                Interlocked.Decrement(ref _unsealedBatchCount);
 
-                                if (TryCompleteDetachedBatchForCleanup(
-                                    current,
-                                    out ReadyBatch? readyBatch,
-                                    out int bytesToRelease))
-                                {
-                                    if (readyBatch is not null)
-                                    {
-                                        readyBatch.Fail(disposedException);
-                                        ReleaseUntrackedBudget(readyBatch);
-                                        ReleaseBatchMemory(readyBatch);
-                                    }
-
-                                    if (bytesToRelease > 0)
-                                    {
-                                        ReleaseMemory(bytesToRelease);
-                                    }
-                                }
-                            }
-
-                            DrainReadyBatchesForDisposeUnderLock(pd, disposedException);
-                        }
+                        sealedBatches = DetachSealedBatchesUnderLock(pd);
                     }
                 }
+
+                if (openBatch is not null)
+                {
+                    FailOpenBatchForDispose(openBatch, disposedException);
+                }
+
+                FailSealedBatchesForDispose(sealedBatches, disposedException);
 
                 if (waitForAppend)
                 {
@@ -11458,10 +11586,13 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         foreach (KeyValuePair<TopicPartition, PartitionDeque> kvp in _partitionDeques)
         {
             PartitionDeque pd = kvp.Value;
+            List<ReadyBatch>? sealedBatches;
             {
                 using var guard = new SpinLockGuard(ref pd.Lock);
-                DrainReadyBatchesForDisposeUnderLock(pd, disposedException);
+                sealedBatches = DetachSealedBatchesUnderLock(pd);
             }
+
+            FailSealedBatchesForDispose(sealedBatches, disposedException);
         }
 
         // Signal wakeup so the sender loop can exit if still waiting
@@ -11492,11 +11623,55 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         return Stopwatch.GetTimestamp() - startTicks >= s_disposeAppendInProgressWaitTicks;
     }
 
-    private void DrainReadyBatchesForDisposeUnderLock(PartitionDeque pd, Exception disposedException)
+    private static List<ReadyBatch>? DetachSealedBatchesUnderLock(PartitionDeque pd)
     {
+        List<ReadyBatch>? batches = null;
         while (pd.Count > 0)
         {
-            ReadyBatch batch = pd.PollFirst()!;
+            batches ??= new List<ReadyBatch>();
+            batches.Add(pd.PollFirst()!);
+        }
+
+        return batches;
+    }
+
+    /// <summary>
+    /// Fails an open batch that disposal detached. Runs delivery callbacks inline, so it must not be
+    /// called under pd.Lock: a callback that reads the client status takes that lock.
+    /// </summary>
+    private void FailOpenBatchForDispose(PartitionBatch openBatch, Exception disposedException)
+    {
+        if (!TryCompleteDetachedBatchForCleanup(openBatch, out ReadyBatch? readyBatch, out int bytesToRelease))
+        {
+            return;
+        }
+
+        if (readyBatch is not null)
+        {
+            readyBatch.Fail(disposedException);
+            ReleaseUntrackedBudget(readyBatch);
+            ReleaseBatchMemory(readyBatch);
+        }
+
+        if (bytesToRelease > 0)
+        {
+            ReleaseMemory(bytesToRelease);
+        }
+    }
+
+    /// <summary>
+    /// Fails sealed batches that disposal detached. Must not be called under pd.Lock, for the same
+    /// reason as <see cref="FailOpenBatchForDispose"/>.
+    /// </summary>
+    private void FailSealedBatchesForDispose(List<ReadyBatch>? batches, Exception disposedException)
+    {
+        if (batches is null)
+        {
+            return;
+        }
+
+        foreach (ReadyBatch batch in batches)
+        {
             batch.Fail(disposedException);
             ReleaseBatchMemory(batch);
             OnBatchExitsPipeline(batch);
@@ -13749,9 +13924,9 @@ internal sealed class ReadyBatch
     internal int UnackedBudgetPipelineTracked;
 
     /// <summary>
-    /// 1 while this flight is counted in the accumulator's undelivered-batch count
+    /// 1 while this flight is counted in the accumulator's undelivered-record count
     /// (app-limited bypass gate, #2510). Armed by OnBatchEntersPipeline; the first
-    /// MarkBatchDeliveryComplete call (sender pre-CompleteSend, or the
+    /// MarkBatchDeliveryComplete call (sender pre-CompleteSend, ReportBatchFailure, or the
     /// OnBatchExitsPipeline fallback) disarms it and decrements. Batches that never
     /// entered the pipeline (e.g. test harnesses enqueueing straight into a sender)
     /// stay at 0, so completion marking is a no-op for them.
@@ -13766,6 +13941,23 @@ internal sealed class ReadyBatch
     /// Set and read under the partition lock; cleared in <see cref="Reset"/>.
     /// </summary>
     internal bool IsFailingAfterQueueRemoval;
+
+    /// <summary>
+    /// True while a produce request with this batch is written and unanswered. Cleared when the
+    /// batch goes back to wait for a retry. Read by the per-partition gauges only (#4713).
+    /// </summary>
+    internal bool AwaitingResponse
+    {
+        get
+        {
+            return Volatile.Read(ref _awaitingResponse);
+        }
+        set
+        {
+            Volatile.Write(ref _awaitingResponse, value);
+        }
+    }
+    private bool _awaitingResponse;
 
     // Intrusive linked list pointers for RecordAccumulator._inFlightBatchList.
     // Using embedded pointers eliminates per-batch ConcurrentDictionary.Node allocations
@@ -14589,6 +14781,7 @@ internal sealed class ReadyBatch
         InFlightNext = null;
         InFlightLinked = false;
         IsFailingAfterQueueRemoval = false;
+        AwaitingResponse = false;
         // NOTE: _memoryReleased is NOT reset here — it stays complete while in pool,
         // so stale references calling TrySetMemoryReleased() return false (safe no-op).
         // Cleared in Initialize() at the start of the next lifecycle.

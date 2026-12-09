@@ -424,6 +424,31 @@ public class RecordAccumulatorTests
     }
 
     [Test]
+    public async Task Seal_CompleteFailure_RecordsAreNotPendingInTheirDeliveryCallback()
+    {
+        await using var accumulator = new RecordAccumulator(CreateTestOptions());
+        var topicPartition = new TopicPartition("test-topic", 0);
+        long pendingInCallback = -1;
+        await Assert.That(await accumulator.AppendAsync(
+            topicPartition.Topic,
+            topicPartition.Partition,
+            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            PooledMemory.Null,
+            PooledMemory.Null,
+            headers: null,
+            headerCount: 0,
+            completionSource: null,
+            callback: (_, _) => pendingInCallback = accumulator.GetPendingRecordCount(),
+            CancellationToken.None)).IsTrue();
+        PoisonBatchArena(GetCurrentPartitionBatch(accumulator, topicPartition));
+
+        await Assert.That(async () => await AccumulatorTestHelpers.SealAllAsync(accumulator))
+            .Throws<NullReferenceException>();
+
+        await Assert.That(pendingInCallback).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task Purge_Queue_WaitsForInProgressSpanAppendBeforeReturningCurrentBatch()
     {
         ProducerOptions options = CreateTestOptions();

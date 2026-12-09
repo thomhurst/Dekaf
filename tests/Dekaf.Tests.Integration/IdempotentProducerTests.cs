@@ -1,5 +1,6 @@
 using Dekaf.Consumer;
 using Dekaf.Producer;
+using Dekaf.Protocol;
 
 namespace Dekaf.Tests.Integration;
 
@@ -213,6 +214,7 @@ public sealed class IdempotentProducerTests(KafkaTestContainer kafka) : KafkaInt
         {
             await kafkaProducer.BumpEpochForRecoveryAsync(
                 kafkaProducer.RecordAccumulator.ProducerEpoch,
+                ErrorCode.OutOfOrderSequenceNumber,
                 CancellationToken.None).ConfigureAwait(false);
         }
 

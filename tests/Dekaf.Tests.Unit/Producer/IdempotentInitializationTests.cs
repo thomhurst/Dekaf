@@ -638,7 +638,7 @@ public sealed class IdempotentInitializationTests
         accumulator.GetAndIncrementSequence(s_tp0, 10);
         accumulator.GetAndIncrementSequence(s_tp1, 20);
 
-        ValueTask<ProducerIdAndEpoch> bump = harness.Producer.BumpEpochForRecoveryAsync(7, cancellationToken);
+        ValueTask<ProducerIdAndEpoch> bump = harness.Producer.BumpEpochForRecoveryAsync(7, ErrorCode.OutOfOrderSequenceNumber, cancellationToken);
 
         await Assert.That(bump.IsCompletedSuccessfully).IsTrue();
         ProducerIdAndEpoch state = await bump;
@@ -666,10 +666,10 @@ public sealed class IdempotentInitializationTests
         RecordAccumulator accumulator = harness.Producer.RecordAccumulator;
         accumulator.GetAndIncrementSequence(s_tp0, 10);
         accumulator.GetAndIncrementSequence(s_tp1, 20);
-        ProducerIdAndEpoch first = await harness.Producer.BumpEpochForRecoveryAsync(7, cancellationToken);
+        ProducerIdAndEpoch first = await harness.Producer.BumpEpochForRecoveryAsync(7, ErrorCode.OutOfOrderSequenceNumber, cancellationToken);
         await Assert.That(accumulator.GetAndIncrementSequence(s_tp0, 3, first, out _)).IsEqualTo(0);
 
-        ValueTask<ProducerIdAndEpoch> second = harness.Producer.BumpEpochForRecoveryAsync(7, cancellationToken);
+        ValueTask<ProducerIdAndEpoch> second = harness.Producer.BumpEpochForRecoveryAsync(7, ErrorCode.OutOfOrderSequenceNumber, cancellationToken);
 
         await Assert.That(second.IsCompletedSuccessfully).IsTrue();
         ProducerIdAndEpoch state = await second;
@@ -696,12 +696,12 @@ public sealed class IdempotentInitializationTests
         accumulator.GetAndIncrementSequence(s_tp0, 10);
         accumulator.GetAndIncrementSequence(s_tp1, 20);
         harness.Send = (_, _) => ValueTask.FromResult(ReplacementProducerId());
-        ProducerIdAndEpoch replaced = await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken);
+        ProducerIdAndEpoch replaced = await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, ErrorCode.OutOfOrderSequenceNumber, cancellationToken);
         // Partitions restart lazily under the replacement ID, on their first send under it.
         await Assert.That(accumulator.GetAndIncrementSequence(s_tp1, 3, replaced, out bool restarted)).IsEqualTo(0);
         await Assert.That(restarted).IsTrue();
 
-        ProducerIdAndEpoch state = await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken);
+        ProducerIdAndEpoch state = await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, ErrorCode.OutOfOrderSequenceNumber, cancellationToken);
 
         await Assert.That(state).IsSameReferenceAs(replaced);
         await Assert.That(state.ProducerId).IsEqualTo(5678L);
@@ -724,7 +724,7 @@ public sealed class IdempotentInitializationTests
         accumulator.GetAndIncrementSequence(s_tp1, 20);
         harness.Send = (_, _) => ValueTask.FromResult(ReplacementProducerId());
 
-        ProducerIdAndEpoch state = await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken);
+        ProducerIdAndEpoch state = await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, ErrorCode.OutOfOrderSequenceNumber, cancellationToken);
 
         await Assert.That(state.ProducerId).IsEqualTo(5678L);
         await Assert.That(state.Epoch).IsEqualTo((short)0);
@@ -758,9 +758,9 @@ public sealed class IdempotentInitializationTests
             return ReplacementProducerId();
         };
 
-        Task<ProducerIdAndEpoch> first = harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken).AsTask();
+        Task<ProducerIdAndEpoch> first = harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, ErrorCode.OutOfOrderSequenceNumber, cancellationToken).AsTask();
         await started.Task.WaitAsync(cancellationToken);
-        Task<ProducerIdAndEpoch> second = harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken).AsTask();
+        Task<ProducerIdAndEpoch> second = harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, ErrorCode.OutOfOrderSequenceNumber, cancellationToken).AsTask();
         release.SetResult();
         ProducerIdAndEpoch[] states = await Task.WhenAll(first, second);
 
@@ -780,9 +780,9 @@ public sealed class IdempotentInitializationTests
         await harness.Producer.InitializeAsync(cancellationToken);
         await ExhaustEpochSpaceAsync(harness, cancellationToken);
         harness.Send = (_, _) => ValueTask.FromResult(ReplacementProducerId());
-        await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken);
+        await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, ErrorCode.OutOfOrderSequenceNumber, cancellationToken);
 
-        ProducerIdAndEpoch state = await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken);
+        ProducerIdAndEpoch state = await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, ErrorCode.OutOfOrderSequenceNumber, cancellationToken);
 
         await Assert.That(state.ProducerId).IsEqualTo(5678L);
         await Assert.That(state.Epoch).IsEqualTo((short)0);
@@ -800,7 +800,7 @@ public sealed class IdempotentInitializationTests
         harness.Send = (_, _) => ValueTask.FromResult(new InitProducerIdResponse { ErrorCode = ErrorCode.ClusterAuthorizationFailed });
 
         KafkaException? exception = await Assert.That(async () =>
-                await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken))
+                await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, ErrorCode.OutOfOrderSequenceNumber, cancellationToken))
             .Throws<KafkaException>();
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.ClusterAuthorizationFailed);
@@ -809,7 +809,7 @@ public sealed class IdempotentInitializationTests
         await Assert.That(accumulator.GetAndIncrementSequence(s_tp0, 1)).IsEqualTo(10);
 
         harness.Send = (_, _) => ValueTask.FromResult(ReplacementProducerId());
-        ProducerIdAndEpoch state = await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken);
+        ProducerIdAndEpoch state = await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, ErrorCode.OutOfOrderSequenceNumber, cancellationToken);
         await Assert.That(state.ProducerId).IsEqualTo(5678L);
         await Assert.That(accumulator.ProducerEpoch).IsEqualTo((short)0);
         await Assert.That(harness.Requests.Count).IsEqualTo(3);
@@ -837,7 +837,7 @@ public sealed class IdempotentInitializationTests
         RecordAccumulator accumulator = harness.Producer.RecordAccumulator;
         while (accumulator.ProducerEpoch < short.MaxValue)
         {
-            ValueTask<ProducerIdAndEpoch> bump = harness.Producer.BumpEpochForRecoveryAsync(accumulator.ProducerEpoch, cancellationToken);
+            ValueTask<ProducerIdAndEpoch> bump = harness.Producer.BumpEpochForRecoveryAsync(accumulator.ProducerEpoch, ErrorCode.OutOfOrderSequenceNumber, cancellationToken);
             await Assert.That(bump.IsCompletedSuccessfully).IsTrue();
             await bump;
         }

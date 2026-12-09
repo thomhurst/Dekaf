@@ -177,7 +177,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     // producer ID is replaced because its epoch space is exhausted. _getProducerState returns the
     // producer ID/epoch as one snapshot so stale-batch re-stamping never pairs the ID of one
     // producer session with the epoch of another.
-    private readonly Func<short, CancellationToken, ValueTask<ProducerIdAndEpoch>>? _bumpEpoch;
+    private readonly Func<short, ErrorCode, CancellationToken, ValueTask<ProducerIdAndEpoch>>? _bumpEpoch;
     private readonly Func<ProducerIdAndEpoch>? _getProducerState;
     private readonly ILogger _logger;
     private readonly Action<int>? _onBrokerThrottle;
@@ -975,6 +975,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     // between concurrent response handlers. Value is the stale epoch (-1 = no bump needed).
     private int _epochBumpRequestedForEpoch = -1;
 
+    // Broker error that made the pending epoch bump request. Send loop only.
+    private ErrorCode _epochBumpReason;
+
     // Partitions that triggered OOSN/InvalidProducerEpoch and need sequence reset
     // during the next epoch bump (Java-style per-partition reset, KIP-360).
     // Single-threaded send loop — no locks needed.
@@ -1211,7 +1214,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         Func<bool> isTransactional,
         Func<ReadyBatch[], int, Action<Exception?>, HashSet<TopicPartition>, HashSet<TopicPartition>,
             TransactionPartitionEnrollmentResult>? tryEnsurePartitionsInTransaction,
-        Func<short, CancellationToken, ValueTask<ProducerIdAndEpoch>>? bumpEpoch,
+        Func<short, ErrorCode, CancellationToken, ValueTask<ProducerIdAndEpoch>>? bumpEpoch,
         Func<ProducerIdAndEpoch>? getProducerState,
         Action<ReadyBatch, int>? rerouteBatch,
         Action<TopicPartition, long, DateTimeOffset, int, Exception?>? onAcknowledgement,
@@ -1848,7 +1851,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         // max.block.ms; the loop waits for it no longer than the earliest
                         // delivery deadline it owns, or delivery.timeout.ms would be overrun
                         // by up to max.block.ms for every batch of this broker.
-                        ValueTask<ProducerIdAndEpoch> bump = _bumpEpoch((short)staleEpoch, cancellationToken);
+                        ValueTask<ProducerIdAndEpoch> bump = _bumpEpoch(
+                            (short)staleEpoch, _epochBumpReason, cancellationToken);
                         if (bump.IsCompleted)
                         {
                             await bump.ConfigureAwait(false);
@@ -5157,8 +5161,11 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 batch.RecordBatch.BaseSequence);
 
             // Signal the send loop to bump the epoch
-            Interlocked.CompareExchange(ref _epochBumpRequestedForEpoch,
-                (int)batch.RecordBatch.ProducerEpoch, -1);
+            if (Interlocked.CompareExchange(ref _epochBumpRequestedForEpoch,
+                (int)batch.RecordBatch.ProducerEpoch, -1) == -1)
+            {
+                _epochBumpReason = errorCode;
+            }
 
             // Complete inflight entry — will be re-registered after epoch bump
             try
@@ -5223,6 +5230,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         // in forward order, each response's retry must go AFTER earlier responses'
         // retries for the same partition to preserve FIFO ordering.
         batch.IsRetry = true;
+        batch.AwaitingResponse = false;
         batch.AppendDiag('H'); // HandleRetriableBatch → carry-over
         carryOver.AddAfterRetries(new BatchReference(batch, generation));
     }
@@ -5683,6 +5691,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     }
 
                     _accumulator.ReleaseBatchMemory(batch);
+                    batch.AwaitingResponse = true;
                     // EncodedSize is unavailable for some synthetic/test batches. DataSize
                     // is a conservative fallback and deliberately overestimates compression.
                     encodedBytes += Math.Max(batch.EncodedSize, batch.DataSize);
@@ -5896,6 +5905,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     continue;
                 }
 
+                batch.AwaitingResponse = false;
                 batch.AppendDiag('Z'); // Diagnostic: send failed, entering retry/fail path
                 try
                 {
@@ -7072,6 +7082,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             }
 
             batch.IsRetry = true;
+            batch.AwaitingResponse = false;
             batch.AppendDiag('Y');
             return batch.IsCurrentIncarnation(expectedGeneration);
         }

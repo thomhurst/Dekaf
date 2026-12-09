@@ -245,6 +245,8 @@ Dekaf.Diagnostics.IKafkaClientIdentity.ClusterId.get -> string?
 Dekaf.Diagnostics.IKafkaClientInstanceIdentity
 Dekaf.Diagnostics.IKafkaClientInstanceIdentity.ClientInstanceId.get -> System.Guid?
 Dekaf.Diagnostics.ProducerBacklogStatus.IsAtCapacity.get -> bool
+Dekaf.Diagnostics.ProducerBacklogStatus.PendingRecordCount.get -> long
+Dekaf.Diagnostics.ProducerBacklogStatus.PendingRecordCount.init -> void
 Dekaf.Diagnostics.BrokerConnectionStatus.BrokerId.get -> int
 Dekaf.Diagnostics.BrokerConnectionStatus.Host.get -> string!
 Dekaf.Diagnostics.BrokerConnectionStatus.BrokerId.init -> void

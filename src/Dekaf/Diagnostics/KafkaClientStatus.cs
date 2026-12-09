@@ -218,6 +218,16 @@ public readonly record struct ProducerBacklogStatus(
     long InFlightBatchCount,
     long BufferPressureEventCount)
 {
+    /// <summary>
+    /// Number of records buffered or in flight, not yet delivered or failed. Records whose
+    /// produce call still waits for metadata or buffer space are not included. A batch that is
+    /// sealed while the snapshot is taken can be counted twice.
+    /// </summary>
+    public long PendingRecordCount
+    {
+        get; init;
+    }
+
     /// <summary>Current buffer utilization. Values above 1 are possible while limits shrink.</summary>
     public double BufferUtilization => BufferCapacityBytes == 0
         ? 0
