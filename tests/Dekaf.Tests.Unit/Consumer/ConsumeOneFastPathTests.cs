@@ -937,6 +937,28 @@ public sealed partial class ConsumeOneFastPathTests
     }
 
     [Test]
+    public async Task ConsumeOneAsync_AfterPrefetchStopsOnAnError_RethrowsItAsFatalOnEveryCall()
+    {
+        // The prefetch loop never restarts, so the consumer is unusable until it is recreated:
+        // the error it stopped on reports IsFatal (#4799).
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(queuedMinMessages: 2);
+        SetPrefetchStarted(consumer);
+        AssignTestPartition(consumer);
+        var error = new AuthenticationException(ErrorCode.SaslAuthenticationFailed, "bad credentials");
+        await Assert.That(error.IsFatal).IsFalse();
+
+        KafkaConsumer<string, string>.CompletePrefetchBuffer(GetPrefetchBuffer(consumer), error);
+
+        for (int i = 0; i < 2; i++)
+        {
+            AuthenticationException? thrown = await Assert.ThrowsAsync<AuthenticationException>(
+                async () => await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None));
+            await Assert.That(thrown).IsSameReferenceAs(error);
+            await Assert.That(thrown!.IsFatal).IsTrue();
+        }
+    }
+
+    [Test]
     public async Task Seek_WithPendingFetches_RemovesOnlySeekedPartition()
     {
         var seekedPartition = new TopicPartition(Topic, Partition);

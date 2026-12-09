@@ -11,6 +11,7 @@ namespace Dekaf.Errors;
 public class KafkaException : Exception
 {
     private readonly bool? _isRetriableOverride;
+    private bool _isFatal;
 
     /// <summary>
     /// Creates a new KafkaException.
@@ -92,6 +93,41 @@ public class KafkaException : Exception
     /// Whether this exception is retriable.
     /// </summary>
     public bool IsRetriable => _isRetriableOverride ?? ErrorCode?.IsRetriable() ?? false;
+
+    /// <summary>
+    /// Whether the client instance that threw this exception can no longer recover by itself:
+    /// every later call on it fails too, so dispose it and create a new one. This is the
+    /// equivalent of Confluent.Kafka's <c>Error.IsFatal</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// This is a different question from <see cref="IsRetriable"/>. A non-retriable error, such as
+    /// a record that is too large or a topic the client is not authorized for, fails only that
+    /// call: the instance stays usable and the next call can succeed. Recreate the instance only
+    /// when <see cref="IsFatal"/> is <see langword="true"/>.
+    /// </para>
+    /// <para>
+    /// It is <see langword="true"/> for every <see cref="FatalTransactionException"/>, for the
+    /// error that made a transactional producer fatal (a cluster authorization failure that a
+    /// produce call or a batch reports, or a commit, abort or producer ID request that was sent
+    /// and never answered within <c>max.block.ms</c>, for example), and for the exception a
+    /// consumer keeps rethrowing from every consume call after its background fetch stopped: an
+    /// authentication, TLS or authorization failure, a non-retriable fetch error, or repeated
+    /// fetch failures. A producer that is not transactional recovers from every error by itself,
+    /// so none of its exceptions is fatal.
+    /// </para>
+    /// </remarks>
+    public bool IsFatal => Volatile.Read(ref _isFatal);
+
+    /// <summary>
+    /// Marks this exception as one that leaves the client instance unusable
+    /// (<see cref="IsFatal"/>). The flag lives on the instance, so call this only on an exception
+    /// created for this failure of this client, never on a shared or cached one.
+    /// </summary>
+    internal void MarkFatal()
+    {
+        Volatile.Write(ref _isFatal, true);
+    }
 
     /// <summary>
     /// Creates the most specific exception type for a Kafka error code:
@@ -631,29 +667,35 @@ public sealed class AbortableTransactionException : TransactionException
 /// <summary>
 /// Exception thrown when a transactional operation fails with a fatal error, such as the
 /// producer being fenced. The producer is irrecoverably broken and must be closed; create a
-/// new producer instance to continue producing transactionally.
+/// new producer instance to continue producing transactionally. <see cref="KafkaException.IsFatal"/>
+/// is always <see langword="true"/>.
 /// </summary>
 public sealed class FatalTransactionException : TransactionException
 {
     public FatalTransactionException() : base()
     {
+        MarkFatal();
     }
 
     public FatalTransactionException(string message) : base(message)
     {
+        MarkFatal();
     }
 
     public FatalTransactionException(string message, Exception innerException) : base(message, innerException)
     {
+        MarkFatal();
     }
 
     public FatalTransactionException(ErrorCode errorCode, string message) : base(errorCode, message)
     {
+        MarkFatal();
     }
 
     internal FatalTransactionException(ErrorCode errorCode, string message, Exception innerException)
         : base(errorCode, message, innerException)
     {
+        MarkFatal();
     }
 }
 

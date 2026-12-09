@@ -206,6 +206,11 @@ catch (ConsumeException ex)
 }
 ```
 
+When a consume call throws a `KafkaException` whose `IsFatal` is `true`, the consumer has stopped
+fetching for good, after an authentication, authorization or other non-retriable fetch failure,
+and every later consume call throws the same error. Dispose the consumer and create a new one.
+Any other error leaves the consumer usable.
+
 :::caution Catching an exception still acknowledges the message
 Dekaf's default is at-least-once: a message that makes your handler **throw out of the loop**
 is not committed and is redelivered after a restart or rebalance. But the loop cannot see

@@ -6303,8 +6303,26 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 completionError = drainError;
             }
 
-            _prefetchBuffer.Complete(completionError);
+            CompletePrefetchBuffer(_prefetchBuffer, completionError);
         }
+    }
+
+    /// <summary>
+    /// Ends the prefetch buffer when the prefetch loop exits. The loop never restarts
+    /// (<see cref="StartPrefetch"/>), so the error it stopped on is rethrown by every later consume
+    /// call until the consumer is disposed: it is marked <see cref="KafkaException.IsFatal"/>,
+    /// which tells the application to recreate the consumer. Every error that stops the loop is a
+    /// <see cref="KafkaException"/> (<see cref="IsFatalPrefetchError"/>, or the consecutive-error
+    /// wrapper).
+    /// </summary>
+    internal static void CompletePrefetchBuffer(MpscFetchBuffer buffer, Exception? completionError)
+    {
+        if (completionError is KafkaException kafkaException)
+        {
+            kafkaException.MarkFatal();
+        }
+
+        buffer.Complete(completionError);
     }
 
     private async ValueTask<bool> WaitForConnectionRoutingTransitionAsync()

@@ -1217,12 +1217,15 @@ public sealed class TransactionalProduceFaultTests
         }
 
         ITransaction<string, string> transaction = producer.BeginTransaction();
-        producer.OnProduceFailedBeforeAppend(new ProduceException("Topic not found"), endedGeneration);
+        var endedFailure = new ProduceException("Topic not found");
+        producer.OnProduceFailedBeforeAppend(endedFailure, endedGeneration);
         await Assert.That(producer._transactionState).IsEqualTo(TransactionState.InTransaction);
+        await Assert.That(endedFailure.IsFatal).IsFalse();
 
-        producer.OnProduceFailedBeforeAppend(
-            KafkaException.FromErrorCode(ErrorCode.ClusterAuthorizationFailed, "denied"),
-            producer.TransactionHandleGeneration);
+        // The caller rethrows the original exception, so it must tell them to recreate the producer.
+        KafkaException clusterAuthorization = KafkaException.FromErrorCode(ErrorCode.ClusterAuthorizationFailed, "denied");
+        producer.OnProduceFailedBeforeAppend(clusterAuthorization, producer.TransactionHandleGeneration);
+        await Assert.That(clusterAuthorization.IsFatal).IsTrue();
         await Assert.That(async () => await transaction.CommitAsync(cancellationToken))
             .Throws<FatalTransactionException>();
     }
@@ -1252,6 +1255,8 @@ public sealed class TransactionalProduceFaultTests
         producer.OnProduceFailedBeforeAppend(fatalFirst ? abortable : fatal, generation);
 
         await Assert.That(producer._transactionState).IsEqualTo(TransactionState.FatalError);
+        await Assert.That(fatal.IsFatal).IsTrue();
+        await Assert.That(abortable.IsFatal).IsFalse();
         FatalTransactionException? exception = await Assert.That(async () => await transaction.AbortAsync(cancellationToken))
             .Throws<FatalTransactionException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.ClusterAuthorizationFailed);

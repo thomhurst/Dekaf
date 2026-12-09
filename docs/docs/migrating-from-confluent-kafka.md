@@ -90,7 +90,7 @@ important ones with code.
 | `ProduceAsync` | `ProduceAsync` | Dekaf returns `ValueTask<RecordMetadata>` |
 | `Produce` with delivery handler | `FireAsync` with delivery handler | Awaiting `FireAsync` waits for local enqueue/backpressure, not broker delivery |
 | `Flush` before `Dispose` | `FlushAsync` (optional) | `DisposeAsync` flushes pending messages; use `FlushAsync` only for an explicit checkpoint |
-| `ProduceException<TKey, TValue>`, `Error.IsFatal` | `ProduceException`, `KafkaException.IsRetriable` | All Dekaf exceptions derive from `KafkaException` in `Dekaf.Errors` |
+| `ProduceException<TKey, TValue>`, `Error.IsFatal` | `ProduceException`, `KafkaException.IsFatal` | All Dekaf exceptions derive from `KafkaException` in `Dekaf.Errors`. `IsFatal` means recreate the client; see [Fatal errors](#fatal-errors) |
 | `InitTransactions` / transaction methods | `InitTransactionsAsync` / `ITransaction<TKey, TValue>` | A Dekaf transaction owns produce, offset, commit, and abort operations |
 | `KafkaTxnRequiresAbortException` | `AbortableTransactionException` / `FatalTransactionException` | Abortable: abort, then retry in a new transaction. Fatal: the producer is fenced or unusable, so recreate it |
 | `Null` producer key | A nullable reference-type key passed as `null` | Dekaf detects null before serialization and writes a Kafka null key |
@@ -447,6 +447,27 @@ Where Confluent throws `KafkaTxnRequiresAbortException` or sets `Error.IsFatal`,
 one of two exceptions. `AbortableTransactionException` means this transaction is broken: abort
 it, open a new one, and retry. `FatalTransactionException` means the producer itself is done,
 because another instance fenced it, for example. Dispose it and create a new producer.
+
+### Fatal errors
+
+Where Confluent sets `Error.IsFatal`, check `KafkaException.IsFatal`. It is `true` only when the
+client instance can't recover by itself, so every later call fails too: dispose it and create a
+new one. Every `FatalTransactionException` is fatal, and so is the error that made a
+transactional producer fatal, such as a cluster authorization failure that a produce call or a
+batch reports, or a timeout after a commit, abort or producer ID request was sent and never
+answered. Outside transactions:
+
+- A producer is never fatal. When the broker rejects an idempotent producer's sequence or epoch,
+  the producer bumps its epoch (KIP-360), or gets a new producer ID once the epochs run out,
+  instead of failing. You never need to recreate a producer that isn't transactional.
+- A consumer stops fetching for good when a fetch fails with an authentication, TLS or
+  authorization error, another non-retriable error, or keeps failing. Every later consume call
+  then rethrows that error, with `IsFatal` set to `true`. An error that one partition reports,
+  or a failed group heartbeat, is not fatal: the consumer keeps going.
+
+Don't use `IsRetriable` for this decision. It only says whether retrying the same call can
+succeed: a record that is too large, or a topic the client isn't authorized for, is not
+retriable, but the client is fine and the next call can succeed.
 
 For consume-transform-produce, call `transaction.SendOffsetsToTransactionAsync` with the
 consumer's next offsets and its `ConsumerGroupMetadata`. A rebalance can run while you process
