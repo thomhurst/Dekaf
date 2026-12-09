@@ -582,14 +582,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             return;
         }
 
-        try
-        {
-            revocation.GetAwaiter().GetResult();
-        }
-        catch (OperationCanceledException)
-        {
-            // See AwaitPendingRebalanceCallbackAsync: the member has left the group regardless.
-        }
+        revocation.GetAwaiter().GetResult();
     }
 
     private void UnsubscribeCore()
@@ -1545,10 +1538,6 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         {
             // Revoke before the final commit so the listener can commit what it still owns.
             await StartListenerRevocation(closing: true, cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            // The listener's own cancellation does not fail close, as in KafkaConsumer.
         }
         catch (Exception ex)
         {
@@ -4477,7 +4466,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     }
 
     private async ValueTask RevokeListenerPartitionsAsync(
-        IRebalanceListener listener,
+        CompositeRebalanceListener listener,
         IEnumerable<TopicPartition> revoked,
         CancellationToken cancellationToken)
     {
@@ -4511,8 +4500,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     /// <see cref="OperationCanceledException"/> is ignored and does not stop consumption.
     /// </summary>
     private async ValueTask InvokeListenerAsync(
-        Func<IRebalanceListener, IEnumerable<TopicPartition>, CancellationToken, ValueTask> callback,
-        IRebalanceListener listener,
+        Func<CompositeRebalanceListener, IEnumerable<TopicPartition>, CancellationToken, ValueTask> callback,
+        CompositeRebalanceListener listener,
         IEnumerable<TopicPartition> partitions,
         CancellationToken cancellationToken,
         bool lost = false)
@@ -4645,7 +4634,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         return RevokeAsync(listener, revoked, lost, activeDelivery, cancellationToken);
 
         async ValueTask RevokeAsync(
-            IRebalanceListener listener,
+            CompositeRebalanceListener listener,
             TopicPartition[] revoked,
             bool lost,
             Task<RebalanceDeliveryOutcome>? activeDelivery,
@@ -4678,28 +4667,21 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 return;
             }
 
-            if (lost)
+            try
             {
                 await InvokeListenerAsync(
-                    static (listener, partitions, token) => listener.OnPartitionsLostAsync(partitions, token),
-                    listener, revoked, cancellationToken, lost: true).ConfigureAwait(false);
+                    lost
+                        ? static (listener, partitions, token) => listener.OnLeavingAsync(partitions, lost: true, token)
+                        : static (listener, partitions, token) => listener.OnLeavingAsync(partitions, lost: false, token),
+                    listener, revoked, cancellationToken, lost).ConfigureAwait(false);
             }
-            else
+            finally
             {
-                try
+                // Leaving the group never retries the callback, so its offsets must not stay
+                // committable, even when the callback was cancelled.
+                lock (_gate)
                 {
-                    await RevokeListenerPartitionsAsync(listener, revoked, cancellationToken).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    // Leaving the group never retries the callback, so its offsets must not
-                    // stay committable.
-                    lock (_gate)
-                    {
-                        RemoveDepartingOffsetsUnderLock(revoked);
-                    }
-
-                    throw;
+                    RemoveDepartingOffsetsUnderLock(revoked);
                 }
             }
         }
@@ -4716,16 +4698,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             return;
         }
 
-        try
-        {
-            await pending.WaitAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (pending.IsCompleted)
-        {
-            // The listener cancelled its own revocation. Unsubscribe has left the group
-            // regardless, as KafkaConsumer does in the background.
-        }
-
+        await pending.WaitAsync(cancellationToken).ConfigureAwait(false);
         _ = Interlocked.CompareExchange(ref _pendingRebalanceCallback, null, pending);
     }
 
