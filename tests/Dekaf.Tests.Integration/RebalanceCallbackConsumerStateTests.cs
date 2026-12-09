@@ -63,6 +63,7 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
         var listener = new LegacyListener();
         await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(groupId, listener);
         bool seeked = false;
+        var unsubscribed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         listener.OnAssigned = (c, partitions) =>
         {
             if (seeked || !partitions.Contains(partition))
@@ -75,6 +76,10 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
             seeked = true;
             c.Seek(new TopicPartitionOffset(topic, 0, 3));
             c.Unsubscribe();
+
+            // Signalled only once Unsubscribe has returned: a Subscribe that ran before it would
+            // be undone by it, leaving the consumer with no subscription.
+            unsubscribed.TrySetResult();
         };
         listener.Consumer = consumer;
         consumer.Subscribe(topic);
@@ -82,7 +87,7 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
         // Joins; the assignment and its callback may follow on the heartbeat.
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         await ((KafkaConsumer<string, string>)consumer).EnsureAssignmentAsync(timeout.Token);
-        await WaitForConditionAsync(() => seeked, TimeSpan.FromSeconds(60), description: "assigned callback");
+        await unsubscribed.Task.WaitAsync(timeout.Token);
 
         consumer.Subscribe(topic);
         ConsumeResult<string, string> first = (await ConsumeMessagesAsync(consumer, count: 1)).Single();
