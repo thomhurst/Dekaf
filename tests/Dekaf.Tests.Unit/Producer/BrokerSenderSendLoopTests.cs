@@ -5740,6 +5740,86 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         }
     }
 
+    [Test]
+    [Timeout(60_000)]
+    public async Task SendLoop_ResponseCompletingDuringCoalescing_IsProcessedWithoutWaitingForAnotherWake(
+        CancellationToken cancellationToken)
+    {
+        // The first response completes after the loop has polled for responses but while it is
+        // still coalescing, so the coalescing step reads its ResponseReady event as a plain
+        // wake-up. The loop then sends the second request and parks on the event channel. The
+        // first response must still be processed now, not when the second response or the
+        // request timeout next wakes the loop.
+        var firstResponse = new TaskCompletionSource<ProduceResponse>();
+        var secondResponse = new TaskCompletionSource<ProduceResponse>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        (IConnectionPool pool, TestKafkaConnection connection) = CreateMockConnection(
+            new Queue<TaskCompletionSource<ProduceResponse>>([firstResponse, secondResponse]));
+        cancellationToken = GuardUnscriptedSends(cancellationToken);
+        ProducerOptions options = CreateOptions(
+            maxInFlight: 5,
+            enableIdempotence: false,
+            enableAdaptiveConnections: false);
+        var accumulator = new RecordAccumulator(options);
+        var valueTaskSourcePool = new ValueTaskSourcePool<RecordMetadata>();
+        var firstAcknowledged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstResponseCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int waveCoalesceCount = 0;
+        BrokerSender sender = CreateSender(
+            pool,
+            options,
+            accumulator,
+            (topicPartition, _, _, _, ex) =>
+            {
+                if (ex is null && topicPartition.Partition == 0)
+                {
+                    firstAcknowledged.TrySetResult();
+                }
+            },
+            onWaveCoalesceStarted: () =>
+            {
+                // The second wave is coalescing the partition 1 batch. Completing the response
+                // here runs its completion callback inline on the send loop, after this
+                // iteration's response poll and before the spin reads the channel.
+                if (Interlocked.Increment(ref waveCoalesceCount) == 2)
+                {
+                    firstResponse.SetResult(CreateSuccessResponse("test-topic", 0, baseOffset: 0));
+                    firstResponseCompleted.TrySetResult();
+                }
+            });
+
+        try
+        {
+            SeedKnownPartitions(
+                sender,
+                new TopicPartition("test-topic", 0),
+                new TopicPartition("test-topic", 1),
+                new TopicPartition("test-topic", 2));
+
+            sender.Enqueue(CreateTestBatch(valueTaskSourcePool, "test-topic", 0));
+            await WaitUntilAsync(
+                () => Volatile.Read(ref connection.SendPipelinedAfterWriteCalls) == 1,
+                cancellationToken);
+
+            sender.Enqueue(CreateTestBatch(valueTaskSourcePool, "test-topic", 1));
+            await firstResponseCompleted.Task.WaitAsync(cancellationToken);
+            await WaitUntilAsync(
+                () => Volatile.Read(ref connection.SendPipelinedAfterWriteCalls) == 2,
+                cancellationToken);
+
+            // Far below the 30 s request timeout, which was the next wake-up before the fix.
+            await firstAcknowledged.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+        }
+        finally
+        {
+            firstResponse.TrySetResult(CreateSuccessResponse("test-topic", 0, baseOffset: 0));
+            secondResponse.TrySetResult(CreateSuccessResponse("test-topic", 1, baseOffset: 0));
+            await sender.DisposeAsync();
+            await accumulator.DisposeAsync();
+            await valueTaskSourcePool.DisposeAsync();
+        }
+    }
+
     private static int GetPendingResponseCount(BrokerSender sender)
     {
         return (int)typeof(BrokerSender).GetField(

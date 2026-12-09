@@ -1137,6 +1137,11 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     // different threads. Non-atomic ++ silently loses increments, causing the send
     // loop to undercount pending responses and enter idle wait prematurely.
     private int _totalPendingResponseCount;
+
+    // Bumped by every response-completion wake-up (_responseCompletionCallback). The send loop
+    // compares it with its value at the start of an iteration before parking on the event
+    // channel, whose ResponseReady events coalescing consumes as plain wake-ups.
+    private int _responseCompletionCount;
     private long _totalPendingResponseBytes;
     private long _totalMaxInFlightBytes;
     private readonly long _maxInFlightBytesPerConnection;
@@ -1336,6 +1341,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
         _responseCompletionCallback = () =>
         {
+            Interlocked.Increment(ref _responseCompletionCount);
             if (ShouldPublishResponseReadyEvent(Volatile.Read(ref _totalMaxInFlight)))
             {
                 _eventChannel.Writer.TryWrite(SendLoopEvent.ResponseReady());
@@ -1772,6 +1778,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
                 LogSendLoopIteration(_brokerId, carryOver.Count, _totalPendingResponseCount);
                 bool transactionEnrollmentReady = false;
+
+                // Taken before this iteration polls, so a response that completes after the poll
+                // is detected before the loop parks on the event channel (step 7).
+                int responseCompletionsAtIterationStart = Volatile.Read(ref _responseCompletionCount);
 
                 // ── 1. Poll pending responses (like Java's client.poll()) ──
                 // Signal events (ResponseReady, Unmute) may have woken us up — processing
@@ -2674,6 +2684,15 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
                     if (canPipeline)
                     {
+                        // Coalescing consumes ResponseReady events as plain wake-ups (step 5). A
+                        // response that completed after this iteration polled may have had its
+                        // event consumed there, and the channel would not wake the loop for it
+                        // again: go around once more to process it.
+                        if (Volatile.Read(ref _responseCompletionCount) != responseCompletionsAtIterationStart)
+                        {
+                            continue;
+                        }
+
                         // The channel wait has no deadline of its own, and a shared client's
                         // connection may time out later than this producer's requests do.
                         ArmRequestTimeoutWake(carryOver);
