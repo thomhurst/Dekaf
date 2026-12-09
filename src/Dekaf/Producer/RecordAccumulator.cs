@@ -7516,7 +7516,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         PartitionBatch batch,
         PooledValueTaskSource<RecordMetadata>? completionSource)
     {
-        if (batch.IsExactlyAtSizeLimit)
+        if (batch.IsExactlyAtSizeLimit || batch.IsAtRecordCountLimit)
         {
             return true;
         }
@@ -12263,6 +12263,8 @@ internal sealed class PartitionBatch
     private long _admissionGeneration;
     private int _admissionReservedBytes;
     private int _effectiveBatchSizeLimit;
+    // ProducerOptions.MaxRecordsPerBatch, or int.MaxValue when unset; never below 1.
+    private int _maxRecordCount = int.MaxValue;
     // Note: _offsetDelta removed - it always equals _recordCount at assignment time
     private long _createdStopwatchTimestamp;
     private int _isCompleted; // 0 = not completed, 1 = completed (Interlocked guard for idempotent Complete)
@@ -12305,6 +12307,7 @@ internal sealed class PartitionBatch
         _options = options;
         _compressionRatioEstimator = compressionRatioEstimator ?? new CompressionRatioEstimator();
         _effectiveBatchSizeLimit = GetEffectiveBatchSizeLimit(topicPartition, options, _compressionRatioEstimator);
+        _maxRecordCount = GetMaxRecordCount(options);
         _createdStopwatchTimestamp = Stopwatch.GetTimestamp();
 
         _initialRecordCapacity = GetInitialRecordCapacity(options);
@@ -12385,6 +12388,7 @@ internal sealed class PartitionBatch
             topicPartition,
             _options,
             _compressionRatioEstimator);
+        _maxRecordCount = GetMaxRecordCount(_options);
         if (_arena is null && _incrementalBuffer is null)
         {
             CreateAppendBuffer(_options);
@@ -12616,6 +12620,14 @@ internal sealed class PartitionBatch
     public bool IsExactlyAtSizeLimit =>
         (long)RecordBatch.TotalBatchHeaderSize + _encodedRecordsLength == EffectiveBatchSizeLimit;
 
+    /// <summary>True when the batch holds <see cref="ProducerOptions.MaxRecordsPerBatch"/> records.</summary>
+    public bool IsAtRecordCountLimit => _recordCount >= _maxRecordCount;
+
+    private static int GetMaxRecordCount(ProducerOptions options)
+    {
+        return options.MaxRecordsPerBatch > 0 ? options.MaxRecordsPerBatch : int.MaxValue;
+    }
+
     internal int EffectiveBatchSizeLimit => _effectiveBatchSizeLimit;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -12629,6 +12641,11 @@ internal sealed class PartitionBatch
         if (_recordCount == 0)
         {
             return true;
+        }
+
+        if (IsAtRecordCountLimit)
+        {
+            return false;
         }
 
         int maximumRecordsSize = Math.Max(
@@ -12993,7 +13010,9 @@ internal sealed class PartitionBatch
         // leave room for the fixed RecordBatch header. A first record may exceed
         // BatchSize via the documented expanded-arena path, but never MaxRequestSize.
         int maxRecordsSize = Math.Max(0, EffectiveBatchSizeLimit - RecordBatch.TotalBatchHeaderSize);
-        if ((long)_estimatedSize + encodedRecordSize > maxRecordsSize && recordIndex > 0)
+        // MaxRecordsPerBatch is at least 1, so a first record always passes the count check.
+        if (recordIndex > 0
+            && ((long)_estimatedSize + encodedRecordSize > maxRecordsSize || recordIndex >= _maxRecordCount))
         {
             reservedAppend = default;
             return new RecordAppendResult(false);

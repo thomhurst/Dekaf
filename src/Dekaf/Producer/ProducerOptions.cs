@@ -229,6 +229,28 @@ public sealed class ProducerOptions
     } = 1048576;
 
     /// <summary>
+    /// Maximum number of records in one batch, or 0 (the default) for no record-count limit.
+    /// A batch is sealed for sending when it reaches either this count or <see cref="BatchSize"/>,
+    /// whichever comes first, without waiting for <see cref="LingerMs"/>. Use it to bound how many
+    /// records one slow or failed batch delays or fails. Equivalent to librdkafka's
+    /// <c>batch.num.messages</c>.
+    /// </summary>
+    public int MaxRecordsPerBatch
+    {
+        get
+        {
+            return _maxRecordsPerBatch;
+        }
+        init
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            _maxRecordsPerBatch = value;
+        }
+    }
+
+    private readonly int _maxRecordsPerBatch;
+
+    /// <summary>
     /// Total memory buffer size in bytes for pending messages.
     /// When the buffer is full, <see cref="KafkaProducer{TKey,TValue}.FireAsync(ProducerMessage{TKey,TValue})"/> and
     /// <see cref="KafkaProducer{TKey,TValue}.ProduceAsync(ProducerMessage{TKey,TValue}, CancellationToken)"/>

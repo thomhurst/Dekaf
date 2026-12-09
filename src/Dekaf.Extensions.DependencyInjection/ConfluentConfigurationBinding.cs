@@ -64,6 +64,7 @@ internal static class ConfluentConfigurationBinding
     private static readonly HashSet<string> s_producerProperties = new(StringComparer.OrdinalIgnoreCase)
     {
         "Acks",
+        "BatchNumMessages",
         "BatchSize",
         "CompressionLevel",
         "CompressionType",
@@ -125,6 +126,11 @@ internal static class ConfluentConfigurationBinding
         if (TryGet(configuration, "BatchSize", out int batchSize))
         {
             builder.WithBatchSize(batchSize);
+        }
+
+        if (TryGet(configuration, "BatchNumMessages", out int batchNumMessages))
+        {
+            builder.WithMaxRecordsPerBatch(batchNumMessages);
         }
 
         if (TryGet(configuration, "QueueBufferingMaxKbytes", out int bufferMemoryKbytes))

@@ -350,3 +350,6 @@ Dekaf.ShareConsumer.ShareConsumerOptions.MetadataRecoveryStrategy.init -> void
 Dekaf.ShareConsumerBuilder<TKey, TValue>.WithMetadataMaxAge(System.TimeSpan interval) -> Dekaf.ShareConsumerBuilder<TKey, TValue>!
 Dekaf.ShareConsumerBuilder<TKey, TValue>.WithMetadataRecoveryRebootstrapTrigger(System.TimeSpan trigger) -> Dekaf.ShareConsumerBuilder<TKey, TValue>!
 Dekaf.ShareConsumerBuilder<TKey, TValue>.WithMetadataRecoveryStrategy(Dekaf.Metadata.MetadataRecoveryStrategy strategy) -> Dekaf.ShareConsumerBuilder<TKey, TValue>!
+Dekaf.Producer.ProducerOptions.MaxRecordsPerBatch.get -> int
+Dekaf.Producer.ProducerOptions.MaxRecordsPerBatch.init -> void
+Dekaf.ProducerBuilder<TKey, TValue>.WithMaxRecordsPerBatch(int maxRecordsPerBatch) -> Dekaf.ProducerBuilder<TKey, TValue>!
