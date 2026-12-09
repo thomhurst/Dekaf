@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.Net;
+using System.Net.Sockets;
 using System.Reflection;
 using BenchmarkDotNet.Attributes;
 using Dekaf.Consumer;
@@ -36,6 +38,10 @@ public class ResponseFrameReaderBenchmarks
     private KafkaConnection _admissionConnection = null!;
     private ChunkedReadStream _admittedSmallFramesStream = null!;
     private ResponseFrameReader _admittedSmallFramesReader = null!;
+    private byte[] _socketBlob = null!;
+    private Socket _sendSocket = null!;
+    private Socket _receiveSocket = null!;
+    private ResponseFrameReader _socketFramesReader = null!;
 
     [GlobalSetup]
     public void Setup()
@@ -66,6 +72,21 @@ public class ResponseFrameReaderBenchmarks
         _fetchBufferMemory = new FetchBufferMemoryPool(100L * 1024 * 1024);
         var admission = new ResponseFrameAdmission(_fetchBufferMemory, Discard: false);
         _fetchAdmission = _ => admission;
+
+        // Fetch-like traffic over a real socket, where the number of wakeups per frame matters.
+        _socketBlob = largeBlob;
+        using var listener = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        listener.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        listener.Listen(1);
+        _receiveSocket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        _receiveSocket.Connect(listener.LocalEndPoint!);
+        _sendSocket = listener.Accept();
+        _socketFramesReader = new ResponseFrameReader(
+            _receiveSocket,
+            stream: null,
+            receiveBufferSize: ReceiveChunkSize,
+            ResponseBufferPool.Default,
+            _memoryPool);
     }
 
     [GlobalCleanup]
@@ -75,6 +96,9 @@ public class ResponseFrameReaderBenchmarks
         _largeFramesReader.Dispose();
         _admittedFramesReader.Dispose();
         _admittedSmallFramesReader.Dispose();
+        _socketFramesReader.Dispose();
+        _receiveSocket.Dispose();
+        _sendSocket.Dispose();
         await _admissionConnection.DisposeAsync();
         _fetchBufferMemory.Dispose();
         _memoryPool.Dispose();
@@ -102,6 +126,27 @@ public class ResponseFrameReaderBenchmarks
     public Task<long> AdmittedFetchFrames_100B()
     {
         return ReadAdmittedFramesAsync(_admittedSmallFramesStream, _admittedSmallFramesReader, _smallFrameCount);
+    }
+
+    /// <summary>
+    /// Receives 1 MB frames from a loopback socket. The allocations include the sender's.
+    /// </summary>
+    [Benchmark]
+    public async Task<long> SocketFrames_1MB()
+    {
+        Task send = SendBlobAsync();
+        long totalBytes = await ReadFramesAsync(_socketFramesReader, _largeFrameCount);
+        await send;
+        return totalBytes;
+    }
+
+    private async Task SendBlobAsync()
+    {
+        ReadOnlyMemory<byte> remaining = _socketBlob;
+        while (!remaining.IsEmpty)
+        {
+            remaining = remaining[await _sendSocket.SendAsync(remaining, SocketFlags.None)..];
+        }
     }
 
     private async Task<long> ReadAdmittedFramesAsync(ChunkedReadStream stream, ResponseFrameReader reader, int count)
@@ -144,7 +189,11 @@ public class ResponseFrameReaderBenchmarks
     private static async Task<long> ReadAllFramesAsync(ChunkedReadStream stream, ResponseFrameReader reader, int expectedFrames)
     {
         stream.Reset();
+        return await ReadFramesAsync(reader, expectedFrames);
+    }
 
+    private static async Task<long> ReadFramesAsync(ResponseFrameReader reader, int expectedFrames)
+    {
         long totalBytes = 0;
         for (int i = 0; i < expectedFrames; i++)
         {

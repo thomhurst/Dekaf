@@ -302,6 +302,116 @@ public sealed class ResponseFrameReaderTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(30_000)]
+    public async Task ReadFrame_LargeSocketFrame_RaisesAndRestoresLowWaterMark(
+        bool bounded,
+        CancellationToken cancellationToken)
+    {
+        SkipUnlessLowWaterMarkIsUsed();
+
+        // A fixed size turns off the kernel's receive-buffer auto-tuning.
+        (Socket client, Socket server) = await ConnectLoopbackAsync(cancellationToken, receiveBufferSize: 128 * 1024);
+        using Socket clientScope = client;
+        using Socket serverScope = server;
+        using var memoryPool = new PipeMemoryPool();
+        int received = 0;
+        using ResponseFrameReader reader = CreateSocketReader(client, memoryPool, read => Interlocked.Add(ref received, read));
+        const int PayloadSize = 1_000_000;
+        const int FirstPart = 100_000;
+        byte[] frame = BuildFrame(correlationId: 1, PayloadSize);
+
+        Task<PooledResponseBuffer> read = ReadAsync(reader, bounded);
+        await SendAllAsync(server, frame.AsMemory(0, FirstPart), cancellationToken);
+        await WaitUntilAsync(() => GetLowWaterMark(client) > 1, cancellationToken);
+
+        int raised = GetLowWaterMark(client);
+        await Assert.That(raised).IsLessThanOrEqualTo(ResponseFrameReader.MaxLowWaterMarkBytes);
+        await Assert.That(raised).IsLessThanOrEqualTo(client.ReceiveBufferSize / 2);
+
+        await SendAllAsync(server, frame.AsMemory(FirstPart), cancellationToken);
+        await AssertPayloadAsync(await read, PayloadSize);
+        await Assert.That(received).IsEqualTo(frame.Length);
+        await Assert.That(GetLowWaterMark(client)).IsEqualTo(1);
+
+        // A small response has to wake the reader although it is far below the raised mark.
+        Task<PooledResponseBuffer> smallRead = ReadAsync(reader, bounded);
+        await Assert.That(smallRead.IsCompleted).IsFalse();
+        await SendAllAsync(server, BuildFrame(correlationId: 2, payloadSize: 20), cancellationToken);
+        await AssertPayloadAsync(await smallRead, payloadSize: 20);
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(8 * 1024)]
+    [Timeout(60_000)]
+    public async Task ReadFrameAsync_SocketFramesSentInPieces_DoNotStall(
+        int socketReceiveBufferSize,
+        CancellationToken cancellationToken)
+    {
+        (Socket client, Socket server) = await ConnectLoopbackAsync(cancellationToken, socketReceiveBufferSize);
+        using Socket clientScope = client;
+        using Socket serverScope = server;
+        using var memoryPool = new PipeMemoryPool();
+        using ResponseFrameReader reader = CreateSocketReader(client, memoryPool);
+        int[] payloadSizes = [1_048_576, 20, 65_536, 65_537, 300_000, 4, 2_000_003, 100];
+
+        // Each frame is sent only after the previous one was read, so no later bytes can
+        // complete a wait for more than the frame holds.
+        foreach (int payloadSize in payloadSizes)
+        {
+            byte[] frame = BuildFrame(correlationId: payloadSize, payloadSize);
+            Task<ResponseFrame> read = reader.ReadFrameAsync().AsTask();
+            for (int offset = 0; offset < frame.Length; offset += 7_919)
+            {
+                await SendAllAsync(
+                    server,
+                    frame.AsMemory(offset, Math.Min(7_919, frame.Length - offset)),
+                    cancellationToken);
+            }
+
+            ResponseFrame result = await read.WaitAsync(cancellationToken);
+            await Assert.That(result.CorrelationId).IsEqualTo(payloadSize);
+            await AssertPayloadAsync(result, payloadSize);
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(30_000)]
+    public async Task ReadFrameAsync_ConnectionEndsBelowLowWaterMark_EndsTheRead(
+        bool abort,
+        CancellationToken cancellationToken)
+    {
+        SkipUnlessLowWaterMarkIsUsed();
+        (Socket client, Socket server) = await ConnectLoopbackAsync(cancellationToken);
+        using Socket clientScope = client;
+        using Socket serverScope = server;
+        using var memoryPool = new PipeMemoryPool();
+        using ResponseFrameReader reader = CreateSocketReader(client, memoryPool);
+        byte[] frame = BuildFrame(correlationId: 1, payloadSize: 1_000_000);
+
+        Task<ResponseFrame> read = reader.ReadFrameAsync().AsTask();
+        await SendAllAsync(server, frame.AsMemory(0, 1_000), cancellationToken);
+        await WaitUntilAsync(() => GetLowWaterMark(client) > 1, cancellationToken);
+        await SendAllAsync(server, frame.AsMemory(1_000, 1_000), cancellationToken);
+
+        if (abort)
+        {
+            reader.Abort();
+            await Assert.That(async () => await read.WaitAsync(cancellationToken)).Throws<SocketException>();
+        }
+        else
+        {
+            server.Shutdown(SocketShutdown.Send);
+            ResponseFrame result = await read.WaitAsync(cancellationToken);
+            await Assert.That(result.IsEndOfStream).IsTrue();
+        }
+    }
+
+    [Test]
     public async Task ReadFrameAsync_TrailingPartialFrame_CompletesOnNextChunk()
     {
         byte[] first = BuildFrame(correlationId: 1, payloadSize: 20);
@@ -456,6 +566,77 @@ public sealed class ResponseFrameReaderTests
     {
         ConnectionHelper.ValidateResponseFrameSize(frameSize: 4, maxFrameSize: 16);
         ConnectionHelper.ValidateResponseFrameSize(frameSize: 16, maxFrameSize: 16);
+    }
+
+    private static void SkipUnlessLowWaterMarkIsUsed()
+    {
+        Skip.Unless(
+            OperatingSystem.IsLinux() || OperatingSystem.IsMacOS(),
+            "The low-water mark is only used on Linux and macOS.");
+    }
+
+    private static async Task<(Socket Client, Socket Server)> ConnectLoopbackAsync(
+        CancellationToken cancellationToken,
+        int receiveBufferSize = 0)
+    {
+        using var listener = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        listener.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        listener.Listen(1);
+        var client = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        if (receiveBufferSize > 0)
+        {
+            client.ReceiveBufferSize = receiveBufferSize;
+        }
+
+        await client.ConnectAsync(listener.LocalEndPoint!, cancellationToken);
+        Socket server = await listener.AcceptAsync(cancellationToken);
+        server.NoDelay = true;
+        return (client, server);
+    }
+
+    private static ResponseFrameReader CreateSocketReader(
+        Socket socket,
+        PipeMemoryPool memoryPool,
+        Action<int>? onBytesReceived = null)
+    {
+        return new(
+            socket,
+            stream: null,
+            receiveBufferSize: 4096,
+            ResponseBufferPool.Default,
+            memoryPool,
+            onBytesReceived);
+    }
+
+    private static async Task<PooledResponseBuffer> ReadAsync(ResponseFrameReader reader, bool bounded)
+    {
+        return bounded
+            ? (await reader.ReadBoundedFrameAsync(static _ => ResponseFrameAdmission.Unrestricted)).Buffer
+            : (await reader.ReadFrameAsync()).Buffer;
+    }
+
+    private static async Task SendAllAsync(
+        Socket socket,
+        ReadOnlyMemory<byte> data,
+        CancellationToken cancellationToken)
+    {
+        while (!data.IsEmpty)
+        {
+            data = data[await socket.SendAsync(data, SocketFlags.None, cancellationToken)..];
+        }
+    }
+
+    private static int GetLowWaterMark(Socket socket)
+    {
+        return (int)socket.GetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReceiveLowWater)!;
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition, CancellationToken cancellationToken)
+    {
+        while (!condition())
+        {
+            await Task.Delay(1, cancellationToken);
+        }
     }
 
     private static ResponseFrameReader CreateReader(
