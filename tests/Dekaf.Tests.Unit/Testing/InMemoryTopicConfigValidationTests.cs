@@ -269,7 +269,7 @@ public sealed class InMemoryTopicConfigValidationTests
         var invalidConfig = new Dictionary<string, string> { ["no.such.config"] = "1" };
 
         KafkaException? counts = await Assert.ThrowsAsync<KafkaException>(() => admin.CreateTopicsAsync(
-            [new NewTopic { Name = Topic, NumPartitions = 0, ReplicationFactor = 0, Configs = invalidConfig }]).AsTask());
+            [new NewTopic { Name = Topic, NumPartitions = 1, ReplicationFactor = 2, Configs = invalidConfig }]).AsTask());
         KafkaException? assignment = await Assert.ThrowsAsync<KafkaException>(() => admin.CreateTopicsAsync(
             [new NewTopic { Name = Topic, ReplicaAssignments = new Dictionary<int, IReadOnlyList<int>> { [0] = [9] }, Configs = invalidConfig }]).AsTask());
 
