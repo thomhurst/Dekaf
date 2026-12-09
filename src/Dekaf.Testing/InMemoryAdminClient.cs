@@ -20,6 +20,8 @@ public sealed partial class InMemoryAdminClient :
     ITransactionRemediationAdminClient,
     IShareGroupDeletionAdminClient
 {
+    private const string LogDir = "in-memory";
+
     private static readonly TimeSpan s_defaultDelegationTokenLifetime = TimeSpan.FromHours(24);
 
     internal Action<CancellationTokenSource>? ConfigureTimeoutSourceTestHook;
@@ -1470,22 +1472,24 @@ public sealed partial class InMemoryAdminClient :
                 continue;
             }
 
-            Dictionary<TopicPartition, ReplicaLogDirInfo> replicas = targetPartitions.ToDictionary(
-                partition => partition,
-                partition =>
+            // A broker leaves out the partitions that it does not host.
+            var replicas = new Dictionary<TopicPartition, ReplicaLogDirInfo>(targetPartitions.Length);
+            foreach (TopicPartition partition in targetPartitions)
+            {
+                if (_cluster.TryGetWatermarks(partition, IsolationLevel.ReadUncommitted, out WatermarkOffsets watermarks))
                 {
-                    WatermarkOffsets watermarks = _cluster.GetWatermarks(partition);
-                    return new ReplicaLogDirInfo
+                    replicas[partition] = new ReplicaLogDirInfo
                     {
                         Size = Math.Max(0, watermarks.High - watermarks.Low),
                         OffsetLag = 0,
                         IsFuture = false
                     };
-                });
+                }
+            }
 
             result[brokerId] = new Dictionary<string, LogDirDescription>(StringComparer.Ordinal)
             {
-                ["in-memory"] = new()
+                [LogDir] = new()
                 {
                     ErrorCode = ErrorCode.None,
                     ReplicaInfos = replicas
@@ -1518,7 +1522,7 @@ public sealed partial class InMemoryAdminClient :
             await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        foreach ((TopicPartitionReplica replica, _) in assignments)
+        foreach ((TopicPartitionReplica replica, string logDir) in assignments)
         {
             await ApplyAdminFaultAsync(
                 cancellationToken,
@@ -1528,11 +1532,24 @@ public sealed partial class InMemoryAdminClient :
             result[replica] = new AlterReplicaLogDirResultInfo
             {
                 TopicPartitionReplica = replica,
-                ErrorCode = ErrorCode.None
+                ErrorCode = GetAlterReplicaLogDirError(replica.TopicPartition, logDir)
             };
         }
 
         return result;
+    }
+
+    private ErrorCode GetAlterReplicaLogDirError(TopicPartition partition, string logDir)
+    {
+        // The broker checks the directory before the partition.
+        if (!string.Equals(logDir, LogDir, StringComparison.Ordinal))
+        {
+            return ErrorCode.LogDirNotFound;
+        }
+
+        return _cluster.ContainsTopicPartition(partition)
+            ? ErrorCode.None
+            : ErrorCode.UnknownTopicOrPartition;
     }
 
     public async ValueTask<IReadOnlyDictionary<TopicPartitionReplica, DescribeReplicaLogDirResultInfo>> DescribeReplicaLogDirsAsync(
@@ -1567,7 +1584,7 @@ public sealed partial class InMemoryAdminClient :
             result[replica] = new DescribeReplicaLogDirResultInfo
             {
                 TopicPartitionReplica = replica,
-                CurrentReplicaLogDir = exists ? "in-memory" : null,
+                CurrentReplicaLogDir = exists ? LogDir : null,
                 CurrentReplicaOffsetLag = exists ? 0 : -1,
                 FutureReplicaOffsetLag = -1,
                 ErrorCode = ErrorCode.None

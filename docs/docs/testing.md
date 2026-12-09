@@ -305,6 +305,8 @@ Group configuration models only `share.isolation.level` (`read_committed` or `re
 
 `ListOffsetsAsync` on the admin client, and `QueryWatermarkOffsetsAsync` and `SeekToTailAsync` on the consumer, throw `KafkaException` with `ErrorCode.LeaderNotAvailable` for a missing topic or partition, as the real clients do. They never create the topic, even when `AutoCreateTopics` is `true`.
 
+The in-memory broker has one log directory, `in-memory`. `AlterReplicaLogDirsAsync` reports `ErrorCode.LogDirNotFound` for any other directory, and `ErrorCode.UnknownTopicOrPartition` for a missing topic or partition. `DescribeLogDirsAsync` leaves missing partitions out of the directory. Neither call creates the topic.
+
 A missing topic or partition also fails in these calls, with the errors that the real clients report for Kafka 4.2 or later, but without the wait:
 
 | Call | Result |
