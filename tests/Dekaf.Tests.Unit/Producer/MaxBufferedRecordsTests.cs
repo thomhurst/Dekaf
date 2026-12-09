@@ -337,6 +337,51 @@ public sealed class MaxBufferedRecordsTests
         await Assert.That(accumulator.BufferedRecords).IsEqualTo(0);
     }
 
+    [Test]
+    public async Task LimitReached_FailedReservations_NeverPublishACountAboveTheLimit()
+    {
+        // A failed reservation that briefly counted itself would hide a freed slot from a
+        // concurrent release's drain, and its rollback does not drain again, so a queued
+        // append would wait until MaxBlock with an empty buffer.
+        await using var accumulator = new RecordAccumulator(CreateOptions(maxBufferedRecords: 1));
+        await Assert.That(accumulator.TryReserveMemoryForTest(100)).IsTrue();
+
+        using var stop = new CancellationTokenSource();
+        Task[] reservers = new Task[Math.Max(2, Environment.ProcessorCount - 1)];
+        int failedReservations = 0;
+        for (int i = 0; i < reservers.Length; i++)
+        {
+            reservers[i] = Task.Factory.StartNew(
+                () =>
+                {
+                    while (!stop.IsCancellationRequested)
+                    {
+                        if (accumulator.TryReserveMemoryForTest(100))
+                        {
+                            throw new InvalidOperationException("Reserved a record slot above MaxBufferedRecords.");
+                        }
+
+                        Interlocked.Increment(ref failedReservations);
+                    }
+                },
+                TaskCreationOptions.LongRunning);
+        }
+
+        long highestObserved = 0;
+        do
+        {
+            highestObserved = Math.Max(highestObserved, accumulator.BufferedRecords);
+        }
+        while (Volatile.Read(ref failedReservations) < 200_000);
+
+        await stop.CancelAsync();
+        await Task.WhenAll(reservers);
+
+        await Assert.That(highestObserved).IsEqualTo(1);
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(1);
+        await Assert.That(accumulator.BufferedBytes).IsEqualTo(100);
+    }
+
     private static ValueTask<bool> AppendAsync(
         RecordAccumulator accumulator,
         int partition,

@@ -8433,13 +8433,6 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool TryReserveMemory(int recordSize)
     {
-        // MaxBufferedRecords: one field read per record when it is unset. Reserve the record
-        // first so a full record count never moves _bufferedBytes.
-        if (_maxBufferedRecords != 0 && !TryReserveBufferedRecord())
-        {
-            return false;
-        }
-
         // Hoisted once per call — rebalancing is rare and one-cycle staleness is acceptable
         // (matches the snapshot semantics already used for _bufferedBytes).
         ulong max = (ulong)Volatile.Read(ref _maxBufferMemory);
@@ -8447,31 +8440,40 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
         if ((ulong)newValue <= max)
         {
-            return true;
+            // MaxBufferedRecords: one field read per record when it is unset. The record slot is
+            // taken last and never rolled back here: a slot that a failed reservation held for a
+            // moment could make a concurrent release's drain skip a waiter, and that rollback
+            // would not drain again.
+            if (_maxBufferedRecords == 0 || TryReserveBufferedRecord())
+            {
+                return true;
+            }
         }
 
         Interlocked.Add(ref _bufferedBytes, -recordSize);
-        if (_maxBufferedRecords != 0)
-        {
-            ReleaseBufferedRecordsWithoutDrain(1);
-        }
-
         return false;
     }
 
     /// <summary>
-    /// Reserves one record against <see cref="ProducerOptions.MaxBufferedRecords"/>, with the same
-    /// add-and-roll-back scheme as the byte reservation. Only called while the limit is enabled.
+    /// Reserves one record against <see cref="ProducerOptions.MaxBufferedRecords"/>. Unlike the
+    /// byte reservation it never publishes a count above the limit, so a reservation that fails
+    /// cannot hide a freed slot from a concurrent drain. Only called while the limit is enabled.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private bool TryReserveBufferedRecord()
     {
-        if (Interlocked.Increment(ref _bufferedRecords) <= _maxBufferedRecords)
+        long current = Volatile.Read(ref _bufferedRecords);
+        while (current < _maxBufferedRecords)
         {
-            return true;
+            long observed = Interlocked.CompareExchange(ref _bufferedRecords, current + 1, current);
+            if (observed == current)
+            {
+                return true;
+            }
+
+            current = observed;
         }
 
-        Interlocked.Decrement(ref _bufferedRecords);
         return false;
     }
 
