@@ -6164,7 +6164,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         // Close the release TOCTOU window for the first queued operation. Later waiters are
         // woken by terminal broker-byte or BufferMemory release, unless a release drained while
         // this append's failed reservation was still charged and nothing releases again.
-        if (wasQueueEmpty || (!enqueueRejected && HasRoomForQueuedAppend(recordSize)))
+        if (wasQueueEmpty || (!enqueueRejected && HasRoomForQueuedAppend()))
         {
             DrainPendingAppends();
         }
@@ -6216,8 +6216,6 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return;
         }
 
-        // Read before the enqueue: once queued, a drain can complete the rental and reuse it.
-        int recordSize = op.RecordSize;
         bool wasQueueEmpty = false;
         bool enqueueRejected;
         lock (_pendingAppendQueueLock)
@@ -6241,7 +6239,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 ReportFailedRecords(topicPartition, recordCount: 1, disposedException);
             }
         }
-        else if (wasQueueEmpty || HasRoomForQueuedAppend(recordSize))
+        else if (wasQueueEmpty || HasRoomForQueuedAppend())
         {
             DrainPendingAppends();
         }
@@ -8469,16 +8467,18 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     }
 
     /// <summary>
-    /// True when a record of <paramref name="recordSize"/> bytes fits BufferMemory and, when it
-    /// is enabled, a <see cref="ProducerOptions.MaxBufferedRecords"/> slot is free. An append
-    /// that failed its reservation checks this after it queued: a release can drain while that
-    /// failed reservation's rolled-back charge was still visible, skip a queued append that fits
-    /// once the charge is gone, and nothing else drains until the next release. Slow path only.
+    /// True when BufferMemory has free bytes and, when it is enabled, a
+    /// <see cref="ProducerOptions.MaxBufferedRecords"/> slot is free. An append that failed its
+    /// reservation checks this after it queued: a release can drain while that failed
+    /// reservation's rolled-back charge was still visible, skip a queued append that fits once
+    /// the charge is gone, and nothing else drains until the next release. The skipped append can
+    /// be smaller than the one that failed, so any free room requests a drain, which admits
+    /// whatever fits in FIFO order. Slow path only.
     /// </summary>
-    private bool HasRoomForQueuedAppend(int recordSize)
+    private bool HasRoomForQueuedAppend()
     {
         return !IsBufferedRecordLimitReached()
-            && (ulong)(Volatile.Read(ref _bufferedBytes) + recordSize) <= (ulong)Volatile.Read(ref _maxBufferMemory);
+            && (ulong)Volatile.Read(ref _bufferedBytes) < (ulong)Volatile.Read(ref _maxBufferMemory);
     }
 
     /// <summary>

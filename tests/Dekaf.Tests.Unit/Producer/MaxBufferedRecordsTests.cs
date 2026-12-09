@@ -505,6 +505,56 @@ public sealed class MaxBufferedRecordsTests
         await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
     }
 
+    [Test]
+    public async Task ReleaseDrainingWhileALargerFailedReservationIsCharged_DoesNotStrandASmallerQueuedAppend()
+    {
+        // As above, but the failed append is larger than the queued one: after its rollback the
+        // queued 2,000-byte record fits while the failed 9,000-byte record does not. The enqueue
+        // re-check must drain for the queued record, not only when the new record fits.
+        await using var accumulator = new RecordAccumulator(
+            CreateOptions(maxBufferedRecords: 2, batchSize: 4_096, bufferMemory: 10_000));
+
+        await Assert.That(await AppendAsync(accumulator, partition: 0, valueLength: 1_000)).IsTrue();
+        await Assert.That(await AppendAsync(accumulator, partition: 3, valueLength: 5_000)).IsTrue();
+        await AccumulatorTestHelpers.SealAllAsync(accumulator);
+        ValueTask<bool> queued = AppendAsync(accumulator, partition: 1, valueLength: 2_000);
+        await Assert.That(queued.IsCompleted).IsFalse();
+
+        bool releasedDuringCharge = false;
+        accumulator.BeforeFailedReservationRollbackForTest = () =>
+        {
+            if (releasedDuringCharge)
+            {
+                return;
+            }
+
+            // The failing 9,000-byte record is still charged, so this release's drain cannot fit
+            // the queued 2,000-byte record.
+            releasedDuringCharge = true;
+            while (accumulator.TryDrainBatch(new TopicPartition(Topic, 0), out ReadyBatch? batch))
+            {
+                CompleteAndReturn(accumulator, batch);
+            }
+
+            if (queued.IsCompleted)
+            {
+                throw new InvalidOperationException("The release admitted the queued record despite the charge.");
+            }
+        };
+        ValueTask<bool> failedFirst = AppendAsync(accumulator, partition: 2, valueLength: 9_000);
+        accumulator.BeforeFailedReservationRollbackForTest = null;
+
+        await Assert.That(releasedDuringCharge).IsTrue();
+        await Assert.That(await queued.AsTask().WaitAsync(TimeSpan.FromSeconds(10))).IsTrue();
+        await Assert.That(failedFirst.IsCompleted).IsFalse();
+
+        await CompleteBatchesAsync(accumulator, partitions: [1, 3]);
+        await Assert.That(await failedFirst.AsTask().WaitAsync(TimeSpan.FromSeconds(10))).IsTrue();
+        await CompleteBatchesAsync(accumulator, partitions: [2]);
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(0);
+        await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
+    }
+
     private static ValueTask<bool> AppendAsync(
         RecordAccumulator accumulator,
         int partition,
