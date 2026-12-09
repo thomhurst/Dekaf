@@ -56,12 +56,12 @@ public static class DekafDiagnostics
     internal const string MessagingDestinationName = "messaging.destination.name";
     internal const string MessagingOperationName = "messaging.operation.name";
     internal const string MessagingOperationType = "messaging.operation.type";
-    internal const string MessagingKafkaOffset = "messaging.kafka.offset";
+    internal const string MessagingKafkaOffset = "kafka.offset";
     internal const string MessagingDestinationPartitionId = "messaging.destination.partition.id";
     internal const string MessagingConsumerGroupName = "messaging.consumer.group.name";
-    internal const string MessagingMessageKey = "messaging.kafka.message.key";
-    internal const string MessagingKafkaClusterId = "messaging.kafka.cluster.id";
-    internal const string MessagingKafkaTombstone = "messaging.kafka.message.tombstone";
+    internal const string MessagingMessageKey = "kafka.message.key";
+    internal const string MessagingKafkaClusterId = "kafka.cluster.id";
+    internal const string MessagingKafkaTombstone = "kafka.message.tombstone";
     internal const string MessagingClientId = "messaging.client.id";
     internal const string MessagingMessageId = "messaging.message.id";
 

@@ -79,15 +79,29 @@ Both spans set `messaging.system.name = kafka` (see [Renamed attribute](#renamed
 | `messaging.operation.name` | `send` | `process` / `poll` |
 | `messaging.operation.type` | `send` | `process` / `receive` |
 | `messaging.client.id` | ✓ | ✓ |
-| `messaging.kafka.message.key` | ✓ (string-convertible keys) | |
+| `kafka.message.key` | ✓ (string-convertible keys) | |
 | `messaging.destination.partition.id` | ✓ (on delivery) | ✓ |
-| `messaging.kafka.offset` | ✓ (on delivery) | ✓ |
-| `messaging.kafka.message.tombstone` | ✓ (null-value messages) | ✓ (tombstone records) |
+| `kafka.offset` | ✓ (on delivery) | ✓ |
+| `kafka.cluster.id` | ✓ (when known) | ✓ (when known) |
+| `kafka.message.tombstone` | ✓ (null-value messages) | ✓ (tombstone records) |
 | `messaging.consumer.group.name` | | ✓ |
 
 `messaging.destination.partition.id` is a string (for example `"3"`), as the messaging conventions specify, on spans, on the `dekaf.consumer.lag` gauge and on the `dekaf.consumer.partition.*` instruments. Dekaf does not set the opt-in `messaging.message.body.size` attribute.
 
 Failures set the span status to `Error`, set `error.type` to the exception's fully-qualified type name, and record an `exception` event with `exception.type`, `exception.message`, and `exception.stacktrace`. Successful spans leave the status unset, per the OTel span-status guidance.
+
+#### Renamed attributes: `messaging.kafka.*`
+
+Version 1.45.0 of the OpenTelemetry conventions moved the Kafka attributes out of the `messaging` namespace. Dekaf 1.32.1 and earlier set the old names on spans. Later versions set only the new names:
+
+| Old name | New name |
+|----------|----------|
+| `messaging.kafka.offset` | `kafka.offset` |
+| `messaging.kafka.message.key` | `kafka.message.key` |
+| `messaging.kafka.message.tombstone` | `kafka.message.tombstone` |
+| `messaging.kafka.cluster.id` | `kafka.cluster.id` |
+
+The values are unchanged. Update trace queries, dashboards and sampling rules that use the old names. While old and new clients run side by side, match either name, or copy the new attributes to the old ones in your OpenTelemetry Collector.
 
 ## Metrics
 

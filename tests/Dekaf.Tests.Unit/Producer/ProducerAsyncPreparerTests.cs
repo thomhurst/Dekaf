@@ -128,7 +128,7 @@ public class ProducerAsyncPreparerTests
 
             await Assert.That(started.Count).IsGreaterThan(0);
             await Assert.That(stopped.Count).IsEqualTo(started.Count);
-            await Assert.That((bool?)started.First().GetTagItem("messaging.kafka.message.tombstone"))
+            await Assert.That((bool?)started.First().GetTagItem("kafka.message.tombstone"))
                 .IsTrue();
         }
     }
@@ -149,7 +149,7 @@ public class ProducerAsyncPreparerTests
                 .Throws<InvalidOperationException>();
 
             await Assert.That(started.Count).IsGreaterThan(0);
-            await Assert.That(started.First().GetTagItem("messaging.kafka.message.tombstone")).IsNull();
+            await Assert.That(started.First().GetTagItem("kafka.message.tombstone")).IsNull();
         }
     }
 
