@@ -719,10 +719,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         // ownership and repeats delivery for a change made during a callback or before the lock.
         while (true)
         {
-            if (_rebalanceListener is { } listener)
-            {
-                await DeliverRebalanceEventsAsync(listener, cancellationToken).ConfigureAwait(false);
-            }
+            await UpdateGroupMembershipAsync(cancellationToken).ConfigureAwait(false);
 
             lock (_gate)
             {
@@ -1016,10 +1013,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             Task recordsChanged = _cluster.ObserveRecordsChanged();
             // Read before checking too: a stop during the check signals the wait below and is retried.
             bool returnWhenEmpty = !streaming && IsFetchingStopped;
-            if (_rebalanceListener is { } listener)
-            {
-                await DeliverRebalanceEventsAsync(listener, cancellationToken).ConfigureAwait(false);
-            }
+            await UpdateGroupMembershipAsync(cancellationToken).ConfigureAwait(false);
 
             if (!_requiresAsyncDeserialization && !HasPotentialConsumerFault())
             {
@@ -1104,8 +1098,10 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         CapturedCommitOffsets capturedCommit;
         bool hasFaultApplication;
         ValueTask faultApplication;
+        int rejoinVersion;
         lock (_gate)
         {
+            rejoinVersion = _rejoinVersion;
             // Checked before the assignment is refreshed, which discards the offsets of a removed member.
             if (TryGetRemovedMemberOffsetUnderLock(out TopicPartitionOffset rejected))
             {
@@ -1156,6 +1152,12 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 ClearInDoubtRecordUnderLock();
             }
 
+            if (capturedCommit.Offsets.Length != 0 && _rejoinVersion != rejoinVersion)
+            {
+                // The commit was sent for the membership that was removed while it was in flight.
+                throw InMemoryKafkaCluster.CreateCommitException(groupId, capturedCommit.Offsets[0], ErrorCode.UnknownMemberId);
+            }
+
             if (CommitCapturedOffsetsCoreUnderLock(in capturedCommit) is { } error)
             {
                 throw error;
@@ -1172,6 +1174,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         ThrowIfDisposed();
         string groupId = GetCommitGroupId();
         IKafkaFaultPlan faultPlan = _cluster.FaultPlan;
+        int rejoinVersion = Volatile.Read(ref _rejoinVersion);
         var offsetList = offsets as IReadOnlyList<TopicPartitionOffset>;
         if (faultPlan.Count == 0)
         {
@@ -1272,6 +1275,12 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         lock (_gate)
         {
             ThrowIfDisposed();
+            if (offsetList.Count != 0 && _rejoinVersion != rejoinVersion)
+            {
+                // The commit was sent for the membership that was removed while it was in flight.
+                throw InMemoryKafkaCluster.CreateCommitException(groupId, offsetList[0], ErrorCode.UnknownMemberId);
+            }
+
             CommitExplicitOffsetsUnderLock(groupId, offsetList);
         }
     }

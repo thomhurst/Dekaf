@@ -123,10 +123,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
             ThrowIfDisposed();
             // Observe the wake signal before checking, so a change after the check is not missed.
             Task recordsChanged = _cluster.ObserveRecordsChanged();
-            if (_rebalanceListener is { } listener)
-            {
-                await DeliverRebalanceEventsAsync(listener, cancellationToken).ConfigureAwait(false);
-            }
+            await UpdateGroupMembershipAsync(cancellationToken).ConfigureAwait(false);
 
             if (TrySelectBatch(out BatchSelection selection, out bool rebalancePending))
             {
