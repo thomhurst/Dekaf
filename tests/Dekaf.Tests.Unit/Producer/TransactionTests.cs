@@ -1628,6 +1628,7 @@ public sealed class TransactionTests
 
             await Assert.That(exception!.TimeoutKind).IsEqualTo(TimeoutKind.Transaction);
             await Assert.That(exception.Configured).IsEqualTo(TimeSpan.FromMilliseconds(1000));
+            await Assert.That(exception.IsFatal).IsFalse();
             await Assert.That(harness.EndTxnRequests).IsEqualTo(0);
             await Assert.That(harness.Producer._transactionState).IsEqualTo(TransactionState.AbortableError);
         }
@@ -1695,6 +1696,7 @@ public sealed class TransactionTests
             .Throws<KafkaTimeoutException>();
 
         await Assert.That(exception!.TimeoutKind).IsEqualTo(TimeoutKind.Transaction);
+        await Assert.That(exception.IsFatal).IsTrue();
         await Assert.That(harness.InitProducerIdRequests).IsEqualTo(1);
         await Assert.That(harness.Producer._transactionState).IsEqualTo(TransactionState.FatalError);
         await Assert.That(() => harness.Producer.BeginTransaction()).Throws<FatalTransactionException>();
@@ -2567,9 +2569,10 @@ public sealed class TransactionTests
         harness.Producer._transactionState = TransactionState.InTransaction;
         await using var transaction = new Transaction<string, string>(harness.Producer);
 
-        await Assert.That(() => transaction.AbortAsync(cancellationToken).AsTask())
+        KafkaTimeoutException? exception = await Assert.That(() => transaction.AbortAsync(cancellationToken).AsTask())
             .Throws<KafkaTimeoutException>();
 
+        await Assert.That(exception!.IsFatal).IsTrue();
         await Assert.That(harness.Producer._transactionState).IsEqualTo(TransactionState.FatalError);
         await Assert.That(() => harness.Producer.BeginTransaction()).Throws<FatalTransactionException>();
     }
@@ -2598,6 +2601,7 @@ public sealed class TransactionTests
 
         await Assert.That(exception!.TimeoutKind).IsEqualTo(TimeoutKind.Transaction);
         await Assert.That(exception.Configured).IsEqualTo(TimeSpan.FromMilliseconds(1000));
+        await Assert.That(exception.IsFatal).IsTrue();
         await Assert.That(harness.EndTxnRequests).IsEqualTo(1);
         await Assert.That(harness.Producer._transactionState).IsEqualTo(TransactionState.FatalError);
         await Assert.That(() => harness.Producer.BeginTransaction()).Throws<FatalTransactionException>();

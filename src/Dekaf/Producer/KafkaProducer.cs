@@ -3827,6 +3827,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 "Cannot initialize transactions",
                 refuseAbortable: false);
         }
+        catch (Exception ex) when (MarkFatalIfTransactionFatal(ex))
+        {
+            throw;
+        }
         finally
         {
             SemaphoreHelper.ReleaseSafely(_transactionLock);
@@ -3902,6 +3906,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                         cancellationToken)
                     .ConfigureAwait(false);
             }
+        }
+        catch (Exception ex) when (MarkFatalIfTransactionFatal(ex))
+        {
+            throw;
         }
         finally
         {
@@ -7607,6 +7615,23 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
     }
 
+    /// <summary>
+    /// Exception filter for the transactional operations: an operation that leaves the producer
+    /// fatal (an EndTxn or InitProducerId request written and never answered, for example)
+    /// surfaces an error that must report <see cref="KafkaException.IsFatal"/>. Always returns
+    /// <see langword="false"/>, so the exception propagates unchanged. Error paths only.
+    /// </summary>
+    internal bool MarkFatalIfTransactionFatal(Exception exception)
+    {
+        if (exception is KafkaException kafkaException
+            && _transactionState == TransactionState.FatalError)
+        {
+            kafkaException.MarkFatal();
+        }
+
+        return false;
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void ThrowFatalTransactionError(string operation)
     {
@@ -9788,6 +9813,10 @@ internal sealed class Transaction<TKey, TValue> : ITransaction<TKey, TValue>
                 .ConfigureAwait(false);
             _committed = true;
         }
+        catch (Exception ex) when (_producer.MarkFatalIfTransactionFatal(ex))
+        {
+            throw;
+        }
         finally
         {
             FinalizeTransactionState();
@@ -9807,12 +9836,19 @@ internal sealed class Transaction<TKey, TValue> : ITransaction<TKey, TValue>
         _producer.ThrowIfNotTransactionOwner(_ownerToken);
         _producer.ThrowIfAbortableTransactionError("Cannot prepare transaction");
 
-        await _producer.FlushAsync(cancellationToken).ConfigureAwait(false);
-        _producer.ThrowIfTransactionFailedDuringFlush("Cannot prepare transaction");
-        // Checks ownership again with the state write: the transaction may have ended during the flush.
-        PreparedTransactionState preparedState = _producer.PrepareCurrentTransaction(_ownerToken);
-        await _producer.FlushPreparedTransactionAsync(preparedState, _ownerToken, cancellationToken).ConfigureAwait(false);
-        return preparedState;
+        try
+        {
+            await _producer.FlushAsync(cancellationToken).ConfigureAwait(false);
+            _producer.ThrowIfTransactionFailedDuringFlush("Cannot prepare transaction");
+            // Checks ownership again with the state write: the transaction may have ended during the flush.
+            PreparedTransactionState preparedState = _producer.PrepareCurrentTransaction(_ownerToken);
+            await _producer.FlushPreparedTransactionAsync(preparedState, _ownerToken, cancellationToken).ConfigureAwait(false);
+            return preparedState;
+        }
+        catch (Exception ex) when (_producer.MarkFatalIfTransactionFatal(ex))
+        {
+            throw;
+        }
     }
 
     /// <summary>
@@ -9847,6 +9883,10 @@ internal sealed class Transaction<TKey, TValue> : ITransaction<TKey, TValue>
 
             _aborted = true;
         }
+        catch (Exception ex) when (_producer.MarkFatalIfTransactionFatal(ex))
+        {
+            throw;
+        }
         finally
         {
             // A completed abort resolves every abortable error of this transaction, including a
@@ -9863,8 +9903,15 @@ internal sealed class Transaction<TKey, TValue> : ITransaction<TKey, TValue>
     {
         ThrowIfCannotSendOffsets();
 
-        await _producer.SendOffsetsToTransactionInternalAsync(offsets, consumerGroupId, cancellationToken)
-            .ConfigureAwait(false);
+        try
+        {
+            await _producer.SendOffsetsToTransactionInternalAsync(offsets, consumerGroupId, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (_producer.MarkFatalIfTransactionFatal(ex))
+        {
+            throw;
+        }
     }
 
     public async ValueTask SendOffsetsToTransactionAsync(
@@ -9875,11 +9922,18 @@ internal sealed class Transaction<TKey, TValue> : ITransaction<TKey, TValue>
         ThrowIfCannotSendOffsets();
         ArgumentNullException.ThrowIfNull(consumerGroupMetadata);
 
-        await _producer.SendOffsetsToTransactionInternalAsync(
-                offsets,
-                consumerGroupMetadata,
-                cancellationToken)
-            .ConfigureAwait(false);
+        try
+        {
+            await _producer.SendOffsetsToTransactionInternalAsync(
+                    offsets,
+                    consumerGroupMetadata,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (_producer.MarkFatalIfTransactionFatal(ex))
+        {
+            throw;
+        }
     }
 
     public async ValueTask DisposeAsync()

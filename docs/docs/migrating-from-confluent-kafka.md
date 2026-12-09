@@ -454,7 +454,8 @@ Where Confluent sets `Error.IsFatal`, check `KafkaException.IsFatal`. It is `tru
 client instance can't recover by itself, so every later call fails too: dispose it and create a
 new one. Every `FatalTransactionException` is fatal, and so is the error that made a
 transactional producer fatal, such as a cluster authorization failure that a produce call or a
-batch reports. Outside transactions:
+batch reports, or a timeout after a commit, abort or producer ID request was sent and never
+answered. Outside transactions:
 
 - A producer is never fatal. When the broker rejects an idempotent producer's sequence or epoch,
   the producer bumps its epoch (KIP-360), or gets a new producer ID once the epochs run out,

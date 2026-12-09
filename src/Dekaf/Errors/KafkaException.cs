@@ -108,17 +108,20 @@ public class KafkaException : Exception
     /// <para>
     /// It is <see langword="true"/> for every <see cref="FatalTransactionException"/>, for the
     /// error that made a transactional producer fatal (a cluster authorization failure that a
-    /// produce call or a batch reports, for example), and for the exception a consumer keeps
-    /// rethrowing from every consume call after its background fetch stopped: an authentication,
-    /// TLS or authorization failure, a non-retriable fetch error, or repeated fetch failures. A producer that is not transactional recovers from every error by
-    /// itself, so none of its exceptions is fatal.
+    /// produce call or a batch reports, or a commit, abort or producer ID request that was sent
+    /// and never answered within <c>max.block.ms</c>, for example), and for the exception a
+    /// consumer keeps rethrowing from every consume call after its background fetch stopped: an
+    /// authentication, TLS or authorization failure, a non-retriable fetch error, or repeated
+    /// fetch failures. A producer that is not transactional recovers from every error by itself,
+    /// so none of its exceptions is fatal.
     /// </para>
     /// </remarks>
     public bool IsFatal => Volatile.Read(ref _isFatal);
 
     /// <summary>
     /// Marks this exception as one that leaves the client instance unusable
-    /// (<see cref="IsFatal"/>).
+    /// (<see cref="IsFatal"/>). The flag lives on the instance, so call this only on an exception
+    /// created for this failure of this client, never on a shared or cached one.
     /// </summary>
     internal void MarkFatal()
     {
