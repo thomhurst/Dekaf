@@ -10,8 +10,10 @@ namespace Dekaf.Consumer;
 /// a time, and consecutive refreshes for the same unresolved assignment back off exponentially
 /// from the retry backoff up to <see cref="MaxIntervalMs"/>, so a topic ID that never resolves
 /// (a deleted topic, say) costs a Metadata request only rarely. Used by the KIP-848 and share
-/// group coordinators, including deferred offset lookups with stale metadata. Nothing here runs
-/// while the assignment and its offset lookups are healthy.
+/// group coordinators, including deferred offset lookups with stale metadata. A request the
+/// backoff holds back starts when the backoff ends, without waiting for another request, and the
+/// owner learns when each refresh ends, so a topic that a second refresh finds is applied
+/// promptly. Nothing here runs while the assignment and its offset lookups are healthy.
 /// </summary>
 /// <remarks>
 /// Called only during assignment or offset-lookup recovery, so a plain lock guards the state;
@@ -26,6 +28,7 @@ internal sealed partial class UnresolvedAssignmentMetadataRefresher
     internal const int MaxIntervalMs = 30_000;
 
     private readonly Func<CancellationToken, ValueTask> _refreshMetadata;
+    private readonly Action? _refreshed;
     private readonly ILogger _logger;
     private readonly int _initialBackoffMs;
     private readonly int _maxBackoffMs;
@@ -38,11 +41,14 @@ internal sealed partial class UnresolvedAssignmentMetadataRefresher
     private Task _task = Task.CompletedTask;
     private bool _inFlight;
     private bool _stopped;
+    // A request for the current generation that has not started a refresh yet: one is in flight,
+    // or the backoff holds it back and _timer starts it when the backoff ends.
+    private bool _requestPending;
+    // Created on the first request the backoff holds back.
+    private Timer? _timer;
     // Bumped by Reset for each new assignment. A refresh started for an older generation neither
     // applies its backoff to the current one nor stands in for the refresh it asked for.
     private int _generation;
-    // The latest generation that requested a refresh.
-    private int _requestedGeneration = -1;
     // The generation the refresh in flight serves. Written only while no refresh is in flight.
     private int _refreshGeneration;
     // Refreshes completed for the current generation, and the Stopwatch timestamp before which
@@ -50,13 +56,24 @@ internal sealed partial class UnresolvedAssignmentMetadataRefresher
     private int _attempts;
     private long _notBefore;
 
+    /// <param name="refreshMetadata">Refreshes the metadata.</param>
+    /// <param name="logger">Logs failed refreshes.</param>
+    /// <param name="retryBackoffMs">The first backoff between refreshes.</param>
+    /// <param name="retryBackoffMaxMs">The longest backoff, if above <see cref="MaxIntervalMs"/>.</param>
+    /// <param name="refreshed">
+    /// Called after each refresh ends, whether it succeeded or not (never after
+    /// <see cref="StopAsync"/>), so the owner can apply what it resolved without waiting for its
+    /// next heartbeat. Runs on a thread-pool thread without the lock held, and must not throw.
+    /// </param>
     public UnresolvedAssignmentMetadataRefresher(
         Func<CancellationToken, ValueTask> refreshMetadata,
         ILogger logger,
         int retryBackoffMs,
-        int retryBackoffMaxMs)
+        int retryBackoffMaxMs,
+        Action? refreshed = null)
     {
         _refreshMetadata = refreshMetadata;
+        _refreshed = refreshed;
         _logger = logger;
         _initialBackoffMs = Math.Max(retryBackoffMs, 1);
         _maxBackoffMs = Math.Max(retryBackoffMaxMs, MaxIntervalMs);
@@ -78,15 +95,15 @@ internal sealed partial class UnresolvedAssignmentMetadataRefresher
     }
 
     /// <summary>
-    /// Starts a refresh unless the backoff has not elapsed or the owner stopped. While one is
-    /// running, a refresh for an earlier generation starts another for this one when it ends.
-    /// Returns without waiting for it.
+    /// Starts a refresh unless the owner stopped. When the backoff has not elapsed, the refresh
+    /// starts as soon as it has; while one is running, another starts when it ends (after the
+    /// backoff, unless the running one served an earlier generation). Returns without waiting.
     /// </summary>
     public void Request()
     {
         lock (_gate)
         {
-            _requestedGeneration = _generation;
+            _requestPending = true;
             StartIfDueLocked();
         }
     }
@@ -103,6 +120,8 @@ internal sealed partial class UnresolvedAssignmentMetadataRefresher
             _generation++;
             _attempts = 0;
             _notBefore = 0;
+            // A request the backoff held back was for the previous assignment.
+            _requestPending = false;
         }
     }
 
@@ -118,6 +137,7 @@ internal sealed partial class UnresolvedAssignmentMetadataRefresher
             // here is the last one that will ever run.
             _stopped = true;
             task = _task;
+            _timer?.Dispose();
         }
 
         await _cts.CancelAsync().ConfigureAwait(false);
@@ -128,11 +148,27 @@ internal sealed partial class UnresolvedAssignmentMetadataRefresher
 
     private void StartIfDueLocked()
     {
-        if (_stopped || _inFlight || Stopwatch.GetTimestamp() < _notBefore)
+        if (_stopped || _inFlight)
         {
             return;
         }
 
+        long now = Stopwatch.GetTimestamp();
+        if (now < _notBefore)
+        {
+            // Start it when the backoff ends instead of waiting for the next request, which may
+            // be a whole heartbeat interval away. Rounded up, so the timer never fires early.
+            long dueMs = (((_notBefore - now) * 1000) + Stopwatch.Frequency - 1) / Stopwatch.Frequency;
+            _timer ??= new Timer(
+                static state => ((UnresolvedAssignmentMetadataRefresher)state!).OnBackoffElapsed(),
+                this,
+                Timeout.Infinite,
+                Timeout.Infinite);
+            _timer.Change(Math.Min(dueMs, int.MaxValue), Timeout.Infinite);
+            return;
+        }
+
+        _requestPending = false;
         _inFlight = true;
         _refreshGeneration = _generation;
         // Task.Run: the refresh may wait for the metadata refresh lock or a slow broker, and none
@@ -168,6 +204,22 @@ internal sealed partial class UnresolvedAssignmentMetadataRefresher
         {
             Complete(generation);
         }
+
+        if (!cancellationToken.IsCancellationRequested)
+        {
+            _refreshed?.Invoke();
+        }
+    }
+
+    private void OnBackoffElapsed()
+    {
+        lock (_gate)
+        {
+            if (_requestPending)
+            {
+                StartIfDueLocked();
+            }
+        }
     }
 
     private void Complete(int generation)
@@ -180,12 +232,12 @@ internal sealed partial class UnresolvedAssignmentMetadataRefresher
                 int delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
                     _initialBackoffMs, _maxBackoffMs, ++_attempts);
                 _notBefore = Stopwatch.GetTimestamp() + (delayMs * Stopwatch.Frequency / 1000);
-                return;
             }
 
-            // A newer assignment asked for a refresh while this one ran: that request found the
-            // refresher busy, so start it now rather than wait for a later heartbeat.
-            if (_requestedGeneration == _generation)
+            // A request arrived while this refresh ran and found the refresher busy: start it
+            // rather than wait for a later heartbeat. For a newer assignment that is now; for the
+            // same one, once the backoff just applied has elapsed.
+            if (_requestPending)
             {
                 StartIfDueLocked();
             }

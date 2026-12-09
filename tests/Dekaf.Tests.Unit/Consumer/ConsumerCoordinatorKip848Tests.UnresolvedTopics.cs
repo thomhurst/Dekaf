@@ -30,6 +30,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
         await coordinator.EnsureActiveGroupAsync(
             new HashSet<string> { "test-topic", "late-topic" }, CancellationToken.None);
+        // The test sends every later heartbeat itself.
+        await coordinator.StopHeartbeatAsync();
 
         // The resolvable part is usable immediately; the rest stays pending.
         await Assert.That(coordinator.Assignment).IsEquivalentTo([new TopicPartition("test-topic", 0)]);
@@ -56,6 +58,37 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         await coordinator.UnresolvedAssignmentRefreshTask.WaitAsync(TimeSpan.FromSeconds(30));
         await Assert.That(metadataRequests()).IsEqualTo(1);
         await Assert.That(heartbeats()).IsEqualTo(3);
+    }
+
+    // Right after a topic is created, a refresh can still miss it (#4791). The next refresh must
+    // start once its short backoff ends, and the heartbeat loop must apply what it finds, without
+    // either waiting for the next heartbeat interval (60 s here, far beyond the test's wait).
+    [Test]
+    public async Task ConsumerProtocol_TopicMissingFromFirstRefresh_IsAppliedAfterSecondWithoutWaitingForHeartbeatInterval()
+    {
+        var resolved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        SetupUnresolvedTopicCluster(
+            count => LateTopicBeat(count == 1 ? CreateLateAssignment() : null),
+            count => ValueTask.FromResult(CreateLateTopicMetadata(includeLateTopic: count >= 2)),
+            out Func<int> metadataRequests);
+        await using var coordinator = new ConsumerCoordinator(
+            CreateConsumerProtocolOptions(heartbeatIntervalMs: 60_000, retryBackoffMs: 10, retryBackoffMaxMs: 10),
+            _connectionPool, _metadataManager);
+        coordinator.AfterAssignmentPublishedForTest = () =>
+        {
+            if (!coordinator.HasUnresolvedAssignment)
+            {
+                resolved.TrySetResult();
+            }
+        };
+
+        await coordinator.EnsureActiveGroupAsync(
+            new HashSet<string> { "test-topic", "late-topic" }, CancellationToken.None);
+        await resolved.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        await Assert.That(coordinator.Assignment).IsEquivalentTo(
+            [new TopicPartition("test-topic", 0), new TopicPartition("late-topic", 0)]);
+        await Assert.That(metadataRequests()).IsEqualTo(2);
     }
 
     [Test]
