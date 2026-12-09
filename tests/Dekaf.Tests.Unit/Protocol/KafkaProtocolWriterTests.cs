@@ -129,6 +129,59 @@ public class KafkaProtocolWriterTests
     }
 
     [Test]
+    public async Task WriteCompactString_AcceptsMaximumKafkaStringLength()
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        var writer = new KafkaProtocolWriter(buffer);
+
+        writer.WriteCompactString(new string('a', short.MaxValue));
+        int bytesWritten = writer.BytesWritten;
+
+        // short.MaxValue + 1 = 32768 as an unsigned varint is 0x80 0x80 0x02.
+        await Assert.That(buffer.WrittenCount).IsEqualTo(3 + short.MaxValue);
+        await Assert.That(buffer.WrittenSpan[..3].ToArray()).IsEquivalentTo(new byte[] { 0x80, 0x80, 0x02 });
+        await Assert.That(bytesWritten).IsEqualTo(3 + short.MaxValue);
+    }
+
+    [Test]
+    [Arguments(short.MaxValue + 1, 'a')]
+    [Arguments(11000, '\u20AC')] // 11,000 chars, but 33,000 UTF-8 bytes
+    public async Task WriteCompactString_RejectsStringLongerThanKafkaLimit(int length, char character)
+    {
+        string value = new(character, length);
+        var buffer = new ArrayBufferWriter<byte>();
+
+        ArgumentException? stringFailure = WriteCompactStringCapturingFailure(buffer, value, useSpan: false);
+        ArgumentException? spanFailure = WriteCompactStringCapturingFailure(buffer, value, useSpan: true);
+
+        await Assert.That(stringFailure).IsNotNull();
+        await Assert.That(spanFailure).IsNotNull();
+        await Assert.That(buffer.WrittenCount).IsEqualTo(0);
+    }
+
+    private static ArgumentException? WriteCompactStringCapturingFailure(ArrayBufferWriter<byte> buffer, string value, bool useSpan)
+    {
+        var writer = new KafkaProtocolWriter(buffer);
+        try
+        {
+            if (useSpan)
+            {
+                writer.WriteCompactString(value.AsSpan());
+            }
+            else
+            {
+                writer.WriteCompactString(value);
+            }
+
+            return null;
+        }
+        catch (ArgumentException ex)
+        {
+            return ex;
+        }
+    }
+
+    [Test]
     public async Task StackallocStringWriters_SkipLocalsInit()
     {
         MethodInfo?[] methods = new[]

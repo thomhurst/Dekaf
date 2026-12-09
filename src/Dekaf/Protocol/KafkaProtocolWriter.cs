@@ -389,9 +389,23 @@ public ref struct KafkaProtocolWriter
             return;
         }
 
+        // Kafka caps every string field at short.MaxValue UTF-8 bytes, compact or not. A broker
+        // cannot read a longer one and drops the connection, so reject it before sending.
+        if (value.Length > short.MaxValue)
+        {
+            int byteCount = Encoding.UTF8.GetByteCount(value);
+            throw new ArgumentException($"String exceeds maximum Kafka string length ({byteCount} bytes > {short.MaxValue}).", nameof(value));
+        }
+
         int maxByteCount = Encoding.UTF8.GetMaxByteCount(value.Length);
         Span<byte> span = _output.GetSpan(MaxUnsignedVarIntByteCount + maxByteCount);
         int actualBytes = Encoding.UTF8.GetBytes(value, span[MaxUnsignedVarIntByteCount..]);
+
+        if (actualBytes > short.MaxValue)
+        {
+            throw new ArgumentException($"String exceeds maximum Kafka string length ({actualBytes} bytes > {short.MaxValue}).", nameof(value));
+        }
+
         int lengthBytes = WriteVarUIntToSpan((uint)(actualBytes + 1), span);
 
         if (actualBytes > 0 && lengthBytes != MaxUnsignedVarIntByteCount)

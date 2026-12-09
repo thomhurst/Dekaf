@@ -240,6 +240,78 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
 
     #endregion
 
+    #region Request validation Tests
+
+    // Kafka cannot read a null required string or a string longer than short.MaxValue bytes and
+    // drops the connection, so these arguments must fail before sending instead of timing out.
+    private static readonly string OversizedConfigValue = new string(' ', 33000) + "1";
+
+    [Test]
+    public async Task CreateTopicsAsync_NullTopicName_ThrowsBeforeSending()
+    {
+        await using IAdminClient admin = CreateAdminClient();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        await Assert.ThrowsAsync<ArgumentNullException>(async () =>
+            await admin.CreateTopicsAsync(
+                [new NewTopic { Name = null! }],
+                new CreateTopicsOptions { ValidateOnly = true },
+                deadline.Token).ConfigureAwait(false));
+    }
+
+    [Test]
+    public async Task CreateTopicsAsync_OversizedConfigValue_ThrowsBeforeSending()
+    {
+        await using IAdminClient admin = CreateAdminClient();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        await Assert.ThrowsAsync<ArgumentException>(async () =>
+            await admin.CreateTopicsAsync(
+                [new NewTopic
+                {
+                    Name = $"oversized-config-{Guid.NewGuid():N}",
+                    Configs = new Dictionary<string, string> { ["retention.ms"] = OversizedConfigValue }
+                }],
+                new CreateTopicsOptions { ValidateOnly = true },
+                deadline.Token).ConfigureAwait(false));
+    }
+
+    [Test]
+    public async Task AlterConfigsAsync_OversizedConfigValue_ThrowsBeforeSending()
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        await using IAdminClient admin = CreateAdminClient();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        await Assert.ThrowsAsync<ArgumentException>(async () =>
+            await admin.AlterConfigsAsync(
+                new Dictionary<ConfigResource, IReadOnlyList<ConfigEntry>>
+                {
+                    [ConfigResource.Topic(topic)] = [new ConfigEntry { Name = "retention.ms", Value = OversizedConfigValue }]
+                },
+                new AlterConfigsOptions { ValidateOnly = true },
+                deadline.Token).ConfigureAwait(false));
+    }
+
+    [Test]
+    public async Task IncrementalAlterConfigsAsync_OversizedConfigValue_ThrowsBeforeSending()
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        await using IAdminClient admin = CreateAdminClient();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        await Assert.ThrowsAsync<ArgumentException>(async () =>
+            await admin.IncrementalAlterConfigsAsync(
+                new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
+                {
+                    [ConfigResource.Topic(topic)] = [ConfigAlter.Set("retention.ms", OversizedConfigValue)]
+                },
+                new IncrementalAlterConfigsOptions { ValidateOnly = true },
+                deadline.Token).ConfigureAwait(false));
+    }
+
+    #endregion
+
     #region IncrementalAlterConfigs Tests
 
     [Test]

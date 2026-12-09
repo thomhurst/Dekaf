@@ -64,6 +64,28 @@ public sealed class AdminClientCreateTopicsAssignmentTests
         await Assert.That(sent.Assignments?.Count ?? 0).IsEqualTo(0);
     }
 
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task NullTopicName_ThrowsArgumentNullExceptionWithoutSending(bool detailed)
+    {
+        (AdminClient admin, Dekaf.Networking.IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(ApiKey.CreateTopics);
+        await using AdminClient client = admin;
+        NewTopic[] topics = [new NewTopic { Name = null! }];
+
+        if (detailed)
+        {
+            await Assert.ThrowsAsync<ArgumentNullException>(async () => await admin.CreateTopicsDetailedAsync(topics));
+        }
+        else
+        {
+            await Assert.ThrowsAsync<ArgumentNullException>(async () => await admin.CreateTopicsAsync(topics));
+        }
+
+        await connection.DidNotReceive().SendAsync<CreateTopicsRequest, CreateTopicsResponse>(
+            Arg.Any<CreateTopicsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>());
+    }
+
     private static async Task<CreateTopicData> CaptureTopicAsync(NewTopic topic, bool detailed)
     {
         (AdminClient admin, Dekaf.Networking.IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(ApiKey.CreateTopics);
