@@ -30,6 +30,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
         await coordinator.EnsureActiveGroupAsync(
             new HashSet<string> { "test-topic", "late-topic" }, CancellationToken.None);
+        // The test sends every later heartbeat itself.
+        await coordinator.StopHeartbeatAsync();
 
         // The resolvable part is usable immediately; the rest stays pending.
         await Assert.That(coordinator.Assignment).IsEquivalentTo([new TopicPartition("test-topic", 0)]);
@@ -58,12 +60,46 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         await Assert.That(heartbeats()).IsEqualTo(3);
     }
 
+    // Right after a topic is created, a refresh can still miss it (#4791). The next refresh must
+    // start once its short backoff ends, and the heartbeat loop must apply what it finds, without
+    // either waiting for the next heartbeat interval (60 s here, far beyond the test's wait).
+    [Test]
+    public async Task ConsumerProtocol_TopicMissingFromFirstRefresh_IsAppliedAfterSecondWithoutWaitingForHeartbeatInterval()
+    {
+        var resolved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        SetupUnresolvedTopicCluster(
+            count => LateTopicBeat(count == 1 ? CreateLateAssignment() : null),
+            count => ValueTask.FromResult(CreateLateTopicMetadata(includeLateTopic: count >= 2)),
+            out Func<int> metadataRequests);
+        await using var coordinator = new ConsumerCoordinator(
+            CreateConsumerProtocolOptions(heartbeatIntervalMs: 60_000, retryBackoffMs: 10, retryBackoffMaxMs: 10),
+            _connectionPool, _metadataManager);
+        coordinator.AfterAssignmentPublishedForTest = () =>
+        {
+            if (!coordinator.HasUnresolvedAssignment)
+            {
+                resolved.TrySetResult();
+            }
+        };
+
+        await coordinator.EnsureActiveGroupAsync(
+            new HashSet<string> { "test-topic", "late-topic" }, CancellationToken.None);
+        await resolved.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        await Assert.That(coordinator.Assignment).IsEquivalentTo(
+            [new TopicPartition("test-topic", 0), new TopicPartition("late-topic", 0)]);
+        await Assert.That(metadataRequests()).IsEqualTo(2);
+    }
+
     [Test]
     public async Task ConsumerProtocol_RegexRefreshBeforeNextHeartbeat_RetainsNewlyResolvedAssignedTopic()
     {
+        // Held until the heartbeat loop stops: a refresh that ends wakes the loop, whose heartbeat
+        // would publish the name before the test looks.
+        var loopStopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         SetupUnresolvedTopicCluster(
             count => LateTopicBeat(count == 1 ? CreateLateAssignment() : null),
-            _ => ValueTask.FromResult(CreateLateTopicMetadata(includeLateTopic: true)),
+            AfterLoopStops(loopStopped.Task, _ => CreateLateTopicMetadata(includeLateTopic: true)),
             out _, heartbeatVersion: 1);
         _metadataManager.SetApiVersion(ApiKey.ConsumerGroupHeartbeat, 0, 1);
         await using var coordinator = new ConsumerCoordinator(
@@ -71,6 +107,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         _metadataManager.SetConsumerTopicProvider(coordinator.GetRegexMetadataTopics);
         await coordinator.EnsureActiveGroupAsync(new HashSet<string>(), ".*-topic", CancellationToken.None);
         await coordinator.StopHeartbeatAsync();
+        loopStopped.SetResult();
         await coordinator.UnresolvedAssignmentRefreshTask.WaitAsync(TimeSpan.FromSeconds(30));
         await Assert.That(coordinator.HasUnresolvedAssignment).IsTrue();
 
@@ -213,8 +250,10 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 return new ValueTask<MetadataResponse>(refreshResponse.Task);
             },
             out Func<int> metadataRequests);
+        // A long backoff keeps the request the heartbeats queue from starting during the test.
         await using var coordinator = new ConsumerCoordinator(
-            CreateConsumerProtocolOptions(heartbeatIntervalMs: 60_000), _connectionPool, _metadataManager);
+            CreateConsumerProtocolOptions(heartbeatIntervalMs: 60_000, retryBackoffMs: 60_000, retryBackoffMaxMs: 60_000),
+            _connectionPool, _metadataManager);
         await coordinator.EnsureActiveGroupAsync(
             new HashSet<string> { "test-topic", "late-topic" }, CancellationToken.None);
         await coordinator.StopHeartbeatAsync();
@@ -231,6 +270,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         await Assert.That(heartbeats()).IsEqualTo(4);
         await Assert.That(metadataRequests()).IsEqualTo(1);
         await Assert.That(coordinator.UnresolvedAssignmentRefreshTask.IsCompleted).IsFalse();
+        await Assert.That(coordinator.HasQueuedUnresolvedRefresh).IsTrue();
 
         refreshResponse.SetResult(CreateLateTopicMetadata(includeLateTopic: true));
         await coordinator.UnresolvedAssignmentRefreshTask.WaitAsync(TimeSpan.FromSeconds(30));
@@ -238,6 +278,10 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
         await Assert.That(coordinator.Assignment).IsEquivalentTo(
             [new TopicPartition("test-topic", 0), new TopicPartition("late-topic", 0)]);
+        // Resolved: the request queued behind the slow refresh goes too, or its backoff timer
+        // would send a Metadata request after recovery finished.
+        await Assert.That(coordinator.HasQueuedUnresolvedRefresh).IsFalse();
+        await Assert.That(metadataRequests()).IsEqualTo(1);
     }
 
     // A topic ID that never resolves (a deleted topic, say) must not cost a Metadata request per
@@ -245,9 +289,11 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     [Test]
     public async Task ConsumerProtocol_UnresolvedAssignment_BacksOffRefreshesUntilAssignmentChanges()
     {
+        var loopStopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         SetupUnresolvedTopicCluster(
             count => LateTopicBeat(count is 1 or 4 ? CreateLateAssignment() : null),
-            _ => ValueTask.FromResult(CreateLateTopicMetadata(includeLateTopic: false)),
+            // Held until the heartbeat loop stops, so it cannot wake and take a scripted heartbeat.
+            AfterLoopStops(loopStopped.Task, _ => CreateLateTopicMetadata(includeLateTopic: false)),
             out Func<int> metadataRequests);
         await using var coordinator = new ConsumerCoordinator(
             CreateConsumerProtocolOptions(heartbeatIntervalMs: 60_000, retryBackoffMs: 60_000, retryBackoffMaxMs: 60_000),
@@ -255,6 +301,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         await coordinator.EnsureActiveGroupAsync(
             new HashSet<string> { "test-topic", "late-topic" }, CancellationToken.None);
         await coordinator.StopHeartbeatAsync();
+        loopStopped.SetResult();
         await coordinator.UnresolvedAssignmentRefreshTask.WaitAsync(TimeSpan.FromSeconds(30));
         await Assert.That(metadataRequests()).IsEqualTo(1);
 
@@ -315,6 +362,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     [Arguments(ErrorCode.UnknownMemberId)]
     public async Task ConsumerProtocol_FencedWhileUnresolved_RejoinDoesNotReuseStaleAssignment(ErrorCode errorCode)
     {
+        var loopStopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         SetupUnresolvedTopicCluster(
             count => count switch
             {
@@ -322,13 +370,15 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 2 => Error(errorCode),
                 _ => LateTopicBeat(null)
             },
-            _ => ValueTask.FromResult(CreateLateTopicMetadata(includeLateTopic: false)),
+            // Held until the heartbeat loop stops, so it cannot wake and take the scripted fence.
+            AfterLoopStops(loopStopped.Task, _ => CreateLateTopicMetadata(includeLateTopic: false)),
             out _);
         await using var coordinator = new ConsumerCoordinator(
             CreateConsumerProtocolOptions(heartbeatIntervalMs: 60_000), _connectionPool, _metadataManager);
         await coordinator.EnsureActiveGroupAsync(
             new HashSet<string> { "test-topic", "late-topic" }, CancellationToken.None);
         await coordinator.StopHeartbeatAsync();
+        loopStopped.SetResult();
         await coordinator.UnresolvedAssignmentRefreshTask.WaitAsync(TimeSpan.FromSeconds(30));
         await Assert.That(coordinator.HasUnresolvedAssignment).IsTrue();
 
@@ -344,6 +394,19 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
         await Assert.That(coordinator.State).IsEqualTo(CoordinatorState.Stable);
         await Assert.That(coordinator.Assignment.Count).IsEqualTo(0);
+    }
+
+    /// <summary>
+    /// Answers each Metadata request once <paramref name="loopStopped"/> completes.
+    /// </summary>
+    private static Func<int, ValueTask<MetadataResponse>> AfterLoopStops(
+        Task loopStopped, Func<int, MetadataResponse> response)
+    {
+        return async count =>
+        {
+            await loopStopped;
+            return response(count);
+        };
     }
 
     /// <summary>

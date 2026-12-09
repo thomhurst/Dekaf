@@ -34,6 +34,8 @@ public sealed partial class ShareConsumerCoordinatorTests
         coordinator.UpdateSubscription(["first", "late"]);
 
         await coordinator.EnsureActiveGroupAsync(cancellationToken);
+        // The test sends every later heartbeat itself.
+        await coordinator.StopHeartbeatAsync();
 
         // The resolvable part is usable immediately; the rest stays pending.
         await Assert.That(coordinator.State).IsEqualTo(CoordinatorState.Stable);
@@ -59,6 +61,44 @@ public sealed partial class ShareConsumerCoordinatorTests
         await Assert.That(cluster.HeartbeatRequests).IsEqualTo(3);
     }
 
+    // Right after a topic is created, a refresh can still miss it. The heartbeat loop must retry
+    // when that refresh ends and apply what the next one finds, without waiting for the next
+    // heartbeat interval (60 s here, far beyond the test's wait) (#4793).
+    [Test]
+    public async Task Assignment_TopicMissingFromFirstRefresh_IsAppliedAfterSecondWithoutWaitingForHeartbeatInterval(
+        CancellationToken cancellationToken)
+    {
+        var cluster = new UnresolvedTopicCluster("share-late-topic-second-refresh");
+        cluster.Heartbeat = count => Beat(count == 1 ? CreateLateAssignment() : null);
+        cluster.Metadata = count => ValueTask.FromResult(CreateClusterMetadata(includeLateTopic: count >= 2));
+        await using MetadataManager metadata = cluster.CreateMetadataManager();
+        await using var coordinator = new ShareConsumerCoordinator(
+            new ShareConsumerOptions
+            {
+                BootstrapServers = cluster.Options.BootstrapServers,
+                GroupId = cluster.Options.GroupId,
+                RetryBackoffMs = 10,
+                RetryBackoffMaxMs = 10
+            },
+            cluster.Pool,
+            metadata);
+        coordinator.UpdateSubscription(["first", "late"]);
+
+        await coordinator.EnsureActiveGroupAsync(cancellationToken);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        // Waits for the published partitions: the pending assignment is cleared before they are.
+        while (!coordinator.Assignment.Contains(new TopicPartition("late", 0)))
+        {
+            await Task.Delay(1, timeout.Token);
+        }
+
+        await Assert.That(coordinator.Assignment).IsEquivalentTo(
+            [new TopicPartition("first", 0), new TopicPartition("late", 0)]);
+        await Assert.That(coordinator.HasUnresolvedAssignment).IsFalse();
+        await Assert.That(cluster.MetadataRequests).IsEqualTo(2);
+    }
+
     // Metadata can resolve one assigned topic while losing another, leaving the number of unknown
     // topics unchanged. The pending assignment must still be processed again; the topic it had
     // already resolved keeps its partitions.
@@ -74,6 +114,8 @@ public sealed partial class ShareConsumerCoordinatorTests
         coordinator.UpdateSubscription(["first", "late"]);
 
         await coordinator.EnsureActiveGroupAsync(cancellationToken);
+        // The test sends every later heartbeat itself.
+        await coordinator.StopHeartbeatAsync();
         await Assert.That(coordinator.Assignment).IsEquivalentTo([new TopicPartition("first", 0)]);
 
         // The late topic resolves while the first one disappears: still one unknown topic.
@@ -100,6 +142,8 @@ public sealed partial class ShareConsumerCoordinatorTests
         coordinator.UpdateSubscription(["first", "late"]);
 
         await coordinator.EnsureActiveGroupAsync(cancellationToken);
+        // The test sends every later heartbeat itself.
+        await coordinator.StopHeartbeatAsync();
         await Assert.That(coordinator.Assignment).IsEquivalentTo([new TopicPartition("first", 0)]);
 
         // Metadata changes and knows neither topic.
@@ -126,6 +170,8 @@ public sealed partial class ShareConsumerCoordinatorTests
         coordinator.UpdateSubscription(["first", "late"]);
 
         await coordinator.EnsureActiveGroupAsync(cancellationToken);
+        // The test sends every later heartbeat itself.
+        await coordinator.StopHeartbeatAsync();
         await Assert.That(coordinator.Assignment).IsEquivalentTo([new TopicPartition("first", 0)]);
 
         // "first" now names a different topic ID; the late topic is still unknown.
@@ -151,6 +197,8 @@ public sealed partial class ShareConsumerCoordinatorTests
         coordinator.UpdateSubscription(["first", "late"]);
 
         await coordinator.EnsureActiveGroupAsync(cancellationToken);
+        // The test sends every later heartbeat itself.
+        await coordinator.StopHeartbeatAsync();
         await Assert.That(coordinator.Assignment).IsEquivalentTo([new TopicPartition("first", 0)]);
 
         refreshResponse.SetResult(CreateClusterMetadata(includeLateTopic: false, firstTopicId: Guid.Empty));
@@ -176,10 +224,22 @@ public sealed partial class ShareConsumerCoordinatorTests
             return new ValueTask<MetadataResponse>(refreshResponse.Task);
         };
         await using MetadataManager metadata = cluster.CreateMetadataManager();
-        await using var coordinator = new ShareConsumerCoordinator(cluster.Options, cluster.Pool, metadata);
+        // A long backoff keeps the request the heartbeats queue from starting during the test.
+        await using var coordinator = new ShareConsumerCoordinator(
+            new ShareConsumerOptions
+            {
+                BootstrapServers = cluster.Options.BootstrapServers,
+                GroupId = cluster.Options.GroupId,
+                RetryBackoffMs = 60_000,
+                RetryBackoffMaxMs = 60_000
+            },
+            cluster.Pool,
+            metadata);
         coordinator.UpdateSubscription(["first", "late"]);
 
         await coordinator.EnsureActiveGroupAsync(cancellationToken);
+        // The test sends every later heartbeat itself.
+        await coordinator.StopHeartbeatAsync();
         await refreshStarted.Task.WaitAsync(cancellationToken);
 
         await Assert.That(coordinator.Assignment).IsEquivalentTo([new TopicPartition("first", 0)]);
@@ -190,6 +250,7 @@ public sealed partial class ShareConsumerCoordinatorTests
         await Assert.That(cluster.HeartbeatRequests).IsEqualTo(3);
         await Assert.That(cluster.MetadataRequests).IsEqualTo(1);
         await Assert.That(coordinator.UnresolvedAssignmentRefreshTask.IsCompleted).IsFalse();
+        await Assert.That(coordinator.HasQueuedUnresolvedRefresh).IsTrue();
 
         refreshResponse.SetResult(CreateClusterMetadata(includeLateTopic: true));
         await coordinator.UnresolvedAssignmentRefreshTask.WaitAsync(cancellationToken);
@@ -197,6 +258,10 @@ public sealed partial class ShareConsumerCoordinatorTests
 
         await Assert.That(coordinator.Assignment).IsEquivalentTo(
             [new TopicPartition("first", 0), new TopicPartition("late", 0)]);
+        // Resolved: the request queued behind the slow refresh goes too, or its backoff timer
+        // would send a Metadata request after recovery finished.
+        await Assert.That(coordinator.HasQueuedUnresolvedRefresh).IsFalse();
+        await Assert.That(cluster.MetadataRequests).IsEqualTo(1);
     }
 
     // A fenced epoch ends the membership the pending assignment belonged to. A rejoin answered
@@ -294,6 +359,8 @@ public sealed partial class ShareConsumerCoordinatorTests
         coordinator.UpdateSubscription(["first", "late"]);
 
         await coordinator.EnsureActiveGroupAsync(cancellationToken);
+        // The test sends every later heartbeat itself.
+        await coordinator.StopHeartbeatAsync();
 
         await Assert.That(coordinator.State).IsEqualTo(CoordinatorState.Stable);
         await Assert.That(coordinator.Assignment.Count).IsEqualTo(0);

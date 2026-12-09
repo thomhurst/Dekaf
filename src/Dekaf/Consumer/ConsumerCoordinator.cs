@@ -118,6 +118,10 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     private IReadOnlyDictionary<Guid, string>? _unresolvedResolvedNames;
     // Coalesces metadata recovery for unresolved assignments and deferred offset lookups.
     private readonly UnresolvedAssignmentMetadataRefresher _unresolvedRefresher;
+    // Completed when a refresh ends while an assignment is unresolved, so the heartbeat loop
+    // applies what it resolved instead of waiting a whole heartbeat interval. The loop replaces
+    // it once it wakes, which happens only while an assignment is unresolved.
+    private TaskCompletionSource _unresolvedAssignmentRefreshed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile HashSet<TopicPartition> _newlyExpandedPartitions = [];
     private readonly SemaphoreSlim _lock = new(1, 1);
     // Serializes user rebalance callbacks without holding the coordinator state lock. This
@@ -354,7 +358,11 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         _isDisposed = () => Volatile.Read(ref _disposed) != 0;
         _heartbeatIntervalMs = options.HeartbeatIntervalMs;
         _unresolvedRefresher = new UnresolvedAssignmentMetadataRefresher(
-            RefreshAssignmentMetadataAsync, _logger, options.RetryBackoffMs, options.RetryBackoffMaxMs);
+            RefreshAssignmentMetadataAsync,
+            _logger,
+            options.RetryBackoffMs,
+            options.RetryBackoffMaxMs,
+            OnUnresolvedAssignmentRefreshed);
         _maxPollIntervalStopwatchTicks = options.MaxPollIntervalMs * Stopwatch.Frequency / 1000;
         _lastPollTimestamp = Stopwatch.GetTimestamp();
     }
@@ -3805,6 +3813,14 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         return _metadataManager.RefreshAssignmentMetadataAsync(topicIds, cancellationToken);
     }
 
+    private void OnUnresolvedAssignmentRefreshed()
+    {
+        if (_unresolvedAssignment is not null)
+        {
+            Volatile.Read(ref _unresolvedAssignmentRefreshed).TrySetResult();
+        }
+    }
+
     /// <summary>
     /// The pending unresolved assignment, once metadata has changed since it was last resolved;
     /// null otherwise. While metadata is unchanged its unknown topics are still unknown, so this
@@ -3870,6 +3886,11 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     /// The latest background refresh for assignment or deferred-offset recovery. Lets tests wait for it.
     /// </summary>
     internal Task UnresolvedAssignmentRefreshTask => _unresolvedRefresher.Current;
+
+    /// <summary>
+    /// Whether an assignment-recovery refresh request waits to start. Lets tests observe it.
+    /// </summary>
+    internal bool HasQueuedUnresolvedRefresh => _unresolvedRefresher.HasPendingRequest;
 
     internal bool HasUnresolvedAssignment => _unresolvedAssignment is not null;
 
@@ -3964,6 +3985,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         (long revocationSequence, long revocationGeneration) = NotifyRevoking(revoked);
 
         bool classificationChanged = false;
+        bool unresolvedCleared;
         int publishedSubscriptionGeneration = OutdatedSubscriptionGeneration;
         lock (_assignmentStateLock)
         {
@@ -3977,6 +3999,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 Volatile.Write(ref _unresolvedAssignmentSubscriptionGeneration, requestSubscriptionGeneration);
             }
 
+            unresolvedCleared = unknownTopics == 0 && _unresolvedAssignment is not null;
             _unresolvedAssignment = unknownTopics > 0 ? assignment : null;
 
             // The heartbeat loop can acknowledge ownership before the poll loop initializes
@@ -4031,6 +4054,13 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             }
 
             _unresolvedRefresher.Request();
+        }
+        else if (unresolvedCleared)
+        {
+            // Drop a request still queued for the resolved assignment (a heartbeat asked during a
+            // slow refresh), so its backoff timer sends no Metadata request nobody needs. A
+            // deferred offset lookup that still needs one asks again on its next poll.
+            _unresolvedRefresher.Reset();
         }
 
         if (revoked is not null)
@@ -4554,12 +4584,18 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 // and PeriodicTimer cannot change its period after construction. Wake at the
                 // max.poll deadline when it is sooner so eviction is not heartbeat-interval late.
                 Task callbacks = Volatile.Read(ref _heartbeatRebalanceCallbacks);
-                if (ReferenceEquals(callbacks, completedCallbacks))
+                bool callbacksPending = !ReferenceEquals(callbacks, completedCallbacks);
+                // While an assignment waits for metadata, a refresh that ends wakes the loop, and
+                // this heartbeat applies what it resolved (#4791). One field read otherwise.
+                Task? assignmentRefreshed = _unresolvedAssignment is not null
+                    ? Volatile.Read(ref _unresolvedAssignmentRefreshed).Task
+                    : null;
+                if (!callbacksPending && assignmentRefreshed is null)
                 {
                     await Task.Delay(GetConsumerProtocolHeartbeatDelay(transientFailureCount), cancellationToken)
                         .ConfigureAwait(false);
                 }
-                else
+                else if (assignmentRefreshed is not { IsCompleted: true })
                 {
                     // Reconciliation completion acknowledges ownership promptly, and a failed
                     // drain enters the loop's existing recovery path without waiting an interval.
@@ -4568,16 +4604,30 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                     {
                         var delay = Task.Delay(GetConsumerProtocolHeartbeatDelay(transientFailureCount),
                             delayCancellation.Token);
-                        await Task.WhenAny(delay, callbacks).WaitAsync(cancellationToken).ConfigureAwait(false);
-                        if (callbacks.IsCompleted)
-                        {
-                            completedCallbacks = callbacks;
-                        }
+                        Task wake = !callbacksPending ? assignmentRefreshed!
+                            : assignmentRefreshed is null ? callbacks
+                            : Task.WhenAny(callbacks, assignmentRefreshed);
+                        await Task.WhenAny(delay, wake).WaitAsync(cancellationToken).ConfigureAwait(false);
                     }
                     finally
                     {
                         await delayCancellation.CancelAsync().ConfigureAwait(false);
                     }
+                }
+
+                // Also when a completed refresh skipped the wait, so finished callbacks do not wake
+                // the next wait at once.
+                if (callbacks.IsCompleted)
+                {
+                    completedCallbacks = callbacks;
+                }
+
+                // Replaced before the heartbeat is sent: a refresh that ends from here on wakes the
+                // next wait, and one that ended before is seen by this heartbeat's response.
+                if (assignmentRefreshed is { IsCompleted: true })
+                {
+                    Volatile.Write(ref _unresolvedAssignmentRefreshed,
+                        new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
                 }
 
                 HeartbeatCallbackFailure? callbackFailure = Interlocked.Exchange(ref _heartbeatCallbackFailure, null);
