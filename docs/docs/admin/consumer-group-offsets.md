@@ -37,6 +37,8 @@ Check `results[groupId].ErrorCode` for a group-level failure, then each partitio
 
 A non-null `Offset` is a `TopicPartitionOffset` containing `Offset`, `LeaderEpoch`, and `Metadata`. It can be passed directly to `AlterConsumerGroupOffsetsAsync` or a transaction's `SendOffsetsToTransactionAsync`, preserving the checkpoint's epoch and application metadata.
 
+`AlterConsumerGroupOffsetsAsync` and `AlterConsumerGroupOffsetsDetailedAsync` throw `ArgumentOutOfRangeException` for a negative offset and change no offset. An offset lookup by timestamp returns -1 when no record matches, so check its result first. To remove a committed offset, call `DeleteConsumerGroupOffsetsAsync`.
+
 The original `ListConsumerGroupOffsetsAsync(string groupId, CancellationToken)` remains available and returns only committed `long` offsets. It omits absent commits and throws for lookup errors. Existing `IAdminClient` implementations remain compatible: the rich overload is an extension backed by the optional `IConsumerGroupOffsetQueryAdminClient` capability. Implementations without that capability throw `NotSupportedException` for the rich overload.
 
 ## Transactional stability

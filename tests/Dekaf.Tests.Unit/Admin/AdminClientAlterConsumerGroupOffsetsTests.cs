@@ -173,6 +173,44 @@ public sealed class AdminClientAlterConsumerGroupOffsetsTests
     }
 
     [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task AlterConsumerGroupOffsets_NegativeOffset_ThrowsBeforeSending(bool detailed, bool mixed)
+    {
+        const string GroupId = "test-group";
+        const string Topic = "test-topic";
+        IKafkaConnection connection = CreateConnection(GroupId);
+        IConnectionPool pool = CreatePool(connection);
+        MetadataManager metadataManager = CreateMetadataManager(pool, Topic, s_topicId);
+        metadataManager.SetApiVersion(ApiKey.OffsetCommit, 2, 9);
+        await using var admin = new AdminClient(
+            new AdminClientOptions { BootstrapServers = ["localhost:9092"] },
+            pool,
+            metadataManager);
+        TopicPartitionOffset[] offsets = mixed
+            ? [new(Topic, 0, 42), new(Topic, 1, -1)]
+            : [new(Topic, 0, -1)];
+        connection.ClearReceivedCalls();
+
+        ArgumentOutOfRangeException? exception = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+        {
+            if (detailed)
+            {
+                await admin.AlterConsumerGroupOffsetsDetailedAsync(GroupId, offsets);
+            }
+            else
+            {
+                await admin.AlterConsumerGroupOffsetsAsync(GroupId, offsets);
+            }
+        });
+
+        await Assert.That(exception!.ParamName).IsEqualTo("offsets");
+        await Assert.That(connection.ReceivedCalls()).IsEmpty();
+    }
+
+    [Test]
     public async Task ListConsumerGroupOffsetsAsync_FetchAll_FallsBackToV9()
     {
         const string GroupId = "test-group";

@@ -185,6 +185,10 @@ public interface IAdminClient : IAsyncDisposable
     /// <summary>
     /// Alters consumer group offsets.
     /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// An offset or partition is negative. No offset is changed. To remove a committed offset, use
+    /// <see cref="DeleteConsumerGroupOffsetsAsync"/>.
+    /// </exception>
     ValueTask AlterConsumerGroupOffsetsAsync(string groupId, IEnumerable<TopicPartitionOffset> offsets, CancellationToken cancellationToken = default);
 
     /// <summary>

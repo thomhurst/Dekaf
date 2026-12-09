@@ -535,6 +535,7 @@ public sealed partial class InMemoryAdminClient :
         foreach (TopicPartitionOffset offset in offsetList)
         {
             ValidateTopicPartition(new TopicPartition(offset.Topic, offset.Partition));
+            ArgumentOutOfRangeException.ThrowIfNegative(offset.Offset, nameof(offsets));
         }
 
         if (offsetList.Length == 0)
