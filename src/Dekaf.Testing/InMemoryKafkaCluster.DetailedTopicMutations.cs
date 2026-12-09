@@ -71,11 +71,11 @@ public sealed partial class InMemoryKafkaCluster
             else if (topic.ReplicationFactor is < -1 or 0)
             {
                 // Kafka checks the replication factor before the partition count.
-                return ErrorCode.InvalidReplicationFactor;
+                return (ErrorCode.InvalidReplicationFactor, null);
             }
             else if (topic.NumPartitions is < -1 or 0)
             {
-                return ErrorCode.InvalidPartitions;
+                return (ErrorCode.InvalidPartitions, null);
             }
             else if (topic.ReplicationFactor > 1)
             {
