@@ -6120,6 +6120,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             // The connection pool raises setup timeouts as RequestTimedOut. On a live connection
             // the same code is a request or receive timeout: the broker was reached.
             KafkaException { ErrorCode: ErrorCode.RequestTimedOut } => duringConnectionSetup,
+            // A credential service that cannot supply a token or credentials right now fails
+            // the setup too. Permanent authentication failures say so on their own.
+            AuthenticationException { IsRetriable: true } => duringConnectionSetup,
             // Refused, reset or closed connections, before or after setup.
             SocketException or IOException or ConnectionClosedBeforeSendException => true,
             KafkaException { ErrorCode: ErrorCode.NetworkException } => true,

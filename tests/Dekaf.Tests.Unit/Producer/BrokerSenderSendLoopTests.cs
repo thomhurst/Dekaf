@@ -6196,6 +6196,9 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         var poolSetupTimeout = new KafkaException(
             ErrorCode.RequestTimedOut,
             "Connection setup timeout after 1000ms to broker 1 (localhost:9092)");
+        AuthenticationException tokenEndpointUnavailable = AuthenticationException.FromTemporaryTokenEndpointFailure(
+            "OAuth token request failed with status ServiceUnavailable: ");
+        var invalidClient = new AuthenticationException("OAuth token request failed with status BadRequest: invalid_client");
 
         await Assert.That(BrokerSender.IsConnectionFailure(setupTimeout, duringConnectionSetup: true)).IsTrue();
         await Assert.That(BrokerSender.IsConnectionFailure(setupTimeout, duringConnectionSetup: false)).IsFalse();
@@ -6204,6 +6207,9 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         await Assert.That(BrokerSender.IsConnectionFailure(closedByPeer, duringConnectionSetup: false)).IsTrue();
         await Assert.That(BrokerSender.IsConnectionFailure(receiveTimeout, duringConnectionSetup: false)).IsFalse();
         await Assert.That(BrokerSender.IsConnectionFailure(poolSetupTimeout, duringConnectionSetup: true)).IsTrue();
+        await Assert.That(BrokerSender.IsConnectionFailure(tokenEndpointUnavailable, duringConnectionSetup: true)).IsTrue();
+        await Assert.That(BrokerSender.IsConnectionFailure(tokenEndpointUnavailable, duringConnectionSetup: false)).IsFalse();
+        await Assert.That(BrokerSender.IsConnectionFailure(invalidClient, duringConnectionSetup: true)).IsFalse();
         await Assert.That(BrokerSender.IsConnectionFailure(new ObjectDisposedException("connection"), duringConnectionSetup: false)).IsFalse();
         await Assert.That(BrokerSender.IsConnectionFailure(new OperationCanceledException(), duringConnectionSetup: true)).IsFalse();
     }
