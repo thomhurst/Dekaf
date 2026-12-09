@@ -2817,6 +2817,42 @@ public class DependencyInjectionTests
     }
 
     [Test]
+    public async Task AddProducer_WithConfigurationSection_ZeroMaxRecordsPerBatch_MeansNoLimit()
+    {
+        var services = new ServiceCollection();
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
+        {
+            ["Kafka:BootstrapServers"] = "broker1:9092",
+            ["Kafka:MaxRecordsPerBatch"] = "0"
+        });
+
+        services.AddDekaf(builder => builder.AddProducer<string, string>(configuration.GetSection("Kafka")));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
+
+        await Assert.That(options.MaxRecordsPerBatch).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task AddProducer_WithConfigurationSection_NegativeMaxRecordsPerBatch_Throws()
+    {
+        var services = new ServiceCollection();
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
+        {
+            ["Kafka:BootstrapServers"] = "broker1:9092",
+            ["Kafka:MaxRecordsPerBatch"] = "-1"
+        });
+
+        await Assert.That(async () =>
+        {
+            services.AddDekaf(builder => builder.AddProducer<string, string>(configuration.GetSection("Kafka")));
+            await using ServiceProvider provider = services.BuildServiceProvider();
+            provider.GetRequiredService<IKafkaProducer<string, string>>();
+        }).Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
     public async Task AddProducer_WithConfigurationSection_FluentConfigurationOverridesBoundValues()
     {
         var services = new ServiceCollection();

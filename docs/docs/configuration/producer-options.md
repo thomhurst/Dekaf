@@ -287,6 +287,8 @@ Maximum number of records in one batch, like librdkafka's `batch.num.messages`. 
 
 A batch is sent when it reaches this count or `BatchSize`, whichever comes first, without waiting for the linger time. With small records, use it to bound how many records one slow or failed batch delays or fails.
 
+The builder accepts values of 1 or more. In `ProducerOptions` and in a configuration section, `MaxRecordsPerBatch` of 0 means no limit.
+
 ### WithMaxRequestSize
 
 Maximum size of a produce request in bytes:

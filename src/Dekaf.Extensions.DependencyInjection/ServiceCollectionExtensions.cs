@@ -1801,7 +1801,12 @@ internal static class DekafConfigurationBinding
 
         if (TryGetValue<int>(configuration, nameof(ProducerOptions.MaxRecordsPerBatch), out int maxRecordsPerBatch))
         {
-            builder.WithMaxRecordsPerBatch(maxRecordsPerBatch);
+            // 0 means no limit, as on ProducerOptions; the builder only accepts a positive limit.
+            ArgumentOutOfRangeException.ThrowIfNegative(maxRecordsPerBatch, nameof(ProducerOptions.MaxRecordsPerBatch));
+            if (maxRecordsPerBatch > 0)
+            {
+                builder.WithMaxRecordsPerBatch(maxRecordsPerBatch);
+            }
         }
 
         if (TryGetValue<ulong>(configuration, nameof(ProducerOptions.BufferMemory), out ulong bufferMemory))
