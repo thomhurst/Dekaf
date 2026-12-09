@@ -84,6 +84,22 @@ public sealed partial class KafkaConnectionTests
         await Assert.That(metrics.Describe(Disconnects)).IsEmpty();
     }
 
+    // The connection's own setup deadline must be distinguishable from any other cancellation,
+    // so the pool reports it as a setup timeout even when its timer fires before the pool's.
+    [Test]
+    [Timeout(30_000)]
+    public async Task ConnectAsync_HandshakeNeverAnswered_ThrowsTimeoutException(CancellationToken cancellationToken)
+    {
+        using TcpListener listener = StartListener(out int port);
+        await using KafkaConnection connection = CreateMetricsConnection(
+            port, "setup-deadline-test", new ConnectionOptions { ConnectionTimeout = TimeSpan.FromMilliseconds(200) });
+
+        TimeoutException? exception = await Assert.That(async () => await connection.ConnectAsync(cancellationToken))
+            .Throws<TimeoutException>();
+
+        await Assert.That(exception!.InnerException).IsAssignableTo<OperationCanceledException>();
+    }
+
     // An attempt without error.type counts as successful, so an abandoned one must not be recorded.
     [Test]
     [Timeout(30_000)]

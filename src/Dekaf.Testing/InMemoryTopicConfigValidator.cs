@@ -244,7 +244,9 @@ internal static class InMemoryTopicConfigValidator
             bool wasEnabled = existing.TryGetValue(RemoteStorageEnable, out string? previous)
                 && string.Equals(previous, "true", StringComparison.OrdinalIgnoreCase);
             return wasEnabled && !GetBoolean(proposed, RemoteDeleteOnDisable)
-                ? "It is invalid to disable remote storage without deleting remote data."
+                ? "It is invalid to disable remote storage without deleting remote data. "
+                    + "If you want to keep the remote data and turn to read only, please set `remote.storage.enable=true,remote.log.copy.disable=true`. "
+                    + "If you want to disable remote storage and delete all remote data, please set `remote.storage.enable=false,remote.log.delete.on.disable=true`."
                 : null;
         }
 
@@ -263,13 +265,13 @@ internal static class InMemoryTopicConfigValidator
         if (retentionBytes > -1 && localRetentionBytes != -2 && (localRetentionBytes == -1 || localRetentionBytes > retentionBytes)
             && AnyChanged(existing, proposed, RemoteStorageEnable, RetentionBytes, LocalRetentionBytes))
         {
-            return $"Invalid value {localRetentionBytes} for configuration {LocalRetentionBytes}: it must not be -1 or more than {RetentionBytes} ({retentionBytes}).";
+            return LocalRetentionReason(LocalRetentionBytes, localRetentionBytes, RetentionBytes, retentionBytes);
         }
 
         if (retentionMs != -1 && localRetentionMs != -2 && (localRetentionMs == -1 || localRetentionMs > retentionMs)
             && AnyChanged(existing, proposed, RemoteStorageEnable, RetentionMs, LocalRetentionMs))
         {
-            return $"Invalid value {localRetentionMs} for configuration {LocalRetentionMs}: it must not be -1 or more than {RetentionMs} ({retentionMs}).";
+            return LocalRetentionReason(LocalRetentionMs, localRetentionMs, RetentionMs, retentionMs);
         }
 
         long effectiveLocalBytes = localRetentionBytes == -2 ? retentionBytes : localRetentionBytes;
@@ -277,7 +279,7 @@ internal static class InMemoryTopicConfigValidator
         if (copyLagBytes > 0 && effectiveLocalBytes >= 0 && copyLagBytes > effectiveLocalBytes
             && AnyChanged(existing, proposed, RemoteStorageEnable, RemoteCopyLagBytes, RetentionBytes, LocalRetentionBytes))
         {
-            return $"Invalid value {copyLagBytes} for configuration {RemoteCopyLagBytes}: it must not exceed {LocalRetentionBytes} (effective value: {effectiveLocalBytes}).";
+            return $"Invalid value {copyLagBytes} for configuration {RemoteCopyLagBytes}: Value must not exceed {LocalRetentionBytes} (effective value: {effectiveLocalBytes})";
         }
 
         long effectiveLocalMs = localRetentionMs == -2 ? retentionMs : localRetentionMs;
@@ -285,18 +287,39 @@ internal static class InMemoryTopicConfigValidator
         if (copyLagMs > 0 && effectiveLocalMs >= 0 && copyLagMs > effectiveLocalMs
             && AnyChanged(existing, proposed, RemoteStorageEnable, RemoteCopyLagMs, RetentionMs, LocalRetentionMs))
         {
-            return $"Invalid value {copyLagMs} for configuration {RemoteCopyLagMs}: it must not exceed {LocalRetentionMs} (effective value: {effectiveLocalMs}).";
+            return $"Invalid value {copyLagMs} for configuration {RemoteCopyLagMs}: Value must not exceed {LocalRetentionMs} (effective value: {effectiveLocalMs})";
         }
 
         if (GetBoolean(proposed, RemoteCopyDisable)
-            && ((localRetentionBytes != -2 && localRetentionBytes != retentionBytes)
-                || (localRetentionMs != -2 && localRetentionMs != retentionMs))
             && AnyChanged(existing, proposed, RemoteStorageEnable, RemoteCopyDisable, RetentionBytes, LocalRetentionBytes, RetentionMs, LocalRetentionMs))
         {
-            return $"When {RemoteCopyDisable} is set to true, {LocalRetentionBytes} and {LocalRetentionMs} must equal {RetentionBytes} and {RetentionMs}.";
+            if (localRetentionBytes != -2 && localRetentionBytes != retentionBytes)
+            {
+                return RemoteCopyDisabledReason(LocalRetentionBytes, RetentionBytes);
+            }
+
+            if (localRetentionMs != -2 && localRetentionMs != retentionMs)
+            {
+                return RemoteCopyDisabledReason(LocalRetentionMs, RetentionMs);
+            }
         }
 
         return null;
+    }
+
+    // Kafka 4.4.0 LogConfig.validateRemoteStorageRetentionSize and validateRemoteStorageRetentionTime.
+    private static string LocalRetentionReason(string localName, long localValue, string totalName, long totalValue)
+    {
+        return localValue == -1
+            ? $"Invalid value {localValue} for configuration {localName}: Value must not be -1 as {totalName} value is set as {totalValue}."
+            : $"Invalid value {localValue} for configuration {localName}: Value must not be more than {totalName} property value: {totalValue}";
+    }
+
+    // Kafka 4.4.0 LogConfig.validateRetentionConfigsWhenRemoteCopyDisabled.
+    private static string RemoteCopyDisabledReason(string localName, string totalName)
+    {
+        return $"When `{RemoteCopyDisable}` is set to true, the `{localName}` and `{totalName}` must be set to the identical value "
+            + "because there will be no more logs copied to the remote storage.";
     }
 
     // A rule whose entries are all unchanged held before the change (or was seeded without validation), so it is not checked.

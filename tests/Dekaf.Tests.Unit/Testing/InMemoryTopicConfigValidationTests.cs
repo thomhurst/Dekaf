@@ -328,6 +328,42 @@ public sealed class InMemoryTopicConfigValidationTests
         await Assert.That(result.ErrorMessage).IsEqualTo(reason);
     }
 
+    // Reason strings from Kafka 4.4.0 LogConfig's tiered-storage checks.
+    public static IEnumerable<Func<(Dictionary<string, string> Configs, string Reason)>> CombinationReasons()
+    {
+        yield return () => (new Dictionary<string, string> { ["remote.storage.enable"] = "true", ["retention.ms"] = "1000", ["local.retention.ms"] = "2000" },
+            "Invalid value 2000 for configuration local.retention.ms: Value must not be more than retention.ms property value: 1000");
+        yield return () => (new Dictionary<string, string> { ["remote.storage.enable"] = "true", ["retention.ms"] = "1000", ["local.retention.ms"] = "-1" },
+            "Invalid value -1 for configuration local.retention.ms: Value must not be -1 as retention.ms value is set as 1000.");
+        yield return () => (new Dictionary<string, string> { ["remote.storage.enable"] = "true", ["retention.bytes"] = "4", ["local.retention.bytes"] = "5" },
+            "Invalid value 5 for configuration local.retention.bytes: Value must not be more than retention.bytes property value: 4");
+        yield return () => (new Dictionary<string, string> { ["remote.storage.enable"] = "true", ["retention.bytes"] = "4", ["local.retention.bytes"] = "-1" },
+            "Invalid value -1 for configuration local.retention.bytes: Value must not be -1 as retention.bytes value is set as 4.");
+        yield return () => (new Dictionary<string, string> { ["remote.storage.enable"] = "true", ["local.retention.ms"] = "10", ["remote.copy.lag.ms"] = "11" },
+            "Invalid value 11 for configuration remote.copy.lag.ms: Value must not exceed local.retention.ms (effective value: 10)");
+        yield return () => (new Dictionary<string, string> { ["remote.storage.enable"] = "true", ["retention.bytes"] = "10", ["remote.copy.lag.bytes"] = "11" },
+            "Invalid value 11 for configuration remote.copy.lag.bytes: Value must not exceed local.retention.bytes (effective value: 10)");
+        yield return () => (new Dictionary<string, string> { ["remote.storage.enable"] = "true", ["remote.log.copy.disable"] = "true", ["local.retention.ms"] = "10" },
+            "When `remote.log.copy.disable` is set to true, the `local.retention.ms` and `retention.ms` must be set to the identical value "
+            + "because there will be no more logs copied to the remote storage.");
+        yield return () => (new Dictionary<string, string> { ["remote.storage.enable"] = "true", ["remote.log.copy.disable"] = "true", ["local.retention.bytes"] = "10" },
+            "When `remote.log.copy.disable` is set to true, the `local.retention.bytes` and `retention.bytes` must be set to the identical value "
+            + "because there will be no more logs copied to the remote storage.");
+    }
+
+    [Test]
+    [MethodDataSource(nameof(CombinationReasons))]
+    public async Task RejectedCombination_ReportsKafkasReason(Dictionary<string, string> configs, string reason)
+    {
+        var cluster = new InMemoryKafkaCluster();
+        await using var admin = new InMemoryAdminClient(cluster);
+
+        AdminMutationResult result = (await admin.CreateTopicsDetailedAsync([new NewTopic { Name = Topic, Configs = configs }]))[Topic];
+
+        await Assert.That(result.ErrorCode).IsEqualTo(ErrorCode.InvalidConfig);
+        await Assert.That(result.ErrorMessage).IsEqualTo(reason);
+    }
+
     [Test]
     [Arguments("retention.ms", "2000", true)]
     [Arguments("cleanup.policy", "delete", true)]
