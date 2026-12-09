@@ -92,10 +92,9 @@ public sealed class InMemoryConsumerRepeatedAssignTests
     }
 
     [Test]
-    [Arguments(false, null)]
-    [Arguments(true, 1L)]
-    public async Task RepeatedAssignment_OnlyIncrementalAssignKeepsTheUnprovenRecordCommittable(
-        bool incremental, long? expectedCommit)
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task RepeatedAssignment_KeepsTheUnprovenRecordCommittable(bool incremental)
     {
         InMemoryKafkaCluster cluster = await CreateClusterAsync();
         await using InMemoryConsumer<string, string> consumer = CreateConsumer(
@@ -113,15 +112,14 @@ public sealed class InMemoryConsumerRepeatedAssignTests
         }
 
         await consumer.CommitAsync();
-        await Assert.That(cluster.GetCommittedOffset(Group, s_first)).IsEqualTo(expectedCommit);
+        await Assert.That(cluster.GetCommittedOffset(Group, s_first)).IsEqualTo(1);
         await Assert.That(consumer.GetPosition(s_first)).IsEqualTo(1);
     }
 
     [Test]
-    [Arguments(false, null, 0L)]
-    [Arguments(true, 2L, 2L)]
-    public async Task RepeatedAssignment_DuringABatch_OnlyIncrementalAssignKeepsTheBatchProgress(
-        bool incremental, long? expectedCommit, long expectedPosition)
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task RepeatedAssignment_DuringABatch_KeepsTheBatchProgress(bool incremental)
     {
         InMemoryKafkaCluster cluster = await CreateClusterAsync();
         await using InMemoryConsumer<string, string> consumer = CreateConsumer(
@@ -146,8 +144,8 @@ public sealed class InMemoryConsumerRepeatedAssignTests
             break;
         }
 
-        await Assert.That(cluster.GetCommittedOffset(Group, s_first)).IsEqualTo(expectedCommit);
-        await Assert.That(consumer.GetPosition(s_first)).IsEqualTo(expectedPosition);
+        await Assert.That(cluster.GetCommittedOffset(Group, s_first)).IsEqualTo(2);
+        await Assert.That(consumer.GetPosition(s_first)).IsEqualTo(2);
     }
 
     [Test]

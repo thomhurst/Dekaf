@@ -1,3 +1,4 @@
+using System.Reflection;
 using Dekaf.Consumer;
 
 namespace Dekaf.Tests.Unit.Consumer;
@@ -618,6 +619,10 @@ public sealed partial class OffsetStoreTimingTests
             GetPendingFetches(consumer).Enqueue(fetch);
         }
 
+        // As the consumer does after it enqueues: GetPosition reads the published head fetch.
+        typeof(KafkaConsumer<string, string>)
+            .GetMethod("PublishHeadFetch", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .Invoke(consumer, null);
         MarkManualAssignmentCurrent(consumer);
     }
 }

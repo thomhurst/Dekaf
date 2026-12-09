@@ -923,6 +923,78 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     [Test]
     [Timeout(30_000)]
+    [Arguments(ErrorCode.UnknownMemberId)]
+    [Arguments(ErrorCode.StaleMemberEpoch)]
+    [Arguments(ErrorCode.FencedMemberEpoch)]
+    public async Task Assign_LeaveOvertakesTheDepartingCommit_CommitsTheManualOffset(
+        ErrorCode departingError,
+        CancellationToken testTimeout)
+    {
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
+        SetupConnectionPool(connectionPool, connection);
+        SetupFindCoordinator(connection);
+        SetupOffsetFetch(connection);
+        var commits = new ConcurrentQueue<OffsetCommitRequest>();
+        connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
+                Arg.Any<OffsetCommitRequest>(),
+                Arg.Any<short>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                // The broker processed the leave first: it no longer knows the member.
+                OffsetCommitRequest request = call.ArgAt<OffsetCommitRequest>(0);
+                commits.Enqueue(request);
+                ErrorCode error = string.IsNullOrEmpty(request.MemberId) ? ErrorCode.None : departingError;
+                return ValueTask.FromResult(new OffsetCommitResponse
+                {
+                    Topics = request.Topics.Select(topic => new OffsetCommitResponseTopic
+                    {
+                        Name = topic.Name,
+                        TopicId = topic.TopicId,
+                        Partitions = topic.Partitions.Select(partition => new OffsetCommitResponsePartition
+                        {
+                            PartitionIndex = partition.PartitionIndex,
+                            ErrorCode = error
+                        }).ToList()
+                    }).ToList()
+                });
+            });
+        await using MetadataManager metadataManager = CreateCommitMetadataManager(connectionPool);
+        SetupConsumerGroupHeartbeat(connection, CreateAssignment(0));
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        consumer.Subscribe("test-topic");
+        await consumer.EnsureAssignmentAsync(testTimeout);
+        var partition = new TopicPartition("test-topic", 0);
+        consumer.StoreOffset(new TopicPartitionOffset(partition.Topic, partition.Partition, 5));
+
+        // Held so that the departing commit is sent before the leave resets the membership.
+        SemaphoreSlim stateLock = GetCoordinatorField<SemaphoreSlim>(GetCoordinator(consumer), "_lock");
+        await stateLock.WaitAsync(testTimeout);
+        Task commit;
+        try
+        {
+            consumer.Assign(partition);
+            consumer.StoreOffset(new TopicPartitionOffset(partition.Topic, partition.Partition, 9));
+            commit = consumer.CommitAsync(testTimeout).AsTask();
+            await Assert.That(() => commits.Count)
+                .Eventually(count => count.IsEqualTo(1), TimeSpan.FromSeconds(10));
+        }
+        finally
+        {
+            stateLock.Release();
+        }
+
+        await commit;
+
+        await Assert.That(commits.First().MemberId).IsEqualTo("member-1");
+        OffsetCommitRequest manual = commits.Last();
+        await Assert.That(string.IsNullOrEmpty(manual.MemberId)).IsTrue();
+        await Assert.That(manual.Topics.Single().Partitions.Single().CommittedOffset).IsEqualTo(9L);
+    }
+
+    [Test]
+    [Timeout(30_000)]
     public async Task Assign_RetainingGroupPartition_LeaveCommitsOnlyDepartingOffset(CancellationToken testTimeout)
     {
         // Subscribe -> Assign keeping a group-owned partition. The group membership stored 5; the

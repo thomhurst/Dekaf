@@ -125,11 +125,20 @@ public interface IKafkaConsumer<TKey, TValue> : IInitializableKafkaClient, IAsyn
     /// <summary>
     /// Subscribes to topics.
     /// </summary>
+    /// <remarks>
+    /// Replaces the previous subscription. A consumer that is already subscribed keeps the position
+    /// of the partitions it has: partitions of topics that stay subscribed continue after the last
+    /// record returned, and no record of a removed topic is returned, while the group takes its
+    /// partitions back. Offsets stored for them can still be committed until then.
+    /// </remarks>
     void Subscribe(params string[] topics);
 
     /// <summary>
     /// Subscribes to topics matching a pattern.
     /// </summary>
+    /// <remarks>
+    /// Replaces the previous subscription and keeps positions as <see cref="Subscribe(string[])"/> does.
+    /// </remarks>
     void Subscribe(Func<string, bool> topicFilter);
 
     /// <summary>
@@ -138,6 +147,9 @@ public interface IKafkaConsumer<TKey, TValue> : IInitializableKafkaClient, IAsyn
     /// <remarks>
     /// The pattern is sent to Kafka as-is. .NET regular expression syntax is not translated to RE2/J.
     /// Requires ConsumerGroupHeartbeat v1, available on Kafka 4.1+ brokers.
+    /// Replaces the previous subscription and keeps positions as <see cref="Subscribe(string[])"/>
+    /// does, but only the broker can evaluate the pattern: records of a topic it does not match can
+    /// be returned until the group takes the topic's partitions back.
     /// </remarks>
     /// <param name="pattern">The RE2/J topic regex pattern.</param>
     void SubscribePattern(string pattern);
@@ -610,6 +622,8 @@ public interface IConsumerPartitions
     /// <see cref="IKafkaConsumer{TKey, TValue}.Unsubscribe"/> does. Commits of the manually
     /// assigned partitions wait for that leave and are then sent without a member identity, as
     /// for any consumer that does not use group management.
+    /// Partitions that were already assigned keep their position and pause state: they continue
+    /// after the last record returned.
     /// </remarks>
     void Assign(params TopicPartition[] partitions);
 

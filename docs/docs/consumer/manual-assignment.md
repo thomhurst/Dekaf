@@ -118,6 +118,8 @@ await foreach (var msg in consumer.ConsumeAsync(ct))
 }
 ```
 
+A later `Assign` replaces the assignment. Partitions that stay assigned keep their position and pause state, and continue after the last record returned.
+
 ## Incremental Assignment
 
 Add or remove partitions without replacing the entire assignment:

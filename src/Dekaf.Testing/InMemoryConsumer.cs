@@ -482,6 +482,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             ApplyGroupTransitionFaults();
             ThrowIfDisposed();
             ObserveListenerMembershipLossUnderLock();
+            IReadOnlySet<TopicPartition>? retainable = GetSubscribedAssignmentUnderLock();
             _subscriptionPattern = null;
             _subscriptionRegex = null;
             _topicFilter = topicFilter;
@@ -491,9 +492,18 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 _subscription.Add(topic);
             }
 
-            RefreshSubscriptionUnderLock(replaceAssignment: true);
+            RefreshSubscriptionUnderLock(replaceAssignment: true, retainable);
             RegisterConsumerGroupMemberUnderLock();
         }
+    }
+
+    /// <summary>
+    /// The partitions a subscribed consumer keeps the position of when it subscribes again, or null
+    /// when it was not subscribed. Called before the subscription changes.
+    /// </summary>
+    private IReadOnlySet<TopicPartition>? GetSubscribedAssignmentUnderLock()
+    {
+        return _subscriptionTopologyVersion < 0 ? null : GetCurrentAssignmentUnderLock();
     }
 
     public void Subscribe(Func<string, bool> topicFilter)
@@ -526,11 +536,12 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             ApplyGroupTransitionFaults();
             ThrowIfDisposed();
             ObserveListenerMembershipLossUnderLock();
+            IReadOnlySet<TopicPartition>? retainable = GetSubscribedAssignmentUnderLock();
             _subscriptionPattern = pattern;
             _subscriptionRegex = regex;
             _topicFilter = null;
             _subscription.Clear();
-            RefreshSubscriptionUnderLock(replaceAssignment: true);
+            RefreshSubscriptionUnderLock(replaceAssignment: true, retainable);
             RegisterConsumerGroupMemberUnderLock();
         }
     }
@@ -1713,7 +1724,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         {
             ThrowIfAutoCommitAdvancementPendingUnderLock();
             ObserveListenerMembershipLossUnderLock();
-            IReadOnlySet<TopicPartition>? retainable = _subscriptionTopologyVersion < 0 ? _assignment : null;
+            // A subscribed consumer keeps only the partitions the group gave this member.
+            IReadOnlySet<TopicPartition> retainable = GetCurrentAssignmentUnderLock();
             _subscriptionPattern = null;
             _subscriptionRegex = null;
             _topicFilter = null;
@@ -2906,43 +2918,58 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
     /// <summary>
     /// Replaces the assignment. Partitions that are also in <paramref name="retainable"/> keep their
-    /// position, paused state and stored offset; all others start anew. Delivered records that are not
-    /// proven processed are dropped for every partition, as <c>KafkaConsumer.Assign</c> does.
+    /// position, paused state, stored offset and delivered record in doubt; all others start anew.
     /// </summary>
     private void ReplaceAssignment(
         IEnumerable<TopicPartition> partitions,
         bool initializePositions = true,
         IReadOnlySet<TopicPartition>? retainable = null)
     {
-        var nextPositions = new Dictionary<TopicPartition, long>();
+        HashSet<TopicPartition> next = partitions.ToHashSet();
         var retained = new HashSet<TopicPartition>();
-        foreach (TopicPartition partition in partitions.Distinct())
+        var startPositions = new Dictionary<TopicPartition, long>();
+        foreach (TopicPartition partition in next)
         {
-            bool isRetained = retainable is not null && retainable.Contains(partition);
-            if (isRetained)
+            if (retainable is not null && retainable.Contains(partition))
             {
                 retained.Add(partition);
+                if (HasStartPositionUnderLock(partition))
+                {
+                    continue;
+                }
+
+                // Without one, the group's next assignment looks the committed offset up again.
+                _positions.Remove(partition);
             }
 
-            if (isRetained && HasStartPositionUnderLock(partition))
+            if (initializePositions)
             {
-                nextPositions[partition] = _positions[partition];
-            }
-            else
-            {
-                nextPositions[partition] = initializePositions ? GetStartOffset(partition) : 0;
+                startPositions[partition] = GetStartOffset(partition);
             }
         }
 
+        // A manual assignment ends the ownership of every reported partition, a new subscription
+        // only that of the partitions it drops.
+        bool endsMembership = _subscriptionTopologyVersion < 0;
         foreach (TopicPartition partition in _listenerAssignment)
         {
-            PreserveDepartingOffsetUnderLock(partition);
+            if (endsMembership || !retained.Contains(partition))
+            {
+                PreserveDepartingOffsetUnderLock(partition);
+            }
         }
 
-        _assignment.Clear();
+        foreach (TopicPartition partition in _assignment.Concat(_positions.Keys).Concat(next).ToHashSet())
+        {
+            if (!retained.Contains(partition))
+            {
+                _positions.Remove(partition);
+                DiscardInDoubtRecordUnderLock(partition);
+                MarkRepositionedUnderLock(partition);
+            }
+        }
+
         _paused.IntersectWith(retained);
-        _positions.Clear();
-        MarkAllRepositionedUnderLock();
         foreach (TopicPartition partition in _storedOffsets.Keys.ToArray())
         {
             if (!retained.Contains(partition))
@@ -2952,16 +2979,15 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         }
 
         _storedOffsetsVersion++;
-        _assignmentOwnership = new Dictionary<TopicPartition, int>();
-        ClearInDoubtRecordUnderLock();
+        _assignmentOwnership = _assignmentOwnership
+            .Where(ownership => retained.Contains(ownership.Key))
+            .ToDictionary(static ownership => ownership.Key, static ownership => ownership.Value);
 
-        foreach ((TopicPartition partition, long position) in nextPositions)
+        _assignment.Clear();
+        _assignment.UnionWith(next);
+        foreach ((TopicPartition partition, long position) in startPositions)
         {
-            _assignment.Add(partition);
-            if (initializePositions)
-            {
-                _positions[partition] = position;
-            }
+            _positions[partition] = position;
         }
 
         EnsureCommitOffsetCapacity(_assignment.Count);
@@ -4660,7 +4686,9 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         }
     }
 
-    private void RefreshSubscriptionUnderLock(bool replaceAssignment = false)
+    private void RefreshSubscriptionUnderLock(
+        bool replaceAssignment = false,
+        IReadOnlySet<TopicPartition>? retainable = null)
     {
         if (!replaceAssignment &&
             (_subscriptionTopologyVersion < 0 || _subscriptionTopologyVersion == _cluster.TopologyVersion))
@@ -4701,7 +4729,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
         if (replaceAssignment)
         {
-            ReplaceAssignment(partitions, initializePositions: _groupId is null);
+            ReplaceAssignment(partitions, initializePositions: _groupId is null, retainable);
         }
         else
         {
