@@ -1029,6 +1029,9 @@ public sealed partial class AdminClient :
         ListTopicsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
+        ListTopicsOptions opts = options ?? new ListTopicsOptions();
+        ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
+
         IReadOnlyList<TopicInfo> topics = await WithRetryAsync<IReadOnlyList<TopicInfo>>(async attemptToken =>
         {
             bool needsListing = _metadataManager.HasScopedAdminRouting || Metadata.LastRefreshed != default;
@@ -1041,14 +1044,12 @@ public sealed partial class AdminClient :
             }
 
             return Metadata.GetTopics();
-        }, cancellationToken).ConfigureAwait(false);
-
-        bool listInternal = options?.ListInternal ?? false;
+        }, cancellationToken, opts.TimeoutMs).ConfigureAwait(false);
 
         // The cache also keeps entries for names a describe or readiness wait asked about that do
         // not exist (UNKNOWN_TOPIC_OR_PARTITION); those are not topics to list.
         return topics
-            .Where(t => (listInternal || !t.IsInternal) && t.ErrorCode != Protocol.ErrorCode.UnknownTopicOrPartition)
+            .Where(t => (opts.ListInternal || !t.IsInternal) && t.ErrorCode != Protocol.ErrorCode.UnknownTopicOrPartition)
             .Select(t => new TopicListing
             {
                 Name = t.Name,
@@ -6731,10 +6732,6 @@ public sealed partial class AdminClient :
         get; init;
     } = DefaultApiTimeoutMs;
 
-    // For options whose TimeoutMs is also sent to the broker as the operation timeout. A positive
-    // value bounds the whole call, retries included, as Java's AdminClient does: once the broker
-    // would have given up, retrying longer cannot help. Zero keeps its broker meaning (start the
-    // operation, do not wait for it to complete), so the call keeps the default budget.
     // Sends a mutation whose replay handling depends on whether a failed attempt could have reached
     // the broker. writeContext.WriteStarted is set once the frame write starts. A failure before
     // that point (a retired or disconnected connection, the wait for the write lock) sent nothing.
@@ -6782,6 +6779,10 @@ public sealed partial class AdminClient :
             : $"{operation} failed for group '{groupResult.GroupId}': {groupResult.ErrorCode}";
     }
 
+    // For options whose TimeoutMs is also sent to the broker as the operation timeout. A positive
+    // value bounds the whole call, retries included, as Java's AdminClient does: once the broker
+    // would have given up, retrying longer cannot help. Zero keeps its broker meaning (start the
+    // operation, do not wait for it to complete), so the call keeps the default budget.
     private static int? OperationTimeoutBudget(int operationTimeoutMs)
     {
         return operationTimeoutMs > 0 ? operationTimeoutMs : null;

@@ -201,10 +201,12 @@ public sealed partial class InMemoryAdminClient :
         ListTopicsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
+        ListTopicsOptions opts = options ?? new ListTopicsOptions();
+        ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
         await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
-        return _cluster.TopicListings(options?.ListInternal == true);
+        return _cluster.TopicListings(opts.ListInternal);
     }
 
     public ValueTask<IReadOnlyDictionary<string, TopicDescription>> DescribeTopicsAsync(
