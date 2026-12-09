@@ -82,6 +82,8 @@ public sealed partial class InMemoryAdminClient :
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(topics);
+        CreateTopicsOptions opts = options ?? new CreateTopicsOptions();
+        ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
@@ -100,7 +102,7 @@ public sealed partial class InMemoryAdminClient :
                 cancellationToken,
                 topic: topic.Name).ConfigureAwait(false);
 
-            ErrorCode error = _cluster.CreateTopicDetailed(topic, options?.ValidateOnly == true, createdByRequest);
+            ErrorCode error = _cluster.CreateTopicDetailed(topic, opts.ValidateOnly, createdByRequest);
             if (error != ErrorCode.None)
             {
                 failure ??= new KafkaException(error, $"Topic '{topic.Name}' could not be created: {error}.");
@@ -119,6 +121,8 @@ public sealed partial class InMemoryAdminClient :
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(topicNames);
+        DeleteTopicsOptions opts = options ?? new DeleteTopicsOptions();
+        ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
@@ -169,7 +173,11 @@ public sealed partial class InMemoryAdminClient :
         if (ids.Length == 0)
         {
             await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
+            return;
         }
+
+        DeleteTopicsOptions opts = options ?? new DeleteTopicsOptions();
+        ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
 
         KafkaException? failure = null;
         foreach (Guid topicId in ids)
@@ -347,12 +355,14 @@ public sealed partial class InMemoryAdminClient :
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(updates);
+        UpdateFeaturesOptions opts = options ?? new UpdateFeaturesOptions();
+        ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
         KeyValuePair<string, FeatureUpdate>[] updateList = updates.ToArray();
         await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
 
-        if (options?.ValidateOnly != true)
+        if (!opts.ValidateOnly)
         {
             _cluster.UpdateFinalizedFeatures(updateList);
         }
@@ -395,6 +405,9 @@ public sealed partial class InMemoryAdminClient :
         ListConsumerGroupsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
+        int timeoutMs = (options ?? new ListConsumerGroupsOptions()).TimeoutMs;
+        ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs);
+
         return ListGroupsCoreAsync(options?.States, s_consumerGroupTypes, s_consumerProtocolTypes, cancellationToken);
     }
 
@@ -593,6 +606,8 @@ public sealed partial class InMemoryAdminClient :
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(reassignments);
+        AlterPartitionReassignmentsOptions opts = options ?? new AlterPartitionReassignmentsOptions();
+        ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
@@ -659,6 +674,8 @@ public sealed partial class InMemoryAdminClient :
         ListPartitionReassignmentsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
+        ListPartitionReassignmentsOptions opts = options ?? new ListPartitionReassignmentsOptions();
+        ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
@@ -696,6 +713,8 @@ public sealed partial class InMemoryAdminClient :
         DescribeUserScramCredentialsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
+        int timeoutMs = (options ?? new DescribeUserScramCredentialsOptions()).TimeoutMs;
+        ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
         string[] userList = users?.ToArray() ?? [];
@@ -716,6 +735,8 @@ public sealed partial class InMemoryAdminClient :
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(alterations);
+        int timeoutMs = (options ?? new AlterUserScramCredentialsOptions()).TimeoutMs;
+        ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
         _ = alterations.Count();
@@ -802,6 +823,8 @@ public sealed partial class InMemoryAdminClient :
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(resources);
+        DescribeConfigsOptions opts = options ?? new DescribeConfigsOptions();
+        ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
@@ -829,6 +852,8 @@ public sealed partial class InMemoryAdminClient :
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(configs);
+        int timeoutMs = (options ?? new AlterConfigsOptions()).TimeoutMs;
+        ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
         List<AdminClient.ConfigMutation> items = AdminClient.SnapshotDetailedConfigs(configs, static entry => ConfigAlter.Set(entry.Name, entry.Value));
@@ -861,6 +886,8 @@ public sealed partial class InMemoryAdminClient :
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(configs);
+        int timeoutMs = (options ?? new IncrementalAlterConfigsOptions()).TimeoutMs;
+        ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
         List<AdminClient.ConfigMutation> items = AdminClient.SnapshotDetailedConfigs(configs, static change => new ConfigAlter
@@ -898,6 +925,8 @@ public sealed partial class InMemoryAdminClient :
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(aclBindings);
+        int timeoutMs = (options ?? new CreateAclsOptions()).TimeoutMs;
+        ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
         AclBinding[] bindings = aclBindings.ToArray();
@@ -921,6 +950,8 @@ public sealed partial class InMemoryAdminClient :
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(filters);
+        int timeoutMs = (options ?? new DeleteAclsOptions()).TimeoutMs;
+        ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
         AclBindingFilter[] filterList = filters.ToArray();
@@ -946,6 +977,8 @@ public sealed partial class InMemoryAdminClient :
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(filter);
+        int timeoutMs = (options ?? new DescribeAclsOptions()).TimeoutMs;
+        ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
         await ApplyAdminAclResourceFaultAsync(
@@ -963,6 +996,8 @@ public sealed partial class InMemoryAdminClient :
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
         ArgumentNullException.ThrowIfNull(partitions);
+        int timeoutMs = (options ?? new DeleteConsumerGroupOffsetsOptions()).TimeoutMs;
+        ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
@@ -1006,6 +1041,8 @@ public sealed partial class InMemoryAdminClient :
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(specs);
+        ListOffsetsOptions opts = options ?? new ListOffsetsOptions();
+        ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
@@ -1034,7 +1071,7 @@ public sealed partial class InMemoryAdminClient :
                 partition.Partition).ConfigureAwait(false);
         }
 
-        IsolationLevel isolationLevel = options?.IsolationLevel ?? IsolationLevel.ReadUncommitted;
+        IsolationLevel isolationLevel = opts.IsolationLevel;
         var result = new Dictionary<TopicPartition, ListOffsetsResultInfo>(specList.Length);
         foreach (TopicPartitionOffsetSpec spec in specList)
         {
@@ -1058,6 +1095,8 @@ public sealed partial class InMemoryAdminClient :
         ElectLeadersOptions? options = null,
         CancellationToken cancellationToken = default)
     {
+        ElectLeadersOptions opts = options ?? new ElectLeadersOptions();
+        ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
@@ -1160,6 +1199,8 @@ public sealed partial class InMemoryAdminClient :
         }
 
         ValidateRaftVoterEndpoints(endpoints);
+        AddRaftVoterOptions opts = options ?? new AddRaftVoterOptions();
+        ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
         await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
@@ -1196,6 +1237,8 @@ public sealed partial class InMemoryAdminClient :
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(filter);
+        int timeoutMs = (options ?? new DescribeClientQuotasOptions()).TimeoutMs;
+        ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
@@ -1221,6 +1264,8 @@ public sealed partial class InMemoryAdminClient :
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(alterations);
+        AlterClientQuotasOptions opts = options ?? new AlterClientQuotasOptions();
+        ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
@@ -1237,7 +1282,7 @@ public sealed partial class InMemoryAdminClient :
             return;
         }
 
-        if (options?.ValidateOnly == true)
+        if (opts.ValidateOnly)
         {
             return;
         }
