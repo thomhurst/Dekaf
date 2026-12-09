@@ -4,8 +4,8 @@ namespace Dekaf.Testing;
 
 public sealed partial class InMemoryKafkaCluster
 {
-    // Only administrative Streams offset creation allocates this set. Consumer delivery
-    // does not need to maintain a second per-message or per-membership registry.
+    // Groups that a Streams member joined, or that an administrative Streams offset change created.
+    // Consumer delivery does not need to maintain a second per-message or per-membership registry.
     private HashSet<string>? _streamsGroupIds;
 
     internal IReadOnlyList<GroupListing> ListGroupInventory()
@@ -30,7 +30,6 @@ public sealed partial class InMemoryKafkaCluster
             {
                 bool streams = _streamsGroupIds?.Contains(id) == true;
                 bool consumer = _consumerGroupGenerations.ContainsKey(id);
-                bool active = _consumerGroupMembers.TryGetValue(id, out Dictionary<string, ConsumerGroupMemberState>? members) && members.Count > 0;
                 (string? type, string? protocol) = (streams, consumer) switch
                 {
                     (true, _) => ("streams", "streams"),
@@ -42,7 +41,7 @@ public sealed partial class InMemoryKafkaCluster
                     GroupId = id,
                     GroupType = type,
                     ProtocolType = protocol,
-                    State = active ? "Stable" : "Empty"
+                    State = HasConsumerOrStreamsGroupMembersUnderLock(id) ? "Stable" : "Empty"
                 });
             }
 

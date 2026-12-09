@@ -22,7 +22,7 @@ namespace Dekaf.Testing;
 /// member. The listener runs after the call that caused the change returns, so wait for it in the listener itself.
 /// </para>
 /// </remarks>
-public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGroupOffsetCommitter
+public sealed partial class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGroupOffsetCommitter
 {
     private static readonly StreamsGroupAssignment s_emptyAssignment = new()
     {
@@ -246,6 +246,8 @@ public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGr
             _lastTaskOffsetReport = report;
             if (_group is not null)
             {
+                _taskOffsets = report.TaskOffsets;
+                _taskEndOffsets = report.TaskEndOffsets;
                 Rebalance(_group, _cluster!);
                 return ValueTask.FromResult(CreateGroupResult(_snapshot.EndpointInformationEpoch));
             }
@@ -308,7 +310,9 @@ public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGr
 
             if (_group is not null && !remainInGroup && _group.Members.Remove(this))
             {
-                Rebalance(_group, _cluster!);
+                _group.Epoch++;
+                _cluster!.UpdateStreamsGroup(GroupId, _group, topology: null);
+                Rebalance(_group, _cluster);
             }
         }
 
@@ -410,9 +414,11 @@ public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGr
             _assignmentPending = true;
         }
 
+        RecordDescribedState(update);
+        // A join always supplies a topology, so this also publishes the new member.
         if (update.Topology is not null)
         {
-            group.Topology = update.Topology;
+            cluster.UpdateStreamsGroup(GroupId, group, update.Topology);
         }
 
         Publish(new StreamsGroupMemberSnapshot
@@ -498,6 +504,7 @@ public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGr
         for (int index = 0; index < members.Count; index++)
         {
             members[index].ApplyAssignment(assigned[index]?.ToArray() ?? []);
+            group.Epoch = Math.Max(group.Epoch, members[index]._snapshot.MemberEpoch);
         }
     }
 

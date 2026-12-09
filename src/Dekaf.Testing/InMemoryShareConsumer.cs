@@ -274,7 +274,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
             {
                 _cluster.ConfigureShareOffsetReset(_options);
                 _cluster.ConfigureShareDeadLetterQueue(_options);
-                _registration = _cluster.RegisterShareGroupMember(_options.GroupId, _memberId);
+                _registration = _cluster.RegisterShareGroupMember(_options.GroupId, _memberId, _subscription.ToArray());
                 RefreshAssignmentUnderLock();
             }
         }

@@ -275,6 +275,15 @@ The cluster calls `IPartitioner.Partition` only. It does not simulate producer b
 
 Deleting a topic also deletes the offsets that consumer groups committed for it, including offsets in a transaction that is still open. If the topic is created again, its groups start from their offset reset policy. As with a broker, a group that has no offsets left is still listed.
 
+`DescribeShareGroupsAsync` and `DescribeStreamsGroupsAsync` list the current members of a group:
+
+- A missing group throws `GroupException` with `ErrorCode.GroupIdNotFound`, also when you request it together with existing groups.
+- The state is `Stable` while the group has members and `Empty` after the last one leaves. Other broker states, such as `Assigning`, do not occur.
+- Share group members report their subscribed topics and assigned partitions. Streams group members, created as `InMemoryStreamsGroupMember` with the same cluster, report their tasks and the values they sent, such as the process ID and task offsets.
+- The client ID and client host are empty.
+
+`DescribeShareGroupOffsetsAsync` and `ListShareGroupOffsetsAsync` return start offset and lag `-1`, without an error, for a requested partition that has no stored offset. As with a broker, this includes a missing group or topic.
+
 `ListOffsetsAsync` honors `ListOffsetsOptions.IsolationLevel` and, like a broker:
 
 - returns the timestamp of the matching record for `OffsetSpec.Timestamp` and `OffsetSpec.MaxTimestamp`, or offset and timestamp `-1` when no record matches.

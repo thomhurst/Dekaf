@@ -98,7 +98,7 @@ public sealed partial class InMemoryKafkaCluster
     private void ValidateConsumerGroupForMemberRemovalUnderLock(string groupId)
     {
         if (_streamsGroupIds?.Contains(groupId) == true || _shareGroupMembers.ContainsKey(groupId)
-            || _shareGroupsWithMemberHistory.Contains(groupId))
+            || _shareGroupEpochs.ContainsKey(groupId))
         {
             throw new GroupException(ErrorCode.UnsupportedVersion, "Member removal requires a consumer group.") { GroupId = groupId };
         }

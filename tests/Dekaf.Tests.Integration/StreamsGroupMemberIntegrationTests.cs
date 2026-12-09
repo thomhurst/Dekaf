@@ -4,6 +4,7 @@ using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
 using Dekaf.Streams;
 using static Dekaf.Admin.AdminClientStreamsGroupDescriptionExtensions;
+using static Dekaf.Admin.AdminClientStreamsGroupManagementExtensions;
 
 namespace Dekaf.Tests.Integration;
 
@@ -556,6 +557,44 @@ public sealed class StreamsGroupMemberIntegrationTests(KafkaTestContainer kafka)
                 },
                 cancellationToken);
         }
+    }
+
+    [Test]
+    public async Task AdminOperations_FollowGroupMembership()
+    {
+        // InMemoryStreamsGroupDescriptionTests expects the same results from the in-memory admin client.
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string groupId = $"streams-group-{Guid.NewGuid():N}";
+        var partition = new TopicPartition(topic, 0);
+        await using KafkaClient client = Kafka.Connect(KafkaContainer.BootstrapServers, builder =>
+            builder.WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()));
+        await using Admin.IAdminClient admin = client.CreateAdminClient().Build();
+        await using IStreamsGroupMember member = client.CreateStreamsGroupMember(new StreamsGroupMemberOptions { GroupId = groupId });
+        await member.InitializeAsync();
+        GroupException? missing = await Assert.ThrowsAsync<GroupException>(async () =>
+            await admin.DescribeStreamsGroupsAsync([groupId]));
+        await Assert.That(missing!.ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
+
+        await member.JoinAsync(CreateInitialState(topic, "process-a"));
+        await ReceiveActiveTasksAsync(admin, member, [0, 1]);
+
+        await Assert.That((await admin.ListStreamsGroupsAsync()).Select(static group => group.GroupId)).Contains(groupId);
+        await Assert.That((await admin.AlterStreamsGroupOffsetsAsync(groupId, [new TopicPartitionOffset(topic, 0, 0)]))[partition].ErrorCode)
+            .IsEqualTo(ErrorCode.UnknownMemberId);
+        await Assert.That((await admin.DeleteStreamsGroupOffsetsAsync(groupId, [partition]))[partition].ErrorCode)
+            .IsEqualTo(ErrorCode.GroupSubscribedToTopic);
+        await Assert.That((await admin.DeleteStreamsGroupsAsync([groupId]))[groupId].ErrorCode)
+            .IsEqualTo(ErrorCode.NonEmptyGroup);
+
+        await member.CloseAsync();
+
+        Admin.StreamsGroupDescription empty = (await admin.DescribeStreamsGroupsAsync([groupId]))[groupId];
+        await Assert.That(empty.GroupState).IsEqualTo("Empty");
+        await Assert.That(empty.Members).IsEmpty();
+        await Assert.That((await admin.ListStreamsGroupsAsync()).Single(group => group.GroupId == groupId).State).IsEqualTo("Empty");
+        await Assert.That((await admin.DeleteStreamsGroupOffsetsAsync(groupId, [partition]))[partition].ErrorCode)
+            .IsEqualTo(ErrorCode.None);
+        await Assert.That((await admin.DeleteStreamsGroupsAsync([groupId]))[groupId].ErrorCode).IsEqualTo(ErrorCode.None);
     }
 
     private static IStreamsGroupMember CreateStaticMember(

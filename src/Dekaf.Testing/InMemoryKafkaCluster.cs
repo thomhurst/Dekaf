@@ -31,8 +31,9 @@ public sealed partial class InMemoryKafkaCluster
     private readonly Dictionary<string, Dictionary<string, ConsumerGroupMemberState>> _consumerGroupMembers = new(StringComparer.Ordinal);
     private Dictionary<(string GroupId, string InstanceId), string>? _staticConsumerGroupMembers;
     private readonly ConcurrentDictionary<string, int> _consumerGroupGenerations = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, Dictionary<string, int>> _shareGroupMembers = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _shareGroupsWithMemberHistory = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<ShareGroupMemberRegistration>> _shareGroupMembers = new(StringComparer.Ordinal);
+    // Epoch of each group that has had a member. Each join and leave raises it.
+    private readonly Dictionary<string, int> _shareGroupEpochs = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Dictionary<TopicPartition, Dictionary<long, ShareRecordState>>> _shareRecords = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Exception> _produceFailures = new(StringComparer.Ordinal);
     private readonly Dictionary<object, IInMemoryPreparedTransaction> _preparedTransactions = [];
@@ -1597,7 +1598,7 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            var groupIds = new HashSet<string>(_shareGroupsWithMemberHistory, StringComparer.Ordinal);
+            var groupIds = new HashSet<string>(_shareGroupEpochs.Keys, StringComparer.Ordinal);
             groupIds.UnionWith(_shareGroupOffsets.Keys);
             groupIds.UnionWith(_shareGroupMembers.Keys);
             groupIds.UnionWith(_shareRecords.Keys);
@@ -1605,31 +1606,33 @@ public sealed partial class InMemoryKafkaCluster
             int index = 0;
             foreach (string groupId in groupIds.Order(StringComparer.Ordinal))
             {
-                bool hasActiveMembers = _shareGroupMembers.TryGetValue(groupId, out Dictionary<string, int>? members) &&
-                    members.Count > 0;
-                result[index++] = new InMemoryShareGroupListing(groupId, hasActiveMembers);
+                result[index++] = new InMemoryShareGroupListing(groupId, _shareGroupMembers.ContainsKey(groupId));
             }
 
             return result;
         }
     }
 
-    internal ShareGroupMemberRegistration RegisterShareGroupMember(string groupId, string memberId)
+    internal ShareGroupMemberRegistration RegisterShareGroupMember(
+        string groupId,
+        string memberId,
+        string[]? subscribedTopics = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
         ArgumentException.ThrowIfNullOrWhiteSpace(memberId);
 
         lock (_gate)
         {
-            _shareGroupsWithMemberHistory.Add(groupId);
-            if (!_shareGroupMembers.TryGetValue(groupId, out Dictionary<string, int>? members))
+            if (!_shareGroupMembers.TryGetValue(groupId, out List<ShareGroupMemberRegistration>? members))
             {
-                members = new Dictionary<string, int>(StringComparer.Ordinal);
+                members = [];
                 _shareGroupMembers[groupId] = members;
             }
 
-            members[memberId] = members.GetValueOrDefault(memberId) + 1;
-            return new ShareGroupMemberRegistration(memberId);
+            var registration = new ShareGroupMemberRegistration(memberId, subscribedTopics ?? []);
+            members.Add(registration);
+            _shareGroupEpochs[groupId] = GetShareGroupEpochUnderLock(groupId) + 1;
+            return registration;
         }
     }
 
@@ -1649,25 +1652,13 @@ public sealed partial class InMemoryKafkaCluster
             }
 
             registration.IsActive = false;
-            if (!_shareGroupMembers.TryGetValue(groupId, out Dictionary<string, int>? members))
+            if (!_shareGroupMembers.TryGetValue(groupId, out List<ShareGroupMemberRegistration>? members) ||
+                !members.Remove(registration))
             {
                 return;
             }
 
-            if (!members.TryGetValue(memberId, out int registrationCount))
-            {
-                return;
-            }
-
-            if (registrationCount > 1)
-            {
-                members[memberId] = registrationCount - 1;
-            }
-            else
-            {
-                members.Remove(memberId);
-            }
-
+            _shareGroupEpochs[groupId] = GetShareGroupEpochUnderLock(groupId) + 1;
             if (members.Count == 0)
             {
                 _shareGroupMembers.Remove(groupId);
@@ -1681,24 +1672,21 @@ public sealed partial class InMemoryKafkaCluster
 
         lock (_gate)
         {
-            bool hasOffsets = _shareGroupOffsets.ContainsKey(groupId);
-            bool hasMembers = _shareGroupMembers.TryGetValue(groupId, out Dictionary<string, int>? members);
-            bool hasRecords = _shareRecords.TryGetValue(groupId, out Dictionary<TopicPartition, Dictionary<long, ShareRecordState>>? records);
-            bool hasMemberHistory = _shareGroupsWithMemberHistory.Contains(groupId);
-            if (!hasOffsets && !hasMembers && !hasRecords && !hasMemberHistory)
+            if (!ShareGroupExistsUnderLock(groupId))
             {
                 return ErrorCode.GroupIdNotFound;
             }
 
-            if (members is { Count: > 0 } || (records is not null && HasShareRecordLeases(records)))
+            if (_shareGroupMembers.ContainsKey(groupId) ||
+                (_shareRecords.TryGetValue(groupId, out Dictionary<TopicPartition, Dictionary<long, ShareRecordState>>? records) &&
+                 HasShareRecordLeases(records)))
             {
                 return ErrorCode.NonEmptyGroup;
             }
 
             _shareGroupOffsets.Remove(groupId);
-            _shareGroupMembers.Remove(groupId);
             _shareRecords.Remove(groupId);
-            _shareGroupsWithMemberHistory.Remove(groupId);
+            _shareGroupEpochs.Remove(groupId);
             _shareOffsetResetOptions.Remove(groupId);
             _shareDeadLetterQueueOptions.Remove(groupId);
             ForgetSharePollsOfMissingTopicsUnderLock(groupId);
@@ -1710,7 +1698,7 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            if (HasConsumerGroupMembersUnderLock(groupId))
+            if (HasConsumerOrStreamsGroupMembersUnderLock(groupId))
             {
                 return ErrorCode.NonEmptyGroup;
             }
@@ -1771,7 +1759,7 @@ public sealed partial class InMemoryKafkaCluster
         lock (_gate)
         {
             var results = new Dictionary<TopicPartition, ErrorCode>(offsets.Count);
-            if (HasConsumerGroupMembersUnderLock(groupId))
+            if (HasConsumerOrStreamsGroupMembersUnderLock(groupId))
             {
                 foreach (TopicPartitionOffset offset in offsets)
                 {
@@ -1814,7 +1802,8 @@ public sealed partial class InMemoryKafkaCluster
         {
             var results = new Dictionary<TopicPartition, ErrorCode>(partitions.Count);
             _consumerGroupOffsets.TryGetValue(groupId, out Dictionary<TopicPartition, TopicPartitionOffset>? offsets);
-            if (offsets is null && !_consumerGroupGenerations.ContainsKey(groupId))
+            if (offsets is null && !_consumerGroupGenerations.ContainsKey(groupId) &&
+                _streamsGroupIds?.Contains(groupId) != true)
             {
                 foreach (TopicPartition partition in partitions)
                 {
@@ -1834,8 +1823,8 @@ public sealed partial class InMemoryKafkaCluster
                     continue;
                 }
 
-                bool isSubscribed = false;
-                if (members is not null)
+                bool isSubscribed = IsStreamsGroupSubscribedUnderLock(groupId, partition.Topic);
+                if (!isSubscribed && members is not null)
                 {
                     foreach (ConsumerGroupMemberState member in members.Values)
                     {
@@ -2324,6 +2313,7 @@ public sealed partial class InMemoryKafkaCluster
         bool existed = _consumerGroupOffsets.Remove(groupId);
         bool hadGeneration = _consumerGroupGenerations.TryRemove(groupId, out _);
         bool hadStreamsType = _streamsGroupIds?.Remove(groupId) == true;
+        ForgetStreamsGroupTopologyUnderLock(groupId);
         return hadGeneration || existed || hadStreamsType;
     }
 
@@ -2717,12 +2707,17 @@ public sealed partial class InMemoryKafkaCluster
 
 internal sealed class ShareGroupMemberRegistration
 {
-    internal ShareGroupMemberRegistration(string memberId)
+    internal ShareGroupMemberRegistration(string memberId, string[] subscribedTopics)
     {
         MemberId = memberId;
+        SubscribedTopics = subscribedTopics;
     }
 
     internal string MemberId
+    {
+        get;
+    }
+    internal string[] SubscribedTopics
     {
         get;
     }
