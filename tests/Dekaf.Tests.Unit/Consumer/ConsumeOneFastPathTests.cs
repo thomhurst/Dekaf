@@ -288,7 +288,7 @@ public sealed partial class ConsumeOneFastPathTests
         await Assert.That(result).IsNotNull();
         await Assert.That(started).Count().IsEqualTo(1);
         await Assert.That(stopped).Count().IsEqualTo(1);
-        await Assert.That(stopped.Single().GetTagItem("messaging.kafka.offset")).IsEqualTo(20L);
+        await Assert.That(stopped.Single().GetTagItem("kafka.offset")).IsEqualTo(20L);
     }
 
     [Test]
@@ -333,7 +333,7 @@ public sealed partial class ConsumeOneFastPathTests
         await Assert.That(started).Count().IsEqualTo(2);
         await Assert.That(stopped).Count().IsEqualTo(2);
         await Assert.That(stopped.Select(static activity =>
-                (long)activity.GetTagItem("messaging.kafka.offset")!))
+                (long)activity.GetTagItem("kafka.offset")!))
             .IsEquivalentTo([20L, 30L]);
     }
 

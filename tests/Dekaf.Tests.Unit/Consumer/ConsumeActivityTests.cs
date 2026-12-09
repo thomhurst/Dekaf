@@ -30,9 +30,9 @@ public sealed class ConsumeActivityTests
         await Assert.That(activity.OperationName).IsEqualTo("process orders");
         await Assert.That(activity.GetTagItem("messaging.operation.name")).IsEqualTo("process");
         await Assert.That(activity.GetTagItem("messaging.operation.type")).IsEqualTo("process");
-        await Assert.That((bool?)activity.GetTagItem("messaging.kafka.message.tombstone")).IsTrue();
+        await Assert.That((bool?)activity.GetTagItem("kafka.message.tombstone")).IsTrue();
         await Assert.That(activity.GetTagItem("messaging.message.body.size")).IsNull();
-        await Assert.That(activity.GetTagItem("messaging.kafka.offset")).IsEqualTo(42L);
+        await Assert.That(activity.GetTagItem("kafka.offset")).IsEqualTo(42L);
     }
 
     [Test]
@@ -49,8 +49,8 @@ public sealed class ConsumeActivityTests
         await Assert.That(activity).IsNotNull();
         await Assert.That(activity!.Kind).IsEqualTo(ActivityKind.Consumer);
         await Assert.That(activity.GetTagItem("messaging.message.body.size")).IsNull();
-        await Assert.That(activity.GetTagItem("messaging.kafka.message.tombstone")).IsNull();
-        await Assert.That(activity.GetTagItem("messaging.kafka.cluster.id")).IsNull();
+        await Assert.That(activity.GetTagItem("kafka.message.tombstone")).IsNull();
+        await Assert.That(activity.GetTagItem("kafka.cluster.id")).IsNull();
     }
 
     [Test]
@@ -72,7 +72,7 @@ public sealed class ConsumeActivityTests
         await Assert.That(activity.GetTagItem("messaging.operation.name")).IsEqualTo("poll");
         await Assert.That(activity.GetTagItem("messaging.operation.type")).IsEqualTo("receive");
         await Assert.That(activity.GetTagItem("messaging.message.body.size")).IsNull();
-        await Assert.That(activity.GetTagItem("messaging.kafka.offset")).IsEqualTo(9L);
+        await Assert.That(activity.GetTagItem("kafka.offset")).IsEqualTo(9L);
         // The messaging semconv types messaging.destination.partition.id as a string.
         await Assert.That(activity.GetTagItem("messaging.destination.partition.id")).IsEqualTo("3");
     }

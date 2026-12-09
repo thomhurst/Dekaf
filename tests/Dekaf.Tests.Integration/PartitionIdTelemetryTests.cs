@@ -71,5 +71,8 @@ public sealed class PartitionIdTelemetryTests(KafkaTestContainer kafka) : KafkaI
         await Assert.That(consumeSpans.Count).IsEqualTo(1);
         await Assert.That(sendSpans.Single().GetTagItem(DekafDiagnostics.MessagingDestinationPartitionId)).IsEqualTo("2");
         await Assert.That(consumeSpans.Single().GetTagItem(DekafDiagnostics.MessagingDestinationPartitionId)).IsEqualTo("2");
+        await Assert.That(sendSpans.Single().GetTagItem("kafka.message.key")).IsEqualTo("key");
+        await Assert.That(sendSpans.Single().GetTagItem("kafka.offset")).IsEqualTo(metadata.Offset);
+        await Assert.That(consumeSpans.Single().GetTagItem("kafka.offset")).IsEqualTo(metadata.Offset);
     }
 }

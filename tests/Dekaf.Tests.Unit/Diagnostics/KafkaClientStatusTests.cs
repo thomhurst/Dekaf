@@ -261,10 +261,10 @@ public sealed class KafkaClientStatusTests
         using Activity? consumerActivity = StartConsumerActivity(consumer, pending);
 
         await Assert.That(producerActivity).IsNotNull();
-        await Assert.That(producerActivity!.GetTagItem("messaging.kafka.cluster.id"))
+        await Assert.That(producerActivity!.GetTagItem("kafka.cluster.id"))
             .IsEqualTo("cluster-status");
         await Assert.That(consumerActivity).IsNotNull();
-        await Assert.That(consumerActivity!.GetTagItem("messaging.kafka.cluster.id"))
+        await Assert.That(consumerActivity!.GetTagItem("kafka.cluster.id"))
             .IsEqualTo("cluster-status");
     }
 
@@ -289,7 +289,7 @@ public sealed class KafkaClientStatusTests
         using Activity? activity = StartProducerActivity(producer);
 
         await Assert.That(activity).IsNotNull();
-        await Assert.That(activity!.GetTagItem("messaging.kafka.cluster.id")).IsNull();
+        await Assert.That(activity!.GetTagItem("kafka.cluster.id")).IsNull();
     }
 
     private static MetadataResponse CreateMetadata(string clusterId)

@@ -166,9 +166,9 @@ public sealed class DekafDiagnosticsTests
         await Assert.That(tags["messaging.operation.name"]).IsEqualTo("send");
         await Assert.That(tags["messaging.operation.type"]).IsEqualTo("send");
         await Assert.That(tags["messaging.client.id"]).IsEqualTo("my-producer");
-        await Assert.That(tags["messaging.kafka.message.key"]).IsEqualTo("order-123");
+        await Assert.That(tags["kafka.message.key"]).IsEqualTo("order-123");
         await Assert.That(tags["messaging.destination.partition.id"]).IsEqualTo("2");
-        await Assert.That(tags["messaging.kafka.offset"]).IsEqualTo("42");
+        await Assert.That(tags["kafka.offset"]).IsEqualTo("42");
         await Assert.That(activity.GetTagItem("messaging.message.body.size")).IsEqualTo(1024);
     }
 
@@ -203,7 +203,7 @@ public sealed class DekafDiagnosticsTests
         await Assert.That(tags["messaging.operation.type"]).IsEqualTo("process");
         await Assert.That(tags["messaging.client.id"]).IsEqualTo("my-consumer");
         await Assert.That(tags["messaging.destination.partition.id"]).IsEqualTo("0");
-        await Assert.That(tags["messaging.kafka.offset"]).IsEqualTo("100");
+        await Assert.That(tags["kafka.offset"]).IsEqualTo("100");
         await Assert.That(activity.GetTagItem("messaging.message.body.size")).IsEqualTo(512);
         await Assert.That(tags["messaging.consumer.group.name"]).IsEqualTo("my-group");
     }
@@ -290,15 +290,15 @@ public sealed class DekafDiagnosticsTests
     public async Task MessagingMessageKey_ConstantHasCorrectValue()
     {
         string value = DekafDiagnostics.MessagingMessageKey;
-        await Assert.That(value).IsEqualTo("messaging.kafka.message.key");
+        await Assert.That(value).IsEqualTo("kafka.message.key");
     }
 
     [Test]
     public async Task MessagingKafkaOffset_ConstantHasCorrectValue()
     {
-        // Current semconv name; "messaging.kafka.message.offset" is the deprecated form.
+        // Semconv v1.45.0 moved the Kafka attributes from messaging.kafka.* to kafka.*.
         string value = DekafDiagnostics.MessagingKafkaOffset;
-        await Assert.That(value).IsEqualTo("messaging.kafka.offset");
+        await Assert.That(value).IsEqualTo("kafka.offset");
     }
 
     [Test]
@@ -359,8 +359,8 @@ public sealed class DekafDiagnosticsTests
 
         // Verify the key tag is set to the string representation of the int
         var tags = activity!.Tags.ToDictionary(t => t.Key, t => t.Value);
-        await Assert.That(tags).ContainsKey("messaging.kafka.message.key");
-        await Assert.That(tags["messaging.kafka.message.key"]).IsEqualTo("42");
+        await Assert.That(tags).ContainsKey("kafka.message.key");
+        await Assert.That(tags["kafka.message.key"]).IsEqualTo("42");
     }
 
     [Test]

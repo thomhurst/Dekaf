@@ -624,6 +624,10 @@ public class KafkaProducerFastPathTests
         await Assert.That(sendSpans[0].Parent).IsSameReferenceAs(callerSpan);
         await Assert.That(sendSpans[1].Parent).IsSameReferenceAs(callerSpan);
         await Assert.That(sendSpans[1].TraceId == sendSpans[0].TraceId).IsEqualTo(withCallerSpan);
+        await Assert.That(sendSpans[0].GetTagItem("kafka.message.key")).IsEqualTo("key");
+        // The two sends complete independently, so their spans can stop in either order.
+        long[] offsets = [.. sendSpans.Select(span => (long)span.GetTagItem("kafka.offset")!).Order()];
+        await Assert.That(offsets.SequenceEqual([0L, 1L])).IsTrue();
         // The messaging semconv types messaging.destination.partition.id as a string.
         await Assert.That(sendSpans[0].GetTagItem(DekafDiagnostics.MessagingDestinationPartitionId)).IsEqualTo("0");
     }
