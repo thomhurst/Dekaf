@@ -53,6 +53,10 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
     private IReadOnlyDictionary<Guid, string>? _unresolvedResolvedNames;
     // Refreshes metadata for an unresolved assignment off the heartbeat path, rate-limited.
     private readonly UnresolvedAssignmentMetadataRefresher _unresolvedRefresher;
+    // Completed when a refresh ends while an assignment is unresolved, so the heartbeat loop
+    // applies what it resolved instead of waiting a whole heartbeat interval. The loop replaces
+    // it once it wakes, which happens only while an assignment is unresolved.
+    private TaskCompletionSource _unresolvedAssignmentRefreshed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly SemaphoreSlim _lock = new(1, 1);
     private readonly object _heartbeatGuard = new();
     private CancellationTokenSource? _heartbeatCts;
@@ -111,7 +115,11 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
             : () => GetCoordinationConnectionIndex(options.ConnectionsPerBroker);
         _heartbeatIntervalMs = options.HeartbeatIntervalMs;
         _unresolvedRefresher = new UnresolvedAssignmentMetadataRefresher(
-            RefreshAssignmentMetadataAsync, _logger, options.RetryBackoffMs, options.RetryBackoffMaxMs);
+            RefreshAssignmentMetadataAsync,
+            _logger,
+            options.RetryBackoffMs,
+            options.RetryBackoffMaxMs,
+            OnUnresolvedAssignmentRefreshed);
     }
 
     // A push samples membership without taking the coordination lock. Suppress identities
@@ -634,6 +642,14 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
         return _metadataManager.RefreshAssignmentMetadataAsync(topicIds, cancellationToken);
     }
 
+    private void OnUnresolvedAssignmentRefreshed()
+    {
+        if (_unresolvedAssignment is not null)
+        {
+            Volatile.Read(ref _unresolvedAssignmentRefreshed).TrySetResult();
+        }
+    }
+
     /// <summary>
     /// The names every resolvable topic of a still-pending assignment resolved to. Runs only while
     /// an assignment is unresolved.
@@ -1060,7 +1076,36 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
         {
             try
             {
-                await Task.Delay(GetHeartbeatDelayMs(transientFailureCount), cancellationToken).ConfigureAwait(false);
+                // While an assignment waits for metadata, a refresh that ends wakes the loop, and
+                // this heartbeat applies what it resolved (#4793). One field read otherwise.
+                Task? assignmentRefreshed = _unresolvedAssignment is not null
+                    ? Volatile.Read(ref _unresolvedAssignmentRefreshed).Task
+                    : null;
+                if (assignmentRefreshed is null)
+                {
+                    await Task.Delay(GetHeartbeatDelayMs(transientFailureCount), cancellationToken).ConfigureAwait(false);
+                }
+                else if (!assignmentRefreshed.IsCompleted)
+                {
+                    using var delayCancellation = new CancellationTokenSource();
+                    try
+                    {
+                        var delay = Task.Delay(GetHeartbeatDelayMs(transientFailureCount), delayCancellation.Token);
+                        await Task.WhenAny(delay, assignmentRefreshed).WaitAsync(cancellationToken).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        await delayCancellation.CancelAsync().ConfigureAwait(false);
+                    }
+                }
+
+                // Replaced before the heartbeat is sent: a refresh that ends from here on wakes the
+                // next wait, and one that ended before is seen by this heartbeat's response.
+                if (assignmentRefreshed is { IsCompleted: true })
+                {
+                    Volatile.Write(ref _unresolvedAssignmentRefreshed,
+                        new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+                }
 
                 // A foreground rejoin owns the membership once it left Stable.
                 if (transientFailureCount > 0 && _state != CoordinatorState.Stable)
