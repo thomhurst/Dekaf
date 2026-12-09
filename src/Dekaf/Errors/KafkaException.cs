@@ -116,13 +116,6 @@ public class KafkaException : Exception
     public bool IsFatal => Volatile.Read(ref _isFatal);
 
     /// <summary>
-    /// Creates the most specific exception type for a Kafka error code:
-    /// <see cref="AuthorizationException"/> for authorization failures and
-    /// <see cref="AuthenticationException"/> for authentication failures, otherwise a plain
-    /// <see cref="KafkaException"/>. Prefer this over <c>new KafkaException(errorCode, ...)</c>
-    /// at error-surfacing call sites so callers can catch the typed exception.
-    /// </summary>
-    /// <summary>
     /// Marks this exception as one that leaves the client instance unusable
     /// (<see cref="IsFatal"/>).
     /// </summary>
@@ -131,6 +124,13 @@ public class KafkaException : Exception
         Volatile.Write(ref _isFatal, true);
     }
 
+    /// <summary>
+    /// Creates the most specific exception type for a Kafka error code:
+    /// <see cref="AuthorizationException"/> for authorization failures and
+    /// <see cref="AuthenticationException"/> for authentication failures, otherwise a plain
+    /// <see cref="KafkaException"/>. Prefer this over <c>new KafkaException(errorCode, ...)</c>
+    /// at error-surfacing call sites so callers can catch the typed exception.
+    /// </summary>
     public static KafkaException FromErrorCode(ErrorCode errorCode, string message)
     {
         return errorCode switch
