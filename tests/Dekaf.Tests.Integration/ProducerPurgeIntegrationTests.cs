@@ -123,6 +123,76 @@ public sealed class ProducerPurgeIntegrationTests(ProducerHealthKafkaContainer k
         }
     }
 
+    /// <summary>A flush waits for the delivery handlers that a purge on another thread is calling (#4732).</summary>
+    [Test]
+    [Arguments(PurgeOptions.Queue)]
+    [Arguments(PurgeOptions.InFlight)]
+    [Timeout(90_000)]
+    public async Task Purge_FlushWaitsForDeliveryHandler(PurgeOptions options, CancellationToken cancellationToken)
+    {
+        string topic = await kafka.CreateTestTopicAsync();
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(kafka.BootstrapServers).WithAcks(Acks.All)
+            .WithConnectionsPerBroker(1).WithoutAdaptiveConnections().WithLinger(TimeSpan.FromSeconds(30))
+            .WithBatchSize(1024 * 1024).WithDeliveryTimeout(TimeSpan.FromSeconds(60))
+            .BuildAsync(cancellationToken);
+        Task<RecordMetadata> warmup = producer.ProduceAsync(topic, "warmup", "warmup", cancellationToken).AsTask();
+        await producer.FlushAsync(cancellationToken);
+        await warmup;
+        var status = (IKafkaClientStatusProvider)producer;
+        using var releaseHandler = new ManualResetEventSlim();
+        var handlerEntered = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task purge = Task.CompletedTask;
+        Task flush = Task.CompletedTask;
+        await kafka.SetPausedAsync(true);
+        try
+        {
+            await producer.FireAsync(new ProducerMessage<string, string>
+            {
+                Topic = topic,
+                Key = "purged",
+                Value = "purged"
+            }, (_, exception) =>
+            {
+                handlerEntered.TrySetResult(exception);
+                releaseHandler.Wait(cancellationToken);
+            });
+
+            Task sealingFlush = Task.CompletedTask;
+            if (options == PurgeOptions.InFlight)
+            {
+                sealingFlush = producer.FlushAsync(cancellationToken).AsTask();
+                await TestWait.WaitForConditionAsync(
+                    () => status.GetStatus().Producer!.Value is { InFlightBatchCount: > 0, QueuedBatchCount: 0 },
+                    TimeSpan.FromSeconds(10), description: "batch leaves the queue while the broker is paused");
+            }
+
+            purge = Task.Run(async () => await producer.PurgeAsync(options, cancellationToken), cancellationToken);
+            Exception? failure = await handlerEntered.Task.WaitAsync(cancellationToken);
+            await Assert.That(failure).IsTypeOf<ProduceException>();
+
+            flush = Task.WhenAll(sealingFlush, producer.FlushAsync(cancellationToken).AsTask());
+            await Assert.That(flush.IsCompleted).IsFalse();
+            if (options == PurgeOptions.InFlight)
+            {
+                await Assert.That(sealingFlush.IsCompleted).IsFalse();
+            }
+        }
+        finally
+        {
+            releaseHandler.Set();
+            await kafka.SetPausedAsync(false);
+            await purge.WaitAsync(cancellationToken);
+        }
+
+        await flush.WaitAsync(cancellationToken);
+
+        Task<RecordMetadata> after = producer.ProduceAsync(topic, "after", "after", cancellationToken).AsTask();
+        await producer.FlushAsync(cancellationToken);
+        await after;
+        await Assert.That(status.GetStatus().Producer!.Value.InFlightBatchCount).IsEqualTo(0);
+    }
+
     private sealed class OutcomeRecordingInterceptor : IProducerInterceptor<string, string>
     {
         public ConcurrentQueue<Exception?> Outcomes
