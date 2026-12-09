@@ -217,6 +217,8 @@ Maximum number of times a batch is resent after a retriable failure of a request
 
 By default the number of retries is unlimited and `WithDeliveryTimeout` bounds the total time. The delivery timeout still applies when you set a limit. With idempotence enabled, the value must be at least 1.
 
+When the delivery timeout ends, the record fails with a `KafkaTimeoutException` whose `TimeoutKind` is `Delivery`. If the last attempt could not reach the partition's leader (the connection was refused, reset or timed out during setup), the exception's `InnerException` is that failure, for example a `SocketException`, and the message says the broker could not be reached. When the broker answered but did not acknowledge the record in time, `InnerException` is `null`.
+
 ### WithRetryBackoff / WithRetryBackoffMax
 
 Delay before the client retries a failed broker request, Kafka's `retry.backoff.ms` and `retry.backoff.max.ms`:

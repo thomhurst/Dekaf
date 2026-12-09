@@ -6025,4 +6025,155 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             await valueTaskSourcePool.DisposeAsync();
         }
     }
+
+    [Test]
+    [Timeout(60_000)]
+    public async Task SendLoop_DeliveryTimeoutWhileBrokerRefusesConnections_CarriesTheTransportFailure(
+        CancellationToken cancellationToken)
+    {
+        // A broker that went down after the producer connected: every connection attempt is
+        // refused, so the delivery timeout must say the broker could not be reached (#4800).
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(_ => ValueTask.FromException<IKafkaConnection>(
+                new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionRefused)));
+        pool.GetConnectionByIndexAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(_ => ValueTask.FromException<IKafkaConnection>(
+                new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionRefused)));
+        ProducerOptions options = CreateOptions(
+            retryBackoffMs: 10,
+            retryBackoffMaxMs: 10,
+            deliveryTimeoutMs: 300,
+            enableIdempotence: false);
+        var accumulator = new RecordAccumulator(options);
+        var valueTaskSourcePool = new ValueTaskSourcePool<RecordMetadata>();
+        var completed = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        BrokerSender sender = CreateSender(pool, options, accumulator, (_, _, _, _, exception) =>
+            completed.TrySetResult(exception));
+
+        try
+        {
+            sender.Enqueue(CreateTestBatch(valueTaskSourcePool, "test-topic", partition: 0));
+
+            Exception? exception = await completed.Task.WaitAsync(cancellationToken);
+
+            KafkaTimeoutException timeout = (await Assert.That(exception).IsTypeOf<KafkaTimeoutException>())!;
+            await Assert.That(timeout.TimeoutKind).IsEqualTo(TimeoutKind.Delivery);
+            await Assert.That(timeout.InnerException).IsTypeOf<System.Net.Sockets.SocketException>();
+            await Assert.That(timeout.Message).Contains("could not be reached");
+        }
+        finally
+        {
+            await sender.DisposeAsync();
+            await accumulator.DisposeAsync();
+            await valueTaskSourcePool.DisposeAsync();
+        }
+    }
+
+    [Test]
+    [Timeout(60_000)]
+    public async Task SendLoop_DeliveryTimeoutAfterConnectionLostMidRequest_CarriesTheTransportFailure(
+        CancellationToken cancellationToken)
+    {
+        // The broker stopped while a request was in flight: the response is lost with the
+        // connection, and the retries are lost the same way until the delivery deadline.
+        var connection = new TestKafkaConnection
+        {
+            SendProducePipelinedAfterWrite = () => new ValueTask<Task<ProduceResponse>>(
+                Task.FromException<ProduceResponse>(new IOException("Connection reset by peer")))
+        };
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(connection);
+        pool.GetConnectionByIndexAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(connection);
+        ProducerOptions options = CreateOptions(
+            retryBackoffMs: 50,
+            retryBackoffMaxMs: 50,
+            deliveryTimeoutMs: 300,
+            enableIdempotence: false);
+        var accumulator = new RecordAccumulator(options);
+        var valueTaskSourcePool = new ValueTaskSourcePool<RecordMetadata>();
+        var completed = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        BrokerSender sender = CreateSender(pool, options, accumulator, (_, _, _, _, exception) =>
+            completed.TrySetResult(exception));
+
+        try
+        {
+            sender.Enqueue(CreateTestBatch(valueTaskSourcePool, "test-topic", partition: 0));
+
+            Exception? exception = await completed.Task.WaitAsync(cancellationToken);
+
+            KafkaTimeoutException timeout = (await Assert.That(exception).IsTypeOf<KafkaTimeoutException>())!;
+            await Assert.That(timeout.TimeoutKind).IsEqualTo(TimeoutKind.Delivery);
+            await Assert.That(timeout.InnerException).IsTypeOf<IOException>();
+        }
+        finally
+        {
+            await sender.DisposeAsync();
+            await accumulator.DisposeAsync();
+            await valueTaskSourcePool.DisposeAsync();
+        }
+    }
+
+    [Test]
+    [Timeout(60_000)]
+    public async Task SendLoop_DeliveryTimeoutAfterTheBrokerAnswers_HasNoTransportFailure(
+        CancellationToken cancellationToken)
+    {
+        // The first send cannot reach the broker, but the retry gets a response: the broker is
+        // reachable, so the delivery timeout that follows must not blame the transport.
+        int sendCount = 0;
+        var answer = new TaskCompletionSource<ProduceResponse>();
+        var answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var connection = new TestKafkaConnection
+        {
+            SendProducePipelinedAfterWrite = () =>
+            {
+                if (Interlocked.Increment(ref sendCount) == 1)
+                {
+                    throw new IOException("Connection refused");
+                }
+
+                answered.TrySetResult();
+                return new ValueTask<Task<ProduceResponse>>(answer.Task);
+            }
+        };
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(connection);
+        pool.GetConnectionByIndexAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(connection);
+        ProducerOptions options = CreateOptions(
+            retryBackoffMs: 0,
+            retryBackoffMaxMs: 0,
+            deliveryTimeoutMs: 300,
+            enableIdempotence: false);
+        var accumulator = new RecordAccumulator(options);
+        var valueTaskSourcePool = new ValueTaskSourcePool<RecordMetadata>();
+        var completed = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        BrokerSender sender = CreateSender(pool, options, accumulator, (_, _, _, _, exception) =>
+            completed.TrySetResult(exception));
+
+        try
+        {
+            sender.Enqueue(CreateTestBatch(valueTaskSourcePool, "test-topic", partition: 0));
+            await answered.Task.WaitAsync(cancellationToken);
+
+            // Answer after the delivery deadline with a retriable error: the retry path finds the
+            // deadline spent and fails the batch.
+            await Task.Delay(400, cancellationToken);
+            answer.SetResult(CreateErrorResponse("test-topic", partition: 0, ErrorCode.NotEnoughReplicas));
+
+            Exception? exception = await completed.Task.WaitAsync(cancellationToken);
+
+            KafkaTimeoutException timeout = (await Assert.That(exception).IsTypeOf<KafkaTimeoutException>())!;
+            await Assert.That(timeout.TimeoutKind).IsEqualTo(TimeoutKind.Delivery);
+            await Assert.That(timeout.InnerException).IsNull();
+        }
+        finally
+        {
+            await sender.DisposeAsync();
+            await accumulator.DisposeAsync();
+            await valueTaskSourcePool.DisposeAsync();
+        }
+    }
 }

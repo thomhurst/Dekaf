@@ -909,6 +909,14 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     // root cause of the PRODUCE framing-guard failures in issue #1570.
     private readonly ConcurrentQueue<(ReadyBatch Batch, int Generation)> _sendFailedRetries = new();
 
+    // The most recent failure to reach this broker: a send that could not get or use a
+    // connection, or a response lost with its connection. Cleared once a connection is set up or
+    // a response arrives. A delivery timeout carries it as its inner exception, so a caller can
+    // tell "the broker could not be reached" from "the broker was slow" (#4800). Written from
+    // send paths that may overlap, so reads and writes are volatile; only failure and recovery
+    // paths touch it.
+    private Exception? _lastTransportFailure;
+
     // Partitions whose batch SendCoalescedAsync failed permanently off the send loop. Only the
     // send loop may read carry-over, so it decides whether each mute can lift: a retry of the
     // partition still queued in carry-over keeps it (UnmuteUnlessRetryQueued). Error path only.
@@ -2951,11 +2959,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 LogDeliveryTimeoutExceeded(_brokerId, batch.TopicPartition.Topic, batch.TopicPartition.Partition);
                 UnmuteUnlessRetryQueued(batch.TopicPartition, carryOver);
                 TimeSpan elapsed = Stopwatch.GetElapsedTime(batch.StopwatchCreatedTicks);
-                var configured = TimeSpan.FromMilliseconds(_options.DeliveryTimeoutMs);
-                FailAndCleanupBatch(batch, new KafkaTimeoutException(
-                    TimeoutKind.Delivery,
+                FailAndCleanupBatch(batch, CreateDeliveryTimeoutException(
                     elapsed,
-                    configured,
                     $"Delivery timeout exceeded for {batch.TopicPartition.Topic}-{batch.TopicPartition.Partition} during retry coalesce"));
                 return;
             }
@@ -4318,6 +4323,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         }
                         // The batches below are retried, so this is recoverable: warn, not error.
                         LogResponseFailedRetrying(ex, _brokerId);
+                        RecordTransportFailure(ex);
                         _pinnedConnections[connIdx] = null; // Invalidate only the affected connection
 
                         for (int j = 0; j < count; j++)
@@ -4351,6 +4357,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
                     ProduceResponse response = task.GetResult();
                     responseToReturn = response;
+                    ClearTransportFailure();
                     ObserveBrokerThrottleFallback(response.ThrottleTimeMs);
                     bool allPartitionsSucceeded = true;
                     bool anyPartitionSucceeded = false;
@@ -4868,11 +4875,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         {
                             UnmuteUnlessRetryQueued(batch.TopicPartition, carryOver);
                             TimeSpan elapsed = Stopwatch.GetElapsedTime(batch.StopwatchCreatedTicks);
-                            var configured = TimeSpan.FromMilliseconds(_options.DeliveryTimeoutMs);
                             try
                             {
-                                FailAndCleanupBatch(batch, new KafkaTimeoutException(
-                                    TimeoutKind.Delivery, elapsed, configured,
+                                FailAndCleanupBatch(batch, CreateDeliveryTimeoutException(
+                                    elapsed,
                                     $"Delivery timeout exceeded while awaiting response for {batch.TopicPartition}"));
                             }
                             catch (Exception cleanupEx)
@@ -5110,11 +5116,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             LogDeliveryTimeoutExceeded(_brokerId, batch.TopicPartition.Topic, batch.TopicPartition.Partition);
             UnmuteUnlessRetryQueued(batch.TopicPartition, carryOver);
             TimeSpan elapsed = Stopwatch.GetElapsedTime(batch.StopwatchCreatedTicks);
-            var configured = TimeSpan.FromMilliseconds(_options.DeliveryTimeoutMs);
-            var ex = new KafkaTimeoutException(
-                TimeoutKind.Delivery,
+            KafkaTimeoutException ex = CreateDeliveryTimeoutException(
                 elapsed,
-                configured,
                 $"Delivery timeout exceeded for {batch.TopicPartition.Topic}-{batch.TopicPartition.Partition}" +
                 (errorCode != ErrorCode.None ? $" (last error: {errorCode})" : ""));
             FailAndCleanupBatch(batch, ex);
@@ -5892,6 +5895,11 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 LogResponseFailedRetrying(ex, _brokerId);
             }
 
+            if (ex is not LocalTopicIdMissException)
+            {
+                RecordTransportFailure(ex);
+            }
+
             for (int i = 0; i < count; i++)
             {
                 ReadyBatch batch = batches[i];
@@ -5921,11 +5929,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     {
                         DeferUnmuteUnlessRetryQueued(batch.TopicPartition);
                         TimeSpan elapsed = Stopwatch.GetElapsedTime(batch.StopwatchCreatedTicks);
-                        var configured = TimeSpan.FromMilliseconds(_options.DeliveryTimeoutMs);
-                        FailAndCleanupBatch(batch, new KafkaTimeoutException(
-                            TimeoutKind.Delivery,
+                        FailAndCleanupBatch(batch, CreateDeliveryTimeoutException(
                             elapsed,
-                            configured,
                             $"Delivery timeout exceeded for {batch.TopicPartition}"));
                     }
                     else
@@ -6076,6 +6081,52 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         }
 
         return exception.IsTlsHandshakeFailure;
+    }
+
+    /// <summary>
+    /// Remembers why the last attempt could not reach this broker. Only transport and
+    /// connection-setup failures count, and a connection setup that is only still running does
+    /// not replace a failure that preceded it, which says more.
+    /// </summary>
+    private void RecordTransportFailure(Exception failure)
+    {
+        if (!TransportFailureClassifier.IsRetriable(failure, TransportRetryPolicy.Request, ownerDisposed: false)
+            || (failure is ConnectionNotReadyException && Volatile.Read(ref _lastTransportFailure) is not null))
+        {
+            return;
+        }
+
+        Volatile.Write(ref _lastTransportFailure, failure);
+    }
+
+    /// <summary>
+    /// The broker answered or accepted a connection, so an earlier transport failure no longer
+    /// explains a delivery timeout. Writes only when a failure is recorded.
+    /// </summary>
+    private void ClearTransportFailure()
+    {
+        if (Volatile.Read(ref _lastTransportFailure) is not null)
+        {
+            Volatile.Write(ref _lastTransportFailure, null);
+        }
+    }
+
+    /// <summary>
+    /// Creates the delivery timeout for a batch of this broker. While the last attempt failed to
+    /// reach the broker, that failure is the inner exception and the message says so (#4800).
+    /// </summary>
+    private KafkaTimeoutException CreateDeliveryTimeoutException(TimeSpan elapsed, string message)
+    {
+        var configured = TimeSpan.FromMilliseconds(_options.DeliveryTimeoutMs);
+        Exception? transportFailure = Volatile.Read(ref _lastTransportFailure);
+        return transportFailure is null
+            ? new KafkaTimeoutException(TimeoutKind.Delivery, elapsed, configured, message)
+            : new KafkaTimeoutException(
+                TimeoutKind.Delivery,
+                elapsed,
+                configured,
+                $"{message}. Broker {_brokerId} could not be reached: {transportFailure.Message}",
+                transportFailure);
     }
 
     private void PrepareDeferredNetworkRetry(ReadyBatch batch, HashSet<string> metadataRefreshTopics)
@@ -6889,6 +6940,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             _ = Interlocked.CompareExchange(ref _pendingConnections[connIdx], null, pending);
             IKafkaConnection connection = await pending.ConfigureAwait(false);
             _pinnedConnections[connIdx] = connection;
+            ClearTransportFailure();
             if (KafkaConnectionLease.TryAcquire(connection, out KafkaConnectionLease lease))
             {
                 return lease;
@@ -7222,11 +7274,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 LogDeliveryTimeoutExceeded(_brokerId, batch.TopicPartition.Topic,
                     batch.TopicPartition.Partition);
                 TimeSpan elapsed = Stopwatch.GetElapsedTime(batch.StopwatchCreatedTicks, now);
-                var configured = TimeSpan.FromMilliseconds(_options.DeliveryTimeoutMs);
-                FailAndCleanupBatch(batch, new KafkaTimeoutException(
-                    TimeoutKind.Delivery,
+                FailAndCleanupBatch(batch, CreateDeliveryTimeoutException(
                     elapsed,
-                    configured,
                     $"Delivery timeout exceeded for {batch.TopicPartition}"));
                 carryOver.RemoveAt(queue, i);
             }
@@ -7441,9 +7490,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             if (Stopwatch.GetTimestamp() >= batch.StopwatchCreatedTicks + _options.DeliveryTimeoutTicks)
             {
                 TimeSpan elapsed = Stopwatch.GetElapsedTime(batch.StopwatchCreatedTicks);
-                var configured = TimeSpan.FromMilliseconds(_options.DeliveryTimeoutMs);
-                FailAndCleanupBatch(batch, expectedGeneration, new KafkaTimeoutException(
-                    TimeoutKind.Delivery, elapsed, configured,
+                FailAndCleanupBatch(batch, expectedGeneration, CreateDeliveryTimeoutException(
+                    elapsed,
                     $"Delivery timeout exceeded for {batch.TopicPartition} after send-loop exit"));
                 return;
             }
