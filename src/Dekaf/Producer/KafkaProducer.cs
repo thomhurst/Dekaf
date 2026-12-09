@@ -7034,6 +7034,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             TransactionState state = _transactionState;
             if (state == TransactionState.FatalError)
             {
+                // The producer is unusable, so the records fail with a fatal error.
+                (failure as KafkaException)?.MarkFatal();
                 return true;
             }
 
@@ -7041,6 +7043,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             {
                 _lastTransactionError = errorCode;
                 _transactionState = TransactionState.FatalError;
+                (failure as KafkaException)?.MarkFatal();
                 LogTransactionalBatchFailedFatal(errorCode, _options.TransactionalId);
                 return true;
             }
@@ -7090,6 +7093,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             if (TransactionErrorClassifier.ClassifyFailedBatch(errorCode) == TransactionErrorClassification.Fatal)
             {
                 MarkTransactionFatal(errorCode);
+
+                // The caller rethrows this exception, and the producer can no longer be used.
+                (exception as KafkaException)?.MarkFatal();
             }
             else
             {

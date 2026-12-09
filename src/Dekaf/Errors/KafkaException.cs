@@ -106,10 +106,11 @@ public class KafkaException : Exception
     /// when <see cref="IsFatal"/> is <see langword="true"/>.
     /// </para>
     /// <para>
-    /// It is <see langword="true"/> for every <see cref="FatalTransactionException"/>, and for the
-    /// exception a consumer keeps rethrowing from every consume call after its background fetch
-    /// stopped: an authentication, TLS or authorization failure, a non-retriable fetch error, or
-    /// repeated fetch failures. A producer that is not transactional recovers from every error by
+    /// It is <see langword="true"/> for every <see cref="FatalTransactionException"/>, for the
+    /// error that made a transactional producer fatal (a cluster authorization failure that a
+    /// produce call or a batch reports, for example), and for the exception a consumer keeps
+    /// rethrowing from every consume call after its background fetch stopped: an authentication,
+    /// TLS or authorization failure, a non-retriable fetch error, or repeated fetch failures. A producer that is not transactional recovers from every error by
     /// itself, so none of its exceptions is fatal.
     /// </para>
     /// </remarks>

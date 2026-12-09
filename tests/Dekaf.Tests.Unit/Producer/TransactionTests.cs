@@ -213,11 +213,19 @@ public sealed class TransactionTests
         var initialState = (TransactionState)initialStateValue;
         await using KafkaProducer<string, string> producer = BuildTransactionalProducer(initialState);
         var transaction = new Transaction<string, string>(producer);
+        KafkaException failure = KafkaException.FromErrorCode(errorCode, "Produce failed");
 
-        producer.OnTransactionalBatchFailed(42, 5, errorCode);
+        producer.OnTransactionalBatchFailed(42, 5, errorCode, failure);
 
         await Assert.That(producer._transactionState).IsEqualTo(TransactionState.FatalError);
         await Assert.That(producer._lastTransactionError).IsEqualTo(errorCode);
+
+        // The batch's records fail with this exception, so it must tell the caller to recreate
+        // the producer, and so must a later batch's failure.
+        await Assert.That(failure.IsFatal).IsTrue();
+        var laterFailure = new ProduceException(ErrorCode.MessageTooLarge, "Produce failed");
+        producer.OnTransactionalBatchFailed(42, 5, ErrorCode.MessageTooLarge, laterFailure);
+        await Assert.That(laterFailure.IsFatal).IsTrue();
         FatalTransactionException? produceException = await Assert.That(
                 () => transaction.ProduceAsync("test-topic", "key", "value").AsTask())
             .Throws<FatalTransactionException>();
@@ -239,11 +247,13 @@ public sealed class TransactionTests
     {
         var initialState = (TransactionState)initialStateValue;
         await using KafkaProducer<string, string> producer = BuildTransactionalProducer(initialState);
+        var failure = new ProduceException(errorCode, "Produce failed");
 
-        producer.OnTransactionalBatchFailed(42, 5, errorCode);
+        producer.OnTransactionalBatchFailed(42, 5, errorCode, failure);
 
         await Assert.That(producer._transactionState).IsEqualTo(TransactionState.AbortableError);
         await Assert.That(producer._lastTransactionError).IsEqualTo(errorCode);
+        await Assert.That(failure.IsFatal).IsFalse();
 
         // Produce and a later CommitAsync must refuse until the caller aborts.
         var transaction = new Transaction<string, string>(producer);
