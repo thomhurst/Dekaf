@@ -1546,6 +1546,10 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             // Revoke before the final commit so the listener can commit what it still owns.
             await StartListenerRevocation(closing: true, cancellationToken).ConfigureAwait(false);
         }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // The listener's own cancellation does not fail close, as in KafkaConsumer.
+        }
         catch (Exception ex)
         {
             listenerFailure = ex;

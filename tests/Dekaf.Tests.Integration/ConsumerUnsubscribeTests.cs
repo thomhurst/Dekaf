@@ -327,13 +327,16 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
     }
 
     [Test]
-    public async Task Unsubscribe_SoleMember_LeavesGroupEmpty()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Unsubscribe_SoleMember_LeavesGroupEmpty(bool listenerCancelsItself)
     {
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
         string groupId = $"unsubscribe-empty-{Guid.NewGuid():N}";
         await ProduceToPartitionsAsync(topic, [0], "record");
 
-        await using IKafkaConsumer<string, string> consumer = await CreateGroupConsumerAsync(groupId, new RecordingListener());
+        var listener = new RecordingListener { CancelsOwnRevocation = listenerCancelsItself };
+        await using IKafkaConsumer<string, string> consumer = await CreateGroupConsumerAsync(groupId, listener);
         consumer.Subscribe(topic);
         ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30));
         await Assert.That(record).IsNotNull();
@@ -348,6 +351,7 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
 
         await Assert.That(async () => await CountMembersAsync(admin, groupId))
             .Eventually(count => count.IsEqualTo(0), s_handOffBound);
+        await Assert.That(listener.RevokedSnapshot()).IsEquivalentTo([0, 1]);
     }
 
     internal static async Task<int> CountMembersAsync(IAdminClient admin, string groupId)
@@ -417,6 +421,12 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
 
         public int AssignedCallCount => Volatile.Read(ref _assignedCalls);
 
+        /// <summary>OnPartitionsRevoked throws a cancellation its token did not ask for.</summary>
+        public bool CancelsOwnRevocation
+        {
+            get; init;
+        }
+
         public TaskCompletionSource Lost
         {
             get;
@@ -440,7 +450,9 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
                 _revoked.Enqueue(partition);
             }
 
-            return ValueTask.CompletedTask;
+            return CancelsOwnRevocation
+                ? ValueTask.FromException(new OperationCanceledException("listener gave up"))
+                : ValueTask.CompletedTask;
         }
 
         public ValueTask OnPartitionsLostAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)

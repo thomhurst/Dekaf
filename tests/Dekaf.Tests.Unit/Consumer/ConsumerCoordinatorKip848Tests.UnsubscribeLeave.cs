@@ -45,6 +45,35 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
     [Test]
     [Timeout(10_000)]
+    public async Task RequestLeaveGroup_ListenerThrowsItsOwnCancellation_StillSendsLeave(
+        CancellationToken cancellationToken)
+    {
+        var script = new HeartbeatScript(this);
+        SetupFindCoordinator();
+        var calls = new List<string>();
+        int revocations = 0;
+        IRebalanceListener listener = Substitute.For<IRebalanceListener>();
+        listener.OnPartitionsRevokedAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                Interlocked.Increment(ref revocations);
+                return ValueTask.FromException(new OperationCanceledException("listener gave up"));
+            });
+        script.Respond = (_, request) => RespondRecordingLeave(calls, request, CreateAssignment(s_testTopicId, 0));
+        await using var coordinator = new ConsumerCoordinator(
+            CreateConsumerProtocolOptions(rebalanceListener: listener), _connectionPool, _metadataManager);
+
+        await coordinator.EnsureActiveGroupAsync(s_leaveTestTopics, cancellationToken);
+        coordinator.RequestLeaveGroup();
+        await GetPrivateField<Task>(coordinator, "_pendingLeave").WaitAsync(cancellationToken);
+
+        await Assert.That(string.Join(" | ", calls)).IsEqualTo("leave");
+        await Assert.That(coordinator.MemberId).IsNull();
+        await Assert.That(Volatile.Read(ref revocations)).IsEqualTo(1);
+    }
+
+    [Test]
+    [Timeout(10_000)]
     public async Task RequestLeaveGroup_StaticMember_SendsPermanentLeave(CancellationToken cancellationToken)
     {
         var script = new HeartbeatScript(this);

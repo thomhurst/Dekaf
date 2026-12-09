@@ -329,6 +329,24 @@ public sealed class InMemoryRebalanceListenerTests
     }
 
     [Test]
+    public async Task Close_ListenerOwnCancellationDoesNotFailClose()
+    {
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
+        await ProduceAsync(cluster, 1);
+        var listener = new RecordingListener { OnRevoked = static () => throw new OperationCanceledException() };
+        InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener);
+        consumer.Subscribe("topic");
+        await consumer.ConsumeOneAsync(TimeSpan.Zero);
+
+        await consumer.CloseAsync();
+
+        await using InMemoryConsumer<string, string> next = CreateConsumer(cluster, "b", new RecordingListener());
+        next.Subscribe("topic");
+        await next.ConsumeOneAsync(TimeSpan.Zero);
+        await Assert.That(next.Assignment).IsEquivalentTo([s_partition0]);
+    }
+
+    [Test]
     public async Task CloseDuringConsumeRevocation_WaitsForTheCallbackBeforeRevokingAgain()
     {
         InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);

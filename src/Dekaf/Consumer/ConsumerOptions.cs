@@ -995,6 +995,8 @@ public enum AutoOffsetReset
 /// Non-cancellation exceptions thrown by these callbacks are caught and logged at
 /// <c>Error</c> level; they do not abort the rebalance or crash the consume loop.
 /// <see cref="OperationCanceledException"/> follows the supplied cancellation token.
+/// While the consumer closes or leaves its group, one thrown without that token being
+/// cancelled is logged like any other exception, so the consumer still leaves the group.
 /// If your callback cannot set up required state, throw and monitor logs for the
 /// <c>{CallbackName} rebalance listener callback threw an exception</c> message,
 /// or handle the failure inside the callback itself.

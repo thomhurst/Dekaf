@@ -147,9 +147,11 @@ Callback semantics:
 | `OnPartitionsLostAsync` | After ownership was lost involuntarily: the max poll interval expired, or the coordinator fenced the member (fenced member epoch or unknown member, for example after its session expired during a coordinator outage). Fires before the partitions of the next assignment are reported as assigned. | Do not commit offsets for lost partitions unless your application has a separate ownership guarantee. Commits are rejected with `FencedMemberEpoch` until the consumer rejoins the group or switches to manual assignment. |
 | `OnPartitionsStoppedAsync` | During graceful `CloseAsync` or `DisposeAsync`, after heartbeat, leader-refresh, auto-commit, and prefetch tasks stop and before final auto-commit, `LeaveGroup`, assignment cleanup, and resource disposal. | Drain local work if needed, commit completed offsets, then release resources. |
 
-Non-cancellation callback exceptions are logged and suppressed. The callback token
-is cancelled by caller cancellation, the aggregate `WithDefaultApiTimeout`, or the
-configured `WithPartitionStopTimeout`.
+Non-cancellation callback exceptions are logged and suppressed. While the consumer
+closes or unsubscribes, an `OperationCanceledException` that a rebalance callback throws
+without its token being cancelled is handled the same way, so the consumer still leaves
+the group. The callback token is cancelled by caller cancellation, the aggregate
+`WithDefaultApiTimeout`, or the configured `WithPartitionStopTimeout`.
 
 During a cooperative revoke, Dekaf awaits its automatic revoked-offset commit and
 `OnPartitionsRevokedAsync` before completing the assignment transfer. The initial
