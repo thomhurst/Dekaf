@@ -1267,16 +1267,12 @@ public sealed class InMemoryKafkaClusterTests
         ListTransactionsResult listings = await admin.ListTransactionsAsync();
         IReadOnlyDictionary<string, TransactionDescription> descriptions = await admin.DescribeTransactionsAsync(["tx-1"]);
         IReadOnlyDictionary<TopicPartition, DescribeProducersResultInfo> producers = await admin.DescribeProducersAsync([topicPartition]);
-        ForceTerminateTransactionResultInfo termination = await admin.ForceTerminateTransactionAsync("tx-1");
 
         await Assert.That(listings.Transactions).IsEmpty();
         await Assert.That(listings.UnknownStateFilters).IsEmpty();
         await Assert.That(descriptions["tx-1"].ErrorCode).IsEqualTo(ErrorCode.TransactionalIdNotFound);
         await Assert.That(producers[topicPartition].ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(producers[topicPartition].ActiveProducers).IsEmpty();
-        await Assert.That(termination.TransactionalId).IsEqualTo("tx-1");
-        await Assert.That(termination.ErrorCode).IsEqualTo(ErrorCode.TransactionalIdNotFound);
-        await Assert.That(termination.IsRetriable).IsFalse();
     }
 
     [Test]

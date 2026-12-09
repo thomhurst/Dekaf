@@ -22,12 +22,14 @@ public sealed class InMemoryTransactionalIdTests
     public enum Fence
     {
         NewerProducer,
-        Admin
+        Admin,
+        ForceTerminate
     }
 
     [Test]
     [Arguments(Fence.NewerProducer)]
     [Arguments(Fence.Admin)]
+    [Arguments(Fence.ForceTerminate)]
     public async Task Fence_AbortsOpenTransactionAndEveryOperationFails(Fence fence)
     {
         InMemoryKafkaCluster cluster = CreateCluster();
@@ -265,6 +267,38 @@ public sealed class InMemoryTransactionalIdTests
         await using var admin = new InMemoryAdminClient(CreateCluster());
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
             () => admin.FenceProducersAsync([Id], new FenceProducersOptions { TimeoutMs = -1 }).AsTask());
+    }
+
+    [Test]
+    public async Task ForceTerminateTransaction_UnusedId_SucceedsAndAppliesTheTimeout()
+    {
+        InMemoryKafkaCluster cluster = CreateCluster();
+        await using var admin = new InMemoryAdminClient(cluster);
+
+        ForceTerminateTransactionResultInfo first = await admin.ForceTerminateTransactionAsync(Id);
+        TransactionDescription firstDescription = (await admin.DescribeTransactionsAsync([Id]))[Id];
+        ForceTerminateTransactionResultInfo second = await admin.ForceTerminateTransactionAsync(
+            Id, new ForceTerminateTransactionOptions { TimeoutMs = 12_345 });
+        TransactionDescription secondDescription = (await admin.DescribeTransactionsAsync([Id]))[Id];
+
+        await Assert.That(first.TransactionalId).IsEqualTo(Id);
+        await Assert.That(first.ErrorCode).IsEqualTo(ErrorCode.None);
+        await Assert.That(first.ProducerId).IsEqualTo(firstDescription.ProducerId);
+        await Assert.That(first.ProducerEpoch).IsEqualTo((short)0);
+        await Assert.That(firstDescription.TransactionState).IsEqualTo("Empty");
+        await Assert.That(firstDescription.TransactionTimeoutMs).IsEqualTo(30_000);
+        await Assert.That(second.ProducerEpoch).IsEqualTo((short)1);
+        await Assert.That(secondDescription.TransactionTimeoutMs).IsEqualTo(12_345);
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(-1)]
+    public async Task ForceTerminateTransaction_InvalidTimeout_Throws(int timeoutMs)
+    {
+        await using var admin = new InMemoryAdminClient(CreateCluster());
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => admin.ForceTerminateTransactionAsync(Id, new ForceTerminateTransactionOptions { TimeoutMs = timeoutMs }).AsTask());
     }
 
     [Test]
@@ -588,8 +622,10 @@ public sealed class InMemoryTransactionalIdTests
         }
 
         await using var admin = new InMemoryAdminClient(cluster);
-        FenceProducersResultInfo result = (await admin.FenceProducersAsync([Id]))[Id];
-        await Assert.That(result.ErrorCode).IsEqualTo(ErrorCode.None);
+        ErrorCode error = fence == Fence.ForceTerminate
+            ? (await admin.ForceTerminateTransactionAsync(Id)).ErrorCode
+            : (await admin.FenceProducersAsync([Id]))[Id].ErrorCode;
+        await Assert.That(error).IsEqualTo(ErrorCode.None);
         return null;
     }
 
