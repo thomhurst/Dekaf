@@ -1714,7 +1714,11 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             DiscardInDoubtRecordUnderLock(partition);
             MarkRepositionedUnderLock(partition);
             _positions[partition] = offset.Offset;
-            if (_options.EnableAutoOffsetStore)
+            if (offset.Offset < 0)
+            {
+                StageUnresolvedSeekUnderLock(partition, offset.Offset);
+            }
+            else if (_options.EnableAutoOffsetStore)
             {
                 StoreOffsetUnderLock(partition, offset.Offset);
             }
@@ -1736,10 +1740,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 DiscardInDoubtRecordUnderLock(partition);
                 MarkRepositionedUnderLock(partition);
                 _positions[partition] = position;
-                if (_options.EnableAutoOffsetStore)
-                {
-                    StoreOffsetUnderLock(partition, position);
-                }
+                StageUnresolvedSeekUnderLock(partition, TopicPartitionTimestamp.Earliest);
             }
         }
     }
@@ -1759,10 +1760,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 DiscardInDoubtRecordUnderLock(partition);
                 MarkRepositionedUnderLock(partition);
                 _positions[partition] = position;
-                if (_options.EnableAutoOffsetStore)
-                {
-                    StoreOffsetUnderLock(partition, position);
-                }
+                StageUnresolvedSeekUnderLock(partition, TopicPartitionTimestamp.Latest);
             }
         }
     }
@@ -2114,8 +2112,9 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             }
 
             bool hasPosition = _positions.TryGetValue(bound.Partition, out long position);
-            // A snapshot already past its captured end does not fetch or rewind.
-            if (hasPosition && position < bound.EndOffset)
+            // A snapshot already past its captured end does not fetch or rewind, unless a seek still
+            // needs the fetch that resolves it.
+            if (hasPosition && (position < bound.EndOffset || _unresolvedSeeks.ContainsKey(bound.Partition)))
             {
                 position = ResolveFetchPositionUnderLock(bound.Partition, position);
             }
@@ -3143,20 +3142,34 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             _positions[partition] = committed;
         }
 
+        bool isSeek = _unresolvedSeeks.Remove(partition, out long seekSentinel);
         if (position >= watermarks.Low && position <= watermarks.High)
         {
+            if (isSeek && _options.EnableAutoOffsetStore)
+            {
+                StoreOffsetUnderLock(partition, position);
+            }
+
             return position;
         }
 
-        long resolved = position switch
+        long resolved = (isSeek ? seekSentinel : position) switch
         {
             TopicPartitionTimestamp.Latest => _cluster.GetWatermarks(partition, _options.IsolationLevel).High,
             TopicPartitionTimestamp.Earliest => watermarks.Low,
             _ => GetResetOffset(partition)
         };
         _positions[partition] = resolved;
+        if (isSeek)
+        {
+            // Without automatic storage, an offset that the application stored survives the seek.
+            if (_options.EnableAutoOffsetStore)
+            {
+                StoreOffsetUnderLock(partition, resolved);
+            }
+        }
         // A reset is not consumed progress, and invalidates any previously stored offset.
-        if (_storedOffsets.Remove(partition))
+        else if (_storedOffsets.Remove(partition))
         {
             _storedOffsetsVersion++;
         }

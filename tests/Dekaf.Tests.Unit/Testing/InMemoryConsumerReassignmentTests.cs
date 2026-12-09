@@ -161,7 +161,8 @@ public sealed class InMemoryConsumerReassignmentTests
         await Assert.That(first.GetPosition(moved)).IsEqualTo(expected);
         await Assert.That(first.Paused.Contains(moved)).IsFalse();
         await first.CommitAsync();
-        await Assert.That(cluster.GetCommittedOffset("group", moved)).IsEqualTo(expected);
+        // Only a seek to an explicit offset can be committed before a read resolves it.
+        await Assert.That(cluster.GetCommittedOffset("group", moved)).IsEqualTo(method == "Seek" ? expected : 2);
         // End seeks must also drive subsequent consumption from the requested position.
         await Produce(producer, 1, "after-seek");
         ConsumeResult<string, string>? record = await first.ConsumeOneAsync(TimeSpan.Zero);

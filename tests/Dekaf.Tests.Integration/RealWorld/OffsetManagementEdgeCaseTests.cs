@@ -444,6 +444,71 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
     }
 
     [Test]
+    [Arguments(OffsetCommitMode.Manual)]
+    [Arguments(OffsetCommitMode.Auto)]
+    public async Task SeekToEnd_ReadWithoutRecord_CommitsEndOffset(OffsetCommitMode commitMode)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
+        var partition = new TopicPartition(topic, 0);
+
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+        for (int i = 0; i < 3; i++)
+        {
+            await producer.ProduceAsync(new ProducerMessage<string, string>
+            {
+                Topic = topic,
+                Key = $"key-{i}",
+                Value = $"value-{i}"
+            }, CancellationToken.None);
+        }
+
+        await using (IKafkaConsumer<string, string> consumer = await CreateConsumerAsync())
+        {
+            consumer.Partitions.Assign(partition);
+            await consumer.CommitAsync([new TopicPartitionOffset(topic, 0, 1)]);
+
+            consumer.Positions.SeekToEnd(partition);
+            ConsumeResult<string, string>? skipped = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(5));
+            await Assert.That(skipped).IsNull();
+            await Assert.That(consumer.Positions.GetPosition(partition)).IsEqualTo(3);
+
+            // In automatic mode, closing the consumer commits.
+            if (commitMode == OffsetCommitMode.Manual)
+            {
+                await consumer.CommitAsync();
+            }
+        }
+
+        await using IKafkaConsumer<string, string> next = await CreateConsumerAsync();
+        next.Partitions.Assign(partition);
+        await Assert.That(await next.Positions.GetCommittedOffsetAsync(partition)).IsEqualTo(3);
+
+        await producer.ProduceAsync(new ProducerMessage<string, string>
+        {
+            Topic = topic,
+            Key = "key-3",
+            Value = "value-3"
+        }, CancellationToken.None);
+        ConsumeResult<string, string>? record = await next.ConsumeOneAsync(TimeSpan.FromSeconds(20));
+        await Assert.That(record!.Value.Offset).IsEqualTo(3);
+
+        async Task<IKafkaConsumer<string, string>> CreateConsumerAsync()
+        {
+            return await Kafka.CreateConsumer<string, string>()
+                .WithBootstrapServers(KafkaContainer.BootstrapServers)
+                .WithGroupId(groupId)
+                .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+                .WithOffsetCommitMode(commitMode)
+                .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+                .BuildAsync();
+        }
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task GetPosition_AfterSeekToBeginningOrEnd_NeverReturnsSentinel(bool seekToEnd)

@@ -519,6 +519,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
     private void MarkRepositionedUnderLock(TopicPartition partition)
     {
         DiscardBufferedBatchUnderLock(partition);
+        _unresolvedSeeks.Remove(partition);
         InvalidateFetchedRecordsUnderLock(partition);
     }
 
@@ -532,6 +533,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
     private void MarkAllRepositionedUnderLock()
     {
         DiscardBufferedBatchesUnderLock();
+        _unresolvedSeeks.Clear();
         _repositionVersions.Clear();
         _repositionResetVersion = ++_repositionSequence;
         _fetchEndOffsets?.Clear();

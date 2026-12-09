@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Reflection;
 using Dekaf.Consumer;
 using Dekaf.Networking;
 using Dekaf.Protocol;
@@ -131,7 +133,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Arguments(SeekKind.Beginning, true)]
     [Arguments(SeekKind.End, false)]
     [Arguments(SeekKind.End, true)]
-    public async Task SeekWithoutPartitions_Resolved_KeepsStoredOffsetOnlyWhenApplicationStoresOffsets(
+    public async Task SeekWithoutPartitions_Resolved_CommitsResolvedOffsetUnlessApplicationStoresOffsets(
         SeekKind kind,
         bool enableAutoOffsetStore)
     {
@@ -159,14 +161,48 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await consumer.CommitAsync(CancellationToken.None);
 
         await Assert.That(consumer.GetPosition(s_partition0)).IsEqualTo(40L);
-        if (enableAutoOffsetStore)
+        await Assert.That(commits.Single().Topics.Single().Partitions.Single().CommittedOffset)
+            .IsEqualTo(enableAutoOffsetStore ? 40L : 10L);
+    }
+
+    [Test]
+    [Arguments(SeekKind.Beginning, false)]
+    [Arguments(SeekKind.Beginning, true)]
+    [Arguments(SeekKind.End, false)]
+    [Arguments(SeekKind.End, true)]
+    public async Task ResolveSpecialOffsets_AfterOffsetReset_CommitsOnlyALaterSeek(SeekKind kind, bool seekAfterReset)
+    {
+        (IConnectionPool connectionPool, IKafkaConnection connection, List<OffsetCommitRequest> commits) =
+            CreateCommitCapturingConnection();
+        await using Dekaf.Metadata.MetadataManager metadataManager = CreateCommitMetadataManager(connectionPool);
+        metadataManager.SetApiVersion(
+            ApiKey.ListOffsets,
+            ListOffsetsRequest.LowestSupportedVersion,
+            ListOffsetsRequest.HighestSupportedVersion);
+        connection.SendAsync<ListOffsetsRequest, ListOffsetsResponse>(
+                Arg.Any<ListOffsetsRequest>(),
+                Arg.Any<short>(),
+                Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(CreateListOffsetsResponse(s_partition0.Partition, 40)));
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        consumer.IncrementalAssign([new TopicPartitionOffset("test-topic", 0, 5)]);
+
+        // An out-of-range fetch stages the same marker as the seek, and records why.
+        SeekWithoutPartitions(consumer.Positions, kind);
+        var resetReasons = (ConcurrentDictionary<TopicPartition, string>)typeof(KafkaConsumer<string, string>)
+            .GetField("_pendingOffsetResetReasons", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(consumer)!;
+        resetReasons[s_partition0] = "out_of_range";
+        if (seekAfterReset)
         {
-            await Assert.That(commits).IsEmpty();
+            SeekWithoutPartitions(consumer.Positions, kind);
         }
-        else
-        {
-            await Assert.That(commits.Single().Topics.Single().Partitions.Single().CommittedOffset).IsEqualTo(10L);
-        }
+
+        await InvokeResolveSpecialOffsetsAsync(consumer, [s_partition0]);
+        await consumer.CommitAsync(CancellationToken.None);
+
+        await Assert.That(consumer.GetPosition(s_partition0)).IsEqualTo(40L);
+        await Assert.That(commits.Count).IsEqualTo(seekAfterReset ? 1 : 0);
     }
 
     private static void SeekWithoutPartitions(IConsumerPositions positions, SeekKind kind)
