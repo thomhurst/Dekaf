@@ -194,6 +194,10 @@ public sealed class InMemoryTopicConfigValidationTests
         });
 
         await Assert.That(rejected!.ErrorCode).IsEqualTo(ErrorCode.InvalidConfig);
+        await Assert.That(rejected.Message).Contains(
+            "It is invalid to disable remote storage without deleting remote data. "
+            + "If you want to keep the remote data and turn to read only, please set `remote.storage.enable=true,remote.log.copy.disable=true`. "
+            + "If you want to disable remote storage and delete all remote data, please set `remote.storage.enable=false,remote.log.delete.on.disable=true`.");
         await Assert.That(ReadConfigs(cluster)).IsEquivalentTo(new Dictionary<string, string> { ["remote.log.delete.on.disable"] = "true" });
     }
 
