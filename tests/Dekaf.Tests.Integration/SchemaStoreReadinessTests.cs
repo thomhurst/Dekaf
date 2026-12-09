@@ -68,7 +68,6 @@ public sealed class SchemaStoreReadinessTests
         string tag = currentBroker ? KafkaContainerDefault.DefaultTag : "4.0.2";
         await using KafkaContainer kafka = KafkaContainerDefault.ConfigureBuilderForVersion(
                 new KafkaBuilder($"apache/kafka:{tag}")
-                    .WithVendor(KafkaVendor.ApacheSoftwareFoundation) // see KafkaTestContainer
                     .WithEnvironment("KAFKA_HEAP_OPTS", "-Xmx512m -Xms512m"), tag)
             .WithCommand(KafkaTestContainer.StartupCommandOverride)
             .Build();
