@@ -75,7 +75,7 @@ public sealed class DekafDiagnosticsTests
         activity.SetTag(DekafDiagnostics.MessagingOperationType, DekafDiagnostics.OperationTypeSend);
 
         var tags = activity.Tags.ToDictionary(t => t.Key, t => t.Value);
-        await Assert.That(tags["messaging.system"]).IsEqualTo("kafka");
+        await Assert.That(tags["messaging.system.name"]).IsEqualTo("kafka");
         await Assert.That(tags["messaging.destination.name"]).IsEqualTo("test-topic");
         await Assert.That(tags["messaging.operation.name"]).IsEqualTo("send");
         await Assert.That(tags["messaging.operation.type"]).IsEqualTo("send");
@@ -161,7 +161,7 @@ public sealed class DekafDiagnosticsTests
         activity.SetTag(DekafDiagnostics.MessagingMessageBodySize, 1024);
 
         var tags = activity.Tags.ToDictionary(t => t.Key, t => t.Value);
-        await Assert.That(tags["messaging.system"]).IsEqualTo("kafka");
+        await Assert.That(tags["messaging.system.name"]).IsEqualTo("kafka");
         await Assert.That(tags["messaging.destination.name"]).IsEqualTo("my-topic");
         await Assert.That(tags["messaging.operation.name"]).IsEqualTo("send");
         await Assert.That(tags["messaging.operation.type"]).IsEqualTo("send");
@@ -197,7 +197,7 @@ public sealed class DekafDiagnosticsTests
         activity.SetTag(DekafDiagnostics.MessagingConsumerGroupName, "my-group");
 
         var tags = activity.Tags.ToDictionary(t => t.Key, t => t.Value);
-        await Assert.That(tags["messaging.system"]).IsEqualTo("kafka");
+        await Assert.That(tags["messaging.system.name"]).IsEqualTo("kafka");
         await Assert.That(tags["messaging.destination.name"]).IsEqualTo("my-topic");
         await Assert.That(tags["messaging.operation.name"]).IsEqualTo("process");
         await Assert.That(tags["messaging.operation.type"]).IsEqualTo("process");

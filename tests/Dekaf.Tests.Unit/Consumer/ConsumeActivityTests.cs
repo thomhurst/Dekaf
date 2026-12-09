@@ -28,6 +28,7 @@ public sealed class ConsumeActivityTests
         // so the semconv span-kind table maps it to CONSUMER.
         await Assert.That(activity!.Kind).IsEqualTo(ActivityKind.Consumer);
         await Assert.That(activity.OperationName).IsEqualTo("process orders");
+        await Assert.That(activity.GetTagItem("messaging.system.name")).IsEqualTo("kafka");
         await Assert.That(activity.GetTagItem("messaging.operation.name")).IsEqualTo("process");
         await Assert.That(activity.GetTagItem("messaging.operation.type")).IsEqualTo("process");
         await Assert.That((bool?)activity.GetTagItem("messaging.kafka.message.tombstone")).IsTrue();

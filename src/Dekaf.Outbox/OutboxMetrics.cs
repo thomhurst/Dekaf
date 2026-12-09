@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using System.Runtime.CompilerServices;
+using Dekaf.Diagnostics;
 
 namespace Dekaf.Outbox;
 
@@ -17,9 +18,11 @@ internal static class OutboxMetrics
     internal static readonly Counter<long> LeaseExpirations = OutboxDiagnostics.Meter.CreateCounter<long>(
         "dekaf.outbox.lease.expirations", "{event}", "Observed expirations of an owned lease set.");
     internal static readonly Histogram<double> PublishDuration = OutboxDiagnostics.Meter.CreateHistogram<double>(
-        "dekaf.outbox.publish.duration", "s", "Batch publisher call duration, including failed and cancelled calls.");
+        "dekaf.outbox.publish.duration", "s", "Batch publisher call duration, including failed and cancelled calls.",
+        tags: null, advice: DekafDiagnostics.DurationAdvice);
     internal static readonly Histogram<double> CycleDuration = OutboxDiagnostics.Meter.CreateHistogram<double>(
-        "dekaf.outbox.cycle.duration", "s", "Relay cycle duration, excluding idle/error backoff.");
+        "dekaf.outbox.cycle.duration", "s", "Relay cycle duration, excluding idle/error backoff.",
+        tags: null, advice: DekafDiagnostics.LongDurationAdvice);
 
     private static readonly ObservableGauge<long> s_ownedBuckets = OutboxDiagnostics.Meter.CreateObservableGauge(
         "dekaf.outbox.owned_buckets", static () => Observe(static value => (long?)value.OwnedBuckets), "{bucket}");

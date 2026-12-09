@@ -134,7 +134,9 @@ internal static class DekafMetrics
         DekafDiagnostics.Meter.CreateHistogram<double>(
             "messaging.client.operation.duration",
             unit: "s",
-            description: "Duration of messaging operations (produce or consume).");
+            description: "Duration of messaging operations (produce or consume).",
+            tags: null,
+            advice: DekafDiagnostics.DurationAdvice);
 
     internal static readonly Counter<long> ProduceErrors =
         DekafDiagnostics.Meter.CreateCounter<long>(
@@ -240,13 +242,17 @@ internal static class DekafMetrics
         DekafDiagnostics.Meter.CreateHistogram<double>(
             "dekaf.consumer.rebalance.duration",
             unit: "s",
-            description: "Duration of consumer group rebalances.");
+            description: "Duration of consumer group rebalances.",
+            tags: null,
+            advice: DekafDiagnostics.LongDurationAdvice);
 
     internal static readonly Histogram<double> FetchDuration =
         DekafDiagnostics.Meter.CreateHistogram<double>(
             "dekaf.consumer.fetch.duration",
             unit: "s",
-            description: "Round-trip time of fetch requests to Kafka brokers.");
+            description: "Round-trip time of fetch requests to Kafka brokers.",
+            tags: null,
+            advice: DekafDiagnostics.DurationAdvice);
 
     internal static readonly Counter<long> BatchParseErrors =
         DekafDiagnostics.Meter.CreateCounter<long>(
@@ -331,13 +337,13 @@ internal static class DekafMetrics
         "Time since a fetch last returned records for the partition, or since its assignment when none has.",
         static snapshot => snapshot.TimeSinceProgress.TotalSeconds);
 
-    internal static readonly ObservableGauge<long> ConsumerPartitionBufferedRecords = PartitionGauge<long>(
-        "dekaf.consumer.partition.buffered_records", "{record}",
+    internal static readonly ObservableUpDownCounter<long> ConsumerPartitionBufferedRecords = PartitionUpDownCounter(
+        "dekaf.consumer.partition.record.buffered", "{record}",
         "Fetched records of the partition that the consumer has not finished delivering.",
         static snapshot => snapshot.BufferedRecords);
 
-    internal static readonly ObservableGauge<long> ConsumerPartitionBufferedBytes = PartitionGauge<long>(
-        "dekaf.consumer.partition.buffered_bytes", "By",
+    internal static readonly ObservableUpDownCounter<long> ConsumerPartitionBufferedBytes = PartitionUpDownCounter(
+        "dekaf.consumer.partition.buffer.size", "By",
         "Encoded record-batch bytes of the partition that the consumer has not finished delivering.",
         static snapshot => snapshot.BufferedBytes);
 
@@ -347,7 +353,7 @@ internal static class DekafMetrics
         static snapshot => snapshot.CommittedOffset);
 
     internal static readonly ObservableGauge<long> ConsumerPartitionLeaderId = PartitionGauge<long>(
-        "dekaf.consumer.partition.leader_id", "1",
+        "dekaf.consumer.partition.leader.id", "1",
         "Broker ID of the partition leader, or -1 when no leader is available.",
         static snapshot => snapshot.LeaderId);
 
@@ -375,7 +381,15 @@ internal static class DekafMetrics
             name, () => ObserveConsumerPartitions(selector), unit, description);
     }
 
-    // A null value means the partition has nothing to report for that gauge. A consumer that
+    // For amounts that add up across partitions; gauges are for values whose sum means nothing.
+    private static ObservableUpDownCounter<long> PartitionUpDownCounter(
+        string name, string unit, string description, Func<PartitionFetchSnapshot, long?> selector)
+    {
+        return DekafDiagnostics.Meter.CreateObservableUpDownCounter(
+            name, () => ObserveConsumerPartitions(selector), unit, description);
+    }
+
+    // A null value means the partition has nothing to report for that instrument. A consumer that
     // throws (e.g. mid-disposal) is skipped, as in ObserveProducers.
     private static List<Measurement<T>> ObserveConsumerPartitions<T>(Func<PartitionFetchSnapshot, T?> selector)
         where T : struct

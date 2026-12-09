@@ -626,6 +626,7 @@ public class KafkaProducerFastPathTests
         await Assert.That(sendSpans[1].TraceId == sendSpans[0].TraceId).IsEqualTo(withCallerSpan);
         // The messaging semconv types messaging.destination.partition.id as a string.
         await Assert.That(sendSpans[0].GetTagItem(DekafDiagnostics.MessagingDestinationPartitionId)).IsEqualTo("0");
+        await Assert.That(sendSpans[0].GetTagItem("messaging.system.name")).IsEqualTo("kafka");
     }
 
     [Test]

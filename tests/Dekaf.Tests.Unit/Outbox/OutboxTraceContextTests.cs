@@ -116,6 +116,7 @@ public sealed class OutboxTraceContextTests
         await Assert.That(relay.TraceId.ToHexString()).IsEqualTo("0af7651916cd43dd8448eb211c80319c");
         await Assert.That(relay.ParentSpanId.ToHexString()).IsEqualTo("b7ad6b7169203331");
         await Assert.That(relay.TraceStateString).IsEqualTo("vendor=value");
+        await Assert.That(relay.GetTagItem("messaging.system.name")).IsEqualTo("kafka");
         await Assert.That(relay.GetTagItem("messaging.message.id")).IsEqualTo(row.MessageId.ToString("D"));
         // Successful spans leave the status unset, per the OTel span-status guidance.
         await Assert.That(relay.Status).IsEqualTo(ActivityStatusCode.Unset);

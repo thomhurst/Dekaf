@@ -71,7 +71,7 @@ specified by [W3C Trace Context](https://www.w3.org/TR/trace-context/#versioning
 
 ### Span Attributes
 
-Both spans set `messaging.system = kafka` plus:
+Both spans set `messaging.system.name = kafka` (see [Renamed attribute](#renamed-attribute-messagingsystem)) plus:
 
 | Attribute | Send | Process / Poll |
 |-----------|------|----------------|
@@ -85,7 +85,7 @@ Both spans set `messaging.system = kafka` plus:
 | `messaging.kafka.message.tombstone` | ✓ (null-value messages) | ✓ (tombstone records) |
 | `messaging.consumer.group.name` | | ✓ |
 
-`messaging.destination.partition.id` is a string (for example `"3"`), as the messaging conventions specify, on spans, on the `dekaf.consumer.lag` gauge and on the `dekaf.consumer.partition.*` gauges. Dekaf does not set the opt-in `messaging.message.body.size` attribute.
+`messaging.destination.partition.id` is a string (for example `"3"`), as the messaging conventions specify, on spans, on the `dekaf.consumer.lag` gauge and on the `dekaf.consumer.partition.*` instruments. Dekaf does not set the opt-in `messaging.message.body.size` attribute.
 
 Failures set the span status to `Error`, set `error.type` to the exception's fully-qualified type name, and record an `exception` event with `exception.type`, `exception.message`, and `exception.stacktrace`. Successful spans leave the status unset, per the OTel span-status guidance.
 
@@ -113,7 +113,15 @@ These are the spec-defined instruments from the [OTel messaging metrics conventi
 | `messaging.client.operation.duration` | Histogram | `s` | Produce operation duration (successes and failures) |
 | `messaging.client.consumed.messages` | Counter | `{message}` | Messages received |
 
-All three carry the spec-required `messaging.system = kafka` and `messaging.operation.name` (`send`/`poll`) tags plus `messaging.destination.name`. Failed produce operations record `messaging.client.operation.duration` with an additional `error.type` tag, per the spec's error model.
+All three carry the spec-required `messaging.system.name = kafka` and `messaging.operation.name` (`send`/`poll`) tags plus `messaging.destination.name`. Failed produce operations record `messaging.client.operation.duration` with an additional `error.type` tag, per the spec's error model.
+
+#### Renamed attribute: `messaging.system`
+
+Version 1.45.0 of the OpenTelemetry conventions renamed `messaging.system` to `messaging.system.name`. Dekaf 1.32.1 and earlier set the old name on spans and on the standard messaging metrics. Later versions set only the new name, because setting both would add an allocation to every traced record. Update dashboards, alerts and sampling rules that filter on `messaging.system`. While old and new clients run side by side, match either name, or copy the new attribute to the old one in your OpenTelemetry Collector.
+
+#### Histogram buckets
+
+The duration histograms advise bucket boundaries in seconds, which the OpenTelemetry SDK uses unless a view sets others. `messaging.client.operation.duration` and `dekaf.consumer.fetch.duration` use the boundaries of the conventions, from 5 ms to 10 s. `dekaf.consumer.rebalance.duration` adds 30, 60, 120 and 300 s, because a rebalance can wait for other group members. The duration histograms of the `Dekaf.Streams` and `Dekaf.Outbox` meters use the boundaries of the conventions too, and `dekaf.outbox.cycle.duration` has the same four extra ones. Dekaf 1.32.1 and earlier used the SDK's default boundaries, which put nearly every duration in one bucket.
 
 ### Dekaf Internal Metrics
 
@@ -213,16 +221,16 @@ When `record.queued` grows on some partitions only, compare their `leader.id`: a
 
 **Consumer, per partition:**
 
-These gauges explain why a partition's lag grows: whether fetched records wait for a slow handler, or the partition is not being fetched. Each reports one value per assigned partition, with the same tags as `dekaf.consumer.lag` (`messaging.destination.name`, `messaging.destination.partition.id` and `messaging.consumer.group.name`). The last column names the matching [librdkafka statistics](https://github.com/confluentinc/librdkafka/blob/master/STATISTICS.md#partitions) field.
+These instruments explain why a partition's lag grows: whether fetched records wait for a slow handler, or the partition is not being fetched. Each reports one value per assigned partition, with the same tags as `dekaf.consumer.lag` (`messaging.destination.name`, `messaging.destination.partition.id` and `messaging.consumer.group.name`). The last column names the matching [librdkafka statistics](https://github.com/confluentinc/librdkafka/blob/master/STATISTICS.md#partitions) field.
 
-| Instrument | Unit | Description | librdkafka field |
-|------------|------|-------------|------------------|
-| `dekaf.consumer.partition.fetch_state` | `1` | Fetch state code, see the table below | `fetch_state` |
-| `dekaf.consumer.partition.time_since_last_fetch` | `s` | Time since a fetch last returned records, or since the assignment when none has. It also grows while a partition has no new records, so read it together with the lag or the fetch state | none |
-| `dekaf.consumer.partition.buffered_records` | `{record}` | Fetched records not yet delivered. All records one fetch returned for the partition count until the last of them is consumed, even when they span several batches. Transaction markers and aborted records count too | `fetchq_cnt` |
-| `dekaf.consumer.partition.buffered_bytes` | `By` | Size of those records as received from the broker (compressed). It also drops only when the last record of a fetch is consumed | `fetchq_size` |
-| `dekaf.consumer.partition.committed_offset` | `{offset}` | Last committed offset this consumer knows: its latest successful commit, or before that the group offset it read when the partition was assigned. Not reported before either. Commits by other clients or in a transaction are not seen | `committed_offset` |
-| `dekaf.consumer.partition.leader_id` | `1` | Broker ID of the partition leader, `-1` when none is available | `leader` |
+| Instrument | Type | Unit | Description | librdkafka field |
+|------------|------|------|-------------|------------------|
+| `dekaf.consumer.partition.fetch_state` | ObservableGauge | `1` | Fetch state code, see the table below | `fetch_state` |
+| `dekaf.consumer.partition.time_since_last_fetch` | ObservableGauge | `s` | Time since a fetch last returned records, or since the assignment when none has. It also grows while a partition has no new records, so read it together with the lag or the fetch state | none |
+| `dekaf.consumer.partition.record.buffered` | ObservableUpDownCounter | `{record}` | Fetched records not yet delivered. All records one fetch returned for the partition count until the last of them is consumed, even when they span several batches. Transaction markers and aborted records count too | `fetchq_cnt` |
+| `dekaf.consumer.partition.buffer.size` | ObservableUpDownCounter | `By` | Size of those records as received from the broker (compressed). It also drops only when the last record of a fetch is consumed | `fetchq_size` |
+| `dekaf.consumer.partition.committed_offset` | ObservableGauge | `{offset}` | Last committed offset this consumer knows: its latest successful commit, or before that the group offset it read when the partition was assigned. Not reported before either. Commits by other clients or in a transaction are not seen | `committed_offset` |
+| `dekaf.consumer.partition.leader.id` | ObservableGauge | `1` | Broker ID of the partition leader, `-1` when none is available | `leader` |
 
 `dekaf.consumer.partition.fetch_state` values:
 
@@ -237,7 +245,7 @@ These gauges explain why a partition's lag grows: whether fetched records wait f
 | `6` | Backing off | The latest fetch failed and is being retried | none |
 | `7` | Stopping | Fetching stopped until the consumer drops records buffered before a revocation or seek | `stopping` |
 
-To find a stuck partition, alert when `fetch_state` is neither `1` nor `2` for several minutes. When the lag grows while `fetch_state` is `1` and `buffered_records` stays above zero, the handler is the bottleneck.
+To find a stuck partition, alert when `fetch_state` is neither `1` nor `2` for several minutes. When the lag grows while `fetch_state` is `1` and `record.buffered` stays above zero, the handler is the bottleneck.
 
 #### Offset resets
 
@@ -253,7 +261,7 @@ A reset makes the consumer read records again (`earliest`) or skip them (`latest
 
 The first start of a new group counts one `no_committed_offset` per partition. For a group that has committed before, the same reason means its offsets were lost, for example because they expired while the group was stopped. With `AutoOffsetReset.None` nothing is counted, because the consumer throws instead of resetting.
 
-All observable gauges are registered per client instance and stop reporting when the client is disposed.
+All observable instruments are registered per client instance and stop reporting when the client is disposed.
 
 ## Broker-Side Telemetry (KIP-714)
 
