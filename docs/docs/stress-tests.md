@@ -8,7 +8,7 @@ import ComparisonChart, {ComparisonChartGrid} from '@site/src/components/Compari
 
 Long-running stress tests comparing sustained performance between Dekaf and Confluent.Kafka under real-world load.
 
-**Last Updated:** 2026-11-23 10:19 UTC
+**Last Updated:** 2026-12-09 17:26 UTC
 
 :::info
 The paired Dekaf vs Confluent comparison runs on demand (`full_run=true` from main) and updates this page. 
@@ -26,7 +26,7 @@ Each row is a like-for-like comparison: both clients run the same sustained work
   title="Sustained throughput"
   metric="Paired same-VM stress run"
   description="Broker-confirmed messages per second for the same workload."
-  items={[{"label": "Produce — fire-and-forget", "dekaf": 1241051.5272, "confluent": 790943.576, "dekafDisplay": "1.24M msg/s (1.6×)", "confluentDisplay": "790.94K msg/s"}, {"label": "Produce — fire-and-forget (3 brokers)", "dekaf": 1006099.1693, "confluent": 664663.5833, "dekafDisplay": "1.01M msg/s (1.5×)", "confluentDisplay": "664.66K msg/s"}, {"label": "Produce — acks=all", "dekaf": 1336522.1171, "confluent": 1099623.0182, "dekafDisplay": "1.34M msg/s (1.2×)", "confluentDisplay": "1.10M msg/s"}, {"label": "Produce — acks=all (3 brokers)", "dekaf": 1153529.7342, "confluent": 905404.4984, "dekafDisplay": "1.15M msg/s (1.3×)", "confluentDisplay": "905.40K msg/s"}, {"label": "Produce — fire-and-forget, idempotent", "dekaf": 1398546.1676, "confluent": 995218.5855, "dekafDisplay": "1.40M msg/s (1.4×)", "confluentDisplay": "995.22K msg/s"}, {"label": "Produce — fire-and-forget, idempotent (3 brokers)", "dekaf": 836526.1463, "confluent": 558635.9689, "dekafDisplay": "836.53K msg/s (1.5×)", "confluentDisplay": "558.64K msg/s"}, {"label": "Produce + consume round-trip", "dekaf": 2670823.6459, "confluent": 1778286.0843, "dekafDisplay": "2.67M msg/s (1.5×)", "confluentDisplay": "1.78M msg/s"}, {"label": "Produce — transactional (exactly-once) (3 brokers)", "dekaf": 1141.3821, "confluent": 170.8815, "dekafDisplay": "1.14K msg/s (6.7×)", "confluentDisplay": "171 msg/s"}, {"label": "Consume — messages", "dekaf": 1508712.3979, "confluent": 979922.357, "dekafDisplay": "1.51M msg/s (1.5×)", "confluentDisplay": "979.92K msg/s"}]}
+  items={[{"label": "Produce — fire-and-forget", "dekaf": 1250680.4221, "confluent": 920358.8469, "dekafDisplay": "1.25M msg/s (1.4×)", "confluentDisplay": "920.36K msg/s"}, {"label": "Produce — fire-and-forget (3 brokers)", "dekaf": 956762.4977, "confluent": 706407.1075, "dekafDisplay": "956.76K msg/s (1.4×)", "confluentDisplay": "706.41K msg/s"}, {"label": "Produce — acks=all", "dekaf": 1322444.4669, "confluent": 924465.6029, "dekafDisplay": "1.32M msg/s (1.4×)", "confluentDisplay": "924.47K msg/s"}, {"label": "Produce — acks=all (3 brokers)", "dekaf": 847352.2016, "confluent": 660974.1436, "dekafDisplay": "847.35K msg/s (1.3×)", "confluentDisplay": "660.97K msg/s"}, {"label": "Produce — fire-and-forget, idempotent", "dekaf": 1421295.1363, "confluent": 1318635.8786, "dekafDisplay": "1.42M msg/s (1.1×)", "confluentDisplay": "1.32M msg/s"}, {"label": "Produce — fire-and-forget, idempotent (3 brokers)", "dekaf": 924240.0702, "confluent": 678994.4583, "dekafDisplay": "924.24K msg/s (1.4×)", "confluentDisplay": "678.99K msg/s"}, {"label": "Produce + consume round-trip", "dekaf": 3611598.1825, "confluent": 1727803.0972, "dekafDisplay": "3.61M msg/s (2.1×)", "confluentDisplay": "1.73M msg/s"}, {"label": "Produce — transactional (exactly-once) (3 brokers)", "dekaf": 1265.3745, "confluent": 173.9364, "dekafDisplay": "1.27K msg/s (7.3×)", "confluentDisplay": "174 msg/s"}, {"label": "Consume — messages", "dekaf": 1719540.4913, "confluent": 974666.9793, "dekafDisplay": "1.72M msg/s (1.8×)", "confluentDisplay": "974.67K msg/s"}]}
 />
 
 <ComparisonChart
@@ -34,25 +34,25 @@ Each row is a like-for-like comparison: both clients run the same sustained work
   metric="Median client CPU time"
   description="CPU time needed to deliver one message; shorter bars are better."
   better="lower"
-  items={[{"label": "Produce — fire-and-forget", "dekaf": 0.8233, "confluent": 2.0977, "dekafDisplay": "0.82 μs/msg (2.5× less)", "confluentDisplay": "2.10 μs/msg"}, {"label": "Produce — fire-and-forget (3 brokers)", "dekaf": 1.1637, "confluent": 2.4217, "dekafDisplay": "1.16 μs/msg (2.1× less)", "confluentDisplay": "2.42 μs/msg"}, {"label": "Produce — acks=all", "dekaf": 0.673, "confluent": 1.5709, "dekafDisplay": "0.67 μs/msg (2.3× less)", "confluentDisplay": "1.57 μs/msg"}, {"label": "Produce — acks=all (3 brokers)", "dekaf": 0.8721, "confluent": 1.7353, "dekafDisplay": "0.87 μs/msg (2.0× less)", "confluentDisplay": "1.74 μs/msg"}, {"label": "Produce — fire-and-forget, idempotent", "dekaf": 0.7902, "confluent": 1.8584, "dekafDisplay": "0.79 μs/msg (2.4× less)", "confluentDisplay": "1.86 μs/msg"}, {"label": "Produce — fire-and-forget, idempotent (3 brokers)", "dekaf": 1.1626, "confluent": 2.9112, "dekafDisplay": "1.16 μs/msg (2.5× less)", "confluentDisplay": "2.91 μs/msg"}, {"label": "Produce + consume round-trip", "dekaf": 0.8765, "confluent": 1.67, "dekafDisplay": "0.88 μs/msg (1.9× less)", "confluentDisplay": "1.67 μs/msg"}, {"label": "Produce — transactional (exactly-once) (3 brokers)", "dekaf": 196.3338, "confluent": 223.783, "dekafDisplay": "196.33 μs/msg (1.1× less)", "confluentDisplay": "223.78 μs/msg"}, {"label": "Consume — messages", "dekaf": 0.9093, "confluent": 1.5279, "dekafDisplay": "0.91 μs/msg (1.7× less)", "confluentDisplay": "1.53 μs/msg"}]}
+  items={[{"label": "Produce — fire-and-forget", "dekaf": 0.7901, "confluent": 1.928, "dekafDisplay": "0.79 μs/msg (2.4× less)", "confluentDisplay": "1.93 μs/msg"}, {"label": "Produce — fire-and-forget (3 brokers)", "dekaf": 1.1913, "confluent": 2.2432, "dekafDisplay": "1.19 μs/msg (1.9× less)", "confluentDisplay": "2.24 μs/msg"}, {"label": "Produce — acks=all", "dekaf": 0.7843, "confluent": 1.8075, "dekafDisplay": "0.78 μs/msg (2.3× less)", "confluentDisplay": "1.81 μs/msg"}, {"label": "Produce — acks=all (3 brokers)", "dekaf": 1.2642, "confluent": 2.5704, "dekafDisplay": "1.26 μs/msg (2.0× less)", "confluentDisplay": "2.57 μs/msg"}, {"label": "Produce — fire-and-forget, idempotent", "dekaf": 0.6983, "confluent": 1.3261, "dekafDisplay": "0.70 μs/msg (1.9× less)", "confluentDisplay": "1.33 μs/msg"}, {"label": "Produce — fire-and-forget, idempotent (3 brokers)", "dekaf": 1.1564, "confluent": 2.5313, "dekafDisplay": "1.16 μs/msg (2.2× less)", "confluentDisplay": "2.53 μs/msg"}, {"label": "Produce + consume round-trip", "dekaf": 0.626, "confluent": 1.5544, "dekafDisplay": "0.63 μs/msg (2.5× less)", "confluentDisplay": "1.55 μs/msg"}, {"label": "Produce — transactional (exactly-once) (3 brokers)", "dekaf": 176.3163, "confluent": 201.1422, "dekafDisplay": "176.32 μs/msg (1.1× less)", "confluentDisplay": "201.14 μs/msg"}, {"label": "Consume — messages", "dekaf": 0.7516, "confluent": 1.2075, "dekafDisplay": "0.75 μs/msg (1.6× less)", "confluentDisplay": "1.21 μs/msg"}]}
 />
 
 </ComparisonChartGrid>
 
 | Scenario | Dekaf | Confluent | Throughput | CPU per message |
 |---|--:|--:|---|---|
-| Produce — fire-and-forget | 1,241,052 msg/s | 790,944 msg/s | 1.6× faster | 2.5× less |
-| Produce — fire-and-forget (3 brokers) | 1,006,099 msg/s | 664,664 msg/s | 1.5× faster | 2.1× less |
-| Produce — acks=all | 1,336,522 msg/s | 1,099,623 msg/s | 1.2× faster | 2.3× less |
-| Produce — acks=all (3 brokers) | 1,153,530 msg/s | 905,404 msg/s | 1.3× faster | 2.0× less |
-| Produce — fire-and-forget, idempotent | 1,398,546 msg/s | 995,219 msg/s | 1.4× faster | 2.4× less |
-| Produce — fire-and-forget, idempotent (3 brokers) | 836,526 msg/s | 558,636 msg/s | 1.5× faster | 2.5× less |
-| Produce + consume round-trip | 2,670,824 msg/s | 1,778,286 msg/s | 1.5× faster | 1.9× less |
-| Produce — transactional (exactly-once) (3 brokers) | 1,141 msg/s | 171 msg/s | 6.7× faster | 1.1× less |
-| Consume — messages | 1,508,712 msg/s | 979,922 msg/s | 1.5× faster | 1.7× less |
-| Consume — batches | 1,580,569 msg/s | — | — | — |
-| Consume — raw bytes | 3,231,688 msg/s | — | — | — |
-| Consume — raw byte batches | 3,576,536 msg/s | — | — | — |
+| Produce — fire-and-forget | 1,250,680 msg/s | 920,359 msg/s | 1.4× faster | 2.4× less |
+| Produce — fire-and-forget (3 brokers) | 956,762 msg/s | 706,407 msg/s | 1.4× faster | 1.9× less |
+| Produce — acks=all | 1,322,444 msg/s | 924,466 msg/s | 1.4× faster | 2.3× less |
+| Produce — acks=all (3 brokers) | 847,352 msg/s | 660,974 msg/s | 1.3× faster | 2.0× less |
+| Produce — fire-and-forget, idempotent | 1,421,295 msg/s | 1,318,636 msg/s | 1.1× faster | 1.9× less |
+| Produce — fire-and-forget, idempotent (3 brokers) | 924,240 msg/s | 678,994 msg/s | 1.4× faster | 2.2× less |
+| Produce + consume round-trip | 3,611,598 msg/s | 1,727,803 msg/s | 2.1× faster | 2.5× less |
+| Produce — transactional (exactly-once) (3 brokers) | 1,265 msg/s | 174 msg/s | 7.3× faster | 1.1× less |
+| Consume — messages | 1,719,540 msg/s | 974,667 msg/s | 1.8× faster | 1.6× less |
+| Consume — batches | 1,693,989 msg/s | — | — | — |
+| Consume — raw bytes | 4,453,391 msg/s | — | — | — |
+| Consume — raw byte batches | 3,998,985 msg/s | — | — | — |
 
 *"On par" means within ±5% — differences that small are run-to-run noise. "CPU per message" compares the client CPU cost of delivering one message; "less" means Dekaf needs less CPU. Rows showing "—" have no Confluent counterpart in this run (for example, batch and raw consume APIs that librdkafka does not expose). The full per-run data is below.*
 
@@ -67,19 +67,19 @@ Each section holds the measured per-run data behind the summary: repeated same-V
 
 | Client | Samples | Geomean comparison msg/s | Sample range | Median CPU μs/msg | Comparison Ratio |
 |--------|--------:|--------------------------:|--------------|------------------:|-----------------:|
-| Dekaf | 2 | 1,241,052 | 1,216,500–1,266,098 | 0.82 | 1.57x |
-| Confluent | 2 | 790,944 | 737,854–847,853 | 2.10 | 1.00x |
+| Dekaf | 2 | 1,250,680 | 1,189,841–1,314,631 | 0.79 | 1.36x |
+| Confluent | 2 | 920,359 | 831,754–1,018,402 | 1.93 | 1.00x |
 
 *The aggregate uses the geometric mean across balanced same-VM samples run in both `dekaf-first` and `confluent-first` order. Raw ordered samples remain below.*
 
 | Client | CPU μs/msg | CPU μs/request | Messages/sec | Median msg/s | Drift | Slope %/min | MB/sec | Accepted msg/s | Errors | Standing cores |
 |--------|------------|----------------|--------------|--------------|-------|-------------|--------|----------------|--------|----------------|
-| Dekaf (3conn) | 0.83 | 784.07 | 1,644,617 | 1,613,432 | -7.0% | -0.69% | 1568.43 | 1,644,617 | 0 | 1.36 |
-| Dekaf (adaptive) | 0.88 | 801.87 | 1,406,539 | 1,390,534 | +4.9% | +0.46% | 1341.38 | 1,406,539 | 0 | 1.24 |
-| Dekaf (dekaf-first) | 0.81 | 784.43 | 1,275,423 | 1,266,098 | -4.0% | -0.55% | 1216.34 | 1,275,423 | 0 | 1.03 |
-| Dekaf (confluent-first) | 0.84 | 783.92 | 1,202,403 | 1,216,500 | +11.1% | +0.97% | 1146.70 | 1,202,403 | 0 | 1.01 |
-| Confluent (confluent-first) | 1.97 | - | 892,209 | 847,853 | -13.1% | -1.07% | 850.88 | 892,209 | 0 | 1.76 |
-| Confluent (dekaf-first) | 2.23 | - | 779,728 | 737,854 | +4.7% | -0.04% | 743.61 | 779,728 | 0 | 1.74 |
+| Dekaf (3conn) | 0.79 | 754.25 | 1,705,195 | 1,677,331 | +21.6% | +2.15% | 1626.20 | 1,705,195 | 0 | 1.34 |
+| Dekaf (adaptive) | 0.85 | 805.94 | 1,633,864 | 1,547,398 | +1.0% | -0.16% | 1558.17 | 1,633,864 | 0 | 1.39 |
+| Dekaf (confluent-first) | 0.75 | 725.66 | 1,318,341 | 1,314,631 | +2.7% | +0.17% | 1257.27 | 1,318,341 | 0 | 0.98 |
+| Dekaf (dekaf-first) | 0.83 | 768.47 | 1,193,370 | 1,189,841 | +7.0% | +0.52% | 1138.09 | 1,193,370 | 0 | 0.99 |
+| Confluent (confluent-first) | 1.76 | - | 970,670 | 1,018,402 | +9.6% | +1.14% | 925.70 | 970,670 | 0 | 1.71 |
+| Confluent (dekaf-first) | 2.09 | - | 839,022 | 831,754 | -1.2% | -0.25% | 800.15 | 839,022 | 0 | 1.76 |
 
 *Median msg/s is the median sampled client-side throughput interval; it shows steady-state throughput without letting a short late-run stall dominate the whole-run average.*
 
@@ -96,10 +96,10 @@ Each section holds the measured per-run data behind the summary: repeated same-V
 
 | Client | CPU μs/msg | CPU μs/request | Messages/sec | Median msg/s | Drift | Slope %/min | MB/sec | Accepted msg/s | Errors | Standing cores |
 |--------|------------|----------------|--------------|--------------|-------|-------------|--------|----------------|--------|----------------|
-| Dekaf | 1.16 | 1052.63 | 1,001,301 | 1,006,099 | +2.6% | +0.24% | 954.92 | 1,001,301 | 0 | 1.17 |
-| Dekaf (adaptive) | 1.29 | 1138.48 | 975,039 | 969,624 | +6.4% | +0.74% | 929.87 | 975,039 | 0 | 1.26 |
-| Dekaf (3conn) | 1.44 | 1172.45 | 830,934 | 865,590 | +20.5% | +1.36% | 792.44 | 830,934 | 0 | 1.20 |
-| Confluent | 2.42 | - | 665,132 | 664,664 | -1.9% | -0.21% | 634.32 | 665,132 | 0 | 1.61 |
+| Dekaf (adaptive) | 1.07 | 937.99 | 1,059,367 | 1,057,930 | -5.8% | -0.56% | 1010.29 | 1,059,367 | 0 | 1.13 |
+| Dekaf (3conn) | 1.13 | 970.48 | 991,216 | 985,898 | -5.2% | -0.32% | 945.30 | 991,216 | 0 | 1.12 |
+| Dekaf | 1.19 | 1033.53 | 954,005 | 956,762 | -11.1% | -0.98% | 909.81 | 954,005 | 0 | 1.14 |
+| Confluent | 2.24 | - | 703,017 | 706,407 | -2.5% | -0.05% | 670.45 | 703,017 | 0 | 1.58 |
 
 *Median msg/s is the median sampled client-side throughput interval; it shows steady-state throughput without letting a short late-run stall dominate the whole-run average.*
 
@@ -118,17 +118,17 @@ Each section holds the measured per-run data behind the summary: repeated same-V
 
 | Client | Samples | Geomean comparison msg/s | Sample range | Median CPU μs/msg | Comparison Ratio |
 |--------|--------:|--------------------------:|--------------|------------------:|-----------------:|
-| Dekaf | 2 | 1,336,522 | 1,287,629–1,387,272 | 0.67 | 1.22x |
-| Confluent | 2 | 1,099,623 | 1,074,842–1,124,976 | 1.57 | 1.00x |
+| Dekaf | 2 | 1,322,444 | 1,319,641–1,325,254 | 0.78 | 1.43x |
+| Confluent | 2 | 924,466 | 813,340–1,050,774 | 1.81 | 1.00x |
 
 *The aggregate uses the geometric mean across balanced same-VM samples run in both `dekaf-first` and `confluent-first` order. Raw ordered samples remain below.*
 
 | Client | CPU μs/msg | CPU μs/request | Messages/sec | Median msg/s | Drift | Slope %/min | MB/sec | Accepted msg/s | Errors | Standing cores |
 |--------|------------|----------------|--------------|--------------|-------|-------------|--------|----------------|--------|----------------|
-| Dekaf (dekaf-first) | 0.68 | 644.83 | 1,371,498 | 1,387,272 | -6.0% | -0.57% | 1307.96 | 1,371,498 | 0 | 0.93 |
-| Dekaf (confluent-first) | 0.67 | 631.35 | 1,306,288 | 1,287,629 | -6.4% | -0.53% | 1245.77 | 1,306,288 | 0 | 0.87 |
-| Confluent (confluent-first) | 1.53 | - | 1,118,112 | 1,124,976 | -0.3% | -0.03% | 1066.32 | 1,118,112 | 0 | 1.71 |
-| Confluent (dekaf-first) | 1.62 | - | 1,055,074 | 1,074,842 | -9.2% | -0.81% | 1006.20 | 1,055,074 | 0 | 1.71 |
+| Dekaf (dekaf-first) | 0.79 | 753.73 | 1,307,016 | 1,325,254 | -7.5% | -0.60% | 1246.47 | 1,307,016 | 0 | 1.03 |
+| Dekaf (confluent-first) | 0.78 | 745.96 | 1,314,903 | 1,319,641 | +13.3% | +1.24% | 1253.99 | 1,314,903 | 0 | 1.02 |
+| Confluent (dekaf-first) | 1.72 | - | 985,181 | 1,050,774 | +7.6% | +0.80% | 939.54 | 985,181 | 0 | 1.70 |
+| Confluent (confluent-first) | 1.89 | - | 906,036 | 813,340 | -4.1% | -0.70% | 864.06 | 906,036 | 0 | 1.71 |
 
 *Median msg/s is the median sampled client-side throughput interval; it shows steady-state throughput without letting a short late-run stall dominate the whole-run average.*
 
@@ -145,8 +145,8 @@ Each section holds the measured per-run data behind the summary: repeated same-V
 
 | Client | CPU μs/msg | CPU μs/request | Messages/sec | Median msg/s | Drift | Slope %/min | MB/sec | Accepted msg/s | Errors | Standing cores |
 |--------|------------|----------------|--------------|--------------|-------|-------------|--------|----------------|--------|----------------|
-| Dekaf | 0.87 | 865.08 | 1,132,808 | 1,153,530 | -4.1% | -0.27% | 1080.33 | 1,132,808 | 0 | 0.99 |
-| Confluent | 1.74 | - | 898,174 | 905,404 | -0.2% | -0.07% | 856.57 | 898,174 | 0 | 1.56 |
+| Dekaf | 1.26 | 1176.46 | 854,392 | 847,352 | +0.4% | -0.01% | 814.81 | 854,392 | 0 | 1.08 |
+| Confluent | 2.57 | - | 646,702 | 660,974 | +5.2% | +0.78% | 616.74 | 646,702 | 0 | 1.66 |
 
 *Median msg/s is the median sampled client-side throughput interval; it shows steady-state throughput without letting a short late-run stall dominate the whole-run average.*
 
@@ -165,19 +165,19 @@ Each section holds the measured per-run data behind the summary: repeated same-V
 
 | Client | Samples | Geomean comparison msg/s | Sample range | Median CPU μs/msg | Comparison Ratio |
 |--------|--------:|--------------------------:|--------------|------------------:|-----------------:|
-| Dekaf | 2 | 1,398,546 | 1,393,608–1,403,502 | 0.79 | 1.41x |
-| Confluent | 2 | 995,219 | 966,733–1,024,544 | 1.86 | 1.00x |
+| Dekaf | 2 | 1,421,295 | 1,390,423–1,452,852 | 0.70 | 1.08x |
+| Confluent | 2 | 1,318,636 | 1,257,535–1,382,705 | 1.33 | 1.00x |
 
 *The aggregate uses the geometric mean across balanced same-VM samples run in both `dekaf-first` and `confluent-first` order. Raw ordered samples remain below.*
 
 | Client | CPU μs/msg | CPU μs/request | Messages/sec | Median msg/s | Drift | Slope %/min | MB/sec | Accepted msg/s | Errors | Standing cores |
 |--------|------------|----------------|--------------|--------------|-------|-------------|--------|----------------|--------|----------------|
-| Dekaf (3conn) | 0.77 | 744.14 | 1,855,931 | 1,917,940 | -25.9% | -2.00% | 1769.95 | 1,855,931 | 0 | 1.42 |
-| Dekaf (adaptive) | 0.80 | 746.45 | 1,547,428 | 1,538,389 | -11.0% | -0.93% | 1475.74 | 1,547,428 | 0 | 1.24 |
-| Dekaf (dekaf-first) | 0.80 | 800.92 | 1,375,413 | 1,403,502 | -3.9% | -0.41% | 1311.70 | 1,375,413 | 0 | 1.10 |
-| Dekaf (confluent-first) | 0.78 | 754.86 | 1,387,897 | 1,393,608 | -5.4% | -0.44% | 1323.60 | 1,387,897 | 0 | 1.08 |
-| Confluent (dekaf-first) | 1.85 | - | 937,209 | 1,024,544 | -1.8% | -0.13% | 893.79 | 937,209 | 0 | 1.74 |
-| Confluent (confluent-first) | 1.86 | - | 942,333 | 966,733 | +6.1% | +0.31% | 898.68 | 942,333 | 0 | 1.76 |
+| Dekaf (adaptive) | 0.60 | 595.27 | 2,201,298 | 2,223,234 | -4.1% | -0.54% | 2099.32 | 2,201,298 | 0 | 1.33 |
+| Dekaf (3conn) | 0.60 | 588.48 | 2,109,297 | 2,059,439 | +28.3% | +2.66% | 2011.58 | 2,109,297 | 0 | 1.27 |
+| Dekaf (confluent-first) | 0.69 | 700.50 | 1,444,070 | 1,452,852 | +2.3% | +0.15% | 1377.17 | 1,444,070 | 0 | 0.99 |
+| Dekaf (dekaf-first) | 0.71 | 715.80 | 1,392,183 | 1,390,423 | -0.5% | -0.07% | 1327.69 | 1,392,183 | 0 | 0.99 |
+| Confluent (confluent-first) | 1.26 | - | 1,372,512 | 1,382,705 | -0.8% | -0.05% | 1308.93 | 1,372,512 | 0 | 1.73 |
+| Confluent (dekaf-first) | 1.39 | - | 1,248,415 | 1,257,535 | +2.8% | +0.35% | 1190.58 | 1,248,415 | 0 | 1.74 |
 
 *Median msg/s is the median sampled client-side throughput interval; it shows steady-state throughput without letting a short late-run stall dominate the whole-run average.*
 
@@ -194,10 +194,10 @@ Each section holds the measured per-run data behind the summary: repeated same-V
 
 | Client | CPU μs/msg | CPU μs/request | Messages/sec | Median msg/s | Drift | Slope %/min | MB/sec | Accepted msg/s | Errors | Standing cores |
 |--------|------------|----------------|--------------|--------------|-------|-------------|--------|----------------|--------|----------------|
-| Dekaf (3conn) | 1.13 | 1122.93 | 992,072 | 1,001,799 | +6.8% | +0.68% | 946.11 | 992,072 | 0 | 1.12 |
-| Dekaf (adaptive) | 1.16 | 1123.91 | 950,805 | 951,037 | -14.3% | -1.40% | 906.76 | 950,805 | 0 | 1.10 |
-| Dekaf | 1.16 | 1022.25 | 826,197 | 836,526 | -10.0% | -1.25% | 787.92 | 826,197 | 0 | 0.96 |
-| Confluent | 2.91 | - | 575,340 | 558,636 | +8.8% | +0.75% | 548.69 | 575,340 | 0 | 1.67 |
+| Dekaf (adaptive) | 1.13 | 1102.45 | 998,006 | 1,026,317 | -0.1% | +0.07% | 951.77 | 998,006 | 0 | 1.13 |
+| Dekaf (3conn) | 1.11 | 1022.64 | 986,068 | 1,009,639 | -6.3% | -0.46% | 940.39 | 986,068 | 0 | 1.10 |
+| Dekaf | 1.16 | 1066.74 | 911,526 | 924,240 | -6.5% | -0.62% | 869.30 | 911,526 | 0 | 1.05 |
+| Confluent | 2.53 | - | 659,530 | 678,994 | -15.1% | -1.32% | 628.98 | 659,530 | 0 | 1.67 |
 
 *Median msg/s is the median sampled client-side throughput interval; it shows steady-state throughput without letting a short late-run stall dominate the whole-run average.*
 
@@ -214,8 +214,8 @@ Each section holds the measured per-run data behind the summary: repeated same-V
 
 | Client | CPU μs/msg | CPU μs/request | Messages/sec | Median msg/s | Drift | Slope %/min | MB/sec | Accepted msg/s | Errors | Standing cores |
 |--------|------------|----------------|--------------|--------------|-------|-------------|--------|----------------|--------|----------------|
-| Dekaf | 0.88 | 2969.40 | 1,408,970 | 2,670,824 | +90.7% | +865.20% | 171.99 | 1,408,970 | 0 | 1.23 |
-| Confluent | 1.67 | - | 126,944 | 1,778,286 | +13.4% | +106.91% | 15.50 | 126,944 | 0 | 0.21 |
+| Dekaf | 0.63 | 2414.21 | 1,819,242 | 3,611,598 | +59.7% | +955.66% | 222.08 | 1,819,242 | 0 | 1.14 |
+| Confluent | 1.55 | - | 125,575 | 1,727,803 | +18.7% | +154.47% | 15.33 | 125,575 | 0 | 0.20 |
 
 *Median msg/s is the median sampled client-side throughput interval; it shows steady-state throughput without letting a short late-run stall dominate the whole-run average.*
 
@@ -239,8 +239,8 @@ Each section holds the measured per-run data behind the summary: repeated same-V
 
 | Client | CPU μs/msg | CPU μs/request | Messages/sec | Median msg/s | Drift | Slope %/min | MB/sec | Accepted msg/s | Errors | Standing cores |
 |--------|------------|----------------|--------------|--------------|-------|-------------|--------|----------------|--------|----------------|
-| Dekaf | 196.33 | 196.33 | 850 | 1,141 | +2.8% | +0.35% | 0.81 | 1,133 | 0 | 0.22 |
-| Confluent | 223.78 | - | 127 | 171 | +2.4% | +0.25% | 0.12 | 170 | 0 | 0.04 |
+| Dekaf | 176.32 | 176.32 | 946 | 1,265 | -0.9% | -0.09% | 0.90 | 1,262 | 0 | 0.22 |
+| Confluent | 201.14 | - | 130 | 174 | +2.8% | +0.29% | 0.12 | 174 | 0 | 0.03 |
 
 *Median msg/s is the median sampled client-side throughput interval; it shows steady-state throughput without letting a short late-run stall dominate the whole-run average.*
 
@@ -256,16 +256,16 @@ Each section holds the measured per-run data behind the summary: repeated same-V
 
 | Client | Accepted | Committed | Aborted | Delivered | Duplicates | Shortfall | Aborted leaks | Unexpected | Missing sentinels | Status |
 |--------|----------|-----------|---------|-----------|------------|-----------|---------------|------------|-------------------|--------|
-| Confluent | 152,900 | 114,700 | 38,200 | 114,700 | 0 | 0 | 0 | 0 | 0 | PASS |
-| Dekaf | 1,019,900 | 765,000 | 254,900 | 765,000 | 0 | 0 | 0 | 0 | 0 | PASS |
+| Confluent | 156,200 | 117,200 | 39,000 | 117,200 | 0 | 0 | 0 | 0 | 0 | PASS |
+| Dekaf | 1,135,800 | 851,900 | 283,900 | 851,900 | 0 | 0 | 0 | 0 | 0 | PASS |
 
 <details>
 <summary>Consumer (15 minutes, 1000B messages, 16,384B seed batches)</summary>
 
 | Client | CPU μs/msg | CPU μs/request | Messages/sec | Median msg/s | Drift | Slope %/min | MB/sec | Accepted msg/s | Errors | Standing cores |
 |--------|------------|----------------|--------------|--------------|-------|-------------|--------|----------------|--------|----------------|
-| Dekaf | 0.91 | - | 1,506,362 | 1,508,712 | +0.6% | +0.04% | 1436.58 | - | 0 | 1.37 |
-| Confluent | 1.53 | - | 970,395 | 979,922 | -6.9% | -0.39% | 925.44 | - | 0 | 1.48 |
+| Dekaf | 0.75 | - | 1,725,708 | 1,719,540 | -1.1% | -0.13% | 1645.76 | - | 0 | 1.30 |
+| Confluent | 1.21 | - | 971,421 | 974,667 | +3.8% | +0.45% | 926.42 | - | 0 | 1.17 |
 
 *Median msg/s is the median sampled client-side throughput interval; it shows steady-state throughput without letting a short late-run stall dominate the whole-run average.*
 
@@ -280,7 +280,7 @@ Each section holds the measured per-run data behind the summary: repeated same-V
 
 | Client | CPU μs/msg | CPU μs/request | Messages/sec | Median msg/s | Drift | Slope %/min | MB/sec | Accepted msg/s | Errors | Standing cores |
 |--------|------------|----------------|--------------|--------------|-------|-------------|--------|----------------|--------|----------------|
-| Dekaf | 0.87 | - | 1,566,083 | 1,580,569 | +0.8% | +0.06% | 1493.53 | - | 0 | 1.36 |
+| Dekaf | 0.84 | - | 1,702,181 | 1,693,989 | -14.6% | -1.09% | 1623.33 | - | 0 | 1.43 |
 
 *Median msg/s is the median sampled client-side throughput interval; it shows steady-state throughput without letting a short late-run stall dominate the whole-run average.*
 
@@ -295,7 +295,7 @@ Each section holds the measured per-run data behind the summary: repeated same-V
 
 | Client | CPU μs/msg | CPU μs/request | Messages/sec | Median msg/s | Drift | Slope %/min | MB/sec | Accepted msg/s | Errors | Standing cores |
 |--------|------------|----------------|--------------|--------------|-------|-------------|--------|----------------|--------|----------------|
-| Dekaf | 0.49 | - | 3,230,722 | 3,231,688 | -7.3% | -0.71% | 3081.06 | - | 0 | 1.57 |
+| Dekaf | 0.33 | - | 4,471,427 | 4,453,391 | +1.4% | +0.06% | 4264.28 | - | 0 | 1.45 |
 
 *Median msg/s is the median sampled client-side throughput interval; it shows steady-state throughput without letting a short late-run stall dominate the whole-run average.*
 
@@ -310,7 +310,7 @@ Each section holds the measured per-run data behind the summary: repeated same-V
 
 | Client | CPU μs/msg | CPU μs/request | Messages/sec | Median msg/s | Drift | Slope %/min | MB/sec | Accepted msg/s | Errors | Standing cores |
 |--------|------------|----------------|--------------|--------------|-------|-------------|--------|----------------|--------|----------------|
-| Dekaf | 0.42 | - | 3,573,726 | 3,576,536 | +2.1% | +0.00% | 3408.17 | - | 0 | 1.51 |
+| Dekaf | 0.37 | - | 4,077,805 | 3,998,985 | -0.8% | -0.02% | 3888.90 | - | 0 | 1.50 |
 
 *Median msg/s is the median sampled client-side throughput interval; it shows steady-state throughput without letting a short late-run stall dominate the whole-run average.*
 
@@ -325,41 +325,41 @@ Each section holds the measured per-run data behind the summary: repeated same-V
 
 | Client | Scenario | Gen0 | Gen1 | Gen2 | Total Allocated | Alloc/msg |
 |--------|----------|------|------|------|-----------------|-----------|
-| Confluent | Consumer | 51713 | 262 | 0 | 1984.74 GB | 2.38 KB |
-| Confluent | Producer (Fire-and-Forget) | 144567 | 0 | 0 | 963.61 GB | 1.26 KB |
-| Confluent | Producer (Fire-and-Forget) | 150334 | 0 | 0 | 842.33 GB | 1.26 KB |
-| Confluent | Producer (Fire-and-Forget), 3 Brokers | 130948 | 0 | 0 | 718.44 GB | 1.26 KB |
-| Confluent | Producer (Acks All) | 182464 | 0 | 0 | 1207.82 GB | 1.26 KB |
-| Confluent | Producer (Acks All) | 184368 | 0 | 0 | 1139.61 GB | 1.26 KB |
-| Confluent | Producer (Acks All), 3 Brokers | 169582 | 0 | 0 | 970.31 GB | 1.26 KB |
-| Confluent | Producer (Fire-and-Forget, Idempotent) | 174443 | 0 | 0 | 1012.44 GB | 1.26 KB |
-| Confluent | Producer (Fire-and-Forget, Idempotent) | 153905 | 0 | 0 | 1017.94 GB | 1.26 KB |
-| Confluent | Producer (Fire-and-Forget, Idempotent), 3 Brokers | 97383 | 0 | 0 | 621.53 GB | 1.26 KB |
-| Confluent | Producer → Consumer Round-Trip Steady State | 5388 | 3 | 3 | 17.56 GB | 953 B |
-| Confluent | Producer (Transactional EOS), 3 Brokers | 101 | 1 | 1 | 341.33 MB | 2.29 KB |
-| Dekaf | Consumer | 67141 | 0 | 0 | 2556.00 GB | 1.98 KB |
-| Dekaf | Consumer (Batch) | 69809 | 0 | 0 | 2657.72 GB | 1.98 KB |
-| Dekaf | Consumer (Raw Bytes) | 11 | 1 | 0 | 444.30 MB | 0 B |
-| Dekaf | Consumer (Raw Batch) | 7 | 0 | 0 | 872.81 MB | 0 B |
-| Dekaf | Producer (Fire-and-Forget) | 186 | 2 | 1 | 725.22 MB | 1 B |
-| Dekaf | Producer (Fire-and-Forget) | 192 | 2 | 1 | 766.92 MB | 1 B |
-| Dekaf | Producer (Fire-and-Forget), 3 Brokers | 213 | 7 | 0 | 636.01 MB | 1 B |
-| Dekaf | Producer (Acks All) | 197 | 0 | 0 | 784.99 MB | 1 B |
-| Dekaf | Producer (Acks All) | 208 | 0 | 0 | 827.03 MB | 1 B |
-| Dekaf | Producer (Acks All), 3 Brokers | 163 | 3 | 2 | 696.68 MB | 1 B |
-| Dekaf | Producer (Fire-and-Forget, Idempotent) | 199 | 0 | 0 | 776.34 MB | 1 B |
-| Dekaf | Producer (Fire-and-Forget, Idempotent) | 204 | 2 | 1 | 788.35 MB | 1 B |
-| Dekaf | Producer (Fire-and-Forget, Idempotent), 3 Brokers | 115 | 1 | 1 | 531.86 MB | 1 B |
-| Dekaf | Producer → Consumer Round-Trip Steady State | 613 | 2 | 0 | 2.81 GB | 153 B |
-| Dekaf | Producer (Transactional EOS), 3 Brokers | 100 | 2 | 1 | 442.81 MB | 455 B |
-| Dekaf (3conn) | Producer (Fire-and-Forget) | 274 | 2 | 1 | 1002.89 MB | 1 B |
-| Dekaf (3conn) | Producer (Fire-and-Forget), 3 Brokers | 160 | 2 | 0 | 639.87 MB | 1 B |
-| Dekaf (3conn) | Producer (Fire-and-Forget, Idempotent) | 270 | 2 | 1 | 1.07 GB | 1 B |
-| Dekaf (3conn) | Producer (Fire-and-Forget, Idempotent), 3 Brokers | 123 | 3 | 3 | 609.75 MB | 1 B |
-| Dekaf (adaptive) | Producer (Fire-and-Forget) | 196 | 0 | 0 | 885.08 MB | 1 B |
-| Dekaf (adaptive) | Producer (Fire-and-Forget), 3 Brokers | 143 | 1 | 1 | 692.78 MB | 1 B |
-| Dekaf (adaptive) | Producer (Fire-and-Forget, Idempotent) | 226 | 0 | 0 | 967.80 MB | 1 B |
-| Dekaf (adaptive) | Producer (Fire-and-Forget, Idempotent), 3 Brokers | 134 | 0 | 0 | 593.90 MB | 1 B |
+| Confluent | Consumer | 17186 | 78 | 0 | 1986.82 GB | 2.38 KB |
+| Confluent | Producer (Fire-and-Forget) | 158241 | 0 | 0 | 1048.55 GB | 1.26 KB |
+| Confluent | Producer (Fire-and-Forget) | 160577 | 0 | 0 | 906.25 GB | 1.26 KB |
+| Confluent | Producer (Fire-and-Forget), 3 Brokers | 124683 | 0 | 0 | 759.45 GB | 1.26 KB |
+| Confluent | Producer (Acks All) | 158462 | 0 | 0 | 978.55 GB | 1.26 KB |
+| Confluent | Producer (Acks All) | 182463 | 0 | 0 | 1064.26 GB | 1.26 KB |
+| Confluent | Producer (Acks All), 3 Brokers | 103188 | 0 | 0 | 698.61 GB | 1.26 KB |
+| Confluent | Producer (Fire-and-Forget, Idempotent) | 229697 | 0 | 0 | 1348.63 GB | 1.26 KB |
+| Confluent | Producer (Fire-and-Forget, Idempotent) | 215380 | 0 | 0 | 1482.35 GB | 1.26 KB |
+| Confluent | Producer (Fire-and-Forget, Idempotent), 3 Brokers | 120079 | 0 | 0 | 712.48 GB | 1.26 KB |
+| Confluent | Producer → Consumer Round-Trip Steady State | 6267 | 6 | 6 | 17.56 GB | 953 B |
+| Confluent | Producer (Transactional EOS), 3 Brokers | 120 | 1 | 0 | 346.90 MB | 2.27 KB |
+| Dekaf | Consumer | 25669 | 61 | 0 | 2928.16 GB | 1.98 KB |
+| Dekaf | Consumer (Batch) | 75855 | 0 | 0 | 2888.61 GB | 1.98 KB |
+| Dekaf | Consumer (Raw Bytes) | 14 | 3 | 0 | 569.03 MB | 0 B |
+| Dekaf | Consumer (Raw Batch) | 25 | 0 | 0 | 989.27 MB | 0 B |
+| Dekaf | Producer (Fire-and-Forget) | 189 | 1 | 1 | 786.93 MB | 1 B |
+| Dekaf | Producer (Fire-and-Forget) | 157 | 0 | 0 | 723.83 MB | 1 B |
+| Dekaf | Producer (Fire-and-Forget), 3 Brokers | 158 | 3 | 1 | 621.62 MB | 1 B |
+| Dekaf | Producer (Acks All) | 197 | 1 | 1 | 784.37 MB | 1 B |
+| Dekaf | Producer (Acks All) | 202 | 1 | 1 | 782.82 MB | 1 B |
+| Dekaf | Producer (Acks All), 3 Brokers | 127 | 1 | 1 | 538.90 MB | 1 B |
+| Dekaf | Producer (Fire-and-Forget, Idempotent) | 208 | 0 | 0 | 785.33 MB | 1 B |
+| Dekaf | Producer (Fire-and-Forget, Idempotent) | 201 | 1 | 1 | 809.05 MB | 1 B |
+| Dekaf | Producer (Fire-and-Forget, Idempotent), 3 Brokers | 134 | 1 | 1 | 575.27 MB | 1 B |
+| Dekaf | Producer → Consumer Round-Trip Steady State | 1032 | 3 | 1 | 2.81 GB | 153 B |
+| Dekaf | Producer (Transactional EOS), 3 Brokers | 108 | 1 | 1 | 482.07 MB | 445 B |
+| Dekaf (3conn) | Producer (Fire-and-Forget) | 256 | 1 | 0 | 1010.95 MB | 1 B |
+| Dekaf (3conn) | Producer (Fire-and-Forget), 3 Brokers | 181 | 1 | 1 | 755.18 MB | 1 B |
+| Dekaf (3conn) | Producer (Fire-and-Forget, Idempotent) | 319 | 0 | 0 | 1.27 GB | 1 B |
+| Dekaf (3conn) | Producer (Fire-and-Forget, Idempotent), 3 Brokers | 162 | 2 | 1 | 657.50 MB | 1 B |
+| Dekaf (adaptive) | Producer (Fire-and-Forget) | 319 | 6 | 1 | 998.35 MB | 1 B |
+| Dekaf (adaptive) | Producer (Fire-and-Forget), 3 Brokers | 170 | 1 | 1 | 779.61 MB | 1 B |
+| Dekaf (adaptive) | Producer (Fire-and-Forget, Idempotent) | 311 | 0 | 0 | 1.30 GB | 1 B |
+| Dekaf (adaptive) | Producer (Fire-and-Forget, Idempotent), 3 Brokers | 139 | 1 | 1 | 626.49 MB | 1 B |
 
 *Confluent.Kafka uses native librdkafka; .NET GC allocation counters exclude unmanaged allocations.*
 
