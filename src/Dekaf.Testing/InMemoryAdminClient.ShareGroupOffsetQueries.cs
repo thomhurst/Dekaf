@@ -37,40 +37,30 @@ public sealed partial class InMemoryAdminClient : IShareGroupOffsetQueryAdminCli
                 try
                 {
                     await ApplyAdminFaultAsync(token, groupId: groupId).ConfigureAwait(false);
-                    Dictionary<TopicPartition, TopicPartitionOffset> stored = _cluster.GetShareGroupOffsetSnapshot(groupId);
+                    IReadOnlyDictionary<TopicPartition, long> stored = _cluster.GetShareGroupOffsets(groupId);
                     TopicPartition[] targets = selected ?? stored.Keys.ToArray();
                     var offsets = new Dictionary<TopicPartition, ShareGroupOffsetDescription>(targets.Length);
                     foreach (TopicPartition partition in targets)
                     {
-                        ErrorCode error;
-                        string? message = null;
                         try
                         {
                             await ApplyAdminFaultAsync(token, partition.Topic, partition.Partition, groupId).ConfigureAwait(false);
-                            error = _cluster.GetTopicPartitionError(partition);
-                            if (error == ErrorCode.UnknownTopicId)
-                            {
-                                error = ErrorCode.UnknownTopicOrPartition;
-                            }
+                            offsets.Add(partition, DescribeShareGroupOffset(
+                                partition,
+                                stored.TryGetValue(partition, out long offset) ? offset : null));
                         }
                         catch (KafkaException exception)
                         {
                             token.ThrowIfCancellationRequested();
-                            error = exception.ErrorCode ?? ErrorCode.UnknownServerError;
-                            message = exception.Message;
+                            offsets.Add(partition, new()
+                            {
+                                TopicPartition = partition,
+                                ErrorCode = exception.ErrorCode ?? ErrorCode.UnknownServerError,
+                                ErrorMessage = exception.Message,
+                                StartOffset = -1,
+                                LeaderEpoch = -1
+                            });
                         }
-
-                        TopicPartitionOffset? offset = stored.TryGetValue(partition, out TopicPartitionOffset checkpoint) ? checkpoint : (TopicPartitionOffset?)null;
-                        offsets.Add(partition, new()
-                        {
-                            TopicPartition = partition,
-                            ErrorCode = error,
-                            ErrorMessage = message,
-                            StartOffset = error == ErrorCode.None ? offset?.Offset ?? -1 : -1,
-                            LeaderEpoch = error == ErrorCode.None ? offset?.LeaderEpoch ?? -1 : -1,
-                            Lag = error == ErrorCode.None && offset is not null
-                                ? Math.Max(0, _cluster.GetWatermarks(partition).High - offset.Value.Offset) : -1
-                        });
                     }
 
                     results.Add(groupId, new()
@@ -90,5 +80,19 @@ public sealed partial class InMemoryAdminClient : IShareGroupOffsetQueryAdminCli
             token.ThrowIfCancellationRequested();
             return results;
         }, opts.TimeoutMs, nameof(ListShareGroupOffsetsAsync), cancellationToken);
+    }
+
+    // As on a broker, a partition without a stored offset is not an error, even when the group, topic or
+    // partition does not exist.
+    private ShareGroupOffsetDescription DescribeShareGroupOffset(TopicPartition partition, long? startOffset)
+    {
+        return new ShareGroupOffsetDescription
+        {
+            TopicPartition = partition,
+            StartOffset = startOffset ?? -1,
+            LeaderEpoch = 0,
+            Lag = startOffset is { } offset ? Math.Max(0, _cluster.GetWatermarks(partition).High - offset) : -1,
+            ErrorCode = ErrorCode.None
+        };
     }
 }

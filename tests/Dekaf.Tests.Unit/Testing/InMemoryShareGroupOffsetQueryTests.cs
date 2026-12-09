@@ -67,12 +67,63 @@ public sealed class InMemoryShareGroupOffsetQueryTests
         });
         await Assert.That(results["all"].Offsets[new("input", 0)].StartOffset).IsEqualTo(42);
         await Assert.That(results["selected"].Offsets[new("input", 0)].ErrorCode).IsEqualTo(ErrorCode.TopicAuthorizationFailed);
-        await Assert.That(results["selected"].Offsets[new("unknown", 0)].ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
+        await Assert.That(results["selected"].Offsets[new("unknown", 0)].ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(results["none"].Offsets).IsEmpty();
         await Assert.That(results["none"].ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(results["missing"].ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(results["missing"].Offsets).IsEmpty();
         await Assert.That(results["denied"].ErrorCode).IsEqualTo(ErrorCode.GroupAuthorizationFailed);
+    }
+
+    [Test]
+    [Arguments("missing")]
+    [Arguments("offsets")]
+    [Arguments("members")]
+    public async Task Query_PartitionWithoutStoredOffset_ReturnsNoOffset(string groupId)
+    {
+        // ShareGroupOffsetQueryTests checks the same results against a broker.
+        var cluster = new InMemoryKafkaCluster();
+        cluster.CreateTopic("input", partitionCount: 2);
+        await using var producer = new InMemoryProducer<string, string>(cluster);
+        await producer.ProduceAsync("input", "key", "value");
+        await using var admin = new InMemoryAdminClient(cluster);
+        await admin.AlterShareGroupOffsetsAsync("offsets", [new() { TopicPartition = new("input", 0), StartOffset = 0 }]);
+        cluster.RegisterShareGroupMember("members", "member", ["input"]);
+        TopicPartition[] partitions = [new("input", 1), new("input", 9), new("unknown", 0)];
+
+        IReadOnlyList<ShareGroupOffsetDescription> described = await admin.DescribeShareGroupOffsetsAsync(groupId, partitions);
+        IReadOnlyDictionary<string, ShareGroupOffsetsResult> listed = await admin.ListShareGroupOffsetsAsync(
+            new Dictionary<string, ListShareGroupOffsetsSpec> { [groupId] = new() { TopicPartitions = partitions } });
+
+        await Assert.That(described.Select(static offset => offset.TopicPartition)).IsEquivalentTo(partitions);
+        await Assert.That(listed[groupId].Offsets.Keys).IsEquivalentTo(partitions);
+        foreach (ShareGroupOffsetDescription offset in described.Concat(listed[groupId].Offsets.Values))
+        {
+            await Assert.That((offset.StartOffset, offset.LeaderEpoch, offset.Lag, offset.ErrorCode))
+                .IsEqualTo((-1L, 0, -1L, ErrorCode.None));
+        }
+    }
+
+    [Test]
+    public async Task Query_StoredOffsetZero_ReturnsOffsetAndLag()
+    {
+        var cluster = new InMemoryKafkaCluster();
+        cluster.CreateTopic("input");
+        await using var producer = new InMemoryProducer<string, string>(cluster);
+        await producer.ProduceAsync("input", "key", "value");
+        await using var admin = new InMemoryAdminClient(cluster);
+        var partition = new TopicPartition("input", 0);
+        await admin.AlterShareGroupOffsetsAsync("group", [new() { TopicPartition = partition, StartOffset = 0 }]);
+
+        ShareGroupOffsetDescription described = (await admin.DescribeShareGroupOffsetsAsync("group", [partition])).Single();
+        ShareGroupOffsetDescription listed = (await admin.ListShareGroupOffsetsAsync(
+            new Dictionary<string, ListShareGroupOffsetsSpec> { ["group"] = new() }))["group"].Offsets[partition];
+
+        foreach (ShareGroupOffsetDescription offset in new[] { described, listed })
+        {
+            await Assert.That((offset.StartOffset, offset.LeaderEpoch, offset.Lag, offset.ErrorCode))
+                .IsEqualTo((0L, 0, 1L, ErrorCode.None));
+        }
     }
 
     [Test]

@@ -15,12 +15,12 @@ public sealed partial class InMemoryKafkaCluster
 
     private ErrorCode GetShareGroupMutationErrorUnderLock(string groupId, bool allowMissing = false)
     {
-        if (_shareGroupMembers.TryGetValue(groupId, out Dictionary<string, int>? members) && members.Count != 0)
+        if (_shareGroupMembers.ContainsKey(groupId))
         {
             return ErrorCode.NonEmptyGroup;
         }
 
-        return allowMissing || _shareGroupsWithMemberHistory.Contains(groupId) || _shareGroupOffsets.ContainsKey(groupId)
+        return allowMissing || _shareGroupEpochs.ContainsKey(groupId) || _shareGroupOffsets.ContainsKey(groupId)
             ? ErrorCode.None : ErrorCode.GroupIdNotFound;
     }
 

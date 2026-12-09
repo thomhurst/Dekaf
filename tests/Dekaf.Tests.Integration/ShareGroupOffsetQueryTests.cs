@@ -1,5 +1,6 @@
 using Dekaf.Admin;
 using Dekaf.Consumer;
+using Dekaf.Errors;
 using Dekaf.Protocol;
 using Dekaf.ShareConsumer;
 
@@ -72,5 +73,46 @@ public class ShareGroupOffsetQueryTests(KafkaTestContainer kafka) : KafkaIntegra
         ShareGroupOffsetsResult missing = result.Single(pair => pair.Key.StartsWith("missing-", StringComparison.Ordinal)).Value;
         await Assert.That(missing.ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(missing.Offsets).IsEmpty();
+    }
+
+    [Test]
+    public async Task DescribeAndQuery_WithoutStoredOffset_ReturnNoOffset(CancellationToken cancellationToken)
+    {
+        // InMemoryShareGroupOffsetQueryTests and InMemoryShareGroupDescriptionTests expect the same results from
+        // the in-memory admin client. A missing partition of an existing topic is not queried here: Kafka 4.4.0
+        // sometimes never answers that request.
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string existing = $"share-existing-{Guid.NewGuid():N}";
+        string missing = $"share-missing-{Guid.NewGuid():N}";
+        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await WaitForGroupCoordinatorAsync(admin, existing, cancellationToken);
+        await WaitForGroupCoordinatorAsync(admin, missing, cancellationToken);
+        await admin.AlterShareGroupOffsetsAsync(
+            existing, [new() { TopicPartition = new(topic, 0), StartOffset = 0 }], cancellationToken);
+        TopicPartition[] partitions = [new(topic, 1), new($"missing-topic-{Guid.NewGuid():N}", 0)];
+
+        foreach (string groupId in new[] { existing, missing })
+        {
+            IReadOnlyList<ShareGroupOffsetDescription> described =
+                await admin.DescribeShareGroupOffsetsAsync(groupId, partitions, cancellationToken);
+            IReadOnlyDictionary<string, ShareGroupOffsetsResult> listed = await admin.ListShareGroupOffsetsAsync(
+                new Dictionary<string, ListShareGroupOffsetsSpec> { [groupId] = new() { TopicPartitions = partitions } },
+                cancellationToken: cancellationToken);
+
+            await Assert.That(described.Select(static offset => offset.TopicPartition)).IsEquivalentTo(partitions);
+            await Assert.That(listed[groupId].Offsets.Keys).IsEquivalentTo(partitions);
+            foreach (ShareGroupOffsetDescription offset in described.Concat(listed[groupId].Offsets.Values))
+            {
+                await Assert.That((offset.StartOffset, offset.LeaderEpoch, offset.Lag, offset.ErrorCode))
+                    .IsEqualTo((-1L, 0, -1L, ErrorCode.None));
+            }
+        }
+
+        ShareGroupDescription group = (await admin.DescribeShareGroupsAsync([existing], cancellationToken))[existing];
+        await Assert.That(group.GroupState).IsEqualTo("Empty");
+        GroupException? exception = await Assert.ThrowsAsync<GroupException>(async () =>
+            await admin.DescribeShareGroupsAsync([existing, missing], cancellationToken));
+        await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
+        await Assert.That(exception.GroupId).IsEqualTo(missing);
     }
 }

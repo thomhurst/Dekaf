@@ -1584,7 +1584,8 @@ public sealed partial class InMemoryAdminClient :
     }
 
     /// <summary>
-    /// Describes streams groups. The in-memory cluster stores no topology descriptions, so a requested
+    /// Describes streams groups. A missing group throws <see cref="GroupException"/> with
+    /// <see cref="ErrorCode.GroupIdNotFound"/>. The in-memory cluster stores no topology descriptions, so a requested
     /// description reports <see cref="StreamsGroupTopologyDescriptionStatus.NotStored"/>. It has no broker task
     /// assignors either, so <see cref="StreamsGroupDescription.AssignorName"/> is null.
     /// </summary>
@@ -1614,13 +1615,7 @@ public sealed partial class InMemoryAdminClient :
             : StreamsGroupTopologyDescriptionStatus.NotRequested;
         Dictionary<string, StreamsGroupDescription> result = groups.ToDictionary(
             groupId => groupId,
-            groupId => new StreamsGroupDescription
-            {
-                GroupId = groupId,
-                GroupState = "Stable",
-                Members = [],
-                TopologyDescriptionStatus = topologyDescriptionStatus
-            },
+            groupId => _cluster.DescribeStreamsGroup(groupId, topologyDescriptionStatus),
             StringComparer.Ordinal);
 
         return result;
@@ -1653,20 +1648,9 @@ public sealed partial class InMemoryAdminClient :
             await ApplyAdminFaultAsync(cancellationToken, groupId: groups[index]).ConfigureAwait(false);
         }
 
-        var listedGroups = _cluster.ListShareGroups().ToDictionary(
-            static group => group.GroupId,
-            static group => group.HasActiveMembers,
-            StringComparer.Ordinal);
         Dictionary<string, ShareGroupDescription> result = groups.ToDictionary(
             groupId => groupId,
-            groupId => new ShareGroupDescription
-            {
-                GroupId = groupId,
-                GroupState = listedGroups.TryGetValue(groupId, out bool hasActiveMembers) && !hasActiveMembers
-                    ? "Empty"
-                    : "Stable",
-                Members = []
-            },
+            _cluster.DescribeShareGroup,
             StringComparer.Ordinal);
 
         return result;
@@ -1754,16 +1738,9 @@ public sealed partial class InMemoryAdminClient :
         for (int index = 0; index < targetPartitions.Length; index++)
         {
             TopicPartition partition = targetPartitions[index];
-            long offset = groupOffsets.GetValueOrDefault(partition);
-            long high = _cluster.GetWatermarks(partition).High;
-            result[index] = new ShareGroupOffsetDescription
-            {
-                TopicPartition = partition,
-                StartOffset = offset,
-                LeaderEpoch = 0,
-                Lag = Math.Max(0, high - offset),
-                ErrorCode = ErrorCode.None
-            };
+            result[index] = DescribeShareGroupOffset(
+                partition,
+                groupOffsets.TryGetValue(partition, out long offset) ? offset : null);
         }
 
         return result;
