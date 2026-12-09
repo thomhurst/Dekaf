@@ -1,3 +1,4 @@
+using Dekaf.Compression;
 using Dekaf.Diagnostics;
 using Dekaf.Producer;
 using Dekaf.Protocol.Records;
@@ -538,7 +539,11 @@ public sealed class FetchResponsePartition
         get; internal set;
     } = -1;
 
-    internal MalformedProtocolDataException? RecordParseError
+    /// <summary>
+    /// A <see cref="MalformedProtocolDataException"/> for unreadable record data, or a
+    /// <see cref="CompressionCodecNotRegisteredException"/> when the batch uses a codec that is not registered.
+    /// </summary>
+    internal Exception? RecordParseError
     {
         get; private set;
     }
@@ -626,7 +631,7 @@ public sealed class FetchResponsePartition
         List<AbortedTransaction> abortedList = s_abortedTxListPool.Rent();
         bool abortedListReturned = false;
         List<RecordBatch>? records = null;
-        MalformedProtocolDataException? recordParseError = null;
+        Exception? recordParseError = null;
 
         try
         {
@@ -675,6 +680,14 @@ public sealed class FetchResponsePartition
                     {
                         // Partial batch at end of records section — not enough data to read a complete batch.
                         // This is a normal Kafka scenario when the fetch response is truncated.
+                        break;
+                    }
+                    catch (CompressionCodecNotRegisteredException ex)
+                    {
+                        // A configuration problem, not malformed data: keep it out of the parse-error metric.
+                        recordParseError = ex;
+                        ReturnRecordBatchListAfterFailedParse(records);
+                        records = null;
                         break;
                     }
                     catch (Exception ex)

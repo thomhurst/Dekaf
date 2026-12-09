@@ -191,15 +191,16 @@ public sealed class ShareConsumerRecordPoolingTests
         MethodInfo tryReadBatch = typeof(KafkaShareConsumer<string, ReadOnlyMemory<byte>>).GetMethod(
             "TryReadBatch", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-        object?[] first = [bytes, 0, null];
+        var partition = new TopicPartition("topic", 0);
+        object?[] first = [partition, bytes, 0, null];
         bool readFirst = (bool)tryReadBatch.Invoke(consumer, first)!;
-        using var firstBatch = (RecordBatch?)first[2];
-        object?[] tail = [bytes, first[1], null];
+        using var firstBatch = (RecordBatch?)first[3];
+        object?[] tail = [partition, bytes, first[2], null];
         bool readTail = (bool)tryReadBatch.Invoke(consumer, tail)!;
 
         await Assert.That(readFirst).IsTrue();
         await Assert.That(firstBatch!.BaseOffset).IsEqualTo(0L);
-        await Assert.That((int)first[1]!).IsEqualTo(completeBatchLength);
+        await Assert.That((int)first[2]!).IsEqualTo(completeBatchLength);
         await Assert.That(readTail).IsFalse();
     }
 

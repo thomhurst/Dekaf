@@ -63,6 +63,35 @@ public class CompressionCodecRegistryTests
     }
 
     [Test]
+    [Arguments(CompressionType.Snappy)]
+    [Arguments(CompressionType.Lz4)]
+    [Arguments(CompressionType.Zstd)]
+    [Arguments(CompressionType.Brotli)]
+    public async Task GetCodec_UnregisteredOptionalCodec_NamesItsPackageAndRegistration(CompressionType type)
+    {
+        var registry = new CompressionCodecRegistry();
+
+        NotSupportedException? exception = await Assert.That(() => registry.GetCodec(type))
+            .Throws<NotSupportedException>();
+
+        await Assert.That(exception).IsTypeOf<CompressionCodecNotRegisteredException>();
+        await Assert.That(((CompressionCodecNotRegisteredException)exception!).Type).IsEqualTo(type);
+        await Assert.That(exception!.Message).Contains($"Dekaf.Compression.{type} package");
+        await Assert.That(exception.Message).Contains($"CompressionCodecRegistry.Default.Add{type}()");
+    }
+
+    [Test]
+    public async Task GetCodec_UnknownCompressionType_IsNotReportedAsMissingPackage()
+    {
+        var registry = new CompressionCodecRegistry();
+
+        NotSupportedException? exception = await Assert.That(() => registry.GetCodec((CompressionType)6))
+            .Throws<NotSupportedException>();
+
+        await Assert.That(exception).IsNotTypeOf<CompressionCodecNotRegisteredException>();
+    }
+
+    [Test]
     public async Task Register_CustomCodec_ThenGetCodecReturnsIt()
     {
         var registry = new CompressionCodecRegistry();

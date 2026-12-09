@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Runtime.CompilerServices;
+using Dekaf.Compression;
 using Dekaf.Errors;
 using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
@@ -305,7 +306,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                         // Batch-optimized acquisition and independent broker responses may
                         // exceed the request budget. Drain every acquired batch while its
                         // response frame is owned, before starting another fetch.
-                        while (TryReadBatch(partition.RecordBytes, ref byteOffset, out RecordBatch? source))
+                        while (TryReadBatch(topicPartition, partition.RecordBytes, ref byteOffset, out RecordBatch? source))
                         {
                             // Control batches (transaction markers) are never delivered.
                             if ((source!.Attributes & RecordBatchAttributes.IsControlBatch) != 0)
@@ -484,7 +485,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         return nextGapOffset;
     }
 
-    private bool TryReadBatch(ReadOnlyMemory<byte> bytes, ref int byteOffset, out RecordBatch? batch)
+    private bool TryReadBatch(TopicPartition partition, ReadOnlyMemory<byte> bytes, ref int byteOffset, out RecordBatch? batch)
     {
         batch = null;
         if (byteOffset >= bytes.Length)
@@ -506,6 +507,10 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         catch (InsufficientDataException)
         {
             return false;
+        }
+        catch (CompressionCodecNotRegisteredException ex)
+        {
+            throw ConsumeException.ForRecordBatchReadFailure(partition.Topic, partition.Partition, ex);
         }
     }
 

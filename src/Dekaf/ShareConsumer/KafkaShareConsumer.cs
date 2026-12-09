@@ -2331,6 +2331,10 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                     parserState.NextBatchByteOffset = partition.RecordBytes.Length;
                     break;
                 }
+                catch (CompressionCodecNotRegisteredException ex)
+                {
+                    throw ConsumeException.ForRecordBatchReadFailure(topicInfo.Name, partition.PartitionIndex, ex);
+                }
 
                 parserState.NextBatchByteOffset += checked((int)reader.Consumed);
                 if (IsControlBatch(parserState.CurrentBatch))
@@ -2566,6 +2570,10 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                         TrackTruncatedTailGaps(topicInfo, partition, ref parserState);
                         parserState.NextBatchByteOffset = partition.RecordBytes.Length;
                         break; // Partial batch
+                    }
+                    catch (CompressionCodecNotRegisteredException ex)
+                    {
+                        throw ConsumeException.ForRecordBatchReadFailure(topicInfo.Name, partition.PartitionIndex, ex);
                     }
 
                     parserState.NextBatchByteOffset += checked((int)reader.Consumed);
