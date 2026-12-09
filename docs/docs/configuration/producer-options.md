@@ -589,7 +589,7 @@ Maximum number of records the producer buffers, like librdkafka's `queue.bufferi
 .WithMaxBufferedRecords(100_000)
 ```
 
-A record counts from the moment it is appended until its batch is delivered or fails. When the limit is reached, `ProduceAsync` and `FireAsync` wait exactly as when `BufferMemory` is full: for up to the `WithMaxBlock` duration, cancellable before the record is appended, and in order with other waiting produce calls. Use it to bound how many records are lost or resent if the process stops, independent of record size.
+A record counts from the moment it is appended until its batch is delivered or fails. When the limit is reached, `ProduceAsync` and `FireAsync` wait exactly as when `BufferMemory` is full: for up to the `WithMaxBlock` duration, and in order with other waiting produce calls. `ProduceAsync` with a cancellation token stops waiting when it is cancelled before the record is appended; `FireAsync` has no cancellation token. Use it to bound how many records are lost or resent if the process stops, independent of record size.
 
 The builder accepts values of 1 or more. In `ProducerOptions` and in a configuration section, `MaxBufferedRecords` of 0 means no limit.
 

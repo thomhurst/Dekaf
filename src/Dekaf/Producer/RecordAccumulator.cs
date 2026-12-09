@@ -10595,7 +10595,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             }
             else
             {
-                FailAndRelease(batch, timeout);
+                FailAndRelease(batch, timeout, generation);
             }
 
             // Do NOT return to pool here. BrokerSender may still reference this batch
@@ -10646,13 +10646,18 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
         foreach (ReadyBatch orphanedBatch in snapshot)
         {
+            int generation = orphanedBatch.Generation;
+
             // OnBatchExitsPipeline uses InFlightBatchListRemove as atomic guard and decrements counter.
             if (!OnBatchExitsPipeline(orphanedBatch))
             {
                 continue; // Another thread already handled this batch
             }
 
-            FailAndRelease(orphanedBatch, disposedException);
+            if (!FailAndRelease(orphanedBatch, disposedException, generation))
+            {
+                continue; // Returned to the pool by its sender, possibly already reused
+            }
 
             if (returnToPool)
             {
@@ -11223,10 +11228,21 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// operates on a batch that has been reused for a different partition.
     /// For disposal: caller adds explicit ReturnReadyBatch after this method.
     /// Each step is individually guarded to ensure subsequent steps always run.
+    /// The release runs under a cleanup pin on <paramref name="expectedGeneration"/>, which keeps
+    /// the batch out of the pool until it finishes: a sender that returns the batch meanwhile
+    /// cannot have it reused and its BufferMemory bytes or held MaxBufferedRecords slots released
+    /// here. The pin is not held while failing, because the failure report runs
+    /// <see cref="OnRecordsFailed"/>, and a purge from there waits for resource pins.
     /// </summary>
-    private void FailAndRelease(ReadyBatch batch, Exception exception)
+    /// <returns>False when the batch was returned to the pool before its release.</returns>
+    private bool FailAndRelease(ReadyBatch batch, Exception exception, int expectedGeneration)
     {
         FailBatchAndReport(batch, exception, sendCompletionClaimed: false);
+
+        if (!batch.TryAcquireCleanupPin(expectedGeneration))
+        {
+            return false;
+        }
 
         try
         {
@@ -11236,6 +11252,12 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             LogBatchCleanupStepFailed(memEx);
         }
+        finally
+        {
+            batch.ReleaseResourcePin();
+        }
+
+        return true;
     }
 
     /// <summary>

@@ -259,6 +259,42 @@ public sealed class MaxBufferedRecordsTests
     }
 
     [Test]
+    public async Task StaleOrphanSweepRelease_LeavesTheRecycledBatchsHeldRecords()
+    {
+        // The orphan sweep fails a batch, then releases it. If the sender returns the batch in
+        // between and the pool hands the object to a new batch whose bytes were released after
+        // its socket write, the sweep must not release the new batch's held slots early.
+        await using var accumulator = new RecordAccumulator(CreateOptions(maxBufferedRecords: 1));
+
+        await Assert.That(await AppendAsync(accumulator, partition: 0)).IsTrue();
+        await AccumulatorTestHelpers.SealAllAsync(accumulator);
+        await Assert.That(accumulator.TryDrainBatch(new TopicPartition(Topic, 0), out ReadyBatch? stale)).IsTrue();
+        int staleGeneration = stale!.Generation;
+        CompleteAndReturn(accumulator, stale);
+
+        await Assert.That(await AppendAsync(accumulator, partition: 0)).IsTrue();
+        await AccumulatorTestHelpers.SealAllAsync(accumulator);
+        await Assert.That(accumulator.TryDrainBatch(new TopicPartition(Topic, 0), out ReadyBatch? recycled)).IsTrue();
+        await Assert.That(recycled).IsSameReferenceAs(stale);
+        accumulator.ReleaseBatchBytesAfterWrite(recycled!);
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(1);
+
+        MethodInfo failAndRelease = typeof(RecordAccumulator).GetMethod("FailAndRelease", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException("Could not find RecordAccumulator.FailAndRelease");
+        var timeout = new KafkaTimeoutException(TimeoutKind.Delivery, TimeSpan.Zero, TimeSpan.Zero, "stale sweep");
+        bool released = (bool)failAndRelease.Invoke(accumulator, [stale, timeout, staleGeneration])!;
+
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(1);
+        await Assert.That(released).IsFalse();
+
+        accumulator.ReleaseBatchMemory(recycled!);
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(0);
+        accumulator.OnBatchExitsPipeline(recycled!);
+        accumulator.ReturnReadyBatch(recycled!);
+        await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task RecordFailingBeforeAppend_ReleasesItsRecord()
     {
         await using var accumulator = new RecordAccumulator(CreateOptions(maxBufferedRecords: 1));
