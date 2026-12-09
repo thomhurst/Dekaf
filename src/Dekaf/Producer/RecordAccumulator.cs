@@ -2947,6 +2947,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 }
 
                 batch = pd.PollFirst()!;
+                batch.IsFailingAfterQueueRemoval = true;
             }
 
             TopicPartition topicPartition = batch.TopicPartition;
@@ -3187,6 +3188,14 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 }
 
                 batch = pd.PollFirst();
+
+                // A batch with one record cannot be split, so it fails below. A larger one must
+                // stay visible to an in-flight purge: its records are queued again after the split,
+                // and its split only fails when another path has already completed it.
+                if (oversizedBatch && batch!.RecordCount <= 1)
+                {
+                    batch.IsFailingAfterQueueRemoval = true;
+                }
 
                 // If more sealed batches remain, re-enqueue so they're drained on
                 // the next cycle. Ready() already consumed the notification for this
@@ -10347,8 +10356,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
                         while (pd.Count > 0)
                         {
+                            ReadyBatch queuedBatch = pd.PollFirst()!;
+                            queuedBatch.IsFailingAfterQueueRemoval = true;
                             readyBatches ??= new List<ReadyBatch>();
-                            readyBatches.Add(pd.PollFirst()!);
+                            readyBatches.Add(queuedBatch);
                         }
                     }
                 }
@@ -10506,8 +10517,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     }
 
     /// <summary>
-    /// True when the batch is in its partition queue, or <see cref="FailQueuedBatch"/> took it from
-    /// there and owns its cleanup. One lock covers both, so a purge cannot see it between the two.
+    /// True when the batch is in its partition queue, or the path that took it from there is failing
+    /// it and owns its cleanup (<see cref="ReadyBatch.IsFailingAfterQueueRemoval"/>). One lock covers
+    /// both, so a purge cannot see it between the two.
     /// </summary>
     private bool IsBatchQueuedOrFailing(ReadyBatch batch)
     {
@@ -13747,10 +13759,11 @@ internal sealed class ReadyBatch
     internal int DeliveryAccountingArmed;
 
     /// <summary>
-    /// True from when <see cref="RecordAccumulator"/> takes a batch whose compression failed out of
-    /// its partition queue until the batch is recycled. An in-flight purge must not take the batch:
-    /// its delivery handlers can still be running, and <c>FlushAsync</c> waits for them. Set and
-    /// read under the partition lock; cleared in <see cref="Reset"/>.
+    /// True from when <see cref="RecordAccumulator"/> takes a batch out of its partition queue to
+    /// fail it (compression failure, queue purge, delivery timeout without a leader, or one record
+    /// over the request size limit) until the batch is recycled. An in-flight purge must not take
+    /// the batch: its delivery handlers can still be running, and <c>FlushAsync</c> waits for them.
+    /// Set and read under the partition lock; cleared in <see cref="Reset"/>.
     /// </summary>
     internal bool IsFailingAfterQueueRemoval;
 

@@ -1726,13 +1726,136 @@ public class RecordAccumulatorReadyTests
         CancellationToken cancellationToken)
     {
         await using RecordAccumulator accumulator = CreateAccumulatorWithFailingCompression();
+
+        // The pre-serialization worker fails the batch.
+        await AssertFlushWaitsForDeliveryHandlerAsync(accumulator, handlerPurges, failBatch: null, cancellationToken);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(60_000)]
+    public async Task Purge_QueuedBatch_FlushWaitsForDeliveryHandler(
+        bool handlerPurges,
+        CancellationToken cancellationToken)
+    {
+        await using var accumulator = new RecordAccumulator(CreateTestOptions(batchSize: 100_000, lingerMs: 0));
+
+        await AssertFlushWaitsForDeliveryHandlerAsync(
+            accumulator,
+            handlerPurges,
+            () => accumulator.Purge(PurgeOptions.Queue, new ProduceException(ProduceErrorKind.Purged, "purged")),
+            cancellationToken);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(60_000)]
+    public async Task Ready_UnknownLeaderBatchExpires_FlushWaitsForDeliveryHandler(
+        bool handlerPurges,
+        CancellationToken cancellationToken)
+    {
+        var options = new ProducerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            ClientId = "test-producer",
+            BufferMemory = ulong.MaxValue,
+            BatchSize = 100_000,
+            LingerMs = 0,
+            DeliveryTimeoutMs = 0
+        };
+        await using var accumulator = new RecordAccumulator(options);
+        await using var metadataManager = new MetadataManager(connectionPool: null!, bootstrapServers: ["localhost:9092"]);
+
+        await AssertFlushWaitsForDeliveryHandlerAsync(
+            accumulator,
+            handlerPurges,
+            () => accumulator.Ready(metadataManager, new HashSet<int>()),
+            cancellationToken);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(60_000)]
+    public async Task Drain_OversizedBatchFails_FlushWaitsForDeliveryHandler(
+        bool handlerPurges,
+        CancellationToken cancellationToken)
+    {
+        await using var accumulator = new RecordAccumulator(CreateTestOptions(batchSize: 100_000, lingerMs: 0));
+        await using MetadataManager metadataManager = CreateMetadataManager("test-topic", partitionCount: 1);
+
+        await AssertFlushWaitsForDeliveryHandlerAsync(
+            accumulator,
+            handlerPurges,
+            () => DrainReady(accumulator, metadataManager, maxRequestSize: 1),
+            cancellationToken);
+    }
+
+    /// <summary>The records of a split batch are not failing, so an in-flight purge must still take them.</summary>
+    [Test]
+    [Timeout(60_000)]
+    public async Task Drain_OversizedBatchSplits_InFlightPurgeFailsItsRecords(CancellationToken cancellationToken)
+    {
+        await using var accumulator = new RecordAccumulator(CreateTestOptions(batchSize: 100_000, lingerMs: 10));
+        await using MetadataManager metadataManager = CreateMetadataManager("test-topic", partitionCount: 1);
+        var failures = new ConcurrentQueue<Exception?>();
+        for (int i = 0; i < 2; i++)
+        {
+            await AppendWithHandlerAsync(accumulator, (_, exception) => failures.Enqueue(exception), cancellationToken);
+        }
+
+        // Nothing else seals the batch, so it holds both records.
+        while (accumulator.InFlightBatchCount == 0)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(5), cancellationToken);
+            await accumulator.ExpireLingerAsync(cancellationToken);
+        }
+
+        await Assert.That(DrainReady(accumulator, metadataManager, maxRequestSize: 1)).IsEmpty();
+        await Assert.That(failures).IsEmpty();
+
+        Dictionary<int, List<ReadyBatch>> drained = DrainReady(accumulator, metadataManager, maxRequestSize: int.MaxValue);
+        await Assert.That(drained[1].Single().RecordCount).IsEqualTo(2);
+
+        var purged = new ProduceException(ProduceErrorKind.Purged, "purged");
+        await Assert.That(accumulator.Purge(PurgeOptions.InFlight, purged)).IsEqualTo(1);
+        await Assert.That(failures.ToArray()).IsEquivalentTo([(Exception?)purged, purged]);
+        await Assert.That(accumulator.InFlightBatchCount).IsEqualTo(0);
+    }
+
+    private static Dictionary<int, List<ReadyBatch>> DrainReady(
+        RecordAccumulator accumulator,
+        MetadataManager metadataManager,
+        int maxRequestSize)
+    {
+        var readyNodes = new HashSet<int>();
+        accumulator.Ready(metadataManager, readyNodes);
+        var drained = new Dictionary<int, List<ReadyBatch>>();
+        accumulator.Drain(metadataManager, readyNodes, maxRequestSize, drained, new Stack<List<ReadyBatch>>());
+        return drained;
+    }
+
+    /// <summary>
+    /// Seals a batch with one record, fails it with <paramref name="failBatch"/> on another thread,
+    /// and checks that a flush waits for the record's delivery handler.
+    /// </summary>
+    private static async Task AssertFlushWaitsForDeliveryHandlerAsync(
+        RecordAccumulator accumulator,
+        bool handlerPurges,
+        Action? failBatch,
+        CancellationToken cancellationToken)
+    {
         using var releaseHandler = new ManualResetEventSlim();
         var handlerEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int handlerCalls = 0;
 
         await AppendWithHandlerAsync(
             accumulator,
             (_, _) =>
             {
+                Interlocked.Increment(ref handlerCalls);
                 if (handlerPurges)
                 {
                     // Must leave the batch in the pipeline until this handler returns.
@@ -1745,6 +1868,7 @@ public class RecordAccumulatorReadyTests
             cancellationToken);
         await accumulator.ExpireLingerAsync(cancellationToken);
 
+        Task failure = failBatch is null ? Task.CompletedTask : Task.Run(failBatch, cancellationToken);
         try
         {
             await handlerEntered.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
@@ -1757,7 +1881,12 @@ public class RecordAccumulatorReadyTests
         finally
         {
             releaseHandler.Set();
+            await failure.WaitAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
         }
+
+        await Assert.That(handlerCalls).IsEqualTo(1);
+        await Assert.That(accumulator.InFlightBatchCount).IsEqualTo(0);
+        await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
     }
 
     [Test]
