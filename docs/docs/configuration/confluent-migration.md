@@ -183,13 +183,17 @@ TLS properties require `SecurityProtocol=Ssl` or `SaslSsl`. SASL properties requ
 
 | Status | Properties or behavior |
 | --- | --- |
-| Translated | `Acks`, `BatchNumMessages`, `BatchSize`, `CompressionLevel`, `CompressionType`, `EnableIdempotence`, `LingerMs`, `MaxInFlight`, `MessageMaxBytes`, `MessageSendMaxRetries`, `MessageTimeoutMs`, `Partitioner`, `QueueBufferingMaxKbytes`, `RequestTimeoutMs`, `SocketTimeoutMs`, `TopicMetadataPropagationMaxMs`, `TransactionTimeoutMs`, `TransactionalId` |
+| Translated | `Acks`, `BatchNumMessages`, `BatchSize`, `CompressionLevel`, `CompressionType`, `EnableIdempotence`, `LingerMs`, `MaxInFlight`, `MessageMaxBytes`, `MessageSendMaxRetries`, `MessageTimeoutMs`, `Partitioner`, `QueueBufferingMaxKbytes`, `QueueBufferingMaxMessages`, `RequestTimeoutMs`, `SocketTimeoutMs`, `TopicMetadataPropagationMaxMs`, `TransactionTimeoutMs`, `TransactionalId` |
 | Native-only | Key/value serializers, producer interceptors, retry policy, presets, custom codecs, explicit partitioner implementations, and connection-pool controls |
-| Rejected property | Any producer property absent from the translated rows, including `EnableBackgroundPoll`, `QueueBufferingMaxMessages`, `DeliveryReportFields`, `EnableDeliveryReports`, `StatisticsIntervalMs`, and `Debug` |
+| Rejected property | Any producer property absent from the translated rows, including `EnableBackgroundPoll`, `DeliveryReportFields`, `EnableDeliveryReports`, `StatisticsIntervalMs`, and `Debug` |
 | Rejected value | `MessageTimeoutMs=0` (infinite), a fractional `LingerMs`, or a `CompressionType`/`Partitioner` enum without an exact Dekaf mapping |
 
 `BatchNumMessages` becomes `WithMaxRecordsPerBatch`. Confluent applies a default of 10,000 when the
 property is omitted; Dekaf then has no record-count limit and batches only by `BatchSize`.
+
+`QueueBufferingMaxMessages` becomes `WithMaxBufferedRecords`; 0 means no record-count limit, as in
+librdkafka. Confluent applies a default of 100,000 when the property is omitted; Dekaf then has no
+record-count limit and bounds the buffer only by bytes (`QueueBufferingMaxKbytes`).
 
 `MessageSendMaxRetries` limits how many times a batch is resent after a retriable failure of a
 request that reached the broker; `MessageTimeoutMs` still bounds the total time. A send that fails

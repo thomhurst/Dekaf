@@ -2309,6 +2309,13 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     // Stored as long so Volatile.Read/Interlocked.Exchange apply; always holds a non-negative value.
     private long _maxBufferMemory;
     private long _bufferedBytes;
+    // ProducerOptions.MaxBufferedRecords: 0 disables the record-count limit, and then
+    // _bufferedRecords is never touched. Fixed for the accumulator's lifetime, so every record
+    // reserved while it is enabled is released while it is enabled.
+    private readonly int _maxBufferedRecords;
+    // Records reserved alongside their BufferMemory bytes (appended, or about to be) and not yet
+    // delivered or failed. Only maintained when _maxBufferedRecords is non-zero.
+    private long _bufferedRecords;
     // Adaptive connection scaling: counts slow-path entries in ReserveMemoryAsync
     private long _bufferPressureEvents;
     // Dynamic pool ratchet: last pressure snapshot when pool was ratcheted.
@@ -3462,12 +3469,20 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         }
 
         long splitBytes = 0L;
+        int splitRecords = 0;
         foreach (ReadyBatch child in splitBatches)
         {
             splitBytes += child.DataSize;
+            splitRecords += child.RecordCount;
         }
 
         Interlocked.Add(ref _bufferedBytes, splitBytes);
+        // The children carry the source's records: count them before the source's release below
+        // returns its slots, so the record count never dips and lets waiters past the limit.
+        if (_maxBufferedRecords != 0)
+        {
+            Interlocked.Add(ref _bufferedRecords, splitRecords);
+        }
 
         PartitionDeque pd = GetOrCreateDeque(splitBatches[0].TopicPartition);
         using (SpinLockGuard guard = EnterLiveDequeLock(ref pd))
@@ -3876,6 +3891,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     if (arenaChargesFilledBuffer)
                     {
                         ReleaseMemoryWithoutDrain(drainable.ReservedBytes);
+                        ReleaseBufferedRecordsWithoutDrain(1);
                         ReleaseAdmissionReservation(drainable.AdmissionReservation);
                         (_arenaWaitRequeue ??= []).Add(new QueuedPendingAppend(op, drainable.Generation));
                         continue;
@@ -3888,6 +3904,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                         // reservations join the debt: releasing them would reopen BufferMemory and
                         // make this drain retry the failed allocation in a loop (#2207 pattern).
                         Interlocked.Add(ref _arenaDebtBytes, drainable.ReservedBytes);
+                        // The record itself is re-queued and reserves its slot again when drained.
+                        ReleaseBufferedRecordsWithoutDrain(1);
                         ReleaseAdmissionReservation(drainable.AdmissionReservation);
                         (_arenaWaitRequeue ??= []).Add(new QueuedPendingAppend(op, drainable.Generation));
                         continue;
@@ -3904,6 +3922,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                         // Release both reservations made above, using the reserved size: the
                         // instance may already describe a later rental.
                         ReleaseMemoryWithoutDrain(drainable.ReservedBytes);
+                        ReleaseBufferedRecordsWithoutDrain(1);
                         ReleaseAdmissionReservation(drainable.AdmissionReservation);
                         continue;
                     }
@@ -3986,7 +4005,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 // another pass (preventing a spin while admission remains blocked).
                 if ((!madeProgress && !drainRequested)
                     || _pendingAppends.IsEmpty
-                    || (ulong)Volatile.Read(ref _bufferedBytes) >= (ulong)Volatile.Read(ref _maxBufferMemory))
+                    || (ulong)Volatile.Read(ref _bufferedBytes) >= (ulong)Volatile.Read(ref _maxBufferMemory)
+                    || IsBufferedRecordLimitReached())
                 {
                     return true;
                 }
@@ -4298,6 +4318,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         _batchPool = new PartitionBatchPool(options, _compressionRatioEstimator, maxPoolSize: batchPoolSize);
         _batchPool.SetReadyBatchPool(_readyBatchPool); // Wire up pools
         _maxBufferMemory = (long)options.BufferMemory;
+        _maxBufferedRecords = options.MaxBufferedRecords;
 
         // PendingAppend pool for the zero-allocation slow path.
         // Pool size scales with max connections × max in-flight.
@@ -5262,6 +5283,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         }
 
         Interlocked.Add(ref _arenaDebtBytes, recordSize + fill);
+        // The debt holds the bytes; the caller re-queues the record, which reserves its record
+        // slot again when it is drained. The debt fills BufferMemory, so no drain is due here.
+        ReleaseBufferedRecordsWithoutDrain(1);
 
         // ReleaseLiveArena decrements the live count before it reads the debt. If the last live
         // arena was released before the debt was published, nothing would release it.
@@ -5704,7 +5728,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             if (ownsReservation)
             {
-                ReleaseMemory(recordSize);
+                ReleaseMemoryAndRecords(recordSize, records: 1);
                 ReleaseAdmissionReservation(admissionReservation);
                 ownsReservation = false;
             }
@@ -6382,7 +6406,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             {
                 if (!appendCommitted)
                 {
-                    ReleaseMemory(recordSize);
+                    ReleaseMemoryAndRecords(recordSize, records: 1);
                     ReleaseAdmissionReservation(admissionReservation);
                 }
 
@@ -6405,7 +6429,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             if (ownsReservation)
             {
-                ReleaseMemory(recordSize);
+                ReleaseMemoryAndRecords(recordSize, records: 1);
                 ReleaseAdmissionReservation(admissionReservation);
                 ownsReservation = false;
             }
@@ -7141,7 +7165,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             {
                 // Lease first: the drain may need that credit.
                 leaseBudget?.Release(leaseBytes);
-                ReleaseMemory(recordSize);
+                ReleaseMemoryAndRecords(recordSize, records: 1);
             }
         }
 
@@ -7383,7 +7407,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 ClearRotationInProgress(rotationToReleaseOnFailure);
             }
 
-            bytesToRelease = currentBatch.FailCompleteFailure(ex);
+            bytesToRelease = currentBatch.FailCompleteFailure(ex, out int recordsToRelease);
+            // Record slots go now; the bytes follow (here or from the caller, once the rotation
+            // gate is clear) through ReleaseMemory, whose drain then sees both.
+            ReleaseBufferedRecordsWithoutDrain(recordsToRelease);
             try
             {
                 _batchPool.Return(currentBatch);
@@ -8406,6 +8433,13 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool TryReserveMemory(int recordSize)
     {
+        // MaxBufferedRecords: one field read per record when it is unset. Reserve the record
+        // first so a full record count never moves _bufferedBytes.
+        if (_maxBufferedRecords != 0 && !TryReserveBufferedRecord())
+        {
+            return false;
+        }
+
         // Hoisted once per call — rebalancing is rare and one-cycle staleness is acceptable
         // (matches the snapshot semantics already used for _bufferedBytes).
         ulong max = (ulong)Volatile.Read(ref _maxBufferMemory);
@@ -8417,8 +8451,74 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         }
 
         Interlocked.Add(ref _bufferedBytes, -recordSize);
+        if (_maxBufferedRecords != 0)
+        {
+            ReleaseBufferedRecordsWithoutDrain(1);
+        }
+
         return false;
     }
+
+    /// <summary>
+    /// Reserves one record against <see cref="ProducerOptions.MaxBufferedRecords"/>, with the same
+    /// add-and-roll-back scheme as the byte reservation. Only called while the limit is enabled.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryReserveBufferedRecord()
+    {
+        if (Interlocked.Increment(ref _bufferedRecords) <= _maxBufferedRecords)
+        {
+            return true;
+        }
+
+        Interlocked.Decrement(ref _bufferedRecords);
+        return false;
+    }
+
+    /// <summary>
+    /// True when <see cref="ProducerOptions.MaxBufferedRecords"/> is enabled and every record slot
+    /// is reserved. Wait and drain re-checks use it next to the BufferMemory comparison, so a
+    /// waiter blocked only by the record count neither spins nor misses a release.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool IsBufferedRecordLimitReached()
+    {
+        return _maxBufferedRecords != 0 && Volatile.Read(ref _bufferedRecords) >= _maxBufferedRecords;
+    }
+
+    /// <summary>
+    /// Returns <paramref name="records"/> record slots without draining pending appends. Callers
+    /// either follow with a BufferMemory release that drains (the slot is then visible to that
+    /// drain), run inside the drain scan, or move the reservation into arena debt whose release
+    /// drains. No-op while <see cref="ProducerOptions.MaxBufferedRecords"/> is unset.
+    /// </summary>
+    private void ReleaseBufferedRecordsWithoutDrain(int records)
+    {
+        if (_maxBufferedRecords == 0 || records <= 0)
+        {
+            return;
+        }
+
+        long newValue = Interlocked.Add(ref _bufferedRecords, -records);
+        if (newValue < 0)
+        {
+#if DEBUG
+            throw new InvalidOperationException(
+                $"MaxBufferedRecords accounting bug: released {records} records " +
+                $"but resulted in negative value {newValue}.");
+#else
+            System.Diagnostics.Debug.Fail(
+                $"MaxBufferedRecords accounting error: released {records} records " +
+                $"but resulted in negative value {newValue}.");
+#endif
+        }
+    }
+
+    /// <summary>Records currently counted against <see cref="ProducerOptions.MaxBufferedRecords"/>.</summary>
+    internal long BufferedRecords => Volatile.Read(ref _bufferedRecords);
+
+    /// <summary>The configured <see cref="ProducerOptions.MaxBufferedRecords"/>, or 0 when unset.</summary>
+    internal int MaxBufferedRecords => _maxBufferedRecords;
 
     /// <summary>
     /// Prepares for an async reservation wait: tracks pressure for adaptive connection scaling,
@@ -8479,7 +8579,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
             // Re-check AFTER incrementing to close the missed-signal window.
             // Without this, ReleaseMemory can see waiters=0 and skip the signal.
-            if ((ulong)Volatile.Read(ref _bufferedBytes) < (ulong)Volatile.Read(ref _maxBufferMemory))
+            if ((ulong)Volatile.Read(ref _bufferedBytes) < (ulong)Volatile.Read(ref _maxBufferMemory)
+                && !IsBufferedRecordLimitReached())
             {
                 Interlocked.Decrement(ref _bufferSpaceWaiters);
                 continue; // space likely available, re-evaluate TryReserveMemory
@@ -8579,11 +8680,29 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     {
         return $"Failed to allocate buffer within max.block.ms ({_options.MaxBlockMs}ms). " +
         $"Requested {recordSize} bytes, current usage: {BufferedBytes}/{MaxBufferMemory} bytes, " +
+        BuildBufferedRecordsMessage() +
         $"in-flight batches: {InFlightBatchCount}, unsealed batches: {UnsealedBatchCount}, " +
         $"dispatch-queued batches: {DispatchQueuedBatchCount}, ready notifications: {_readyPartitions.Count}. " +
         BuildArenaBackpressureMessage() +
         $"Producer is generating messages faster than the network can send them. " +
         $"Consider: increasing BufferMemory, increasing MaxBlockMs, reducing production rate, or checking network connectivity.";
+    }
+
+    /// <summary>
+    /// Reports the buffered record count when <see cref="ProducerOptions.MaxBufferedRecords"/> is
+    /// set, naming it as the limit that is full when it is. Timeout path only.
+    /// </summary>
+    private string BuildBufferedRecordsMessage()
+    {
+        if (_maxBufferedRecords == 0)
+        {
+            return string.Empty;
+        }
+
+        long bufferedRecords = BufferedRecords;
+        return bufferedRecords >= _maxBufferedRecords
+            ? $"buffered records: {bufferedRecords}/{_maxBufferedRecords} (MaxBufferedRecords is full), "
+            : $"buffered records: {bufferedRecords}/{_maxBufferedRecords}, ";
     }
 
     /// <summary>
@@ -8621,6 +8740,17 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     internal void ReleaseMemory(int batchSize)
     {
+        ReleaseMemoryAndRecords(batchSize, records: 0);
+    }
+
+    /// <summary>
+    /// Releases reserved buffer memory together with <paramref name="records"/> record slots
+    /// counted against <see cref="ProducerOptions.MaxBufferedRecords"/>, then drains pending
+    /// appends once for both.
+    /// </summary>
+    internal void ReleaseMemoryAndRecords(int batchSize, int records)
+    {
+        ReleaseBufferedRecordsWithoutDrain(records);
         long newValue = Interlocked.Add(ref _bufferedBytes, -batchSize);
         LogBufferMemoryReleased(batchSize, newValue);
 
@@ -8655,14 +8785,14 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     internal void ReleaseBatchMemory(ReadyBatch batch)
     {
-        if (!batch.TryBeginMemoryRelease(out int dataSize))
+        if (!batch.TryBeginMemoryRelease(out int dataSize, out int recordCount))
         {
             return;
         }
 
         try
         {
-            ReleaseMemory(dataSize);
+            ReleaseMemoryAndRecords(dataSize, recordCount);
         }
         finally
         {
@@ -13598,9 +13728,11 @@ internal sealed class PartitionBatch
         return _completedBatch;
     }
 
-    internal int FailCompleteFailure(Exception exception)
+    internal int FailCompleteFailure(Exception exception, out int recordsToRelease)
     {
         int bytesToRelease = _reservedSize;
+        // Every committed record carries its own reservation (bytes and record slot).
+        recordsToRelease = _recordCount;
         ReleaseAdmissionReservation();
 
         if (_completionSourceCount > 0 && _completionSources is not null)
@@ -14502,7 +14634,7 @@ internal sealed class ReadyBatch
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal bool TryBeginMemoryRelease(out int dataSize)
+    internal bool TryBeginMemoryRelease(out int dataSize, out int recordCount)
     {
         if (Interlocked.CompareExchange(
                 ref _memoryReleased,
@@ -14510,10 +14642,14 @@ internal sealed class ReadyBatch
                 MemoryReleasePending) != MemoryReleasePending)
         {
             dataSize = 0;
+            recordCount = 0;
             return false;
         }
 
         dataSize = DataSize;
+        // Every record sealed into the batch (or moved into it by a split) holds one
+        // MaxBufferedRecords slot, released with the batch's bytes.
+        recordCount = _recordCount;
         return true;
     }
 

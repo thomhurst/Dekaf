@@ -123,6 +123,55 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
     }
 
     [Test]
+    public async Task MaxBufferedRecordsFull_ProduceAndFireWait_UntilBatchesAreDelivered()
+    {
+        // The record-count limit binds long before BufferMemory: every produce past the tenth
+        // buffered record waits for a delivered batch to free its records.
+        const int MaxBufferedRecords = 10;
+        const int MessageCount = 200;
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+
+        await using var producer = (KafkaProducer<string, string>)await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithClientId("test-producer-max-buffered-records")
+            .WithMaxBufferedRecords(MaxBufferedRecords)
+            .WithMaxBlock(TimeSpan.FromMinutes(2))
+            .WithLinger(TimeSpan.FromMilliseconds(5))
+            .WithIdempotence(false)
+            .WithAcks(Acks.Leader)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+
+        var produceTasks = new List<ValueTask<RecordMetadata>>();
+        for (int i = 0; i < MessageCount; i++)
+        {
+            var message = new ProducerMessage<string, string> { Topic = topic, Key = $"key-{i}", Value = $"value-{i}" };
+            if (i % 2 == 0)
+            {
+                produceTasks.Add(producer.ProduceAsync(message, CancellationToken.None));
+            }
+            else
+            {
+                await producer.FireAsync(message);
+            }
+
+            await Assert.That(producer.RecordAccumulator.BufferedRecords).IsLessThanOrEqualTo(MaxBufferedRecords);
+        }
+
+        foreach (ValueTask<RecordMetadata> task in produceTasks)
+        {
+            RecordMetadata metadata = await task;
+            await Assert.That(metadata.Offset).IsGreaterThanOrEqualTo(0);
+        }
+
+        await producer.FlushAsync();
+        await WaitForConditionAsync(
+            () => producer.RecordAccumulator.BufferedRecords == 0,
+            TimeSpan.FromSeconds(10),
+            description: "delivered batches did not release their buffered records");
+    }
+
+    [Test]
     public async Task BackpressureDoesNotCauseMessageLoss()
     {
         // Arrange - constrained buffer to exercise backpressure, but large enough to drain

@@ -1,0 +1,395 @@
+using System.Reflection;
+using Dekaf.Errors;
+using Dekaf.Producer;
+using Dekaf.Protocol;
+using Dekaf.Protocol.Records;
+
+namespace Dekaf.Tests.Unit.Producer;
+
+/// <summary>
+/// <see cref="ProducerOptions.MaxBufferedRecords"/> caps the records the producer buffers, like
+/// librdkafka's <c>queue.buffering.max.messages</c> (#4805). A record holds its slot from append
+/// until its batch is delivered or fails, and every path that releases a record's BufferMemory
+/// reservation must release its slot too, or waiters are stranded.
+/// </summary>
+/// <remarks>
+/// Not parallel with other arena tests: the arena-debt test makes arena rentals fail for real by
+/// raising the options' ArenaCapacity beyond the maximum array length.
+/// </remarks>
+[NotInParallel(nameof(BatchArena))]
+public sealed class MaxBufferedRecordsTests
+{
+    private const string Topic = "max-buffered-records";
+
+    // Distinct from other tests' arena sizes, so pooled arenas of this size belong to this class.
+    private const int ArenaCapacityForDebtTest = 37_123;
+
+    private static ProducerOptions CreateOptions(
+        int maxBufferedRecords,
+        int maxBlockMs = 30_000,
+        int batchSize = 16_384,
+        int arenaCapacity = 0)
+    {
+        return new ProducerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            ClientId = "max-buffered-records-test",
+            BufferMemory = 10_000_000,
+            BatchSize = batchSize,
+            ArenaCapacity = arenaCapacity,
+            CompressionType = CompressionType.None,
+            // Long enough that no batch is sealed by linger during a test.
+            LingerMs = 60_000,
+            MaxBlockMs = maxBlockMs,
+            MaxBufferedRecords = maxBufferedRecords
+        };
+    }
+
+    [Test]
+    public async Task Options_RejectNegativeValue()
+    {
+        await Assert.That(() => CreateOptions(maxBufferedRecords: -1)).Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(-1)]
+    public async Task Builder_RejectsValueBelowOne(int maxBufferedRecords)
+    {
+        await Assert.That(() => Kafka.CreateProducer<string, string>().WithMaxBufferedRecords(maxBufferedRecords))
+            .Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
+    public async Task Builder_SetsOption_AndDefaultsToNoLimit()
+    {
+        await using IKafkaProducer<string, string> limited = Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers("localhost:9092")
+            .WithMaxBufferedRecords(1000)
+            .Build();
+        await using IKafkaProducer<string, string> unlimited = Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers("localhost:9092")
+            .Build();
+
+        await Assert.That(GetOptions(limited).MaxBufferedRecords).IsEqualTo(1000);
+        await Assert.That(GetOptions(unlimited).MaxBufferedRecords).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Unset_DoesNotCountRecords()
+    {
+        await using var accumulator = new RecordAccumulator(CreateOptions(maxBufferedRecords: 0));
+
+        for (int i = 0; i < 10; i++)
+        {
+            await Assert.That(await AppendAsync(accumulator, partition: 0)).IsTrue();
+        }
+
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(0);
+        AccumulatorTestHelpers.PurgeUndelivered(accumulator);
+    }
+
+    [Test]
+    public async Task LimitReached_AppendsWait_AndResumeInFifoOrder_WhenADeliveredBatchReleasesRecords()
+    {
+        await using var accumulator = new RecordAccumulator(CreateOptions(maxBufferedRecords: 2));
+
+        await Assert.That(await AppendAsync(accumulator, partition: 0)).IsTrue();
+        await Assert.That(await AppendAsync(accumulator, partition: 0)).IsTrue();
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(2);
+
+        // BufferMemory has room; only the record count is full. Other partitions wait in order.
+        ValueTask<bool> first = AppendAsync(accumulator, partition: 1);
+        ValueTask<bool> second = AppendAsync(accumulator, partition: 2);
+        ValueTask<bool> third = AppendAsync(accumulator, partition: 3);
+        await Assert.That(first.IsCompleted).IsFalse();
+        await Assert.That(second.IsCompleted).IsFalse();
+        await Assert.That(third.IsCompleted).IsFalse();
+        await Assert.That(accumulator.PendingAppendCountForTest).IsEqualTo(3);
+
+        // Delivering the two-record batch frees two slots: the first two waiters, not the third.
+        await CompleteBatchesAsync(accumulator, partitions: [0]);
+        await Assert.That(await first.AsTask().WaitAsync(TimeSpan.FromSeconds(10))).IsTrue();
+        await Assert.That(await second.AsTask().WaitAsync(TimeSpan.FromSeconds(10))).IsTrue();
+        await Assert.That(third.IsCompleted).IsFalse();
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(2);
+
+        await CompleteBatchesAsync(accumulator, partitions: [1]);
+        await Assert.That(await third.AsTask().WaitAsync(TimeSpan.FromSeconds(10))).IsTrue();
+
+        await CompleteBatchesAsync(accumulator, partitions: [2, 3]);
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(0);
+        await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task LimitReached_WaitTimesOutAfterMaxBlock_NamingTheRecordLimit()
+    {
+        await using var accumulator = new RecordAccumulator(CreateOptions(maxBufferedRecords: 1, maxBlockMs: 200));
+
+        await Assert.That(await AppendAsync(accumulator, partition: 0)).IsTrue();
+        ValueTask<bool> waiting = AppendAsync(accumulator, partition: 1);
+
+        KafkaTimeoutException? exception = await Assert.That(async () => await waiting).Throws<KafkaTimeoutException>();
+        await Assert.That(exception!.TimeoutKind).IsEqualTo(TimeoutKind.MaxBlock);
+        await Assert.That(exception.Message).Contains("buffered records: 1/1 (MaxBufferedRecords is full)");
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(1);
+
+        AccumulatorTestHelpers.PurgeUndelivered(accumulator);
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task LimitReached_CancellationBeforeAppend_PreventsTheAppend()
+    {
+        await using var accumulator = new RecordAccumulator(CreateOptions(maxBufferedRecords: 1));
+        using var cts = new CancellationTokenSource();
+
+        await Assert.That(await AppendAsync(accumulator, partition: 0)).IsTrue();
+        long bytesOfFirstRecord = accumulator.BufferedBytes;
+        ValueTask<bool> waiting = AppendAsync(accumulator, partition: 1, cancellationToken: cts.Token);
+        await Assert.That(waiting.IsCompleted).IsFalse();
+
+        await cts.CancelAsync();
+        await Assert.That(async () => await waiting).Throws<OperationCanceledException>();
+
+        // The cancelled record never reserved a slot or bytes, and is not appended once one frees.
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(1);
+        await Assert.That(accumulator.BufferedBytes).IsEqualTo(bytesOfFirstRecord);
+        await CompleteBatchesAsync(accumulator, partitions: [0]);
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(0);
+        await Assert.That(accumulator.TryGetBatch(Topic, 1, out _)).IsFalse();
+    }
+
+    [Test]
+    public async Task FailedBatch_ReleasesItsRecords()
+    {
+        await using var accumulator = new RecordAccumulator(CreateOptions(maxBufferedRecords: 2));
+
+        await Assert.That(await AppendAsync(accumulator, partition: 0)).IsTrue();
+        await Assert.That(await AppendAsync(accumulator, partition: 0)).IsTrue();
+        ValueTask<bool> waiting = AppendAsync(accumulator, partition: 1);
+        await Assert.That(waiting.IsCompleted).IsFalse();
+
+        await AccumulatorTestHelpers.SealAllAsync(accumulator);
+        await Assert.That(accumulator.TryDrainBatch(new TopicPartition(Topic, 0), out ReadyBatch? batch)).IsTrue();
+        accumulator.ReleaseBatchMemory(batch!);
+        batch!.Fail(new KafkaException(ErrorCode.UnknownServerError, "test failure"));
+        accumulator.OnBatchExitsPipeline(batch);
+        accumulator.ReturnReadyBatch(batch);
+
+        await Assert.That(await waiting.AsTask().WaitAsync(TimeSpan.FromSeconds(10))).IsTrue();
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(1);
+
+        await CompleteBatchesAsync(accumulator, partitions: [1]);
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task RecordFailingBeforeAppend_ReleasesItsRecord()
+    {
+        await using var accumulator = new RecordAccumulator(CreateOptions(maxBufferedRecords: 1));
+        accumulator.AfterRentBatchForTest = static () => throw new InvalidOperationException("injected");
+
+        await Assert.That(async () => await AppendAsync(accumulator, partition: 0)).Throws<InvalidOperationException>();
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(0);
+        await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
+
+        // The only slot is free again: the next record appends without waiting.
+        accumulator.AfterRentBatchForTest = null;
+        ValueTask<bool> next = AppendAsync(accumulator, partition: 0);
+        await Assert.That(next.IsCompleted).IsTrue();
+        await Assert.That(await next).IsTrue();
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(1);
+
+        AccumulatorTestHelpers.PurgeUndelivered(accumulator);
+    }
+
+    [Test]
+    public async Task BatchCompletionFailure_ReleasesItsRecords()
+    {
+        bool failCompletion = true;
+        await using var accumulator = new RecordAccumulator(
+            CreateOptions(maxBufferedRecords: 2),
+            onBatchComplete: (_, _) =>
+            {
+                if (failCompletion)
+                {
+                    throw new InvalidOperationException("injected batch completion failure");
+                }
+            });
+
+        await Assert.That(await AppendAsync(accumulator, partition: 0, partitionCount: 2)).IsTrue();
+        await Assert.That(await AppendAsync(accumulator, partition: 0, partitionCount: 2)).IsTrue();
+        ValueTask<bool> waiting = AppendAsync(accumulator, partition: 1, partitionCount: 2);
+        await Assert.That(waiting.IsCompleted).IsFalse();
+
+        // Sealing the batch fails in completion: its records fail and give back their slots.
+        try
+        {
+            await AccumulatorTestHelpers.SealAllAsync(accumulator);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or TargetInvocationException)
+        {
+        }
+
+        failCompletion = false;
+        await Assert.That(await waiting.AsTask().WaitAsync(TimeSpan.FromSeconds(10))).IsTrue();
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(1);
+
+        await CompleteBatchesAsync(accumulator, partitions: [1]);
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(0);
+        await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task ArenaDebtRequeue_ReleasesTheRequeuedRecord()
+    {
+        const int PartitionCount = 64;
+        ProducerOptions options = CreateOptions(maxBufferedRecords: 2, arenaCapacity: ArenaCapacityForDebtTest);
+        await using var accumulator = new RecordAccumulator(options);
+
+        // One batch in flight: its completion can free an arena.
+        await Assert.That(await AppendAsync(accumulator, partition: 0, partitionCount: PartitionCount)).IsTrue();
+        await AccumulatorTestHelpers.SealAllAsync(accumulator);
+
+        // The next batch cannot get an arena: the record moves its bytes into the arena debt and
+        // is queued again. It must not keep its record slot while it waits.
+        SetArenaCapacity(options, int.MaxValue);
+        ValueTask<bool> waiting = AppendAsync(accumulator, partition: 1, partitionCount: PartitionCount);
+        await Assert.That(waiting.IsCompleted).IsFalse();
+        await Assert.That(accumulator.ArenaDebtBytes).IsGreaterThan(0);
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(1);
+
+        ValueTask<bool> queuedBehind = AppendAsync(accumulator, partition: 2, partitionCount: PartitionCount);
+        await Assert.That(queuedBehind.IsCompleted).IsFalse();
+
+        // The in-flight batch frees its arena and its slot: both waiters fit in the two slots.
+        SetArenaCapacity(options, ArenaCapacityForDebtTest);
+        await CompleteBatchesAsync(accumulator, partitions: [0]);
+        await Assert.That(await waiting.AsTask().WaitAsync(TimeSpan.FromSeconds(10))).IsTrue();
+        await Assert.That(await queuedBehind.AsTask().WaitAsync(TimeSpan.FromSeconds(10))).IsTrue();
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(2);
+
+        await CompleteBatchesAsync(accumulator, partitions: [1, 2]);
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(0);
+        await Assert.That(accumulator.ArenaDebtBytes).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task BatchSplit_KeepsTheRecordCount_AndChildrenReleaseIt()
+    {
+        await using var accumulator = new RecordAccumulator(CreateOptions(maxBufferedRecords: 4, batchSize: 1000));
+        var topicPartition = new TopicPartition(Topic, 0);
+
+        for (int i = 0; i < 4; i++)
+        {
+            await Assert.That(await AppendAsync(accumulator, partition: 0)).IsTrue();
+        }
+
+        await AccumulatorTestHelpers.SealAllAsync(accumulator);
+        await Assert.That(accumulator.TryDrainBatch(topicPartition, out ReadyBatch? source)).IsTrue();
+
+        // The first split re-enqueues one child; splitting that child halves it into two.
+        await Assert.That(accumulator.SplitAndReenqueue(source!, source!.Generation)).IsTrue();
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(4);
+        await Assert.That(accumulator.TryDrainBatch(topicPartition, out ReadyBatch? child)).IsTrue();
+        await Assert.That(accumulator.SplitAndReenqueue(child!, child!.Generation)).IsTrue();
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(4);
+
+        var childRecordCounts = new List<int>();
+        while (accumulator.TryDrainBatch(topicPartition, out ReadyBatch? grandchild))
+        {
+            childRecordCounts.Add(grandchild.RecordCount);
+            CompleteAndReturn(accumulator, grandchild);
+        }
+
+        await Assert.That(childRecordCounts.Sum()).IsEqualTo(4);
+        await Assert.That(childRecordCounts.Count).IsGreaterThan(1);
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(0);
+        await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Purge_ReleasesRecordsOfOpenAndQueuedBatches()
+    {
+        await using var accumulator = new RecordAccumulator(CreateOptions(maxBufferedRecords: 3));
+
+        // A sealed batch queued for sending, and an open batch.
+        await Assert.That(await AppendAsync(accumulator, partition: 0)).IsTrue();
+        await Assert.That(await AppendAsync(accumulator, partition: 0)).IsTrue();
+        await AccumulatorTestHelpers.SealAllAsync(accumulator);
+        await Assert.That(await AppendAsync(accumulator, partition: 1)).IsTrue();
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(3);
+
+        accumulator.Purge(PurgeOptions.Queue, new ProduceException(ProduceErrorKind.Purged, "purged"));
+
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(0);
+        await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
+        for (int i = 0; i < 3; i++)
+        {
+            ValueTask<bool> append = AppendAsync(accumulator, partition: 2);
+            await Assert.That(append.IsCompleted).IsTrue();
+            await Assert.That(await append).IsTrue();
+        }
+
+        AccumulatorTestHelpers.PurgeUndelivered(accumulator);
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(0);
+    }
+
+    private static ValueTask<bool> AppendAsync(
+        RecordAccumulator accumulator,
+        int partition,
+        int partitionCount = 1,
+        CancellationToken cancellationToken = default)
+    {
+        return accumulator.AppendAsync(
+            Topic,
+            partition,
+            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            PooledMemory.Null,
+            PooledMemory.Null,
+            headers: null,
+            headerCount: 0,
+            completionSource: null,
+            callback: null,
+            cancellationToken,
+            partitionCount);
+    }
+
+    /// <summary>
+    /// Seals every open batch, then completes the sealed batches of the given partitions the way
+    /// the sender does: release BufferMemory, acknowledge, leave the pipeline, recycle.
+    /// </summary>
+    private static async Task CompleteBatchesAsync(RecordAccumulator accumulator, int[] partitions)
+    {
+        await AccumulatorTestHelpers.SealAllAsync(accumulator);
+        foreach (int partition in partitions)
+        {
+            while (accumulator.TryDrainBatch(new TopicPartition(Topic, partition), out ReadyBatch? batch))
+            {
+                CompleteAndReturn(accumulator, batch);
+            }
+        }
+    }
+
+    private static void CompleteAndReturn(RecordAccumulator accumulator, ReadyBatch batch)
+    {
+        accumulator.ReleaseBatchMemory(batch);
+        batch.CompleteSend(0, DateTimeOffset.UnixEpoch);
+        accumulator.OnBatchExitsPipeline(batch);
+        accumulator.ReturnReadyBatch(batch);
+    }
+
+    private static void SetArenaCapacity(ProducerOptions options, int arenaCapacity)
+    {
+        typeof(ProducerOptions).GetProperty(nameof(ProducerOptions.ArenaCapacity))!.SetValue(options, arenaCapacity);
+    }
+
+    private static ProducerOptions GetOptions(IKafkaProducer<string, string> producer)
+    {
+        FieldInfo field = producer.GetType().GetField("_options", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException($"Could not find _options on {producer.GetType()}");
+        return (ProducerOptions)field.GetValue(producer)!;
+    }
+}

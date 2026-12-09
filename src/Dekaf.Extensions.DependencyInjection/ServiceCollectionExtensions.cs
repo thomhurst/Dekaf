@@ -1188,6 +1188,11 @@ internal static partial class DekafOptionsBinding
             builder.WithBufferMemory(options.BufferMemory);
         }
 
+        if (options.MaxBufferedRecords > 0)
+        {
+            builder.WithMaxBufferedRecords(options.MaxBufferedRecords);
+        }
+
         builder.WithBufferMemoryAllocationStrategy(options.BufferMemoryAllocationStrategy);
         if (options.EnableIdempotence || options.IsMaxInFlightRequestsPerConnectionConfigured)
         {
@@ -1817,6 +1822,16 @@ internal static class DekafConfigurationBinding
         if (TryGetValue<ulong>(configuration, nameof(ProducerOptions.BufferMemory), out ulong bufferMemory))
         {
             builder.WithBufferMemory(bufferMemory);
+        }
+
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.MaxBufferedRecords), out int maxBufferedRecords))
+        {
+            // 0 means no limit, as on ProducerOptions; the builder only accepts a positive limit.
+            ArgumentOutOfRangeException.ThrowIfNegative(maxBufferedRecords, nameof(ProducerOptions.MaxBufferedRecords));
+            if (maxBufferedRecords > 0)
+            {
+                builder.WithMaxBufferedRecords(maxBufferedRecords);
+            }
         }
 
         if (TryGetValue<int>(configuration, nameof(ProducerOptions.MaxInFlightRequestsPerConnection), out int maxInFlight))
