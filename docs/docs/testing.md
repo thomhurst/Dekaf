@@ -315,7 +315,32 @@ var cluster = new InMemoryKafkaCluster(new InMemoryKafkaClusterOptions
 
 The cluster calls `IPartitioner.Partition` only. It does not simulate producer batches or call batch callbacks. Configured `DefaultPartitioner` and `StickyPartitioner` instances can hash nonempty keys, but a record that needs their sticky selection throws `NotSupportedException`: null or empty keys, or any key when `ignoreKeys: true`. An explicit record partition bypasses the partitioner. Use a real broker to test sticky batch placement.
 
-## Admin and offsets
+## Rejected records
+
+The in-memory producer rejects the records that the real producer or a broker rejects, and does not store them:
+
+- A record that needs a produce request above `InMemoryProducerOptions.MaxRequestSize` (1048576 bytes by default, as `ProducerOptions.MaxRequestSize`) fails with `ProduceException` and `ErrorCode.MessageTooLarge`. The size includes the request overhead, which depends on the topic name and the transactional ID.
+- A record whose batch is larger than the topic's `max.message.bytes` (1048588 bytes by default) also fails with `MessageTooLarge`. To produce larger records, raise both limits.
+- A record without a key fails with `KafkaException` and `ErrorCode.InvalidRecord` when the topic's `cleanup.policy` contains `compact`. An empty key is a key.
+
+```csharp
+var cluster = new InMemoryKafkaCluster();
+cluster.CreateTopic("customers", configs: new Dictionary<string, string> { ["cleanup.policy"] = "compact" });
+await using var producer = new InMemoryProducer<string, string>(
+    cluster,
+    new InMemoryProducerOptions { MaxRequestSize = 64 * 1024 });
+```
+
+Sizes are those of an uncompressed batch with one record, because the cluster does not compress or batch records.
+The real producer sends several records in one batch, and the broker rejects the whole batch; in-memory only the
+invalid record fails. `FireAsync` reports the failure to its delivery handler, and `ProduceAllAsync` throws it after
+sending the other records. In a transaction, the failure makes the transaction abortable. A record that the broker
+rejects still adds its partition to the transaction, so the abort writes a marker there. A dead-letter record that the
+dead-letter topic rejects is not written, and the acknowledgement still succeeds.
+
+With `AddDekafInMemory()`, register `InMemoryProducerOptions` to set the limit. The producer builder's
+`WithMaxRequestSize` is not used.
+
 
 `InMemoryAdminClient` supports common unit-test operations such as creating, deleting, listing, and describing topics, altering/listing group offsets, deleting records, creating partitions, and listing offsets.
 
@@ -386,8 +411,7 @@ var cluster = new InMemoryKafkaCluster(new InMemoryKafkaClusterOptions
 ```
 
 A level outside the supported range, a lower level with `FeatureUpgradeType.Upgrade`, and a higher level with a downgrade type fail with `ErrorCode.InvalidUpdateVersion`. If one update of a call fails, none is applied. Level 0 removes the feature from `FinalizedFeatures`. Kafka's additional rules for `metadata.version`, `kraft.version` and dependencies between features are not modeled.
-
-Group configuration models only `share.isolation.level` (`read_committed` or `read_uncommitted`, defaulting to `read_uncommitted`); other group settings are ignored. Broker configuration is not modeled: `DescribeConfigsAsync` returns no entries for a broker and mutations are accepted as no-ops. Of the topic overrides, `message.timestamp.type` and `errors.deadletterqueue.group.enable` change how the cluster behaves; others, such as retention and compaction settings, are only stored. With `message.timestamp.type=LogAppendTime`, records get the time of the append instead of the producer's timestamp. Changing the setting affects only new records. ACL and SCRAM APIs also remain no-ops or return empty results.
+Group configuration models only `share.isolation.level` (`read_committed` or `read_uncommitted`, defaulting to `read_uncommitted`); other group settings are ignored. Broker configuration is not modeled: `DescribeConfigsAsync` returns no entries for a broker and mutations are accepted as no-ops. Of the topic overrides, `message.timestamp.type`, `errors.deadletterqueue.group.enable`, `cleanup.policy` and `max.message.bytes` change how the cluster behaves ([Rejected records](#rejected-records)); others, such as retention settings, are only stored. Records are never compacted or deleted. With `message.timestamp.type=LogAppendTime`, records get the time of the append instead of the producer's timestamp. Changing the setting affects only new records. ACL and SCRAM APIs also remain no-ops or return empty results.
 
 `ListOffsetsAsync` on the admin client, and `QueryWatermarkOffsetsAsync` and `SeekToTailAsync` on the consumer, throw `KafkaException` with `ErrorCode.LeaderNotAvailable` for a missing topic or partition, as the real clients do. They never create the topic, even when `AutoCreateTopics` is `true`.
 

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using Dekaf.Admin;
 using Dekaf.Consumer;
@@ -504,8 +505,10 @@ public sealed partial class InMemoryKafkaCluster
         bool isKeyNull,
         byte[] value,
         bool isValueNull,
-        IReadOnlyList<Header>? headers,
+        Header[]? headers,
         DateTimeOffset timestamp,
+        string? transactionalId,
+        int maxRequestSize,
         CancellationToken cancellationToken,
         KafkaFaultOperation faultOperation = KafkaFaultOperation.Produce,
         InMemoryTransactionMarker? transactionMarker = null)
@@ -532,6 +535,8 @@ public sealed partial class InMemoryKafkaCluster
                 if (state is not null)
                 {
                     int selectedPartition = SelectPartition(state, partition, key, isKeyNull);
+                    ThrowIfRequestTooLarge(
+                        topic, selectedPartition, key, isKeyNull, value, isValueNull, headers, transactionalId, maxRequestSize);
                     metadata = AppendRecordUnderLock(
                         topic,
                         state,
@@ -568,6 +573,8 @@ public sealed partial class InMemoryKafkaCluster
             isValueNull,
             headers,
             timestamp,
+            transactionalId,
+            maxRequestSize,
             faultOperation,
             transactionMarker,
             latency,
@@ -582,8 +589,10 @@ public sealed partial class InMemoryKafkaCluster
         bool isKeyNull,
         byte[] value,
         bool isValueNull,
-        IReadOnlyList<Header>? headers,
+        Header[]? headers,
         DateTimeOffset timestamp,
+        string? transactionalId,
+        int maxRequestSize,
         KafkaFaultOperation faultOperation,
         InMemoryTransactionMarker? transactionMarker,
         TimeSpan latency,
@@ -613,6 +622,8 @@ public sealed partial class InMemoryKafkaCluster
             }
 
             selectedPartition = SelectPartition(selectedTopic, partition, key, isKeyNull);
+            ThrowIfRequestTooLarge(
+                topic, selectedPartition, key, isKeyNull, value, isValueNull, headers, transactionalId, maxRequestSize);
         }
 
         await FaultPlan.ApplyAsync(
@@ -662,7 +673,7 @@ public sealed partial class InMemoryKafkaCluster
         bool isKeyNull,
         byte[] value,
         bool isValueNull,
-        IReadOnlyList<Header>? headers,
+        Header[]? headers,
         DateTimeOffset timestamp,
         InMemoryTransactionMarker? transactionMarker,
         out TaskCompletionSource signal)
@@ -679,19 +690,10 @@ public sealed partial class InMemoryKafkaCluster
                 "The in-memory transaction completed while the produce operation was paused.");
         }
 
-        long offset = partitionState.HighWatermark;
-        TimestampType timestampType = state.TimestampType;
-        if (timestampType == TimestampType.LogAppendTime)
-        {
-            // Kafka stores append times in whole milliseconds, and the metadata reports the stored time.
-            timestamp = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-        }
-
-        long timestampMs = timestamp.ToUnixTimeMilliseconds();
-        InMemoryPartitionTransaction? partitionTransaction = null;
         if (transactionMarker is not null)
         {
-            partitionTransaction = partitionState.JoinTransaction(transactionMarker, offset, timestampMs);
+            // The broker adds the partition to the transaction before it validates the record, so a rejected
+            // record also gets a marker when the transaction ends.
             JoinTransactionUnderLock(transactionMarker, new TopicPartition(topic, selectedPartition));
             if (!_transactionPartitions.TryGetValue(transactionMarker, out HashSet<PartitionState>? transactionPartitions))
             {
@@ -701,6 +703,25 @@ public sealed partial class InMemoryKafkaCluster
 
             transactionPartitions.Add(partitionState);
         }
+
+        ErrorCode recordError = ValidateRecord(state, key, isKeyNull, value, isValueNull, headers);
+        if (recordError != ErrorCode.None)
+        {
+            throw CreateRejectedRecordException(recordError, topic, selectedPartition);
+        }
+
+        long offset = partitionState.HighWatermark;
+        TimestampType timestampType = state.TimestampType;
+        if (timestampType == TimestampType.LogAppendTime)
+        {
+            // Kafka stores append times in whole milliseconds, and the metadata reports the stored time.
+            timestamp = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        }
+
+        long timestampMs = timestamp.ToUnixTimeMilliseconds();
+        InMemoryPartitionTransaction? partitionTransaction = transactionMarker is null
+            ? null
+            : partitionState.JoinTransaction(transactionMarker, offset, timestampMs);
 
         var record = new InMemoryRecord
         {
@@ -2534,6 +2555,14 @@ public sealed partial class InMemoryKafkaCluster
             Configs.TryGetValue("message.timestamp.type", out string? type) && type == nameof(TimestampType.LogAppendTime)
                 ? TimestampType.LogAppendTime
                 : TimestampType.CreateTime;
+        public bool IsCompacted =>
+            Configs.TryGetValue("cleanup.policy", out string? policies) &&
+            policies.Split(',', StringSplitOptions.TrimEntries).Contains("compact", StringComparer.OrdinalIgnoreCase);
+        public int MaxMessageBytes =>
+            Configs.TryGetValue("max.message.bytes", out string? value) &&
+            int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int maxMessageBytes)
+                ? maxMessageBytes
+                : DefaultMaxMessageBytes;
         public List<PartitionState> Partitions
         {
             get;

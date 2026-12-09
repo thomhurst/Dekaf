@@ -149,6 +149,8 @@ Dekaf.Testing.InMemoryShareConsumerOptions.AcknowledgementMode.get -> Dekaf.Shar
 Dekaf.Testing.InMemoryShareConsumerOptions.AcknowledgementMode.init -> void
 Dekaf.Testing.InMemoryProducerOptions
 Dekaf.Testing.InMemoryProducerOptions.InMemoryProducerOptions() -> void
+Dekaf.Testing.InMemoryProducerOptions.MaxRequestSize.get -> int
+Dekaf.Testing.InMemoryProducerOptions.MaxRequestSize.init -> void
 Dekaf.Testing.InMemoryProducerOptions.TransactionalId.get -> string?
 Dekaf.Testing.InMemoryProducerOptions.TransactionalId.init -> void
 Dekaf.Testing.InMemoryProducer<TKey, TValue>.InMemoryProducer(Dekaf.Testing.InMemoryKafkaCluster! cluster, Dekaf.Testing.InMemoryProducerOptions? options) -> void

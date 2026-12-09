@@ -6946,7 +6946,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowIfRecordExceedsMaxRequestSizeSlow(
+    internal static void ThrowIfRecordExceedsMaxRequestSizeSlow(
         string topic,
         int partition,
         bool keyIsNull,
