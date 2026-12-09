@@ -604,10 +604,6 @@ public sealed partial class InMemoryAdminClient :
             int[]? replicas = reassignment is { HasValue: true, Value.TargetReplicas: { Count: > 0 } targets }
                 ? targets.ToArray()
                 : null;
-            foreach (int replica in replicas ?? [])
-            {
-                ArgumentOutOfRangeException.ThrowIfNegative(replica);
-            }
 
             reassignmentList.Add((topicPartition, replicas));
         }

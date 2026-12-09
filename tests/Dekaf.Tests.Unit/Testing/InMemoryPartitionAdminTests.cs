@@ -64,6 +64,8 @@ public sealed class InMemoryPartitionAdminTests
             ErrorCode.InvalidReplicaAssignment, s_first, (s_first, NewPartitionReassignment.ToReplicas(0, 99)));
         await AssertReassignmentFailsAsync(
             ErrorCode.InvalidReplicaAssignment, s_first, (s_first, NewPartitionReassignment.ToReplicas(0, 0)));
+        await AssertReassignmentFailsAsync(
+            ErrorCode.InvalidReplicaAssignment, s_first, (s_first, NewPartitionReassignment.ToReplicas(-1)));
     }
 
     [Test]

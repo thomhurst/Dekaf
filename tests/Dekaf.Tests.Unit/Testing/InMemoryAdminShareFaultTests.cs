@@ -540,7 +540,7 @@ public sealed class InMemoryAdminShareFaultTests
                 new Dictionary<TopicPartition, Optional<NewPartitionReassignment>>
                 {
                     [new("orders", 0)] = NewPartitionReassignment.ToReplicas(0),
-                    [new("payments", 0)] = NewPartitionReassignment.ToReplicas(-1)
+                    [new("payments", -1)] = NewPartitionReassignment.ToReplicas(0)
                 }).AsTask());
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(1);
 
