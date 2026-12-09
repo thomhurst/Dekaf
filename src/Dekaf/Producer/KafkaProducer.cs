@@ -602,6 +602,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // hands the caller nothing to dispose.
         ExponentialRetryBackoff.Validate(options.RetryBackoffMs, options.RetryBackoffMaxMs);
         ProducerOptions.ValidateRetries(options.EnableIdempotence, options.Retries);
+        ProducerOptions.ValidateResponseTimeout(options.ResponseTimeoutMs);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MetadataMaxIdleMs);
         TimeSpan metadataMaxAge = ConnectionOptionValidation.MetadataMaxAgeFromMilliseconds(
             options.MetadataMaxAgeMs,
@@ -709,6 +710,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     {
         ExponentialRetryBackoff.Validate(options.RetryBackoffMs, options.RetryBackoffMaxMs);
         ProducerOptions.ValidateRetries(options.EnableIdempotence, options.Retries);
+        ProducerOptions.ValidateResponseTimeout(options.ResponseTimeoutMs);
         _options = options;
         _compressionCodecs = compressionCodecs;
         _addPartitionsToTransaction = addPartitionsToTransaction ?? AddPartitionsToTransactionAsync;

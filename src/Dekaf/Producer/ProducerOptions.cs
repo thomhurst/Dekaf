@@ -103,7 +103,8 @@ public sealed class ProducerOptions
     /// Response timeout in milliseconds: how long the producer waits for a broker response on a
     /// connection before it abandons the request, closes the connection, and retries the batch.
     /// Equivalent to librdkafka's <c>socket.timeout.ms</c>.
-    /// Default is <see langword="null"/>, which uses <see cref="RequestTimeoutMs"/>.
+    /// Default is <see langword="null"/>, which uses <see cref="RequestTimeoutMs"/>. When set, it must be
+    /// at least 1; the producer constructor rejects zero and negative values.
     /// Set it below <see cref="RequestTimeoutMs"/> to detect an unresponsive broker sooner without
     /// shortening the replication wait the broker is asked for. Timed-out batches are retried until
     /// <see cref="DeliveryTimeoutMs"/> expires or <see cref="Retries"/> is exhausted.
@@ -940,6 +941,14 @@ public sealed class ProducerOptions
         if (enableIdempotence && retries < 1)
         {
             throw new InvalidOperationException("Retries must be at least 1 when idempotence is enabled. Idempotence relies on retries to deliver each batch exactly once; disable idempotence to send without retries.");
+        }
+    }
+
+    internal static void ValidateResponseTimeout(int? responseTimeoutMs)
+    {
+        if (responseTimeoutMs is int value)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value, nameof(ResponseTimeoutMs));
         }
     }
 

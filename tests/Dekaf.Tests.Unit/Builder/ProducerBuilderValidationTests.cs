@@ -743,6 +743,25 @@ public class ProducerBuilderValidationTests
     }
 
     [Test]
+    [Arguments(0)]
+    [Arguments(-1)]
+    [Arguments(-2)]
+    public async Task Constructor_WithNonPositiveResponseTimeout_ThrowsArgumentOutOfRangeException(int responseTimeoutMs)
+    {
+        var options = new Dekaf.Producer.ProducerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            ResponseTimeoutMs = responseTimeoutMs
+        };
+
+        Func<KafkaProducer<string, string>> act = () => new Dekaf.Producer.KafkaProducer<string, string>(
+            options, Dekaf.Serialization.Serializers.String, Dekaf.Serialization.Serializers.String);
+
+        await Assert.That(act).Throws<ArgumentOutOfRangeException>()
+            .And.HasMessageContaining("ResponseTimeoutMs");
+    }
+
+    [Test]
     public async Task Build_WithIdempotenceDisabledAndZeroRetries_Succeeds()
     {
         await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
