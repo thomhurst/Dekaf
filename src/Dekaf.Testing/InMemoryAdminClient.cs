@@ -1253,52 +1253,6 @@ public sealed partial class InMemoryAdminClient :
         _cluster.AlterClientQuotas(materialized);
     }
 
-    public async ValueTask<ForceTerminateTransactionResultInfo> ForceTerminateTransactionAsync(
-        string transactionalId,
-        ForceTerminateTransactionOptions? options = null,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(transactionalId);
-        if (options?.TimeoutMs is { } timeoutMs)
-        {
-            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(timeoutMs);
-        }
-
-        cancellationToken.ThrowIfCancellationRequested();
-        ThrowIfDisposed();
-        await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
-
-        return new ForceTerminateTransactionResultInfo
-        {
-            TransactionalId = transactionalId,
-            ErrorCode = ErrorCode.TransactionalIdNotFound
-        };
-    }
-
-    public async ValueTask<AbortTransactionResultInfo> AbortTransactionAsync(
-        AbortTransactionSpec transaction,
-        AbortTransactionOptions? options = null,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(transaction);
-        cancellationToken.ThrowIfCancellationRequested();
-        ThrowIfDisposed();
-        ValidateTopicPartition(transaction.TopicPartition);
-        await ApplyAdminFaultAsync(
-            cancellationToken,
-            transaction.TopicPartition.Topic,
-            transaction.TopicPartition.Partition).ConfigureAwait(false);
-
-        return new AbortTransactionResultInfo
-        {
-            TopicPartition = transaction.TopicPartition,
-            ProducerId = transaction.ProducerId,
-            ProducerEpoch = transaction.ProducerEpoch,
-            CoordinatorEpoch = transaction.CoordinatorEpoch,
-            ErrorCode = ErrorCode.None
-        };
-    }
-
     public async ValueTask<IReadOnlyDictionary<int, IReadOnlyDictionary<string, LogDirDescription>>> DescribeLogDirsAsync(
         IEnumerable<int> brokerIds,
         IEnumerable<TopicPartition>? partitions = null,

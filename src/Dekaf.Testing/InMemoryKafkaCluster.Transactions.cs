@@ -292,6 +292,38 @@ public sealed partial class InMemoryKafkaCluster
         }
     }
 
+    /// <summary>
+    /// Ends the open transaction of a producer on one partition. The coordinator does not notice: the transaction
+    /// stays open on its other partitions. Returns null when the partition does not exist.
+    /// </summary>
+    internal ErrorCode? AbortPartitionTransaction(AbortTransactionSpec transaction)
+    {
+        TaskCompletionSource signal;
+        lock (_gate)
+        {
+            TopicPartition topicPartition = transaction.TopicPartition;
+            if (!_topics.TryGetValue(topicPartition.Topic, out TopicState? topic) ||
+                (uint)topicPartition.Partition >= (uint)topic.Partitions.Count)
+            {
+                return null;
+            }
+
+            ErrorCode error = topic.Partitions[topicPartition.Partition].AbortTransaction(
+                transaction.ProducerId,
+                transaction.ProducerEpoch,
+                transaction.CoordinatorEpoch);
+            if (error != ErrorCode.None)
+            {
+                return error;
+            }
+
+            signal = _recordsChanged;
+        }
+
+        signal.TrySetResult();
+        return ErrorCode.None;
+    }
+
     private static bool IsFencedUnderLock(InMemoryTransactionMarker transactionMarker)
     {
         return !ReferenceEquals(transactionMarker.Session, transactionMarker.TransactionalId.CurrentSession);
@@ -313,10 +345,11 @@ public sealed partial class InMemoryKafkaCluster
     // error. The abort that follows reports the fence.
     private static void ThrowIfProduceFencedUnderLock(
         InMemoryTransactionMarker transactionMarker,
+        PartitionState partitionState,
         string topic,
         int partition)
     {
-        if (!IsFencedUnderLock(transactionMarker))
+        if (!IsFencedUnderLock(transactionMarker) && !partitionState.IsFenced(transactionMarker.Session))
         {
             return;
         }
@@ -400,14 +433,14 @@ public sealed partial class InMemoryKafkaCluster
             : InMemoryTransactionState.Aborted;
 
         InMemoryTransactionalId transactionalId = transactionMarker.TransactionalId;
-        if (_transactionPartitions.Remove(transactionMarker, out List<PartitionState>? transactionPartitions))
+        if (_transactionPartitions.Remove(transactionMarker, out HashSet<PartitionState>? transactionPartitions))
         {
             // The control records carry the epoch that the end of the transaction starts.
             long producerId = transactionalId.CurrentSession.ProducerId;
             short producerEpoch = (short)(transactionalId.CurrentSession.ProducerEpoch + 1);
             foreach (PartitionState partition in transactionPartitions)
             {
-                partition.CompleteTransaction(transactionMarker, producerId, producerEpoch);
+                partition.CompleteTransaction(transactionMarker, producerId, producerEpoch, committed);
             }
         }
 

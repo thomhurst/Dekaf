@@ -37,7 +37,7 @@ public sealed partial class InMemoryKafkaCluster
     private readonly Dictionary<string, Dictionary<TopicPartition, Dictionary<long, ShareRecordState>>> _shareRecords = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Exception> _produceFailures = new(StringComparer.Ordinal);
     private readonly Dictionary<object, IInMemoryPreparedTransaction> _preparedTransactions = [];
-    private readonly Dictionary<InMemoryTransactionMarker, List<PartitionState>> _transactionPartitions = [];
+    private readonly Dictionary<InMemoryTransactionMarker, HashSet<PartitionState>> _transactionPartitions = [];
     private readonly InMemoryKafkaClusterOptions _options;
     private TaskCompletionSource _recordsChanged = NewRecordsChangedSource();
     private long _topologyVersion;
@@ -667,9 +667,10 @@ public sealed partial class InMemoryKafkaCluster
         InMemoryTransactionMarker? transactionMarker,
         out TaskCompletionSource signal)
     {
+        PartitionState partitionState = state.Partitions[selectedPartition];
         if (transactionMarker is not null)
         {
-            ThrowIfProduceFencedUnderLock(transactionMarker, topic, selectedPartition);
+            ThrowIfProduceFencedUnderLock(transactionMarker, partitionState, topic, selectedPartition);
         }
 
         if (transactionMarker is { State: not InMemoryTransactionState.Ongoing })
@@ -678,7 +679,6 @@ public sealed partial class InMemoryKafkaCluster
                 "The in-memory transaction completed while the produce operation was paused.");
         }
 
-        PartitionState partitionState = state.Partitions[selectedPartition];
         long offset = partitionState.HighWatermark;
         TimestampType timestampType = state.TimestampType;
         if (timestampType == TimestampType.LogAppendTime)
@@ -688,6 +688,19 @@ public sealed partial class InMemoryKafkaCluster
         }
 
         long timestampMs = timestamp.ToUnixTimeMilliseconds();
+        InMemoryPartitionTransaction? partitionTransaction = null;
+        if (transactionMarker is not null)
+        {
+            partitionTransaction = partitionState.JoinTransaction(transactionMarker, offset, timestampMs);
+            JoinTransactionUnderLock(transactionMarker, new TopicPartition(topic, selectedPartition));
+            if (!_transactionPartitions.TryGetValue(transactionMarker, out HashSet<PartitionState>? transactionPartitions))
+            {
+                transactionPartitions = [];
+                _transactionPartitions.Add(transactionMarker, transactionPartitions);
+            }
+
+            transactionPartitions.Add(partitionState);
+        }
 
         var record = new InMemoryRecord
         {
@@ -701,28 +714,10 @@ public sealed partial class InMemoryKafkaCluster
             Headers = CopyHeaders(headers),
             TimestampMs = timestampMs,
             TimestampType = timestampType,
-            Transaction = transactionMarker
+            Transaction = partitionTransaction
         };
 
         partitionState.Append(record);
-        if (transactionMarker is not null)
-        {
-            partitionState.RecordTransactionalAppend(transactionMarker.Session, offset, timestampMs);
-        }
-
-        if (transactionMarker is not null &&
-            partitionState.RegisterTransaction(transactionMarker, offset))
-        {
-            JoinTransactionUnderLock(transactionMarker, new TopicPartition(topic, selectedPartition));
-            if (!_transactionPartitions.TryGetValue(transactionMarker, out List<PartitionState>? transactionPartitions))
-            {
-                transactionPartitions = [];
-                _transactionPartitions.Add(transactionMarker, transactionPartitions);
-            }
-
-            transactionPartitions.Add(partitionState);
-        }
-
         signal = _recordsChanged;
         return new RecordMetadata
         {
@@ -2077,8 +2072,7 @@ public sealed partial class InMemoryKafkaCluster
 
     private static bool IsRecordVisibleUnderLock(InMemoryRecord record)
     {
-        return record.Transaction is not { } transaction ||
-        transaction.State == InMemoryTransactionState.Committed;
+        return record.Transaction is not { IsCommitted: false };
     }
 
     private FatalTransactionException? ValidateConsumerGroupMetadataUnderLock(
@@ -2552,7 +2546,7 @@ public sealed partial class InMemoryKafkaCluster
 
     private sealed class PartitionState
     {
-        private readonly Dictionary<InMemoryTransactionMarker, long> _transactionOffsets = [];
+        private readonly Dictionary<InMemoryTransactionMarker, InMemoryPartitionTransaction> _openTransactions = [];
         private Dictionary<long, TransactionalProducerState>? _transactionalProducers;
 
         public List<InMemoryRecord> Records
@@ -2582,17 +2576,6 @@ public sealed partial class InMemoryKafkaCluster
             HighWatermark = record.Offset + 1;
         }
 
-        public bool RegisterTransaction(InMemoryTransactionMarker transaction, long offset)
-        {
-            if (!_transactionOffsets.TryAdd(transaction, offset))
-            {
-                return false;
-            }
-
-            FirstUnstableOffset = Math.Min(FirstUnstableOffset, offset);
-            return true;
-        }
-
         /// <summary>The producers that wrote transactional records, as DescribeProducers reports them.</summary>
         public ActiveProducerDescription[] DescribeTransactionalProducers()
         {
@@ -2619,57 +2602,154 @@ public sealed partial class InMemoryKafkaCluster
             return producers;
         }
 
-        public void RecordTransactionalAppend(InMemoryProducerSession session, long offset, long timestampMs)
+        /// <summary>
+        /// Adds a record to the transaction. The first record, also the first one after
+        /// <see cref="AbortTransaction"/>, opens the transaction on this partition.
+        /// </summary>
+        public InMemoryPartitionTransaction JoinTransaction(
+            InMemoryTransactionMarker transaction,
+            long offset,
+            long timestampMs)
         {
-            _transactionalProducers ??= [];
-            if (!_transactionalProducers.TryGetValue(session.ProducerId, out TransactionalProducerState? producer))
+            InMemoryProducerSession session = transaction.Session;
+            if (!_openTransactions.TryGetValue(transaction, out InMemoryPartitionTransaction? openTransaction))
             {
-                producer = new TransactionalProducerState();
-                _transactionalProducers.Add(session.ProducerId, producer);
+                openTransaction = new InMemoryPartitionTransaction(session.ProducerId, offset);
+                _openTransactions.Add(transaction, openTransaction);
+                FirstUnstableOffset = Math.Min(FirstUnstableOffset, offset);
             }
 
+            TransactionalProducerState producer = GetOrAddTransactionalProducer(session.ProducerId);
             producer.ProducerEpoch = session.ProducerEpoch;
             producer.LastSequence++;
             producer.LastTimestampMs = timestampMs;
-            if (producer.TransactionStartOffset < 0)
-            {
-                producer.TransactionStartOffset = offset;
-            }
+            producer.TransactionStartOffset = openTransaction.StartOffset;
+            return openTransaction;
         }
 
-        public void CompleteTransaction(InMemoryTransactionMarker transaction, long producerId, short producerEpoch)
+        /// <summary>Returns true when a marker on this partition used a newer epoch than the producer has.</summary>
+        public bool IsFenced(InMemoryProducerSession session)
         {
-            if (!_transactionOffsets.Remove(transaction, out long offset))
+            return _transactionalProducers is not null &&
+                   _transactionalProducers.TryGetValue(session.ProducerId, out TransactionalProducerState? producer) &&
+                   producer.ProducerEpoch > session.ProducerEpoch;
+        }
+
+        /// <summary>Writes the marker of the transaction coordinator, whose epoch is always 0.</summary>
+        public void CompleteTransaction(
+            InMemoryTransactionMarker transaction,
+            long producerId,
+            short producerEpoch,
+            bool committed)
+        {
+            if (ValidateMarker(producerId, producerEpoch, coordinatorEpoch: 0) != ErrorCode.None)
             {
                 return;
             }
 
+            // There is no open transaction when the admin client aborted it. The partition still gets the marker.
+            _openTransactions.Remove(transaction, out InMemoryPartitionTransaction? openTransaction);
+            AppendMarker(openTransaction, producerId, producerEpoch, coordinatorEpoch: 0, committed);
+        }
+
+        /// <summary>
+        /// Writes an abort marker for the admin client. Like a broker, this does not require an open transaction
+        /// or a known producer.
+        /// </summary>
+        public ErrorCode AbortTransaction(long producerId, short producerEpoch, int coordinatorEpoch)
+        {
+            ErrorCode error = ValidateMarker(producerId, producerEpoch, coordinatorEpoch);
+            if (error != ErrorCode.None)
+            {
+                return error;
+            }
+
+            InMemoryPartitionTransaction? aborted = null;
+            foreach ((InMemoryTransactionMarker transaction, InMemoryPartitionTransaction candidate) in _openTransactions)
+            {
+                if (candidate.ProducerId == producerId)
+                {
+                    aborted = candidate;
+                    _openTransactions.Remove(transaction);
+                    break;
+                }
+            }
+
+            AppendMarker(aborted, producerId, producerEpoch, coordinatorEpoch, committed: false);
+            return ErrorCode.None;
+        }
+
+        private ErrorCode ValidateMarker(long producerId, short producerEpoch, int coordinatorEpoch)
+        {
+            if (producerId < 0 || producerEpoch < 0)
+            {
+                return ErrorCode.UnknownServerError;
+            }
+
+            TransactionalProducerState? producer = _transactionalProducers?.GetValueOrDefault(producerId);
+            if (producerEpoch < producer?.ProducerEpoch)
+            {
+                return ErrorCode.InvalidProducerEpoch;
+            }
+
+            // The coordinator epoch is -1 until the producer gets its first marker.
+            return coordinatorEpoch < (producer?.CoordinatorEpoch ?? -1)
+                ? ErrorCode.TransactionCoordinatorFenced
+                : ErrorCode.None;
+        }
+
+        private void AppendMarker(
+            InMemoryPartitionTransaction? transaction,
+            long producerId,
+            short producerEpoch,
+            int coordinatorEpoch,
+            bool committed)
+        {
             long completedMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            if (_transactionalProducers is not null &&
-                _transactionalProducers.TryGetValue(producerId, out TransactionalProducerState? producer))
+            TransactionalProducerState producer = GetOrAddTransactionalProducer(producerId);
+            if (producerEpoch > producer.ProducerEpoch)
             {
                 producer.ProducerEpoch = producerEpoch;
                 producer.LastSequence = -1;
-                producer.LastTimestampMs = completedMs;
-                producer.CoordinatorEpoch = 0;
-                producer.TransactionStartOffset = -1;
             }
+
+            producer.LastTimestampMs = completedMs;
+            producer.CoordinatorEpoch = coordinatorEpoch;
+            producer.TransactionStartOffset = -1;
 
             // A broker appends one invisible COMMIT/ABORT control record per touched partition.
             // Reserve its offset without adding a user record to the in-memory log. Timestamp lookups
             // can still return it.
             ControlRecords.Add(new OffsetAndTimestamp(HighWatermark, completedMs));
             HighWatermark++;
-            if (offset != FirstUnstableOffset)
+            if (transaction is null)
+            {
+                return;
+            }
+
+            transaction.IsCommitted = committed;
+            if (transaction.StartOffset != FirstUnstableOffset)
             {
                 return;
             }
 
             FirstUnstableOffset = long.MaxValue;
-            foreach (long remainingOffset in _transactionOffsets.Values)
+            foreach (InMemoryPartitionTransaction remaining in _openTransactions.Values)
             {
-                FirstUnstableOffset = Math.Min(FirstUnstableOffset, remainingOffset);
+                FirstUnstableOffset = Math.Min(FirstUnstableOffset, remaining.StartOffset);
             }
+        }
+
+        private TransactionalProducerState GetOrAddTransactionalProducer(long producerId)
+        {
+            _transactionalProducers ??= [];
+            if (!_transactionalProducers.TryGetValue(producerId, out TransactionalProducerState? producer))
+            {
+                producer = new TransactionalProducerState();
+                _transactionalProducers.Add(producerId, producer);
+            }
+
+            return producer;
         }
     }
 
@@ -2678,7 +2758,7 @@ public sealed partial class InMemoryKafkaCluster
         public short ProducerEpoch
         {
             get; set;
-        }
+        } = -1;
         public int LastSequence
         {
             get; set;

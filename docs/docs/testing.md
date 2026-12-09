@@ -91,7 +91,7 @@ for example because it was cancelled or could not be serialized. Abort the trans
 ### Fencing
 
 A transactional ID belongs to one producer at a time. When a second producer with the same
-`TransactionalId` calls `InitTransactionsAsync()`, or the admin client calls `FenceProducersAsync`,
+`TransactionalId` calls `InitTransactionsAsync()`, or the admin client calls `FenceProducersAsync` or `ForceTerminateTransactionAsync`,
 the cluster aborts the open transaction of the first producer and discards its pending consumer offsets.
 The first producer then fails as it does against Kafka:
 
@@ -100,6 +100,20 @@ The first producer then fails as it does against Kafka:
 - `SendOffsetsToTransactionAsync` throws `FatalTransactionException` with `ErrorCode.InvalidProducerEpoch`.
 
 After a `FatalTransactionException`, close the producer and create a new one. Producers without a `TransactionalId` never fence each other.
+
+### Aborting a transaction on one partition
+
+`AbortTransactionAsync` on the admin client ends an open transaction on one partition, as it does against Kafka.
+Pass the producer ID, producer epoch and coordinator epoch that `DescribeProducersAsync` reports.
+
+- Consumers that read only committed records continue, and skip the aborted records.
+- The producer does not notice. The transaction stays open on its other partitions, and a later `CommitAsync` succeeds. It also commits the records that the producer wrote to the partition after the abort.
+- Every successful call adds a control record to the partition, also when you repeat it or the producer ID is unknown.
+- An older producer epoch returns `ErrorCode.InvalidProducerEpoch`, and an older coordinator epoch returns `ErrorCode.TransactionCoordinatorFenced`.
+- A missing topic or partition throws `KafkaException` with `ErrorCode.LeaderNotAvailable`.
+
+Do not pass newer epochs than `DescribeProducersAsync` reports. Kafka may then never finish the transaction
+(`PrepareCommit` or `PrepareAbort`), but the in-memory cluster reports it as complete.
 
 ### Describing transactions
 

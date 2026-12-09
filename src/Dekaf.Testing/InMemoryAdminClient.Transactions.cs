@@ -120,9 +120,7 @@ public sealed partial class InMemoryAdminClient
                 ErrorCode = ErrorCode.None,
                 // The real client fails the whole call when it finds no leader for a partition.
                 ActiveProducers = _cluster.DescribeTransactionalProducers(partition)
-                    ?? throw new KafkaException(
-                        ErrorCode.LeaderNotAvailable,
-                        $"No leader available for {partition.Topic}-{partition.Partition}")
+                    ?? throw InMemoryKafkaCluster.CreateNoLeaderException(partition)
             });
     }
 
@@ -144,6 +142,66 @@ public sealed partial class InMemoryAdminClient
             transactionalId => transactionalId,
             transactionalId => _cluster.FenceProducer(transactionalId, options.TimeoutMs),
             StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Fences the producer of one transactional ID and aborts its open transaction, as
+    /// <see cref="FenceProducersAsync"/> does.
+    /// </summary>
+    public async ValueTask<ForceTerminateTransactionResultInfo> ForceTerminateTransactionAsync(
+        string transactionalId,
+        ForceTerminateTransactionOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(transactionalId);
+        FenceProducersOptions? fenceOptions = null;
+        if (options?.TimeoutMs is { } timeoutMs)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(timeoutMs);
+            fenceOptions = new FenceProducersOptions { TimeoutMs = timeoutMs };
+        }
+
+        IReadOnlyDictionary<string, FenceProducersResultInfo> results = await FenceProducersAsync(
+            [transactionalId],
+            fenceOptions,
+            cancellationToken).ConfigureAwait(false);
+        FenceProducersResultInfo result = results[transactionalId];
+        return new ForceTerminateTransactionResultInfo
+        {
+            TransactionalId = result.TransactionalId,
+            ErrorCode = result.ErrorCode,
+            ProducerId = result.ProducerId,
+            ProducerEpoch = result.ProducerEpoch
+        };
+    }
+
+    /// <summary>
+    /// Aborts the open transaction of a producer on one partition. Use the values that
+    /// <see cref="DescribeProducersAsync"/> reports for the producer.
+    /// </summary>
+    public async ValueTask<AbortTransactionResultInfo> AbortTransactionAsync(
+        AbortTransactionSpec transaction,
+        AbortTransactionOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        cancellationToken.ThrowIfCancellationRequested();
+        ThrowIfDisposed();
+        ValidateTopicPartition(transaction.TopicPartition);
+        await ApplyAdminFaultAsync(
+            cancellationToken,
+            transaction.TopicPartition.Topic,
+            transaction.TopicPartition.Partition).ConfigureAwait(false);
+
+        return new AbortTransactionResultInfo
+        {
+            TopicPartition = transaction.TopicPartition,
+            ProducerId = transaction.ProducerId,
+            ProducerEpoch = transaction.ProducerEpoch,
+            CoordinatorEpoch = transaction.CoordinatorEpoch,
+            ErrorCode = _cluster.AbortPartitionTransaction(transaction)
+                ?? throw InMemoryKafkaCluster.CreateNoLeaderException(transaction.TopicPartition)
+        };
     }
 
     private static Regex? CreateTransactionalIdRegex(string? pattern)

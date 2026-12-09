@@ -49,7 +49,7 @@ public sealed record InMemoryRecord
     {
         get; init;
     }
-    internal InMemoryTransactionMarker? Transaction
+    internal InMemoryPartitionTransaction? Transaction
     {
         get; init;
     }
@@ -86,6 +86,29 @@ internal sealed class InMemoryTransactionMarker(InMemoryTransactionalId transact
     {
         get; set;
     } = InMemoryTransactionState.Ongoing;
+}
+
+/// <summary>
+/// The records that a transaction wrote to one partition. The admin client can abort a transaction on one partition
+/// only, so the partitions of a transaction can end differently. Guarded by the cluster lock.
+/// </summary>
+internal sealed class InMemoryPartitionTransaction(long producerId, long startOffset)
+{
+    public long ProducerId
+    {
+        get;
+    } = producerId;
+
+    public long StartOffset
+    {
+        get;
+    } = startOffset;
+
+    /// <summary>False while the transaction is open, and after an abort.</summary>
+    public bool IsCommitted
+    {
+        get; set;
+    }
 }
 
 internal enum InMemoryTransactionState : byte
