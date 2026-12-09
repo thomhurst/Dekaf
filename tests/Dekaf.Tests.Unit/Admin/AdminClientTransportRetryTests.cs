@@ -474,6 +474,7 @@ public sealed class AdminClientTransportRetryTests
     [Arguments(nameof(IAdminClient.CreateAclsAsync))]
     [Arguments(nameof(IAdminClient.DeleteConsumerGroupOffsetsAsync))]
     [Arguments(nameof(IAdminClient.ListConsumerGroupsAsync))]
+    [Arguments(nameof(IAdminClient.ListTopicsAsync))]
     public async Task PerCallTimeout_Zero_ThrowsApiTimeoutWithoutSending(string api)
     {
         (AdminClient admin, IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(FastRetryOptions());
@@ -496,6 +497,7 @@ public sealed class AdminClientTransportRetryTests
     [Arguments(nameof(IAdminClient.CreateAclsAsync))]
     [Arguments(nameof(IAdminClient.DeleteConsumerGroupOffsetsAsync))]
     [Arguments(nameof(IAdminClient.ListConsumerGroupsAsync))]
+    [Arguments(nameof(IAdminClient.ListTopicsAsync))]
     public async Task PerCallTimeout_Negative_IsRejected(string api)
     {
         (AdminClient admin, IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(FastRetryOptions());
@@ -611,6 +613,9 @@ public sealed class AdminClientTransportRetryTests
             case nameof(IAdminClient.ListConsumerGroupsAsync):
                 await admin.ListConsumerGroupsAsync(new ListConsumerGroupsOptions { TimeoutMs = timeoutMs });
                 break;
+            case nameof(IAdminClient.ListTopicsAsync):
+                await admin.ListTopicsAsync(new ListTopicsOptions { TimeoutMs = timeoutMs });
+                break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(api), api, null);
         }
@@ -719,6 +724,52 @@ public sealed class AdminClientTransportRetryTests
 
         await Assert.That(exception!.Configured)
             .IsEqualTo(TimeSpan.FromMilliseconds(new AlterConfigsOptions().TimeoutMs));
+    }
+
+    [Test]
+    public async Task ListTopicsAsync_InitializationNeverCompletes_EndsAtPerCallTimeout()
+    {
+        await using AdminClient admin = CreateAdminWithUnreachableBootstrap();
+
+        KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
+            await admin.ListTopicsAsync(new ListTopicsOptions { TimeoutMs = 200 }));
+
+        await Assert.That(exception!.TimeoutKind).IsEqualTo(TimeoutKind.Api);
+        await Assert.That(exception.Configured).IsEqualTo(TimeSpan.FromMilliseconds(200));
+    }
+
+    [Test]
+    public async Task ListTopicsAsync_TransportFailuresPastTimeout_EndsAtPerCallTimeout()
+    {
+        // The client is initialized, so the listing itself fails and is retried until the timeout.
+        (AdminClient admin, IKafkaConnection _) = AdminClientIdempotentRetryTests.CreateAdminWithConnection(
+            FastRetryOptions(),
+            static connection => new FailingUntilConnection(
+                connection, System.Diagnostics.Stopwatch.StartNew(), TimeSpan.MaxValue));
+        await using AdminClient disposeAdmin = admin;
+
+        KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
+            await admin.ListTopicsAsync(new ListTopicsOptions { TimeoutMs = 300 }));
+
+        await Assert.That(exception!.TimeoutKind).IsEqualTo(TimeoutKind.Api);
+        await Assert.That(exception.Configured).IsEqualTo(TimeSpan.FromMilliseconds(300));
+    }
+
+    [Test]
+    public async Task ListTopicsAsync_OptionsOmitted_UsesTheOptionsDefaultTimeout()
+    {
+        // The outage outlasts the default budget but not the 30 s default of ListTopicsOptions.
+        var outage = System.Diagnostics.Stopwatch.StartNew();
+        (AdminClient admin, IKafkaConnection _) = AdminClientIdempotentRetryTests.CreateAdminWithConnection(
+            FastRetryOptions(),
+            connection => new FailingUntilConnection(connection, outage, TimeSpan.FromMilliseconds(800)));
+        await using AdminClient disposeAdmin = admin;
+        SetDefaultApiTimeoutBudget(admin, 200);
+
+        IReadOnlyList<TopicListing> topics = await admin.ListTopicsAsync();
+
+        await Assert.That(topics).IsNotEmpty();
+        await Assert.That(outage.Elapsed).IsGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(800));
     }
 
     [Test]

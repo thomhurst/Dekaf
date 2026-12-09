@@ -1088,6 +1088,19 @@ public sealed class InMemoryKafkaClusterTests
     }
 
     [Test]
+    public async Task Admin_ListTopics_NegativeTimeout_ThrowsAndKeepsScriptedFault()
+    {
+        var cluster = new InMemoryKafkaCluster();
+        await using var admin = new InMemoryAdminClient(cluster);
+        cluster.FaultPlan.Fail(new KafkaFaultScope(KafkaFaultOperation.Admin), new InvalidOperationException("blocked"));
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+            await admin.ListTopicsAsync(new ListTopicsOptions { TimeoutMs = -1 }));
+
+        await Assert.That(cluster.FaultPlan.Count).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task Admin_DescribesAndDeletesTopicsByIdThroughInterface()
     {
         var cluster = new InMemoryKafkaCluster(new InMemoryKafkaClusterOptions { AutoCreateTopics = false });
