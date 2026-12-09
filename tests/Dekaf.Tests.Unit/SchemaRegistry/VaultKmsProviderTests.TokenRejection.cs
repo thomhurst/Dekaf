@@ -47,7 +47,9 @@ public partial class VaultKmsProviderTests
                 () => DecryptAsync(client));
 
             await Assert.That(exception!.StatusCode).IsEqualTo(HttpStatusCode.Forbidden);
-            await Assert.That(exception.ToString()).DoesNotContain("token-");
+            // Not ToString(): its stack trace has source paths, and a checkout path can contain "token-".
+            await Assert.That(exception.Message).DoesNotContain("token-");
+            await Assert.That(exception.InnerException).IsNull();
             await Assert.That(exception.ToString()).DoesNotContain(FakeVault.ErrorBody);
             await Assert.That(vault.Logins).IsEqualTo(call + 1);
             await Assert.That(vault.TransitRequests.Count).IsEqualTo(call * 2);

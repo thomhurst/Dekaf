@@ -6,6 +6,9 @@ namespace Dekaf.Testing;
 
 public sealed partial class InMemoryKafkaCluster
 {
+    // Clock for the issue and expiry times of delegation tokens.
+    internal TimeProvider DelegationTokenTimeProvider = TimeProvider.System;
+
     private readonly Dictionary<string, DelegationToken> _delegationTokens = new(StringComparer.Ordinal);
 
     internal void AddDelegationToken(DelegationToken token)
@@ -34,12 +37,20 @@ public sealed partial class InMemoryKafkaCluster
         {
             if (!_delegationTokens.TryGetValue(key, out DelegationToken? token))
             {
-                throw KafkaException.FromErrorCode(
-                    ErrorCode.DelegationTokenNotFound,
-                    "Delegation token was not found.");
+                throw DelegationTokenNotFound();
             }
 
-            DateTimeOffset expiry = DateTimeOffset.UtcNow + period;
+            // A broker still accepts the token in the millisecond in which it expires. Here it has
+            // expired at that time, so a call right after an expiry with TimeSpan.Zero always fails.
+            DateTimeOffset now = DelegationTokenTimeProvider.GetUtcNow();
+            if (token.ExpiryTimestamp <= now)
+            {
+                throw KafkaException.FromErrorCode(
+                    ErrorCode.DelegationTokenExpired,
+                    "Delegation token has expired.");
+            }
+
+            DateTimeOffset expiry = now + period;
             if (expiry > token.MaxTimestamp)
             {
                 expiry = token.MaxTimestamp;
@@ -48,6 +59,28 @@ public sealed partial class InMemoryKafkaCluster
             _delegationTokens[key] = CloneDelegationToken(token, expiry);
             return expiry;
         }
+    }
+
+    // A broker deletes the token when the request has no period, even if it has already expired.
+    internal DateTimeOffset DeleteDelegationToken(byte[] hmac)
+    {
+        string key = DelegationTokenKey(hmac);
+        lock (_gate)
+        {
+            if (!_delegationTokens.Remove(key))
+            {
+                throw DelegationTokenNotFound();
+            }
+
+            return DelegationTokenTimeProvider.GetUtcNow();
+        }
+    }
+
+    private static KafkaException DelegationTokenNotFound()
+    {
+        return KafkaException.FromErrorCode(
+            ErrorCode.DelegationTokenNotFound,
+            "Delegation token was not found.");
     }
 
     private static string DelegationTokenKey(byte[] hmac)

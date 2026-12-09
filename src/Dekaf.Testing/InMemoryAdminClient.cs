@@ -698,14 +698,12 @@ public sealed partial class InMemoryAdminClient :
     {
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        TimeSpan lifetime = ValidateDelegationTokenDuration(
-            maxLifetime,
-            nameof(maxLifetime),
-            s_defaultDelegationTokenLifetime);
+        ValidateDelegationTokenDuration(maxLifetime, nameof(maxLifetime));
+        TimeSpan lifetime = DelegationTokenDurationOrDefault(maxLifetime);
         DelegationTokenPrincipal[] renewerList = renewers?.ToArray() ?? [];
         await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
 
-        DateTimeOffset now = DateTimeOffset.UtcNow;
+        DateTimeOffset now = _cluster.DelegationTokenTimeProvider.GetUtcNow();
         DateTimeOffset maxTimestamp = now + lifetime;
         var token = new DelegationToken
         {
@@ -731,10 +729,8 @@ public sealed partial class InMemoryAdminClient :
         ArgumentNullException.ThrowIfNull(hmac);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        TimeSpan period = ValidateDelegationTokenDuration(
-            renewPeriod,
-            nameof(renewPeriod),
-            s_defaultDelegationTokenLifetime);
+        ValidateDelegationTokenDuration(renewPeriod, nameof(renewPeriod));
+        TimeSpan period = DelegationTokenDurationOrDefault(renewPeriod);
         await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
 
         return _cluster.UpdateDelegationTokenExpiry(hmac, period);
@@ -748,13 +744,12 @@ public sealed partial class InMemoryAdminClient :
         ArgumentNullException.ThrowIfNull(hmac);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        TimeSpan period = ValidateDelegationTokenDuration(
-            expiryTimePeriod,
-            nameof(expiryTimePeriod),
-            TimeSpan.Zero);
+        ValidateDelegationTokenDuration(expiryTimePeriod, nameof(expiryTimePeriod));
         await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
 
-        return _cluster.UpdateDelegationTokenExpiry(hmac, period);
+        return expiryTimePeriod is { } period
+            ? _cluster.UpdateDelegationTokenExpiry(hmac, period)
+            : _cluster.DeleteDelegationToken(hmac);
     }
 
     public async ValueTask<IReadOnlyList<DelegationToken>> DescribeDelegationTokensAsync(
@@ -1822,21 +1817,19 @@ public sealed partial class InMemoryAdminClient :
         }
     }
 
-    private static TimeSpan ValidateDelegationTokenDuration(
-        TimeSpan? value,
-        string parameterName,
-        TimeSpan defaultValue)
+    private static void ValidateDelegationTokenDuration(TimeSpan? value, string parameterName)
     {
-        if (value is null)
-        {
-            return defaultValue;
-        }
-
-        if (value.Value < TimeSpan.Zero)
+        if (value < TimeSpan.Zero)
         {
             throw new ArgumentOutOfRangeException(parameterName, "Duration cannot be negative.");
         }
+    }
 
-        return value.Value;
+    // A broker gets whole milliseconds and uses its default for a lifetime or renewal period of zero.
+    private static TimeSpan DelegationTokenDurationOrDefault(TimeSpan? value)
+    {
+        return value is { } duration && duration >= TimeSpan.FromMilliseconds(1)
+            ? duration
+            : s_defaultDelegationTokenLifetime;
     }
 }
