@@ -233,4 +233,36 @@ public sealed class InMemoryConsumerGroupAdminTests
         await Assert.That(offsets.Count).IsEqualTo(1);
         await Assert.That(offsets[new("topic", 0)]).IsEqualTo(12);
     }
+
+    [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task AlterNegativeOffset_ThrowsWithoutChangingOffsets(bool detailed, bool mixed)
+    {
+        var cluster = new InMemoryKafkaCluster();
+        cluster.CreateTopic("topic", 2);
+        await using var admin = new InMemoryAdminClient(cluster);
+        await admin.AlterConsumerGroupOffsetsAsync("group", [new("topic", 0, 2), new("topic", 1, 3)]);
+        TopicPartitionOffset[] offsets = mixed
+            ? [new("topic", 0, 12), new("topic", 1, -1)]
+            : [new("topic", 1, -1)];
+
+        ArgumentOutOfRangeException? exception = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+        {
+            if (detailed)
+            {
+                await admin.AlterConsumerGroupOffsetsDetailedAsync("group", offsets);
+            }
+            else
+            {
+                await admin.AlterConsumerGroupOffsetsAsync("group", offsets);
+            }
+        });
+
+        await Assert.That(exception!.ParamName).IsEqualTo("offsets");
+        await Assert.That(cluster.GetCommittedOffset("group", new("topic", 0))).IsEqualTo(2);
+        await Assert.That(cluster.GetCommittedOffset("group", new("topic", 1))).IsEqualTo(3);
+    }
 }

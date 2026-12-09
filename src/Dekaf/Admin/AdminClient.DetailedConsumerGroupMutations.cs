@@ -439,6 +439,7 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
         {
             var partition = new TopicPartition(offset.Topic, offset.Partition);
             ValidateDetailedConsumerPartition(partition);
+            ArgumentOutOfRangeException.ThrowIfNegative(offset.Offset, nameof(offsets));
             if (!seen.Add(partition))
             {
                 throw new ArgumentException("Offsets must contain distinct topic partitions.", nameof(offsets));

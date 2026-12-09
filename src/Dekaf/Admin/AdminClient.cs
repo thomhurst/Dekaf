@@ -4,6 +4,7 @@ using System.Net.Security;
 using System.Security.Cryptography.X509Certificates;
 using System.Runtime.CompilerServices;
 using System.Text;
+using Dekaf.Consumer;
 using Dekaf.Diagnostics;
 using Dekaf.Internal;
 using Dekaf.Metadata;
@@ -2788,7 +2789,13 @@ public sealed partial class AdminClient :
         IEnumerable<TopicPartitionOffset> offsets,
         CancellationToken cancellationToken = default)
     {
-        var topicOffsets = offsets.GroupBy(o => o.Topic).Select(g => new OffsetCommitRequestTopic
+        ArgumentNullException.ThrowIfNull(offsets);
+
+        // A broker accepts a negative offset, and the group then has no committed offset for the partition.
+        TopicPartitionOffset[] offsetList = offsets.ToArray();
+        TopicPartitionOffsetValidator.Validate(offsetList, nameof(offsets));
+
+        var topicOffsets = offsetList.GroupBy(o => o.Topic).Select(g => new OffsetCommitRequestTopic
         {
             Name = g.Key,
             Partitions = g.Select(o => new OffsetCommitRequestPartition

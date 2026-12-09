@@ -13,6 +13,8 @@ public interface IDetailedConsumerGroupMutationAdminClient
     ValueTask<IReadOnlyDictionary<string, AdminMutationResult>> DeleteConsumerGroupsDetailedAsync(
         IEnumerable<string> groupIds, ConsumerGroupMutationOptions? options = null, CancellationToken cancellationToken = default);
 
+    /// <summary>Alters the committed offsets of a consumer group and returns a result for each partition.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">An offset or partition is negative. No offset is changed.</exception>
     ValueTask<IReadOnlyDictionary<TopicPartition, AdminMutationResult>> AlterConsumerGroupOffsetsDetailedAsync(
         string groupId, IEnumerable<TopicPartitionOffset> offsets, ConsumerGroupMutationOptions? options = null,
         CancellationToken cancellationToken = default);

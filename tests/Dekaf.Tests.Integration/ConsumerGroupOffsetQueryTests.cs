@@ -36,6 +36,36 @@ public sealed class ConsumerGroupOffsetQueryTests(KafkaTestContainer kafka) : Ka
     [Test]
     [Arguments(true)]
     [Arguments(false)]
+    public async Task AlterOffsets_NegativeOffset_ThrowsAndKeepsCommittedOffset(bool detailed, CancellationToken cancellationToken)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string group = $"negative-offset-{Guid.NewGuid():N}";
+        await using IAdminClient admin = Kafka.CreateAdminClient().WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
+        await WaitForGroupCoordinatorAsync(admin, group, cancellationToken);
+        await admin.AlterConsumerGroupOffsetsAsync(group, [new(topic, 0, 2), new(topic, 1, 3)], cancellationToken);
+        TopicPartitionOffset[] offsets = [new(topic, 0, 12), new(topic, 1, -1)];
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+        {
+            if (detailed)
+            {
+                await admin.AlterConsumerGroupOffsetsDetailedAsync(group, offsets, cancellationToken: cancellationToken);
+            }
+            else
+            {
+                await admin.AlterConsumerGroupOffsetsAsync(group, offsets, cancellationToken);
+            }
+        });
+
+        IReadOnlyDictionary<TopicPartition, long> committed = await admin.ListConsumerGroupOffsetsAsync(group, cancellationToken);
+        await Assert.That(committed.Count).IsEqualTo(2);
+        await Assert.That(committed[new(topic, 0)]).IsEqualTo(2);
+        await Assert.That(committed[new(topic, 1)]).IsEqualTo(3);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
     public async Task StableOffsets_WaitForPendingTransactionAndObserveCommitOrAbort(bool commit, CancellationToken cancellationToken)
     {
         string topic = await KafkaContainer.CreateTestTopicAsync();
