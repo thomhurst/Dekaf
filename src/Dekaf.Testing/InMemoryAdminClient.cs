@@ -127,10 +127,10 @@ public sealed partial class InMemoryAdminClient :
                 continue;
             }
 
-            ErrorCode error = _cluster.CreateTopicDetailed(topic, opts.ValidateOnly, createdByRequest);
+            (ErrorCode error, string? reason) = _cluster.CreateTopicDetailed(topic, opts.ValidateOnly, createdByRequest);
             if (error != ErrorCode.None)
             {
-                failure ??= new KafkaException(error, $"Topic '{topic.Name}' could not be created: {error}.");
+                failure ??= new KafkaException(error, $"Topic '{topic.Name}' could not be created: {reason ?? error.ToString() + "."}");
             }
         }
 
@@ -947,10 +947,10 @@ public sealed partial class InMemoryAdminClient :
         {
             await ApplyAdminResourceFaultAsync(item.Resource, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            ErrorCode error = _cluster.ReplaceConfigs(item.Resource, item.Changes, options?.ValidateOnly ?? false);
+            (ErrorCode error, string? reason) = _cluster.ReplaceConfigs(item.Resource, item.Changes, options?.ValidateOnly ?? false);
             if (error != ErrorCode.None)
             {
-                failure ??= KafkaException.FromErrorCode(error, $"Failed to alter configs for {item.Resource}.");
+                failure ??= KafkaException.FromErrorCode(error, $"Failed to alter configs for {item.Resource}." + (reason is null ? "" : " " + reason));
             }
         }
 
@@ -986,10 +986,10 @@ public sealed partial class InMemoryAdminClient :
         {
             await ApplyAdminResourceFaultAsync(item.Resource, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            ErrorCode error = _cluster.IncrementallyAlterConfigs(item.Resource, item.Changes, options?.ValidateOnly ?? false);
+            (ErrorCode error, string? reason) = _cluster.IncrementallyAlterConfigs(item.Resource, item.Changes, options?.ValidateOnly ?? false);
             if (error != ErrorCode.None)
             {
-                failure ??= KafkaException.FromErrorCode(error, $"Failed to incrementally alter configs for {item.Resource}.");
+                failure ??= KafkaException.FromErrorCode(error, $"Failed to incrementally alter configs for {item.Resource}." + (reason is null ? "" : " " + reason));
             }
         }
 

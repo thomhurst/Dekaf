@@ -2552,7 +2552,7 @@ public sealed partial class InMemoryKafkaCluster
             get;
         }
         public TimestampType TimestampType =>
-            Configs.TryGetValue("message.timestamp.type", out string? type) && type == nameof(TimestampType.LogAppendTime)
+            Configs.TryGetValue("message.timestamp.type", out string? type) && type.AsSpan().Trim().SequenceEqual(nameof(TimestampType.LogAppendTime))
                 ? TimestampType.LogAppendTime
                 : TimestampType.CreateTime;
         public bool IsCompacted =>

@@ -45,8 +45,7 @@ public sealed partial class InMemoryKafkaCluster
         if (!_shareDeadLetterQueueOptions.TryGetValue(groupId, out InMemoryShareConsumerOptions? options)
             || options.DeadLetterQueueTopic is not { } deadLetterTopic
             || !_topics.TryGetValue(deadLetterTopic, out TopicState? state)
-            || !state.Configs.TryGetValue(ShareDeadLetterQueueConfiguration.TopicEnableConfig, out string? enabled)
-            || !string.Equals(enabled, "true", StringComparison.OrdinalIgnoreCase))
+            || !InMemoryTopicConfigValidator.GetBoolean(state.Configs, ShareDeadLetterQueueConfiguration.TopicEnableConfig))
         {
             return;
         }

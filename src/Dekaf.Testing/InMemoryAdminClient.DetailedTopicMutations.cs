@@ -86,9 +86,20 @@ public sealed partial class InMemoryAdminClient : IDetailedTopicMutationAdminCli
             options?.TimeoutMs ?? 60000, cancellationToken);
     }
 
-    private async ValueTask<IReadOnlyDictionary<TKey, AdminMutationResult>> ExecuteInMemoryMutationAsync<TItem, TKey>(
+    private ValueTask<IReadOnlyDictionary<TKey, AdminMutationResult>> ExecuteInMemoryMutationAsync<TItem, TKey>(
         List<TItem> items, Func<TItem, TKey> key, Func<TItem, (string? Topic, int? Partition)> scope,
         Func<TItem, ErrorCode> apply, int timeoutMs, CancellationToken cancellationToken,
+        string? shareGroupId = null, bool allowMissingShareGroup = false, Func<TItem, string?>? getGroupId = null,
+        Func<TItem, CancellationToken, ValueTask>? applyFault = null) where TKey : notnull
+    {
+        return ExecuteInMemoryMutationAsync(items, key, scope, item => (apply(item), (string?)null), timeoutMs, cancellationToken,
+            shareGroupId, allowMissingShareGroup, getGroupId, applyFault);
+    }
+
+    /// <param name="apply">Applies one item and returns the error with, when the cluster explains it, the reason.</param>
+    private async ValueTask<IReadOnlyDictionary<TKey, AdminMutationResult>> ExecuteInMemoryMutationAsync<TItem, TKey>(
+        List<TItem> items, Func<TItem, TKey> key, Func<TItem, (string? Topic, int? Partition)> scope,
+        Func<TItem, (ErrorCode Error, string? Reason)> apply, int timeoutMs, CancellationToken cancellationToken,
         string? shareGroupId = null, bool allowMissingShareGroup = false, Func<TItem, string?>? getGroupId = null,
         Func<TItem, CancellationToken, ValueTask>? applyFault = null) where TKey : notnull
     {
@@ -145,7 +156,8 @@ public sealed partial class InMemoryAdminClient : IDetailedTopicMutationAdminCli
                     }
 
                     token.ThrowIfCancellationRequested();
-                    result = AdminMutationResult.FromResponse(apply(item), null);
+                    (ErrorCode error, string? reason) = apply(item);
+                    result = AdminMutationResult.FromResponse(error, reason);
                 }
                 catch (OperationCanceledException) when (attempt > 0 && token.IsCancellationRequested)
                 {

@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
 
@@ -13,18 +14,40 @@ public sealed partial class InMemoryKafkaCluster
     /// The topics that the same request already created. Kafka compares a new name only with topics that
     /// existed before the request, so these never collide. A created topic is added to the set.
     /// </param>
-    internal ErrorCode CreateTopicDetailed(CreateTopicData topic, bool validateOnly, HashSet<string> createdByRequest)
+    /// <returns>The error and, when Kafka explains it, the reason.</returns>
+    internal (ErrorCode Error, string? Reason) CreateTopicDetailed(CreateTopicData topic, bool validateOnly, HashSet<string> createdByRequest)
     {
         lock (_gate)
         {
             if (_topics.ContainsKey(topic.Name))
             {
-                return ErrorCode.TopicAlreadyExists;
+                return (ErrorCode.TopicAlreadyExists, $"Topic '{topic.Name}' already exists.");
             }
 
             if (!IsValidTopicName(topic.Name) || CollidesWithExistingTopicUnderLock(topic.Name, createdByRequest))
             {
-                return ErrorCode.InvalidTopicException;
+                return (ErrorCode.InvalidTopicException, null);
+            }
+
+            // Kafka checks the configurations before the partitions and replicas.
+            Dictionary<string, string>? configs = null;
+            if (topic.Configs is { Count: > 0 } requested)
+            {
+                configs = new Dictionary<string, string>(requested.Count, StringComparer.Ordinal);
+                foreach (CreateTopicConfig config in requested)
+                {
+                    if (config.Value is null)
+                    {
+                        return (ErrorCode.InvalidConfig, $"Null value not supported for topic configs: {config.Name}");
+                    }
+
+                    configs[config.Name] = config.Value;
+                }
+
+                if (InMemoryTopicConfigValidator.Validate(ReadOnlyDictionary<string, string>.Empty, configs) is { } reason)
+                {
+                    return (ErrorCode.InvalidConfig, reason);
+                }
             }
 
             int partitions = topic.NumPartitions == -1 ? _options.DefaultPartitionCount : topic.NumPartitions;
@@ -32,7 +55,7 @@ public sealed partial class InMemoryKafkaCluster
             {
                 if (topic.NumPartitions != -1 || topic.ReplicationFactor != -1)
                 {
-                    return ErrorCode.InvalidRequest;
+                    return (ErrorCode.InvalidRequest, null);
                 }
 
                 partitions = assignments.Count;
@@ -41,7 +64,7 @@ public sealed partial class InMemoryKafkaCluster
                     if ((uint)assignment.PartitionIndex >= (uint)partitions ||
                         assignment.BrokerIds.Count != 1 || assignment.BrokerIds[0] != 0)
                     {
-                        return ErrorCode.InvalidReplicaAssignment;
+                        return (ErrorCode.InvalidReplicaAssignment, null);
                     }
                 }
             }
@@ -56,17 +79,16 @@ public sealed partial class InMemoryKafkaCluster
             }
             else if (topic.ReplicationFactor > 1)
             {
-                return ErrorCode.InvalidReplicationFactor;
+                return (ErrorCode.InvalidReplicationFactor, null);
             }
 
             if (!validateOnly)
             {
-                var configs = topic.Configs?.ToDictionary(static config => config.Name, static config => config.Value!);
                 EnsureTopic(topic.Name, partitions, configs);
                 createdByRequest.Add(topic.Name);
             }
 
-            return ErrorCode.None;
+            return (ErrorCode.None, null);
         }
     }
 
