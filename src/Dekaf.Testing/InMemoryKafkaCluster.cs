@@ -474,126 +474,6 @@ public sealed partial class InMemoryKafkaCluster
         }
     }
 
-    internal static InMemoryTransactionMarker CreateTransactionMarker()
-    {
-        return new();
-    }
-
-    internal long AllocateProducerId()
-    {
-        return Interlocked.Increment(ref _nextProducerId);
-    }
-
-    internal void RegisterPreparedTransaction(
-        IInMemoryPreparedTransaction transaction)
-    {
-        ArgumentNullException.ThrowIfNull(transaction);
-        lock (_gate)
-        {
-            if (!_preparedTransactions.TryAdd(transaction.TransactionalIdentity, transaction))
-            {
-                throw new TransactionException(ErrorCode.InvalidTxnState,
-                    "A prepared transaction is already pending for this transactional identity.");
-            }
-        }
-    }
-
-    internal IInMemoryPreparedTransaction? GetPreparedTransaction(object transactionalIdentity)
-    {
-        lock (_gate)
-        {
-            return _preparedTransactions.GetValueOrDefault(transactionalIdentity);
-        }
-    }
-
-    internal FatalTransactionException? CompleteTransaction(
-        InMemoryTransactionMarker transactionMarker,
-        bool committed,
-        Dictionary<string, InMemoryPendingGroupOffsets> pendingOffsets,
-        IInMemoryPreparedTransaction transaction)
-    {
-        ArgumentNullException.ThrowIfNull(pendingOffsets);
-        ArgumentNullException.ThrowIfNull(transactionMarker);
-        ArgumentNullException.ThrowIfNull(transaction);
-
-        TaskCompletionSource signal;
-        TaskCompletionSource? offsetsSignal;
-        FatalTransactionException? failure = null;
-        lock (_gate)
-        {
-            if (transactionMarker.State != InMemoryTransactionState.Ongoing)
-            {
-                throw new InvalidOperationException("The in-memory transaction is no longer active.");
-            }
-
-            if (committed)
-            {
-                foreach ((string groupId, InMemoryPendingGroupOffsets pending) in pendingOffsets)
-                {
-                    for (int i = 0; i < pending.MetadataSnapshots.Count; i++)
-                    {
-                        failure = ValidateConsumerGroupMetadataUnderLock(groupId, pending.MetadataSnapshots[i]);
-                        if (failure is not null)
-                        {
-                            break;
-                        }
-                    }
-
-                    if (failure is not null)
-                    {
-                        break;
-                    }
-                }
-
-                committed = failure is null;
-            }
-
-            if (committed)
-            {
-                foreach ((string groupId, InMemoryPendingGroupOffsets pending) in pendingOffsets)
-                {
-                    Dictionary<TopicPartition, TopicPartitionOffset> groupOffsets = GetOrCreateConsumerGroupOffsetsUnderLock(groupId);
-                    for (int i = 0; i < pending.Offsets.Count; i++)
-                    {
-                        TopicPartitionOffset offset = pending.Offsets[i];
-                        groupOffsets[new TopicPartition(offset.Topic, offset.Partition)] = offset;
-                    }
-                }
-            }
-
-            transactionMarker.State = committed
-                ? InMemoryTransactionState.Committed
-                : InMemoryTransactionState.Aborted;
-
-            if (_transactionPartitions.Remove(transactionMarker, out List<PartitionState>? transactionPartitions))
-            {
-                foreach (PartitionState partition in transactionPartitions)
-                {
-                    partition.CompleteTransaction(transactionMarker);
-                }
-            }
-
-            if (_preparedTransactions.TryGetValue(transaction.TransactionalIdentity, out IInMemoryPreparedTransaction? registered) &&
-                ReferenceEquals(registered, transaction))
-            {
-                _preparedTransactions.Remove(transaction.TransactionalIdentity);
-            }
-
-            bool offsetsCompleted = _pendingConsumerGroupOffsets?.Remove(transactionMarker) == true;
-            offsetsSignal = offsetsCompleted ? _groupOffsetsChanged : null;
-            if (offsetsCompleted)
-            {
-                _groupOffsetsChanged = null;
-            }
-
-            signal = _recordsChanged;
-        }
-
-        signal.TrySetResult();
-        offsetsSignal?.TrySetResult();
-        return failure;
-    }
-
     /// <summary>
     /// Looks up the topic of a fire-and-forget record, creating it when the cluster allows that.
     /// Returns false for an invalid name, which the append reports, and for a topic with a failure
@@ -783,6 +663,11 @@ public sealed partial class InMemoryKafkaCluster
         InMemoryTransactionMarker? transactionMarker,
         out TaskCompletionSource signal)
     {
+        if (transactionMarker is not null)
+        {
+            ThrowIfProduceFencedUnderLock(transactionMarker, topic, selectedPartition);
+        }
+
         if (transactionMarker is { State: not InMemoryTransactionState.Ongoing })
         {
             throw new InvalidOperationException(
@@ -816,9 +701,15 @@ public sealed partial class InMemoryKafkaCluster
         };
 
         partitionState.Append(record);
+        if (transactionMarker is not null)
+        {
+            partitionState.RecordTransactionalAppend(transactionMarker.Session, offset, timestampMs);
+        }
+
         if (transactionMarker is not null &&
             partitionState.RegisterTransaction(transactionMarker, offset))
         {
+            JoinTransactionUnderLock(transactionMarker, new TopicPartition(topic, selectedPartition));
             if (!_transactionPartitions.TryGetValue(transactionMarker, out List<PartitionState>? transactionPartitions))
             {
                 transactionPartitions = [];
@@ -2656,6 +2547,7 @@ public sealed partial class InMemoryKafkaCluster
     private sealed class PartitionState
     {
         private readonly Dictionary<InMemoryTransactionMarker, long> _transactionOffsets = [];
+        private Dictionary<long, TransactionalProducerState>? _transactionalProducers;
 
         public List<InMemoryRecord> Records
         {
@@ -2695,17 +2587,72 @@ public sealed partial class InMemoryKafkaCluster
             return true;
         }
 
-        public void CompleteTransaction(InMemoryTransactionMarker transaction)
+        /// <summary>The producers that wrote transactional records, as DescribeProducers reports them.</summary>
+        public ActiveProducerDescription[] DescribeTransactionalProducers()
+        {
+            if (_transactionalProducers is null)
+            {
+                return [];
+            }
+
+            var producers = new ActiveProducerDescription[_transactionalProducers.Count];
+            int index = 0;
+            foreach ((long producerId, TransactionalProducerState producer) in _transactionalProducers)
+            {
+                producers[index++] = new ActiveProducerDescription
+                {
+                    ProducerId = producerId,
+                    ProducerEpoch = producer.ProducerEpoch,
+                    LastSequence = producer.LastSequence,
+                    LastTimestamp = producer.LastTimestampMs,
+                    CoordinatorEpoch = producer.CoordinatorEpoch,
+                    CurrentTransactionStartOffset = producer.TransactionStartOffset
+                };
+            }
+
+            return producers;
+        }
+
+        public void RecordTransactionalAppend(InMemoryProducerSession session, long offset, long timestampMs)
+        {
+            _transactionalProducers ??= [];
+            if (!_transactionalProducers.TryGetValue(session.ProducerId, out TransactionalProducerState? producer))
+            {
+                producer = new TransactionalProducerState();
+                _transactionalProducers.Add(session.ProducerId, producer);
+            }
+
+            producer.ProducerEpoch = session.ProducerEpoch;
+            producer.LastSequence++;
+            producer.LastTimestampMs = timestampMs;
+            if (producer.TransactionStartOffset < 0)
+            {
+                producer.TransactionStartOffset = offset;
+            }
+        }
+
+        public void CompleteTransaction(InMemoryTransactionMarker transaction, long producerId, short producerEpoch)
         {
             if (!_transactionOffsets.Remove(transaction, out long offset))
             {
                 return;
             }
 
+            long completedMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            if (_transactionalProducers is not null &&
+                _transactionalProducers.TryGetValue(producerId, out TransactionalProducerState? producer))
+            {
+                producer.ProducerEpoch = producerEpoch;
+                producer.LastSequence = -1;
+                producer.LastTimestampMs = completedMs;
+                producer.CoordinatorEpoch = 0;
+                producer.TransactionStartOffset = -1;
+            }
+
             // A broker appends one invisible COMMIT/ABORT control record per touched partition.
             // Reserve its offset without adding a user record to the in-memory log. Timestamp lookups
             // can still return it.
-            ControlRecords.Add(new OffsetAndTimestamp(HighWatermark, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+            ControlRecords.Add(new OffsetAndTimestamp(HighWatermark, completedMs));
             HighWatermark++;
             if (offset != FirstUnstableOffset)
             {
@@ -2718,6 +2665,30 @@ public sealed partial class InMemoryKafkaCluster
                 FirstUnstableOffset = Math.Min(FirstUnstableOffset, remainingOffset);
             }
         }
+    }
+
+    private sealed class TransactionalProducerState
+    {
+        public short ProducerEpoch
+        {
+            get; set;
+        }
+        public int LastSequence
+        {
+            get; set;
+        } = -1;
+        public long LastTimestampMs
+        {
+            get; set;
+        }
+        public int CoordinatorEpoch
+        {
+            get; set;
+        } = -1;
+        public long TransactionStartOffset
+        {
+            get; set;
+        } = -1;
     }
 
     private readonly record struct ConsumerGroupMemberState(

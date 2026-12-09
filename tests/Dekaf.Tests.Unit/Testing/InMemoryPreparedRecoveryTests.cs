@@ -89,21 +89,16 @@ public sealed class InMemoryPreparedRecoveryTests
     }
 
     [Test]
-    [Arguments(false, false)]
-    [Arguments(false, true)]
-    [Arguments(true, false)]
-    [Arguments(true, true)]
-    public async Task Completion_AfterAdoptedHandleCompletes_CanCompleteNextPreparedTransaction(
-        bool useReplacement, bool commitAdopted)
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Completion_AfterAdoptedHandleCompletes_CanCompleteNextPreparedTransaction(bool commitAdopted)
     {
         var cluster = new InMemoryKafkaCluster();
-        await using var original = new InMemoryProducer<string, string>(cluster, s_writer);
-        await original.InitTransactionsAsync();
-        await using ITransaction<string, string> transaction = original.BeginTransaction();
+        await using var recovering = new InMemoryProducer<string, string>(cluster, s_writer);
+        await recovering.InitTransactionsAsync();
+        await using ITransaction<string, string> transaction = recovering.BeginTransaction();
         _ = await transaction.ProduceAsync("original", "k", "first");
         _ = await transaction.PrepareAsync();
-        await using var replacement = new InMemoryProducer<string, string>(cluster, s_writer);
-        InMemoryProducer<string, string> recovering = useReplacement ? replacement : original;
         await recovering.InitTransactionsAsync(keepPreparedTransaction: true);
 
         if (commitAdopted)
@@ -129,28 +124,29 @@ public sealed class InMemoryPreparedRecoveryTests
     [Test]
     [Arguments(true)]
     [Arguments(false)]
-    public async Task Init_WithActiveTransaction_RejectsRecoveryWithoutChangingEitherTransaction(bool keepPreparedTransaction)
+    public async Task Init_WithActiveTransaction_ThrowsWithoutChangingThePreparedTransaction(bool keepPreparedTransaction)
     {
         var cluster = new InMemoryKafkaCluster();
+        await using var fenced = new InMemoryProducer<string, string>(cluster, s_writer);
+        await fenced.InitTransactionsAsync();
         await using var original = new InMemoryProducer<string, string>(cluster, s_writer);
         await original.InitTransactionsAsync();
-        await using var replacement = new InMemoryProducer<string, string>(cluster, s_writer);
-        await replacement.InitTransactionsAsync();
         await using ITransaction<string, string> preparedTransaction = original.BeginTransaction();
         _ = await preparedTransaction.ProduceAsync("prepared", "k", "pending");
         PreparedTransactionState state = await preparedTransaction.PrepareAsync();
         await original.DisposeAsync();
-        await using ITransaction<string, string> activeTransaction = replacement.BeginTransaction();
 
-        await Assert.That(async () => await replacement.InitTransactionsAsync(keepPreparedTransaction))
+        // The active transaction belongs to a producer that the original one fenced before it did any work.
+        await using ITransaction<string, string> activeTransaction = fenced.BeginTransaction();
+
+        await Assert.That(async () => await fenced.InitTransactionsAsync(keepPreparedTransaction))
             .Throws<InvalidOperationException>();
-        await AssertInvalidStateAsync(replacement, state);
+        await AssertInvalidStateAsync(fenced, state);
         await Assert.That(cluster.TryRead(new TopicPartition("prepared", 0), 0, out _, out bool blocked)).IsFalse();
         await Assert.That(blocked).IsTrue();
-        _ = await activeTransaction.ProduceAsync("active", "k", "committed");
         await activeTransaction.CommitAsync();
-        await Assert.That(cluster.ReadRecords("active")).Count().IsEqualTo(1);
 
+        await using var replacement = new InMemoryProducer<string, string>(cluster, s_writer);
         await replacement.InitTransactionsAsync(keepPreparedTransaction);
         if (keepPreparedTransaction)
         {
@@ -167,15 +163,16 @@ public sealed class InMemoryPreparedRecoveryTests
     public async Task Recovery_RequiresAdoptionDuringInit()
     {
         var cluster = new InMemoryKafkaCluster();
-        await using var replacement = new InMemoryProducer<string, string>(cluster, s_writer);
-        await replacement.InitTransactionsAsync(keepPreparedTransaction: true);
+        await using var earlier = new InMemoryProducer<string, string>(cluster, s_writer);
+        await earlier.InitTransactionsAsync(keepPreparedTransaction: true);
         await using var original = new InMemoryProducer<string, string>(cluster, s_writer);
         await original.InitTransactionsAsync();
         await using ITransaction<string, string> transaction = original.BeginTransaction();
         PreparedTransactionState state = await transaction.PrepareAsync();
         await original.DisposeAsync();
 
-        await AssertInvalidStateAsync(replacement, state);
+        await AssertInvalidStateAsync(earlier, state);
+        await using var replacement = new InMemoryProducer<string, string>(cluster, s_writer);
         await replacement.InitTransactionsAsync(keepPreparedTransaction: true);
         await replacement.CompletePreparedTransactionAsync(state, committed: false);
         await AssertInvalidStateAsync(replacement, state);
