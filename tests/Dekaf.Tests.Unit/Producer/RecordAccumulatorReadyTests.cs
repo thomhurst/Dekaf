@@ -1752,6 +1752,125 @@ public class RecordAccumulatorReadyTests
     [Arguments(false)]
     [Arguments(true)]
     [Timeout(60_000)]
+    public async Task Purge_OpenBatch_FlushWaitsForDeliveryHandler(
+        bool handlerPurges,
+        CancellationToken cancellationToken)
+    {
+        await using var accumulator = new RecordAccumulator(CreateTestOptions(batchSize: 100_000, lingerMs: 60_000));
+
+        await AssertFlushWaitsForDeliveryHandlerAsync(
+            accumulator,
+            handlerPurges,
+            () => accumulator.Purge(PurgeOptions.Queue, new ProduceException(ProduceErrorKind.Purged, "purged")),
+            cancellationToken);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(60_000)]
+    public async Task Purge_SentBatch_FlushWaitsForDeliveryHandler(
+        bool handlerPurges,
+        CancellationToken cancellationToken)
+    {
+        await using var accumulator = new RecordAccumulator(CreateTestOptions(batchSize: 100_000, lingerMs: 0));
+        await using MetadataManager metadataManager = CreateMetadataManager("test-topic", partitionCount: 1);
+
+        await AssertFlushWaitsForDeliveryHandlerAsync(
+            accumulator,
+            handlerPurges,
+            () =>
+            {
+                DrainReady(accumulator, metadataManager, maxRequestSize: int.MaxValue);
+                accumulator.Purge(PurgeOptions.InFlight, new ProduceException(ProduceErrorKind.Purged, "purged"));
+            },
+            cancellationToken);
+    }
+
+    /// <summary>The sender cleans up a purged batch when its response arrives, also while a handler runs.</summary>
+    [Test]
+    [Timeout(60_000)]
+    public async Task Purge_SentBatch_SenderCleanupDoesNotEndFlush(CancellationToken cancellationToken)
+    {
+        await using var accumulator = new RecordAccumulator(CreateTestOptions(batchSize: 100_000, lingerMs: 0));
+        await using MetadataManager metadataManager = CreateMetadataManager("test-topic", partitionCount: 1);
+        ReadyBatch? batch = null;
+
+        await AssertFlushWaitsForDeliveryHandlerAsync(
+            accumulator,
+            handlerPurges: false,
+            () =>
+            {
+                batch = DrainReady(accumulator, metadataManager, maxRequestSize: int.MaxValue)[1].Single();
+                accumulator.Purge(PurgeOptions.InFlight, new ProduceException(ProduceErrorKind.Purged, "purged"));
+            },
+            cancellationToken,
+            whileHandlerRuns: () =>
+            {
+                accumulator.ReleaseBatchMemory(batch!);
+                accumulator.OnBatchExitsPipeline(batch!);
+            });
+
+        accumulator.ReturnReadyBatch(batch!);
+        await Assert.That(batch!.IsReturnedToPool).IsTrue();
+    }
+
+    /// <summary>The sender calls the handlers of a delivered batch, so an in-flight purge must not take it.</summary>
+    [Test]
+    [Timeout(60_000)]
+    public async Task CompleteSend_HandlerPurges_FlushWaitsForDeliveryHandler(CancellationToken cancellationToken)
+    {
+        await using var accumulator = new RecordAccumulator(CreateTestOptions(batchSize: 100_000, lingerMs: 0));
+        await using MetadataManager metadataManager = CreateMetadataManager("test-topic", partitionCount: 1);
+
+        await AssertFlushWaitsForDeliveryHandlerAsync(
+            accumulator,
+            handlerPurges: true,
+            () =>
+            {
+                ReadyBatch batch = DrainReady(accumulator, metadataManager, maxRequestSize: int.MaxValue)[1].Single();
+                batch.CompleteSend(0, DateTimeOffset.UtcNow);
+                accumulator.ReleaseBatchMemory(batch);
+                accumulator.OnBatchExitsPipeline(batch);
+                accumulator.ReturnReadyBatch(batch);
+            },
+            cancellationToken);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(60_000)]
+    public async Task SweepExpiredInFlightBatches_FlushWaitsForDeliveryHandler(
+        bool handlerPurges,
+        CancellationToken cancellationToken)
+    {
+        var options = new ProducerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            ClientId = "test-producer",
+            BufferMemory = ulong.MaxValue,
+            BatchSize = 100_000,
+            LingerMs = 0,
+            DeliveryTimeoutMs = 0
+        };
+        await using var accumulator = new RecordAccumulator(options);
+
+        await AssertFlushWaitsForDeliveryHandlerAsync(
+            accumulator,
+            handlerPurges,
+            () =>
+            {
+                accumulator.TryDrainBatch(out _);
+                accumulator.SweepExpiredInFlightBatches();
+            },
+            cancellationToken);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(60_000)]
     public async Task Ready_UnknownLeaderBatchExpires_FlushWaitsForDeliveryHandler(
         bool handlerPurges,
         CancellationToken cancellationToken)
@@ -1866,14 +1985,16 @@ public class RecordAccumulatorReadyTests
     }
 
     /// <summary>
-    /// Seals a batch with one record, fails it with <paramref name="failBatch"/> on another thread,
-    /// and checks that a flush waits for the record's delivery handler.
+    /// Appends one record, seals its batch if linger has expired, completes the batch with
+    /// <paramref name="failBatch"/> on another thread, and checks that a flush waits for the record's
+    /// delivery handler. <paramref name="whileHandlerRuns"/> must not end that wait.
     /// </summary>
     private static async Task AssertFlushWaitsForDeliveryHandlerAsync(
         RecordAccumulator accumulator,
         bool handlerPurges,
         Action? failBatch,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Action? whileHandlerRuns = null)
     {
         using var releaseHandler = new ManualResetEventSlim();
         var handlerEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1902,6 +2023,12 @@ public class RecordAccumulatorReadyTests
             await handlerEntered.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
             Task flush = accumulator.FlushAsync(cancellationToken).AsTask();
             await Assert.That(flush.IsCompleted).IsFalse();
+
+            if (whileHandlerRuns is not null)
+            {
+                whileHandlerRuns();
+                await Assert.That(accumulator.IsFlushCheckpointReached(accumulator.CaptureFlushCheckpointForTest())).IsFalse();
+            }
 
             releaseHandler.Set();
             await flush.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);

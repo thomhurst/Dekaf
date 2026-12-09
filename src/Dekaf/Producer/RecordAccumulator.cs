@@ -7327,14 +7327,17 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// rotation gate is cleared. On success this is the seal-time overestimate refund.
     /// On failure this is the whole reserved batch size unless released here.
     /// A rotation owner passes its <paramref name="rotatingDeque"/>, so that records which fail here
-    /// are no longer pending when their callbacks run.
+    /// are no longer pending when their callbacks run. A purge passes
+    /// <paramref name="rotationToReleaseOnFailure"/> instead: those callbacks can purge again, and a
+    /// purge waits for the rotation gate.
     /// </summary>
     private ReadyBatch? CompleteDetachedBatch(
         PartitionBatch currentBatch,
         out int bytesToRelease,
         bool preSerialize = true,
         bool releaseMemoryOnFailure = true,
-        PartitionDeque? rotatingDeque = null)
+        PartitionDeque? rotatingDeque = null,
+        PartitionDeque? rotationToReleaseOnFailure = null)
     {
         bytesToRelease = currentBatch.OverestimatedBytes;
         int completionSourcesCount = currentBatch.CompletionSourcesCount;
@@ -7373,6 +7376,11 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             if (rotatingDeque is not null)
             {
                 ClearRotatingBacklog(rotatingDeque);
+            }
+
+            if (rotationToReleaseOnFailure is not null)
+            {
+                ClearRotationInProgress(rotationToReleaseOnFailure);
             }
 
             bytesToRelease = currentBatch.FailCompleteFailure(ex);
@@ -7423,14 +7431,16 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     private bool TryCompleteDetachedBatchForCleanup(
         PartitionBatch currentBatch,
         out ReadyBatch? readyBatch,
-        out int bytesToRelease)
+        out int bytesToRelease,
+        PartitionDeque? rotationToReleaseOnFailure = null)
     {
         try
         {
             readyBatch = CompleteDetachedBatch(
                 currentBatch,
                 out bytesToRelease,
-                preSerialize: false);
+                preSerialize: false,
+                rotationToReleaseOnFailure: rotationToReleaseOnFailure);
             return true;
         }
         catch (Exception completeEx)
@@ -9134,11 +9144,93 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         // InFlightBatchListRemove acts as a natural atomic guard: only the first thread to
         // remove the batch proceeds with the decrement. This prevents double-decrement from
         // concurrent cleanup paths (e.g., DisposeAsync racing with SendLoopAsync's finally block).
-        if (!InFlightBatchListRemove(batch, out long newHeadEntrySequence))
+        if (!InFlightBatchListRemove(batch, ownsExit: false, out long newHeadEntrySequence))
         {
             return false;
         }
 
+        ReleasePipelineAccounting(batch);
+        CountPipelineExit(newHeadEntrySequence);
+        return true;
+    }
+
+    /// <summary>
+    /// Claims a batch that a sender may still hold, so that the caller can fail it: wins its completion
+    /// (<see cref="ReadyBatch.TryClaimSendCompletion"/>) and its pipeline exit. The batch stays in the
+    /// in-flight list, so a flush waits for its delivery handlers, until the caller calls
+    /// <see cref="FailClaimedInFlightBatch"/>. Returns false when another path completed the batch or
+    /// owns its exit; that path removes it. Failure paths only.
+    /// </summary>
+    private bool TryClaimInFlightBatchToFail(ReadyBatch batch, int expectedGeneration)
+    {
+        bool lockTaken = false;
+        try
+        {
+            _inFlightBatchLock.Enter(ref lockTaken);
+
+            // A linked batch is not recycled: each path removes it under this lock before it returns
+            // it to the pool. That makes the completion claim safe without a resource pin.
+            if (!batch.InFlightLinked
+                || batch.InFlightExitClaimed
+                || !batch.TryClaimSendCompletion(expectedGeneration))
+            {
+                return false;
+            }
+
+            batch.InFlightExitClaimed = true;
+            return true;
+        }
+        finally
+        {
+            if (lockTaken)
+            {
+                _inFlightBatchLock.Exit();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Fails a batch claimed with <see cref="TryClaimInFlightBatchToFail"/>, then removes it from the
+    /// in-flight list. Its pipeline accounting is released first, so a slow delivery handler does not
+    /// hold back the partition's newer batches. Does not return it to the pool: a sender that still holds it does, and that
+    /// return waits for the terminal bookkeeping completed here. Does not throw.
+    /// </summary>
+    private void FailClaimedInFlightBatch(ReadyBatch batch, Exception exception, Action<ReadyBatch>? beforeFailure)
+    {
+        try
+        {
+            ReleasePipelineAccounting(batch);
+        }
+        catch (Exception accountingEx)
+        {
+            LogBatchCleanupStepFailed(accountingEx);
+        }
+
+        FailBatchAndCleanup(
+            batch,
+            exception,
+            beforeFailure,
+            removeFromPipeline: true,
+            returnToPool: false,
+            sendCompletionClaimed: true,
+            ownsPipelineExit: true);
+        batch.CompleteTerminalBookkeeping();
+    }
+
+    /// <summary>
+    /// Removes a batch whose exit the caller owns (<see cref="ReadyBatch.InFlightExitClaimed"/>) and
+    /// whose pipeline accounting is already released, or was never charged.
+    /// </summary>
+    private void CompleteClaimedPipelineExit(ReadyBatch batch)
+    {
+        if (InFlightBatchListRemove(batch, ownsExit: true, out long newHeadEntrySequence))
+        {
+            CountPipelineExit(newHeadEntrySequence);
+        }
+    }
+
+    private void ReleasePipelineAccounting(ReadyBatch batch)
+    {
         // Fallback for paths that neither delivered nor failed the records (for example a split
         // source, whose children now carry them). No-op when already marked.
         MarkBatchDeliveryComplete(batch);
@@ -9170,7 +9262,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             batch.AppendDiag('X');
         }
+    }
 
+    private void CountPipelineExit(long newHeadEntrySequence)
+    {
         long count = Interlocked.Decrement(ref _inFlightBatchCount);
         Debug.Assert(count >= 0, $"In-flight batch count went negative ({count}) — mismatched Enter/Exit calls");
 
@@ -9195,8 +9290,6 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             // checkpoint, even while newer batches keep the count above zero (#3386).
             SignalFlushCheckpointWaiters();
         }
-
-        return true;
     }
 
     /// <summary>
@@ -9285,9 +9378,11 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             _inFlightBatchLock.Enter(ref lockTaken);
 
-            // Terminal cleanup removes the batch under this lock before releasing its
-            // charge. Checking linkage prevents installing a new charge after that exit.
-            if (!batch.InFlightLinked || ReferenceEquals(batch.UnackedBudget, newBudget))
+            // Terminal cleanup removes the batch, or claims its exit, under this lock before
+            // releasing its charge. Checking both prevents installing a new charge after that.
+            if (!batch.InFlightLinked
+                || batch.InFlightExitClaimed
+                || ReferenceEquals(batch.UnackedBudget, newBudget))
             {
                 return;
             }
@@ -9776,11 +9871,12 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// <summary>
     /// Removes a batch from the in-flight tracking list.
     /// Returns true if the batch was successfully removed (first caller wins).
-    /// Returns false if the batch was already removed by another thread.
+    /// Returns false if the batch was already removed by another thread, or if another thread claimed
+    /// its exit (<see cref="ReadyBatch.InFlightExitClaimed"/>; that owner passes <paramref name="ownsExit"/>).
     /// <paramref name="newHeadEntrySequence"/> is the entry sequence of the new list head when
     /// the batch was the head (long.MaxValue when the list is now empty), otherwise long.MinValue.
     /// </summary>
-    private bool InFlightBatchListRemove(ReadyBatch batch, out long newHeadEntrySequence)
+    private bool InFlightBatchListRemove(ReadyBatch batch, bool ownsExit, out long newHeadEntrySequence)
     {
         newHeadEntrySequence = long.MinValue;
         bool lockTaken = false;
@@ -9788,7 +9884,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             _inFlightBatchLock.Enter(ref lockTaken);
 
-            if (!batch.InFlightLinked)
+            if (!batch.InFlightLinked || batch.InFlightExitClaimed != ownsExit)
             {
                 return false;
             }
@@ -10226,10 +10322,14 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 continue; // Not yet expired
             }
 
-            // Use OnBatchExitsPipeline as the atomic guard: only the first thread to
-            // remove the batch proceeds. This uses the same cleanup path as BrokerSender,
-            // ensuring consistent counter decrement and flush signaling per-batch.
-            if (!OnBatchExitsPipeline(batch))
+            // Only the first thread to claim or remove the batch proceeds. A claimed batch stays
+            // in the list until its delivery handlers return. The claim fails for a batch that was
+            // completed and never cleaned up; OnBatchExitsPipeline still removes that one. A queued
+            // batch is not claimed: a queue purge from an interceptor would take it and wait for this
+            // thread to finish with it.
+            int generation = batch.Generation;
+            bool claimed = !IsBatchQueuedOrFailing(batch) && TryClaimInFlightBatchToFail(batch, generation);
+            if (!claimed && !OnBatchExitsPipeline(batch))
             {
                 continue; // Another thread already handled this batch
             }
@@ -10248,14 +10348,23 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 inDeque = pd.Contains(batch);
             }
 
-            FailAndRelease(batch, new KafkaTimeoutException(
+            var timeout = new KafkaTimeoutException(
                 TimeoutKind.Delivery,
                 elapsed,
                 configured,
                 $"Delivery timeout exceeded for orphaned batch {batch.TopicPartition} " +
                 $"(elapsed: {elapsed.TotalSeconds:F1}s/{configured.TotalSeconds:F0}s, " +
                 $"muted={isMuted}, inDeque={inDeque}, dequeCount={dequeCount}, " +
-                $"trace={batch.DiagTrace})"));
+                $"trace={batch.DiagTrace})");
+            if (claimed)
+            {
+                FailClaimedInFlightBatch(batch, timeout, beforeFailure: null);
+            }
+            else
+            {
+                FailAndRelease(batch, timeout);
+            }
+
             // Do NOT return to pool here. BrokerSender may still reference this batch
             // in _pendingResponses. BrokerSender.CleanupBatch will return it when it
             // processes the response. For truly orphaned batches (no BrokerSender reference),
@@ -10473,7 +10582,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         Interlocked.Increment(ref _queuePurgeEpoch);
 
         int purgedCount = FailPendingAppendsForPurge(exception);
-        List<PartitionBatch>? currentBatches = null;
+        List<(ReadyBatch? Batch, int BytesToRelease)>? openBatches = null;
         List<ReadyBatch>? readyBatches = null;
         bool appendWaitObserved = false;
 
@@ -10484,6 +10593,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             while (true)
             {
                 bool waitForAppend = false;
+                PartitionBatch? detachedBatch = null;
                 {
                     using var guard = new SpinLockGuard(ref pd.Lock);
 
@@ -10504,13 +10614,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     {
                         if (pd.CurrentBatch is { } currentBatch)
                         {
-                            pd.CurrentBatch = null;
-                            ClearLingerPartitionTracking(pd);
-                            ClearAdmissionFlushRequestUnderLock(pd);
-                            Interlocked.Decrement(ref _unsealedBatchCount);
-
-                            currentBatches ??= new List<PartitionBatch>();
-                            currentBatches.Add(currentBatch);
+                            // Holds the rotation gate until the batch is in the in-flight list, so a
+                            // concurrent flush always sees it.
+                            detachedBatch = DetachCurrentBatchForSealUnderLock(pd, currentBatch);
                         }
 
                         if (pd.Count > 0)
@@ -10520,61 +10626,110 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     }
                 }
 
-                if (!waitForAppend)
+                if (waitForAppend)
                 {
-                    break;
-                }
-
-                spinner.SpinOnce();
-            }
-        }
-
-        if (currentBatches is not null)
-        {
-            foreach (PartitionBatch currentBatch in currentBatches)
-            {
-                if (!TryCompleteDetachedBatchForCleanup(
-                    currentBatch,
-                    out ReadyBatch? readyBatch,
-                    out int bytesToRelease))
-                {
-                    purgedCount++;
+                    spinner.SpinOnce();
                     continue;
                 }
 
+                if (detachedBatch is not null)
+                {
+                    if (TryCompleteDetachedBatchForPurge(
+                        pd, detachedBatch, out ReadyBatch? openBatch, out int bytesToRelease))
+                    {
+                        (openBatches ??= []).Add((openBatch, bytesToRelease));
+                    }
+                    else
+                    {
+                        purgedCount++;
+                    }
+                }
+
+                break;
+            }
+        }
+
+        if (openBatches is not null)
+        {
+            // After the scan: released memory lets waiting appends open new batches.
+            foreach ((ReadyBatch? openBatch, int bytesToRelease) in openBatches)
+            {
                 if (bytesToRelease > 0)
                 {
                     ReleaseMemory(bytesToRelease);
                 }
 
-                if (readyBatch is not null)
+                if (openBatch is not null)
                 {
-                    // This detached open batch never entered the in-flight list, so normal
-                    // pipeline cleanup cannot own its admission charge.
-                    ReleaseUntrackedBudget(readyBatch);
-                    readyBatches ??= new List<ReadyBatch>();
-                    readyBatches.Add(readyBatch);
+                    // Linked without pipeline accounting, so its exit does not release this charge.
+                    ReleaseUntrackedBudget(openBatch);
                 }
             }
         }
 
-        if (readyBatches is null)
+        if (readyBatches is not null)
         {
-            return purgedCount;
+            foreach (ReadyBatch batch in readyBatches)
+            {
+                FailBatchAndCleanup(
+                    batch,
+                    exception,
+                    onPurgingBatch,
+                    removeFromPipeline: true,
+                    returnToPool: true);
+                purgedCount++;
+            }
         }
 
-        foreach (ReadyBatch batch in readyBatches)
+        if (openBatches is not null)
         {
-            FailBatchAndCleanup(
-                batch,
-                exception,
-                onPurgingBatch,
-                removeFromPipeline: true,
-                returnToPool: true);
-            purgedCount++;
+            foreach ((ReadyBatch? openBatch, _) in openBatches)
+            {
+                if (openBatch is null)
+                {
+                    continue;
+                }
+
+                FailBatchAndCleanup(
+                    openBatch,
+                    exception,
+                    onPurgingBatch,
+                    removeFromPipeline: true,
+                    returnToPool: true,
+                    ownsPipelineExit: true);
+                purgedCount++;
+            }
         }
 
         return purgedCount;
+    }
+
+    /// <summary>
+    /// Completes an open batch that a purge detached while taking the rotation gate, links it into the
+    /// in-flight list so that a flush waits for its delivery handlers, and releases the gate. The purge
+    /// owns the batch's exit, and the batch gets no pipeline accounting: it is never sent. Returns
+    /// false when completion failed; the records have then failed already, after the gate was released.
+    /// </summary>
+    private bool TryCompleteDetachedBatchForPurge(
+        PartitionDeque pd,
+        PartitionBatch detachedBatch,
+        out ReadyBatch? openBatch,
+        out int bytesToRelease)
+    {
+        if (!TryCompleteDetachedBatchForCleanup(
+            detachedBatch, out openBatch, out bytesToRelease, rotationToReleaseOnFailure: pd))
+        {
+            return false;
+        }
+
+        if (openBatch is not null)
+        {
+            openBatch.InFlightExitClaimed = true;
+            InFlightBatchListAdd(openBatch, replaces: null);
+        }
+
+        ClearRotationInProgress(pd);
+        return true;
     }
 
     private int FailPendingAppendsForPurge(Exception exception)
@@ -10672,22 +10827,14 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         int purgedCount = 0;
         foreach (ReadyBatch batch in snapshot)
         {
-            if (IsBatchQueuedOrFailing(batch))
+            // Read before the queue check, so a batch recycled after it is not claimed.
+            int generation = batch.Generation;
+            if (IsBatchQueuedOrFailing(batch) || !TryClaimInFlightBatchToFail(batch, generation))
             {
                 continue;
             }
 
-            if (!OnBatchExitsPipeline(batch))
-            {
-                continue;
-            }
-
-            FailBatchAndCleanup(
-                batch,
-                exception,
-                onPurgingBatch,
-                removeFromPipeline: false,
-                returnToPool: false);
+            FailClaimedInFlightBatch(batch, exception, onPurgingBatch);
             purgedCount++;
         }
 
@@ -10780,7 +10927,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         Exception exception,
         Action<ReadyBatch>? beforeFailure,
         bool removeFromPipeline,
-        bool returnToPool)
+        bool returnToPool,
+        bool sendCompletionClaimed = false,
+        bool ownsPipelineExit = false)
     {
         try
         {
@@ -10791,7 +10940,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             LogBatchCleanupStepFailed(cleanupEx);
         }
 
-        FailBatchAndReport(batch, exception, sendCompletionClaimed: false);
+        FailBatchAndReport(batch, exception, sendCompletionClaimed);
 
         try
         {
@@ -10806,7 +10955,14 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             try
             {
-                OnBatchExitsPipeline(batch);
+                if (ownsPipelineExit)
+                {
+                    CompleteClaimedPipelineExit(batch);
+                }
+                else
+                {
+                    OnBatchExitsPipeline(batch);
+                }
             }
             catch (Exception exitEx)
             {
@@ -14014,6 +14170,10 @@ internal sealed class ReadyBatch
     // Read and written only while holding RecordAccumulator._inFlightBatchLock.
     // Guards against double-remove races.
     internal bool InFlightLinked;
+    // True while the path that fails this batch (a purge or the orphan sweep) owns its removal from
+    // the in-flight list. Other paths must leave it linked: FlushAsync waits for its delivery handlers.
+    // Set before the batch is linked or while holding RecordAccumulator._inFlightBatchLock.
+    internal bool InFlightExitClaimed;
     // Position of this batch in the in-flight list's entry order, assigned when it is
     // linked. The list stays sorted by this value, so FlushAsync's checkpoint is reached
     // once the list head is newer than the checkpoint (#3386). Split children inherit
@@ -14825,6 +14985,7 @@ internal sealed class ReadyBatch
         InFlightPrev = null;
         InFlightNext = null;
         InFlightLinked = false;
+        InFlightExitClaimed = false;
         IsFailingAfterQueueRemoval = false;
         AwaitingResponse = false;
         // NOTE: _memoryReleased is NOT reset here — it stays complete while in pool,
@@ -15027,7 +15188,8 @@ internal sealed class ReadyBatch
     /// <summary>
     /// Claims terminal completion for the expected incarnation while its caller holds a
     /// resource pin. Pool return waits for pins before evaluating cleanup state, so a
-    /// successful claim may safely finish after releasing the pin.
+    /// successful claim may safely finish after releasing the pin. The accumulator claims a batch
+    /// linked in its in-flight list under that list's lock instead: no path returns a linked batch.
     /// </summary>
     internal bool TryClaimSendCompletion(int expectedGeneration)
     {
