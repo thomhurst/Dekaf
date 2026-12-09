@@ -164,6 +164,22 @@ public sealed partial class KafkaConsumerServiceTests
     }
 
     [Test]
+    public async Task CanRestartAfter_FatalError_FaultsTheService()
+    {
+        // A consumer whose fetching stopped rethrows the same error from every poll (#4799):
+        // restarting on that consumer would retry forever.
+        var denied = new AuthorizationException(Dekaf.Protocol.ErrorCode.TopicAuthorizationFailed, "denied");
+        await Assert.That(ServiceRestartPolicy.CanRestartAfter(denied)).IsTrue();
+
+        denied.MarkFatal();
+
+        await Assert.That(ServiceRestartPolicy.CanRestartAfter(denied)).IsFalse();
+        await Assert.That(ServiceRestartPolicy.CanRestartPollAfter(denied)).IsFalse();
+        await Assert.That(ServiceRestartPolicy.CanRestartAfter(new AggregateException(
+            new KafkaTimeoutException("consumer"), denied))).IsFalse();
+    }
+
+    [Test]
     public async Task StopAsync_DuringRestartDelay_CompletesWithoutFault()
     {
         IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();

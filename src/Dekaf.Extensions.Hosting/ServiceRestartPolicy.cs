@@ -15,13 +15,16 @@ internal static class ServiceRestartPolicy
     /// retriable Kafka errors, timeouts (including an unreachable broker during initialization),
     /// transport errors, and authorization errors, because a consumer group or topic ACL is often
     /// granted after the consumer starts. Every other failure, such as misconfiguration,
-    /// authentication, or an unsupported broker version, faults the service.
+    /// authentication, or an unsupported broker version, faults the service. So does a fatal
+    /// failure (<see cref="KafkaException.IsFatal"/>) of any kind: the service keeps its client, and
+    /// a client that failed fatally fails every later call too.
     /// </summary>
     public static bool CanRestartAfter(Exception exception)
     {
         return exception switch
         {
             AggregateException aggregate => aggregate.InnerExceptions.Count > 0 && AllCanRestart(aggregate),
+            KafkaException { IsFatal: true } => false,
             AuthorizationException => true,
             KafkaTimeoutException => true,
             KafkaException kafka => kafka.IsRetriable || kafka.ErrorCode is

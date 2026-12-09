@@ -187,7 +187,10 @@ catch (ProduceException ex)
 }
 ```
 
-Check `IsRetriable` to determine if retrying might succeed.
+Check `IsRetriable` to determine if retrying might succeed. A non-retriable error fails only that
+call; the producer stays usable. `IsFatal` is `true` only for a `FatalTransactionException`, which
+means a transactional producer must be recreated. A producer that isn't transactional recovers from
+every error by itself.
 
 ## Producer Lifecycle
 
