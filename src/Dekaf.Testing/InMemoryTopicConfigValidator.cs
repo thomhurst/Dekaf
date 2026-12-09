@@ -206,13 +206,41 @@ internal static class InMemoryTopicConfigValidator
         return $"Invalid value {value} for configuration {name}: {message}";
     }
 
-    // Formats a double as Java's Double.toString does in its fixed-point range (0.001 to 10^7).
+    // Formats a double as Java's Double.toString does: the shortest round-trip digits, in fixed-point
+    // notation with at least one fractional digit from 10^-3 up to 10^7, otherwise as d.dddE[-]n.
     private static string FormatDouble(double value)
     {
-        string formatted = value.ToString("R", CultureInfo.InvariantCulture);
-        return double.IsFinite(value) && formatted.AsSpan().IndexOfAny('.', 'E') < 0
-            ? formatted + ".0"
-            : formatted;
+        if (!double.IsFinite(value))
+        {
+            return value.ToString(CultureInfo.InvariantCulture);
+        }
+
+        if (value == 0)
+        {
+            return double.IsNegative(value) ? "-0.0" : "0.0";
+        }
+
+        double magnitude = Math.Abs(value);
+        string sign = value < 0 ? "-" : string.Empty;
+        // .NET's round-trip format is fixed-point throughout Java's fixed-point range.
+        string roundTrip = magnitude.ToString("R", CultureInfo.InvariantCulture);
+        if (magnitude is >= 1e-3 and < 1e7)
+        {
+            return sign + (roundTrip.Contains('.') ? roundTrip : roundTrip + ".0");
+        }
+
+        // Split the round-trip text ("1E+15", "1.5E-05", "12345678.9") into its significant digits
+        // and the decimal exponent of the first one.
+        int exponentIndex = roundTrip.IndexOf('E');
+        string mantissa = exponentIndex < 0 ? roundTrip : roundTrip[..exponentIndex];
+        int exponent = exponentIndex < 0 ? 0 : int.Parse(roundTrip.AsSpan(exponentIndex + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+        int point = mantissa.IndexOf('.');
+        string digits = point < 0 ? mantissa : string.Concat(mantissa.AsSpan(0, point), mantissa.AsSpan(point + 1));
+        string trimmed = digits.Trim('0');
+        // Leading zeros ("0.0001") lower the exponent of the first significant digit.
+        exponent += (point < 0 ? mantissa.Length : point) - 1 - digits.IndexOf(trimmed[0]);
+        string fraction = trimmed.Length > 1 ? trimmed[1..] : "0";
+        return string.Create(CultureInfo.InvariantCulture, $"{sign}{trimmed[0]}.{fraction}E{exponent}");
     }
 
     // Matches Kafka's ([0-9]+:[0-9]+)? for one throttled replica.

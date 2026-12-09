@@ -305,6 +305,16 @@ public sealed class InMemoryTopicConfigValidationTests
         yield return ("max.decompressed.message.bytes", "2147483640",
             "Invalid value 2147483640 for configuration max.decompressed.message.bytes: Value must be no more than 2147483639");
         yield return ("min.cleanable.dirty.ratio", "2", "Invalid value 2.0 for configuration min.cleanable.dirty.ratio: Value must be no more than 1");
+        // Java's Double.toString switches to scientific notation outside 10^-3 to 10^7.
+        yield return ("min.cleanable.dirty.ratio", "9999999", "Invalid value 9999999.0 for configuration min.cleanable.dirty.ratio: Value must be no more than 1");
+        yield return ("min.cleanable.dirty.ratio", "10000000", "Invalid value 1.0E7 for configuration min.cleanable.dirty.ratio: Value must be no more than 1");
+        yield return ("min.cleanable.dirty.ratio", "12345678.9",
+            "Invalid value 1.23456789E7 for configuration min.cleanable.dirty.ratio: Value must be no more than 1");
+        yield return ("min.cleanable.dirty.ratio", "1.5e300", "Invalid value 1.5E300 for configuration min.cleanable.dirty.ratio: Value must be no more than 1");
+        yield return ("min.cleanable.dirty.ratio", "1e400", "Invalid value Infinity for configuration min.cleanable.dirty.ratio: Value must be no more than 1");
+        yield return ("min.cleanable.dirty.ratio", "-0.001", "Invalid value -0.001 for configuration min.cleanable.dirty.ratio: Value must be at least 0");
+        yield return ("min.cleanable.dirty.ratio", "-0.0001", "Invalid value -1.0E-4 for configuration min.cleanable.dirty.ratio: Value must be at least 0");
+        yield return ("min.cleanable.dirty.ratio", "-0.000123", "Invalid value -1.23E-4 for configuration min.cleanable.dirty.ratio: Value must be at least 0");
         yield return ("min.cleanable.dirty.ratio", "0,5", "Invalid value 0,5 for configuration min.cleanable.dirty.ratio: Not a number of type DOUBLE");
         yield return ("compression.gzip.level", "0",
             "Invalid value 0 for configuration compression.gzip.level: Value must be between 1 and 9 or equal to -1");
