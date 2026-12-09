@@ -87,13 +87,15 @@ public sealed partial class ShareConsumerCoordinatorTests
         await coordinator.EnsureActiveGroupAsync(cancellationToken);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        while (coordinator.HasUnresolvedAssignment)
+        // Waits for the published partitions: the pending assignment is cleared before they are.
+        while (!coordinator.Assignment.Contains(new TopicPartition("late", 0)))
         {
             await Task.Delay(1, timeout.Token);
         }
 
         await Assert.That(coordinator.Assignment).IsEquivalentTo(
             [new TopicPartition("first", 0), new TopicPartition("late", 0)]);
+        await Assert.That(coordinator.HasUnresolvedAssignment).IsFalse();
         await Assert.That(cluster.MetadataRequests).IsEqualTo(2);
     }
 
