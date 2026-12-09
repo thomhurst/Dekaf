@@ -3887,6 +3887,11 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     /// </summary>
     internal Task UnresolvedAssignmentRefreshTask => _unresolvedRefresher.Current;
 
+    /// <summary>
+    /// Whether an assignment-recovery refresh request waits to start. Lets tests observe it.
+    /// </summary>
+    internal bool HasQueuedUnresolvedRefresh => _unresolvedRefresher.HasPendingRequest;
+
     internal bool HasUnresolvedAssignment => _unresolvedAssignment is not null;
 
     /// <summary>
@@ -3980,6 +3985,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         (long revocationSequence, long revocationGeneration) = NotifyRevoking(revoked);
 
         bool classificationChanged = false;
+        bool unresolvedCleared;
         int publishedSubscriptionGeneration = OutdatedSubscriptionGeneration;
         lock (_assignmentStateLock)
         {
@@ -3993,6 +3999,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 Volatile.Write(ref _unresolvedAssignmentSubscriptionGeneration, requestSubscriptionGeneration);
             }
 
+            unresolvedCleared = unknownTopics == 0 && _unresolvedAssignment is not null;
             _unresolvedAssignment = unknownTopics > 0 ? assignment : null;
 
             // The heartbeat loop can acknowledge ownership before the poll loop initializes
@@ -4047,6 +4054,13 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             }
 
             _unresolvedRefresher.Request();
+        }
+        else if (unresolvedCleared)
+        {
+            // Drop a request still queued for the resolved assignment (a heartbeat asked during a
+            // slow refresh), so its backoff timer sends no Metadata request nobody needs. A
+            // deferred offset lookup that still needs one asks again on its next poll.
+            _unresolvedRefresher.Reset();
         }
 
         if (revoked is not null)
@@ -4594,15 +4608,18 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                             : assignmentRefreshed is null ? callbacks
                             : Task.WhenAny(callbacks, assignmentRefreshed);
                         await Task.WhenAny(delay, wake).WaitAsync(cancellationToken).ConfigureAwait(false);
-                        if (callbacks.IsCompleted)
-                        {
-                            completedCallbacks = callbacks;
-                        }
                     }
                     finally
                     {
                         await delayCancellation.CancelAsync().ConfigureAwait(false);
                     }
+                }
+
+                // Also when a completed refresh skipped the wait, so finished callbacks do not wake
+                // the next wait at once.
+                if (callbacks.IsCompleted)
+                {
+                    completedCallbacks = callbacks;
                 }
 
                 // Replaced before the heartbeat is sent: a refresh that ends from here on wakes the

@@ -676,6 +676,11 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
     /// </summary>
     internal Task UnresolvedAssignmentRefreshTask => _unresolvedRefresher.Current;
 
+    /// <summary>
+    /// Whether an assignment-recovery refresh request waits to start. Lets tests observe it.
+    /// </summary>
+    internal bool HasQueuedUnresolvedRefresh => _unresolvedRefresher.HasPendingRequest;
+
     internal bool HasUnresolvedAssignment => _unresolvedAssignment is not null;
 
     /// <summary>
@@ -814,6 +819,7 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
             ? CollectResolvedNames(snapshot, resolvedNames, assignment.TopicPartitions)
             : null;
         Volatile.Write(ref _unresolvedSnapshot, unknownTopics > 0 ? snapshot : null);
+        bool unresolvedCleared = unknownTopics == 0 && _unresolvedAssignment is not null;
         _unresolvedAssignment = unknownTopics > 0 ? assignment : null;
         // Provisional: holds when no rebalance is recorded below. RecordRebalance overwrites it on
         // the paths that record one.
@@ -827,6 +833,12 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
             }
 
             _unresolvedRefresher.Request();
+        }
+        else if (unresolvedCleared)
+        {
+            // Drop a request still queued for the resolved assignment (a heartbeat asked during a
+            // slow refresh), so its backoff timer sends no Metadata request nobody needs.
+            _unresolvedRefresher.Reset();
         }
 
         HashSet<TopicPartition> oldAssignment = _assignedPartitions;

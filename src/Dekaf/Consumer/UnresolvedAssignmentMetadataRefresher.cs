@@ -95,6 +95,21 @@ internal sealed partial class UnresolvedAssignmentMetadataRefresher
     }
 
     /// <summary>
+    /// Whether a request waits for its refresh to start (behind one in flight or the backoff).
+    /// Lets tests observe it.
+    /// </summary>
+    internal bool HasPendingRequest
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _requestPending;
+            }
+        }
+    }
+
+    /// <summary>
     /// Starts a refresh unless the owner stopped. When the backoff has not elapsed, the refresh
     /// starts as soon as it has; while one is running, another starts when it ends (after the
     /// backoff, unless the running one served an earlier generation). Returns without waiting.

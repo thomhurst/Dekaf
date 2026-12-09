@@ -222,7 +222,17 @@ public sealed partial class ShareConsumerCoordinatorTests
             return new ValueTask<MetadataResponse>(refreshResponse.Task);
         };
         await using MetadataManager metadata = cluster.CreateMetadataManager();
-        await using var coordinator = new ShareConsumerCoordinator(cluster.Options, cluster.Pool, metadata);
+        // A long backoff keeps the request the heartbeats queue from starting during the test.
+        await using var coordinator = new ShareConsumerCoordinator(
+            new ShareConsumerOptions
+            {
+                BootstrapServers = cluster.Options.BootstrapServers,
+                GroupId = cluster.Options.GroupId,
+                RetryBackoffMs = 60_000,
+                RetryBackoffMaxMs = 60_000
+            },
+            cluster.Pool,
+            metadata);
         coordinator.UpdateSubscription(["first", "late"]);
 
         await coordinator.EnsureActiveGroupAsync(cancellationToken);
@@ -238,6 +248,7 @@ public sealed partial class ShareConsumerCoordinatorTests
         await Assert.That(cluster.HeartbeatRequests).IsEqualTo(3);
         await Assert.That(cluster.MetadataRequests).IsEqualTo(1);
         await Assert.That(coordinator.UnresolvedAssignmentRefreshTask.IsCompleted).IsFalse();
+        await Assert.That(coordinator.HasQueuedUnresolvedRefresh).IsTrue();
 
         refreshResponse.SetResult(CreateClusterMetadata(includeLateTopic: true));
         await coordinator.UnresolvedAssignmentRefreshTask.WaitAsync(cancellationToken);
@@ -245,6 +256,10 @@ public sealed partial class ShareConsumerCoordinatorTests
 
         await Assert.That(coordinator.Assignment).IsEquivalentTo(
             [new TopicPartition("first", 0), new TopicPartition("late", 0)]);
+        // Resolved: the request queued behind the slow refresh goes too, or its backoff timer
+        // would send a Metadata request after recovery finished.
+        await Assert.That(coordinator.HasQueuedUnresolvedRefresh).IsFalse();
+        await Assert.That(cluster.MetadataRequests).IsEqualTo(1);
     }
 
     // A fenced epoch ends the membership the pending assignment belonged to. A rejoin answered
