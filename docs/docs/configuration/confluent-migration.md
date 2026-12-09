@@ -170,7 +170,7 @@ These properties are translated for both producers and consumers:
 
 | Status | Confluent properties |
 | --- | --- |
-| Translated | `BootstrapServers`, `ClientDnsLookup`, `ClientId`, `ClientRack`, `ConnectionsMaxIdleMs`, `MetadataMaxAgeMs`, `MetadataRecoveryRebootstrapTriggerMs`, `MetadataRecoveryStrategy`, `ReconnectBackoffMs`, `ReconnectBackoffMaxMs`, `RetryBackoffMs`, `RetryBackoffMaxMs`, `SocketConnectionSetupTimeoutMs`, `SocketKeepaliveEnable`, `SocketNagleDisable=true`, `SocketReceiveBufferBytes`, `SocketSendBufferBytes` |
+| Translated | `BootstrapServers`, `ClientDnsLookup`, `ClientId`, `ClientRack`, `ConnectionsMaxIdleMs`, `EnableMetricsPush`, `MetadataMaxAgeMs`, `MetadataRecoveryRebootstrapTriggerMs`, `MetadataRecoveryStrategy`, `ReconnectBackoffMs`, `ReconnectBackoffMaxMs`, `RetryBackoffMs`, `RetryBackoffMaxMs`, `SocketConnectionSetupTimeoutMs`, `SocketKeepaliveEnable`, `SocketNagleDisable=true`, `SocketReceiveBufferBytes`, `SocketSendBufferBytes` |
 | Translated: TLS | `SecurityProtocol`, `EnableSslCertificateVerification`, `SslCaLocation`, `SslCertificateLocation`, `SslEndpointIdentificationAlgorithm`, `SslKeyLocation`, `SslKeyPassword`, `SslKeystoreLocation`, `SslKeystorePassword` |
 | Translated: SASL | `SaslMechanism`, `SaslUsername`, `SaslPassword`, `SaslKerberosKeytab`, `SaslKerberosPrincipal`, `SaslKerberosServiceName`, `SaslOauthbearerClientId`, `SaslOauthbearerClientSecret`, `SaslOauthbearerGrantType`, `SaslOauthbearerMethod`, `SaslOauthbearerScope`, `SaslOauthbearerTokenEndpointUrl` |
 | Rejected value | `SocketNagleDisable=false`; Dekaf always disables Nagle's algorithm |

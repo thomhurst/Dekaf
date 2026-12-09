@@ -97,7 +97,16 @@ public class ContextAwareSerializer : ISerializer<MyType>
 
 ## Null Handling
 
-Handle null values appropriately:
+Kafka stores a null value and an empty value as different things. A null value has no bytes and is a
+delete marker (tombstone) in a compacted topic. An empty value, such as `""`, is an existing value of
+0 bytes.
+
+- **Producer:** a null value is stored as null, and the serializer is not called for it. A serializer
+  that writes no bytes for a value that is not null stores an empty value.
+- **Consumer:** the deserializer is called for both, and `data` is empty in both cases. Check
+  `context.IsNull` to tell them apart, not `data.IsEmpty`.
+
+This wrapper adds null handling to an existing serializer and deserializer:
 
 ```csharp
 public class NullableSerializer<T> : ISerializer<T?>, IDeserializer<T?>
@@ -106,12 +115,18 @@ public class NullableSerializer<T> : ISerializer<T?>, IDeserializer<T?>
     private readonly ISerializer<T> _inner;
     private readonly IDeserializer<T> _innerDeserializer;
 
+    public NullableSerializer(ISerializer<T> inner, IDeserializer<T> innerDeserializer)
+    {
+        _inner = inner;
+        _innerDeserializer = innerDeserializer;
+    }
+
     public void Serialize<TWriter>(T? value, ref TWriter output, SerializationContext context)
         where TWriter : IBufferWriter<byte>, allows ref struct
     {
         if (value is null)
         {
-            // Don't write anything - Kafka will store as null
+            // The producer stores null itself and does not call the serializer for it
             return;
         }
 
@@ -120,7 +135,8 @@ public class NullableSerializer<T> : ISerializer<T?>, IDeserializer<T?>
 
     public T? Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
     {
-        if (data.IsEmpty)
+        // An empty value that is not null goes to the inner deserializer
+        if (context.IsNull)
         {
             return null;
         }
