@@ -244,10 +244,10 @@ public sealed class ConsumerPartitionMetricsTests
 
         await Assert.That(samples[Prefix + "fetch_state"]).IsEqualTo(1);
         await Assert.That(samples[Prefix + "time_since_last_fetch"]).IsGreaterThanOrEqualTo(0);
-        await Assert.That(samples[Prefix + "buffered_records"]).IsEqualTo(RecordsPerFetch);
-        await Assert.That(samples[Prefix + "buffered_bytes"]).IsEqualTo(BatchLength + 12);
+        await Assert.That(samples[Prefix + "record.buffered"]).IsEqualTo(RecordsPerFetch);
+        await Assert.That(samples[Prefix + "buffer.size"]).IsEqualTo(BatchLength + 12);
         await Assert.That(samples[Prefix + "committed_offset"]).IsEqualTo(2);
-        await Assert.That(samples[Prefix + "leader_id"]).IsEqualTo(1);
+        await Assert.That(samples[Prefix + "leader.id"]).IsEqualTo(1);
 
         pendingItems[0].Dispose();
         await harness.Consumer.DisposeAsync();

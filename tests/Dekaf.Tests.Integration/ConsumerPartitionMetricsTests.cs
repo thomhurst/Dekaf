@@ -62,8 +62,8 @@ public sealed class ConsumerPartitionMetricsTests(KafkaTestContainer kafka) : Ka
         {
             await Task.Delay(200, cts.Token);
             listener.RecordObservableInstruments();
-            double current = samples[Prefix + "buffered_records"];
-            bool filled = samples[Prefix + "buffered_bytes"] > 2 * MaxPartitionFetchBytes;
+            double current = samples[Prefix + "record.buffered"];
+            bool filled = samples[Prefix + "buffer.size"] > 2 * MaxPartitionFetchBytes;
             unchanged = filled && current == bufferedRecords ? unchanged + 1 : 0;
             bufferedRecords = current;
         }
@@ -71,7 +71,7 @@ public sealed class ConsumerPartitionMetricsTests(KafkaTestContainer kafka) : Ka
         await Assert.That(bufferedRecords).IsLessThan(TotalMessages);
         await Assert.That(samples[Prefix + "fetch_state"]).IsEqualTo(1);
         await Assert.That(samples[Prefix + "committed_offset"]).IsEqualTo(1);
-        await Assert.That(samples[Prefix + "leader_id"]).IsGreaterThanOrEqualTo(0);
+        await Assert.That(samples[Prefix + "leader.id"]).IsGreaterThanOrEqualTo(0);
         await Assert.That(samples[Prefix + "time_since_last_fetch"]).IsGreaterThan(0);
     }
 

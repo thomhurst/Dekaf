@@ -1,4 +1,5 @@
 using System.Diagnostics.Metrics;
+using Dekaf.Diagnostics;
 using Microsoft.Extensions.Logging;
 
 namespace Dekaf.Streams.Internal.Runtime;
@@ -104,7 +105,8 @@ internal static class StreamsMetrics
         s_meter.CreateCounter<long>("dekaf.streams.commits.aborted", "{commit}", "Commits that were aborted; their tasks were restored and their input reprocessed.");
 
     public static readonly Histogram<double> CommitDuration =
-        s_meter.CreateHistogram<double>("dekaf.streams.commit.duration", "s", "Time taken by a commit.");
+        s_meter.CreateHistogram<double>("dekaf.streams.commit.duration", "s", "Time taken by a commit.",
+            tags: null, advice: DekafDiagnostics.DurationAdvice);
 
     public static readonly UpDownCounter<long> ActiveTasks =
         s_meter.CreateUpDownCounter<long>("dekaf.streams.tasks.active", "{task}", "Tasks currently owned and processing.");

@@ -1,5 +1,7 @@
 using System.Diagnostics.Metrics;
 using Dekaf.Diagnostics;
+using Dekaf.Outbox;
+using Dekaf.Streams.Internal.Runtime;
 
 namespace Dekaf.Tests.Unit.Diagnostics;
 
@@ -55,10 +57,10 @@ public sealed class DekafMetricInstrumentTests
         await Assert.That(instrumentNames).Contains("dekaf.consumer.lag");
         await Assert.That(instrumentNames).Contains("dekaf.consumer.partition.fetch_state");
         await Assert.That(instrumentNames).Contains("dekaf.consumer.partition.time_since_last_fetch");
-        await Assert.That(instrumentNames).Contains("dekaf.consumer.partition.buffered_records");
-        await Assert.That(instrumentNames).Contains("dekaf.consumer.partition.buffered_bytes");
+        await Assert.That(instrumentNames).Contains("dekaf.consumer.partition.record.buffered");
+        await Assert.That(instrumentNames).Contains("dekaf.consumer.partition.buffer.size");
         await Assert.That(instrumentNames).Contains("dekaf.consumer.partition.committed_offset");
-        await Assert.That(instrumentNames).Contains("dekaf.consumer.partition.leader_id");
+        await Assert.That(instrumentNames).Contains("dekaf.consumer.partition.leader.id");
         await Assert.That(instrumentNames).Contains("dekaf.consumer.fetch_buffer.used_bytes");
         await Assert.That(instrumentNames).Contains("dekaf.consumer.fetch_buffer.free_bytes");
         await Assert.That(instrumentNames).Contains("dekaf.consumer.fetch_buffer.depleted_percent");
@@ -86,5 +88,52 @@ public sealed class DekafMetricInstrumentTests
         await Assert.That(instrumentNames).Contains("dekaf.broker.disconnects");
         await Assert.That(instrumentNames).Contains("dekaf.broker.request.failures");
         await Assert.That(instrumentNames).Contains("dekaf.broker.throttle.duration");
+    }
+
+    [Test]
+    public async Task ConsumerPartitionBuffers_AreUpDownCountersWithUnits()
+    {
+        // Assigning to Instrument keeps the runtime type: a gauge would not be summed by backends.
+        Instrument records = DekafMetrics.ConsumerPartitionBufferedRecords;
+        Instrument size = DekafMetrics.ConsumerPartitionBufferedBytes;
+        Instrument leader = DekafMetrics.ConsumerPartitionLeaderId;
+
+        await Assert.That(records).IsTypeOf<ObservableUpDownCounter<long>>();
+        await Assert.That(records.Unit).IsEqualTo("{record}");
+        await Assert.That(size).IsTypeOf<ObservableUpDownCounter<long>>();
+        await Assert.That(size.Unit).IsEqualTo("By");
+        await Assert.That(leader).IsTypeOf<ObservableGauge<long>>();
+    }
+
+    [Test]
+    public async Task DurationHistograms_AdviseBucketsInSeconds()
+    {
+        double[] conventionBuckets = [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10];
+        double[] longBuckets = [.. conventionBuckets, 30, 60, 120, 300];
+
+        await AssertBucketsAsync(DekafMetrics.OperationDuration, conventionBuckets);
+        await AssertBucketsAsync(DekafMetrics.FetchDuration, conventionBuckets);
+        await AssertBucketsAsync(DekafMetrics.RebalanceDuration, longBuckets);
+        await AssertBucketsAsync(OutboxMetrics.PublishDuration, conventionBuckets);
+        await AssertBucketsAsync(OutboxMetrics.CycleDuration, longBuckets);
+        await AssertBucketsAsync(StreamsMetrics.CommitDuration, conventionBuckets);
+    }
+
+    [Test]
+    public async Task ClientMetricTags_UseTheCurrentMessagingSystemAttribute()
+    {
+        var tags = DekafDiagnostics.ClientMetricTags(DekafDiagnostics.OperationNameSend, "orders")
+            .ToDictionary(static tag => tag.Key, static tag => tag.Value);
+
+        await Assert.That(tags.Count).IsEqualTo(3);
+        await Assert.That(tags["messaging.system.name"]).IsEqualTo("kafka");
+        await Assert.That(tags["messaging.operation.name"]).IsEqualTo("send");
+        await Assert.That(tags["messaging.destination.name"]).IsEqualTo("orders");
+    }
+
+    private static async Task AssertBucketsAsync(Histogram<double> histogram, double[] expected)
+    {
+        await Assert.That(histogram.Unit).IsEqualTo("s");
+        await Assert.That(histogram.Advice?.HistogramBucketBoundaries?.SequenceEqual(expected) ?? false).IsTrue();
     }
 }

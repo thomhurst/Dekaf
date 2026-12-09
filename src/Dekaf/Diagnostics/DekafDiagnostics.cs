@@ -32,8 +32,27 @@ public static class DekafDiagnostics
     internal static readonly AsyncLocal<ActivityContext> SendParentContext = new();
     internal static readonly Meter Meter = new(MeterName);
 
+    /// <summary>
+    /// Histogram buckets for durations in seconds, as the messaging conventions specify them for
+    /// messaging.client.operation.duration. The SDK's default buckets suit milliseconds.
+    /// </summary>
+    internal static readonly InstrumentAdvice<double> DurationAdvice = new()
+    {
+        HistogramBucketBoundaries = [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10]
+    };
+
+    /// <summary>
+    /// <see cref="DurationAdvice"/> extended to five minutes, for operations such as rebalances
+    /// that can wait for other group members.
+    /// </summary>
+    internal static readonly InstrumentAdvice<double> LongDurationAdvice = new()
+    {
+        HistogramBucketBoundaries =
+            [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10, 30, 60, 120, 300]
+    };
+
     // OTel semantic convention attribute names — messaging
-    internal const string MessagingSystem = "messaging.system";
+    internal const string MessagingSystem = "messaging.system.name";
     internal const string MessagingDestinationName = "messaging.destination.name";
     internal const string MessagingOperationName = "messaging.operation.name";
     internal const string MessagingOperationType = "messaging.operation.type";
@@ -140,7 +159,7 @@ public static class DekafDiagnostics
     }
 
     /// <summary>
-    /// Tag set for messaging.client.* instruments: the spec-required messaging.system and
+    /// Tag set for messaging.client.* instruments: the spec-required messaging.system.name and
     /// messaging.operation.name plus the destination. <see cref="TagList"/> is a stack struct
     /// holding reference-typed tag values, so building one costs no allocation; per-batch call
     /// sites (see <c>DekafMetrics.RecordBatchDelivered</c>) deliberately build it inline rather
