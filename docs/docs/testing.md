@@ -375,6 +375,17 @@ Topic configuration overrides are stored in the shared `InMemoryKafkaCluster`, i
 - `IncrementalAlterConfigsAsync` applies `Set` and `Delete` while preserving unrelated overrides. `Set` requires a non-null value. List operations (`Append` and `Subtract`) are rejected with `ErrorCode.InvalidConfig`, without applying any changes to that resource, even with `ValidateOnly`.
 - `AlterConfigsDetailedAsync` and `IncrementalAlterConfigsDetailedAsync` use the same configuration store and semantics, returning per-resource results. Both simple and detailed mutation APIs honor `ValidateOnly`: they validate without changing stored overrides.
 
+Like a Kafka 4.4.0 broker, `CreateTopicsAsync`, `AlterConfigsAsync` and `IncrementalAlterConfigsAsync` reject a topic configuration with `ErrorCode.InvalidConfig`, also with `ValidateOnly`, and their detailed variants report the same error for that topic or resource:
+
+- The name must be a topic configuration of Kafka 4.4.0. Names are case-sensitive, and removed configurations such as `message.format.version` are unknown. Deleting an unknown name with `IncrementalAlterConfigsAsync` succeeds.
+- The value must parse as the configuration's type and be in its range or list of allowed values, for example a whole number of at least `-1` for `retention.ms`, `compact` and `delete` for `cleanup.policy`, or `CreateTime` and `LogAppendTime` for `message.timestamp.type`. Kafka trims the value first and ignores case only for `true` and `false`.
+- The resulting overrides must be consistent: `min.compaction.lag.ms` cannot exceed `max.compaction.lag.ms`.
+- `CreateTopicsAsync` rejects a null value.
+
+A rejected topic is not created, and a rejected change leaves every override of that topic as it was. A configuration is checked before the topic's partitions and replicas, and before `AlterConfigsAsync` and `IncrementalAlterConfigsAsync` check that the topic exists. The error message gives Kafka's reason, for example `Invalid value abc for configuration retention.ms: Not a number of type LONG`. `InMemoryKafkaCluster.CreateTopic` does not check configurations, and later changes check only the overrides they add or change and the consistency rules that involve them.
+
+The in-memory cluster accepts `remote.storage.enable=true`, as a broker with tiered storage enabled does, and applies that broker's other checks: such a topic needs `cleanup.policy=delete` or an empty policy, the local retention settings cannot exceed the total retention, and disabling remote storage requires `remote.log.delete.on.disable=true`. A broker without tiered storage rejects `remote.storage.enable=true`.
+
 `ListConfigResourcesAsync` returns the resources that the cluster knows:
 
 - every topic, with or without overrides.

@@ -15,11 +15,13 @@ public sealed class InMemoryLogAppendTimeTests
     private static readonly DateTimeOffset s_producerTime = DateTimeOffset.UnixEpoch.AddDays(20000);
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task Produce_StoresAndReportsAppendTime(bool delayed)
+    [Arguments(false, "LogAppendTime")]
+    [Arguments(true, "LogAppendTime")]
+    // Kafka trims the value, as it does for every string configuration.
+    [Arguments(false, " LogAppendTime ")]
+    public async Task Produce_StoresAndReportsAppendTime(bool delayed, string timestampType)
     {
-        InMemoryKafkaCluster cluster = await CreateClusterAsync("LogAppendTime");
+        InMemoryKafkaCluster cluster = await CreateClusterAsync(timestampType);
         if (delayed)
         {
             // A delay takes the asynchronous append path.

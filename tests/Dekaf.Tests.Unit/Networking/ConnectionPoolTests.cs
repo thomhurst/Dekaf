@@ -57,6 +57,44 @@ public sealed class ConnectionPoolTests
         await Assert.That(unobserved).IsFalse();
     }
 
+    // A connection reports its own setup deadline as a TimeoutException, and its timer can fire
+    // before the pool's while no caller or pool token has been cancelled.
+    [Test]
+    public async Task GetConnectionAsync_ConnectionReportsSetupDeadline_ThrowsSetupTimeout()
+    {
+        await using var pool = new ConnectionPool(
+            clientId: "test-client",
+            connectionOptions: new ConnectionOptions(),
+            connectionsPerBroker: 1,
+            connectionFactory: (_, _, _, _, _) => throw new TimeoutException("connection setup deadline"));
+        pool.RegisterBroker(1, "broker-a", 9092);
+
+        KafkaException? exception = await Assert.That(async () => await pool.GetConnectionAsync(1))
+            .Throws<KafkaException>()
+            .WithMessageContaining("Connection setup timeout");
+
+        await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.RequestTimedOut);
+    }
+
+    // A cancellation that neither the deadline nor the caller raised (a SASL credential provider
+    // cancelling its own lookup, for example) is not a broker timeout and reaches the caller as is.
+    [Test]
+    public async Task GetConnectionAsync_SetupCancelledByOtherSource_PropagatesCancellation()
+    {
+        var providerCancellation = new OperationCanceledException("credential lookup cancelled");
+        await using var pool = new ConnectionPool(
+            clientId: "test-client",
+            connectionOptions: new ConnectionOptions(),
+            connectionsPerBroker: 1,
+            connectionFactory: (_, _, _, _, _) => throw providerCancellation);
+        pool.RegisterBroker(1, "broker-a", 9092);
+
+        OperationCanceledException? exception = await Assert.That(async () => await pool.GetConnectionAsync(1))
+            .Throws<OperationCanceledException>();
+
+        await Assert.That(exception).IsSameReferenceAs(providerCancellation);
+    }
+
     [Test]
     public async Task StatusSnapshot_ReportsPerBrokerConnectionStateAndRequestFreshness()
     {

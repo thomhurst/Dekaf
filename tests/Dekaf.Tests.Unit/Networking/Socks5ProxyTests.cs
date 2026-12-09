@@ -306,7 +306,7 @@ public sealed class Socks5ProxyTests
                 Proxy = new ProxyConfig($"socks5h://127.0.0.1:{port}")
             });
 
-        await Assert.That(() => connection.ConnectAsync().AsTask()).Throws<OperationCanceledException>();
+        await Assert.That(() => connection.ConnectAsync().AsTask()).Throws<TimeoutException>();
         using Socket accepted = await accept.WaitAsync(s_timeout);
         await Assert.That(connection.IsConnected).IsFalse();
     }

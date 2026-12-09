@@ -497,7 +497,23 @@ public sealed partial class KafkaConnection :
 
         using var connectTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         connectTimeoutCts.CancelAfter(connectionTimeout);
-        CancellationToken setupCancellationToken = connectTimeoutCts.Token;
+        try
+        {
+            await ConnectWithinDeadlineAsync(connectTimeoutCts.Token, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException ex) when (connectTimeoutCts.IsCancellationRequested
+                                                    && !cancellationToken.IsCancellationRequested)
+        {
+            // The setup deadline expired. Report it as a timeout so callers can tell it apart from
+            // a cancellation that something else raised, such as a SASL credential provider.
+            throw new TimeoutException(
+                $"Connection setup to {_host}:{_port} did not complete within {connectionTimeout.TotalMilliseconds:0} ms.",
+                ex);
+        }
+    }
+
+    private async ValueTask ConnectWithinDeadlineAsync(CancellationToken setupCancellationToken, CancellationToken cancellationToken)
+    {
         (Socket socket, string targetHost) socketResult;
         try
         {
@@ -612,7 +628,7 @@ public sealed partial class KafkaConnection :
         _receiveCts = new CancellationTokenSource();
         _receiveTask = ReceiveLoopAsync(_receiveCts.Token);
 
-        KafkaConnectionCapabilities capabilities = await NegotiateCapabilitiesAsync(connectTimeoutCts.Token).ConfigureAwait(false);
+        KafkaConnectionCapabilities capabilities = await NegotiateCapabilitiesAsync(setupCancellationToken).ConfigureAwait(false);
         _capabilitiesObserver?.Invoke(capabilities);
         Volatile.Write(ref _capabilities, capabilities);
 
