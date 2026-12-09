@@ -1772,10 +1772,25 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             LogRebalanceListenerCall(callbackName, partitions.Count);
             await callback(listener, partitions, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!KeepsCallbackQueued(ex, cancellationToken))
         {
             LogRebalanceListenerCallbackError(callbackName, ex);
         }
+    }
+
+    /// <summary>
+    /// True when a listener's exception leaves its callback queued for a later delivery instead of
+    /// being logged. That is a cancellation, except one of the listener's own (the delivery's token
+    /// is not cancelled) while the membership ends: no rejoin follows to deliver the callback
+    /// again, and it must not stop the final commit or the leave. Runs only when a listener throws.
+    /// </summary>
+    private bool KeepsCallbackQueued(Exception exception, CancellationToken cancellationToken)
+    {
+        return exception is OperationCanceledException
+            && (cancellationToken.IsCancellationRequested
+                || (Volatile.Read(ref _closing) == 0
+                    && Volatile.Read(ref _leaveInProgress) == 0
+                    && Volatile.Read(ref _disposed) == 0));
     }
 
     private async ValueTask InvokeConsumerAwareRebalanceListenerAsync(
@@ -1808,7 +1823,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 partitions,
                 cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!KeepsCallbackQueued(ex, cancellationToken))
         {
             LogRebalanceListenerCallbackError(callbackName, ex);
         }

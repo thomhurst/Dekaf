@@ -329,6 +329,24 @@ public sealed class InMemoryRebalanceListenerTests
     }
 
     [Test]
+    public async Task Close_ListenerOwnCancellationDoesNotFailClose()
+    {
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
+        await ProduceAsync(cluster, 1);
+        var listener = new RecordingListener { OnRevoked = static () => throw new OperationCanceledException() };
+        InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener);
+        consumer.Subscribe("topic");
+        await consumer.ConsumeOneAsync(TimeSpan.Zero);
+
+        await consumer.CloseAsync();
+
+        await using InMemoryConsumer<string, string> next = CreateConsumer(cluster, "b", new RecordingListener());
+        next.Subscribe("topic");
+        await next.ConsumeOneAsync(TimeSpan.Zero);
+        await Assert.That(next.Assignment).IsEquivalentTo([s_partition0]);
+    }
+
+    [Test]
     public async Task CloseDuringConsumeRevocation_WaitsForTheCallbackBeforeRevokingAgain()
     {
         InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);
@@ -937,6 +955,68 @@ public sealed class InMemoryRebalanceListenerTests
     }
 
     [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task SeveralListeners_OwnCancellationWhileLeavingStillNotifiesLaterListeners(bool close, bool lost)
+    {
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
+        RecordingListener[] listeners = [new(), new()];
+        await using InMemoryConsumer<string, string> consumer =
+            CreateConsumer(cluster, "a", new CompositeRebalanceListener(listeners));
+        int cancelled = 0;
+        Func<ValueTask> cancel = () =>
+        {
+            cancelled++;
+            throw new OperationCanceledException();
+        };
+        listeners[0].OnRevoked = cancel;
+        listeners[0].OnLost = cancel;
+        consumer.Subscribe("topic");
+        await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        if (lost)
+        {
+            cluster.RemoveConsumerGroupMembers("group", [new ConsumerGroupMemberIdentity { MemberId = "a" }]);
+        }
+
+        if (close)
+        {
+            await consumer.CloseAsync();
+        }
+        else
+        {
+            consumer.Unsubscribe();
+        }
+
+        await Assert.That(cancelled).IsEqualTo(1);
+        await Assert.That(listeners[0].Events).IsEquivalentTo(["assigned topic-0"], CollectionOrdering.Matching);
+        await Assert.That(listeners[1].Events).IsEquivalentTo(
+            ["assigned topic-0", lost ? "lost topic-0" : "revoked topic-0"], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task SeveralListeners_CancelledCloseStopsAtTheInterruptedListener()
+    {
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
+        RecordingListener[] listeners = [new(), new()];
+        await using InMemoryConsumer<string, string> consumer =
+            CreateConsumer(cluster, "a", new CompositeRebalanceListener(listeners));
+        using var cancellation = new CancellationTokenSource();
+        listeners[0].OnRevoked = () =>
+        {
+            cancellation.Cancel();
+            throw new OperationCanceledException(cancellation.Token);
+        };
+        consumer.Subscribe("topic");
+        await consumer.ConsumeOneAsync(TimeSpan.Zero);
+
+        await Assert.That(async () => await consumer.CloseAsync(cancellation.Token)).Throws<OperationCanceledException>();
+
+        await Assert.That(listeners[1].Events).IsEquivalentTo(["assigned topic-0"], CollectionOrdering.Matching);
+    }
+
+    [Test]
     public async Task SeveralListeners_ResubscribingAfterACancelledAssignmentNotifiesEveryListener()
     {
         InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
@@ -1246,6 +1326,11 @@ public sealed class InMemoryRebalanceListenerTests
             get; set;
         }
 
+        public Func<ValueTask>? OnLost
+        {
+            get; set;
+        }
+
         public Func<ValueTask>? OnAssigned
         {
             get; set;
@@ -1301,12 +1386,16 @@ public sealed class InMemoryRebalanceListenerTests
             Revoked.TrySetResult();
         }
 
-        public ValueTask OnPartitionsLostAsync(
+        public async ValueTask OnPartitionsLostAsync(
             IEnumerable<TopicPartition> partitions,
             CancellationToken cancellationToken)
         {
+            if (OnLost is { } onLost)
+            {
+                await onLost();
+            }
+
             Record("lost", partitions);
-            return ValueTask.CompletedTask;
         }
 
         private void Record(string kind, IEnumerable<TopicPartition> partitions)

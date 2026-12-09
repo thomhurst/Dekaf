@@ -90,6 +90,22 @@ internal sealed class CompositeRebalanceListener : IRebalanceListener
     }
 
     /// <summary>
+    /// Reports a revocation or loss because the consumer is leaving its group. No retry follows, so
+    /// as in <c>KafkaConsumer</c>, only a cancelled token stops it: a listener's own cancellation
+    /// does not prevent later listeners from running.
+    /// </summary>
+    public ValueTask OnLeavingAsync(IEnumerable<TopicPartition> partitions, bool lost, CancellationToken cancellationToken)
+    {
+        return lost
+            ? RemoveAsync(
+                static (listener, values, token) => listener.OnPartitionsLostAsync(values, token),
+                partitions, cancellationToken, leaving: true)
+            : RemoveAsync(
+                static (listener, values, token) => listener.OnPartitionsRevokedAsync(values, token),
+                partitions, cancellationToken, leaving: true);
+    }
+
+    /// <summary>
     /// Whether any listener was told that the partition is assigned, even if its callback was
     /// interrupted, and has not been told since that the partition was revoked or lost.
     /// </summary>
@@ -127,7 +143,8 @@ internal sealed class CompositeRebalanceListener : IRebalanceListener
     private async ValueTask RemoveAsync(
         Func<IRebalanceListener, IEnumerable<TopicPartition>, CancellationToken, ValueTask> callback,
         IEnumerable<TopicPartition> partitions,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool leaving = false)
     {
         TopicPartition[] removed = [.. partitions];
         lock (_gate)
@@ -155,6 +172,10 @@ internal sealed class CompositeRebalanceListener : IRebalanceListener
             try
             {
                 await InvokeAsync(callback, _listeners[index], pending, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (leaving && !cancellationToken.IsCancellationRequested)
+            {
+                // The listener's own cancellation; continue with the next listener.
             }
             catch (OperationCanceledException)
             {

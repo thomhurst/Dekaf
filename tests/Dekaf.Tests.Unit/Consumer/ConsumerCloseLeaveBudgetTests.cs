@@ -162,6 +162,33 @@ public sealed class ConsumerCloseLeaveBudgetTests
     }
 
     [Test]
+    public async Task CloseAsync_ListenerThrowsItsOwnCancellation_StillCommitsLeavesAndRunsCleanup()
+    {
+        // Two losses are queued when close starts. The configured listener gives up each callback
+        // with a cancellation of its own; nothing cancels close.
+        var cancelling = new SelfCancellingLostListener();
+        var following = new RecordingLostListener();
+        var harness = new Harness(defaultApiTimeoutMs: 30_000) { RebalanceListener = cancelling };
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer();
+        consumer.Assign(new TopicPartition(Topic, 0));
+        Harness.JoinGroup(consumer);
+        ConsumerCoordinator coordinator = Harness.KnowCoordinator(consumer);
+        using IDisposable registration = coordinator.RegisterRuntimeRebalanceListener(following);
+        consumer.StoreOffset(CreateConsumeResult(offset: 41));
+        Harness.QueueLostCallback(coordinator, new TopicPartition(Topic, 1));
+        Harness.QueueLostCallback(coordinator, new TopicPartition(Topic, 2));
+
+        await consumer.CloseAsync();
+
+        await Assert.That(harness.CompletedOffsetCommits).IsEqualTo(1);
+        await Assert.That(harness.LeaveEpochs.ToArray()).IsEquivalentTo([-1]);
+        await Assert.That(consumer.Assignment).IsEmpty();
+        // Each callback is delivered once, to every listener, and not again by the leave.
+        await Assert.That(cancelling.Calls).IsEqualTo(2);
+        await Assert.That(following.Calls).IsEqualTo(2);
+    }
+
+    [Test]
     [Timeout(30_000)]
     public async Task CloseAsync_CancelledWhileDeliveringAQueuedCallback_WithoutMemberId_TakesNoLeaveGrace(
         CancellationToken cancellationToken)
@@ -882,7 +909,6 @@ public sealed class ConsumerCloseLeaveBudgetTests
         }
     }
 
-    /// <summary>An OnPartitionsLost that runs until its token is cancelled.</summary>
     /// <summary>Commits offset 42 from its stop or lost callback.</summary>
     private sealed class CommittingListener : IRebalanceListener, IPartitionStopListener
     {
@@ -949,6 +975,7 @@ public sealed class ConsumerCloseLeaveBudgetTests
         }
     }
 
+    /// <summary>An OnPartitionsLost that runs until its token is cancelled.</summary>
     private sealed class BlockingLostListener : IRebalanceListener
     {
         private readonly TaskCompletionSource _firstCallStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -973,6 +1000,39 @@ public sealed class ConsumerCloseLeaveBudgetTests
             Interlocked.Increment(ref _calls);
             _firstCallStarted.TrySetResult();
             await Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+    }
+
+    /// <summary>An OnPartitionsLost that throws a cancellation its token did not ask for.</summary>
+    private sealed class SelfCancellingLostListener : RecordingLostListener
+    {
+        public override ValueTask OnPartitionsLostAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
+        {
+            base.OnPartitionsLostAsync(partitions, cancellationToken);
+            return ValueTask.FromException(new OperationCanceledException("listener gave up"));
+        }
+    }
+
+    private class RecordingLostListener : IRebalanceListener
+    {
+        private int _calls;
+
+        public int Calls => Volatile.Read(ref _calls);
+
+        public ValueTask OnPartitionsAssignedAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask OnPartitionsRevokedAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        public virtual ValueTask OnPartitionsLostAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref _calls);
+            return ValueTask.CompletedTask;
         }
     }
 
