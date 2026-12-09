@@ -42,6 +42,39 @@ public sealed class AdminDetailedShareGroupOffsetTests(KafkaTestContainer kafka)
         await Assert.That(deleted[missing].ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
     }
 
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task AlterOffsets_NegativeOffset_ThrowsAndKeepsStartOffsets(bool detailed, CancellationToken cancellationToken)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string group = $"negative-share-offset-{Guid.NewGuid():N}";
+        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
+        var first = new TopicPartition(topic, 0);
+        var second = new TopicPartition(topic, 1);
+        await WaitForShareTopicMetadataAsync(group, topic);
+        await admin.AlterShareGroupOffsetsAsync(group,
+            [new() { TopicPartition = first, StartOffset = 2 }, new() { TopicPartition = second, StartOffset = 3 }], cancellationToken);
+        ShareGroupOffsetAlteration[] offsets =
+            [new() { TopicPartition = first, StartOffset = 12 }, new() { TopicPartition = second, StartOffset = -1 }];
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+        {
+            if (detailed)
+            {
+                await admin.AlterShareGroupOffsetsDetailedAsync(group, offsets, cancellationToken: cancellationToken);
+            }
+            else
+            {
+                await admin.AlterShareGroupOffsetsAsync(group, offsets, cancellationToken);
+            }
+        });
+
+        IReadOnlyList<ShareGroupOffsetDescription> stored = await admin.DescribeShareGroupOffsetsAsync(group, [first, second], cancellationToken);
+        await Assert.That(stored.Single(offset => offset.TopicPartition == first).StartOffset).IsEqualTo(2);
+        await Assert.That(stored.Single(offset => offset.TopicPartition == second).StartOffset).IsEqualTo(3);
+    }
+
     private async Task WaitForShareTopicMetadataAsync(string group, string topic)
     {
         // CreateTopics can complete before the group coordinator observes the new topic.

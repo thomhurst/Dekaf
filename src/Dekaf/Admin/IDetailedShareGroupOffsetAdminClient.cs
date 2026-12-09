@@ -12,6 +12,10 @@ namespace Dekaf.Admin;
 public interface IDetailedShareGroupOffsetAdminClient
 {
     /// <summary>Alters offsets for an empty share group, returning a result for each requested partition.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// A start offset or partition is negative. No offset is changed. To remove the offsets of a topic, use
+    /// <see cref="DeleteShareGroupOffsetsDetailedAsync"/> or <see cref="IAdminClient.DeleteShareGroupOffsetsAsync"/>.
+    /// </exception>
     ValueTask<IReadOnlyDictionary<TopicPartition, AdminMutationResult>> AlterShareGroupOffsetsDetailedAsync(
         string groupId, IEnumerable<ShareGroupOffsetAlteration> offsets,
         ShareGroupOffsetMutationOptions? options = null, CancellationToken cancellationToken = default);

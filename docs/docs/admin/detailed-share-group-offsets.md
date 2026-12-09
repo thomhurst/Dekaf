@@ -41,6 +41,12 @@ if (retry.Length != 0)
 var deleted = await admin.DeleteShareGroupOffsetsDetailedAsync("workers", ["orders"]);
 ```
 
+`AlterShareGroupOffsetsAsync` and `AlterShareGroupOffsetsDetailedAsync` throw
+`ArgumentOutOfRangeException` for a negative start offset and change no offset. An offset lookup
+by timestamp returns -1 when no record matches, and a share group offset description has a start
+offset of -1 when none is stored, so check the value first. To remove the stored offsets of a
+topic, call `DeleteShareGroupOffsetsAsync` or `DeleteShareGroupOffsetsDetailedAsync`.
+
 Top-level group errors are copied, with their original code and message, to every entity in
 that request. Confirmed successes and terminal errors survive retries of other entities.
 Each retry rediscovers the group coordinator. Missing or duplicate response entries are

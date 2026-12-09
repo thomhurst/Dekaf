@@ -550,6 +550,10 @@ public interface IAdminClient : IAsyncDisposable
     /// <param name="groupId">The share group ID.</param>
     /// <param name="offsets">The offsets to set.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// A start offset or partition is negative. No offset is changed. To remove the offsets of a topic, use
+    /// <see cref="DeleteShareGroupOffsetsAsync"/>.
+    /// </exception>
     ValueTask AlterShareGroupOffsetsAsync(
         string groupId,
         IEnumerable<ShareGroupOffsetAlteration> offsets,
