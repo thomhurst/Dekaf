@@ -1787,6 +1787,7 @@ public sealed partial class InMemoryKafkaCluster
                 }
 
                 offsets?.Remove(partition);
+                RemovePendingConsumerGroupOffsetUnderLock(groupId, partition);
                 results[partition] = ErrorCode.None;
             }
 
@@ -2238,6 +2239,7 @@ public sealed partial class InMemoryKafkaCluster
 
     private bool RemoveConsumerGroupUnderLock(string groupId)
     {
+        RemovePendingConsumerGroupUnderLock(groupId);
         bool existed = _consumerGroupOffsets.Remove(groupId);
         bool hadGeneration = _consumerGroupGenerations.TryRemove(groupId, out _);
         bool hadStreamsType = _streamsGroupIds?.Remove(groupId) == true;

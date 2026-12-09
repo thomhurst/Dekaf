@@ -178,7 +178,7 @@ public sealed class InMemoryConsumerGroupOffsetQueryTests
         await producer.InitTransactionsAsync();
         await using Dekaf.Producer.ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.SendOffsetsToTransactionAsync([new("orders", 0, 19)], "waiting");
-        Dictionary<string, ListConsumerGroupOffsetsSpec> requests = Query("waiting");
+        Dictionary<string, ListConsumerGroupOffsetsSpec> requests = Query("waiting", [new("orders", 0)]);
         requests.Add("ready", new());
         ValueTask<IReadOnlyDictionary<string, ConsumerGroupOffsetsResult>> pending = admin.ListConsumerGroupOffsetsAsync(requests, new()
         {
@@ -208,7 +208,7 @@ public sealed class InMemoryConsumerGroupOffsetQueryTests
         await producer.InitTransactionsAsync();
         await using Dekaf.Producer.ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.SendOffsetsToTransactionAsync([new("orders", 0, 19)], "group");
-        Task<IReadOnlyDictionary<string, ConsumerGroupOffsetsResult>> pending = admin.ListConsumerGroupOffsetsAsync(Query("group"), new()
+        Task<IReadOnlyDictionary<string, ConsumerGroupOffsetsResult>> pending = admin.ListConsumerGroupOffsetsAsync(Query("group", [new("orders", 0)]), new()
         {
             RequireStable = true,
             TimeoutMs = 1234
@@ -229,7 +229,7 @@ public sealed class InMemoryConsumerGroupOffsetQueryTests
         }
 
         await transaction.AbortAsync();
-        ValueTask<IReadOnlyDictionary<string, ConsumerGroupOffsetsResult>> next = admin.ListConsumerGroupOffsetsAsync(Query("group"), new()
+        ValueTask<IReadOnlyDictionary<string, ConsumerGroupOffsetsResult>> next = admin.ListConsumerGroupOffsetsAsync(Query("group", [new("orders", 0)]), new()
         {
             RequireStable = true
         });
