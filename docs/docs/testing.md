@@ -347,13 +347,21 @@ Topic configuration overrides are stored in the shared `InMemoryKafkaCluster`, i
 - `IncrementalAlterConfigsAsync` applies `Set` and `Delete` while preserving unrelated overrides. `Set` requires a non-null value. List operations (`Append` and `Subtract`) are rejected with `ErrorCode.InvalidConfig`, without applying any changes to that resource, even with `ValidateOnly`.
 - `AlterConfigsDetailedAsync` and `IncrementalAlterConfigsDetailedAsync` use the same configuration store and semantics, returning per-resource results. Both simple and detailed mutation APIs honor `ValidateOnly`: they validate without changing stored overrides.
 
+`ListConfigResourcesAsync` returns the resources that the cluster knows:
+
+- every topic, with or without overrides.
+- every group with a stored `share.isolation.level`. A group is no longer listed after you remove that setting.
+- one `Broker` and one `BrokerLogger` entry for the in-memory broker, with the node ID that `DescribeClusterAsync` reports.
+
+Set `ResourceTypes` to list only some types. `ClientMetrics` returns nothing, because the cluster does not store client metrics configuration. A type that Kafka cannot list, such as `Unknown`, throws `KafkaException` with `ErrorCode.UnsupportedVersion`.
+
 For maintained create/alter/describe examples and assertions on changed overrides, see [InMemoryConfigTests](https://github.com/thomhurst/Dekaf/blob/main/tests/Dekaf.Tests.Unit/Testing/InMemoryConfigTests.cs). [InMemoryIncrementalConfigTests](https://github.com/thomhurst/Dekaf/blob/main/tests/Dekaf.Tests.Unit/Testing/InMemoryIncrementalConfigTests.cs) covers incremental operations, validation-only requests, and rejected list operations through both simple and detailed APIs.
 
 Client quotas, delegation tokens and finalized feature levels are also stored in the cluster. Every admin client of the same `InMemoryKafkaCluster` sees them, also after the client that set them is disposed. They do not change how the cluster behaves: quotas, for example, never throttle a client.
 
 Delegation tokens expire as on a broker. `ExpireDelegationTokenAsync` without a period deletes the token, and later calls for it throw `KafkaException` with `ErrorCode.DelegationTokenNotFound`. After an expiry with `TimeSpan.Zero`, or when its expiry time passes, the token is still listed, but renewing it or setting a new expiry throws `ErrorCode.DelegationTokenExpired`. The in-memory client never removes expired tokens by itself.
 
-Group configuration models only `share.isolation.level` (`read_committed` or `read_uncommitted`, defaulting to `read_uncommitted`); other group settings are ignored. Broker configuration is not modeled: reads return empty results and mutations are accepted as no-ops. Of the topic overrides, `message.timestamp.type` and `errors.deadletterqueue.group.enable` change how the cluster behaves; others, such as retention and compaction settings, are only stored. With `message.timestamp.type=LogAppendTime`, records get the time of the append instead of the producer's timestamp. Changing the setting affects only new records. ACL and SCRAM APIs also remain no-ops or return empty results.
+Group configuration models only `share.isolation.level` (`read_committed` or `read_uncommitted`, defaulting to `read_uncommitted`); other group settings are ignored. Broker configuration is not modeled: `DescribeConfigsAsync` returns no entries for a broker and mutations are accepted as no-ops. Of the topic overrides, `message.timestamp.type` and `errors.deadletterqueue.group.enable` change how the cluster behaves; others, such as retention and compaction settings, are only stored. With `message.timestamp.type=LogAppendTime`, records get the time of the append instead of the producer's timestamp. Changing the setting affects only new records. ACL and SCRAM APIs also remain no-ops or return empty results.
 
 `ListOffsetsAsync` on the admin client, and `QueryWatermarkOffsetsAsync` and `SeekToTailAsync` on the consumer, throw `KafkaException` with `ErrorCode.LeaderNotAvailable` for a missing topic or partition, as the real clients do. They never create the topic, even when `AutoCreateTopics` is `true`.
 
