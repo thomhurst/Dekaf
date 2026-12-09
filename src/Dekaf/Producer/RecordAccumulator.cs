@@ -8891,7 +8891,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 return;
             }
 
-            if (!batch.IsMemoryReleaseInProgress)
+            // A failed claim is final only once no release is running and none left slots held.
+            // Check both states in one read: a byte release that completes after the failed
+            // claim leaves MemoryReleaseBytesOnly, and its slots must be claimed on the retry.
+            if (!batch.MayStillHoldRecords)
             {
                 return;
             }
@@ -14789,7 +14792,18 @@ internal sealed class ReadyBatch
         return true;
     }
 
-    internal bool IsMemoryReleaseInProgress => Volatile.Read(ref _memoryReleased) == MemoryReleaseInProgress;
+    /// <summary>
+    /// True while a release is running or a byte-only release left MaxBufferedRecords slots
+    /// held, so a failed <see cref="TryBeginHeldRecordRelease"/> must retry.
+    /// </summary>
+    internal bool MayStillHoldRecords
+    {
+        get
+        {
+            int state = Volatile.Read(ref _memoryReleased);
+            return state is MemoryReleaseInProgress or MemoryReleaseBytesOnly;
+        }
+    }
 
     internal void WaitForMemoryReleaseIfStarted()
     {

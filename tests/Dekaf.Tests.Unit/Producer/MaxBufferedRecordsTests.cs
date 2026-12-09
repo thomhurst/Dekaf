@@ -218,6 +218,47 @@ public sealed class MaxBufferedRecordsTests
     }
 
     [Test]
+    public async Task TerminalReleaseRacingTheSocketWriteByteRelease_ReleasesTheRecordsExactlyOnce()
+    {
+        // A terminal cleanup (delivery, failure, purge) can run while the send loop is still
+        // releasing the batch's bytes after its TCP write. Whichever order the two take, the
+        // batch's record slot must be released exactly once: a claim that fails while the byte
+        // release runs must retry once that release leaves the slots held.
+        const int iterations = 2_000;
+        await using var accumulator = new RecordAccumulator(CreateOptions(maxBufferedRecords: 1));
+        using var barrier = new Barrier(2);
+
+        for (int i = 0; i < iterations; i++)
+        {
+            await Assert.That(await AppendAsync(accumulator, partition: 0)).IsTrue();
+            await AccumulatorTestHelpers.SealAllAsync(accumulator);
+            await Assert.That(accumulator.TryDrainBatch(new TopicPartition(Topic, 0), out ReadyBatch? batch)).IsTrue();
+
+            var writer = new Thread(() =>
+            {
+                barrier.SignalAndWait();
+                accumulator.ReleaseBatchBytesAfterWrite(batch!);
+            });
+            writer.Start();
+            barrier.SignalAndWait();
+            accumulator.ReleaseBatchMemory(batch!);
+            writer.Join();
+
+            if (accumulator.BufferedRecords != 0)
+            {
+                Assert.Fail($"Iteration {i}: {accumulator.BufferedRecords} record slot(s) left held after the batch was released.");
+            }
+
+            batch!.CompleteSend(0, DateTimeOffset.UnixEpoch);
+            accumulator.OnBatchExitsPipeline(batch);
+            accumulator.ReturnReadyBatch(batch);
+        }
+
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(0);
+        await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task RecordFailingBeforeAppend_ReleasesItsRecord()
     {
         await using var accumulator = new RecordAccumulator(CreateOptions(maxBufferedRecords: 1));
