@@ -98,6 +98,37 @@ public class AdminClientDetailedShareGroupOffsetTests
     }
 
     [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task Alter_NegativeOffset_ThrowsBeforeSending(bool detailed, bool mixed)
+    {
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
+        Setup(connection, delete: false, static topics => topics.Select(static topic => (topic, ErrorCode.None, (string?)null)).ToArray());
+        ShareGroupOffsetAlteration[] offsets = mixed
+            ? [new() { TopicPartition = new("orders", 0), StartOffset = 42 }, new() { TopicPartition = new("orders", 1), StartOffset = -1 }]
+            : [new() { TopicPartition = new("orders", 0), StartOffset = -1 }];
+        connection.ClearReceivedCalls();
+
+        ArgumentOutOfRangeException? exception = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+        {
+            if (detailed)
+            {
+                await admin.AlterShareGroupOffsetsDetailedAsync("group", offsets);
+            }
+            else
+            {
+                await admin.AlterShareGroupOffsetsAsync("group", offsets);
+            }
+        });
+
+        await Assert.That(exception!.ParamName).IsEqualTo("offsets");
+        await Assert.That(connection.ReceivedCalls()).IsEmpty();
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task ZeroDeadline_ReportsNotAttemptedBeforeDiscovery(bool delete)

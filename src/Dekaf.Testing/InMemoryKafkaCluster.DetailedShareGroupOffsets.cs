@@ -45,11 +45,6 @@ public sealed partial class InMemoryKafkaCluster
                 return error == ErrorCode.UnknownTopicId ? ErrorCode.UnknownTopicOrPartition : error;
             }
 
-            if (item.StartOffset < 0)
-            {
-                return ErrorCode.InvalidRequest;
-            }
-
             CommitShareOffsetsUnderLock(groupId, [new(item.TopicPartition.Topic, item.TopicPartition.Partition, item.StartOffset)]);
             return ErrorCode.None;
         }

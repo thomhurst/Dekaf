@@ -1608,6 +1608,7 @@ public sealed partial class InMemoryAdminClient :
         foreach (ShareGroupOffsetAlteration offset in offsetList)
         {
             ValidateTopicPartition(offset.TopicPartition);
+            ArgumentOutOfRangeException.ThrowIfNegative(offset.StartOffset, nameof(offsets));
         }
 
         if (offsetList.Length == 0)

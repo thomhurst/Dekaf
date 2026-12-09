@@ -71,6 +71,7 @@ public sealed partial class AdminClient : IDetailedShareGroupOffsetAdminClient
         {
             ArgumentNullException.ThrowIfNull(item);
             ValidateTopicPartition(item.TopicPartition);
+            ArgumentOutOfRangeException.ThrowIfNegative(item.StartOffset, nameof(offsets));
             if (!keys.Add(item.TopicPartition))
             {
                 throw new ArgumentException("Topic partitions must be distinct.", nameof(offsets));

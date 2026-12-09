@@ -6450,9 +6450,20 @@ public sealed partial class AdminClient :
         IEnumerable<ShareGroupOffsetAlteration> offsets,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(offsets);
+
+        // A broker accepts a negative offset, and the share group then loses its position in the partition.
+        ShareGroupOffsetAlteration[] offsetList = offsets.ToArray();
+        foreach (ShareGroupOffsetAlteration offset in offsetList)
+        {
+            ArgumentNullException.ThrowIfNull(offset, nameof(offsets));
+            ValidateTopicPartition(offset.TopicPartition, nameof(offsets));
+            ArgumentOutOfRangeException.ThrowIfNegative(offset.StartOffset, nameof(offsets));
+        }
+
         // Hoisted outside WithRetryAsync intentionally: derived purely from the caller's
         // immutable input, safe to reuse across retries.
-        var topicData = offsets
+        var topicData = offsetList
             .GroupBy(o => o.TopicPartition.Topic)
             .Select(g => new AlterShareGroupOffsetsRequestTopic
             {

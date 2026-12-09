@@ -47,21 +47,56 @@ public class InMemoryShareGroupOffsetMutationTests
     }
 
     [Test]
-    [Arguments("missing", 0, 42, ErrorCode.UnknownTopicOrPartition)]
-    [Arguments("orders", 1, 42, ErrorCode.UnknownTopicOrPartition)]
-    [Arguments("orders", 0, -1, ErrorCode.InvalidRequest)]
-    public async Task Alter_InvalidOffset_ThrowsWithoutStoringOffset(string topic, int partition, long offset, ErrorCode expected)
+    [Arguments("missing", 0)]
+    [Arguments("orders", 1)]
+    public async Task Alter_MissingPartition_ThrowsWithoutStoringOffset(string topic, int partition)
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("orders");
         await using IAdminClient admin = new InMemoryAdminClient(cluster);
 
         GroupException? exception = await Assert.ThrowsAsync<GroupException>(() => admin.AlterShareGroupOffsetsAsync("group",
-            [new() { TopicPartition = new(topic, partition), StartOffset = offset }]).AsTask());
+            [new() { TopicPartition = new(topic, partition), StartOffset = 42 }]).AsTask());
 
-        await Assert.That(exception!.ErrorCode).IsEqualTo(expected);
+        await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
         await Assert.That(exception.GroupId).IsEqualTo("group");
         await Assert.That(cluster.GetShareGroupOffsets("group")).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task Alter_NegativeOffset_ThrowsWithoutChangingOffsets(bool detailed, bool mixed)
+    {
+        var cluster = new InMemoryKafkaCluster();
+        cluster.CreateTopic("orders", 2);
+        await using IAdminClient admin = new InMemoryAdminClient(cluster);
+        var first = new TopicPartition("orders", 0);
+        var second = new TopicPartition("orders", 1);
+        await admin.AlterShareGroupOffsetsAsync("group",
+            [new() { TopicPartition = first, StartOffset = 7 }, new() { TopicPartition = second, StartOffset = 8 }]);
+        ShareGroupOffsetAlteration[] offsets = mixed
+            ? [new() { TopicPartition = first, StartOffset = 42 }, new() { TopicPartition = second, StartOffset = -1 }]
+            : [new() { TopicPartition = second, StartOffset = -1 }];
+
+        ArgumentOutOfRangeException? exception = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+        {
+            if (detailed)
+            {
+                await admin.AlterShareGroupOffsetsDetailedAsync("group", offsets);
+            }
+            else
+            {
+                await admin.AlterShareGroupOffsetsAsync("group", offsets);
+            }
+        });
+
+        await Assert.That(exception!.ParamName).IsEqualTo("offsets");
+        IReadOnlyDictionary<TopicPartition, long> stored = cluster.GetShareGroupOffsets("group");
+        await Assert.That(stored[first]).IsEqualTo(7);
+        await Assert.That(stored[second]).IsEqualTo(8);
     }
 
     [Test]
@@ -132,7 +167,7 @@ public class InMemoryShareGroupOffsetMutationTests
             : admin.AlterShareGroupOffsetsAsync("group",
                 [new() { TopicPartition = new("missing", 0), StartOffset = 0 },
                  new() { TopicPartition = new("orders", 0), StartOffset = 42 },
-                 new() { TopicPartition = new("orders", 1), StartOffset = -1 }]).AsTask());
+                 new() { TopicPartition = new("orders", 2), StartOffset = 0 }]).AsTask());
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
         await Assert.That(exception.GroupId).IsEqualTo("group");
