@@ -62,8 +62,12 @@ public sealed class InMemoryKafkaClusterOptions
     }
 
     /// <summary>
-    /// Broker-supported feature ranges surfaced by the in-memory admin client.
+    /// Broker-supported feature ranges surfaced by the in-memory admin client. Empty by default.
     /// </summary>
+    /// <remarks>
+    /// <see cref="InMemoryAdminClient.UpdateFeaturesAsync"/> accepts only features and levels in these
+    /// ranges. A feature can be disabled with level 0 only when its range starts at 0.
+    /// </remarks>
     public IDictionary<string, FeatureVersionRange> SupportedFeatures
     {
         get; set;

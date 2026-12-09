@@ -58,15 +58,21 @@ public sealed class InMemoryKafkaClusterTests
     [Test]
     public async Task AdminFeatures_ConcurrentUpdatesPreserveEpochAndState()
     {
-        var admin = new InMemoryAdminClient(new InMemoryKafkaCluster());
         const int UpdateCount = 100;
+        var admin = new InMemoryAdminClient(new InMemoryKafkaCluster(new InMemoryKafkaClusterOptions
+        {
+            SupportedFeatures = Enumerable.Range(0, UpdateCount).ToDictionary(
+                static index => $"feature-{index}",
+                static _ => new FeatureVersionRange(0, UpdateCount),
+                StringComparer.Ordinal)
+        }));
 
         Task[] updates = Enumerable.Range(0, UpdateCount)
             .Select(index => Task.Run(async () =>
             {
                 await admin.UpdateFeaturesAsync(new Dictionary<string, FeatureUpdate>
                 {
-                    [$"feature-{index}"] = new() { MaxVersionLevel = (short)index }
+                    [$"feature-{index}"] = new() { MaxVersionLevel = (short)(index + 1) }
                 });
                 _ = await admin.DescribeFeaturesAsync();
             }))

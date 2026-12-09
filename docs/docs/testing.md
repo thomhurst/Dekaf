@@ -363,6 +363,30 @@ Client quotas, delegation tokens and finalized feature levels are also stored in
 
 Delegation tokens expire as on a broker. `ExpireDelegationTokenAsync` without a period deletes the token, and later calls for it throw `KafkaException` with `ErrorCode.DelegationTokenNotFound`. After an expiry with `TimeSpan.Zero`, or when its expiry time passes, the token is still listed, but renewing it or setting a new expiry throws `ErrorCode.DelegationTokenExpired`. The in-memory client never removes expired tokens by itself.
 
+Like Kafka, `AlterClientQuotasAsync` rejects an invalid quota with `ErrorCode.InvalidRequest`, also with `ValidateOnly`:
+
+| Entity | Quota | Value |
+| --- | --- | --- |
+| User, client ID, or both | `producer_byte_rate`, `consumer_byte_rate` | Whole number greater than 0 |
+| User, client ID, or both | `request_percentage`, `controller_mutation_rate` | Number greater than 0, fractions allowed |
+| IP address | `connection_creation_rate` | Whole number from 1 to 2147483647 |
+
+An IP address cannot be combined with a user or client ID, and names cannot be empty. The in-memory cluster checks only the syntax of an IP entity, while Kafka also rejects host names that it cannot resolve. A rejected entity keeps its quotas, but the valid entities of the same call are still altered. `AlterClientQuotasDetailedAsync` returns the result of each entity. `DescribeClientQuotasAsync` rejects a filter that repeats an entity type, or that combines an IP address with another type.
+
+`UpdateFeaturesAsync` accepts only features that are in `InMemoryKafkaClusterOptions.SupportedFeatures`, which is empty by default, so add a feature there before you update it:
+
+```csharp
+var cluster = new InMemoryKafkaCluster(new InMemoryKafkaClusterOptions
+{
+    SupportedFeatures = new Dictionary<string, FeatureVersionRange>
+    {
+        ["share.version"] = new(0, 2)
+    }
+});
+```
+
+A level outside the supported range, a lower level with `FeatureUpgradeType.Upgrade`, and a higher level with a downgrade type fail with `ErrorCode.InvalidUpdateVersion`. If one update of a call fails, none is applied. Level 0 removes the feature from `FinalizedFeatures`. Kafka's additional rules for `metadata.version`, `kraft.version` and dependencies between features are not modeled.
+
 Group configuration models only `share.isolation.level` (`read_committed` or `read_uncommitted`, defaulting to `read_uncommitted`); other group settings are ignored. Broker configuration is not modeled: `DescribeConfigsAsync` returns no entries for a broker and mutations are accepted as no-ops. Of the topic overrides, `message.timestamp.type` and `errors.deadletterqueue.group.enable` change how the cluster behaves; others, such as retention and compaction settings, are only stored. With `message.timestamp.type=LogAppendTime`, records get the time of the append instead of the producer's timestamp. Changing the setting affects only new records. ACL and SCRAM APIs also remain no-ops or return empty results.
 
 `ListOffsetsAsync` on the admin client, and `QueryWatermarkOffsetsAsync` and `SeekToTailAsync` on the consumer, throw `KafkaException` with `ErrorCode.LeaderNotAvailable` for a missing topic or partition, as the real clients do. They never create the topic, even when `AutoCreateTopics` is `true`.
