@@ -17,10 +17,7 @@ public sealed partial class InMemoryAdminClient : IDetailedClientQuotaMutationAd
             {
                 if (options?.ValidateOnly != true)
                 {
-                    lock (_clientQuotas)
-                    {
-                        ApplyClientQuotaAlteration(item);
-                    }
+                    _cluster.AlterClientQuotas([item]);
                 }
 
                 return ErrorCode.None;

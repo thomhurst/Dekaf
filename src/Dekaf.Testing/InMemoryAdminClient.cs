@@ -25,13 +25,7 @@ public sealed partial class InMemoryAdminClient :
     internal Action<CancellationTokenSource>? ConfigureTimeoutSourceTestHook;
 
     private readonly InMemoryKafkaCluster _cluster;
-    private readonly Dictionary<ClientQuotaEntity, Dictionary<string, double>> _clientQuotas = new();
-    private readonly object _delegationTokenGate = new();
-    private readonly Dictionary<string, DelegationToken> _delegationTokens = new(StringComparer.Ordinal);
-    private readonly object _featureGate = new();
     private readonly Dictionary<string, FeatureVersionRange> _supportedFeatures;
-    private readonly Dictionary<string, FeatureVersionRange> _finalizedFeatures = new(StringComparer.Ordinal);
-    private long _finalizedFeaturesEpoch = -1;
     private bool _disposed;
 
     public InMemoryAdminClient(InMemoryKafkaCluster cluster)
@@ -341,19 +335,7 @@ public sealed partial class InMemoryAdminClient :
         ThrowIfDisposed();
         await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
 
-        lock (_featureGate)
-        {
-            return new FeatureMetadata
-            {
-                FinalizedFeaturesEpoch = _finalizedFeaturesEpoch,
-                SupportedFeatures = new Dictionary<string, FeatureVersionRange>(
-                    _supportedFeatures,
-                    StringComparer.Ordinal),
-                FinalizedFeatures = new Dictionary<string, FeatureVersionRange>(
-                    _finalizedFeatures,
-                    StringComparer.Ordinal)
-            };
-        }
+        return _cluster.DescribeFeatures(_supportedFeatures);
     }
 
     public async ValueTask<IReadOnlyDictionary<string, FeatureUpdateResultInfo>> UpdateFeaturesAsync(
@@ -369,17 +351,7 @@ public sealed partial class InMemoryAdminClient :
 
         if (options?.ValidateOnly != true)
         {
-            lock (_featureGate)
-            {
-                foreach (KeyValuePair<string, FeatureUpdate> update in updateList)
-                {
-                    _finalizedFeatures[update.Key] = new FeatureVersionRange(
-                        update.Value.MaxVersionLevel,
-                        update.Value.MaxVersionLevel);
-                }
-
-                _finalizedFeaturesEpoch++;
-            }
+            _cluster.UpdateFinalizedFeatures(updateList);
         }
 
         return updateList.ToDictionary(
@@ -733,7 +705,6 @@ public sealed partial class InMemoryAdminClient :
 
         DateTimeOffset now = DateTimeOffset.UtcNow;
         DateTimeOffset maxTimestamp = now + lifetime;
-        byte[] hmac = Guid.NewGuid().ToByteArray();
         var token = new DelegationToken
         {
             Owner = owner ?? new DelegationTokenPrincipal("User", "in-memory"),
@@ -742,15 +713,11 @@ public sealed partial class InMemoryAdminClient :
             ExpiryTimestamp = maxTimestamp,
             MaxTimestamp = maxTimestamp,
             TokenId = Guid.NewGuid().ToString("N"),
-            Hmac = hmac,
+            Hmac = Guid.NewGuid().ToByteArray(),
             Renewers = renewerList
         };
 
-        lock (_delegationTokenGate)
-        {
-            _delegationTokens[DelegationTokenKey(hmac)] = CloneDelegationToken(token);
-        }
-
+        _cluster.AddDelegationToken(token);
         return token;
     }
 
@@ -768,9 +735,7 @@ public sealed partial class InMemoryAdminClient :
             s_defaultDelegationTokenLifetime);
         await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
 
-        string key = DelegationTokenKey(hmac);
-
-        return UpdateDelegationTokenExpiry(key, period);
+        return _cluster.UpdateDelegationTokenExpiry(hmac, period);
     }
 
     public async ValueTask<DateTimeOffset> ExpireDelegationTokenAsync(
@@ -787,9 +752,7 @@ public sealed partial class InMemoryAdminClient :
             TimeSpan.Zero);
         await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
 
-        string key = DelegationTokenKey(hmac);
-
-        return UpdateDelegationTokenExpiry(key, period);
+        return _cluster.UpdateDelegationTokenExpiry(hmac, period);
     }
 
     public async ValueTask<IReadOnlyList<DelegationToken>> DescribeDelegationTokensAsync(
@@ -801,15 +764,7 @@ public sealed partial class InMemoryAdminClient :
         var ownerFilter = owners?.ToHashSet();
         await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
 
-        lock (_delegationTokenGate)
-        {
-            IReadOnlyList<DelegationToken> tokens = _delegationTokens.Values
-                .Where(token => ownerFilter is null || ownerFilter.Contains(token.Owner))
-                .Select(token => CloneDelegationToken(token))
-                .ToArray();
-
-            return tokens;
-        }
+        return _cluster.DescribeDelegationTokens(ownerFilter);
     }
 
     public async ValueTask<IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigEntry>>> DescribeConfigsAsync(
@@ -1215,17 +1170,7 @@ public sealed partial class InMemoryAdminClient :
 
         await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
 
-        Dictionary<ClientQuotaEntity, IReadOnlyDictionary<string, double>> result;
-        lock (_clientQuotas)
-        {
-            result = _clientQuotas
-                .Where(quota => MatchesClientQuotaFilter(quota.Key, filter))
-                .ToDictionary(
-                    quota => CloneClientQuotaEntity(quota.Key),
-                    quota => (IReadOnlyDictionary<string, double>)new Dictionary<string, double>(quota.Value, StringComparer.Ordinal));
-        }
-
-        return result;
+        return _cluster.DescribeClientQuotas(filter);
     }
 
     public async ValueTask AlterClientQuotasAsync(
@@ -1255,13 +1200,7 @@ public sealed partial class InMemoryAdminClient :
             return;
         }
 
-        lock (_clientQuotas)
-        {
-            foreach (ClientQuotaAlteration alteration in materialized)
-            {
-                ApplyClientQuotaAlteration(alteration);
-            }
-        }
+        _cluster.AlterClientQuotas(materialized);
     }
 
     public async ValueTask<ForceTerminateTransactionResultInfo> ForceTerminateTransactionAsync(
@@ -1777,74 +1716,6 @@ public sealed partial class InMemoryAdminClient :
         ObjectDisposedException.ThrowIf(_disposed, this);
     }
 
-    private void ApplyClientQuotaAlteration(ClientQuotaAlteration alteration)
-    {
-        if (!_clientQuotas.TryGetValue(alteration.Entity, out Dictionary<string, double>? quotas))
-        {
-            if (alteration.Operations.All(operation => operation.Remove))
-            {
-                return;
-            }
-
-            quotas = new Dictionary<string, double>(StringComparer.Ordinal);
-            _clientQuotas[CloneClientQuotaEntity(alteration.Entity)] = quotas;
-        }
-
-        foreach (ClientQuotaOperation operation in alteration.Operations)
-        {
-            if (operation.Remove)
-            {
-                quotas.Remove(operation.Key);
-            }
-            else
-            {
-                quotas[operation.Key] = operation.Value;
-            }
-        }
-
-        if (quotas.Count == 0)
-        {
-            _clientQuotas.Remove(alteration.Entity);
-        }
-    }
-
-    private static bool MatchesClientQuotaFilter(ClientQuotaEntity entity, ClientQuotaFilter filter)
-    {
-        if (filter.Strict && entity.Components.Count != filter.Components.Count)
-        {
-            return false;
-        }
-
-        return filter.Components.All(component => MatchesClientQuotaFilterComponent(entity, component));
-    }
-
-    private static bool MatchesClientQuotaFilterComponent(ClientQuotaEntity entity, ClientQuotaFilterComponent filterComponent)
-    {
-        return entity.Components.Any(component =>
-            component.EntityType == filterComponent.EntityType &&
-            filterComponent.MatchType switch
-            {
-                ClientQuotaMatchType.Exact => component.Name == filterComponent.Match,
-                ClientQuotaMatchType.Default => component.Name is null,
-                ClientQuotaMatchType.AnySpecified => component.Name is not null,
-                _ => false
-            });
-    }
-
-    private static ClientQuotaEntity CloneClientQuotaEntity(ClientQuotaEntity entity)
-    {
-        return new()
-        {
-            Components = entity.Components
-                .Select(component => new ClientQuotaEntityComponent
-                {
-                    EntityType = component.EntityType,
-                    Name = component.Name
-                })
-                .ToArray()
-        };
-    }
-
     private static void ValidateNames(
         IReadOnlyList<string> names,
         string parameterName,
@@ -1950,49 +1821,5 @@ public sealed partial class InMemoryAdminClient :
         }
 
         return value.Value;
-    }
-
-    private DateTimeOffset UpdateDelegationTokenExpiry(string key, TimeSpan period)
-    {
-        lock (_delegationTokenGate)
-        {
-            if (!_delegationTokens.TryGetValue(key, out DelegationToken? token))
-            {
-                throw KafkaException.FromErrorCode(
-                    ErrorCode.DelegationTokenNotFound,
-                    "Delegation token was not found.");
-            }
-
-            DateTimeOffset expiry = DateTimeOffset.UtcNow + period;
-            if (expiry > token.MaxTimestamp)
-            {
-                expiry = token.MaxTimestamp;
-            }
-
-            _delegationTokens[key] = CloneDelegationToken(token, expiry);
-            return expiry;
-        }
-    }
-
-    private static string DelegationTokenKey(byte[] hmac)
-    {
-        return Convert.ToBase64String(hmac);
-    }
-
-    private static DelegationToken CloneDelegationToken(
-        DelegationToken token,
-        DateTimeOffset? expiryTimestamp = null)
-    {
-        return new DelegationToken
-        {
-            Owner = token.Owner,
-            TokenRequester = token.TokenRequester,
-            IssueTimestamp = token.IssueTimestamp,
-            ExpiryTimestamp = expiryTimestamp ?? token.ExpiryTimestamp,
-            MaxTimestamp = token.MaxTimestamp,
-            TokenId = token.TokenId,
-            Hmac = token.Hmac.ToArray(),
-            Renewers = token.Renewers.ToArray()
-        };
     }
 }
