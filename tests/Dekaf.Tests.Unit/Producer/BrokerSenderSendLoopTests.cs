@@ -6176,4 +6176,91 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             await valueTaskSourcePool.DisposeAsync();
         }
     }
+
+    [Test]
+    [Timeout(60_000)]
+    public async Task SendLoop_ResponseAfterATransportFailure_ClearsTheFailureWithoutReconnecting(
+        CancellationToken cancellationToken)
+    {
+        // One request is in flight when the next send loses its connection. The in-flight
+        // response then proves the broker is reachable, so it alone must clear the failure,
+        // before any retry acquires a connection again (#4800).
+        int sendCount = 0;
+        var firstSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstResponse = new TaskCompletionSource<ProduceResponse>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var connection = new TestKafkaConnection
+        {
+            SendProducePipelinedAfterWrite = () =>
+            {
+                int send = Interlocked.Increment(ref sendCount);
+                if (send == 1)
+                {
+                    firstSent.TrySetResult();
+                    return new ValueTask<Task<ProduceResponse>>(firstResponse.Task);
+                }
+
+                if (send == 2)
+                {
+                    throw new IOException("Connection reset by peer");
+                }
+
+                return new ValueTask<Task<ProduceResponse>>(
+                    new TaskCompletionSource<ProduceResponse>().Task);
+            }
+        };
+        int acquisitions = 0;
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            Interlocked.Increment(ref acquisitions);
+            return new ValueTask<IKafkaConnection>(connection);
+        });
+        pool.GetConnectionByIndexAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            Interlocked.Increment(ref acquisitions);
+            return new ValueTask<IKafkaConnection>(connection);
+        });
+        // The long backoff keeps the failed batch from retrying, and so from reconnecting,
+        // while the test runs.
+        ProducerOptions options = CreateOptions(
+            maxInFlight: 2,
+            retryBackoffMs: 30_000,
+            retryBackoffMaxMs: 30_000,
+            deliveryTimeoutMs: 60_000,
+            enableIdempotence: false);
+        var accumulator = new RecordAccumulator(options);
+        var valueTaskSourcePool = new ValueTaskSourcePool<RecordMetadata>();
+        var firstAcknowledged = new TaskCompletionSource<Exception?>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        BrokerSender sender = CreateSender(pool, options, accumulator, (topicPartition, _, _, _, exception) =>
+        {
+            if (topicPartition.Partition == 0)
+            {
+                firstAcknowledged.TrySetResult(exception);
+            }
+        });
+
+        try
+        {
+            sender.Enqueue(CreateTestBatch(valueTaskSourcePool, "test-topic", partition: 0));
+            await firstSent.Task.WaitAsync(cancellationToken);
+
+            sender.Enqueue(CreateTestBatch(valueTaskSourcePool, "test-topic", partition: 1));
+            await WaitUntilAsync(() => sender.LastTransportFailure is IOException, cancellationToken);
+            int acquisitionsBeforeResponse = Volatile.Read(ref acquisitions);
+
+            firstResponse.SetResult(CreateSuccessResponse("test-topic", partition: 0, baseOffset: 0));
+
+            await Assert.That(await firstAcknowledged.Task.WaitAsync(cancellationToken)).IsNull();
+            await Assert.That(sender.LastTransportFailure).IsNull();
+            await Assert.That(Volatile.Read(ref acquisitions)).IsEqualTo(acquisitionsBeforeResponse);
+        }
+        finally
+        {
+            await sender.DisposeAsync();
+            await accumulator.DisposeAsync();
+            await valueTaskSourcePool.DisposeAsync();
+        }
+    }
 }

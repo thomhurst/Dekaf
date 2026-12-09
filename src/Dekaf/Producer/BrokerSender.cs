@@ -1146,6 +1146,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     internal int CurrentConnectionCount => Volatile.Read(ref _connectionCount);
     internal int InFlightRequestCount => Volatile.Read(ref _totalPendingResponseCount);
     internal long InFlightBytes => Interlocked.Read(ref _totalPendingResponseBytes);
+    internal Exception? LastTransportFailure => Volatile.Read(ref _lastTransportFailure);
 
     // Per-broker unacked-byte admission budget (owned by the accumulator, shared with the
     // producer's admission gate). This send loop is the single writer of its drain-rate
