@@ -246,8 +246,7 @@ public sealed partial class InMemoryStreamsGroupMember : IStreamsGroupMember, IS
             _lastTaskOffsetReport = report;
             if (_group is not null)
             {
-                _taskOffsets = report.TaskOffsets;
-                _taskEndOffsets = report.TaskEndOffsets;
+                RecordTaskOffsets(report);
                 Rebalance(_group, _cluster!);
                 return ValueTask.FromResult(CreateGroupResult(_snapshot.EndpointInformationEpoch));
             }
@@ -418,7 +417,7 @@ public sealed partial class InMemoryStreamsGroupMember : IStreamsGroupMember, IS
         // A join always supplies a topology, so this also publishes the new member.
         if (update.Topology is not null)
         {
-            cluster.UpdateStreamsGroup(GroupId, group, update.Topology);
+            cluster.UpdateStreamsGroup(GroupId, group, CopyTopology(update.Topology));
         }
 
         Publish(new StreamsGroupMemberSnapshot

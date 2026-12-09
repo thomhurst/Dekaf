@@ -110,6 +110,48 @@ public sealed class InMemoryStreamsGroupDescriptionTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Describe_IgnoresChangesToListsTheCallerReuses(bool reportOffsets)
+    {
+        InMemoryKafkaCluster cluster = CreateCluster();
+        IAdminClient admin = new InMemoryAdminClient(cluster);
+        List<Dekaf.Streams.StreamsGroupKeyValue> tags = [new() { Key = "zone", Value = "a" }];
+        List<Dekaf.Streams.StreamsGroupTaskOffset> offsets = [new() { SubtopologyId = "sub-0", Partition = 1, Offset = 5 }];
+        List<Dekaf.Streams.StreamsGroupTaskOffset> endOffsets = [new() { SubtopologyId = "sub-0", Partition = 1, Offset = 6 }];
+        List<string> sourceTopics = ["input"];
+        await using var member = new InMemoryStreamsGroupMember(cluster, new StreamsGroupMemberOptions { GroupId = GroupId });
+        await member.InitializeAsync();
+        await member.JoinAsync(new StreamsGroupMemberUpdate
+        {
+            Topology = CreateTopology(sourceTopics),
+            ClientTags = tags,
+            TaskOffsets = reportOffsets ? null : offsets,
+            TaskEndOffsets = reportOffsets ? null : endOffsets
+        });
+        if (reportOffsets)
+        {
+            await member.ReportTaskOffsetsAsync(new StreamsGroupTaskOffsetReport
+            {
+                TaskOffsets = offsets,
+                TaskEndOffsets = endOffsets
+            });
+        }
+
+        tags.Clear();
+        offsets.Clear();
+        endOffsets.Clear();
+        sourceTopics.Clear();
+
+        StreamsGroupDescription group = await DescribeAsync(admin);
+        StreamsGroupMemberDescription described = group.Members.Single();
+        await Assert.That(described.ClientTags.Single().Value).IsEqualTo("a");
+        await Assert.That(described.TaskOffsets.Single().Offset).IsEqualTo(5);
+        await Assert.That(described.TaskEndOffsets.Single().Offset).IsEqualTo(6);
+        await Assert.That(group.Topology!.Subtopologies!.Single().SourceTopics).IsEquivalentTo(["input"]);
+    }
+
+    [Test]
     public async Task GroupCreatedByAlteringOffsets_IsListedAndDescribed()
     {
         InMemoryKafkaCluster cluster = CreateCluster();
@@ -152,9 +194,11 @@ public sealed class InMemoryStreamsGroupDescriptionTests
         await Assert.That(deleted[GroupId].ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(async () => await DescribeAsync(admin)).Throws<GroupException>();
 
-        // A group created again does not keep the topology of the deleted one.
+        // A group created again does not keep the topology or epoch of the deleted one.
         await admin.AlterStreamsGroupOffsetsAsync(GroupId, [new TopicPartitionOffset("input", 0, 1)]);
-        await Assert.That((await DescribeAsync(admin)).Topology).IsNull();
+        StreamsGroupDescription recreated = await DescribeAsync(admin);
+        await Assert.That(recreated.Topology).IsNull();
+        await Assert.That(recreated.GroupEpoch).IsEqualTo(0);
     }
 
     private static async Task<StreamsGroupDescription> DescribeAsync(IAdminClient admin)
@@ -187,7 +231,7 @@ public sealed class InMemoryStreamsGroupDescriptionTests
         return member;
     }
 
-    private static Dekaf.Streams.StreamsGroupTopology CreateTopology()
+    private static Dekaf.Streams.StreamsGroupTopology CreateTopology(IReadOnlyList<string>? sourceTopics = null)
     {
         return new()
         {
@@ -197,7 +241,7 @@ public sealed class InMemoryStreamsGroupDescriptionTests
                 new()
                 {
                     SubtopologyId = "sub-0",
-                    SourceTopics = ["input"],
+                    SourceTopics = sourceTopics ?? ["input"],
                     SourceTopicRegex = [],
                     StateChangelogTopics = [],
                     RepartitionSinkTopics = [],

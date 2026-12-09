@@ -2313,7 +2313,7 @@ public sealed partial class InMemoryKafkaCluster
         bool existed = _consumerGroupOffsets.Remove(groupId);
         bool hadGeneration = _consumerGroupGenerations.TryRemove(groupId, out _);
         bool hadStreamsType = _streamsGroupIds?.Remove(groupId) == true;
-        ForgetStreamsGroupTopologyUnderLock(groupId);
+        ResetStreamsGroupUnderLock(groupId);
         return hadGeneration || existed || hadStreamsType;
     }
 

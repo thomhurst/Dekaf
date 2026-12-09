@@ -94,11 +94,12 @@ public sealed partial class InMemoryKafkaCluster
             subtopology.RepartitionSourceTopics.Any(topic => topic.Name == topicName));
     }
 
-    private void ForgetStreamsGroupTopologyUnderLock(string groupId)
+    private void ResetStreamsGroupUnderLock(string groupId)
     {
         if (_streamsGroups?.TryGetValue(groupId, out InMemoryStreamsGroup? group) == true)
         {
             group.Topology = null;
+            group.Epoch = 0;
         }
     }
 }
@@ -130,7 +131,10 @@ internal sealed class InMemoryStreamsGroup
         get; set;
     }
 
-    /// <summary>At least the epoch of every member. Raised when a member leaves.</summary>
+    /// <summary>
+    /// At least the epoch of every member. Raised when a member leaves. Written under the group lock while the
+    /// group has members, and reset under the cluster lock only while it has none.
+    /// </summary>
     public int Epoch
     {
         get; set;
