@@ -313,7 +313,7 @@ public interface IAdminClient : IAsyncDisposable
     /// Expires a delegation token.
     /// </summary>
     /// <param name="hmac">The token HMAC returned by CreateDelegationToken or DescribeDelegationTokens.</param>
-    /// <param name="expiryTimePeriod">The expiry time period, or null to use the broker default.</param>
+    /// <param name="expiryTimePeriod">The time from now until the token expires, or null to delete the token immediately.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The token expiry timestamp.</returns>
     ValueTask<DateTimeOffset> ExpireDelegationTokenAsync(

@@ -57,6 +57,9 @@ public sealed class InMemorySharedAdminStateTests
 
         DateTimeOffset expired = await third.ExpireDelegationTokenAsync(token.Hmac, TimeSpan.Zero);
         await Assert.That((await second.DescribeDelegationTokensAsync())[0].ExpiryTimestamp).IsEqualTo(expired);
+
+        await third.ExpireDelegationTokenAsync(token.Hmac);
+        await Assert.That(await second.DescribeDelegationTokensAsync()).IsEmpty();
     }
 
     [Test]
