@@ -71,8 +71,9 @@ public sealed partial class InMemoryAdminClient :
     {
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
+        ConfigResourceType[] types = options?.ResourceTypes?.ToArray() ?? [];
         await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
-        return Array.Empty<ConfigResourceListing>();
+        return _cluster.ListConfigResources(types);
     }
 
     public async ValueTask CreateTopicsAsync(
@@ -317,12 +318,12 @@ public sealed partial class InMemoryAdminClient :
         return new ClusterDescription
         {
             ClusterId = _cluster.Options.ClusterId,
-            ControllerId = 0,
+            ControllerId = InMemoryKafkaCluster.BrokerId,
             Nodes =
             [
                 new BrokerNode
                 {
-                    NodeId = 0,
+                    NodeId = InMemoryKafkaCluster.BrokerId,
                     Host = "in-memory",
                     Port = 0
                 }

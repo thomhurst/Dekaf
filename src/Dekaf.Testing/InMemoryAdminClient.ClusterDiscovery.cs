@@ -19,13 +19,13 @@ public sealed partial class InMemoryAdminClient : IClusterDiscoveryAdminClient
         return new ClusterDescriptionSnapshot
         {
             ClusterId = _cluster.Options.ClusterId,
-            ControllerId = 0,
+            ControllerId = InMemoryKafkaCluster.BrokerId,
             EndpointType = DescribeClusterEndpointType.Broker,
             Nodes =
             [
                 new ClusterNodeDescription
                 {
-                    NodeId = 0,
+                    NodeId = InMemoryKafkaCluster.BrokerId,
                     Host = "in-memory",
                     Port = 0,
                     IsFenced = false
