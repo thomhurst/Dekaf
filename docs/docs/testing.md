@@ -150,6 +150,15 @@ consumers can read the same partition. It can commit offsets only while the grou
 `CommitAsync` throws `GroupException` with `ErrorCode.UnknownMemberId`, and automatic commits and the commit on
 close are ignored.
 
+A subscribed consumer that the admin client removed from its group cannot commit until it joins again, even
+when the group is empty. Call `Subscribe` again to rejoin. Until then, as in Kafka:
+
+- `CommitAsync` throws `GroupException` with `ErrorCode.UnknownMemberId` if the consumer has offsets to commit and
+  has not noticed the removal yet.
+- After a consume call or a read of `Assignment` notices the removal, the consumed offsets are discarded.
+  `CommitAsync()` then commits nothing, and `CommitAsync(offsets)` throws with `ErrorCode.FencedMemberEpoch`.
+- Automatic commits and the commit on close are ignored.
+
 ```csharp
 using Dekaf.Testing;
 

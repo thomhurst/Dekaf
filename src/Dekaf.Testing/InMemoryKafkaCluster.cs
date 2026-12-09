@@ -1471,14 +1471,14 @@ public sealed partial class InMemoryKafkaCluster
     }
 
     /// <summary>
-    /// Commits the offsets and returns true. Returns false without a change when a consumer that is not a
-    /// group member commits to a group that has members, which Kafka rejects with UnknownMemberId.
+    /// Commits the offsets and returns true. Returns false without a change when the group does not accept
+    /// them from <paramref name="committer"/>, which Kafka rejects with UnknownMemberId.
     /// </summary>
-    internal bool CommitOffsets(string groupId, IReadOnlyList<TopicPartitionOffset> offsets, bool isMember = true)
+    internal bool CommitOffsets(string groupId, IReadOnlyList<TopicPartitionOffset> offsets, OffsetCommitter committer = default)
     {
         lock (_gate)
         {
-            if (!isMember && HasConsumerGroupMembersUnderLock(groupId))
+            if (!AcceptsOffsetCommitUnderLock(groupId, committer))
             {
                 return false;
             }
@@ -1494,16 +1494,16 @@ public sealed partial class InMemoryKafkaCluster
         }
     }
 
-    /// <inheritdoc cref="CommitOffsets(string, IReadOnlyList{TopicPartitionOffset}, bool)"/>
+    /// <inheritdoc cref="CommitOffsets(string, IReadOnlyList{TopicPartitionOffset}, OffsetCommitter)"/>
     internal bool CommitOffsets(
         string groupId,
         TopicPartitionOffset[] offsets,
         int offsetCount,
-        bool isMember)
+        OffsetCommitter committer)
     {
         lock (_gate)
         {
-            if (!isMember && HasConsumerGroupMembersUnderLock(groupId))
+            if (!AcceptsOffsetCommitUnderLock(groupId, committer))
             {
                 return false;
             }
@@ -1517,6 +1517,34 @@ public sealed partial class InMemoryKafkaCluster
 
             return true;
         }
+    }
+
+    internal bool IsConsumerGroupMember(string groupId, string memberId, long registrationId)
+    {
+        lock (_gate)
+        {
+            return IsConsumerGroupMemberUnderLock(groupId, memberId, registrationId);
+        }
+    }
+
+    private bool IsConsumerGroupMemberUnderLock(string groupId, string memberId, long registrationId)
+    {
+        return _consumerGroupMembers.TryGetValue(groupId, out Dictionary<string, ConsumerGroupMemberState>? members) &&
+               members.TryGetValue(memberId, out ConsumerGroupMemberState member) &&
+               member.RegistrationId == registrationId;
+    }
+
+    // A member that was removed cannot commit even when the group is empty. A consumer that does not
+    // use the group's membership can commit only then.
+    private bool AcceptsOffsetCommitUnderLock(string groupId, OffsetCommitter committer)
+    {
+        return committer.Kind switch
+        {
+            OffsetCommitterKind.Unchecked => true,
+            OffsetCommitterKind.Member =>
+                IsConsumerGroupMemberUnderLock(groupId, committer.MemberId!, committer.RegistrationId),
+            _ => !HasConsumerGroupMembersUnderLock(groupId)
+        };
     }
 
     private bool HasConsumerGroupMembersUnderLock(string groupId)
