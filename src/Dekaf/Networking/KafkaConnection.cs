@@ -2559,7 +2559,7 @@ public sealed partial class KafkaConnection :
         where TResponse : IKafkaResponse
     {
         // Serialize directly into a rented array at offset 4 (reserving space for the size
-        // prefix). The only copy is rented array -> PipeWriter under the write lock.
+        // prefix). The array is written to the stream as is, under the write lock.
         using var writer = RentedBufferWriter.Rent(
             GetPreSerializeInitialCapacity<TResponse>(request),
             MessageSizePrefixLength);

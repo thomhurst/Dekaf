@@ -1246,8 +1246,8 @@ public sealed partial class ConnectionPool :
                     && _connectionGroupsById.TryGetValue(brokerId, out IKafkaConnection[]? connections)
                     && index < connections.Length)
                 {
-                    // Capture old connection for disposal — it still holds Pipe buffers,
-                    // StreamPipeWriter memory, and socket resources that leak without disposal.
+                    // Capture old connection for disposal — it still holds pooled receive
+                    // buffers and socket resources that leak without disposal.
                     oldConnection = connections[index];
                     if (oldConnection is not null)
                     {
