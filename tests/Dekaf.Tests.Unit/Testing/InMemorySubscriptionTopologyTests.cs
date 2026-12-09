@@ -338,11 +338,35 @@ public sealed class InMemorySubscriptionTopologyTests
     }
 
     [Test]
-    public async Task FilterWithoutGroup_DiscoversNewTopics()
+    [Arguments(null, false)]
+    [Arguments(null, true)]
+    [Arguments("", false)]
+    [Arguments("", true)]
+    public async Task SubscribeWithoutGroup_ThrowsAndKeepsAssignment(string? groupId, bool useFilter)
     {
         var cluster = new InMemoryKafkaCluster();
+        cluster.CreateTopic("orders");
         await using var consumer = new InMemoryConsumer<string, string>(cluster,
-            new InMemoryConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest });
+            new InMemoryConsumerOptions { GroupId = groupId });
+        var partition = new TopicPartition("orders", 0);
+        consumer.Assign(partition);
+
+        Action act = useFilter
+            ? () => consumer.Subscribe(static _ => true)
+            : () => consumer.Subscribe("orders");
+
+        InvalidOperationException? exception = await Assert.That(act).Throws<InvalidOperationException>();
+        await Assert.That(exception!.Message).Contains("WithGroupId");
+        await Assert.That(exception.Message).Contains("Assign");
+        await Assert.That(consumer.Subscription.Count).IsEqualTo(0);
+        await Assert.That(consumer.Assignment.Contains(partition)).IsTrue();
+    }
+
+    [Test]
+    public async Task Filter_DiscoversNewTopics()
+    {
+        var cluster = new InMemoryKafkaCluster();
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster);
         consumer.Subscribe(static topic => topic == "orders");
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await Produce(producer, "orders", 0, "new");

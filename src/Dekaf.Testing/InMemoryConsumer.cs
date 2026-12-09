@@ -473,6 +473,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     private void SubscribeTopics(string[] topics, Func<string, bool>? topicFilter)
     {
         ThrowIfDisposed();
+        SubscriptionGroupValidator.ThrowIfNoGroup(_groupId);
+
         string[] subscription = topics
             .Where(topic => !string.IsNullOrWhiteSpace(topic))
             .Distinct(StringComparer.Ordinal)
@@ -4805,24 +4807,23 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
         if (replaceAssignment)
         {
-            ReplaceAssignment(partitions, initializePositions: _groupId is null, retainable);
+            ReplaceAssignment(partitions, initializePositions: false, retainable);
         }
         else
         {
-            // Resolve every new offset before changing state so a reset failure leaves a retryable subscription.
-            var addedPositions = new Dictionary<TopicPartition, long>();
+            var added = new HashSet<TopicPartition>();
             foreach (TopicPartition partition in partitions)
             {
                 if (!_assignment.Contains(partition) ||
                     !_subscriptionTopicIds.TryGetValue(partition.Topic, out Guid previousId) ||
                     previousId != topicIds[partition.Topic])
                 {
-                    addedPositions.Add(partition, _groupId is null ? GetStartOffset(partition) : 0);
+                    added.Add(partition);
                 }
             }
 
             TopicPartition[] removed = _assignment
-                .Where(partition => !partitions.Contains(partition) || addedPositions.ContainsKey(partition))
+                .Where(partition => !partitions.Contains(partition) || added.Contains(partition))
                 .ToArray();
             foreach (TopicPartition partition in removed)
             {
@@ -4830,16 +4831,9 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 RevokePartitionUnderLock(partition);
             }
 
-            foreach ((TopicPartition partition, long position) in addedPositions)
-            {
-                _assignment.Add(partition);
-                if (_groupId is null)
-                {
-                    _positions[partition] = position;
-                }
-            }
+            _assignment.UnionWith(added);
 
-            if (removed.Length != 0 || addedPositions.Count != 0)
+            if (removed.Length != 0 || added.Count != 0)
             {
                 EnsureCommitOffsetCapacity(_assignment.Count);
                 _consumerStateVersion++;

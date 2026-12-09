@@ -387,6 +387,7 @@ public sealed class InMemorySerdePreparationTests
     {
         return new()
         {
+            GroupId = "group",
             AutoOffsetReset = AutoOffsetReset.Earliest
         };
     }

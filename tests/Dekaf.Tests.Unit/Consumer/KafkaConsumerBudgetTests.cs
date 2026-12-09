@@ -84,17 +84,19 @@ public class KafkaConsumerBudgetTests
     }
 
     [Test]
-    public async Task SubscribeToPatternWithoutGroupId_DoesNotRegisterLeakedConsumer()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task SubscribeWithoutGroupId_DoesNotRegisterLeakedConsumer(bool usePattern)
     {
         DekafMemoryBudget.ResetForTesting();
         DekafMemoryBudget.SetBudget(TestBudget);
 
         try
         {
-            Func<IKafkaConsumer<string, string>> act = () => Kafka.CreateConsumer<string, string>()
-                .WithBootstrapServers("localhost:9092")
-                .SubscribeToPattern("orders-.*")
-                .Build();
+            ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
+                .WithBootstrapServers("localhost:9092");
+            _ = usePattern ? builder.SubscribeToPattern("orders-.*") : builder.SubscribeTo("orders");
+            Func<IKafkaConsumer<string, string>> act = builder.Build;
 
             await Assert.That(act)
                 .Throws<InvalidOperationException>()

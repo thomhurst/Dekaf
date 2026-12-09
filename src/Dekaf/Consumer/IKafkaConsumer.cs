@@ -123,22 +123,36 @@ public interface IKafkaConsumer<TKey, TValue> : IInitializableKafkaClient, IAsyn
     }
 
     /// <summary>
-    /// Subscribes to topics.
+    /// Subscribes to topics. The consumer group assigns the partitions.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// Requires a group ID (<c>WithGroupId</c>). To read partitions without a group, use
+    /// <see cref="IConsumerPartitions.Assign"/> on <see cref="Partitions"/>.
+    /// </para>
+    /// <para>
     /// Replaces the previous subscription. A consumer that is already subscribed keeps the position
     /// of the partitions it has: partitions of topics that stay subscribed continue after the last
     /// record returned, and no record of a removed topic is returned, while the group takes its
     /// partitions back. Offsets stored for them can still be committed until then.
+    /// </para>
     /// </remarks>
+    /// <exception cref="InvalidOperationException">The consumer has no group ID.</exception>
     void Subscribe(params string[] topics);
 
     /// <summary>
-    /// Subscribes to topics matching a pattern.
+    /// Subscribes to the topics that a client-side filter accepts. The consumer group assigns the partitions.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// Requires a group ID (<c>WithGroupId</c>). To read partitions without a group, use
+    /// <see cref="IConsumerPartitions.Assign"/> on <see cref="Partitions"/>.
+    /// </para>
+    /// <para>
     /// Replaces the previous subscription and keeps positions as <see cref="Subscribe(string[])"/> does.
+    /// </para>
     /// </remarks>
+    /// <exception cref="InvalidOperationException">The consumer has no group ID.</exception>
     void Subscribe(Func<string, bool> topicFilter);
 
     /// <summary>
@@ -152,6 +166,7 @@ public interface IKafkaConsumer<TKey, TValue> : IInitializableKafkaClient, IAsyn
     /// be returned until the group takes the topic's partitions back.
     /// </remarks>
     /// <param name="pattern">The RE2/J topic regex pattern.</param>
+    /// <exception cref="InvalidOperationException">The consumer has no group ID.</exception>
     void SubscribePattern(string pattern);
 
     /// <summary>
