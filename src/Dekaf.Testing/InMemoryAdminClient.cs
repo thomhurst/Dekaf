@@ -595,22 +595,25 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        KeyValuePair<TopicPartition, Optional<NewPartitionReassignment>>[] reassignmentList = reassignments.ToArray();
-        if (reassignmentList.Length == 0)
-        {
-            await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        foreach ((TopicPartition topicPartition, Optional<NewPartitionReassignment> reassignment) in reassignmentList)
+        // A null replica list cancels a reassignment, and so does an empty one.
+        var reassignmentList = new List<(TopicPartition Partition, int[]? Replicas)>(reassignments.Count);
+        foreach ((TopicPartition topicPartition, Optional<NewPartitionReassignment> reassignment) in reassignments)
         {
             ValidateTopicPartition(topicPartition);
-            if (reassignment.HasValue)
+            int[]? replicas = reassignment is { HasValue: true, Value.TargetReplicas: { Count: > 0 } targets }
+                ? targets.ToArray()
+                : null;
+            foreach (int replica in replicas ?? [])
             {
-                foreach (int replica in reassignment.Value.TargetReplicas)
-                {
-                    ArgumentOutOfRangeException.ThrowIfNegative(replica);
-                }
+                ArgumentOutOfRangeException.ThrowIfNegative(replica);
             }
+
+            reassignmentList.Add((topicPartition, replicas));
+        }
+
+        if (reassignmentList.Count == 0)
+        {
+            await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
         foreach ((TopicPartition topicPartition, _) in reassignmentList)
@@ -619,6 +622,38 @@ public sealed partial class InMemoryAdminClient :
                 cancellationToken,
                 topicPartition.Topic,
                 topicPartition.Partition).ConfigureAwait(false);
+        }
+
+        // The real client sends partitions grouped by topic and in partition order, and reports the first error
+        // it cannot retry. It reports a retriable error, such as a missing partition, only when there is no other.
+        KafkaException? definitiveFailure = null;
+        KafkaException? retriableFailure = null;
+        foreach ((TopicPartition topicPartition, int[]? replicas) in reassignmentList
+                     .GroupBy(static item => item.Partition.Topic)
+                     .SelectMany(static topic => topic.OrderBy(static item => item.Partition.Partition)))
+        {
+            ErrorCode error = _cluster.AlterPartitionReassignmentDetailed(topicPartition, replicas);
+            if (error == ErrorCode.None)
+            {
+                continue;
+            }
+
+            var failure = new KafkaException(
+                error,
+                $"AlterPartitionReassignments failed for {topicPartition.Topic}-{topicPartition.Partition}: {error}");
+            if (error.IsRetriable())
+            {
+                retriableFailure ??= failure;
+            }
+            else
+            {
+                definitiveFailure ??= failure;
+            }
+        }
+
+        if ((definitiveFailure ?? retriableFailure) is { } reassignmentFailure)
+        {
+            throw reassignmentFailure;
         }
     }
 
@@ -1058,13 +1093,26 @@ public sealed partial class InMemoryAdminClient :
 
         Dictionary<TopicPartition, ElectLeadersResultInfo> result = partitionList.ToDictionary(
             partition => partition,
-            partition => new ElectLeadersResultInfo
-            {
-                TopicPartition = partition,
-                ErrorCode = ErrorCode.None
-            });
+            ElectLeader);
 
         return result;
+    }
+
+    // The only broker always leads an existing partition, so an election has nothing to change.
+    private ElectLeadersResultInfo ElectLeader(TopicPartition partition)
+    {
+        ErrorCode error = _cluster.GetTopicPartitionError(partition);
+        return new ElectLeadersResultInfo
+        {
+            TopicPartition = partition,
+            ErrorCode = error == ErrorCode.None ? ErrorCode.None : ErrorCode.UnknownTopicOrPartition,
+            ErrorMessage = error switch
+            {
+                ErrorCode.None => null,
+                ErrorCode.UnknownTopicId => $"No such topic as {partition.Topic}",
+                _ => $"No such partition as {partition.Topic}-{partition.Partition}"
+            }
+        };
     }
 
     public async ValueTask<MetadataQuorumDescription> DescribeMetadataQuorumAsync(CancellationToken cancellationToken = default)
