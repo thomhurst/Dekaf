@@ -116,7 +116,7 @@ important ones with code.
 
 | Confluent.Kafka | Dekaf | Migration note |
 | --- | --- | --- |
-| `SetErrorHandler`, `SetLogHandler` | `WithLoggerFactory(ILoggerFactory)` | Dekaf logs through `Microsoft.Extensions.Logging`. Errors that need a decision are thrown from the call that failed. Instead of `Local_Transport` or `Local_AllBrokersDown`, a produce delivery timeout carries the transport failure as its `InnerException` when the broker could not be reached |
+| `SetErrorHandler`, `SetLogHandler` | `WithLoggerFactory(ILoggerFactory)` | Dekaf logs through `Microsoft.Extensions.Logging`. Errors that need a decision are thrown from the call that failed. Instead of `Local_Transport` or `Local_AllBrokersDown`, a produce delivery timeout carries the transport failure as its `InnerException` when there was no usable connection to the broker |
 | `SetStatisticsHandler` | OpenTelemetry `Meter` named `"Dekaf"` | No periodic JSON blob; metrics are standard .NET instruments. See [observability](./observability.md) |
 | `AdminClientBuilder` / `IAdminClient` | `Kafka.CreateAdminClient()` / `Dekaf.Admin.IAdminClient` | Topics, partitions, configs, ACLs, consumer-group offsets, and more |
 

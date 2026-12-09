@@ -128,7 +128,7 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
 
             await Assert.That(timeout!.TimeoutKind).IsEqualTo(TimeoutKind.Delivery);
             await Assert.That(timeout.InnerException).IsNotNull();
-            await Assert.That(timeout.Message).Contains("could not be reached");
+            await Assert.That(timeout.Message).Contains("No usable connection to broker");
         }
         finally
         {

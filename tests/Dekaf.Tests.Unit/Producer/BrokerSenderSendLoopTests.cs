@@ -6032,7 +6032,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         CancellationToken cancellationToken)
     {
         // A broker that went down after the producer connected: every connection attempt is
-        // refused, so the delivery timeout must say the broker could not be reached (#4800).
+        // refused, so the delivery timeout must say there was no usable connection (#4800).
         IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(_ => ValueTask.FromException<IKafkaConnection>(
@@ -6060,7 +6060,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             KafkaTimeoutException timeout = (await Assert.That(exception).IsTypeOf<KafkaTimeoutException>())!;
             await Assert.That(timeout.TimeoutKind).IsEqualTo(TimeoutKind.Delivery);
             await Assert.That(timeout.InnerException).IsTypeOf<System.Net.Sockets.SocketException>();
-            await Assert.That(timeout.Message).Contains("could not be reached");
+            await Assert.That(timeout.Message).Contains("No usable connection to broker");
         }
         finally
         {
@@ -6113,6 +6113,75 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             await accumulator.DisposeAsync();
             await valueTaskSourcePool.DisposeAsync();
         }
+    }
+
+    [Test]
+    [Timeout(60_000)]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task SendLoop_DeliveryTimeoutAfterRequestTimeoutsOnALiveConnection_HasNoTransportFailure(
+        bool receiveTimeout,
+        CancellationToken cancellationToken)
+    {
+        // The broker accepted the connection and the request but never answered in time. It was
+        // reached, so the delivery timeout must not claim there was no usable connection (#4800).
+        var connection = new TestKafkaConnection
+        {
+            SendProducePipelinedAfterWrite = () => new ValueTask<Task<ProduceResponse>>(
+                Task.FromException<ProduceResponse>(receiveTimeout
+                    ? new KafkaException(ErrorCode.RequestTimedOut, "Receive timeout after 1000ms - connection to broker 1 failed")
+                    : new TimeoutException("Request Produce (correlation 1) timed out after 1s waiting for response")))
+        };
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(connection);
+        pool.GetConnectionByIndexAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(connection);
+        ProducerOptions options = CreateOptions(
+            retryBackoffMs: 50,
+            retryBackoffMaxMs: 50,
+            deliveryTimeoutMs: 300,
+            enableIdempotence: false);
+        var accumulator = new RecordAccumulator(options);
+        var valueTaskSourcePool = new ValueTaskSourcePool<RecordMetadata>();
+        var completed = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        BrokerSender sender = CreateSender(pool, options, accumulator, (_, _, _, _, exception) =>
+            completed.TrySetResult(exception));
+
+        try
+        {
+            sender.Enqueue(CreateTestBatch(valueTaskSourcePool, "test-topic", partition: 0));
+
+            Exception? exception = await completed.Task.WaitAsync(cancellationToken);
+
+            KafkaTimeoutException timeout = (await Assert.That(exception).IsTypeOf<KafkaTimeoutException>())!;
+            await Assert.That(timeout.TimeoutKind).IsEqualTo(TimeoutKind.Delivery);
+            await Assert.That(timeout.InnerException).IsNull();
+            await Assert.That(sender.LastTransportFailure).IsNull();
+        }
+        finally
+        {
+            await sender.DisposeAsync();
+            await accumulator.DisposeAsync();
+            await valueTaskSourcePool.DisposeAsync();
+        }
+    }
+
+    [Test]
+    public async Task IsConnectionFailure_CountsSetupFailuresAndLostConnectionsButNotRequestTimeouts()
+    {
+        var setupTimeout = new TimeoutException("Connection setup did not complete");
+        var refused = new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionRefused);
+        var closedByPeer = new KafkaException(ErrorCode.NetworkException, "Connection closed by remote peer (EOF)");
+        var receiveTimeout = new KafkaException(ErrorCode.RequestTimedOut, "Receive timeout");
+
+        await Assert.That(BrokerSender.IsConnectionFailure(setupTimeout, duringConnectionSetup: true)).IsTrue();
+        await Assert.That(BrokerSender.IsConnectionFailure(setupTimeout, duringConnectionSetup: false)).IsFalse();
+        await Assert.That(BrokerSender.IsConnectionFailure(refused, duringConnectionSetup: true)).IsTrue();
+        await Assert.That(BrokerSender.IsConnectionFailure(new IOException("reset"), duringConnectionSetup: false)).IsTrue();
+        await Assert.That(BrokerSender.IsConnectionFailure(closedByPeer, duringConnectionSetup: false)).IsTrue();
+        await Assert.That(BrokerSender.IsConnectionFailure(receiveTimeout, duringConnectionSetup: false)).IsFalse();
+        await Assert.That(BrokerSender.IsConnectionFailure(new ObjectDisposedException("connection"), duringConnectionSetup: false)).IsFalse();
+        await Assert.That(BrokerSender.IsConnectionFailure(new OperationCanceledException(), duringConnectionSetup: true)).IsFalse();
     }
 
     [Test]

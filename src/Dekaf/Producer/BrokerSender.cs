@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
@@ -909,8 +910,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     // root cause of the PRODUCE framing-guard failures in issue #1570.
     private readonly ConcurrentQueue<(ReadyBatch Batch, int Generation)> _sendFailedRetries = new();
 
-    // The most recent failure to reach this broker: a send that could not get or use a
-    // connection, or a response lost with its connection. Cleared once a connection is set up or
+    // The most recent failure to reach this broker: a connection setup that failed, or a
+    // connection lost with a request on it (not a request timeout on a live connection).
+    // Cleared once a connection is set up or
     // a response arrives. A delivery timeout carries it as its inner exception, so a caller can
     // tell "the broker could not be reached" from "the broker was slow" (#4800). Written from
     // send paths that may overlap, so reads and writes are volatile; only failure and recovery
@@ -4324,7 +4326,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         }
                         // The batches below are retried, so this is recoverable: warn, not error.
                         LogResponseFailedRetrying(ex, _brokerId);
-                        RecordTransportFailure(ex);
+                        RecordTransportFailure(ex, duringConnectionSetup: false);
                         _pinnedConnections[connIdx] = null; // Invalidate only the affected connection
 
                         for (int j = 0; j < count; j++)
@@ -5410,6 +5412,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         bool pendingResponseAdded = false;
         Guid[]? topicIds = null;
         var responseTask = default(PipelinedResponse<ProduceResponse>);
+        // Whether this send got a connection: a failure before that is a connection setup
+        // failure, a failure after it happened on a live connection (#4800).
+        bool connectionAcquired = false;
         try
         {
             // Assign sequences at send time (Java Kafka Sender pattern).
@@ -5540,6 +5545,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             using KafkaConnectionLease connectionLease = await GetConnectionLeaseAtIndexAsync(connectionIndex, cancellationToken)
                 .ConfigureAwait(false);
             IKafkaConnection connection = connectionLease.Connection;
+            connectionAcquired = true;
 
             count = CompactCurrentBatches(batches, generations, count);
             if (count == 0)
@@ -5896,10 +5902,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 LogResponseFailedRetrying(ex, _brokerId);
             }
 
-            if (ex is not LocalTopicIdMissException)
-            {
-                RecordTransportFailure(ex);
-            }
+            RecordTransportFailure(ex, duringConnectionSetup: !connectionAcquired);
 
             for (int i = 0; i < count; i++)
             {
@@ -6085,19 +6088,42 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     }
 
     /// <summary>
-    /// Remembers why the last attempt could not reach this broker. Only transport and
-    /// connection-setup failures count, and a connection setup that is only still running does
-    /// not replace a failure that preceded it, which says more.
+    /// Remembers why the last attempt had no usable connection to this broker: the connection
+    /// setup failed (refused, DNS, setup timeout) or an established connection was lost (reset,
+    /// closed by the peer). A request timeout on a live connection is not recorded: the broker
+    /// was reached and was slow, which a delivery timeout without an inner exception already
+    /// says. A connection setup that is only still running does not replace a failure that
+    /// preceded it, which says more.
     /// </summary>
-    private void RecordTransportFailure(Exception failure)
+    private void RecordTransportFailure(Exception failure, bool duringConnectionSetup)
     {
-        if (!TransportFailureClassifier.IsRetriable(failure, TransportRetryPolicy.Request, ownerDisposed: false)
+        if (!IsConnectionFailure(failure, duringConnectionSetup)
             || (failure is ConnectionNotReadyException && Volatile.Read(ref _lastTransportFailure) is not null))
         {
             return;
         }
 
         Volatile.Write(ref _lastTransportFailure, failure);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="failure"/> means the attempt had no usable connection. Typed here
+    /// rather than derived from the retry classifier, which answers a different question.
+    /// </summary>
+    internal static bool IsConnectionFailure(Exception failure, bool duringConnectionSetup)
+    {
+        return failure switch
+        {
+            // Only the connection setup raises these; a setup timeout is a TimeoutException too.
+            ConnectionNotReadyException or ConnectionSetupExhaustedException or DnsResolutionException
+                or TimeoutException => duringConnectionSetup,
+            // Request and receive timeouts on a live connection: the broker was reached.
+            KafkaException { ErrorCode: ErrorCode.RequestTimedOut } => false,
+            // Refused, reset or closed connections, before or after setup.
+            SocketException or IOException or ConnectionClosedBeforeSendException => true,
+            KafkaException { ErrorCode: ErrorCode.NetworkException } => true,
+            _ => false,
+        };
     }
 
     /// <summary>
@@ -6113,8 +6139,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     }
 
     /// <summary>
-    /// Creates the delivery timeout for a batch of this broker. While the last attempt failed to
-    /// reach the broker, that failure is the inner exception and the message says so (#4800).
+    /// Creates the delivery timeout for a batch of this broker. While the last attempt had no
+    /// usable connection to the broker, that failure is the inner exception and the message says
+    /// so (#4800). The failure is recorded per sender, not per batch: with several connections,
+    /// a response on one clears a failure recorded on another.
     /// </summary>
     private KafkaTimeoutException CreateDeliveryTimeoutException(TimeSpan elapsed, string message)
     {
@@ -6126,7 +6154,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 TimeoutKind.Delivery,
                 elapsed,
                 configured,
-                $"{message}. Broker {_brokerId} could not be reached: {transportFailure.Message}",
+                $"{message}. No usable connection to broker {_brokerId}: {transportFailure.Message}",
                 transportFailure);
     }
 
