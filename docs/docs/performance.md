@@ -243,8 +243,13 @@ wake-up latency, benchmark with that spinning turned off:
 ```
 
 You can also set `DOTNET_ThreadPool_UnfairSemaphoreSpinLimit=0` before the process starts. The
-setting applies to the whole process, so Dekaf cannot set it for you. It can make other
-thread-pool work start later, so measure the latency of your own workload before you keep it.
+setting applies to the whole process, so Dekaf cannot set it for you.
+
+In local tests on .NET 10 with 4 KB uncompressed records, the setting lowered CPU per record by
+about 30% on Linux and 55% on macOS. Delivery latency to a caught-up consumer that received a few
+records per second showed no consistent change. Higher message rates and other thread-pool work
+were not tested. The setting can make that work start later, so measure the latency of your own
+workload before you keep it.
 
 #### Low Latency
 

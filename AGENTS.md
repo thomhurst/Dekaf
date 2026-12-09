@@ -72,7 +72,7 @@ CI runs the stress tests (`.github/workflows/stress-tests.yml`). Agents do not d
 
 ## Repository map
 
-- `src/Dekaf/`: core client; `Protocol/` contains unsafe, allocation-sensitive reader/writer ref structs; `Networking/` uses pipelines and multiplexed connections; `Producer/`, `Consumer/`, and `Serialization/` implement the main paths.
+- `src/Dekaf/`: core client; `Protocol/` contains unsafe, allocation-sensitive reader/writer ref structs; `Networking/` reads and writes sockets directly over multiplexed connections; `Producer/`, `Consumer/`, and `Serialization/` implement the main paths.
 - `src/Dekaf.Compression.*/`, `Dekaf.Serialization.Json/`, `Dekaf.Extensions.*/`, and `Dekaf.SchemaRegistry*/`: optional integrations.
 - `tests/Dekaf.Tests.Unit/`, `tests/Dekaf.Tests.Integration/`: TUnit suites.
 - `tools/Dekaf.Benchmarks/`, `tools/Dekaf.StressTests/`: performance validation.
