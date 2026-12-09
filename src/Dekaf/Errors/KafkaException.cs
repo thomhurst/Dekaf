@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Dekaf.Compression;
 using Dekaf.Protocol;
 using Dekaf.Serialization;
 
@@ -495,6 +496,23 @@ public sealed class ConsumeException : KafkaException
 
     public ConsumeException(string message, Exception innerException) : base(message, innerException)
     {
+    }
+
+    /// <summary>
+    /// Wraps a failure to read the record batches of a partition. A missing codec gets a message that
+    /// names the fix, since "failed to parse" reads like corrupt data on the broker.
+    /// </summary>
+    internal static ConsumeException ForRecordBatchReadFailure(string topic, int partition, Exception error)
+    {
+        if (error is CompressionCodecNotRegisteredException missingCodec)
+        {
+            return new ConsumeException(
+                $"Records in {topic}-{partition} are compressed with {missingCodec.Type}, but no {missingCodec.Type} codec is registered. "
+                + CompressionCodecNotRegisteredException.GetRegistrationHint(missingCodec.Type),
+                error);
+        }
+
+        return new ConsumeException($"Failed to parse record batch for {topic}-{partition}", error);
     }
 }
 

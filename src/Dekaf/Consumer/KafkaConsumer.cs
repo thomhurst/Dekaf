@@ -6830,9 +6830,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             pendingItems.Add(PendingFetchData.CreateError(
                                 topic,
                                 partitionResponse.PartitionIndex,
-                                new ConsumeException(
-                                    $"Failed to parse record batch for {topic}-{partitionResponse.PartitionIndex}",
-                                    parseError)));
+                                ConsumeException.ForRecordBatchReadFailure(topic, partitionResponse.PartitionIndex, parseError)));
                             continue;
                         }
 
@@ -16128,9 +16126,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         pendingItems.Add(PendingFetchData.CreateError(
                             topic,
                             partitionResponse.PartitionIndex,
-                            new ConsumeException(
-                                $"Failed to parse record batch for {topic}-{partitionResponse.PartitionIndex}",
-                                parseError)));
+                            ConsumeException.ForRecordBatchReadFailure(topic, partitionResponse.PartitionIndex, parseError)));
                         continue;
                     }
 

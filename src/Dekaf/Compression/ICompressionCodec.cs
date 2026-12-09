@@ -139,6 +139,11 @@ public sealed class CompressionCodecRegistry
             return codec;
         }
 
+        if (CompressionCodecNotRegisteredException.IsOptionalCodec(type))
+        {
+            throw new CompressionCodecNotRegisteredException(type);
+        }
+
         throw new NotSupportedException($"Compression type {type} is not supported. Please register the appropriate codec.");
     }
 
