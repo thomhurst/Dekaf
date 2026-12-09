@@ -897,7 +897,7 @@ public sealed class InMemoryProducerFaultTests
     public async Task TransactionCommit_ValidatesMetadataFromEveryStagedOffsetSend()
     {
         var cluster = new InMemoryKafkaCluster();
-        cluster.CreateTopic("orders");
+        cluster.CreateTopic("orders", partitionCount: 2);
         await using var firstConsumer = new InMemoryConsumer<string, string>(
             cluster,
             new InMemoryConsumerOptions { GroupId = "billing" });

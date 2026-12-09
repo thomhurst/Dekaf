@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Dekaf.Consumer;
+using Dekaf.Protocol;
 
 namespace Dekaf.Testing;
 
@@ -17,7 +18,11 @@ internal sealed class InMemoryPendingGroupOffsets
 
 public sealed partial class InMemoryKafkaCluster
 {
-    internal void StageConsumerGroupOffsets(
+    /// <summary>
+    /// Adds the offsets to the transaction. Returns the first offset whose partition does not exist, or null.
+    /// Like the real producer, this creates a missing topic when the cluster allows that, and keeps the other offsets.
+    /// </summary>
+    internal TopicPartitionOffset? StageConsumerGroupOffsets(
         InMemoryTransactionMarker transactionMarker,
         Dictionary<string, InMemoryPendingGroupOffsets> pendingOffsets,
         string groupId,
@@ -26,6 +31,26 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
+            TopicPartitionOffset? missing = null;
+            var existing = new List<TopicPartitionOffset>(offsets.Length);
+            foreach (TopicPartitionOffset offset in offsets)
+            {
+                if (GetOrAutoCreateTopicUnderLock(offset.Topic, out TopicState? topic) == ErrorCode.None &&
+                    (uint)offset.Partition < (uint)topic!.Partitions.Count)
+                {
+                    existing.Add(offset);
+                }
+                else
+                {
+                    missing ??= offset;
+                }
+            }
+
+            if (missing is not null && existing.Count == 0)
+            {
+                return missing;
+            }
+
             if (!pendingOffsets.TryGetValue(groupId, out InMemoryPendingGroupOffsets? pending))
             {
                 pending = new InMemoryPendingGroupOffsets();
@@ -37,12 +62,14 @@ public sealed partial class InMemoryKafkaCluster
                 pending.MetadataSnapshots.Add(metadata);
             }
 
-            pending.Offsets.AddRange(offsets);
-            if (offsets.Length != 0)
+            pending.Offsets.AddRange(existing);
+            if (existing.Count != 0)
             {
                 _pendingConsumerGroupOffsets ??= [];
                 _pendingConsumerGroupOffsets.TryAdd(transactionMarker, pendingOffsets);
             }
+
+            return missing;
         }
     }
 

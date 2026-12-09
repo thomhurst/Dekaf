@@ -1470,52 +1470,71 @@ public sealed partial class InMemoryKafkaCluster
         }
     }
 
-    /// <summary>
-    /// Commits the offsets and returns true. Returns false without a change when the group does not accept
-    /// them from <paramref name="committer"/>, which Kafka rejects with UnknownMemberId.
-    /// </summary>
-    internal bool CommitOffsets(string groupId, IReadOnlyList<TopicPartitionOffset> offsets, OffsetCommitter committer = default)
+    /// <inheritdoc cref="CommitOffsets(string, IReadOnlyList{TopicPartitionOffset}, int, OffsetCommitter)"/>
+    internal KafkaException? CommitOffsets(string groupId, IReadOnlyList<TopicPartitionOffset> offsets, OffsetCommitter committer = default)
     {
-        lock (_gate)
-        {
-            if (!AcceptsOffsetCommitUnderLock(groupId, committer))
-            {
-                return false;
-            }
-
-            Dictionary<TopicPartition, TopicPartitionOffset> groupOffsets = GetOrCreateConsumerGroupOffsetsUnderLock(groupId);
-            for (int index = 0; index < offsets.Count; index++)
-            {
-                TopicPartitionOffset offset = offsets[index];
-                groupOffsets[new TopicPartition(offset.Topic, offset.Partition)] = offset;
-            }
-
-            return true;
-        }
+        return CommitOffsets(groupId, offsets, offsets.Count, committer);
     }
 
-    /// <inheritdoc cref="CommitOffsets(string, IReadOnlyList{TopicPartitionOffset}, OffsetCommitter)"/>
-    internal bool CommitOffsets(
+    /// <summary>
+    /// Commits the first <paramref name="count"/> offsets. Returns the error that the real consumer reports, or null.
+    /// A missing topic rejects the whole commit. A missing partition rejects only its own offset. The
+    /// group can also reject the commit because of its <paramref name="committer"/>.
+    /// </summary>
+    internal KafkaException? CommitOffsets(
         string groupId,
-        TopicPartitionOffset[] offsets,
-        int offsetCount,
+        IReadOnlyList<TopicPartitionOffset> offsets,
+        int count,
         OffsetCommitter committer)
     {
         lock (_gate)
         {
-            if (!AcceptsOffsetCommitUnderLock(groupId, committer))
-            {
-                return false;
-            }
-
-            Dictionary<TopicPartition, TopicPartitionOffset> groupOffsets = GetOrCreateConsumerGroupOffsetsUnderLock(groupId);
-            for (int index = 0; index < offsetCount; index++)
+            TopicPartitionOffset? missingPartition = null;
+            int existingCount = 0;
+            for (int index = 0; index < count; index++)
             {
                 TopicPartitionOffset offset = offsets[index];
-                groupOffsets[new TopicPartition(offset.Topic, offset.Partition)] = offset;
+                ErrorCode error = GetTopicPartitionErrorUnderLock(new TopicPartition(offset.Topic, offset.Partition));
+                if (error == ErrorCode.UnknownTopicId)
+                {
+                    // The real consumer sends topic IDs, so it fails before it sends the request.
+                    return CreateMissingTopicIdException("OffsetCommit", offset.Topic);
+                }
+
+                if (error == ErrorCode.None)
+                {
+                    existingCount++;
+                }
+                else
+                {
+                    missingPartition ??= offset;
+                }
             }
 
-            return true;
+            bool isRejected = !AcceptsOffsetCommitUnderLock(groupId, committer);
+            if (!isRejected && existingCount != 0)
+            {
+                Dictionary<TopicPartition, TopicPartitionOffset> groupOffsets = GetOrCreateConsumerGroupOffsetsUnderLock(groupId);
+                for (int index = 0; index < count; index++)
+                {
+                    TopicPartitionOffset offset = offsets[index];
+                    var partition = new TopicPartition(offset.Topic, offset.Partition);
+                    if (missingPartition is null || ContainsTopicPartitionUnderLock(partition))
+                    {
+                        groupOffsets[partition] = offset;
+                    }
+                }
+            }
+
+            // The broker checks the partitions before the membership.
+            if (missingPartition is { } missing)
+            {
+                return CreateCommitException(groupId, missing, ErrorCode.UnknownTopicOrPartition);
+            }
+
+            return isRejected && count != 0
+                ? CreateCommitException(groupId, offsets[0], ErrorCode.UnknownMemberId)
+                : null;
         }
     }
 
@@ -1544,6 +1563,24 @@ public sealed partial class InMemoryKafkaCluster
             OffsetCommitterKind.Member =>
                 IsConsumerGroupMemberUnderLock(groupId, committer.MemberId!, committer.RegistrationId),
             _ => !HasConsumerGroupMembersUnderLock(groupId)
+        };
+    }
+
+    /// <summary>
+    /// Creates the error that the real consumer reports when a group request needs the ID of a topic that does not exist.
+    /// </summary>
+    internal static KafkaException CreateMissingTopicIdException(string operation, string topic)
+    {
+        return new KafkaException(
+            ErrorCode.UnknownTopicId,
+            $"{operation} requires a topic ID for '{topic}', but the topic does not exist");
+    }
+
+    internal static GroupException CreateCommitException(string groupId, TopicPartitionOffset offset, ErrorCode error)
+    {
+        return new GroupException(error, $"OffsetCommit failed for {offset.Topic}-{offset.Partition}: {error}")
+        {
+            GroupId = groupId
         };
     }
 

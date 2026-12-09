@@ -902,6 +902,9 @@ public sealed class InMemoryKafkaClusterTests
     public async Task Consumer_GetCommittedOffsetsAsync_ReturnsSelectedOffsetsAndLeaderEpochs()
     {
         var cluster = new InMemoryKafkaCluster();
+        cluster.CreateTopic("jobs");
+        cluster.CreateTopic("tasks", partitionCount: 2);
+        cluster.CreateTopic("other", partitionCount: 4);
         IKafkaConsumer<string, string> consumer = new InMemoryConsumer<string, string>(
             cluster,
             new InMemoryConsumerOptions
@@ -965,6 +968,8 @@ public sealed class InMemoryKafkaClusterTests
     public async Task Consumer_BatchOffsetStore_MatchesOrderedValidationAndCommitSemantics()
     {
         var cluster = new InMemoryKafkaCluster();
+        cluster.CreateTopic("jobs");
+        cluster.CreateTopic("tasks");
         var consumer = new InMemoryConsumer<string, string>(
             cluster,
             new InMemoryConsumerOptions

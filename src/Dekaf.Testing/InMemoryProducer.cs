@@ -1471,10 +1471,22 @@ public sealed class InMemoryProducer<TKey, TValue> :
             TopicPartitionOffset[] offsets,
             ConsumerGroupMetadata? metadata)
         {
+            TopicPartitionOffset? missing;
             lock (_pendingOffsetsGate)
             {
                 EnsureMutationActive("Cannot send offsets to transaction");
-                _producer._cluster.StageConsumerGroupOffsets(TransactionMarker, _pendingOffsets, groupId, offsets, metadata);
+                missing = _producer._cluster.StageConsumerGroupOffsets(
+                    TransactionMarker, _pendingOffsets, groupId, offsets, metadata);
+            }
+
+            if (missing is { } offset)
+            {
+                // The real producer retries a missing partition until max.block.ms. The transaction stays usable.
+                throw new KafkaTimeoutException(
+                    TimeoutKind.Transaction,
+                    elapsed: TimeSpan.Zero,
+                    configured: TimeSpan.Zero,
+                    $"SendOffsetsToTransaction failed: partition {offset.Topic}-{offset.Partition} does not exist.");
             }
         }
 
