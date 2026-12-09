@@ -329,8 +329,9 @@ public sealed class InMemoryAdminShareFaultTests
             new KafkaFaultScope(KafkaFaultOperation.Admin, topic: "orders"),
             failure);
 
-        _ = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            admin.CreateTopicsAsync([new NewTopic { Name = "orders", NumPartitions = 0 }]).AsTask());
+        // A null topic is rejected before the request is sent; a broker error would consume the fault.
+        _ = await Assert.ThrowsAsync<ArgumentNullException>(() =>
+            admin.CreateTopicsAsync([null!]).AsTask());
         InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             admin.CreateTopicsAsync([new NewTopic { Name = "orders", NumPartitions = 1 }]).AsTask());
 
@@ -345,11 +346,11 @@ public sealed class InMemoryAdminShareFaultTests
         var failure = new InvalidOperationException("blocked");
         cluster.FaultPlan.Fail(new KafkaFaultScope(KafkaFaultOperation.Admin), failure);
 
-        _ = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+        _ = await Assert.ThrowsAsync<ArgumentNullException>(() =>
             admin.CreateTopicsAsync(
                 [
                     new NewTopic { Name = "customers", NumPartitions = 1 },
-                    new NewTopic { Name = "orders", NumPartitions = 0 }
+                    null!
                 ]).AsTask());
 
         await Assert.That(cluster.ListTopics()).IsEmpty();

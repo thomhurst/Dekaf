@@ -87,20 +87,39 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        List<Protocol.Messages.CreateTopicData> topicList = AdminClient.SnapshotDetailedTopics(topics);
+        // Like the real client, send every topic and let the cluster answer for each one.
+        List<Protocol.Messages.CreateTopicData> topicList = SnapshotCreateTopics(topics);
         if (topicList.Count == 0)
         {
             await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
+        // Kafka answers a repeated name with InvalidRequest after the other topics, and creates none of its copies.
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        HashSet<string>? duplicates = null;
+        string? firstDuplicate = null;
+        foreach (Protocol.Messages.CreateTopicData topic in topicList)
+        {
+            if (!seen.Add(topic.Name))
+            {
+                (duplicates ??= new HashSet<string>(StringComparer.Ordinal)).Add(topic.Name);
+                firstDuplicate ??= topic.Name;
+            }
+        }
+
         var createdByRequest = new HashSet<string>(StringComparer.Ordinal);
         KafkaException? failure = null;
-        for (int index = 0; index < topicList.Count; index++)
+        foreach (Protocol.Messages.CreateTopicData topic in topicList)
         {
-            Protocol.Messages.CreateTopicData topic = topicList[index];
+            if (duplicates?.Contains(topic.Name) == true)
+            {
+                continue;
+            }
+
+            // A fault scope cannot name a blank topic, so a blank name matches only unscoped faults.
             await ApplyAdminFaultAsync(
                 cancellationToken,
-                topic: topic.Name).ConfigureAwait(false);
+                topic: string.IsNullOrWhiteSpace(topic.Name) ? null : topic.Name).ConfigureAwait(false);
 
             ErrorCode error = _cluster.CreateTopicDetailed(topic, opts.ValidateOnly, createdByRequest);
             if (error != ErrorCode.None)
@@ -109,10 +128,53 @@ public sealed partial class InMemoryAdminClient :
             }
         }
 
+        if (firstDuplicate is not null)
+        {
+            failure ??= new KafkaException(ErrorCode.InvalidRequest, $"Topic '{firstDuplicate}' could not be created: Duplicate topic name.");
+        }
+
         if (failure is not null)
         {
             throw failure;
         }
+    }
+
+    // Copies the request like the real CreateTopicsAsync, which leaves invalid partition counts, replication
+    // factors, names, assignments and repeated names for the broker to reject.
+    private static List<Protocol.Messages.CreateTopicData> SnapshotCreateTopics(IEnumerable<NewTopic> topics)
+    {
+        var result = new List<Protocol.Messages.CreateTopicData>();
+        foreach (NewTopic topic in topics)
+        {
+            ArgumentNullException.ThrowIfNull(topic);
+            ArgumentNullException.ThrowIfNull(topic.Name, nameof(topics));
+            bool hasAssignments = topic.ReplicaAssignments is { Count: > 0 };
+            List<Protocol.Messages.CreateTopicAssignment>? assignments = null;
+            if (topic.ReplicaAssignments is { } requested)
+            {
+                assignments = new(requested.Count);
+                foreach (KeyValuePair<int, IReadOnlyList<int>> pair in requested)
+                {
+                    ArgumentNullException.ThrowIfNull(pair.Value, nameof(topics));
+                    assignments.Add(new()
+                    {
+                        PartitionIndex = pair.Key,
+                        BrokerIds = pair.Value.ToArray()
+                    });
+                }
+            }
+
+            result.Add(new()
+            {
+                Name = topic.Name,
+                NumPartitions = hasAssignments ? -1 : topic.NumPartitions,
+                ReplicationFactor = hasAssignments ? (short)-1 : topic.ReplicationFactor,
+                Assignments = assignments,
+                Configs = topic.Configs?.Select(static pair => new Protocol.Messages.CreateTopicConfig { Name = pair.Key, Value = pair.Value }).ToArray()
+            });
+        }
+
+        return result;
     }
 
     public async ValueTask DeleteTopicsAsync(
@@ -1241,6 +1303,11 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
         await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
+
+        if (brokerId != InMemoryKafkaCluster.BrokerId)
+        {
+            throw new KafkaException(ErrorCode.BrokerIdNotRegistered, $"Broker ID {brokerId} is not currently registered.");
+        }
     }
 
     public async ValueTask<IReadOnlyDictionary<ClientQuotaEntity, IReadOnlyDictionary<string, double>>> DescribeClientQuotasAsync(
