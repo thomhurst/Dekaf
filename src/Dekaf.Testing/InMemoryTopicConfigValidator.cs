@@ -86,8 +86,9 @@ internal static class InMemoryTopicConfigValidator
     /// or null when it accepts the change.
     /// </summary>
     /// <remarks>
-    /// Only new or changed entries are checked by name and value, so overrides seeded through
-    /// <see cref="InMemoryKafkaCluster.CreateTopic"/> without validation do not block later changes.
+    /// Only new or changed entries are checked by name and value, and only the rules that involve a new, changed
+    /// or removed entry are checked, so overrides seeded through <see cref="InMemoryKafkaCluster.CreateTopic"/>
+    /// without validation do not block later changes.
     /// </remarks>
     internal static string? Validate(IReadOnlyDictionary<string, string> existing, IReadOnlyDictionary<string, string> proposed)
     {
@@ -103,67 +104,115 @@ internal static class InMemoryTopicConfigValidator
                 return $"Unknown topic config name: {config.Key}";
             }
 
-            if (!IsValid(definition, config.Value.Trim()))
+            if (CheckValue(config.Key, definition, config.Value) is { } reason)
             {
-                return $"Invalid value {config.Value} for configuration {config.Key}";
+                return reason;
             }
         }
 
         return ValidateCombination(existing, proposed);
     }
 
-    private static bool IsValid(Definition definition, string value)
+    // Returns Kafka's ConfigException message for a value that does not parse or fails its validator.
+    private static string? CheckValue(string name, Definition definition, string value)
     {
+        string trimmed = value.Trim();
         switch (definition.Type)
         {
             case ConfigType.Int:
-                return int.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int intValue)
-                    && intValue >= definition.Min && intValue <= definition.Max;
+                return int.TryParse(trimmed, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int intValue)
+                    ? CheckRange(name, definition, intValue, intValue.ToString(CultureInfo.InvariantCulture))
+                    : Invalid(name, value, "Not a number of type INT");
             case ConfigType.GzipLevel:
-                // -1 selects the default level.
-                return int.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int level)
-                    && (level == -1 || (level >= definition.Min && level <= definition.Max));
-            case ConfigType.Long:
-                return long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long longValue)
-                    && longValue >= definition.Min && longValue <= definition.Max;
-            case ConfigType.Double:
-                return double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double doubleValue)
-                    && !(doubleValue < definition.Min || doubleValue > definition.Max);
-            case ConfigType.Boolean:
-                return bool.TryParse(value, out _);
-            case ConfigType.String:
-                return Array.IndexOf(definition.Allowed!, value) >= 0;
-            case ConfigType.CleanupPolicyList:
-                // Kafka 4.4.0 accepts a repeated policy.
-                foreach (string policy in SplitList(value))
+                if (!int.TryParse(trimmed, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int level))
                 {
+                    return Invalid(name, value, "Not a number of type INT");
+                }
+
+                // -1 selects the default level.
+                return level == -1 || (level >= definition.Min && level <= definition.Max)
+                    ? null
+                    : Invalid(name, level.ToString(CultureInfo.InvariantCulture), $"Value must be between {definition.Min} and {definition.Max} or equal to -1");
+            case ConfigType.Long:
+                return long.TryParse(trimmed, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long longValue)
+                    ? CheckRange(name, definition, longValue, longValue.ToString(CultureInfo.InvariantCulture))
+                    : Invalid(name, value, "Not a number of type LONG");
+            case ConfigType.Double:
+                return double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out double doubleValue)
+                    ? CheckRange(name, definition, doubleValue, FormatDouble(doubleValue))
+                    : Invalid(name, value, "Not a number of type DOUBLE");
+            case ConfigType.Boolean:
+                return bool.TryParse(trimmed, out _) ? null : Invalid(name, value, "Expected value to be either true or false");
+            case ConfigType.String:
+                return Array.IndexOf(definition.Allowed!, trimmed) >= 0 ? null : NotOneOf(name, trimmed, definition.Allowed!);
+            case ConfigType.CleanupPolicyList:
+                // Kafka removes a repeated policy before it checks the list.
+                foreach (string policy in SplitList(trimmed))
+                {
+                    if (policy.Length == 0)
+                    {
+                        return $"Configuration '{name}' values must not be empty.";
+                    }
+
                     if (Array.IndexOf(definition.Allowed!, policy) < 0)
                     {
-                        return false;
+                        return NotOneOf(name, policy, definition.Allowed!);
                     }
                 }
 
-                return true;
+                return null;
             case ConfigType.ThrottledReplicaList:
-                string[] replicas = SplitList(value);
+                string[] replicas = SplitList(trimmed);
                 // Kafka joins the entries before it compares them with "*".
                 if (string.Concat(replicas) == "*")
                 {
-                    return true;
+                    return null;
                 }
 
                 foreach (string replica in replicas)
                 {
                     if (replica.Length != 0 && !IsPartitionBrokerPair(replica))
                     {
-                        return false;
+                        return Invalid(name, $"[{string.Join(", ", replicas)}]",
+                            $"{name} must be the literal '*' or a list of replicas in the following format: [partitionId]:[brokerId],[partitionId]:[brokerId],...");
                     }
                 }
 
-                return true;
+                return null;
             default:
                 throw new ArgumentOutOfRangeException(nameof(definition), definition.Type, null);
         }
+    }
+
+    private static string? CheckRange(string name, Definition definition, double value, string formatted)
+    {
+        if (definition.Min != long.MinValue && value < definition.Min)
+        {
+            return Invalid(name, formatted, $"Value must be at least {definition.Min}");
+        }
+
+        return definition.Max != long.MaxValue && value > definition.Max
+            ? Invalid(name, formatted, $"Value must be no more than {definition.Max}")
+            : null;
+    }
+
+    private static string NotOneOf(string name, string value, string[] allowed)
+    {
+        return Invalid(name, value, $"String must be one of: {string.Join(", ", allowed)}");
+    }
+
+    private static string Invalid(string name, string value, string message)
+    {
+        return $"Invalid value {value} for configuration {name}: {message}";
+    }
+
+    // Formats a double as Java's Double.toString does in its fixed-point range (0.001 to 10^7).
+    private static string FormatDouble(double value)
+    {
+        string formatted = value.ToString("R", CultureInfo.InvariantCulture);
+        return double.IsFinite(value) && formatted.AsSpan().IndexOfAny('.', 'E') < 0
+            ? formatted + ".0"
+            : formatted;
     }
 
     // Matches Kafka's ([0-9]+:[0-9]+)? for one throttled replica.
@@ -184,7 +233,7 @@ internal static class InMemoryTopicConfigValidator
     {
         long minCompactionLag = GetLong(proposed, MinCompactionLagMs, 0);
         long maxCompactionLag = GetLong(proposed, MaxCompactionLagMs, long.MaxValue);
-        if (minCompactionLag > maxCompactionLag)
+        if (minCompactionLag > maxCompactionLag && AnyChanged(existing, proposed, MinCompactionLagMs, MaxCompactionLagMs))
         {
             return $"conflict topic config setting {MinCompactionLagMs} ({minCompactionLag}) > {MaxCompactionLagMs} ({maxCompactionLag})";
         }
@@ -199,7 +248,10 @@ internal static class InMemoryTopicConfigValidator
                 : null;
         }
 
-        if (proposed.TryGetValue(CleanupPolicy, out string? cleanupPolicy) && SplitList(cleanupPolicy.Trim()) is not ([] or ["delete"]))
+        // Kafka removes a repeated policy first, so "delete,delete" is a single delete policy.
+        if (proposed.TryGetValue(CleanupPolicy, out string? cleanupPolicy)
+            && Array.Exists(SplitList(cleanupPolicy.Trim()), static policy => policy != "delete")
+            && AnyChanged(existing, proposed, RemoteStorageEnable, CleanupPolicy))
         {
             return "Remote log storage only supports topics with cleanup.policy=delete or cleanup.policy being an empty list.";
         }
@@ -208,38 +260,59 @@ internal static class InMemoryTopicConfigValidator
         long retentionBytes = GetLong(proposed, RetentionBytes, -1);
         long localRetentionMs = GetLong(proposed, LocalRetentionMs, -2);
         long localRetentionBytes = GetLong(proposed, LocalRetentionBytes, -2);
-        if (retentionBytes > -1 && localRetentionBytes != -2 && (localRetentionBytes == -1 || localRetentionBytes > retentionBytes))
+        if (retentionBytes > -1 && localRetentionBytes != -2 && (localRetentionBytes == -1 || localRetentionBytes > retentionBytes)
+            && AnyChanged(existing, proposed, RemoteStorageEnable, RetentionBytes, LocalRetentionBytes))
         {
             return $"Invalid value {localRetentionBytes} for configuration {LocalRetentionBytes}: it must not be -1 or more than {RetentionBytes} ({retentionBytes}).";
         }
 
-        if (retentionMs != -1 && localRetentionMs != -2 && (localRetentionMs == -1 || localRetentionMs > retentionMs))
+        if (retentionMs != -1 && localRetentionMs != -2 && (localRetentionMs == -1 || localRetentionMs > retentionMs)
+            && AnyChanged(existing, proposed, RemoteStorageEnable, RetentionMs, LocalRetentionMs))
         {
             return $"Invalid value {localRetentionMs} for configuration {LocalRetentionMs}: it must not be -1 or more than {RetentionMs} ({retentionMs}).";
         }
 
         long effectiveLocalBytes = localRetentionBytes == -2 ? retentionBytes : localRetentionBytes;
         long copyLagBytes = GetLong(proposed, RemoteCopyLagBytes, -1);
-        if (copyLagBytes > 0 && effectiveLocalBytes >= 0 && copyLagBytes > effectiveLocalBytes)
+        if (copyLagBytes > 0 && effectiveLocalBytes >= 0 && copyLagBytes > effectiveLocalBytes
+            && AnyChanged(existing, proposed, RemoteStorageEnable, RemoteCopyLagBytes, RetentionBytes, LocalRetentionBytes))
         {
             return $"Invalid value {copyLagBytes} for configuration {RemoteCopyLagBytes}: it must not exceed {LocalRetentionBytes} (effective value: {effectiveLocalBytes}).";
         }
 
         long effectiveLocalMs = localRetentionMs == -2 ? retentionMs : localRetentionMs;
         long copyLagMs = GetLong(proposed, RemoteCopyLagMs, 0);
-        if (copyLagMs > 0 && effectiveLocalMs >= 0 && copyLagMs > effectiveLocalMs)
+        if (copyLagMs > 0 && effectiveLocalMs >= 0 && copyLagMs > effectiveLocalMs
+            && AnyChanged(existing, proposed, RemoteStorageEnable, RemoteCopyLagMs, RetentionMs, LocalRetentionMs))
         {
             return $"Invalid value {copyLagMs} for configuration {RemoteCopyLagMs}: it must not exceed {LocalRetentionMs} (effective value: {effectiveLocalMs}).";
         }
 
         if (GetBoolean(proposed, RemoteCopyDisable)
             && ((localRetentionBytes != -2 && localRetentionBytes != retentionBytes)
-                || (localRetentionMs != -2 && localRetentionMs != retentionMs)))
+                || (localRetentionMs != -2 && localRetentionMs != retentionMs))
+            && AnyChanged(existing, proposed, RemoteStorageEnable, RemoteCopyDisable, RetentionBytes, LocalRetentionBytes, RetentionMs, LocalRetentionMs))
         {
             return $"When {RemoteCopyDisable} is set to true, {LocalRetentionBytes} and {LocalRetentionMs} must equal {RetentionBytes} and {RetentionMs}.";
         }
 
         return null;
+    }
+
+    // A rule whose entries are all unchanged held before the change (or was seeded without validation), so it is not checked.
+    private static bool AnyChanged(IReadOnlyDictionary<string, string> existing, IReadOnlyDictionary<string, string> proposed, params ReadOnlySpan<string> names)
+    {
+        foreach (string name in names)
+        {
+            bool had = existing.TryGetValue(name, out string? before);
+            bool has = proposed.TryGetValue(name, out string? after);
+            if (had != has || before != after)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // A stored value that does not parse can only come from an unvalidated seed; treat it as the default.

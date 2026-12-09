@@ -382,7 +382,7 @@ Like a Kafka 4.4.0 broker, `CreateTopicsAsync`, `AlterConfigsAsync` and `Increme
 - The resulting overrides must be consistent: `min.compaction.lag.ms` cannot exceed `max.compaction.lag.ms`.
 - `CreateTopicsAsync` rejects a null value.
 
-A rejected topic is not created, and a rejected change leaves every override of that topic as it was. A configuration is checked before the topic's partitions and replicas, and before `AlterConfigsAsync` and `IncrementalAlterConfigsAsync` check that the topic exists. `InMemoryKafkaCluster.CreateTopic` does not check configurations, and later changes check only the overrides they add or change.
+A rejected topic is not created, and a rejected change leaves every override of that topic as it was. A configuration is checked before the topic's partitions and replicas, and before `AlterConfigsAsync` and `IncrementalAlterConfigsAsync` check that the topic exists. The error message gives Kafka's reason, for example `Invalid value abc for configuration retention.ms: Not a number of type LONG`. `InMemoryKafkaCluster.CreateTopic` does not check configurations, and later changes check only the overrides they add or change and the consistency rules that involve them.
 
 The in-memory cluster accepts `remote.storage.enable=true`, as a broker with tiered storage enabled does, and applies that broker's other checks: such a topic needs `cleanup.policy=delete` or an empty policy, the local retention settings cannot exceed the total retention, and disabling remote storage requires `remote.log.delete.on.disable=true`. A broker without tiered storage rejects `remote.storage.enable=true`.
 

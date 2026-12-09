@@ -124,6 +124,9 @@ public sealed class InMemoryTopicConfigValidationTests
         yield return () => (new Dictionary<string, string> { ["remote.storage.enable"] = "true" }, true);
         yield return () => (new Dictionary<string, string> { ["remote.storage.enable"] = "true", ["cleanup.policy"] = "compact" }, false);
         yield return () => (new Dictionary<string, string> { ["remote.storage.enable"] = "true", ["cleanup.policy"] = "" }, true);
+        yield return () => (new Dictionary<string, string> { ["remote.storage.enable"] = "true", ["cleanup.policy"] = "delete,delete" }, true);
+        yield return () => (new Dictionary<string, string> { ["remote.storage.enable"] = "true", ["cleanup.policy"] = "compact,compact" }, false);
+        yield return () => (new Dictionary<string, string> { ["remote.storage.enable"] = "true", ["cleanup.policy"] = "delete,compact" }, false);
         yield return () => (new Dictionary<string, string> { ["remote.storage.enable"] = "true", ["retention.ms"] = "1000", ["local.retention.ms"] = "2000" }, false);
         yield return () => (new Dictionary<string, string> { ["remote.storage.enable"] = "true", ["local.retention.ms"] = "-1" }, false);
         yield return () => (new Dictionary<string, string> { ["remote.storage.enable"] = "true", ["retention.bytes"] = "4", ["local.retention.bytes"] = "4" }, true);
@@ -288,6 +291,78 @@ public sealed class InMemoryTopicConfigValidationTests
 
         await Assert.That(result.ErrorCode).IsEqualTo(ErrorCode.InvalidConfig);
         await Assert.That(result.ErrorMessage).IsEqualTo("Unknown topic config name: no.such.config");
+    }
+
+    public static IEnumerable<(string Name, string Value, string Reason)> Reasons()
+    {
+        yield return ("retention.ms", "abc", "Invalid value abc for configuration retention.ms: Not a number of type LONG");
+        yield return ("retention.ms", " -5 ", "Invalid value -5 for configuration retention.ms: Value must be at least -1");
+        yield return ("segment.bytes", "2147483648", "Invalid value 2147483648 for configuration segment.bytes: Not a number of type INT");
+        yield return ("max.decompressed.message.bytes", "2147483640",
+            "Invalid value 2147483640 for configuration max.decompressed.message.bytes: Value must be no more than 2147483639");
+        yield return ("min.cleanable.dirty.ratio", "2", "Invalid value 2.0 for configuration min.cleanable.dirty.ratio: Value must be no more than 1");
+        yield return ("min.cleanable.dirty.ratio", "0,5", "Invalid value 0,5 for configuration min.cleanable.dirty.ratio: Not a number of type DOUBLE");
+        yield return ("compression.gzip.level", "0",
+            "Invalid value 0 for configuration compression.gzip.level: Value must be between 1 and 9 or equal to -1");
+        yield return ("preallocate", "yes", "Invalid value yes for configuration preallocate: Expected value to be either true or false");
+        yield return ("compression.type", " none ",
+            "Invalid value none for configuration compression.type: String must be one of: uncompressed, zstd, lz4, snappy, gzip, producer");
+        yield return ("cleanup.policy", "Compact", "Invalid value Compact for configuration cleanup.policy: String must be one of: compact, delete");
+        yield return ("cleanup.policy", "compact,", "Configuration 'cleanup.policy' values must not be empty.");
+        yield return ("follower.replication.throttled.replicas", "0:0, 0:*",
+            "Invalid value [0:0, 0:*] for configuration follower.replication.throttled.replicas: follower.replication.throttled.replicas "
+            + "must be the literal '*' or a list of replicas in the following format: [partitionId]:[brokerId],[partitionId]:[brokerId],...");
+    }
+
+    [Test]
+    [MethodDataSource(nameof(Reasons))]
+    public async Task RejectedValue_ReportsKafkasReason(string name, string value, string reason)
+    {
+        var cluster = new InMemoryKafkaCluster();
+        await using var admin = new InMemoryAdminClient(cluster);
+
+        AdminMutationResult result = (await admin.CreateTopicsDetailedAsync(
+            [new NewTopic { Name = Topic, Configs = new Dictionary<string, string> { [name] = value } }]))[Topic];
+
+        await Assert.That(result.ErrorCode).IsEqualTo(ErrorCode.InvalidConfig);
+        await Assert.That(result.ErrorMessage).IsEqualTo(reason);
+    }
+
+    [Test]
+    [Arguments("retention.ms", "2000", true)]
+    [Arguments("cleanup.policy", "delete", true)]
+    [Arguments("max.compaction.lag.ms", "10", true)]
+    [Arguments("max.compaction.lag.ms", "6", false)]
+    [Arguments("min.compaction.lag.ms", "20", false)]
+    [Arguments("remote.storage.enable", "true", false)]
+    public async Task SeededConflict_BlocksOnlyChangesThatInvolveIt(string name, string value, bool accepted)
+    {
+        var cluster = new InMemoryKafkaCluster();
+        cluster.CreateTopic(Topic, configs: new Dictionary<string, string>
+        {
+            ["min.compaction.lag.ms"] = "10",
+            ["max.compaction.lag.ms"] = "5",
+            ["cleanup.policy"] = "compact"
+        });
+        await using var admin = new InMemoryAdminClient(cluster);
+
+        IReadOnlyDictionary<ConfigResource, AdminMutationResult> results = await admin.IncrementalAlterConfigsDetailedAsync(
+            new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>> { [s_resource] = [ConfigAlter.Set(name, value)] });
+
+        await Assert.That(results[s_resource].ErrorCode).IsEqualTo(accepted ? ErrorCode.None : ErrorCode.InvalidConfig);
+    }
+
+    [Test]
+    public async Task IncrementalAlter_ListOperationOnMissingTopic_IsInvalidConfig()
+    {
+        var cluster = new InMemoryKafkaCluster();
+        await using var admin = new InMemoryAdminClient(cluster);
+
+        IReadOnlyDictionary<ConfigResource, AdminMutationResult> results = await admin.IncrementalAlterConfigsDetailedAsync(
+            new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>> { [s_resource] = [ConfigAlter.Append("cleanup.policy", "compact")] });
+
+        await Assert.That(results[s_resource].ErrorCode).IsEqualTo(ErrorCode.InvalidConfig);
+        await Assert.That(cluster.ListTopics()).IsEmpty();
     }
 
     [Test]
