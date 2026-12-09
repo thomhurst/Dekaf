@@ -341,6 +341,7 @@ dead-letter topic rejects is not written, and the acknowledgement still succeeds
 With `AddDekafInMemory()`, register `InMemoryProducerOptions` to set the limit. The producer builder's
 `WithMaxRequestSize` is not used.
 
+## Admin and offsets
 
 `InMemoryAdminClient` supports common unit-test operations such as creating, deleting, listing, and describing topics, altering/listing group offsets, deleting records, creating partitions, and listing offsets.
 
@@ -411,6 +412,7 @@ var cluster = new InMemoryKafkaCluster(new InMemoryKafkaClusterOptions
 ```
 
 A level outside the supported range, a lower level with `FeatureUpgradeType.Upgrade`, and a higher level with a downgrade type fail with `ErrorCode.InvalidUpdateVersion`. If one update of a call fails, none is applied. Level 0 removes the feature from `FinalizedFeatures`. Kafka's additional rules for `metadata.version`, `kraft.version` and dependencies between features are not modeled.
+
 Group configuration models only `share.isolation.level` (`read_committed` or `read_uncommitted`, defaulting to `read_uncommitted`); other group settings are ignored. Broker configuration is not modeled: `DescribeConfigsAsync` returns no entries for a broker and mutations are accepted as no-ops. Of the topic overrides, `message.timestamp.type`, `errors.deadletterqueue.group.enable`, `cleanup.policy` and `max.message.bytes` change how the cluster behaves ([Rejected records](#rejected-records)); others, such as retention settings, are only stored. Records are never compacted or deleted. With `message.timestamp.type=LogAppendTime`, records get the time of the append instead of the producer's timestamp. Changing the setting affects only new records. ACL and SCRAM APIs also remain no-ops or return empty results.
 
 `ListOffsetsAsync` on the admin client, and `QueryWatermarkOffsetsAsync` and `SeekToTailAsync` on the consumer, throw `KafkaException` with `ErrorCode.LeaderNotAvailable` for a missing topic or partition, as the real clients do. They never create the topic, even when `AutoCreateTopics` is `true`.
