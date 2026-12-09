@@ -105,6 +105,8 @@ After a `FatalTransactionException`, close the producer and create a new one. Pr
 
 `ListTransactionsAsync` and `DescribeTransactionsAsync` report the transactional IDs that were used, with
 the states of a broker: `Empty`, `Ongoing`, `CompleteCommit` and `CompleteAbort`. A prepared transaction is `Ongoing`.
+As with a broker, `TransactionalIdPattern` must match the whole ID, and a pattern with a lookaround or a backreference
+throws `KafkaException` with `ErrorCode.InvalidRegularExpression`.
 `DescribeProducersAsync` reports the producers that wrote to a partition in a transaction, but not the ones that
 wrote outside a transaction.
 
@@ -338,7 +340,7 @@ A missing topic or partition also fails in these calls, with the errors that the
 | Consuming from a manually assigned partition after a seek, or with a start offset | No record. `ConsumeSnapshotAsync` throws `KafkaException` with `ErrorCode.LeaderNotAvailable` |
 | `CommitAsync` on the consumer, missing topic | `KafkaException` with `ErrorCode.UnknownTopicId`. No offset is committed |
 | `CommitAsync` on the consumer, missing partition | `GroupException` with `ErrorCode.UnknownTopicOrPartition`. The offsets of existing partitions are committed |
-| `SendOffsetsToTransactionAsync` | `KafkaTimeoutException`. The transaction stays usable and keeps the offsets of existing partitions. With `AutoCreateTopics`, a missing topic is created first |
+| `SendOffsetsToTransactionAsync` | `KafkaTimeoutException`. The transaction stays usable and keeps the offsets of existing partitions. With `AutoCreateTopics`, a missing topic is created first. If nothing else reaches the cluster, `CommitAsync` throws `AbortableTransactionException` |
 
 Consuming and `CommitAsync` never create the topic. Subscribing to a missing topic returns no record until the topic exists.
 

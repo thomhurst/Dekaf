@@ -2985,7 +2985,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         bool initializePositions = true,
         IReadOnlySet<TopicPartition>? retainable = null)
     {
-        HashSet<TopicPartition> next = partitions.ToHashSet();
+        var next = partitions.ToHashSet();
         var retained = new HashSet<TopicPartition>();
         var startPositions = new Dictionary<TopicPartition, long>();
         foreach (TopicPartition partition in next)

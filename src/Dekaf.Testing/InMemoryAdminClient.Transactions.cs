@@ -155,11 +155,14 @@ public sealed partial class InMemoryAdminClient
 
         try
         {
+            // The broker uses RE2/J: the match time is linear, and lookarounds and backreferences are invalid.
+            const RegexOptions Options = RegexOptions.CultureInvariant | RegexOptions.NonBacktracking;
+
             // Check the pattern on its own first: the group could turn an invalid one into a valid one.
-            _ = new Regex(pattern, RegexOptions.CultureInvariant);
-            return new Regex($@"\A(?:{pattern})\z", RegexOptions.CultureInvariant);
+            _ = new Regex(pattern, Options);
+            return new Regex($@"\A(?:{pattern})\z", Options);
         }
-        catch (ArgumentException exception)
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException)
         {
             throw new KafkaException(
                 ErrorCode.InvalidRegularExpression,

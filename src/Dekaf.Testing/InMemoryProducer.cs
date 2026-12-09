@@ -378,7 +378,9 @@ public sealed class InMemoryProducer<TKey, TValue> :
     {
         ArgumentNullException.ThrowIfNull(messages);
 
-        // Like the real producer, read the whole input before the first send.
+        // Like the real producer, read the whole input before the first send. The input can run any code, so the
+        // transaction that loses the records is the one that was open before.
+        InMemoryTransaction? transaction = Volatile.Read(ref _activeTransaction);
         ProducerMessage<TKey, TValue>[] batch;
         try
         {
@@ -387,7 +389,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
         catch
         {
             // The records are lost, so the real producer does not treat an open transaction as empty.
-            Volatile.Read(ref _activeTransaction)?.MarkWorkAttempted();
+            transaction?.MarkWorkAttempted();
             throw;
         }
 

@@ -127,6 +127,22 @@ public sealed class InMemoryTransactionalIdTests
     }
 
     [Test]
+    public async Task FencedProducer_SendOffsetsWithMissingPartition_IsFatalOnlyWhenAnOffsetReachesTheGroup()
+    {
+        InMemoryKafkaCluster cluster = CreateCluster();
+        await using InMemoryProducer<string, string> first = await CreateProducerAsync(cluster);
+        await using ITransaction<string, string> transaction = first.BeginTransaction();
+        await using InMemoryProducer<string, string> second = await CreateProducerAsync(cluster);
+        var missing = new TopicPartitionOffset(Topic, 99, 7);
+
+        await Assert.ThrowsAsync<KafkaTimeoutException>(
+            () => transaction.SendOffsetsToTransactionAsync([missing], "group").AsTask());
+        await AssertFencedAsync(
+            () => transaction.SendOffsetsToTransactionAsync([missing, new TopicPartitionOffset(Topic, 0, 7)], "group").AsTask(),
+            ErrorCode.InvalidProducerEpoch);
+    }
+
+    [Test]
     public async Task FencedProducer_EmptyTransaction_DoesNotNoticeTheFence()
     {
         InMemoryKafkaCluster cluster = CreateCluster();
@@ -371,9 +387,6 @@ public sealed class InMemoryTransactionalIdTests
         await AssertListedAsync(new ListTransactionsOptions { DurationFilterMs = 3_600_000 }, [], "idle");
         await AssertListedAsync(new ListTransactionsOptions { TransactionalIdPattern = "t" }, []);
         await AssertListedAsync(new ListTransactionsOptions { TransactionalIdPattern = "t.*" }, [], Id);
-        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(
-            () => admin.ListTransactionsAsync(new ListTransactionsOptions { TransactionalIdPattern = "(" }).AsTask());
-        await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.InvalidRegularExpression);
 
         async Task AssertListedAsync(ListTransactionsOptions options, string[] unknownStates, params string[] ids)
         {
@@ -383,12 +396,43 @@ public sealed class InMemoryTransactionalIdTests
         }
     }
 
+    [Test]
+    [Arguments("(")]
+    [Arguments("a)|(b")]
+    [Arguments("(?=t)tx")]
+    [Arguments(@"(t)\1")]
+    public async Task ListTransactions_PatternThatTheBrokerRejects_Throws(string pattern)
+    {
+        await using var admin = new InMemoryAdminClient(CreateCluster());
+
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(
+            () => admin.ListTransactionsAsync(new ListTransactionsOptions { TransactionalIdPattern = pattern }).AsTask());
+        await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.InvalidRegularExpression);
+    }
+
+    [Test]
+    [Timeout(30_000)]
+    public async Task ListTransactions_PatternWithNestedQuantifiers_Completes(CancellationToken cancellationToken)
+    {
+        InMemoryKafkaCluster cluster = CreateCluster();
+        await using var admin = new InMemoryAdminClient(cluster);
+        await using InMemoryProducer<string, string> producer = await CreateProducerAsync(cluster, new string('a', 200) + "!");
+
+        ListTransactionsResult result = await Task.Run(
+            () => admin.ListTransactionsAsync(
+                new ListTransactionsOptions { TransactionalIdPattern = "(a+)+" }, cancellationToken).AsTask(),
+            cancellationToken).WaitAsync(cancellationToken);
+
+        await Assert.That(result.Transactions).IsEmpty();
+    }
+
     public enum LostWork
     {
         CancelledProduce,
         SerializerFailure,
         OffsetsFailure,
         OffsetsEnumerableFailure,
+        OffsetsMissingPartition,
         ProduceAllEnumerableFailure
     }
 
@@ -436,6 +480,29 @@ public sealed class InMemoryTransactionalIdTests
     }
 
     [Test]
+    public async Task ProduceAll_EnumerableFailsAfterNextTransactionStarted_DoesNotMarkNextTransaction()
+    {
+        InMemoryKafkaCluster cluster = CreateCluster();
+        await using InMemoryProducer<string, string> producer = await CreateProducerAsync(cluster);
+        ITransaction<string, string> first = producer.BeginTransaction();
+        ITransaction<string, string>? second = null;
+        Task? abort = null;
+
+        await Assert.ThrowsAsync<FormatException>(() => producer.ProduceAllAsync(ReplaceTransactionAndFail()));
+        await abort!;
+        await second!.CommitAsync();
+
+        IEnumerable<ProducerMessage<string, string>> ReplaceTransactionAndFail()
+        {
+            // Without a fault plan, the abort completes before it returns.
+            abort = first.AbortAsync().AsTask();
+            second = producer.BeginTransaction();
+            yield return new ProducerMessage<string, string> { Topic = Topic, Value = "v" };
+            throw new FormatException();
+        }
+    }
+
+    [Test]
     public async Task Commit_AfterEmptyOffsets_Succeeds()
     {
         InMemoryKafkaCluster cluster = CreateCluster();
@@ -471,6 +538,10 @@ public sealed class InMemoryTransactionalIdTests
             case LostWork.OffsetsEnumerableFailure:
                 await Assert.ThrowsAsync<FormatException>(
                     () => transaction.SendOffsetsToTransactionAsync(Fail<TopicPartitionOffset>(), "group").AsTask());
+                break;
+            case LostWork.OffsetsMissingPartition:
+                await Assert.ThrowsAsync<KafkaTimeoutException>(
+                    () => transaction.SendOffsetsToTransactionAsync([new TopicPartitionOffset(Topic, 99, 1)], "group").AsTask());
                 break;
             case LostWork.ProduceAllEnumerableFailure:
                 await Assert.ThrowsAsync<FormatException>(
