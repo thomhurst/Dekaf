@@ -314,6 +314,10 @@ public sealed class InMemoryTopicConfigValidationTests
         yield return ("min.cleanable.dirty.ratio", "1e400", "Invalid value Infinity for configuration min.cleanable.dirty.ratio: Value must be no more than 1");
         yield return ("min.cleanable.dirty.ratio", "-0.001", "Invalid value -0.001 for configuration min.cleanable.dirty.ratio: Value must be at least 0");
         yield return ("min.cleanable.dirty.ratio", "-0.0001", "Invalid value -1.0E-4 for configuration min.cleanable.dirty.ratio: Value must be at least 0");
+        // Java picks the closest two-digit decimal for subnormals whose shortest form has one digit.
+        yield return ("min.cleanable.dirty.ratio", "-5e-324", "Invalid value -4.9E-324 for configuration min.cleanable.dirty.ratio: Value must be at least 0");
+        yield return ("min.cleanable.dirty.ratio", "-1e-323", "Invalid value -9.9E-324 for configuration min.cleanable.dirty.ratio: Value must be at least 0");
+        yield return ("min.cleanable.dirty.ratio", "-2e-323", "Invalid value -2.0E-323 for configuration min.cleanable.dirty.ratio: Value must be at least 0");
         yield return ("min.cleanable.dirty.ratio", "-0.000123", "Invalid value -1.23E-4 for configuration min.cleanable.dirty.ratio: Value must be at least 0");
         yield return ("min.cleanable.dirty.ratio", "0,5", "Invalid value 0,5 for configuration min.cleanable.dirty.ratio: Not a number of type DOUBLE");
         yield return ("compression.gzip.level", "0",

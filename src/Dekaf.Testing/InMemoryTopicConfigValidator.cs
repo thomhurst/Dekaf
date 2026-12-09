@@ -240,6 +240,19 @@ internal static class InMemoryTopicConfigValidator
         // Leading zeros ("0.0001") lower the exponent of the first significant digit.
         exponent += (point < 0 ? mantissa.Length : point) - 1 - digits.IndexOf(trimmed[0]);
         string fraction = trimmed.Length > 1 ? trimmed[1..] : "0";
+        if (trimmed.Length == 1)
+        {
+            // Java prints at least two significant digits and picks the two-digit decimal closest to
+            // the value when it still round-trips: Double.MIN_VALUE is 4.9E-324, not 5.0E-324. Only
+            // subnormals have rounding intervals wide enough for that to differ from d.0.
+            string twoDigits = magnitude.ToString("E1", CultureInfo.InvariantCulture);
+            if (double.Parse(twoDigits, CultureInfo.InvariantCulture) == magnitude)
+            {
+                int twoDigitExponent = int.Parse(twoDigits.AsSpan(4), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+                return string.Create(CultureInfo.InvariantCulture, $"{sign}{twoDigits.AsSpan(0, 3)}E{twoDigitExponent}");
+            }
+        }
+
         return string.Create(CultureInfo.InvariantCulture, $"{sign}{trimmed[0]}.{fraction}E{exponent}");
     }
 
