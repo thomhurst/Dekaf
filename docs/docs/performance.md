@@ -71,9 +71,9 @@ finally
 }
 ```
 
-### System.IO.Pipelines
+### Direct Socket I/O
 
-All network I/O goes through `System.IO.Pipelines`, which gives us back-pressure (so we don't blow up memory under load), zero-copy reading where possible, and efficient buffer management without manual bookkeeping.
+Requests are written directly to the socket or TLS stream. Response payloads are received directly into pooled buffers, without an intermediate copy. On Linux and macOS, a plaintext connection that receives a large response also asks the kernel to wake it once per large chunk instead of once per packet burst, which saves CPU while a consumer catches up.
 
 ### Adaptive Connection Scaling
 
@@ -226,6 +226,25 @@ Set the variable before process startup. Disabling DATAS keeps the Server GC hea
 topology stable, which can improve sustained throughput on tightly CPU-pinned
 workloads, but it may retain more managed memory. Keep the runtime default unless an
 A/B test of your production-shaped workload shows the same Gen2-correlated decay.
+
+#### CPU Use While Catching Up
+
+When a consumer reads a backlog, part of its CPU time can be .NET thread-pool workers that
+spin while they wait for the next piece of a fetch response. The share is larger for records
+of a few KB or more, and larger on macOS than on Linux. If CPU matters more to you than
+wake-up latency, benchmark with that spinning turned off:
+
+```json title="runtimeconfig.template.json"
+{
+  "configProperties": {
+    "System.Threading.ThreadPool.UnfairSemaphoreSpinLimit": 0
+  }
+}
+```
+
+You can also set `DOTNET_ThreadPool_UnfairSemaphoreSpinLimit=0` before the process starts. The
+setting applies to the whole process, so Dekaf cannot set it for you. It can make other
+thread-pool work start later, so measure the latency of your own workload before you keep it.
 
 #### Low Latency
 

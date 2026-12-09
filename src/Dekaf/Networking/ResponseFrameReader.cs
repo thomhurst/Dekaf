@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Dekaf.Protocol;
 
 namespace Dekaf.Networking;
@@ -26,12 +27,29 @@ namespace Dekaf.Networking;
 /// internal buffer is fully drained before a direct fill starts, and direct fills never
 /// request more than the frame's remaining bytes, so the source is never over-read.
 /// <para/>
+/// <b>Wakeups:</b> a large frame arrives in many small pieces, and each piece that wakes the
+/// receive loop costs a thread-pool dispatch and keeps a pool worker spinning (issue #4729).
+/// On Linux and macOS, plain sockets therefore raise <c>SO_RCVLOWAT</c> while a large frame
+/// body is received, so the loop wakes once per chunk instead of once per piece. See
+/// <see cref="AdjustLowWaterMark"/>.
+/// <para/>
 /// <b>Threading:</b> single consumer — only the connection's receive loop calls
 /// <see cref="ReadFrameAsync"/>. Source reads are not cancellable; <see cref="Abort"/>
 /// cancels admission waits and interrupts an in-flight source read.
 /// </summary>
 internal sealed class ResponseFrameReader : IDisposable
 {
+    /// <summary>
+    /// Smallest remaining frame body that raises the low-water mark. Smaller bodies arrive in
+    /// few reads, so the socket-option calls would cost more than the wakeups they save.
+    /// </summary>
+    private const int LowWaterMarkThresholdBytes = 64 * 1024;
+
+    /// <summary>Upper bound of the low-water mark.</summary>
+    internal const int MaxLowWaterMarkBytes = 256 * 1024;
+
+    private const int DefaultLowWaterMarkBytes = 1;
+
     private readonly Socket? _socket;
     private readonly Stream? _stream;
     private readonly ResponseBufferPool _responseBufferPool;
@@ -51,6 +69,11 @@ internal sealed class ResponseFrameReader : IDisposable
     private IResponseMemoryReservation? _frameReservation;
     private int _frameSize;
     private int _frameFilled;
+
+    // Receive-loop only. Null when the source or platform does not use a low-water mark.
+    private byte[]? _socketOptionBuffer;
+    private int _lowWaterMark = DefaultLowWaterMarkBytes;
+    private int _frameLowWaterMarkLimit;
 
     private int _aborted;
     private bool _readInFlight;
@@ -84,6 +107,15 @@ internal sealed class ResponseFrameReader : IDisposable
         _onAdmissionWait = onAdmissionWait;
         _bufferOwner = memoryPool.Rent(receiveBufferSize);
         _buffer = _bufferOwner.Memory;
+
+#if NET
+        // Not for TLS: SslStream reads whole TLS records, whose boundaries do not match the
+        // frame's, so a mark derived from the frame could wait for bytes that never arrive.
+        if (stream is null && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()))
+        {
+            _socketOptionBuffer = new byte[sizeof(int)];
+        }
+#endif
     }
 
     private int BufferedByteCount => _end - _start;
@@ -155,6 +187,7 @@ internal sealed class ResponseFrameReader : IDisposable
         // the netstandard2.0 TLS compatibility case without affecting plain sockets.
         while (_frameFilled < _frameSize)
         {
+            AdjustLowWaterMark(_frameSize - _frameFilled);
             int read = await ReadSourceAsync(FrameMemory.Slice(_frameFilled, _frameSize - _frameFilled))
                 .ConfigureAwait(false);
             if (read == 0)
@@ -166,6 +199,8 @@ internal sealed class ResponseFrameReader : IDisposable
 
             _frameFilled += read;
         }
+
+        ResetLowWaterMark();
 
         int correlationId = BinaryPrimitives.ReadInt32BigEndian(FrameMemory.Span);
         PooledResponseBuffer response = _nativeFrame is not null
@@ -287,6 +322,7 @@ internal sealed class ResponseFrameReader : IDisposable
 
         while (_frameFilled < _frameSize)
         {
+            AdjustLowWaterMark(_frameSize - _frameFilled);
             int read = await ReadSourceAsync(FrameMemory.Slice(_frameFilled, _frameSize - _frameFilled))
                 .ConfigureAwait(false);
             if (read == 0)
@@ -297,6 +333,8 @@ internal sealed class ResponseFrameReader : IDisposable
 
             _frameFilled += read;
         }
+
+        ResetLowWaterMark();
 
         int correlationId = BinaryPrimitives.ReadInt32BigEndian(FrameMemory.Span);
         PooledResponseBuffer response = _nativeFrame is not null
@@ -381,6 +419,72 @@ internal sealed class ResponseFrameReader : IDisposable
         }
 
         return read;
+    }
+
+    /// <summary>
+    /// Sets how many bytes must be queued before the socket reports itself readable, for a
+    /// frame body that still needs <paramref name="remaining"/> bytes. The mark is never above:
+    /// <list type="bullet">
+    /// <item>the remaining bytes, because the broker may send nothing after this frame;</item>
+    /// <item>half the socket's receive buffer, because a buffer that fills up below the mark
+    /// closes the TCP window and stalls the transfer.</item>
+    /// </list>
+    /// Costs one option read and about three option writes per large frame, and one comparison
+    /// per read for every other frame.
+    /// </summary>
+    private void AdjustLowWaterMark(int remaining)
+    {
+        if (_lowWaterMark == DefaultLowWaterMarkBytes)
+        {
+            if (remaining < LowWaterMarkThresholdBytes || _socketOptionBuffer is null)
+            {
+                return;
+            }
+
+            // The kernel resizes the receive buffer as the transfer speeds up or slows down,
+            // so read its size again for every frame.
+            _frameLowWaterMarkLimit = Math.Min(GetReceiveBufferSize() / 2, MaxLowWaterMarkBytes);
+        }
+
+        int mark = Math.Min(remaining, _frameLowWaterMarkLimit);
+        if (mark > 0 && mark != _lowWaterMark)
+        {
+            SetLowWaterMark(mark);
+        }
+    }
+
+    /// <summary>
+    /// Makes the socket readable on any byte again. Must run before the next size prefix is
+    /// read: a small response would otherwise never wake the receive loop.
+    /// </summary>
+    private void ResetLowWaterMark()
+    {
+        if (_lowWaterMark != DefaultLowWaterMarkBytes)
+        {
+            SetLowWaterMark(DefaultLowWaterMarkBytes);
+        }
+    }
+
+    private int GetReceiveBufferSize()
+    {
+        // The byte[] overload does not box the value, unlike Socket.ReceiveBufferSize.
+        _socket!.GetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReceiveBuffer, _socketOptionBuffer!);
+        return MemoryMarshal.Read<int>(_socketOptionBuffer);
+    }
+
+    private void SetLowWaterMark(int mark)
+    {
+        try
+        {
+            _socket!.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReceiveLowWater, mark);
+            _lowWaterMark = mark;
+        }
+        catch (SocketException) when (_lowWaterMark == DefaultLowWaterMarkBytes)
+        {
+            // The option is an optimization, so a system that rejects it keeps the default mark.
+            // A failure to lower a raised mark is not caught: the connection could stall.
+            _socketOptionBuffer = null;
+        }
     }
 
     /// <summary>
