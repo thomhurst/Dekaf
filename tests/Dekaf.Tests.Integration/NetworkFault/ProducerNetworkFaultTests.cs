@@ -137,6 +137,59 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
     }
 
     [Test]
+    public async Task ProduceAsync_ResponsesBlackHoled_ResponseTimeoutRetriesBeforeRequestTimeout()
+    {
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
+        CancellationToken cancellationToken = testTimeout.Token;
+        string topic = await kafka.CreateTestTopicAsync();
+        using var handshakes = new ConnectionHandshakeObserver();
+        using Microsoft.Extensions.Logging.ILoggerFactory loggerFactory = handshakes.CreateLoggerFactory();
+        var requestTimeout = TimeSpan.FromSeconds(60);
+
+        // The broker keeps a 60-second replication timeout while the producer stops waiting on a
+        // silent connection after 3 seconds. Before the response timeout existed, a delivery
+        // timeout shorter than the request timeout failed the build.
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(kafka.ProducerBootstrapServers)
+            .WithAcks(Acks.All)
+            .WithIdempotence(true)
+            .WithRequestTimeout(requestTimeout)
+            .WithResponseTimeout(TimeSpan.FromSeconds(3))
+            .WithDeliveryTimeout(TimeSpan.FromSeconds(30))
+            .WithLoggerFactory(loggerFactory)
+            .BuildAsync(cancellationToken);
+
+        int next = 0;
+        await ProduceWaveAsync(producer, topic, ref next, cancellationToken);
+
+        Task faultedWave;
+        try
+        {
+            int handshakesBeforeFault = handshakes.Handshakes;
+
+            // Downstream: the broker appends the records, but no response comes back.
+            await kafka.AddTimeoutAsync(ToxiproxyLane.Producer, cancellationToken);
+            faultedWave = ProduceWaveAsync(producer, topic, ref next, cancellationToken);
+
+            // Both the send loop and the connection would otherwise wait the full request timeout.
+            await handshakes.WaitForHandshakeAfterAsync(handshakesBeforeFault, cancellationToken)
+                .WaitAsync(requestTimeout / 2, cancellationToken);
+        }
+        finally
+        {
+            await kafka.HealNetworkFaultsAsync(CancellationToken.None);
+        }
+
+        await faultedWave;
+        await ProduceWaveAsync(producer, topic, ref next, cancellationToken);
+
+        string[] expected = Enumerable.Range(0, next).Select(static i => $"value-{i}").ToArray();
+        List<string> consumed = await ReadCommittedAsync(topic, expected.Length, cancellationToken);
+
+        await Assert.That(string.Join(',', consumed)).IsEqualTo(string.Join(',', expected));
+    }
+
+    [Test]
     public async Task InitTransactionsAsync_BlackHoledCoordinator_TimesOutWithinMaxBlockAndRecovers()
     {
         using var testTimeout = new CancellationTokenSource(s_testTimeout);

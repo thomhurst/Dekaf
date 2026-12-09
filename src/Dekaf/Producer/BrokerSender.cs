@@ -4797,7 +4797,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         long now = _getTimestamp();
-        long requestTimeoutTicks = _options.RequestTimeoutTicks;
+        long responseTimeoutTicks = _options.ResponseTimeoutTicks;
 
         // Check each connection's pending responses for timeout.
         for (int connIdx = 0; connIdx < _pendingResponsesByConnection.Length; connIdx++)
@@ -4812,7 +4812,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             bool hasTimedOut = false;
             for (int i = 0; i < pendingList.Count; i++)
             {
-                if (now >= pendingList[i].RequestStartTime + requestTimeoutTicks)
+                if (now >= pendingList[i].RequestStartTime + responseTimeoutTicks)
                 {
                     hasTimedOut = true;
                     break;
@@ -4856,7 +4856,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     // have moved to a healthy replacement since. Retiring twice is a no-op.
                     if (retirementPool is not null
                         && pending.Connection is { } timedOutConnection
-                        && now >= pending.RequestStartTime + requestTimeoutTicks)
+                        && now >= pending.RequestStartTime + responseTimeoutTicks)
                     {
                         retirementPool.RetireConnection(_brokerId, timedOutConnection);
                     }
@@ -4967,7 +4967,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             List<PendingResponse> pendingList = _pendingResponsesByConnection[connIdx];
             for (int i = 0; i < pendingList.Count; i++)
             {
-                long deadline = pendingList[i].RequestStartTime + _options.RequestTimeoutTicks;
+                long deadline = pendingList[i].RequestStartTime + _options.ResponseTimeoutTicks;
                 if (deadline < earliestTicks)
                 {
                     earliestTicks = deadline;
@@ -5062,7 +5062,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     private bool IsRequestTimeoutDue()
     {
         long now = _getTimestamp();
-        long requestTimeoutTicks = _options.RequestTimeoutTicks;
+        long responseTimeoutTicks = _options.ResponseTimeoutTicks;
         for (int connectionIndex = 0;
              connectionIndex < _pendingResponsesByConnection.Length;
              connectionIndex++)
@@ -5070,7 +5070,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             List<PendingResponse> pendingResponses = _pendingResponsesByConnection[connectionIndex];
             for (int i = 0; i < pendingResponses.Count; i++)
             {
-                if (now >= pendingResponses[i].RequestStartTime + requestTimeoutTicks)
+                if (now >= pendingResponses[i].RequestStartTime + responseTimeoutTicks)
                 {
                     return true;
                 }

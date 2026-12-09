@@ -75,12 +75,12 @@ public sealed class ProducerOptions
     } = Acks.All;
 
     /// <summary>
-    /// Request timeout in milliseconds: how long the producer waits for a broker response
-    /// before it abandons the request and retries the batch.
+    /// Request timeout in milliseconds. Equivalent to Kafka's <c>request.timeout.ms</c>.
+    /// It is sent as the <c>timeout_ms</c> of every ProduceRequest, which is how long the broker
+    /// waits for <c>acks=all</c> replication, and it is how long the producer waits for a broker
+    /// response unless <see cref="ResponseTimeoutMs"/> sets that separately.
     /// Default is 15000 (15 seconds); a producer created from a shared client defaults to
-    /// that client's request timeout instead. Timed-out batches are retried until
-    /// <see cref="DeliveryTimeoutMs"/> expires or <see cref="Retries"/> is exhausted, so a shorter
-    /// value detects an unresponsive broker sooner.
+    /// that client's request timeout instead.
     /// </summary>
     public int RequestTimeoutMs
     {
@@ -98,6 +98,26 @@ public sealed class ProducerOptions
     }
 
     internal const int DefaultRequestTimeoutMs = 15_000;
+
+    /// <summary>
+    /// Response timeout in milliseconds: how long the producer waits for a broker response on a
+    /// connection before it abandons the request, closes the connection, and retries the batch.
+    /// Equivalent to librdkafka's <c>socket.timeout.ms</c>.
+    /// Default is <see langword="null"/>, which uses <see cref="RequestTimeoutMs"/>.
+    /// Set it below <see cref="RequestTimeoutMs"/> to detect an unresponsive broker sooner without
+    /// shortening the replication wait the broker is asked for. Timed-out batches are retried until
+    /// <see cref="DeliveryTimeoutMs"/> expires or <see cref="Retries"/> is exhausted.
+    /// </summary>
+    public int? ResponseTimeoutMs
+    {
+        get; init;
+    }
+
+    /// <summary>
+    /// The client-side response timeout in effect: <see cref="ResponseTimeoutMs"/>, or
+    /// <see cref="RequestTimeoutMs"/> when it is not set.
+    /// </summary>
+    internal int EffectiveResponseTimeoutMs => ResponseTimeoutMs ?? RequestTimeoutMs;
 
     /// <summary>
     /// Initial delay in milliseconds before reconnecting to a broker after a connection failure.
@@ -498,13 +518,13 @@ public sealed class ProducerOptions
         : (_deliveryTimeoutTicks = (long)(DeliveryTimeoutMs * (Stopwatch.Frequency / 1000.0)));
 
     /// <summary>
-    /// <see cref="RequestTimeoutMs"/> converted to <see cref="Stopwatch"/> ticks.
+    /// <see cref="EffectiveResponseTimeoutMs"/> converted to <see cref="Stopwatch"/> ticks.
     /// Cached on first access to avoid repeated floating-point multiply.
     /// </summary>
-    private long _requestTimeoutTicks;
-    internal long RequestTimeoutTicks =>
-        _requestTimeoutTicks != 0 ? _requestTimeoutTicks
-        : (_requestTimeoutTicks = (long)(RequestTimeoutMs * (Stopwatch.Frequency / 1000.0)));
+    private long _responseTimeoutTicks;
+    internal long ResponseTimeoutTicks =>
+        _responseTimeoutTicks != 0 ? _responseTimeoutTicks
+        : (_responseTimeoutTicks = (long)(EffectiveResponseTimeoutMs * (Stopwatch.Frequency / 1000.0)));
 
     /// <summary>
     /// Enables idempotent producer mode, which ensures that messages are delivered exactly once

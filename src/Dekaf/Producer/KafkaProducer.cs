@@ -638,7 +638,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 TcpKeepAliveTime = options.TcpKeepAliveTime,
                 TcpKeepAliveInterval = options.TcpKeepAliveInterval,
                 TcpKeepAliveRetryCount = options.TcpKeepAliveRetryCount,
-                RequestTimeout = TimeSpan.FromMilliseconds(options.RequestTimeoutMs),
+                RequestTimeout = TimeSpan.FromMilliseconds(options.EffectiveResponseTimeoutMs),
                 ReconnectBackoff = TimeSpan.FromMilliseconds(options.ReconnectBackoffMs),
                 ReconnectBackoffMax = TimeSpan.FromMilliseconds(reconnectBackoffMaxMs),
                 ConnectionsMaxIdleMs = options.ConnectionsMaxIdleMs,

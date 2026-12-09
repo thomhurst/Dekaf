@@ -37,6 +37,14 @@ public class ProducerOptionsDefaultsTests
     }
 
     [Test]
+    public async Task ResponseTimeoutMs_DefaultsTo_RequestTimeoutMs()
+    {
+        ProducerOptions options = CreateOptions();
+        await Assert.That(options.ResponseTimeoutMs).IsNull();
+        await Assert.That(options.EffectiveResponseTimeoutMs).IsEqualTo(options.RequestTimeoutMs);
+    }
+
+    [Test]
     public async Task ReconnectBackoffMs_DefaultsTo_50()
     {
         ProducerOptions options = CreateOptions();

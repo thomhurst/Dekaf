@@ -1215,6 +1215,11 @@ internal static partial class DekafOptionsBinding
             builder.WithRequestTimeout(TimeSpan.FromMilliseconds(options.RequestTimeoutMs));
         }
 
+        if (options.ResponseTimeoutMs is { } responseTimeoutMs)
+        {
+            builder.WithResponseTimeout(TimeSpan.FromMilliseconds(responseTimeoutMs));
+        }
+
         if (options.IsReconnectBackoffMsConfigured)
         {
             builder.WithReconnectBackoff(TimeSpan.FromMilliseconds(options.ReconnectBackoffMs));
@@ -1860,6 +1865,11 @@ internal static class DekafConfigurationBinding
         if (TryGetValue<int>(configuration, nameof(ProducerOptions.RequestTimeoutMs), out int requestTimeoutMs))
         {
             builder.WithRequestTimeout(TimeSpan.FromMilliseconds(requestTimeoutMs));
+        }
+
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.ResponseTimeoutMs), out int responseTimeoutMs))
+        {
+            builder.WithResponseTimeout(TimeSpan.FromMilliseconds(responseTimeoutMs));
         }
 
         if (TryGetValue<int>(configuration, nameof(ProducerOptions.ReconnectBackoffMs), out int reconnectBackoffMs))

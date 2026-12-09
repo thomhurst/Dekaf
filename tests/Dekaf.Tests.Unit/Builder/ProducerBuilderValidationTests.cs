@@ -227,6 +227,87 @@ public class ProducerBuilderValidationTests
     }
 
     [Test]
+    public async Task Build_ResponseTimeoutBelowRequestTimeout_AllowsShorterDeliveryTimeout()
+    {
+        // The broker keeps the default request timeout as its replication wait, while the
+        // client gives up on a silent connection sooner and retries within a short delivery timeout.
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers("localhost:9092")
+            .WithRequestTimeout(TimeSpan.FromSeconds(30))
+            .WithResponseTimeout(TimeSpan.FromSeconds(5))
+            .WithDeliveryTimeout(TimeSpan.FromSeconds(10))
+            .Build();
+
+        ProducerOptions options = GetOptions(producer);
+        await Assert.That(options.RequestTimeoutMs).IsEqualTo(30_000);
+        await Assert.That(options.ResponseTimeoutMs).IsEqualTo(5_000);
+        await Assert.That(options.EffectiveResponseTimeoutMs).IsEqualTo(5_000);
+        await Assert.That(options.DeliveryTimeoutMs).IsEqualTo(10_000);
+    }
+
+    [Test]
+    public async Task Build_DeliveryTimeoutBelowResponseTimeoutPlusLinger_ThrowsNamingResponseTimeout()
+    {
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers("localhost:9092")
+            .WithRequestTimeout(TimeSpan.FromSeconds(30))
+            .WithResponseTimeout(TimeSpan.FromSeconds(10))
+            .WithLinger(TimeSpan.FromMilliseconds(5))
+            .WithDeliveryTimeout(TimeSpan.FromMilliseconds(10_004));
+
+        Func<IKafkaProducer<string, string>> act = () => builder.Build();
+
+        await Assert.That(act).Throws<InvalidOperationException>()
+            .And.HasMessageContaining("DeliveryTimeoutMs (10004)")
+            .And.HasMessageContaining("ResponseTimeoutMs (10000)")
+            .And.HasMessageContaining("10005");
+    }
+
+    [Test]
+    public async Task Build_ResponseTimeoutAboveDefaultDeliveryTimeout_ThrowsInsteadOfRaisingDefault()
+    {
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers("localhost:9092")
+            .WithResponseTimeout(TimeSpan.FromMinutes(5));
+
+        Func<IKafkaProducer<string, string>> act = () => builder.Build();
+
+        await Assert.That(act).Throws<InvalidOperationException>()
+            .And.HasMessageContaining("ResponseTimeoutMs (300000)");
+    }
+
+    [Test]
+    public async Task Build_SharedClient_ResponseTimeoutKeepsClientRequestTimeout()
+    {
+        await using KafkaClient client = Kafka.Connect(
+            "localhost:9092", builder => builder.WithRequestTimeout(TimeSpan.FromSeconds(40)));
+
+        await using IKafkaProducer<string, string> producer = client.CreateProducer<string, string>()
+            .WithResponseTimeout(TimeSpan.FromSeconds(5))
+            .WithDeliveryTimeout(TimeSpan.FromSeconds(10))
+            .Build();
+
+        ProducerOptions options = GetOptions(producer);
+        await Assert.That(options.RequestTimeoutMs).IsEqualTo(40_000);
+        await Assert.That(options.EffectiveResponseTimeoutMs).IsEqualTo(5_000);
+    }
+
+    [Test]
+    public async Task Build_ResponseTimeout_AppliesToProducerConnections()
+    {
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers("localhost:9092")
+            .WithRequestTimeout(TimeSpan.FromSeconds(30))
+            .WithResponseTimeout(TimeSpan.FromSeconds(5))
+            .Build();
+
+        object pool = GetPrivateField(producer, "_connectionPool");
+        var connectionOptions = (Dekaf.Networking.ConnectionOptions)GetPrivateField(pool, "_connectionOptions");
+
+        await Assert.That(connectionOptions.RequestTimeout).IsEqualTo(TimeSpan.FromSeconds(5));
+    }
+
+    [Test]
     public async Task Build_HighThroughputProfileUsesEffectiveLingerForDeliveryTimeoutValidation()
     {
         ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>()
@@ -253,6 +334,8 @@ public class ProducerBuilderValidationTests
 
         await Assert.That(options.DeliveryTimeoutMs).IsEqualTo(120_000);
         await Assert.That(options.RequestTimeoutMs).IsEqualTo(15_000);
+        await Assert.That(options.ResponseTimeoutMs).IsNull();
+        await Assert.That(options.EffectiveResponseTimeoutMs).IsEqualTo(15_000);
         await Assert.That(options.LingerMs).IsEqualTo(0);
     }
 
@@ -1036,6 +1119,13 @@ public class ProducerBuilderValidationTests
     }
 
     #endregion
+
+    private static object GetPrivateField(object instance, string name)
+    {
+        System.Reflection.FieldInfo field = instance.GetType().GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+            ?? throw new InvalidOperationException($"Could not find {name} field");
+        return field.GetValue(instance)!;
+    }
 
     private static Dekaf.Producer.ProducerOptions GetOptions<TKey, TValue>(
         Dekaf.Producer.IKafkaProducer<TKey, TValue> producer)

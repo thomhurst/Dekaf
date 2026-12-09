@@ -353,3 +353,6 @@ Dekaf.ShareConsumerBuilder<TKey, TValue>.WithMetadataRecoveryStrategy(Dekaf.Meta
 Dekaf.Producer.ProducerOptions.MaxRecordsPerBatch.get -> int
 Dekaf.Producer.ProducerOptions.MaxRecordsPerBatch.init -> void
 Dekaf.ProducerBuilder<TKey, TValue>.WithMaxRecordsPerBatch(int maxRecordsPerBatch) -> Dekaf.ProducerBuilder<TKey, TValue>!
+Dekaf.Producer.ProducerOptions.ResponseTimeoutMs.get -> int?
+Dekaf.Producer.ProducerOptions.ResponseTimeoutMs.init -> void
+Dekaf.ProducerBuilder<TKey, TValue>.WithResponseTimeout(System.TimeSpan timeout) -> Dekaf.ProducerBuilder<TKey, TValue>!

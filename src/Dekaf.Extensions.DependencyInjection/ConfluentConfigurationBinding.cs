@@ -77,6 +77,7 @@ internal static class ConfluentConfigurationBinding
         "Partitioner",
         "QueueBufferingMaxKbytes",
         "RequestTimeoutMs",
+        "SocketTimeoutMs",
         "TopicMetadataPropagationMaxMs",
         "TransactionTimeoutMs",
         "TransactionalId"
@@ -164,6 +165,13 @@ internal static class ConfluentConfigurationBinding
         if (TryGet(configuration, "RequestTimeoutMs", out int requestTimeoutMs))
         {
             builder.WithRequestTimeout(TimeSpan.FromMilliseconds(requestTimeoutMs));
+        }
+
+        // librdkafka's socket.timeout.ms bounds the client's wait for a response, while
+        // request.timeout.ms is the broker-side produce timeout.
+        if (TryGet(configuration, "SocketTimeoutMs", out int socketTimeoutMs))
+        {
+            builder.WithResponseTimeout(TimeSpan.FromMilliseconds(socketTimeoutMs));
         }
 
         if (TryGet(configuration, "TopicMetadataPropagationMaxMs", out int topicMetadataPropagationMaxMs))
