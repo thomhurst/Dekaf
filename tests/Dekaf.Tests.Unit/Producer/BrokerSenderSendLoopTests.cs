@@ -6028,18 +6028,20 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
 
     [Test]
     [Timeout(60_000)]
+    [Arguments(false)]
+    [Arguments(true)]
     public async Task SendLoop_DeliveryTimeoutWhileBrokerRefusesConnections_CarriesTheTransportFailure(
+        bool setupTimesOut,
         CancellationToken cancellationToken)
     {
         // A broker that went down after the producer connected: every connection attempt is
-        // refused, so the delivery timeout must say there was no usable connection (#4800).
+        // refused, or its setup times out, so the delivery timeout must say there was no usable
+        // connection (#4800). The connection pool raises a setup timeout as RequestTimedOut.
         IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
-            .Returns(_ => ValueTask.FromException<IKafkaConnection>(
-                new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionRefused)));
+            .Returns(_ => ValueTask.FromException<IKafkaConnection>(CreateSetupFailure(setupTimesOut)));
         pool.GetConnectionByIndexAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
-            .Returns(_ => ValueTask.FromException<IKafkaConnection>(
-                new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionRefused)));
+            .Returns(_ => ValueTask.FromException<IKafkaConnection>(CreateSetupFailure(setupTimesOut)));
         ProducerOptions options = CreateOptions(
             retryBackoffMs: 10,
             retryBackoffMaxMs: 10,
@@ -6059,7 +6061,16 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
 
             KafkaTimeoutException timeout = (await Assert.That(exception).IsTypeOf<KafkaTimeoutException>())!;
             await Assert.That(timeout.TimeoutKind).IsEqualTo(TimeoutKind.Delivery);
-            await Assert.That(timeout.InnerException).IsTypeOf<System.Net.Sockets.SocketException>();
+            if (setupTimesOut)
+            {
+                KafkaException inner = (await Assert.That(timeout.InnerException).IsTypeOf<KafkaException>())!;
+                await Assert.That(inner.ErrorCode).IsEqualTo(ErrorCode.RequestTimedOut);
+            }
+            else
+            {
+                await Assert.That(timeout.InnerException).IsTypeOf<System.Net.Sockets.SocketException>();
+            }
+
             await Assert.That(timeout.Message).Contains("No usable connection to broker");
         }
         finally
@@ -6067,6 +6078,15 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             await sender.DisposeAsync();
             await accumulator.DisposeAsync();
             await valueTaskSourcePool.DisposeAsync();
+        }
+
+        static Exception CreateSetupFailure(bool setupTimesOut)
+        {
+            return setupTimesOut
+                ? new KafkaException(
+                    ErrorCode.RequestTimedOut,
+                    "Connection setup timeout after 1000ms to broker 1 (localhost:9092)")
+                : new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionRefused);
         }
     }
 
@@ -6173,6 +6193,9 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         var refused = new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionRefused);
         var closedByPeer = new KafkaException(ErrorCode.NetworkException, "Connection closed by remote peer (EOF)");
         var receiveTimeout = new KafkaException(ErrorCode.RequestTimedOut, "Receive timeout");
+        var poolSetupTimeout = new KafkaException(
+            ErrorCode.RequestTimedOut,
+            "Connection setup timeout after 1000ms to broker 1 (localhost:9092)");
 
         await Assert.That(BrokerSender.IsConnectionFailure(setupTimeout, duringConnectionSetup: true)).IsTrue();
         await Assert.That(BrokerSender.IsConnectionFailure(setupTimeout, duringConnectionSetup: false)).IsFalse();
@@ -6180,6 +6203,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         await Assert.That(BrokerSender.IsConnectionFailure(new IOException("reset"), duringConnectionSetup: false)).IsTrue();
         await Assert.That(BrokerSender.IsConnectionFailure(closedByPeer, duringConnectionSetup: false)).IsTrue();
         await Assert.That(BrokerSender.IsConnectionFailure(receiveTimeout, duringConnectionSetup: false)).IsFalse();
+        await Assert.That(BrokerSender.IsConnectionFailure(poolSetupTimeout, duringConnectionSetup: true)).IsTrue();
         await Assert.That(BrokerSender.IsConnectionFailure(new ObjectDisposedException("connection"), duringConnectionSetup: false)).IsFalse();
         await Assert.That(BrokerSender.IsConnectionFailure(new OperationCanceledException(), duringConnectionSetup: true)).IsFalse();
     }

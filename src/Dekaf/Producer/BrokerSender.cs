@@ -6117,8 +6117,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             // Only the connection setup raises these; a setup timeout is a TimeoutException too.
             ConnectionNotReadyException or ConnectionSetupExhaustedException or DnsResolutionException
                 or TimeoutException => duringConnectionSetup,
-            // Request and receive timeouts on a live connection: the broker was reached.
-            KafkaException { ErrorCode: ErrorCode.RequestTimedOut } => false,
+            // The connection pool raises setup timeouts as RequestTimedOut. On a live connection
+            // the same code is a request or receive timeout: the broker was reached.
+            KafkaException { ErrorCode: ErrorCode.RequestTimedOut } => duringConnectionSetup,
             // Refused, reset or closed connections, before or after setup.
             SocketException or IOException or ConnectionClosedBeforeSendException => true,
             KafkaException { ErrorCode: ErrorCode.NetworkException } => true,
