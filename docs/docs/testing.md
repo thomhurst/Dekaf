@@ -323,6 +323,8 @@ Deleting a topic also deletes the offsets that consumer groups committed for it,
 
 Sending offsets to a transaction creates the consumer group, and the group stays when the transaction aborts. Deleting the group, or its offset for a partition, also discards the matching offsets of open transactions. With `RequireStable`, a query for named partitions waits while any of them has an uncommitted offset. A query for all partitions waits only for partitions that already have a committed offset.
 
+When a transaction commits its consumer group offsets, each partition keeps the offset that was sent last, as with a broker. The commit does not replace an offset that was committed after the transaction sent its own. With two open transactions, the order in which they commit does not matter.
+
 `DescribeShareGroupsAsync` and `DescribeStreamsGroupsAsync` list the current members of a group:
 
 - A missing group throws `GroupException` with `ErrorCode.GroupIdNotFound`, also when you request it together with existing groups.

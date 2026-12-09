@@ -971,6 +971,9 @@ public interface ITransaction<TKey, TValue> : IAsyncDisposable
     /// <summary>
     /// Sends offsets to transaction for exactly-once semantics.
     /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// An offset or partition is negative. None of the offsets are added to the transaction.
+    /// </exception>
     ValueTask SendOffsetsToTransactionAsync(
         IEnumerable<TopicPartitionOffset> offsets,
         string consumerGroupId,
@@ -979,6 +982,9 @@ public interface ITransaction<TKey, TValue> : IAsyncDisposable
     /// <summary>
     /// Sends offsets and current consumer membership to the transaction for exactly-once semantics.
     /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// An offset or partition is negative. None of the offsets are added to the transaction.
+    /// </exception>
     ValueTask SendOffsetsToTransactionAsync(
         IEnumerable<TopicPartitionOffset> offsets,
         ConsumerGroupMetadata consumerGroupMetadata,

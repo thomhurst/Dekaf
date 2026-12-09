@@ -5885,6 +5885,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         {
             foreach (TopicPartitionOffset offset in offsets)
             {
+                // A broker accepts a negative offset, and the commit then removes the group's committed offset.
+                TopicPartitionOffsetValidator.Validate(offset, nameof(offsets));
                 if (!topicOffsets.TryGetValue(offset.Topic, out List<TxnOffsetCommitRequestPartition>? list))
                 {
                     list = [];
@@ -5902,7 +5904,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
         catch
         {
-            // The caller's enumerable failed, so its offsets are lost: the transaction is not empty.
+            // The enumerable failed or had an invalid offset, so its offsets are lost: the transaction is not empty.
             MarkTransactionWorkAttempted(transactionalGeneration);
             throw;
         }

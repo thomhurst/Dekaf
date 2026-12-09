@@ -1602,12 +1602,14 @@ public sealed class InMemoryProducer<TKey, TValue> :
             }
         }
 
-        // The same materialization as the real producer: an enumerable that fails loses offsets, an empty one does not.
+        // The same materialization as the real producer: an enumerable that fails or has an invalid offset loses
+        // offsets, an empty one does not.
         private TopicPartitionOffset[] MaterializeOffsets(IEnumerable<TopicPartitionOffset> offsets)
         {
             try
             {
                 TopicPartitionOffset[] snapshot = offsets.ToArray();
+                TopicPartitionOffsetValidator.Validate(snapshot, nameof(offsets));
                 if (snapshot.Length != 0)
                 {
                     MarkWorkAttempted();
