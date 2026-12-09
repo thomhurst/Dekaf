@@ -1830,6 +1830,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// <summary>Runs on the drain owner after its scan reserved for at least one queued append
     /// and released the queue lock, before any claim (#3389).</summary>
     internal Action? AfterPendingAppendDrainReservationForTest;
+    /// <summary>Runs inside a failed <see cref="TryReserveMemory"/> while its BufferMemory charge
+    /// is still visible, before the rollback.</summary>
+    internal Action? BeforeFailedReservationRollbackForTest;
 
     /// <summary>
     /// AppContext switch that enables test hooks placed on per-record paths (for example
@@ -6159,8 +6162,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         }
 
         // Close the release TOCTOU window for the first queued operation. Later waiters are
-        // woken by terminal broker-byte or BufferMemory release.
-        if (wasQueueEmpty)
+        // woken by terminal broker-byte or BufferMemory release, unless a release drained while
+        // this append's failed reservation was still charged and nothing releases again.
+        if (wasQueueEmpty || (!enqueueRejected && HasRoomForQueuedAppend(recordSize)))
         {
             DrainPendingAppends();
         }
@@ -6212,6 +6216,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return;
         }
 
+        // Read before the enqueue: once queued, a drain can complete the rental and reuse it.
+        int recordSize = op.RecordSize;
         bool wasQueueEmpty = false;
         bool enqueueRejected;
         lock (_pendingAppendQueueLock)
@@ -6235,7 +6241,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 ReportFailedRecords(topicPartition, recordCount: 1, disposedException);
             }
         }
-        else if (wasQueueEmpty)
+        else if (wasQueueEmpty || HasRoomForQueuedAppend(recordSize))
         {
             DrainPendingAppends();
         }
@@ -8450,8 +8456,29 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             }
         }
 
+        if (s_perRecordTestHooks)
+        {
+            BeforeFailedReservationRollbackForTest?.Invoke();
+        }
+
+        // The rollback does not drain: a release that drained while this charge was visible may
+        // have left a queued append that now fits. The enqueue paths close that window
+        // (HasRoomForQueuedAppend).
         Interlocked.Add(ref _bufferedBytes, -recordSize);
         return false;
+    }
+
+    /// <summary>
+    /// True when a record of <paramref name="recordSize"/> bytes fits BufferMemory and, when it
+    /// is enabled, a <see cref="ProducerOptions.MaxBufferedRecords"/> slot is free. An append
+    /// that failed its reservation checks this after it queued: a release can drain while that
+    /// failed reservation's rolled-back charge was still visible, skip a queued append that fits
+    /// once the charge is gone, and nothing else drains until the next release. Slow path only.
+    /// </summary>
+    private bool HasRoomForQueuedAppend(int recordSize)
+    {
+        return !IsBufferedRecordLimitReached()
+            && (ulong)(Volatile.Read(ref _bufferedBytes) + recordSize) <= (ulong)Volatile.Read(ref _maxBufferMemory);
     }
 
     /// <summary>

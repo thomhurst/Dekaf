@@ -19,6 +19,7 @@ public class AccumulatorAppendBenchmarks
     private RecordAccumulator _accumulator = null!;
     private RecordAccumulator _secondAccumulator = null!;
     private RecordAccumulator _rotationAccumulator = null!;
+    private RecordAccumulator _recordLimitRotationAccumulator = null!;
     private byte[] _keyBytes = null!;
     private byte[] _valueBytes = null!;
     private CancellationTokenSource _drainerCts = null!;
@@ -73,9 +74,23 @@ public class AccumulatorAppendBenchmarks
             BufferMemory = 256L * 1024 * 1024,
             LingerMs = 0,
         });
+        // The same rotation with ProducerOptions.MaxBufferedRecords enabled: each append also
+        // reserves a record slot and each recycled batch releases it. The limit is set by name so
+        // the fixture compiles against revisions without the option; there it is a second
+        // unlimited control.
+        var recordLimitOptions = new ProducerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            BatchSize = MessageSize + 128,
+            BufferMemory = 256L * 1024 * 1024,
+            LingerMs = 0,
+        };
+        typeof(ProducerOptions).GetProperty("MaxBufferedRecords")?.SetValue(recordLimitOptions, 1_000);
+        _recordLimitRotationAccumulator = new RecordAccumulator(recordLimitOptions);
         for (int i = 0; i < 10_000; i++)
         {
-            AppendAndRecycleOneBatch(ts);
+            AppendAndRecycleOneBatch(_rotationAccumulator, ts);
+            AppendAndRecycleOneBatch(_recordLimitRotationAccumulator, ts);
         }
 
         // Start background drainer to prevent buffer from filling
@@ -96,6 +111,7 @@ public class AccumulatorAppendBenchmarks
         await _accumulator.DisposeAsync().ConfigureAwait(false);
         await _secondAccumulator.DisposeAsync().ConfigureAwait(false);
         await _rotationAccumulator.DisposeAsync().ConfigureAwait(false);
+        await _recordLimitRotationAccumulator.DisposeAsync().ConfigureAwait(false);
     }
 
     /// <summary>
@@ -162,25 +178,39 @@ public class AccumulatorAppendBenchmarks
         long ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         for (int i = 0; i < 100; i++)
         {
-            AppendAndRecycleOneBatch(ts);
+            AppendAndRecycleOneBatch(_rotationAccumulator, ts);
         }
     }
 
-    private void AppendAndRecycleOneBatch(long ts)
+    /// <summary>
+    /// <see cref="AppendRotatingBatches"/> with <c>MaxBufferedRecords</c> enabled: adds one
+    /// record-slot compare-and-swap per append and one release per recycled batch.
+    /// </summary>
+    [Benchmark(OperationsPerInvoke = 100)]
+    public void AppendRotatingBatchesWithRecordLimit()
     {
-        AwaitSync(_rotationAccumulator.AppendFromSpansAsync(
+        long ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        for (int i = 0; i < 100; i++)
+        {
+            AppendAndRecycleOneBatch(_recordLimitRotationAccumulator, ts);
+        }
+    }
+
+    private void AppendAndRecycleOneBatch(RecordAccumulator accumulator, long ts)
+    {
+        AwaitSync(accumulator.AppendFromSpansAsync(
             "bench-topic", 0, ts,
             _keyBytes, false, _valueBytes, false,
             null, 0, null, CancellationToken.None));
 
         // Consume publication notifications too: deque-only drains leave an unbounded
         // queue whose segment allocations depend on the diagnostic iteration boundary.
-        while (_rotationAccumulator.TryDrainPublishedBatch(out ReadyBatch? batch))
+        while (accumulator.TryDrainPublishedBatch(out ReadyBatch? batch))
         {
-            _rotationAccumulator.ReleaseBatchMemory(batch);
+            accumulator.ReleaseBatchMemory(batch);
             batch.CompleteSend(0, DateTimeOffset.UnixEpoch);
-            _rotationAccumulator.OnBatchExitsPipeline(batch);
-            _rotationAccumulator.ReturnReadyBatch(batch);
+            accumulator.OnBatchExitsPipeline(batch);
+            accumulator.ReturnReadyBatch(batch);
         }
     }
 
