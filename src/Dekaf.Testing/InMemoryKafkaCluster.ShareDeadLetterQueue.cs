@@ -1,5 +1,6 @@
 using System.Globalization;
 using Dekaf.Consumer.DeadLetter;
+using Dekaf.Protocol;
 using Dekaf.Serialization;
 using Dekaf.ShareConsumer;
 
@@ -32,8 +33,8 @@ public sealed partial class InMemoryKafkaCluster
     /// <summary>
     /// Writes the dead-letter record that a KIP-1191 broker writes for a share record that was rejected
     /// or reached the delivery limit. Writes nothing when the group has no dead-letter topic. Like the
-    /// broker, a topic that is missing or lacks <c>errors.deadletterqueue.group.enable=true</c> does not
-    /// fail the acknowledgement; the record is archived without a dead-letter record.
+    /// broker, a topic that is missing or lacks <c>errors.deadletterqueue.group.enable=true</c>, or that
+    /// rejects the dead-letter record, does not fail the acknowledgement; the record is archived without one.
     /// </summary>
     private void AppendShareDeadLetterRecordUnderLock(
         string groupId,
@@ -51,18 +52,26 @@ public sealed partial class InMemoryKafkaCluster
         }
 
         // Kafka 4.4.0 copies the key and value when asked, but never the original headers.
-        var headers = new List<Header>(6);
-        headers.Add(new Header(ShareGroupDeadLetterHeaders.TopicKey, Utf8(source.Topic)));
-        headers.Add(new Header(ShareGroupDeadLetterHeaders.PartitionKey, Utf8(source.Partition.ToString(CultureInfo.InvariantCulture))));
-        headers.Add(new Header(ShareGroupDeadLetterHeaders.OffsetKey, Utf8(source.Offset.ToString(CultureInfo.InvariantCulture))));
-        headers.Add(new Header(ShareGroupDeadLetterHeaders.GroupKey, Utf8(groupId)));
-        headers.Add(new Header(ShareGroupDeadLetterHeaders.DeliveryCountKey, Utf8(deliveryCount.ToString(CultureInfo.InvariantCulture))));
-        headers.Add(new Header(ShareGroupDeadLetterHeaders.MessageKey, Utf8(reason)));
+        Header[] headers =
+        [
+            new Header(ShareGroupDeadLetterHeaders.TopicKey, Utf8(source.Topic)),
+            new Header(ShareGroupDeadLetterHeaders.PartitionKey, Utf8(source.Partition.ToString(CultureInfo.InvariantCulture))),
+            new Header(ShareGroupDeadLetterHeaders.OffsetKey, Utf8(source.Offset.ToString(CultureInfo.InvariantCulture))),
+            new Header(ShareGroupDeadLetterHeaders.GroupKey, Utf8(groupId)),
+            new Header(ShareGroupDeadLetterHeaders.DeliveryCountKey, Utf8(deliveryCount.ToString(CultureInfo.InvariantCulture))),
+            new Header(ShareGroupDeadLetterHeaders.MessageKey, Utf8(reason))
+        ];
 
         bool copyRecord = options.DeadLetterQueueCopyRecord;
         bool isKeyNull = !copyRecord || source.IsKeyNull;
         byte[] key = copyRecord ? source.Key : [];
         byte[] value = copyRecord ? source.Value : [];
+        bool isValueNull = !copyRecord || source.IsValueNull;
+        if (ValidateRecord(state, key, isKeyNull, value, isValueNull, headers) != ErrorCode.None)
+        {
+            return;
+        }
+
         AppendRecordUnderLock(
             deadLetterTopic,
             state,
@@ -70,7 +79,7 @@ public sealed partial class InMemoryKafkaCluster
             key,
             isKeyNull,
             value,
-            isValueNull: !copyRecord || source.IsValueNull,
+            isValueNull,
             headers,
             DateTimeOffset.UtcNow,
             transactionMarker: null,

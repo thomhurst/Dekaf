@@ -74,6 +74,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
     private readonly bool _valueProducesRecordHeaders;
     private readonly object _transactionGate = new();
     private readonly string? _transactionalId;
+    private readonly int _maxRequestSize;
     private readonly object _transactionalIdentity;
     // Both are set by the first InitTransactionsAsync that reaches the cluster.
     private InMemoryTransactionalId? _coordinatorState;
@@ -135,7 +136,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
     }
 
     /// <summary>
-    /// Creates a producer with an optional identity for prepared transaction recovery.
+    /// Creates a producer with options, such as an identity for prepared transaction recovery.
     /// </summary>
     public InMemoryProducer(InMemoryKafkaCluster cluster, InMemoryProducerOptions? options)
         : this(cluster, InMemorySerdeResolver.Serializer<TKey>(), InMemorySerdeResolver.Serializer<TValue>(), options)
@@ -143,7 +144,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
     }
 
     /// <summary>
-    /// Creates a producer with custom serializers and optional prepared transaction recovery identity.
+    /// Creates a producer with custom serializers and options, such as an identity for prepared transaction recovery.
     /// </summary>
     public InMemoryProducer(
         InMemoryKafkaCluster cluster,
@@ -161,7 +162,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
     }
 
     /// <summary>
-    /// Creates a producer with custom serializers and optional prepared transaction recovery identity.
+    /// Creates a producer with custom serializers and options, such as an identity for prepared transaction recovery.
     /// </summary>
     public InMemoryProducer(
         InMemoryKafkaCluster cluster,
@@ -179,7 +180,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
     }
 
     /// <summary>
-    /// Creates a producer with custom serializers and optional prepared transaction recovery identity.
+    /// Creates a producer with custom serializers and options, such as an identity for prepared transaction recovery.
     /// </summary>
     public InMemoryProducer(
         InMemoryKafkaCluster cluster,
@@ -197,7 +198,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
     }
 
     /// <summary>
-    /// Creates a producer with custom serializers and optional prepared transaction recovery identity.
+    /// Creates a producer with custom serializers and options, such as an identity for prepared transaction recovery.
     /// </summary>
     public InMemoryProducer(
         InMemoryKafkaCluster cluster,
@@ -224,6 +225,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
     {
         _cluster = cluster ?? throw new ArgumentNullException(nameof(cluster));
         _transactionalId = options?.TransactionalId;
+        _maxRequestSize = options?.MaxRequestSize ?? ProduceRequestSizeCalculator.DefaultMaxRequestSize;
         _transactionalIdentity = (object?)_transactionalId ?? new object();
         _asyncKeySerializer = asyncKeySerializer;
         _asyncValueSerializer = asyncValueSerializer;
@@ -818,8 +820,10 @@ public sealed class InMemoryProducer<TKey, TValue> :
                 isKeyNull,
                 valueBytes,
                 isValueNull,
-                headers?.ToList(),
+                headers?.ToArray(),
                 timestamp,
+                _transactionalId,
+                _maxRequestSize,
                 cancellationToken,
                 faultOperation,
                 transactionMarker));
@@ -924,8 +928,10 @@ public sealed class InMemoryProducer<TKey, TValue> :
             isKeyNull,
             valueBytes,
             isValueNull,
-            headers?.ToList(),
+            headers?.ToArray(),
             timestamp,
+            _transactionalId,
+            _maxRequestSize,
             cancellationToken,
             faultOperation,
             transactionMarker)).ConfigureAwait(false);
