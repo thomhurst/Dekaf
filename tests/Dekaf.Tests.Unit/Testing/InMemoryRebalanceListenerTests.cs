@@ -611,7 +611,7 @@ public sealed class InMemoryRebalanceListenerTests
     }
 
     [Test]
-    public async Task AdministrativeRemoval_ReportsPartitionsLost()
+    public async Task AdministrativeRemoval_ReportsPartitionsLostThenRejoins()
     {
         InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);
         var listener = new RecordingListener();
@@ -623,7 +623,10 @@ public sealed class InMemoryRebalanceListenerTests
         await consumer.ConsumeOneAsync(TimeSpan.Zero);
         await consumer.CloseAsync();
 
-        await Assert.That(listener.Events).IsEquivalentTo(["assigned topic-0,topic-1", "lost topic-0,topic-1"], CollectionOrdering.Matching);
+        // The consumer owns the partitions again after it rejoined, so closing revokes them.
+        await Assert.That(listener.Events).IsEquivalentTo(
+            ["assigned topic-0,topic-1", "lost topic-0,topic-1", "assigned topic-0,topic-1", "revoked topic-0,topic-1"],
+            CollectionOrdering.Matching);
     }
 
     [Test]

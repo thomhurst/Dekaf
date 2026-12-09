@@ -719,10 +719,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         // ownership and repeats delivery for a change made during a callback or before the lock.
         while (true)
         {
-            if (_rebalanceListener is { } listener)
-            {
-                await DeliverRebalanceEventsAsync(listener, cancellationToken).ConfigureAwait(false);
-            }
+            await UpdateGroupMembershipAsync(cancellationToken).ConfigureAwait(false);
 
             lock (_gate)
             {
@@ -1016,10 +1013,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             Task recordsChanged = _cluster.ObserveRecordsChanged();
             // Read before checking too: a stop during the check signals the wait below and is retried.
             bool returnWhenEmpty = !streaming && IsFetchingStopped;
-            if (_rebalanceListener is { } listener)
-            {
-                await DeliverRebalanceEventsAsync(listener, cancellationToken).ConfigureAwait(false);
-            }
+            await UpdateGroupMembershipAsync(cancellationToken).ConfigureAwait(false);
 
             if (!_requiresAsyncDeserialization && !HasPotentialConsumerFault())
             {
@@ -1104,8 +1098,10 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         CapturedCommitOffsets capturedCommit;
         bool hasFaultApplication;
         ValueTask faultApplication;
+        int rejoinVersion;
         lock (_gate)
         {
+            rejoinVersion = _rejoinVersion;
             // Checked before the assignment is refreshed, which discards the offsets of a removed member.
             if (TryGetRemovedMemberOffsetUnderLock(out TopicPartitionOffset rejected))
             {
@@ -1156,6 +1152,12 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 ClearInDoubtRecordUnderLock();
             }
 
+            if (capturedCommit.Offsets.Length != 0 && _rejoinVersion != rejoinVersion)
+            {
+                // The commit was sent for the membership that was removed while it was in flight.
+                throw InMemoryKafkaCluster.CreateCommitException(groupId, capturedCommit.Offsets[0], ErrorCode.UnknownMemberId);
+            }
+
             if (CommitCapturedOffsetsCoreUnderLock(in capturedCommit) is { } error)
             {
                 throw error;
@@ -1172,6 +1174,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         ThrowIfDisposed();
         string groupId = GetCommitGroupId();
         IKafkaFaultPlan faultPlan = _cluster.FaultPlan;
+        int rejoinVersion = Volatile.Read(ref _rejoinVersion);
         var offsetList = offsets as IReadOnlyList<TopicPartitionOffset>;
         if (faultPlan.Count == 0)
         {
@@ -1272,6 +1275,12 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         lock (_gate)
         {
             ThrowIfDisposed();
+            if (offsetList.Count != 0 && _rejoinVersion != rejoinVersion)
+            {
+                // The commit was sent for the membership that was removed while it was in flight.
+                throw InMemoryKafkaCluster.CreateCommitException(groupId, offsetList[0], ErrorCode.UnknownMemberId);
+            }
+
             CommitExplicitOffsetsUnderLock(groupId, offsetList);
         }
     }
@@ -4311,6 +4320,20 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         CompositeRebalanceListener listener,
         CancellationToken cancellationToken)
     {
+        while (await TryDeliverRebalanceEventsAsync(listener, cancellationToken).ConfigureAwait(false) is { } activeDelivery)
+        {
+            await activeDelivery.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Returns the delivery of another consume call that must end before the changes can be reported,
+    /// or <see langword="null"/> when there is nothing left to report.
+    /// </summary>
+    private async ValueTask<Task?> TryDeliverRebalanceEventsAsync(
+        CompositeRebalanceListener listener,
+        CancellationToken cancellationToken)
+    {
         await AwaitPendingRebalanceCallbackAsync(cancellationToken).ConfigureAwait(false);
 
         List<TopicPartition>? revoked = null;
@@ -4318,6 +4341,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         List<(TopicPartition Partition, int Ownership)>? regained = null;
         bool lost;
         int leaveVersion;
+        Task<RebalanceDeliveryOutcome>? outerDelivery;
         TaskCompletionSource<RebalanceDeliveryOutcome> delivery;
         RebalanceDeliveryOutcome outcome = default;
         lock (_gate)
@@ -4325,7 +4349,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             ThrowIfDisposed();
             if (_leavingGroup)
             {
-                return;
+                return null;
             }
 
             leaveVersion = _listenerLeaveVersion;
@@ -4334,7 +4358,14 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             IReadOnlySet<TopicPartition>? current = subscribed ? GetCurrentAssignmentUnderLock() : null;
             if (_listenerConsumerStateVersion == _consumerStateVersion)
             {
-                return;
+                return null;
+            }
+
+            outerDelivery = _activeRebalanceDelivery;
+            if (outerDelivery is not null && !ReferenceEquals(s_rebalanceCallbackOwner.Value, this))
+            {
+                // Callbacks run one at a time. Only a callback that consumes must not wait for itself.
+                return outerDelivery;
             }
 
             _listenerConsumerStateVersion = _consumerStateVersion;
@@ -4447,7 +4478,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 {
                     if (_leavingGroup || _disposed || !_listenerAssignment.Contains(assigned[0]))
                     {
-                        return;
+                        return null;
                     }
                 }
 
@@ -4455,6 +4486,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                     static (listener, partitions, token) => listener.OnPartitionsAssignedAsync(partitions, token),
                     listener, assigned, cancellationToken).ConfigureAwait(false);
             }
+
+            return null;
         }
         catch (OperationCanceledException)
         {
@@ -4510,8 +4543,17 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         }
         finally
         {
-            _ = Interlocked.CompareExchange(ref _activeRebalanceDelivery, null, delivery.Task);
-            delivery.SetResult(outcome);
+            lock (_gate)
+            {
+                if (ReferenceEquals(_activeRebalanceDelivery, delivery.Task))
+                {
+                    // A delivery from inside a callback ends before that callback does.
+                    _activeRebalanceDelivery = outerDelivery is { IsCompleted: false } ? outerDelivery : null;
+                }
+
+                // Completed under the lock, so a nested delivery never restores one that has ended.
+                delivery.SetResult(outcome);
+            }
         }
     }
 

@@ -6,6 +6,10 @@ namespace Dekaf.Testing;
 
 public sealed partial class InMemoryKafkaCluster
 {
+    // Registrations that the admin client removed and that have not joined again or left. A member
+    // replaced by another consumer with the same identity is not included: it must not take its place back.
+    private readonly HashSet<long> _removedConsumerGroupRegistrations = [];
+
     internal ConsumerGroupMemberIdentity[] SnapshotConsumerGroupMembers(string groupId)
     {
         lock (_gate)
@@ -68,6 +72,7 @@ public sealed partial class InMemoryKafkaCluster
                 if (result.Succeeded && members!.Remove(result.MemberId, out ConsumerGroupMemberState member))
                 {
                     changed = true;
+                    _removedConsumerGroupRegistrations.Add(member.RegistrationId);
                     if (member.GroupInstanceId is { } removedInstance)
                     {
                         _staticConsumerGroupMembers!.Remove((groupId, removedInstance));
@@ -92,6 +97,45 @@ public sealed partial class InMemoryKafkaCluster
             }
 
             return new RemoveMembersFromConsumerGroupResult { GroupId = groupId, Members = results };
+        }
+    }
+
+    /// <summary>
+    /// Whether the admin client removed this registration and no other consumer took its identity since.
+    /// </summary>
+    internal bool CanRejoinConsumerGroup(string groupId, string memberId, string? groupInstanceId, long registrationId)
+    {
+        lock (_gate)
+        {
+            return _removedConsumerGroupRegistrations.Contains(registrationId) &&
+                   !(_consumerGroupMembers.TryGetValue(groupId, out Dictionary<string, ConsumerGroupMemberState>? members) &&
+                     members.ContainsKey(memberId)) &&
+                   !(groupInstanceId is not null &&
+                     _staticConsumerGroupMembers?.ContainsKey((groupId, groupInstanceId)) == true);
+        }
+    }
+
+    /// <summary>Joins a removed member again, unless <see cref="CanRejoinConsumerGroup"/> is false.</summary>
+    internal bool TryRejoinConsumerGroup(
+        string groupId,
+        string memberId,
+        string? groupInstanceId,
+        IEnumerable<TopicPartition> subscribedPartitions,
+        ref long registrationId,
+        out int generation)
+    {
+        lock (_gate)
+        {
+            if (!CanRejoinConsumerGroup(groupId, memberId, groupInstanceId, registrationId))
+            {
+                generation = -1;
+                return false;
+            }
+
+            generation = RegisterConsumerGroupMember(
+                groupId, memberId, subscribedPartitions, out long newRegistrationId, groupInstanceId, registrationId);
+            registrationId = newRegistrationId;
+            return true;
         }
     }
 

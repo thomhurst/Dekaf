@@ -300,6 +300,7 @@ public sealed partial class InMemoryKafkaCluster
 
         lock (_gate)
         {
+            _removedConsumerGroupRegistrations.Remove(previousRegistrationId);
             if (!_consumerGroupMembers.TryGetValue(groupId, out Dictionary<string, ConsumerGroupMemberState>? members))
             {
                 members = new Dictionary<string, ConsumerGroupMemberState>(StringComparer.Ordinal);
@@ -372,6 +373,7 @@ public sealed partial class InMemoryKafkaCluster
 
         lock (_gate)
         {
+            _removedConsumerGroupRegistrations.Remove(registrationId);
             if (!_consumerGroupMembers.TryGetValue(groupId, out Dictionary<string, ConsumerGroupMemberState>? members))
             {
                 return;
@@ -393,6 +395,8 @@ public sealed partial class InMemoryKafkaCluster
             {
                 _consumerGroupMembers.Remove(groupId);
                 _consumerGroupGenerations[groupId] = 0;
+                // Wake a removed consumer that waits for this member's identity to join again.
+                _recordsChanged.TrySetResult();
             }
             else
             {

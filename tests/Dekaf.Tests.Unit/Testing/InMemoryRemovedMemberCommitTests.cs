@@ -47,8 +47,8 @@ public sealed class InMemoryRemovedMemberCommitTests
 
         await Assert.That(cluster.GetCommittedOffset(Group, partition)).IsNull();
 
+        // The next consume call joins the group again, without another Subscribe call.
         await other.CloseAsync();
-        removed.Subscribe(Topic);
         record = (await removed.ConsumeOneAsync(TimeSpan.Zero))!.Value;
         partition = new TopicPartition(Topic, record.Partition);
         await CommitAsync();
@@ -75,7 +75,7 @@ public sealed class InMemoryRemovedMemberCommitTests
         removed.Subscribe(Topic);
         _ = await removed.ConsumeOneAsync(TimeSpan.Zero);
         await RemoveAsync(cluster, "a");
-        await Assert.That(await removed.ConsumeOneAsync(TimeSpan.Zero)).IsNull();
+        await Assert.That(removed.Assignment).IsEmpty();
 
         GroupException? explicitFailure = await Assert.That(async () =>
             await removed.CommitAsync([new TopicPartitionOffset(Topic, 0, 1)])).Throws<GroupException>();
@@ -174,7 +174,7 @@ public sealed class InMemoryRemovedMemberCommitTests
     [Arguments(OffsetStoreTiming.OnDelivery, true)]
     [Arguments(OffsetStoreTiming.AfterProcessing, false)]
     [Arguments(OffsetStoreTiming.AfterProcessing, true)]
-    public async Task AutomaticAndCloseCommit_AfterRemoval_AreIgnored(OffsetStoreTiming timing, bool consumeAfterRemoval)
+    public async Task AutomaticAndCloseCommit_AfterRemoval_AreIgnored(OffsetStoreTiming timing, bool observeRemoval)
     {
         InMemoryKafkaCluster cluster = await CreateClusterAsync();
         await using InMemoryConsumer<string, string> removed = CreateConsumer(
@@ -186,9 +186,9 @@ public sealed class InMemoryRemovedMemberCommitTests
         IReadOnlyDictionary<TopicPartition, long> before = cluster.GetGroupOffsets(Group);
         await RemoveAsync(cluster, "a");
 
-        if (consumeAfterRemoval)
+        if (observeRemoval)
         {
-            await Assert.That(await removed.ConsumeOneAsync(TimeSpan.Zero)).IsNull();
+            await Assert.That(removed.Assignment).IsEmpty();
         }
 
         await removed.CloseAsync();
@@ -256,6 +256,31 @@ public sealed class InMemoryRemovedMemberCommitTests
         {
             await removed.CommitAsync([new TopicPartitionOffset(Topic, 0, 1)]);
         }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task RejoinDuringCommit_RejectsCommitOfRemovedMembership(bool explicitOffsets)
+    {
+        InMemoryKafkaCluster cluster = await CreateClusterAsync();
+        await using InMemoryConsumer<string, string> removed = CreateConsumer(cluster, "a");
+        removed.Subscribe(Topic);
+        ConsumeResult<string, string> record = (await removed.ConsumeOneAsync(TimeSpan.Zero))!.Value;
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
+            new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: Group));
+        Task commit = explicitOffsets
+            ? removed.CommitAsync([new TopicPartitionOffset(Topic, record.Partition, record.Offset + 1)]).AsTask()
+            : removed.CommitAsync().AsTask();
+        await barrier.WaitUntilEnteredAsync();
+        await RemoveAsync(cluster, "a");
+        await Assert.That(await removed.ConsumeOneAsync(TimeSpan.Zero)).IsNotNull();
+        barrier.Release();
+
+        GroupException? exception = await Assert.That(async () => await commit).Throws<GroupException>();
+
+        await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnknownMemberId);
+        await Assert.That(cluster.GetGroupOffsets(Group)).IsEmpty();
     }
 
     private static async Task<InMemoryKafkaCluster> CreateClusterAsync()

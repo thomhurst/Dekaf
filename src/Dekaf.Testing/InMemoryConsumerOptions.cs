@@ -91,7 +91,8 @@ public sealed class InMemoryConsumerOptions
     /// The consumer reports changes it observes on its next consume call: partitions gained after
     /// subscribing or after another member leaves, and partitions revoked when another member joins.
     /// <c>Unsubscribe</c> and <c>CloseAsync</c> revoke the owned partitions before the member leaves.
-    /// Partitions are reported as lost when an administrative member removal evicts the consumer.
+    /// Partitions are reported as lost when an administrative member removal evicts the consumer. The
+    /// consume call that reports the loss then joins the group again and reports the new assignment.
     /// Manual assignment does not invoke the listener.
     /// </remarks>
     public IRebalanceListener? RebalanceListener
