@@ -5,6 +5,7 @@ using Dekaf.Consumer;
 using Dekaf.Errors;
 using Dekaf.Internal;
 using Dekaf.Protocol;
+using Dekaf.Protocol.Messages;
 using Dekaf.Retry;
 using Dekaf.Serialization;
 using Dekaf.Telemetry;
@@ -28,7 +29,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     IConsumerFetchControl,
     IProcessingRetryPolicySource
 {
-    // Position of a partition without a committed offset under AutoOffsetReset.None.
+    // Position of an assigned partition that has no start offset yet: the partition does not exist, or the group
+    // has no committed offset under AutoOffsetReset.None. The next consume call resolves it or throws.
     private const long NoStartPosition = -3;
 
     private readonly record struct SnapshotPartitionBound(
@@ -748,6 +750,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 _snapshotActive = true;
                 try
                 {
+                    ThrowIfStartPartitionMissingUnderLock(assignment);
                     partitions = new SnapshotPartitionBound[assignment.Count];
                     int partitionIndex = 0;
                     foreach (TopicPartition partition in assignment)
@@ -758,9 +761,12 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                                 $"Cannot start a snapshot while assigned partition {partition} is paused.");
                         }
 
-                        partitions[partitionIndex++] = new SnapshotPartitionBound(
-                            partition,
-                            _cluster.GetWatermarks(partition, _options.IsolationLevel).High);
+                        if (!_cluster.TryGetWatermarks(partition, _options.IsolationLevel, out WatermarkOffsets watermarks))
+                        {
+                            throw InMemoryKafkaCluster.CreateNoLeaderException(partition);
+                        }
+
+                        partitions[partitionIndex++] = new SnapshotPartitionBound(partition, watermarks.High);
                     }
 
                     Array.Sort(partitions, static (left, right) =>
@@ -1110,7 +1116,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             // Checked before the assignment is refreshed, which discards the offsets of a removed member.
             if (TryGetRemovedMemberOffsetUnderLock(out TopicPartitionOffset rejected))
             {
-                throw CreateNonMemberCommitException(groupId, rejected);
+                throw InMemoryKafkaCluster.CreateCommitException(groupId, rejected, ErrorCode.UnknownMemberId);
             }
 
             _ = GetCurrentAssignmentUnderLock();
@@ -1157,9 +1163,9 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 ClearInDoubtRecordUnderLock();
             }
 
-            if (!TryCommitCapturedOffsetsUnderLock(in capturedCommit))
+            if (CommitCapturedOffsetsCoreUnderLock(in capturedCommit) is { } error)
             {
-                throw CreateNonMemberCommitException(groupId, capturedCommit.Offsets[0]);
+                throw error;
             }
         }
     }
@@ -1296,9 +1302,9 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             return;
         }
 
-        if (!_cluster.CommitOffsets(groupId, offsets, GetOffsetCommitterUnderLock()))
+        if (_cluster.CommitOffsets(groupId, offsets, GetOffsetCommitterUnderLock()) is { } error)
         {
-            throw CreateNonMemberCommitException(groupId, offsets[0]);
+            throw error;
         }
 
         MarkOffsetsCommittedUnderLock(offsets);
@@ -1352,16 +1358,6 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         }
 
         return false;
-    }
-
-    private static GroupException CreateNonMemberCommitException(string groupId, TopicPartitionOffset offset)
-    {
-        return new GroupException(
-            ErrorCode.UnknownMemberId,
-            $"OffsetCommit failed for {offset.Topic}-{offset.Partition}: {ErrorCode.UnknownMemberId}")
-        {
-            GroupId = groupId
-        };
     }
 
     private string GetCommitGroupId()
@@ -2430,6 +2426,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 return false;
             }
 
+            ThrowIfStartPartitionMissingUnderLock(assignment);
             selectionVersion = new ConsumerSelectionVersion(
                 _consumerStateVersion,
                 consumerGroupGeneration);
@@ -3064,8 +3061,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
     private long GetStartOffset(TopicPartition partition)
     {
-        if (_groupId is not null &&
-            _cluster.GetCommittedOffset(_groupId, partition) is { } committed)
+        if (GetCommittedStartOffset(partition) is { } committed)
         {
             return committed;
         }
@@ -3074,34 +3070,86 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         return _options.AutoOffsetReset == AutoOffsetReset.None ? NoStartPosition : GetResetOffset(partition);
     }
 
+    private long? GetCommittedStartOffset(TopicPartition partition)
+    {
+        return _groupId is null ? null : _cluster.GetCommittedOffset(_groupId, partition);
+    }
+
     private long GetResetOffset(TopicPartition partition)
     {
         long timestamp = AutoOffsetResetStrategy.GetListOffsetsTimestamp(
             _offsetResetOptions, DateTimeOffset.UtcNow, partition);
+        if (!_cluster.TryGetWatermarks(partition, _options.IsolationLevel, out WatermarkOffsets watermarks))
+        {
+            return NoStartPosition;
+        }
+
         if (timestamp == TopicPartitionTimestamp.Latest)
         {
-            // Keep Latest unresolved until the partition exists.
-            return _cluster.ContainsTopicPartition(partition)
-                ? _cluster.GetWatermarks(partition, _options.IsolationLevel).High
-                : TopicPartitionTimestamp.Latest;
+            return watermarks.High;
         }
 
+        // Without a record at or after the timestamp, the consumer starts at the end.
         long offset = _cluster.GetOffsetForTimestamp(partition, timestamp, _options.IsolationLevel);
-        // A missing topic returns -1 for every timestamp; retain the earliest policy sentinel.
-        if (timestamp == TopicPartitionTimestamp.Earliest && offset == TopicPartitionTimestamp.Latest)
+        return offset < 0 ? watermarks.High : offset;
+    }
+
+    /// <summary>
+    /// Throws the error that the real consumer reports when a manually assigned partition without a start position
+    /// does not exist. A paused partition also throws. The group assigns only partitions that exist.
+    /// </summary>
+    private void ThrowIfStartPartitionMissingUnderLock(IReadOnlyCollection<TopicPartition> assignment)
+    {
+        if (_subscriptionTopologyVersion >= 0)
         {
-            return TopicPartitionTimestamp.Earliest;
+            return;
         }
 
-        return timestamp >= 0 && offset == TopicPartitionTimestamp.Latest
-            ? _cluster.GetWatermarks(partition, _options.IsolationLevel).High
-            : offset;
+        TopicPartition? missing = null;
+        foreach (TopicPartition partition in assignment)
+        {
+            if (HasStartPositionUnderLock(partition))
+            {
+                continue;
+            }
+
+            ErrorCode error = _cluster.GetTopicPartitionError(partition);
+            if (error == ErrorCode.UnknownTopicId && _groupId is not null)
+            {
+                // The real consumer first requests the group's committed offsets, which needs the topic ID.
+                throw InMemoryKafkaCluster.CreateMissingTopicIdException("OffsetFetch", partition.Topic);
+            }
+
+            if (error != ErrorCode.None)
+            {
+                missing ??= partition;
+            }
+        }
+
+        if (missing is { } missingPartition)
+        {
+            // Throws for AutoOffsetReset.None, which needs no partition leader.
+            _ = AutoOffsetResetStrategy.GetListOffsetsTimestamp(
+                _offsetResetOptions, DateTimeOffset.UtcNow, missingPartition);
+            throw InMemoryKafkaCluster.CreateNoLeaderException(missingPartition);
+        }
     }
 
     private long ResolveFetchPositionUnderLock(TopicPartition partition, long position)
     {
         // Range validation uses the log end, not the read-committed transaction boundary.
-        WatermarkOffsets watermarks = _cluster.GetWatermarks(partition);
+        if (!_cluster.TryGetWatermarks(partition, IsolationLevel.ReadUncommitted, out WatermarkOffsets watermarks))
+        {
+            // The position stays valid for a topic that is created later.
+            return position;
+        }
+
+        if (position == NoStartPosition && GetCommittedStartOffset(partition) is { } committed)
+        {
+            position = committed;
+            _positions[partition] = committed;
+        }
+
         if (position >= watermarks.Low && position <= watermarks.High)
         {
             return position;
@@ -3283,7 +3331,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         }
 
         // KafkaConsumer ignores a rejected automatic commit and keeps the offsets for the next one.
-        if (!_cluster.CommitOffsets(_groupId, _commitOffsets, count, GetOffsetCommitterUnderLock()))
+        if (_cluster.CommitOffsets(_groupId, _commitOffsets, count, GetOffsetCommitterUnderLock()) is not null)
         {
             return;
         }
@@ -3911,29 +3959,31 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     private void CommitCapturedOffsetsUnderLock(in CapturedCommitOffsets capturedCommit)
     {
         // KafkaConsumer ignores a rejected automatic commit and keeps the offsets for the next one.
-        _ = TryCommitCapturedOffsetsUnderLock(in capturedCommit);
+        _ = CommitCapturedOffsetsCoreUnderLock(in capturedCommit);
     }
 
-    /// <summary>Returns false when the group rejects the commit because this consumer is not a member.</summary>
-    private bool TryCommitCapturedOffsetsUnderLock(in CapturedCommitOffsets capturedCommit)
+    /// <summary>Returns the error when the commit is rejected, otherwise null.</summary>
+    private KafkaException? CommitCapturedOffsetsCoreUnderLock(in CapturedCommitOffsets capturedCommit)
     {
         if (_groupId is null || capturedCommit.Offsets.Length == 0)
         {
-            return true;
+            return null;
         }
 
         if (!IsCapturedCommitCurrentUnderLock(in capturedCommit))
         {
-            return !IsRemovedFromGroupUnderLock();
+            return IsRemovedFromGroupUnderLock()
+                ? InMemoryKafkaCluster.CreateCommitException(_groupId, capturedCommit.Offsets[0], ErrorCode.UnknownMemberId)
+                : null;
         }
 
-        if (!_cluster.CommitOffsets(_groupId, capturedCommit.Offsets, GetOffsetCommitterUnderLock()))
+        if (_cluster.CommitOffsets(_groupId, capturedCommit.Offsets, GetOffsetCommitterUnderLock()) is { } error)
         {
-            return false;
+            return error;
         }
 
         MarkOffsetsCommittedUnderLock(capturedCommit.Offsets);
-        return true;
+        return null;
     }
 
     private bool IsCapturedCommitCurrentUnderLock(in CapturedCommitOffsets capturedCommit)

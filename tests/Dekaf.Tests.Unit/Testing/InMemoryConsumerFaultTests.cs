@@ -484,6 +484,7 @@ public sealed class InMemoryConsumerFaultTests
     public async Task CommitAsync_ConcurrentCommitsReserveDistinctOrderedFaults()
     {
         var cluster = new InMemoryKafkaCluster();
+        cluster.CreateTopic(Topic, partitionCount: 2);
         await using InMemoryConsumer<string, string> firstConsumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
         await using InMemoryConsumer<string, string> secondConsumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
         var firstPartition = new TopicPartitionOffset(Topic, 0, 1);

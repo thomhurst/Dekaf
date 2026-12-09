@@ -305,6 +305,18 @@ Group configuration models only `share.isolation.level` (`read_committed` or `re
 
 `ListOffsetsAsync` on the admin client, and `QueryWatermarkOffsetsAsync` and `SeekToTailAsync` on the consumer, throw `KafkaException` with `ErrorCode.LeaderNotAvailable` for a missing topic or partition, as the real clients do. They never create the topic, even when `AutoCreateTopics` is `true`.
 
+A missing topic or partition also fails in these calls, with the errors that the real clients report for Kafka 4.2 or later, but without the wait:
+
+| Call | Result |
+| --- | --- |
+| Consuming from a manually assigned partition without a start position | `KafkaException` with `ErrorCode.LeaderNotAvailable`, or `ErrorCode.OffsetOutOfRange` with `AutoOffsetReset.None`. With a group ID, a missing topic gives `ErrorCode.UnknownTopicId` |
+| Consuming from a manually assigned partition after a seek, or with a start offset | No record. `ConsumeSnapshotAsync` throws `KafkaException` with `ErrorCode.LeaderNotAvailable` |
+| `CommitAsync` on the consumer, missing topic | `KafkaException` with `ErrorCode.UnknownTopicId`. No offset is committed |
+| `CommitAsync` on the consumer, missing partition | `GroupException` with `ErrorCode.UnknownTopicOrPartition`. The offsets of existing partitions are committed |
+| `SendOffsetsToTransactionAsync` | `KafkaTimeoutException`. The transaction stays usable and keeps the offsets of existing partitions. With `AutoCreateTopics`, a missing topic is created first |
+
+Consuming and `CommitAsync` never create the topic. Subscribing to a missing topic returns no record until the topic exists.
+
 Use Testcontainers or another real broker for protocol compatibility and integration coverage.
 
 ## Protocol capability regression tests
