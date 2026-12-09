@@ -346,8 +346,12 @@ A missing topic or partition also fails in these calls, with the errors that the
 | `CommitAsync` on the consumer, missing topic | `KafkaException` with `ErrorCode.UnknownTopicId`. No offset is committed |
 | `CommitAsync` on the consumer, missing partition | `GroupException` with `ErrorCode.UnknownTopicOrPartition`. The offsets of existing partitions are committed |
 | `SendOffsetsToTransactionAsync` | `KafkaTimeoutException`. The transaction stays usable and keeps the offsets of existing partitions. With `AutoCreateTopics`, a missing topic is created first. If nothing else reaches the cluster, `CommitAsync` throws `AbortableTransactionException` |
+| `ElectLeadersAsync` on the admin client | Does not throw. The result of that partition has `ErrorCode.UnknownTopicOrPartition` |
+| `AlterPartitionReassignmentsAsync` on the admin client | `KafkaException` with `ErrorCode.UnknownTopicOrPartition`, unless another partition in the call fails with an error that is not retriable |
 
-Consuming and `CommitAsync` never create the topic. Subscribing to a missing topic returns no record until the topic exists.
+Consuming, `CommitAsync` and these two admin calls never create the topic. Subscribing to a missing topic returns no record until the topic exists.
+
+The in-memory cluster has one broker, with ID 0, and does not move replicas. `AlterPartitionReassignmentsAsync` throws `KafkaException` with `ErrorCode.InvalidReplicaAssignment` for any other broker, and with `ErrorCode.NoReassignmentInProgress` when you cancel a reassignment, because none is ever in progress.
 
 Use Testcontainers or another real broker for protocol compatibility and integration coverage.
 
