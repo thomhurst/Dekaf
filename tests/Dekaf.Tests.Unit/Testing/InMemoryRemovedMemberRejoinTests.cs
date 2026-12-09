@@ -252,6 +252,46 @@ public sealed class InMemoryRemovedMemberRejoinTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task SubscriptionChangeDuringLostCallback_DoesNotRejoinBeforeTheCallbackEnds(bool consumeFromCallback)
+    {
+        InMemoryKafkaCluster cluster = await CreateClusterAsync();
+        var listener = new RecordingListener();
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, listener: listener);
+        consumer.Subscribe(static _ => true);
+        _ = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        await RemoveAsync(cluster);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ConsumeResult<string, string>? fromCallback = null;
+        listener.OnLost = async () =>
+        {
+            cluster.CreateTopic("payments");
+            if (consumeFromCallback)
+            {
+                fromCallback = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+            }
+
+            await release.Task;
+        };
+
+        Task<ConsumeResult<string, string>?> first = consumer.ConsumeOneAsync(s_timeout).AsTask();
+        Task<ConsumeResult<string, string>?> second = consumer.ConsumeOneAsync(s_timeout).AsTask();
+        bool secondCompleted = second.IsCompleted;
+        int membersDuringCallback = cluster.SnapshotConsumerGroupMembers(Group).Length;
+        release.SetResult();
+
+        await Assert.That(await first).IsNotNull();
+        await Assert.That(await second).IsNotNull();
+        await Assert.That(fromCallback).IsNull();
+        await Assert.That(secondCompleted).IsFalse();
+        await Assert.That(membersDuringCallback).IsEqualTo(0);
+        await Assert.That(listener.Callbacks).Count().IsEqualTo(3);
+        await Assert.That(listener.Callbacks[1]).IsEqualTo("lost:orders-0");
+        await Assert.That(listener.Callbacks[2]).StartsWith("assigned:");
+    }
+
+    [Test]
     public async Task CancelledLostCallback_IsRepeatedBeforeRejoining()
     {
         InMemoryKafkaCluster cluster = await CreateClusterAsync();

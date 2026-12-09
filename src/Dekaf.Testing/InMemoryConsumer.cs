@@ -4320,6 +4320,20 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         CompositeRebalanceListener listener,
         CancellationToken cancellationToken)
     {
+        while (await TryDeliverRebalanceEventsAsync(listener, cancellationToken).ConfigureAwait(false) is { } activeDelivery)
+        {
+            await activeDelivery.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Returns the delivery of another consume call that must end before the changes can be reported,
+    /// or <see langword="null"/> when there is nothing left to report.
+    /// </summary>
+    private async ValueTask<Task?> TryDeliverRebalanceEventsAsync(
+        CompositeRebalanceListener listener,
+        CancellationToken cancellationToken)
+    {
         await AwaitPendingRebalanceCallbackAsync(cancellationToken).ConfigureAwait(false);
 
         List<TopicPartition>? revoked = null;
@@ -4327,6 +4341,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         List<(TopicPartition Partition, int Ownership)>? regained = null;
         bool lost;
         int leaveVersion;
+        Task<RebalanceDeliveryOutcome>? outerDelivery;
         TaskCompletionSource<RebalanceDeliveryOutcome> delivery;
         RebalanceDeliveryOutcome outcome = default;
         lock (_gate)
@@ -4334,7 +4349,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             ThrowIfDisposed();
             if (_leavingGroup)
             {
-                return;
+                return null;
             }
 
             leaveVersion = _listenerLeaveVersion;
@@ -4343,7 +4358,14 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             IReadOnlySet<TopicPartition>? current = subscribed ? GetCurrentAssignmentUnderLock() : null;
             if (_listenerConsumerStateVersion == _consumerStateVersion)
             {
-                return;
+                return null;
+            }
+
+            outerDelivery = _activeRebalanceDelivery;
+            if (outerDelivery is not null && !ReferenceEquals(s_rebalanceCallbackOwner.Value, this))
+            {
+                // Callbacks run one at a time. Only a callback that consumes must not wait for itself.
+                return outerDelivery;
             }
 
             _listenerConsumerStateVersion = _consumerStateVersion;
@@ -4456,7 +4478,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 {
                     if (_leavingGroup || _disposed || !_listenerAssignment.Contains(assigned[0]))
                     {
-                        return;
+                        return null;
                     }
                 }
 
@@ -4464,6 +4486,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                     static (listener, partitions, token) => listener.OnPartitionsAssignedAsync(partitions, token),
                     listener, assigned, cancellationToken).ConfigureAwait(false);
             }
+
+            return null;
         }
         catch (OperationCanceledException)
         {
@@ -4519,8 +4543,17 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         }
         finally
         {
-            _ = Interlocked.CompareExchange(ref _activeRebalanceDelivery, null, delivery.Task);
-            delivery.SetResult(outcome);
+            lock (_gate)
+            {
+                if (ReferenceEquals(_activeRebalanceDelivery, delivery.Task))
+                {
+                    // A delivery from inside a callback ends before that callback does.
+                    _activeRebalanceDelivery = outerDelivery is { IsCompleted: false } ? outerDelivery : null;
+                }
+
+                // Completed under the lock, so a nested delivery never restores one that has ended.
+                delivery.SetResult(outcome);
+            }
         }
     }
 
