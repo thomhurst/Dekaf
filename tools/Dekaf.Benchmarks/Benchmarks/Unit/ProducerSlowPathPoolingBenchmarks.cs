@@ -26,11 +26,16 @@ public class ProducerSlowPathPoolingBenchmarks
     private FinishDelegate _finish = null!;
     private FinishWithCallbackDelegate _finishWithCallback = null!;
 
-    private delegate ValueTask FinishDelegate(ValueTask<bool> appendResult, Activity? activity, string topic);
+    private delegate ValueTask FinishDelegate(
+        ValueTask<bool> appendResult,
+        Activity? activity,
+        string topic,
+        int transactionalGeneration);
 
     private delegate ValueTask FinishWithCallbackDelegate(
         ValueTask<bool> appendResult,
-        Action<RecordMetadata, Exception?> deliveryHandler);
+        Action<RecordMetadata, Exception?> deliveryHandler,
+        int transactionalGeneration);
 
     [GlobalSetup]
     public void Setup()
@@ -49,13 +54,13 @@ public class ProducerSlowPathPoolingBenchmarks
     [Benchmark]
     public ValueTask FinishProduceAsync()
     {
-        return _finish(_source.QueueResult(), activity: null, Topic);
+        return _finish(_source.QueueResult(), activity: null, Topic, transactionalGeneration: 0);
     }
 
     [Benchmark]
     public ValueTask FinishProduceAsyncWithCallback()
     {
-        return _finishWithCallback(_source.QueueResult(), s_deliveryHandler);
+        return _finishWithCallback(_source.QueueResult(), s_deliveryHandler, transactionalGeneration: 0);
     }
 
     private sealed class DeferredBoolSource : IValueTaskSource<bool>, IThreadPoolWorkItem

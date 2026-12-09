@@ -15,7 +15,8 @@ public class ShareConsumerRenewalBenchmarks
         get; set;
     }
 
-    private Action<string, int, long> _removeRenewedRecord = null!;
+    private Action<AcquiredPartition, long> _removeRenewedRecord = null!;
+    private AcquiredPartition _acquiredPartition;
     private readonly KafkaShareConsumer<string, string> _consumer = new(
         new ShareConsumerOptions
         {
@@ -57,7 +58,8 @@ public class ShareConsumerRenewalBenchmarks
         }, AcknowledgeType.Renew);
         _removeRenewedRecord = typeof(KafkaShareConsumer<string, string>)
             .GetMethod("RemoveRenewedRecord", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-            .CreateDelegate<Action<string, int, long>>(_consumer);
+            .CreateDelegate<Action<AcquiredPartition, long>>(_consumer);
+        _acquiredPartition = _record.AcquiredPartition;
     }
 
     [Benchmark]
@@ -70,7 +72,7 @@ public class ShareConsumerRenewalBenchmarks
     [Benchmark]
     public void CreateRenewalState()
     {
-        _removeRenewedRecord(_record.Topic, _record.Partition, _record.Offset);
+        _removeRenewedRecord(_acquiredPartition, _record.Offset);
         _consumer.Acknowledge(_record, AcknowledgeType.Renew);
     }
 }
