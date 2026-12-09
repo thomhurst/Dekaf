@@ -1178,6 +1178,10 @@ internal static partial class DekafOptionsBinding
         builder.WithAcks(options.Acks);
         builder.WithLinger(TimeSpan.FromMilliseconds(options.LingerMs));
         builder.WithBatchSize(options.BatchSize);
+        if (options.MaxRecordsPerBatch > 0)
+        {
+            builder.WithMaxRecordsPerBatch(options.MaxRecordsPerBatch);
+        }
 
         if (options.IsBufferMemoryConfigured)
         {
@@ -1793,6 +1797,16 @@ internal static class DekafConfigurationBinding
         if (TryGetValue<int>(configuration, nameof(ProducerOptions.BatchSize), out int batchSize))
         {
             builder.WithBatchSize(batchSize);
+        }
+
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.MaxRecordsPerBatch), out int maxRecordsPerBatch))
+        {
+            // 0 means no limit, as on ProducerOptions; the builder only accepts a positive limit.
+            ArgumentOutOfRangeException.ThrowIfNegative(maxRecordsPerBatch, nameof(ProducerOptions.MaxRecordsPerBatch));
+            if (maxRecordsPerBatch > 0)
+            {
+                builder.WithMaxRecordsPerBatch(maxRecordsPerBatch);
+            }
         }
 
         if (TryGetValue<ulong>(configuration, nameof(ProducerOptions.BufferMemory), out ulong bufferMemory))

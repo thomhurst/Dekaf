@@ -83,6 +83,7 @@ Configuration is applied before the optional fluent callback, so fluent calls ca
 | `WithAcks(...)` | `Acks` | `None`, `Leader`, `All` |
 | `WithLinger(...)` | `LingerMs` | Milliseconds |
 | `WithBatchSize(...)` | `BatchSize` | Bytes |
+| `WithMaxRecordsPerBatch(...)` | `MaxRecordsPerBatch` | Records; omit for no record-count limit |
 | `WithMaxRequestSize(...)` | `MaxRequestSize` | Bytes; Kafka `max.request.size`, default 1048576 |
 | `WithBufferMemory(...)` | `BufferMemory` | Bytes; omit to keep auto-tuning |
 | `WithBufferMemoryAllocationStrategy(...)` | `BufferMemoryAllocationStrategy` | `Full` or `Incremental` |
@@ -275,6 +276,18 @@ Maximum batch size in bytes:
 ```csharp
 .WithBatchSize(65536)  // 64KB batches
 ```
+
+### WithMaxRecordsPerBatch
+
+Maximum number of records in one batch, like librdkafka's `batch.num.messages`. By default there is no record-count limit, only the byte limit of `WithBatchSize`:
+
+```csharp
+.WithMaxRecordsPerBatch(200)
+```
+
+A batch is sent when it reaches this count or `BatchSize`, whichever comes first, without waiting for the linger time. With small records, use it to bound how many records one slow or failed batch delays or fails.
+
+The builder accepts values of 1 or more. In `ProducerOptions` and in a configuration section, `MaxRecordsPerBatch` of 0 means no limit.
 
 ### WithMaxRequestSize
 
@@ -620,6 +633,7 @@ Enable logging:
 | `WithAcks` | All | Acknowledgment mode |
 | `WithLinger` | 0ms | Batch wait time |
 | `WithBatchSize` | 1048576 | Max batch size in bytes |
+| `WithMaxRecordsPerBatch` | no limit | Max records in one batch |
 | `WithMaxRequestSize` | 1048576 | Max produce request size in bytes; also limits a single record |
 | `WithIdempotence` | true | Prevent duplicates |
 | `WithMaxInFlightRequestsPerConnection` | 5 (100 without idempotence) | Max outstanding requests per connection |

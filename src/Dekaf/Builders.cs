@@ -29,6 +29,7 @@ public sealed class ProducerBuilder<TKey, TValue>
     private Acks _acks = Acks.All;
     private int _lingerMs;
     private int _batchSize = 1048576;
+    private int _maxRecordsPerBatch;
     private BufferMemoryAllocationStrategy _bufferMemoryAllocationStrategy;
     private string? _transactionalId;
     private bool _inlineTransactionCompletions = true;
@@ -177,6 +178,19 @@ public sealed class ProducerBuilder<TKey, TValue>
     public ProducerBuilder<TKey, TValue> WithBatchSize(int batchSize)
     {
         _batchSize = batchSize;
+        return this;
+    }
+
+    /// <summary>
+    /// Limits how many records one batch can hold. A batch is sealed for sending when it reaches
+    /// this count or the batch size in bytes, whichever comes first. By default there is no
+    /// record-count limit. See <see cref="ProducerOptions.MaxRecordsPerBatch"/>.
+    /// </summary>
+    /// <param name="maxRecordsPerBatch">The maximum number of records in one batch. Must be at least 1.</param>
+    public ProducerBuilder<TKey, TValue> WithMaxRecordsPerBatch(int maxRecordsPerBatch)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxRecordsPerBatch, 1);
+        _maxRecordsPerBatch = maxRecordsPerBatch;
         return this;
     }
 
@@ -1701,6 +1715,7 @@ public sealed class ProducerBuilder<TKey, TValue>
             Acks = effectiveAcks,
             LingerMs = _lingerMs,
             BatchSize = _batchSize,
+            MaxRecordsPerBatch = _maxRecordsPerBatch,
             BufferMemory = _bufferMemory ?? memoryBudget.PreviewProducerLimit(),
             BufferMemoryAllocationStrategy = _bufferMemoryAllocationStrategy,
             IsAutoTuned = _bufferMemory is null,

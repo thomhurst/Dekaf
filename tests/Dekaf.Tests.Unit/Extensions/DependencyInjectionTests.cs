@@ -571,6 +571,7 @@ public class DependencyInjectionTests
             ["Aspire:Confluent:Kafka:Producer:Config:EnableIdempotence"] = "false",
             ["Aspire:Confluent:Kafka:Producer:Config:LingerMs"] = "17",
             ["Aspire:Confluent:Kafka:Producer:Config:BatchSize"] = "65536",
+            ["Aspire:Confluent:Kafka:Producer:Config:BatchNumMessages"] = "200",
             ["Aspire:Confluent:Kafka:Producer:Config:QueueBufferingMaxKbytes"] = "2048",
             ["Aspire:Confluent:Kafka:Producer:Config:MessageTimeoutMs"] = "45000",
             ["Aspire:Confluent:Kafka:Producer:Config:TopicMetadataPropagationMaxMs"] = "9000",
@@ -604,6 +605,7 @@ public class DependencyInjectionTests
         await Assert.That(options.EnableIdempotence).IsFalse();
         await Assert.That(options.LingerMs).IsEqualTo(17);
         await Assert.That(options.BatchSize).IsEqualTo(65536);
+        await Assert.That(options.MaxRecordsPerBatch).IsEqualTo(200);
         await Assert.That(options.BufferMemory).IsEqualTo(2UL * 1024 * 1024);
         await Assert.That(options.DeliveryTimeoutMs).IsEqualTo(45000);
         await Assert.That(options.TopicMetadataPropagationTimeoutMs).IsEqualTo(9000);
@@ -1227,6 +1229,22 @@ public class DependencyInjectionTests
         await Assert.That(boundOptions.SaslScramTokenAuth).IsTrue();
         await Assert.That(boundOptions.SaslScramMaxIterations).IsEqualTo(8192);
         await Assert.That((object?)boundOptions.SaslCredentialProvider).IsSameReferenceAs(credentialProvider);
+    }
+
+    [Test]
+    public async Task AddProducer_WithTypedOptions_KeepsMaxRecordsPerBatch()
+    {
+        var services = new ServiceCollection();
+        services.AddDekaf(builder => builder.AddProducer<string, string>(new ProducerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            MaxRecordsPerBatch = 150
+        }));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
+
+        await Assert.That(options.MaxRecordsPerBatch).IsEqualTo(150);
     }
 
     [Test]
@@ -2529,6 +2547,7 @@ public class DependencyInjectionTests
             ["Kafka:Producers:Orders:Acks"] = "Leader",
             ["Kafka:Producers:Orders:LingerMs"] = "5",
             ["Kafka:Producers:Orders:BatchSize"] = "65536",
+            ["Kafka:Producers:Orders:MaxRecordsPerBatch"] = "250",
             ["Kafka:Producers:Orders:BufferMemory"] = "1048576",
             ["Kafka:Producers:Orders:MaxInFlightRequestsPerConnection"] = "2",
             ["Kafka:Producers:Orders:Retries"] = "7",
@@ -2589,6 +2608,7 @@ public class DependencyInjectionTests
         await Assert.That(options.Acks).IsEqualTo(Acks.Leader);
         await Assert.That(options.LingerMs).IsEqualTo(5);
         await Assert.That(options.BatchSize).IsEqualTo(65536);
+        await Assert.That(options.MaxRecordsPerBatch).IsEqualTo(250);
         await Assert.That(options.BufferMemory).IsEqualTo(1048576UL);
         await Assert.That(options.IsAutoTuned).IsFalse();
         await Assert.That(options.MaxInFlightRequestsPerConnection).IsEqualTo(2);
@@ -2794,6 +2814,42 @@ public class DependencyInjectionTests
 
         await Assert.That(Act).Throws<InvalidOperationException>()
             .WithMessageContaining("SaslScramTokenAuth requires SaslMechanism ScramSha256 or ScramSha512");
+    }
+
+    [Test]
+    public async Task AddProducer_WithConfigurationSection_ZeroMaxRecordsPerBatch_MeansNoLimit()
+    {
+        var services = new ServiceCollection();
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
+        {
+            ["Kafka:BootstrapServers"] = "broker1:9092",
+            ["Kafka:MaxRecordsPerBatch"] = "0"
+        });
+
+        services.AddDekaf(builder => builder.AddProducer<string, string>(configuration.GetSection("Kafka")));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
+
+        await Assert.That(options.MaxRecordsPerBatch).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task AddProducer_WithConfigurationSection_NegativeMaxRecordsPerBatch_Throws()
+    {
+        var services = new ServiceCollection();
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
+        {
+            ["Kafka:BootstrapServers"] = "broker1:9092",
+            ["Kafka:MaxRecordsPerBatch"] = "-1"
+        });
+
+        await Assert.That(async () =>
+        {
+            services.AddDekaf(builder => builder.AddProducer<string, string>(configuration.GetSection("Kafka")));
+            await using ServiceProvider provider = services.BuildServiceProvider();
+            provider.GetRequiredService<IKafkaProducer<string, string>>();
+        }).Throws<ArgumentOutOfRangeException>();
     }
 
     [Test]

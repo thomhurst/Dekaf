@@ -1698,4 +1698,51 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         // Assert
         await Assert.That(deliveredCount).IsEqualTo(ThreadCount * MessagesPerThread);
     }
+
+    [Test]
+    public async Task MaxRecordsPerBatch_SendsFullBatchesWithoutWaitingForLinger(CancellationToken cancellationToken)
+    {
+        // A minute of linger: only the record-count limit can send a batch before FlushAsync.
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithLinger(TimeSpan.FromMinutes(1))
+            .WithMaxRecordsPerBatch(3)
+            .BuildAsync(cancellationToken);
+
+        var delivered = new System.Collections.Concurrent.ConcurrentQueue<RecordMetadata>();
+        var firstSixDelivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        void OnDelivery(RecordMetadata metadata, Exception? error)
+        {
+            if (error is not null)
+            {
+                firstSixDelivered.TrySetException(error);
+                return;
+            }
+
+            delivered.Enqueue(metadata);
+            if (delivered.Count == 6)
+            {
+                firstSixDelivered.TrySetResult();
+            }
+        }
+
+        for (int i = 0; i < 7; i++)
+        {
+            await producer.FireAsync(
+                new ProducerMessage<string, string> { Topic = topic, Partition = 0, Key = $"key-{i}", Value = $"value-{i}" },
+                OnDelivery);
+        }
+
+        await firstSixDelivered.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+        // The seventh record is alone in an open batch that waits for linger.
+        await Assert.That(delivered.Count).IsEqualTo(6);
+
+        await producer.FlushAsync(cancellationToken);
+
+        await Assert.That(delivered.Count).IsEqualTo(7);
+        await Assert.That(delivered.Select(metadata => metadata.Offset).Order().ToArray())
+            .IsEquivalentTo(Enumerable.Range(0, 7).Select(offset => (long)offset).ToArray());
+    }
 }
