@@ -141,6 +141,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     // The consumer whose rebalance callback is running on this async flow, so a callback that
     // closes or unsubscribes does not wait for itself.
     private static readonly AsyncLocal<object?> s_rebalanceCallbackOwner = new();
+    // Whether that callback reports lost partitions, which the member can no longer commit.
+    private static readonly AsyncLocal<bool> s_isLostCallback = new();
     // Set when a transition ends an evicted subscription before the listener saw the loss.
     private bool _listenerAssignmentLost;
     private int _listenerConsumerStateVersion = -1;
@@ -1103,6 +1105,12 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         ValueTask faultApplication;
         lock (_gate)
         {
+            // Checked before the assignment is refreshed, which discards the offsets of a removed member.
+            if (TryGetRemovedMemberOffsetUnderLock(out TopicPartitionOffset rejected))
+            {
+                throw CreateNonMemberCommitException(groupId, rejected);
+            }
+
             _ = GetCurrentAssignmentUnderLock();
             StageBufferedBatchesUnderLock();
             StageUnprovenBatchUnderLock();
@@ -1269,13 +1277,24 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
     private void CommitExplicitOffsetsUnderLock(string groupId, IReadOnlyList<TopicPartitionOffset> offsets)
     {
+        // KafkaConsumer sends no commit once it knows that it lost its membership.
+        if (IsGroupMembershipLostUnderLock())
+        {
+            throw new GroupException(
+                ErrorCode.FencedMemberEpoch,
+                "Offset commit rejected because this member was removed from the group and has not rejoined it")
+            {
+                GroupId = groupId
+            };
+        }
+
         // A commit without offsets has no partition for the broker to report an error on.
         if (offsets.Count == 0)
         {
             return;
         }
 
-        if (!_cluster.CommitOffsets(groupId, offsets, IsCommittingAsMemberUnderLock()))
+        if (!_cluster.CommitOffsets(groupId, offsets, GetOffsetCommitterUnderLock()))
         {
             throw CreateNonMemberCommitException(groupId, offsets[0]);
         }
@@ -1283,12 +1302,54 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         MarkOffsetsCommittedUnderLock(offsets);
     }
 
-    // Kafka lets a consumer that is not a group member commit only while the group has no members.
     // KafkaConsumer runs the revocation callback before it leaves the group, but this consumer can
-    // run it afterwards, so a commit from the callback still counts as the member's.
-    private bool IsCommittingAsMemberUnderLock()
+    // run it afterwards, so a commit from the callback still counts as the member's. A removed
+    // member gets the lost callback instead, which cannot commit for it.
+    private OffsetCommitter GetOffsetCommitterUnderLock()
     {
-        return _subscriptionTopologyVersion >= 0 || ReferenceEquals(s_rebalanceCallbackOwner.Value, this);
+        if (_subscriptionTopologyVersion >= 0)
+        {
+            return OffsetCommitter.Member(_memberId!, _consumerGroupRegistrationId);
+        }
+
+        return ReferenceEquals(s_rebalanceCallbackOwner.Value, this) && !s_isLostCallback.Value
+            ? OffsetCommitter.Unchecked
+            : OffsetCommitter.NonMember;
+    }
+
+    private bool IsRemovedFromGroupUnderLock()
+    {
+        return _subscriptionTopologyVersion >= 0 &&
+               !_cluster.IsConsumerGroupMember(_groupId!, _memberId!, _consumerGroupRegistrationId);
+    }
+
+    /// <summary>
+    /// Gets an offset that <see cref="CommitAsync(CancellationToken)"/> would send for a member that
+    /// was removed from the group and does not know it yet. Kafka rejects that commit.
+    /// </summary>
+    private bool TryGetRemovedMemberOffsetUnderLock(out TopicPartitionOffset offset)
+    {
+        offset = default;
+        if (IsGroupMembershipLostUnderLock() || !IsRemovedFromGroupUnderLock())
+        {
+            return false;
+        }
+
+        foreach (TopicPartition partition in _positions.Keys)
+        {
+            if (TryGetUncommittedOffsetUnderLock(partition, out offset))
+            {
+                return true;
+            }
+        }
+
+        foreach (TopicPartitionOffset departing in _departingOffsets.Values)
+        {
+            offset = departing;
+            return true;
+        }
+
+        return false;
     }
 
     private static GroupException CreateNonMemberCommitException(string groupId, TopicPartitionOffset offset)
@@ -3220,7 +3281,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         }
 
         // KafkaConsumer ignores a rejected automatic commit and keeps the offsets for the next one.
-        if (!_cluster.CommitOffsets(_groupId, _commitOffsets, count, IsCommittingAsMemberUnderLock()))
+        if (!_cluster.CommitOffsets(_groupId, _commitOffsets, count, GetOffsetCommitterUnderLock()))
         {
             return;
         }
@@ -3854,14 +3915,17 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     /// <summary>Returns false when the group rejects the commit because this consumer is not a member.</summary>
     private bool TryCommitCapturedOffsetsUnderLock(in CapturedCommitOffsets capturedCommit)
     {
-        if (_groupId is null ||
-            capturedCommit.Offsets.Length == 0 ||
-            !IsCapturedCommitCurrentUnderLock(in capturedCommit))
+        if (_groupId is null || capturedCommit.Offsets.Length == 0)
         {
             return true;
         }
 
-        if (!_cluster.CommitOffsets(_groupId, capturedCommit.Offsets, IsCommittingAsMemberUnderLock()))
+        if (!IsCapturedCommitCurrentUnderLock(in capturedCommit))
+        {
+            return !IsRemovedFromGroupUnderLock();
+        }
+
+        if (!_cluster.CommitOffsets(_groupId, capturedCommit.Offsets, GetOffsetCommitterUnderLock()))
         {
             return false;
         }
@@ -4322,7 +4386,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 {
                     await InvokeListenerAsync(
                         static (listener, partitions, token) => listener.OnPartitionsLostAsync(partitions, token),
-                        listener, revoked, cancellationToken).ConfigureAwait(false);
+                        listener, revoked, cancellationToken, lost: true).ConfigureAwait(false);
                 }
                 else
                 {
@@ -4444,10 +4508,12 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         Func<IRebalanceListener, IEnumerable<TopicPartition>, CancellationToken, ValueTask> callback,
         IRebalanceListener listener,
         IEnumerable<TopicPartition> partitions,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool lost = false)
     {
         // Flows into the callback only; the async method restores the previous value on return.
         s_rebalanceCallbackOwner.Value = this;
+        s_isLostCallback.Value = lost;
         try
         {
             await callback(listener, partitions, cancellationToken).ConfigureAwait(false);
@@ -4486,24 +4552,34 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             return;
         }
 
-        // Mirror CommitAsync: with automatic offset storage, the commit proves the batch progress
-        // or the record in doubt.
-        if (_options.EnableAutoOffsetStore && TryGetDepartingBatchCheckpointUnderLock(partition, out long batchOffset))
+        if (TryGetUncommittedOffsetUnderLock(partition, out TopicPartitionOffset offset))
         {
-            _departingOffsets[partition] = new TopicPartitionOffset(partition.Topic, partition.Partition, batchOffset);
+            _departingOffsets[partition] = offset;
         }
-        else if (_options.EnableAutoOffsetStore && _inDoubtNextOffset >= 0 && _inDoubtPartition.Equals(partition))
+    }
+
+    /// <summary>
+    /// Gets the offset that <see cref="CommitAsync(CancellationToken)"/> would commit for the partition.
+    /// With automatic offset storage, the commit proves the batch progress or the record in doubt.
+    /// </summary>
+    private bool TryGetUncommittedOffsetUnderLock(TopicPartition partition, out TopicPartitionOffset offset)
+    {
+        if (_options.EnableAutoOffsetStore &&
+            (TryGetDepartingBatchCheckpointUnderLock(partition, out long nextOffset) ||
+             TryGetInDoubtOffsetUnderLock(partition, out nextOffset) ||
+             TryGetReturnedBatchOffsetUnderLock(partition, out nextOffset)))
         {
-            _departingOffsets[partition] = new TopicPartitionOffset(partition.Topic, partition.Partition, _inDoubtNextOffset);
+            offset = new TopicPartitionOffset(partition.Topic, partition.Partition, nextOffset);
+            return true;
         }
-        else if (_options.EnableAutoOffsetStore && TryGetReturnedBatchOffsetUnderLock(partition, out long returnedOffset))
-        {
-            _departingOffsets[partition] = new TopicPartitionOffset(partition.Topic, partition.Partition, returnedOffset);
-        }
-        else if (_storedOffsets.TryGetValue(partition, out TopicPartitionOffset stored))
-        {
-            _departingOffsets[partition] = stored;
-        }
+
+        return _storedOffsets.TryGetValue(partition, out offset);
+    }
+
+    private bool TryGetInDoubtOffsetUnderLock(TopicPartition partition, out long nextOffset)
+    {
+        nextOffset = _inDoubtNextOffset;
+        return nextOffset >= 0 && _inDoubtPartition.Equals(partition);
     }
 
     /// <summary>
@@ -4600,7 +4676,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             {
                 await InvokeListenerAsync(
                     static (listener, partitions, token) => listener.OnPartitionsLostAsync(partitions, token),
-                    listener, revoked, cancellationToken).ConfigureAwait(false);
+                    listener, revoked, cancellationToken, lost: true).ConfigureAwait(false);
             }
             else
             {
