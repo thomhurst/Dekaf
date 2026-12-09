@@ -92,6 +92,30 @@ public sealed class InMemoryCreateTopicsErrorTests
     }
 
     [Test]
+    public async Task RepeatedName_StillAppliesPlannedFaults()
+    {
+        var cluster = new InMemoryKafkaCluster();
+        await using var admin = new InMemoryAdminClient(cluster);
+        var unscoped = new InvalidOperationException("unscoped");
+        var scoped = new InvalidOperationException("orders");
+        cluster.FaultPlan.Fail(new KafkaFaultScope(KafkaFaultOperation.Admin), unscoped);
+
+        InvalidOperationException? first = await Assert.ThrowsAsync<InvalidOperationException>(() => admin.CreateTopicsAsync(
+            [new NewTopic { Name = "orders" }, new NewTopic { Name = "orders" }]).AsTask());
+        cluster.FaultPlan.Fail(new KafkaFaultScope(KafkaFaultOperation.Admin, topic: "orders"), scoped);
+        InvalidOperationException? second = await Assert.ThrowsAsync<InvalidOperationException>(() => admin.CreateTopicsAsync(
+            [new NewTopic { Name = "orders" }, new NewTopic { Name = "orders" }]).AsTask());
+        KafkaException? third = await Assert.ThrowsAsync<KafkaException>(() => admin.CreateTopicsAsync(
+            [new NewTopic { Name = "orders" }, new NewTopic { Name = "orders" }]).AsTask());
+        await admin.CreateTopicsAsync([new NewTopic { Name = "orders" }]);
+
+        await Assert.That(first).IsSameReferenceAs(unscoped);
+        await Assert.That(second).IsSameReferenceAs(scoped);
+        await Assert.That(third!.ErrorCode).IsEqualTo(ErrorCode.InvalidRequest);
+        await Assert.That(cluster.ListTopics()).IsEquivalentTo(["orders"]);
+    }
+
+    [Test]
     public async Task ExistingTopic_IsReportedBeforeOtherErrors()
     {
         var cluster = new InMemoryKafkaCluster();

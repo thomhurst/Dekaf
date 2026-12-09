@@ -111,15 +111,21 @@ public sealed partial class InMemoryAdminClient :
         KafkaException? failure = null;
         foreach (Protocol.Messages.CreateTopicData topic in topicList)
         {
-            if (duplicates?.Contains(topic.Name) == true)
+            bool duplicate = duplicates?.Contains(topic.Name) == true;
+
+            // The broker still receives a repeated name, so faults apply once per distinct name.
+            // A fault scope cannot name a blank topic, so a blank name matches only unscoped faults.
+            if (!duplicate || seen.Remove(topic.Name))
+            {
+                await ApplyAdminFaultAsync(
+                    cancellationToken,
+                    topic: string.IsNullOrWhiteSpace(topic.Name) ? null : topic.Name).ConfigureAwait(false);
+            }
+
+            if (duplicate)
             {
                 continue;
             }
-
-            // A fault scope cannot name a blank topic, so a blank name matches only unscoped faults.
-            await ApplyAdminFaultAsync(
-                cancellationToken,
-                topic: string.IsNullOrWhiteSpace(topic.Name) ? null : topic.Name).ConfigureAwait(false);
 
             ErrorCode error = _cluster.CreateTopicDetailed(topic, opts.ValidateOnly, createdByRequest);
             if (error != ErrorCode.None)
