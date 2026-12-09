@@ -357,17 +357,27 @@ public sealed partial class InMemoryAdminClient :
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(updates);
+        KeyValuePair<string, FeatureUpdate>[] updateList = updates.ToArray();
+        foreach (KeyValuePair<string, FeatureUpdate> update in updateList)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(update.Key);
+            ArgumentNullException.ThrowIfNull(update.Value);
+            if (!Enum.IsDefined(update.Value.UpgradeType))
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(updates),
+                    update.Value.UpgradeType,
+                    "Feature upgrade type is not defined.");
+            }
+        }
+
         UpdateFeaturesOptions opts = options ?? new UpdateFeaturesOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        KeyValuePair<string, FeatureUpdate>[] updateList = updates.ToArray();
         await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
 
-        if (!opts.ValidateOnly)
-        {
-            _cluster.UpdateFinalizedFeatures(updateList);
-        }
+        _cluster.UpdateFinalizedFeatures(updateList, _supportedFeatures, opts.ValidateOnly);
 
         return updateList.ToDictionary(
             static update => update.Key,
@@ -1284,12 +1294,12 @@ public sealed partial class InMemoryAdminClient :
             return;
         }
 
-        if (opts.ValidateOnly)
+        if (_cluster.AlterClientQuotas(materialized, opts.ValidateOnly) is { } rejection)
         {
-            return;
+            throw new KafkaException(
+                ErrorCode.InvalidRequest,
+                $"AlterClientQuotas failed for entity '{rejection.Entity}': {rejection.Reason}");
         }
-
-        _cluster.AlterClientQuotas(materialized);
     }
 
     public async ValueTask<IReadOnlyDictionary<int, IReadOnlyDictionary<string, LogDirDescription>>> DescribeLogDirsAsync(

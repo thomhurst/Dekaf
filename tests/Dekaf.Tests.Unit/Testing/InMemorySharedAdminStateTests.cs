@@ -65,7 +65,10 @@ public sealed class InMemorySharedAdminStateTests
     [Test]
     public async Task FinalizedFeatures_AreSharedByAdminClientsOfOneCluster()
     {
-        var cluster = new InMemoryKafkaCluster();
+        var cluster = new InMemoryKafkaCluster(new InMemoryKafkaClusterOptions
+        {
+            SupportedFeatures = new Dictionary<string, FeatureVersionRange> { [Feature] = new(7, 19) }
+        });
         var first = new InMemoryAdminClient(cluster);
         await using var second = new InMemoryAdminClient(cluster);
         await using var otherCluster = new InMemoryAdminClient(new InMemoryKafkaCluster());
@@ -92,14 +95,20 @@ public sealed class InMemorySharedAdminStateTests
     public async Task ConcurrentChangesFromTwoClients_AreAllKept()
     {
         const int ChangesPerClient = 100;
-        var cluster = new InMemoryKafkaCluster();
+        string[] names = ["first", "second"];
+        var cluster = new InMemoryKafkaCluster(new InMemoryKafkaClusterOptions
+        {
+            SupportedFeatures = names
+                .SelectMany(static name => Enumerable.Range(0, ChangesPerClient).Select(index => $"{name}-{index}"))
+                .ToDictionary(static feature => feature, static _ => new FeatureVersionRange(0, 1))
+        });
         await using var first = new InMemoryAdminClient(cluster);
         await using var second = new InMemoryAdminClient(cluster);
         using var start = new Barrier(2);
 
         await Task.WhenAll(
-            Task.Run(() => ChangeAsync(first, "first", ConsumerByteRate, detailed: false)),
-            Task.Run(() => ChangeAsync(second, "second", ProducerByteRate, detailed: true)));
+            Task.Run(() => ChangeAsync(first, names[0], ConsumerByteRate, detailed: false)),
+            Task.Run(() => ChangeAsync(second, names[1], ProducerByteRate, detailed: true)));
 
         IReadOnlyDictionary<ClientQuotaEntity, IReadOnlyDictionary<string, double>> quotas =
             await first.DescribeClientQuotasAsync(ClientQuotaFilter.All());

@@ -9,6 +9,7 @@ public sealed partial class InMemoryKafkaCluster
     internal IReadOnlyDictionary<ClientQuotaEntity, IReadOnlyDictionary<string, double>> DescribeClientQuotas(
         ClientQuotaFilter filter)
     {
+        ValidateClientQuotaFilter(filter);
         lock (_gate)
         {
             return _clientQuotas
@@ -19,31 +20,55 @@ public sealed partial class InMemoryKafkaCluster
         }
     }
 
-    internal void AlterClientQuotas(ReadOnlySpan<ClientQuotaAlteration> alterations)
+    /// <summary>
+    /// Applies each alteration whose entity and quotas are valid, and returns the first rejected one.
+    /// </summary>
+    internal (ClientQuotaEntity Entity, string Reason)? AlterClientQuotas(
+        ReadOnlySpan<ClientQuotaAlteration> alterations,
+        bool validateOnly)
     {
+        (ClientQuotaEntity Entity, string Reason)? firstRejection = null;
+        var alteredEntities = new HashSet<ClientQuotaEntity>();
         lock (_gate)
         {
             foreach (ClientQuotaAlteration alteration in alterations)
             {
-                ApplyClientQuotaAlterationUnderLock(alteration);
+                ClientQuotaEntity entity = NormalizeClientQuotaEntity(alteration.Entity);
+
+                // Kafka keeps the first alteration of a repeated entity, but reports the entity as rejected.
+                string? reason = alteredEntities.Add(entity)
+                    ? GetClientQuotaAlterationError(entity, alteration.Operations)
+                    : "The entity is altered more than once. Only its first alteration is considered.";
+                if (reason is not null)
+                {
+                    firstRejection ??= (entity, reason);
+                }
+                else if (!validateOnly)
+                {
+                    ApplyClientQuotaAlterationUnderLock(entity, alteration.Operations);
+                }
             }
         }
+
+        return firstRejection;
     }
 
-    private void ApplyClientQuotaAlterationUnderLock(ClientQuotaAlteration alteration)
+    private void ApplyClientQuotaAlterationUnderLock(
+        ClientQuotaEntity entity,
+        IReadOnlyList<ClientQuotaOperation> operations)
     {
-        if (!_clientQuotas.TryGetValue(alteration.Entity, out Dictionary<string, double>? quotas))
+        if (!_clientQuotas.TryGetValue(entity, out Dictionary<string, double>? quotas))
         {
-            if (alteration.Operations.All(operation => operation.Remove))
+            if (operations.All(operation => operation.Remove))
             {
                 return;
             }
 
             quotas = new Dictionary<string, double>(StringComparer.Ordinal);
-            _clientQuotas[CloneClientQuotaEntity(alteration.Entity)] = quotas;
+            _clientQuotas[entity] = quotas;
         }
 
-        foreach (ClientQuotaOperation operation in alteration.Operations)
+        foreach (ClientQuotaOperation operation in operations)
         {
             if (operation.Remove)
             {
@@ -57,7 +82,7 @@ public sealed partial class InMemoryKafkaCluster
 
         if (quotas.Count == 0)
         {
-            _clientQuotas.Remove(alteration.Entity);
+            _clientQuotas.Remove(entity);
         }
     }
 
@@ -79,7 +104,7 @@ public sealed partial class InMemoryKafkaCluster
             {
                 ClientQuotaMatchType.Exact => component.Name == filterComponent.Match,
                 ClientQuotaMatchType.Default => component.Name is null,
-                ClientQuotaMatchType.AnySpecified => component.Name is not null,
+                ClientQuotaMatchType.AnySpecified => true,
                 _ => false
             });
     }

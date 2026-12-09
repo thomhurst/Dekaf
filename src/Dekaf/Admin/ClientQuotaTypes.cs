@@ -42,7 +42,7 @@ public enum ClientQuotaMatchType : sbyte
     Default = 1,
 
     /// <summary>
-    /// Match any specified entity name for the entity type.
+    /// Match every entity that has the entity type, including the default entity.
     /// </summary>
     AnySpecified = 2
 }
@@ -135,7 +135,7 @@ public sealed class ClientQuotaFilterComponent
     }
 
     /// <summary>
-    /// Creates a match for any specified entity name.
+    /// Creates a match for every entity that has the entity type, including the default entity.
     /// </summary>
     public static ClientQuotaFilterComponent AnySpecified(ClientQuotaEntityType entityType)
     {
