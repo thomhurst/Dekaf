@@ -1309,6 +1309,7 @@ public sealed class InMemoryKafkaClusterTests
     public async Task Admin_AlterReplicaLogDirs_ReturnsSuccessPerReplica()
     {
         var cluster = new InMemoryKafkaCluster();
+        cluster.CreateTopic("events");
         var admin = new InMemoryAdminClient(cluster);
         var replica = new TopicPartitionReplica("events", 0, 0);
 
