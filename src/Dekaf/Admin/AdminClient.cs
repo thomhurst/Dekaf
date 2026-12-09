@@ -394,7 +394,8 @@ public sealed partial class AdminClient :
         // Materialize before retry to avoid re-enumeration of potentially lazy sequences
         var topicData = topics.Select(t => new CreateTopicData
         {
-            Name = t.Name,
+            // Kafka cannot read a null topic name: it drops the connection and the call times out.
+            Name = t.Name ?? throw new ArgumentNullException(nameof(topics), "A topic name must not be null."),
             NumPartitions = t.ReplicaAssignments is { Count: > 0 } ? -1 : t.NumPartitions,
             ReplicationFactor = t.ReplicaAssignments is { Count: > 0 } ? (short)-1 : t.ReplicationFactor,
             Assignments = t.ReplicaAssignments?.Select(a => new CreateTopicAssignment
