@@ -33,14 +33,15 @@ public interface IProducerInterceptor<TKey, TValue>
 
     /// <summary>
     /// Called when the broker acknowledges or rejects a message, or when the producer fails it
-    /// before that, for example in <see cref="IKafkaProducer{TKey, TValue}.PurgeAsync"/>.
+    /// before that, for example in <see cref="IKafkaProducer{TKey, TValue}.PurgeAsync"/> or when it is disposed.
     /// Messages sent with <c>FireAsync</c> are reported like those sent with <c>ProduceAsync</c>.
     /// </summary>
     /// <param name="metadata">The metadata of the acknowledged record.</param>
     /// <param name="exception">The exception if the produce failed, or null on success.</param>
     /// <remarks>
     /// <para>This method is called on a background thread, or on the thread that calls
-    /// <see cref="IKafkaProducer{TKey, TValue}.PurgeAsync"/> for a message that the purge fails.
+    /// <see cref="IKafkaProducer{TKey, TValue}.PurgeAsync"/> or disposes the producer, for a message
+    /// that the purge or the disposal fails.
     /// Implementations must be thread-safe.</para>
     /// <para>Exceptions thrown by this method are caught and logged.</para>
     /// </remarks>

@@ -1371,6 +1371,86 @@ public class RecordAccumulatorTests
     }
 
     [Test]
+    public async Task DisposeAsync_QueuedAndOpenBatch_ReportsEachOnceOutsidePartitionLock()
+    {
+        var accumulator = new RecordAccumulator(new ProducerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            ClientId = "test-producer",
+            BufferMemory = ulong.MaxValue,
+            BatchSize = 1000,
+            LingerMs = 60_000
+        });
+        AccumulatorTestHelpers.KeepBatchesOpenDespiteAppLimitedBypass(accumulator);
+        await using var pool = new ValueTaskSourcePool<RecordMetadata>();
+        var topicPartition = new TopicPartition("test-topic", 0);
+        var acknowledged = new List<(TopicPartition Partition, long Offset, int Count, Exception? Exception)>();
+        var lockHeldInUserCode = new List<bool>();
+
+        async Task<Task<RecordMetadata>> AppendAwaitedAndFiredAsync()
+        {
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+            Task<RecordMetadata> task = completion.Task.AsTask();
+            await AppendAsync(completion, callback: null);
+            await AppendAsync(
+                completionSource: null,
+                (_, _) => lockHeldInUserCode.Add(IsPartitionLockHeld(accumulator, topicPartition)));
+            return task;
+        }
+
+        async Task AppendAsync(
+            PooledValueTaskSource<RecordMetadata>? completionSource,
+            Action<RecordMetadata, Exception?>? callback)
+        {
+            await Assert.That(await accumulator.AppendAsync(
+                topicPartition.Topic,
+                topicPartition.Partition,
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                PooledMemory.Null,
+                PooledMemory.Null,
+                headers: null,
+                headerCount: 0,
+                completionSource,
+                callback,
+                CancellationToken.None)).IsTrue();
+        }
+
+        Task<RecordMetadata> queued = await AppendAwaitedAndFiredAsync();
+        // A flush seals the batch, then waits for a sender that does not exist here.
+        using (var flushCts = new CancellationTokenSource())
+        {
+            Task flush = accumulator.FlushAsync(flushCts.Token).AsTask();
+            await WaitUntilAsync(
+                () => GetCurrentPartitionBatchOrDefault(accumulator, topicPartition) is null,
+                TimeSpan.FromSeconds(5));
+            await flushCts.CancelAsync();
+            await Assert.ThrowsAsync<OperationCanceledException>(async () => await flush);
+        }
+
+        Task<RecordMetadata> open = await AppendAwaitedAndFiredAsync();
+
+        // A close that runs out of time leaves the open batch unsealed.
+        await Assert.ThrowsAsync<OperationCanceledException>(async () =>
+            await accumulator.CloseAsync(new CancellationToken(canceled: true)));
+        await Assert.That(GetCurrentPartitionBatchOrDefault(accumulator, topicPartition)).IsNotNull();
+
+        accumulator.OnRecordsFailed = (partition, offset, _, count, exception) =>
+        {
+            lockHeldInUserCode.Add(IsPartitionLockHeld(accumulator, topicPartition));
+            acknowledged.Add((partition, offset, count, exception));
+        };
+        await accumulator.DisposeAsync();
+
+        ObjectDisposedException? queuedException = await Assert.ThrowsAsync<ObjectDisposedException>(async () => await queued);
+        ObjectDisposedException? openException = await Assert.ThrowsAsync<ObjectDisposedException>(async () => await open);
+        await Assert.That(acknowledged).IsEquivalentTo(
+            [(topicPartition, -1L, 2, (Exception?)queuedException), (topicPartition, -1L, 2, (Exception?)openException)]);
+        // Two delivery handlers and two reports.
+        await Assert.That(lockHeldInUserCode).IsEquivalentTo([false, false, false, false]);
+        await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task DisposeAsync_CompleteFailure_ReleasesReservedMemory()
     {
         ProducerOptions options = CreateTestOptions();
@@ -5228,6 +5308,12 @@ public class RecordAccumulatorTests
         }
 
         return parameters[1]!;
+    }
+
+    private static bool IsPartitionLockHeld(RecordAccumulator accumulator, TopicPartition topicPartition)
+    {
+        object partitionDeque = GetPartitionDeque(accumulator, topicPartition);
+        return ((SpinLock)partitionDeque.GetType().GetField("Lock")!.GetValue(partitionDeque)!).IsHeld;
     }
 
     private static bool IsAppendInProgress(RecordAccumulator accumulator, TopicPartition topicPartition)
