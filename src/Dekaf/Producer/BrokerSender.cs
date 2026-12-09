@@ -5700,7 +5700,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         continue;
                     }
 
-                    _accumulator.ReleaseBatchMemory(batch);
+                    // Bytes only: MaxBufferedRecords slots stay held until delivery or failure.
+                    _accumulator.ReleaseBatchBytesAfterWrite(batch);
                     batch.AwaitingResponse = true;
                     // EncodedSize is unavailable for some synthetic/test batches. DataSize
                     // is a conservative fallback and deliberately overestimates compression.

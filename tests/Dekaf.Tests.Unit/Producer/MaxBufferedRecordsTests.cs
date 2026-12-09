@@ -188,6 +188,36 @@ public sealed class MaxBufferedRecordsTests
     }
 
     [Test]
+    public async Task BytesReleasedAfterSocketWrite_KeepRecordsCounted_UntilTheBatchIsDelivered()
+    {
+        await using var accumulator = new RecordAccumulator(CreateOptions(maxBufferedRecords: 1));
+
+        await Assert.That(await AppendAsync(accumulator, partition: 0)).IsTrue();
+        ValueTask<bool> waiting = AppendAsync(accumulator, partition: 1);
+        await Assert.That(waiting.IsCompleted).IsFalse();
+
+        await AccumulatorTestHelpers.SealAllAsync(accumulator);
+        await Assert.That(accumulator.TryDrainBatch(new TopicPartition(Topic, 0), out ReadyBatch? batch)).IsTrue();
+
+        // The pipelined send releases the bytes once the request is on the socket, and again
+        // on a retry's write; the record may still be retried or lost, so its slot stays held.
+        accumulator.ReleaseBatchBytesAfterWrite(batch!);
+        accumulator.ReleaseBatchBytesAfterWrite(batch!);
+        await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(1);
+        await Assert.That(waiting.IsCompleted).IsFalse();
+
+        // Delivery releases the slot exactly once.
+        CompleteAndReturn(accumulator, batch!);
+        await Assert.That(await waiting.AsTask().WaitAsync(TimeSpan.FromSeconds(10))).IsTrue();
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(1);
+
+        await CompleteBatchesAsync(accumulator, partitions: [1]);
+        await Assert.That(accumulator.BufferedRecords).IsEqualTo(0);
+        await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task RecordFailingBeforeAppend_ReleasesItsRecord()
     {
         await using var accumulator = new RecordAccumulator(CreateOptions(maxBufferedRecords: 1));

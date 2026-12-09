@@ -8816,6 +8816,13 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     {
         if (!batch.TryBeginMemoryRelease(out int dataSize, out int recordCount))
         {
+            // MaxBufferedRecords: a batch whose bytes were released after its TCP write still
+            // holds its record slots until delivery or failure (one field read when unset).
+            if (_maxBufferedRecords != 0)
+            {
+                ReleaseHeldBatchRecords(batch);
+            }
+
             return;
         }
 
@@ -8826,6 +8833,70 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         finally
         {
             batch.CompleteMemoryRelease();
+        }
+    }
+
+    /// <summary>
+    /// Releases a batch's BufferMemory bytes once its request is written to the socket, before
+    /// the broker responds. Its <see cref="ProducerOptions.MaxBufferedRecords"/> slots stay held
+    /// until <see cref="ReleaseBatchMemory"/> runs at delivery or failure, because the records can
+    /// still be retried or lost. Without a record limit this is <see cref="ReleaseBatchMemory"/>.
+    /// </summary>
+    internal void ReleaseBatchBytesAfterWrite(ReadyBatch batch)
+    {
+        if (_maxBufferedRecords == 0)
+        {
+            ReleaseBatchMemory(batch);
+            return;
+        }
+
+        if (!batch.TryBeginMemoryRelease(out int dataSize, out _))
+        {
+            return;
+        }
+
+        try
+        {
+            ReleaseMemory(dataSize);
+        }
+        finally
+        {
+            batch.CompleteByteReleaseHoldingRecords();
+        }
+    }
+
+    /// <summary>
+    /// Releases the record slots of a batch whose bytes <see cref="ReleaseBatchBytesAfterWrite"/>
+    /// already released, exactly once. When that byte release is still running on another
+    /// thread, waits for it so the slots are not skipped. Terminal paths only, and only while
+    /// <see cref="ProducerOptions.MaxBufferedRecords"/> is set.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void ReleaseHeldBatchRecords(ReadyBatch batch)
+    {
+        var spinWait = new SpinWait();
+        while (true)
+        {
+            if (batch.TryBeginHeldRecordRelease(out int recordCount))
+            {
+                try
+                {
+                    ReleaseMemoryAndRecords(0, recordCount);
+                }
+                finally
+                {
+                    batch.CompleteMemoryRelease();
+                }
+
+                return;
+            }
+
+            if (!batch.IsMemoryReleaseInProgress)
+            {
+                return;
+            }
+
+            spinWait.SpinOnce();
         }
     }
 
@@ -14647,6 +14718,8 @@ internal sealed class ReadyBatch
     private const int MemoryReleasePending = 0;
     private const int MemoryReleaseInProgress = 1;
     private const int MemoryReleaseComplete = 2;
+    // Bytes released after the TCP write; MaxBufferedRecords slots held until delivery or failure.
+    private const int MemoryReleaseBytesOnly = 3;
 
     /// <summary>
     /// Atomically marks memory as already released. Used by tests and batches whose memory
@@ -14687,6 +14760,36 @@ internal sealed class ReadyBatch
     {
         Volatile.Write(ref _memoryReleased, MemoryReleaseComplete);
     }
+
+    /// <summary>
+    /// Ends a byte-only release begun by <see cref="TryBeginMemoryRelease"/>: the batch's
+    /// MaxBufferedRecords slots stay held for <see cref="TryBeginHeldRecordRelease"/>.
+    /// </summary>
+    internal void CompleteByteReleaseHoldingRecords()
+    {
+        Volatile.Write(ref _memoryReleased, MemoryReleaseBytesOnly);
+    }
+
+    /// <summary>
+    /// Claims, exactly once, the record slots that a byte-only release left held. Pool reset
+    /// waits for the claim's <see cref="CompleteMemoryRelease"/>, as for a full release.
+    /// </summary>
+    internal bool TryBeginHeldRecordRelease(out int recordCount)
+    {
+        if (Interlocked.CompareExchange(
+                ref _memoryReleased,
+                MemoryReleaseInProgress,
+                MemoryReleaseBytesOnly) != MemoryReleaseBytesOnly)
+        {
+            recordCount = 0;
+            return false;
+        }
+
+        recordCount = _recordCount;
+        return true;
+    }
+
+    internal bool IsMemoryReleaseInProgress => Volatile.Read(ref _memoryReleased) == MemoryReleaseInProgress;
 
     internal void WaitForMemoryReleaseIfStarted()
     {
