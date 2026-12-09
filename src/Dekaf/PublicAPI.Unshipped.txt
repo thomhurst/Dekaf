@@ -357,3 +357,6 @@ Dekaf.ProducerBuilder<TKey, TValue>.WithMaxRecordsPerBatch(int maxRecordsPerBatc
 Dekaf.Producer.ProducerOptions.ResponseTimeoutMs.get -> int?
 Dekaf.Producer.ProducerOptions.ResponseTimeoutMs.init -> void
 Dekaf.ProducerBuilder<TKey, TValue>.WithResponseTimeout(System.TimeSpan timeout) -> Dekaf.ProducerBuilder<TKey, TValue>!
+Dekaf.Producer.ProducerOptions.MaxBufferedRecords.get -> int
+Dekaf.Producer.ProducerOptions.MaxBufferedRecords.init -> void
+Dekaf.ProducerBuilder<TKey, TValue>.WithMaxBufferedRecords(int maxBufferedRecords) -> Dekaf.ProducerBuilder<TKey, TValue>!

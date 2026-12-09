@@ -43,7 +43,7 @@ public class IncrementalBatchBufferTests
             .IsLessThanOrEqualTo(IncrementalBatchBuffer.MaximumChunkSize);
 
         incremental.Complete()!.CompleteSend(0, DateTimeOffset.UnixEpoch);
-        full.FailCompleteFailure(new InvalidOperationException("test cleanup"));
+        full.FailCompleteFailure(new InvalidOperationException("test cleanup"), out _);
     }
 
     [Test]

@@ -573,6 +573,7 @@ public class DependencyInjectionTests
             ["Aspire:Confluent:Kafka:Producer:Config:BatchSize"] = "65536",
             ["Aspire:Confluent:Kafka:Producer:Config:BatchNumMessages"] = "200",
             ["Aspire:Confluent:Kafka:Producer:Config:QueueBufferingMaxKbytes"] = "2048",
+            ["Aspire:Confluent:Kafka:Producer:Config:QueueBufferingMaxMessages"] = "5000",
             ["Aspire:Confluent:Kafka:Producer:Config:MessageTimeoutMs"] = "45000",
             ["Aspire:Confluent:Kafka:Producer:Config:RequestTimeoutMs"] = "30000",
             ["Aspire:Confluent:Kafka:Producer:Config:SocketTimeoutMs"] = "10000",
@@ -609,6 +610,7 @@ public class DependencyInjectionTests
         await Assert.That(options.BatchSize).IsEqualTo(65536);
         await Assert.That(options.MaxRecordsPerBatch).IsEqualTo(200);
         await Assert.That(options.BufferMemory).IsEqualTo(2UL * 1024 * 1024);
+        await Assert.That(options.MaxBufferedRecords).IsEqualTo(5000);
         await Assert.That(options.DeliveryTimeoutMs).IsEqualTo(45000);
         await Assert.That(options.RequestTimeoutMs).IsEqualTo(30000);
         await Assert.That(options.ResponseTimeoutMs).IsEqualTo(10000);
@@ -1251,6 +1253,62 @@ public class DependencyInjectionTests
         ProducerOptions options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
 
         await Assert.That(options.MaxRecordsPerBatch).IsEqualTo(150);
+    }
+
+    [Test]
+    public async Task AddProducer_WithTypedOptions_KeepsMaxBufferedRecords()
+    {
+        var services = new ServiceCollection();
+        services.AddDekaf(builder => builder.AddProducer<string, string>(new ProducerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            MaxBufferedRecords = 1500
+        }));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
+
+        await Assert.That(options.MaxBufferedRecords).IsEqualTo(1500);
+    }
+
+    [Test]
+    [Arguments("0", 0)]
+    [Arguments("2500", 2500)]
+    public async Task AddProducerFromConfluentConfig_TranslatesQueueBufferingMaxMessages(string value, int expected)
+    {
+        var services = new ServiceCollection();
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
+        {
+            ["Confluent:BootstrapServers"] = "broker1:9092",
+            ["Confluent:QueueBufferingMaxMessages"] = value
+        });
+
+        services.AddDekaf(builder => builder.AddProducerFromConfluentConfig<string, string>(
+            configuration.GetSection("Confluent")));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
+
+        await Assert.That(options.MaxBufferedRecords).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task AddProducerFromConfluentConfig_NegativeQueueBufferingMaxMessages_Throws()
+    {
+        var services = new ServiceCollection();
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
+        {
+            ["Confluent:BootstrapServers"] = "broker1:9092",
+            ["Confluent:QueueBufferingMaxMessages"] = "-1"
+        });
+
+        await Assert.That(async () =>
+        {
+            services.AddDekaf(builder => builder.AddProducerFromConfluentConfig<string, string>(
+                configuration.GetSection("Confluent")));
+            await using ServiceProvider provider = services.BuildServiceProvider();
+            provider.GetRequiredService<IKafkaProducer<string, string>>();
+        }).Throws<ArgumentOutOfRangeException>();
     }
 
     [Test]
@@ -2555,6 +2613,7 @@ public class DependencyInjectionTests
             ["Kafka:Producers:Orders:BatchSize"] = "65536",
             ["Kafka:Producers:Orders:MaxRecordsPerBatch"] = "250",
             ["Kafka:Producers:Orders:BufferMemory"] = "1048576",
+            ["Kafka:Producers:Orders:MaxBufferedRecords"] = "750",
             ["Kafka:Producers:Orders:MaxInFlightRequestsPerConnection"] = "2",
             ["Kafka:Producers:Orders:Retries"] = "7",
             ["Kafka:Producers:Orders:RetryBackoffMs"] = "25",
@@ -2617,6 +2676,7 @@ public class DependencyInjectionTests
         await Assert.That(options.BatchSize).IsEqualTo(65536);
         await Assert.That(options.MaxRecordsPerBatch).IsEqualTo(250);
         await Assert.That(options.BufferMemory).IsEqualTo(1048576UL);
+        await Assert.That(options.MaxBufferedRecords).IsEqualTo(750);
         await Assert.That(options.IsAutoTuned).IsFalse();
         await Assert.That(options.MaxInFlightRequestsPerConnection).IsEqualTo(2);
         await Assert.That(options.Retries).IsEqualTo(7);
@@ -2850,6 +2910,42 @@ public class DependencyInjectionTests
         {
             ["Kafka:BootstrapServers"] = "broker1:9092",
             ["Kafka:MaxRecordsPerBatch"] = "-1"
+        });
+
+        await Assert.That(async () =>
+        {
+            services.AddDekaf(builder => builder.AddProducer<string, string>(configuration.GetSection("Kafka")));
+            await using ServiceProvider provider = services.BuildServiceProvider();
+            provider.GetRequiredService<IKafkaProducer<string, string>>();
+        }).Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
+    public async Task AddProducer_WithConfigurationSection_ZeroMaxBufferedRecords_MeansNoLimit()
+    {
+        var services = new ServiceCollection();
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
+        {
+            ["Kafka:BootstrapServers"] = "broker1:9092",
+            ["Kafka:MaxBufferedRecords"] = "0"
+        });
+
+        services.AddDekaf(builder => builder.AddProducer<string, string>(configuration.GetSection("Kafka")));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
+
+        await Assert.That(options.MaxBufferedRecords).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task AddProducer_WithConfigurationSection_NegativeMaxBufferedRecords_Throws()
+    {
+        var services = new ServiceCollection();
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
+        {
+            ["Kafka:BootstrapServers"] = "broker1:9092",
+            ["Kafka:MaxBufferedRecords"] = "-1"
         });
 
         await Assert.That(async () =>

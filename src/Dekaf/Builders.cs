@@ -31,6 +31,7 @@ public sealed class ProducerBuilder<TKey, TValue>
     private int _batchSize = 1048576;
     private int _maxRecordsPerBatch;
     private BufferMemoryAllocationStrategy _bufferMemoryAllocationStrategy;
+    private int _maxBufferedRecords;
     private string? _transactionalId;
     private bool _inlineTransactionCompletions = true;
     private int? _transactionTimeoutMs;
@@ -209,6 +210,25 @@ public sealed class ProducerBuilder<TKey, TValue>
     public ProducerBuilder<TKey, TValue> WithBufferMemory(ulong bufferMemory)
     {
         _bufferMemory = bufferMemory;
+        return this;
+    }
+
+    /// <summary>
+    /// Limits how many records the producer buffers (appended and not yet delivered or failed),
+    /// next to the byte limit of <see cref="WithBufferMemory"/>. By default there is no
+    /// record-count limit. See <see cref="ProducerOptions.MaxBufferedRecords"/>.
+    /// </summary>
+    /// <param name="maxBufferedRecords">The maximum number of buffered records. Must be at least 1.</param>
+    /// <remarks>
+    /// When the limit is reached, <see cref="KafkaProducer{TKey,TValue}.ProduceAsync(ProducerMessage{TKey,TValue}, CancellationToken)"/>
+    /// and <see cref="KafkaProducer{TKey,TValue}.FireAsync(ProducerMessage{TKey,TValue})"/> wait until
+    /// a record is delivered or fails, or until <see cref="ProducerOptions.MaxBlockMs"/> expires.
+    /// Equivalent to librdkafka's <c>queue.buffering.max.messages</c>.
+    /// </remarks>
+    public ProducerBuilder<TKey, TValue> WithMaxBufferedRecords(int maxBufferedRecords)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxBufferedRecords, 1);
+        _maxBufferedRecords = maxBufferedRecords;
         return this;
     }
 
@@ -1758,6 +1778,7 @@ public sealed class ProducerBuilder<TKey, TValue>
             BufferMemory = _bufferMemory ?? memoryBudget.PreviewProducerLimit(),
             BufferMemoryAllocationStrategy = _bufferMemoryAllocationStrategy,
             IsAutoTuned = _bufferMemory is null,
+            MaxBufferedRecords = _maxBufferedRecords,
             MaxInFlightRequestsPerConnection = maxInFlightRequestsPerConnection,
             Retries = _retries,
             RetryBackoffMs = _retryBackoffMs,

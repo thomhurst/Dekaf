@@ -321,6 +321,26 @@ public sealed class ProducerOptions
     }
 
     /// <summary>
+    /// Maximum number of records the producer buffers, or 0 (the default) for no record-count limit.
+    /// A record counts from the moment it is appended until its batch is delivered or fails.
+    /// When this many records are buffered,
+    /// <see cref="KafkaProducer{TKey,TValue}.FireAsync(ProducerMessage{TKey,TValue})"/> and
+    /// <see cref="KafkaProducer{TKey,TValue}.ProduceAsync(ProducerMessage{TKey,TValue}, CancellationToken)"/>
+    /// wait exactly as when <see cref="BufferMemory"/> is full (bounded by <see cref="MaxBlockMs"/>).
+    /// Use it to bound how many records are lost or resent if the process stops, independent of
+    /// record size. Equivalent to librdkafka's <c>queue.buffering.max.messages</c>.
+    /// </summary>
+    public int MaxBufferedRecords
+    {
+        get;
+        init
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            field = value;
+        }
+    }
+
+    /// <summary>
     /// Controls whether each partition batch reserves its full arena immediately or grows
     /// from pooled chunks as records are appended. Default is <see cref="BufferMemoryAllocationStrategy.Full"/>.
     /// </summary>

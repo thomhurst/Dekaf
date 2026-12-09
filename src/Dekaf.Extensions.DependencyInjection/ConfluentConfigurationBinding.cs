@@ -76,6 +76,7 @@ internal static class ConfluentConfigurationBinding
         "MessageTimeoutMs",
         "Partitioner",
         "QueueBufferingMaxKbytes",
+        "QueueBufferingMaxMessages",
         "RequestTimeoutMs",
         "SocketTimeoutMs",
         "TopicMetadataPropagationMaxMs",
@@ -138,6 +139,16 @@ internal static class ConfluentConfigurationBinding
         {
             ArgumentOutOfRangeException.ThrowIfNegative(bufferMemoryKbytes);
             builder.WithBufferMemory(checked((ulong)bufferMemoryKbytes * 1024));
+        }
+
+        if (TryGet(configuration, "QueueBufferingMaxMessages", out int maxBufferedRecords))
+        {
+            // librdkafka treats 0 as no record-count limit, which is also Dekaf's default.
+            ArgumentOutOfRangeException.ThrowIfNegative(maxBufferedRecords);
+            if (maxBufferedRecords > 0)
+            {
+                builder.WithMaxBufferedRecords(maxBufferedRecords);
+            }
         }
 
         if (TryGet(configuration, "MaxInFlight", out int maxInFlight))

@@ -86,6 +86,7 @@ Configuration is applied before the optional fluent callback, so fluent calls ca
 | `WithMaxRecordsPerBatch(...)` | `MaxRecordsPerBatch` | Records; omit for no record-count limit |
 | `WithMaxRequestSize(...)` | `MaxRequestSize` | Bytes; Kafka `max.request.size`, default 1048576 |
 | `WithBufferMemory(...)` | `BufferMemory` | Bytes; omit to keep auto-tuning |
+| `WithMaxBufferedRecords(...)` | `MaxBufferedRecords` | Records; omit for no record-count limit |
 | `WithBufferMemoryAllocationStrategy(...)` | `BufferMemoryAllocationStrategy` | `Full` or `Incremental` |
 | `WithMaxBlock(...)` | `MaxBlockMs` | Milliseconds |
 | `WithTopicMetadataPropagationTimeout(...)` | `TopicMetadataPropagationTimeoutMs` | Milliseconds; `0` fails on the first missing-topic answer; omit to wait up to `MaxBlockMs` |
@@ -580,6 +581,18 @@ Maximum memory the producer uses for buffering unsent messages:
 
 Default: auto-tuned from the [memory budget](./memory-budget.md) of the root client that created the producer, or from the process-wide budget if there is no root client. When the buffer is full, `ProduceAsync` and `FireAsync` wait for space for up to the `WithMaxBlock` duration. Increase if profiling shows significant time in backpressure waits; decrease in memory-constrained environments.
 
+### WithMaxBufferedRecords
+
+Maximum number of records the producer buffers, like librdkafka's `queue.buffering.max.messages`. By default there is no record-count limit, only the byte limit of `WithBufferMemory`:
+
+```csharp
+.WithMaxBufferedRecords(100_000)
+```
+
+A record counts from the moment it is appended until its batch is delivered or fails. When the limit is reached, `ProduceAsync` and `FireAsync` wait exactly as when `BufferMemory` is full: for up to the `WithMaxBlock` duration, and in order with other waiting produce calls. `ProduceAsync` with a cancellation token stops waiting when it is cancelled before the record is appended; `FireAsync` has no cancellation token. Use it to bound how many records are lost or resent if the process stops, independent of record size.
+
+The builder accepts values of 1 or more. In `ProducerOptions` and in a configuration section, `MaxBufferedRecords` of 0 means no limit.
+
 ### WithBufferMemoryAllocationStrategy
 
 Controls when each partition batch allocates its record storage:
@@ -689,6 +702,7 @@ Enable logging:
 | `WithAdaptiveConnections` | enabled (max 3, or `ConnectionsPerBroker` when higher) | Auto-scale connections under load |
 | `WithoutAdaptiveConnections` | - | Disable adaptive scaling |
 | `WithBufferMemory` | auto-tuned | Max buffer for unsent messages; see [Memory Budget](./memory-budget.md) |
+| `WithMaxBufferedRecords` | no limit | Max records buffered until delivered or failed |
 | `WithBufferMemoryAllocationStrategy` | Full | Full arena or pooled incremental chunks |
 | `WithDeliveryLatencyTarget` | 10ms | Per-broker delivery latency target (append to ack, linger counts against it); `TimeSpan.Zero` disables |
 | `WithMaxBlock` | 60000ms | Max time produce calls wait for metadata or buffer space |
