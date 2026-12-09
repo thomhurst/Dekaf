@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
@@ -909,6 +910,15 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     // root cause of the PRODUCE framing-guard failures in issue #1570.
     private readonly ConcurrentQueue<(ReadyBatch Batch, int Generation)> _sendFailedRetries = new();
 
+    // The most recent failure to reach this broker: a connection setup that failed, or a
+    // connection lost with a request on it (not a request timeout on a live connection).
+    // Cleared once a connection is set up or
+    // a response arrives. A delivery timeout carries it as its inner exception, so a caller can
+    // tell "the broker could not be reached" from "the broker was slow" (#4800). Written from
+    // send paths that may overlap, so reads and writes are volatile; only failure and recovery
+    // paths touch it.
+    private Exception? _lastTransportFailure;
+
     // Partitions whose batch SendCoalescedAsync failed permanently off the send loop. Only the
     // send loop may read carry-over, so it decides whether each mute can lift: a retry of the
     // partition still queued in carry-over keeps it (UnmuteUnlessRetryQueued). Error path only.
@@ -1138,6 +1148,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     internal int CurrentConnectionCount => Volatile.Read(ref _connectionCount);
     internal int InFlightRequestCount => Volatile.Read(ref _totalPendingResponseCount);
     internal long InFlightBytes => Interlocked.Read(ref _totalPendingResponseBytes);
+    internal Exception? LastTransportFailure => Volatile.Read(ref _lastTransportFailure);
 
     // Per-broker unacked-byte admission budget (owned by the accumulator, shared with the
     // producer's admission gate). This send loop is the single writer of its drain-rate
@@ -2951,11 +2962,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 LogDeliveryTimeoutExceeded(_brokerId, batch.TopicPartition.Topic, batch.TopicPartition.Partition);
                 UnmuteUnlessRetryQueued(batch.TopicPartition, carryOver);
                 TimeSpan elapsed = Stopwatch.GetElapsedTime(batch.StopwatchCreatedTicks);
-                var configured = TimeSpan.FromMilliseconds(_options.DeliveryTimeoutMs);
-                FailAndCleanupBatch(batch, new KafkaTimeoutException(
-                    TimeoutKind.Delivery,
+                FailAndCleanupBatch(batch, CreateDeliveryTimeoutException(
                     elapsed,
-                    configured,
                     $"Delivery timeout exceeded for {batch.TopicPartition.Topic}-{batch.TopicPartition.Partition} during retry coalesce"));
                 return;
             }
@@ -4318,6 +4326,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         }
                         // The batches below are retried, so this is recoverable: warn, not error.
                         LogResponseFailedRetrying(ex, _brokerId);
+                        RecordTransportFailure(ex, duringConnectionSetup: false);
                         _pinnedConnections[connIdx] = null; // Invalidate only the affected connection
 
                         for (int j = 0; j < count; j++)
@@ -4351,6 +4360,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
                     ProduceResponse response = task.GetResult();
                     responseToReturn = response;
+                    ClearTransportFailure();
                     ObserveBrokerThrottleFallback(response.ThrottleTimeMs);
                     bool allPartitionsSucceeded = true;
                     bool anyPartitionSucceeded = false;
@@ -4868,11 +4878,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         {
                             UnmuteUnlessRetryQueued(batch.TopicPartition, carryOver);
                             TimeSpan elapsed = Stopwatch.GetElapsedTime(batch.StopwatchCreatedTicks);
-                            var configured = TimeSpan.FromMilliseconds(_options.DeliveryTimeoutMs);
                             try
                             {
-                                FailAndCleanupBatch(batch, new KafkaTimeoutException(
-                                    TimeoutKind.Delivery, elapsed, configured,
+                                FailAndCleanupBatch(batch, CreateDeliveryTimeoutException(
+                                    elapsed,
                                     $"Delivery timeout exceeded while awaiting response for {batch.TopicPartition}"));
                             }
                             catch (Exception cleanupEx)
@@ -5110,11 +5119,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             LogDeliveryTimeoutExceeded(_brokerId, batch.TopicPartition.Topic, batch.TopicPartition.Partition);
             UnmuteUnlessRetryQueued(batch.TopicPartition, carryOver);
             TimeSpan elapsed = Stopwatch.GetElapsedTime(batch.StopwatchCreatedTicks);
-            var configured = TimeSpan.FromMilliseconds(_options.DeliveryTimeoutMs);
-            var ex = new KafkaTimeoutException(
-                TimeoutKind.Delivery,
+            KafkaTimeoutException ex = CreateDeliveryTimeoutException(
                 elapsed,
-                configured,
                 $"Delivery timeout exceeded for {batch.TopicPartition.Topic}-{batch.TopicPartition.Partition}" +
                 (errorCode != ErrorCode.None ? $" (last error: {errorCode})" : ""));
             FailAndCleanupBatch(batch, ex);
@@ -5406,6 +5412,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         bool pendingResponseAdded = false;
         Guid[]? topicIds = null;
         var responseTask = default(PipelinedResponse<ProduceResponse>);
+        // Whether this send got a connection: a failure before that is a connection setup
+        // failure, a failure after it happened on a live connection (#4800).
+        bool connectionAcquired = false;
         try
         {
             // Assign sequences at send time (Java Kafka Sender pattern).
@@ -5536,6 +5545,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             using KafkaConnectionLease connectionLease = await GetConnectionLeaseAtIndexAsync(connectionIndex, cancellationToken)
                 .ConfigureAwait(false);
             IKafkaConnection connection = connectionLease.Connection;
+            connectionAcquired = true;
 
             count = CompactCurrentBatches(batches, generations, count);
             if (count == 0)
@@ -5892,6 +5902,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 LogResponseFailedRetrying(ex, _brokerId);
             }
 
+            RecordTransportFailure(ex, duringConnectionSetup: !connectionAcquired);
+
             for (int i = 0; i < count; i++)
             {
                 ReadyBatch batch = batches[i];
@@ -5921,11 +5933,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     {
                         DeferUnmuteUnlessRetryQueued(batch.TopicPartition);
                         TimeSpan elapsed = Stopwatch.GetElapsedTime(batch.StopwatchCreatedTicks);
-                        var configured = TimeSpan.FromMilliseconds(_options.DeliveryTimeoutMs);
-                        FailAndCleanupBatch(batch, new KafkaTimeoutException(
-                            TimeoutKind.Delivery,
+                        FailAndCleanupBatch(batch, CreateDeliveryTimeoutException(
                             elapsed,
-                            configured,
                             $"Delivery timeout exceeded for {batch.TopicPartition}"));
                     }
                     else
@@ -6076,6 +6085,81 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         }
 
         return exception.IsTlsHandshakeFailure;
+    }
+
+    /// <summary>
+    /// Remembers why the last attempt had no usable connection to this broker: the connection
+    /// setup failed (refused, DNS, setup timeout) or an established connection was lost (reset,
+    /// closed by the peer). A request timeout on a live connection is not recorded: the broker
+    /// was reached and was slow, which a delivery timeout without an inner exception already
+    /// says. A connection setup that is only still running does not replace a failure that
+    /// preceded it, which says more.
+    /// </summary>
+    private void RecordTransportFailure(Exception failure, bool duringConnectionSetup)
+    {
+        if (!IsConnectionFailure(failure, duringConnectionSetup)
+            || (failure is ConnectionNotReadyException && Volatile.Read(ref _lastTransportFailure) is not null))
+        {
+            return;
+        }
+
+        Volatile.Write(ref _lastTransportFailure, failure);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="failure"/> means the attempt had no usable connection. Typed here
+    /// rather than derived from the retry classifier, which answers a different question.
+    /// </summary>
+    internal static bool IsConnectionFailure(Exception failure, bool duringConnectionSetup)
+    {
+        return failure switch
+        {
+            // Only the connection setup raises these; a setup timeout is a TimeoutException too.
+            ConnectionNotReadyException or ConnectionSetupExhaustedException or DnsResolutionException
+                or TimeoutException => duringConnectionSetup,
+            // The connection pool raises setup timeouts as RequestTimedOut. On a live connection
+            // the same code is a request or receive timeout: the broker was reached.
+            KafkaException { ErrorCode: ErrorCode.RequestTimedOut } => duringConnectionSetup,
+            // A credential service that cannot supply a token or credentials right now fails
+            // the setup too. Permanent authentication failures say so on their own.
+            AuthenticationException { IsRetriable: true } => duringConnectionSetup,
+            // Refused, reset or closed connections, before or after setup.
+            SocketException or IOException or ConnectionClosedBeforeSendException => true,
+            KafkaException { ErrorCode: ErrorCode.NetworkException } => true,
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    /// The broker answered or accepted a connection, so an earlier transport failure no longer
+    /// explains a delivery timeout. Writes only when a failure is recorded.
+    /// </summary>
+    private void ClearTransportFailure()
+    {
+        if (Volatile.Read(ref _lastTransportFailure) is not null)
+        {
+            Volatile.Write(ref _lastTransportFailure, null);
+        }
+    }
+
+    /// <summary>
+    /// Creates the delivery timeout for a batch of this broker. While the last attempt had no
+    /// usable connection to the broker, that failure is the inner exception and the message says
+    /// so (#4800). The failure is recorded per sender, not per batch: with several connections,
+    /// a response on one clears a failure recorded on another.
+    /// </summary>
+    private KafkaTimeoutException CreateDeliveryTimeoutException(TimeSpan elapsed, string message)
+    {
+        var configured = TimeSpan.FromMilliseconds(_options.DeliveryTimeoutMs);
+        Exception? transportFailure = Volatile.Read(ref _lastTransportFailure);
+        return transportFailure is null
+            ? new KafkaTimeoutException(TimeoutKind.Delivery, elapsed, configured, message)
+            : new KafkaTimeoutException(
+                TimeoutKind.Delivery,
+                elapsed,
+                configured,
+                $"{message}. No usable connection to broker {_brokerId}: {transportFailure.Message}",
+                transportFailure);
     }
 
     private void PrepareDeferredNetworkRetry(ReadyBatch batch, HashSet<string> metadataRefreshTopics)
@@ -6889,6 +6973,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             _ = Interlocked.CompareExchange(ref _pendingConnections[connIdx], null, pending);
             IKafkaConnection connection = await pending.ConfigureAwait(false);
             _pinnedConnections[connIdx] = connection;
+            ClearTransportFailure();
             if (KafkaConnectionLease.TryAcquire(connection, out KafkaConnectionLease lease))
             {
                 return lease;
@@ -7222,11 +7307,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 LogDeliveryTimeoutExceeded(_brokerId, batch.TopicPartition.Topic,
                     batch.TopicPartition.Partition);
                 TimeSpan elapsed = Stopwatch.GetElapsedTime(batch.StopwatchCreatedTicks, now);
-                var configured = TimeSpan.FromMilliseconds(_options.DeliveryTimeoutMs);
-                FailAndCleanupBatch(batch, new KafkaTimeoutException(
-                    TimeoutKind.Delivery,
+                FailAndCleanupBatch(batch, CreateDeliveryTimeoutException(
                     elapsed,
-                    configured,
                     $"Delivery timeout exceeded for {batch.TopicPartition}"));
                 carryOver.RemoveAt(queue, i);
             }
@@ -7441,9 +7523,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             if (Stopwatch.GetTimestamp() >= batch.StopwatchCreatedTicks + _options.DeliveryTimeoutTicks)
             {
                 TimeSpan elapsed = Stopwatch.GetElapsedTime(batch.StopwatchCreatedTicks);
-                var configured = TimeSpan.FromMilliseconds(_options.DeliveryTimeoutMs);
-                FailAndCleanupBatch(batch, expectedGeneration, new KafkaTimeoutException(
-                    TimeoutKind.Delivery, elapsed, configured,
+                FailAndCleanupBatch(batch, expectedGeneration, CreateDeliveryTimeoutException(
+                    elapsed,
                     $"Delivery timeout exceeded for {batch.TopicPartition} after send-loop exit"));
                 return;
             }

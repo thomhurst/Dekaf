@@ -102,6 +102,41 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
     }
 
     [Test]
+    public async Task ProduceAsync_BrokerUnreachableAfterConnecting_DeliveryTimeoutCarriesTheTransportFailure()
+    {
+        // The broker becomes unreachable after the producer has connected: the delivery timeout
+        // must carry the connection failure, so a caller can tell an unreachable cluster from a
+        // slow one without reading logs (#4800).
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
+        CancellationToken cancellationToken = testTimeout.Token;
+        string topic = await kafka.CreateTestTopicAsync();
+
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(kafka.ProducerBootstrapServers)
+            .WithRequestTimeout(TimeSpan.FromSeconds(2))
+            .WithDeliveryTimeout(TimeSpan.FromSeconds(5))
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync(cancellationToken);
+        await producer.ProduceAsync(topic, "key", "before", cancellationToken);
+
+        try
+        {
+            await kafka.DisableLaneAsync(ToxiproxyLane.Producer, cancellationToken);
+
+            KafkaTimeoutException? timeout = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
+                await producer.ProduceAsync(topic, "key", "during", cancellationToken));
+
+            await Assert.That(timeout!.TimeoutKind).IsEqualTo(TimeoutKind.Delivery);
+            await Assert.That(timeout.InnerException).IsNotNull();
+            await Assert.That(timeout.Message).Contains("No usable connection to broker");
+        }
+        finally
+        {
+            await kafka.HealNetworkFaultsAsync(CancellationToken.None);
+        }
+    }
+
+    [Test]
     public async Task InitTransactionsAsync_BlackHoledCoordinator_TimesOutWithinMaxBlockAndRecovers()
     {
         using var testTimeout = new CancellationTokenSource(s_testTimeout);
