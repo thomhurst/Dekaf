@@ -1797,7 +1797,11 @@ public sealed partial class ConnectionPool :
 
             throw exception;
         }
-        catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested && !IsSetupCallerGone(callerCancellationToken))
+        // A connection enforces the same setup deadline itself, and its timer can fire before
+        // timeoutCts. A cancellation that neither the operation nor the caller asked for is that
+        // deadline, so it reports a setup timeout too.
+        catch (OperationCanceledException) when ((timeoutCts.IsCancellationRequested || !operationCancellationToken.IsCancellationRequested)
+                                                 && !IsSetupCallerGone(callerCancellationToken))
         {
             ObserveLateConnectionSetup(connectionTask);
             Errors.KafkaException exception = CreateConnectionSetupTimeoutException(timeout, brokerId, host, port);

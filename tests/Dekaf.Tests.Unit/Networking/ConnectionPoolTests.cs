@@ -57,6 +57,25 @@ public sealed class ConnectionPoolTests
         await Assert.That(unobserved).IsFalse();
     }
 
+    // A connection enforces the same setup deadline as the pool, so its own timer can fire first
+    // and cancel the setup while no caller or pool token has been cancelled.
+    [Test]
+    public async Task GetConnectionAsync_SetupCancelledByConnectionDeadline_ThrowsSetupTimeout()
+    {
+        await using var pool = new ConnectionPool(
+            clientId: "test-client",
+            connectionOptions: new ConnectionOptions(),
+            connectionsPerBroker: 1,
+            connectionFactory: (_, _, _, _, _) => throw new OperationCanceledException());
+        pool.RegisterBroker(1, "broker-a", 9092);
+
+        KafkaException? exception = await Assert.That(async () => await pool.GetConnectionAsync(1))
+            .Throws<KafkaException>()
+            .WithMessageContaining("Connection setup timeout");
+
+        await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.RequestTimedOut);
+    }
+
     [Test]
     public async Task StatusSnapshot_ReportsPerBrokerConnectionStateAndRequestFreshness()
     {
