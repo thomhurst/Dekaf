@@ -34,6 +34,7 @@ public sealed class BuilderMillisecondTimeoutTests
             await Assert.That(() => producer.WithTransactionTimeout(value)).Throws<ArgumentOutOfRangeException>();
             await Assert.That(() => producer.WithDeliveryTimeout(value)).Throws<ArgumentOutOfRangeException>();
             await Assert.That(() => producer.WithRequestTimeout(value)).Throws<ArgumentOutOfRangeException>();
+            await Assert.That(() => producer.WithResponseTimeout(value)).Throws<ArgumentOutOfRangeException>();
             await Assert.That(() => consumer.WithFetchMaxWait(value)).Throws<ArgumentOutOfRangeException>();
             await Assert.That(() => consumer.WithHeartbeatInterval(value)).Throws<ArgumentOutOfRangeException>();
             await Assert.That(() => client.WithRequestTimeout(value)).Throws<ArgumentOutOfRangeException>();
@@ -66,6 +67,7 @@ public sealed class BuilderMillisecondTimeoutTests
             .WithTransactionTimeout(value)
             .WithDeliveryTimeout(value)
             .WithRequestTimeout(value)
+            .WithResponseTimeout(value)
             .Build();
 
         ProducerOptions options = GetOptions<ProducerOptions>(producer);
@@ -73,6 +75,7 @@ public sealed class BuilderMillisecondTimeoutTests
         await Assert.That(options.TransactionTimeoutMs).IsEqualTo(milliseconds);
         await Assert.That(options.DeliveryTimeoutMs).IsEqualTo(milliseconds);
         await Assert.That(options.RequestTimeoutMs).IsEqualTo(milliseconds);
+        await Assert.That(options.ResponseTimeoutMs).IsEqualTo(milliseconds);
     }
 
     [Test]

@@ -91,7 +91,8 @@ Configuration is applied before the optional fluent callback, so fluent calls ca
 | `WithTopicMetadataPropagationTimeout(...)` | `TopicMetadataPropagationTimeoutMs` | Milliseconds; `0` fails on the first missing-topic answer; omit to wait up to `MaxBlockMs` |
 | `WithDeliveryLatencyTarget(...)` | `DeliveryLatencyTargetMs` | Milliseconds; `0` disables; default 10 |
 | `WithDeliveryTimeout(...)` | `DeliveryTimeoutMs` | Milliseconds |
-| `WithRequestTimeout(...)` | `RequestTimeoutMs` | Milliseconds |
+| `WithRequestTimeout(...)` | `RequestTimeoutMs` | Milliseconds; Kafka `request.timeout.ms` |
+| `WithResponseTimeout(...)` | `ResponseTimeoutMs` | Milliseconds; librdkafka `socket.timeout.ms`; omit to use `RequestTimeoutMs` |
 | `WithCloseTimeout(...)` | `CloseTimeoutMs` | Milliseconds; `0` waits without a limit; default 30000 |
 | `WithIdempotence(...)` | `EnableIdempotence` | Boolean |
 | `WithMaxInFlightRequestsPerConnection(...)` | `MaxInFlightRequestsPerConnection` | Integer; default 5 with idempotence (also the cap), 100 without |
@@ -247,6 +248,28 @@ Retry a `ProduceAsync` call that fails with a retriable error after the producer
 By default there is no policy, and the call fails. The policy is called only for a `KafkaException` with `IsRetriable` set to `true`, and it does not apply to `FireAsync`. Each retry produces the message as a new record, so it can write a duplicate if an earlier attempt did reach the broker, even with idempotence enabled.
 
 [Hosted services](../hosted-services.md#fixed-retry-delays) describes the built-in policies and their limits.
+
+### WithResponseTimeout
+
+`WithRequestTimeout` sets two things: the `timeout_ms` the broker gets in every ProduceRequest,
+which is how long it waits for `acks=all` replication, and how long the producer waits for the
+response. `WithResponseTimeout` sets only the producer's wait, like librdkafka's `socket.timeout.ms`.
+Use it to stop waiting on a broker that stopped answering, and retry, without asking the broker to
+give up on replication sooner:
+
+```csharp
+var producer = Kafka.CreateProducer<string, string>()
+    .WithBootstrapServers("localhost:9092")
+    .WithRequestTimeout(TimeSpan.FromSeconds(30))  // broker-side replication timeout
+    .WithResponseTimeout(TimeSpan.FromSeconds(5))  // client-side wait for each response
+    .WithDeliveryTimeout(TimeSpan.FromSeconds(10))
+    .Build();
+```
+
+The delivery timeout must be at least the response timeout plus the linger time. A producer created
+from a shared `KafkaClient` uses the client's connections, which still close after the client's
+request timeout; the response timeout bounds how long the producer itself waits for each produce
+response.
 
 ### WithCloseTimeout
 
@@ -671,7 +694,8 @@ Enable logging:
 | `WithMaxBlock` | 60000ms | Max time produce calls wait for metadata or buffer space |
 | `WithTopicMetadataPropagationTimeout` | Same as `WithMaxBlock` | Max time produce calls wait for a topic that brokers report as missing, before failing with `ErrorCode.UnknownTopicOrPartition` |
 | `WithDeliveryTimeout` | 120000ms | Max time for delivery success or failure |
-| `WithRequestTimeout` | 15000ms (the client's request timeout for a producer created from a shared `KafkaClient`) | Per-request timeout; a timed-out batch is retried until the delivery timeout or the retry limit |
+| `WithRequestTimeout` | 15000ms (the client's request timeout for a producer created from a shared `KafkaClient`) | Sent to the broker as each ProduceRequest's replication timeout (`timeout_ms`); also the client's response timeout unless `WithResponseTimeout` is set |
+| `WithResponseTimeout` | Same as `WithRequestTimeout` | How long the producer waits for a broker response before it closes the connection and retries the batch, until the delivery timeout or the retry limit. `WithDeliveryTimeout` must be at least this plus the linger time |
 | `WithCloseTimeout` | 30000ms | Time budget for disposal, not a strict deadline; `TimeSpan.Zero` waits without a limit |
 | `WithSocketSendBufferBytes` | OS default | TCP send buffer size |
 | `WithSocketReceiveBufferBytes` | OS default | TCP receive buffer size |

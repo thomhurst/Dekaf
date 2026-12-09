@@ -183,7 +183,7 @@ TLS properties require `SecurityProtocol=Ssl` or `SaslSsl`. SASL properties requ
 
 | Status | Properties or behavior |
 | --- | --- |
-| Translated | `Acks`, `BatchNumMessages`, `BatchSize`, `CompressionLevel`, `CompressionType`, `EnableIdempotence`, `LingerMs`, `MaxInFlight`, `MessageMaxBytes`, `MessageSendMaxRetries`, `MessageTimeoutMs`, `Partitioner`, `QueueBufferingMaxKbytes`, `RequestTimeoutMs`, `TopicMetadataPropagationMaxMs`, `TransactionTimeoutMs`, `TransactionalId` |
+| Translated | `Acks`, `BatchNumMessages`, `BatchSize`, `CompressionLevel`, `CompressionType`, `EnableIdempotence`, `LingerMs`, `MaxInFlight`, `MessageMaxBytes`, `MessageSendMaxRetries`, `MessageTimeoutMs`, `Partitioner`, `QueueBufferingMaxKbytes`, `RequestTimeoutMs`, `SocketTimeoutMs`, `TopicMetadataPropagationMaxMs`, `TransactionTimeoutMs`, `TransactionalId` |
 | Native-only | Key/value serializers, producer interceptors, retry policy, presets, custom codecs, explicit partitioner implementations, and connection-pool controls |
 | Rejected property | Any producer property absent from the translated rows, including `EnableBackgroundPoll`, `QueueBufferingMaxMessages`, `DeliveryReportFields`, `EnableDeliveryReports`, `StatisticsIntervalMs`, and `Debug` |
 | Rejected value | `MessageTimeoutMs=0` (infinite), a fractional `LingerMs`, or a `CompressionType`/`Partitioner` enum without an exact Dekaf mapping |
@@ -195,6 +195,12 @@ property is omitted; Dekaf then has no record-count limit and batches only by `B
 request that reached the broker; `MessageTimeoutMs` still bounds the total time. A send that fails
 before the request is written, such as while a broker is unreachable, does not use up a retry.
 With `EnableIdempotence=true` it must be at least 1.
+
+`RequestTimeoutMs` is sent to the broker as the ProduceRequest timeout, and `SocketTimeoutMs` sets
+how long the producer waits for each response (`WithResponseTimeout`). Without `SocketTimeoutMs`,
+the producer waits for `RequestTimeoutMs`, not librdkafka's 60-second `socket.timeout.ms` default.
+`MessageTimeoutMs` must be at least that wait plus `LingerMs`. Consumer configurations still reject
+`SocketTimeoutMs`.
 
 `TopicMetadataPropagationMaxMs` limits how long a produce waits for a topic that brokers report as
 missing. Confluent defaults to 30 seconds; when the configuration omits it, Dekaf waits for up to

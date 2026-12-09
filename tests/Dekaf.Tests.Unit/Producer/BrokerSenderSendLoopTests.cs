@@ -1121,6 +1121,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
     private static ProducerOptions CreateOptions(Acks acks = Acks.All, int maxInFlight = 1,
         int retryBackoffMs = 100, int retryBackoffMaxMs = 1000,
         int deliveryTimeoutMs = 30_000, int requestTimeoutMs = 30_000,
+        int? responseTimeoutMs = null,
         int connectionsPerBroker = 1, bool enableAdaptiveConnections = true,
         bool enableIdempotence = true, int batchSize = 1_048_576,
         long? unackedByteBudgetCapOverride = null, long? scaleCooldownMsOverride = null,
@@ -1143,6 +1144,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             RetryBackoffMs = retryBackoffMs,
             RetryBackoffMaxMs = retryBackoffMaxMs,
             RequestTimeoutMs = requestTimeoutMs,
+            ResponseTimeoutMs = responseTimeoutMs,
             BatchSize = batchSize,
             LingerMs = lingerMs,
             EnableDeliveryDiagnostics = enableDeliveryDiagnostics,
@@ -5041,6 +5043,55 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         }
         finally
         {
+            await sender.DisposeAsync();
+            await accumulator.DisposeAsync();
+            await vtPool.DisposeAsync();
+        }
+    }
+
+    [Test]
+    [Timeout(30_000)]
+    public async Task SendLoop_HungResponse_TimesOutAfterResponseTimeoutAndKeepsBrokerTimeout(
+        CancellationToken cancellationToken)
+    {
+        // The response timeout (1s) bounds the client's wait for a response; the request
+        // timeout (60s) is only the broker-side timeout_ms in the ProduceRequest. A hung
+        // response must fail the batch after the response timeout; waiting for the request
+        // timeout would exceed this test's 30s limit.
+        var hungResponse = new TaskCompletionSource<ProduceResponse>();
+        var responseQueue = new Queue<TaskCompletionSource<ProduceResponse>>();
+        responseQueue.Enqueue(hungResponse);
+
+        var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        (IConnectionPool pool, TestKafkaConnection connection) = CreateMockConnection(
+            responseQueue,
+            onSend: () => sent.TrySetResult());
+        connection.CaptureProduceRequests = true;
+        cancellationToken = GuardUnscriptedSends(cancellationToken);
+
+        ProducerOptions options = CreateOptions(
+            maxInFlight: 1,
+            deliveryTimeoutMs: 1_000,
+            requestTimeoutMs: 60_000,
+            responseTimeoutMs: 1_000);
+        var accumulator = new RecordAccumulator(options);
+        var vtPool = new ValueTaskSourcePool<RecordMetadata>();
+        var failed = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        BrokerSender sender = CreateSender(pool, options, accumulator, (_, _, _, _, error) => failed.TrySetResult(error));
+
+        try
+        {
+            sender.Enqueue(CreateTestBatch(vtPool, "test-topic", 0));
+            await sent.Task.WaitAsync(cancellationToken);
+
+            Exception? error = await failed.Task.WaitAsync(cancellationToken);
+
+            await Assert.That(error).IsNotNull();
+            await Assert.That(connection.CapturedProduceRequests[0].TimeoutMs).IsEqualTo(60_000);
+        }
+        finally
+        {
+            hungResponse.TrySetCanceled(CancellationToken.None);
             await sender.DisposeAsync();
             await accumulator.DisposeAsync();
             await vtPool.DisposeAsync();

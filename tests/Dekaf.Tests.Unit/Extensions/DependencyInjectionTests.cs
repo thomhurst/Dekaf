@@ -574,6 +574,8 @@ public class DependencyInjectionTests
             ["Aspire:Confluent:Kafka:Producer:Config:BatchNumMessages"] = "200",
             ["Aspire:Confluent:Kafka:Producer:Config:QueueBufferingMaxKbytes"] = "2048",
             ["Aspire:Confluent:Kafka:Producer:Config:MessageTimeoutMs"] = "45000",
+            ["Aspire:Confluent:Kafka:Producer:Config:RequestTimeoutMs"] = "30000",
+            ["Aspire:Confluent:Kafka:Producer:Config:SocketTimeoutMs"] = "10000",
             ["Aspire:Confluent:Kafka:Producer:Config:TopicMetadataPropagationMaxMs"] = "9000",
             ["Aspire:Confluent:Kafka:Producer:Config:MessageSendMaxRetries"] = "12",
             ["Aspire:Confluent:Kafka:Producer:Config:MaxInFlight"] = "3",
@@ -608,6 +610,8 @@ public class DependencyInjectionTests
         await Assert.That(options.MaxRecordsPerBatch).IsEqualTo(200);
         await Assert.That(options.BufferMemory).IsEqualTo(2UL * 1024 * 1024);
         await Assert.That(options.DeliveryTimeoutMs).IsEqualTo(45000);
+        await Assert.That(options.RequestTimeoutMs).IsEqualTo(30000);
+        await Assert.That(options.ResponseTimeoutMs).IsEqualTo(10000);
         await Assert.That(options.TopicMetadataPropagationTimeoutMs).IsEqualTo(9000);
         await Assert.That(options.Retries).IsEqualTo(12);
         await Assert.That(options.MaxInFlightRequestsPerConnection).IsEqualTo(3);
@@ -1178,6 +1182,7 @@ public class DependencyInjectionTests
             ConnectionsMaxIdleMs = -1,
             LingerMs = 7,
             RequestTimeoutMs = 4_000,
+            ResponseTimeoutMs = 3_000,
             DeliveryTimeoutMs = 5_000,
             DeliveryLatencyTargetMs = 23,
             MetadataMaxIdleMs = 1000,
@@ -1209,6 +1214,7 @@ public class DependencyInjectionTests
         await Assert.That(boundOptions.ConnectionsMaxIdleMs).IsEqualTo(-1);
         await Assert.That(boundOptions.LingerMs).IsEqualTo(7);
         await Assert.That(boundOptions.RequestTimeoutMs).IsEqualTo(4_000);
+        await Assert.That(boundOptions.ResponseTimeoutMs).IsEqualTo(3_000);
         await Assert.That(boundOptions.DeliveryTimeoutMs).IsEqualTo(5_000);
         await Assert.That(boundOptions.DeliveryLatencyTargetMs).IsEqualTo(23);
         await Assert.That(boundOptions.MetadataMaxIdleMs).IsEqualTo(1000);
@@ -2558,6 +2564,7 @@ public class DependencyInjectionTests
             ["Kafka:Producers:Orders:DeliveryLatencyTargetMs"] = "17",
             ["Kafka:Producers:Orders:DeliveryTimeoutMs"] = "4000",
             ["Kafka:Producers:Orders:RequestTimeoutMs"] = "3000",
+            ["Kafka:Producers:Orders:ResponseTimeoutMs"] = "2500",
             ["Kafka:Producers:Orders:ReconnectBackoffMs"] = "75",
             ["Kafka:Producers:Orders:ReconnectBackoffMaxMs"] = "750",
             ["Kafka:Producers:Orders:ConnectionTimeout"] = "00:00:07",
@@ -2622,6 +2629,7 @@ public class DependencyInjectionTests
         await Assert.That(options.InlineTransactionCompletions).IsTrue();
         await Assert.That(options.DeliveryTimeoutMs).IsEqualTo(4000);
         await Assert.That(options.RequestTimeoutMs).IsEqualTo(3000);
+        await Assert.That(options.ResponseTimeoutMs).IsEqualTo(2500);
         await Assert.That(options.ReconnectBackoffMs).IsEqualTo(75);
         await Assert.That(options.ReconnectBackoffMaxMs).IsEqualTo(750);
         await Assert.That(options.ConnectionTimeout).IsEqualTo(TimeSpan.FromSeconds(7));

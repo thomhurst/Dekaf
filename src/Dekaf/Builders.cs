@@ -91,6 +91,7 @@ public sealed class ProducerBuilder<TKey, TValue>
     private int _metadataMaxIdleMs = ProducerOptions.DefaultMetadataMaxIdleMs;
     private int? _deliveryTimeoutMs;
     private int? _requestTimeoutMs;
+    private int? _responseTimeoutMs;
     private int _reconnectBackoffMs = 50;
     private int _reconnectBackoffMaxMs = 1000;
     private bool _reconnectBackoffConfigured;
@@ -1260,7 +1261,9 @@ public sealed class ProducerBuilder<TKey, TValue>
 
     /// <summary>
     /// Sets the request timeout for individual broker requests.
-    /// Equivalent to Kafka's <c>request.timeout.ms</c>.
+    /// Equivalent to Kafka's <c>request.timeout.ms</c>: it is sent as the <c>timeout_ms</c> of every
+    /// ProduceRequest, which is how long the broker waits for <c>acks=all</c> replication, and it is how
+    /// long the producer waits for a response unless <see cref="WithResponseTimeout"/> sets that separately.
     /// Default is 15 seconds, or the client's request timeout for a producer created from a shared <see cref="KafkaClient"/>.
     /// </summary>
     /// <param name="timeout">The request timeout. Must be at least one millisecond.</param>
@@ -1274,6 +1277,34 @@ public sealed class ProducerBuilder<TKey, TValue>
         ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout.TotalMilliseconds, int.MaxValue, nameof(timeout));
 
         _requestTimeoutMs = (int)timeout.TotalMilliseconds;
+        return this;
+    }
+
+    /// <summary>
+    /// Sets how long the producer waits for a broker response on a connection before it abandons
+    /// the request, closes the connection, and retries the batch.
+    /// Equivalent to librdkafka's <c>socket.timeout.ms</c>.
+    /// Defaults to the request timeout (<see cref="WithRequestTimeout"/>), which is still sent to the
+    /// broker as the <c>timeout_ms</c> of every ProduceRequest, so a shorter response timeout detects an
+    /// unresponsive broker sooner without shortening the replication wait the broker is asked for.
+    /// The delivery timeout must be at least this value plus the linger time.
+    /// </summary>
+    /// <remarks>
+    /// A producer created from a shared <see cref="KafkaClient"/> uses the client's connections, which
+    /// still time out after the client's request timeout; this value bounds how long the producer itself
+    /// waits for each produce response.
+    /// </remarks>
+    /// <param name="timeout">The response timeout. Must be at least one millisecond.</param>
+    public ProducerBuilder<TKey, TValue> WithResponseTimeout(TimeSpan timeout)
+    {
+        if (timeout < TimeSpan.FromMilliseconds(1))
+        {
+            throw new ArgumentOutOfRangeException(nameof(timeout), "Response timeout must be at least one millisecond");
+        }
+
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout.TotalMilliseconds, int.MaxValue, nameof(timeout));
+
+        _responseTimeoutMs = (int)timeout.TotalMilliseconds;
         return this;
     }
 
@@ -1644,9 +1675,17 @@ public sealed class ProducerBuilder<TKey, TValue>
         int requestTimeoutMs = _requestTimeoutMs
             ?? _clientInfrastructure?.RequestTimeoutMs
             ?? ProducerOptions.DefaultRequestTimeoutMs;
-        long minimumDeliveryTimeoutMs = (long)requestTimeoutMs + _lingerMs;
+
+        // The delivery timeout must outlast one client-side wait for a response, which is the
+        // response timeout when set; the request timeout then only bounds the broker's wait.
+        int responseTimeoutMs = _responseTimeoutMs ?? requestTimeoutMs;
+        string responseTimeoutName = _responseTimeoutMs is null ? "RequestTimeoutMs" : "ResponseTimeoutMs";
+        long minimumDeliveryTimeoutMs = (long)responseTimeoutMs + _lingerMs;
         int deliveryTimeoutMs = _deliveryTimeoutMs ?? 120_000;
-        if (_deliveryTimeoutMs is null && _requestTimeoutMs is null && deliveryTimeoutMs < minimumDeliveryTimeoutMs)
+        if (_deliveryTimeoutMs is null
+            && _requestTimeoutMs is null
+            && _responseTimeoutMs is null
+            && deliveryTimeoutMs < minimumDeliveryTimeoutMs)
         {
             // An inherited client request timeout longer than the default delivery timeout
             // raises the default instead of failing a build that sets neither value.
@@ -1657,7 +1696,7 @@ public sealed class ProducerBuilder<TKey, TValue>
         {
             throw new InvalidOperationException(
                 $"DeliveryTimeoutMs ({deliveryTimeoutMs}) must be greater than or equal to " +
-                $"RequestTimeoutMs ({requestTimeoutMs}) + LingerMs ({_lingerMs}) = {minimumDeliveryTimeoutMs}.");
+                $"{responseTimeoutName} ({responseTimeoutMs}) + LingerMs ({_lingerMs}) = {minimumDeliveryTimeoutMs}.");
         }
 
         // Java Kafka client enforces acks=all when enable.idempotence=true.
@@ -1728,6 +1767,7 @@ public sealed class ProducerBuilder<TKey, TValue>
             DeliveryLatencyTargetMs = _deliveryLatencyTargetMs ?? 10,
             DeliveryTimeoutMs = deliveryTimeoutMs,
             RequestTimeoutMs = requestTimeoutMs,
+            ResponseTimeoutMs = _responseTimeoutMs,
             ReconnectBackoffMs = _reconnectBackoffMs,
             ReconnectBackoffMaxMs = reconnectBackoffMaxMs,
             ConnectionsMaxIdleMs = _connectionsMaxIdleMs,

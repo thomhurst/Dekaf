@@ -19,7 +19,8 @@ internal sealed record CapturedProduceRequest(
     IReadOnlyList<(string Name, Guid TopicId, int Partition)> Topics,
     IReadOnlyList<object> RecordBatches,
     IReadOnlyList<(long ProducerId, short ProducerEpoch, int BaseSequence)> ProducerStamps,
-    IReadOnlyList<CapturedProduceBatch> Batches);
+    IReadOnlyList<CapturedProduceBatch> Batches,
+    int TimeoutMs);
 
 /// <summary>One record batch of a produce request as it was on the wire.</summary>
 internal readonly record struct CapturedProduceBatch(
@@ -366,7 +367,8 @@ internal sealed class TestKafkaConnection :
             topics,
             recordBatches,
             producerStamps,
-            batches);
+            batches,
+            produceRequest.TimeoutMs);
     }
 
     private static async Task<TResponse> CastResponseTask<TResponse>(Task<ProduceResponse> responseTask)
