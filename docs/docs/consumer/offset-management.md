@@ -355,6 +355,11 @@ consumer.Positions.SeekToBeginning(new TopicPartition("my-topic", 0));
 consumer.Positions.SeekToEnd(new TopicPartition("my-topic", 0));
 ```
 
+With automatic offset storage (the default), the next commit includes the new position, even when no
+record arrives after the seek. `SeekToBeginning` and `SeekToEnd` get their offset from the next read,
+so a commit before that read keeps the group's committed offset for the partition. With automatic
+offset storage off, a seek changes nothing that is committed: only offsets you store are.
+
 ### Tail and Finite Snapshots
 
 `SeekToTailAsync` resolves an isolation-aware watermark and seeks to the final number of Kafka

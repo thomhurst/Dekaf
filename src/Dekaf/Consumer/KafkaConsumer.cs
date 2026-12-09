@@ -14747,9 +14747,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                 long offset = resolution.Offset!.Value;
                 SetFetchPosition(partition, offset);
+                ClearLastConsumedLeaderEpoch(partition);
+                bool isReset = _pendingOffsetResetReasons.TryRemove(partition, out resetReason);
                 if (_options.EnableAutoOffsetStore)
                 {
-                    SetPosition(partition, offset, dirty: false);
+                    // A seek to the beginning or end is committed like a seek to the same offset.
+                    // An AutoOffsetReset position is not progress to commit.
+                    SetPosition(partition, offset, dirty: !isReset);
                 }
                 else
                 {
@@ -14757,9 +14761,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     // survives the resolution as it survives the seek itself.
                     _positions[partition] = offset;
                 }
-
-                ClearLastConsumedLeaderEpoch(partition);
-                _pendingOffsetResetReasons.TryRemove(partition, out resetReason);
             }
 
             if (resetReason is not null)
