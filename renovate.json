@@ -1,5 +1,18 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "customManagers": [
+    {
+      "description": "The shared configuration lists these packages in ignoreDeps, which matches depName and cannot be undone here; a different depName lets them update together with the Microsoft.Extensions.* packages that depend on them. Versioning is semver because nuget versioning reads a plain version as a minimum, which a newer release already satisfies",
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)Directory\\.Packages\\.props$/"],
+      "matchStrings": [
+        "<PackageVersion Include=\"(?<packageName>Microsoft\\.Bcl\\.AsyncInterfaces|System\\.Text\\.Json|System\\.Threading\\.Channels)\" Version=\"(?<currentValue>[^\"]+)\""
+      ],
+      "depNameTemplate": "{{{packageName}}} (NuGet)",
+      "datasourceTemplate": "nuget",
+      "versioningTemplate": "semver"
+    }
+  ],
   "packageRules": [
     {
       "description": "Confluent packages depend on matching client versions; update the release train together",
@@ -10,7 +23,7 @@
     },
     {
       "description": "Microsoft.Extensions.*, EF Core and System.* versions follow each target framework's major (Directory.Packages.props has one entry per TFM); adding a new major means adding a new target framework, so do that by hand",
-      "matchManagers": ["nuget"],
+      "matchManagers": ["nuget", "custom.regex"],
       "matchPackageNames": [
         "/^Microsoft\\.Extensions\\./",
         "/^Microsoft\\.EntityFrameworkCore\\./",
