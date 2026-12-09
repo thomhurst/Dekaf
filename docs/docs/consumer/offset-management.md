@@ -490,15 +490,41 @@ check ownership before you send the offsets.
 
 4. **Don't commit before processing** - the offset says "I'm done with everything up to here"
 
-5. **Handle rebalances** - commits may fail during rebalancing; wrap in try-catch
+5. **Handle rebalances** - a commit can fail because the consumer lost its partitions or its group membership changed; catch `GroupException` by `ErrorCode` and keep reading
 
 ```csharp
-try
+using Dekaf.Errors;
+using Dekaf.Protocol;
+
+await foreach (var msg in consumer.ConsumeAsync(ct))
 {
-    await consumer.CommitAsync();
-}
-catch (KafkaException ex) when (ex.Message.Contains("rebalance"))
-{
-    _logger.LogWarning("Commit failed due to rebalance, offsets will be recommitted");
+    await ProcessAsync(msg);
+
+    try
+    {
+        await consumer.CommitAsync();
+    }
+    catch (GroupException ex) when (ex.ErrorCode is
+        ErrorCode.FencedMemberEpoch or ErrorCode.StaleMemberEpoch or ErrorCode.UnknownMemberId)
+    {
+        // Keep reading: the next read rejoins the group if the consumer is no longer a member
+        _logger.LogWarning(ex, "Commit rejected after a group change; records can be delivered again");
+    }
 }
 ```
+
+The rejected offsets are not committed. If the consumer lost the partitions, it also discards their
+stored offsets and does not commit them later. The next owner of each partition, which can be this
+consumer, starts from the last committed offset and reads the later records again, so processing
+must be idempotent. The consumer rejoins the group when it reads again.
+
+After partitions are lost, and until the consumer rejoins, the two overloads behave differently:
+
+| Call | Result |
+| --- | --- |
+| `CommitAsync()` | Returns without an error and commits nothing, because the stored offsets were discarded. It can still throw `GroupException` when the partitions are lost while the commit is in progress. |
+| `CommitAsync(offsets)` | Throws `GroupException` with `FencedMemberEpoch`. Before the consumer detects the loss, the broker can reject the commit with `UnknownMemberId` or `StaleMemberEpoch` instead. |
+
+A `CommitAsync()` that returns is therefore not proof that the records you processed were committed.
+To react to the loss itself, implement
+[`OnPartitionsLostAsync`](consumer-groups.md#rebalance-listener).
