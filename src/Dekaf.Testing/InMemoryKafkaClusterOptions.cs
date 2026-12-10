@@ -23,7 +23,7 @@ public sealed class InMemoryKafkaClusterOptions
     /// </summary>
     public int DeliveryCountLimit
     {
-        get; init;
+        get; set;
     } = 5;
 
     /// <summary>

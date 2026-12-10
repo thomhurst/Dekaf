@@ -259,7 +259,7 @@ These `InMemoryKafkaClusterOptions` settings control the shared cluster:
 | `ClusterId` | `"dekaf-in-memory"` | Cluster ID that the in-memory admin client returns |
 | `DeliveryCountLimit` | `5` | Number of times a share group delivers a record before it stops redelivering it, like the broker's `group.share.delivery.count.limit`. The record then goes to the group's [dead-letter topic](consumer/share-consumers.md#testing), if one is set. Creating the cluster with a value below 1 throws `ArgumentOutOfRangeException` |
 
-`DeliveryCountLimit` can be set only in an object initializer, not in the `AddDekafInMemory` callback. To change it, register the options after `AddDekafInMemory()`. The registered options replace those from the callback, so set every option the test needs on them:
+You can also register the options after `AddDekafInMemory()`. The registered options replace those from the callback, so set every option the test needs on them:
 
 ```csharp
 using Dekaf.Testing;

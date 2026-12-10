@@ -117,7 +117,9 @@ public sealed class InMemoryShareRecordStateTests
     }
 
     [Test]
-    public async Task AddDekafInMemory_RegisteredClusterOptionsLimitDeliveries()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AddDekafInMemory_ClusterOptionsLimitDeliveries(bool viaCallback)
     {
         var services = new ServiceCollection();
         services.AddDekaf(builder => builder.AddShareConsumer<string, string>(consumer => consumer
@@ -125,8 +127,16 @@ public sealed class InMemoryShareRecordStateTests
             .WithGroupId("workers")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .SubscribeTo("shared")));
-        services.AddDekafInMemory();
-        services.AddSingleton(new InMemoryKafkaClusterOptions { DeliveryCountLimit = 2 });
+        if (viaCallback)
+        {
+            services.AddDekafInMemory(options => options.DeliveryCountLimit = 2);
+        }
+        else
+        {
+            services.AddDekafInMemory();
+            services.AddSingleton(new InMemoryKafkaClusterOptions { DeliveryCountLimit = 2 });
+        }
+
         await using ServiceProvider provider = services.BuildServiceProvider();
         InMemoryKafkaCluster cluster = provider.GetRequiredService<InMemoryKafkaCluster>();
         IKafkaShareConsumer<string, string> consumer = provider.GetRequiredService<IKafkaShareConsumer<string, string>>();
