@@ -442,6 +442,171 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
 
     #endregion
 
+    #region Consumer ACL Enforcement - Heartbeat
+
+    [Test]
+    [Timeout(120_000)]
+    public async Task Consumer_WithGroupAndTopicAcls_KeepsMembershipAcrossSessionTimeouts(CancellationToken cancellationToken)
+    {
+        // Every ConsumerGroupHeartbeat is authorized against the group ACL. A member holding only the
+        // ACLs a consumer needs heartbeats through more than one session timeout without an
+        // authorization error, keeps its member ID, and still receives new records (#4890).
+        string topic = await kafka.CreateTestTopicAsync();
+        string groupId = $"acl-test-group-heartbeat-allowed-{Guid.NewGuid():N}";
+
+        await using IAdminClient admin = kafka.CreateAdminClient();
+        await SetShortGroupLivenessAsync(admin, groupId, cancellationToken);
+        await GrantConsumerAclsAsync(admin, topic, groupId);
+        await ProduceAsAdminAsync(topic, "first", cancellationToken);
+
+        await using IKafkaConsumer<string, string> consumer = await CreateTestUserConsumerAsync(groupId, "acl-test-consumer-heartbeat-allowed");
+        consumer.Subscribe(topic);
+
+        ConsumeResult<string, string>? first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
+        await Assert.That(first).IsNotNull();
+        await Assert.That(first!.Value.Value).IsEqualTo("first");
+        string? memberId = consumer.MemberId;
+        await Assert.That(memberId).IsNotNull();
+
+        // Span more than one 6 s session timeout at a 1 s heartbeat interval. A denied heartbeat
+        // would surface from these polls, and a missed session timeout would fence the member.
+        DateTime idleUntil = DateTime.UtcNow + TimeSpan.FromSeconds(8);
+        while (DateTime.UtcNow < idleUntil)
+        {
+            ConsumeResult<string, string>? unexpected = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), cancellationToken);
+            await Assert.That(unexpected).IsNull();
+        }
+
+        GroupDescription group = (await admin.DescribeConsumerGroupsAsync([groupId], cancellationToken))[groupId];
+        MemberDescription member = group.Members.Single(m => m.MemberId == memberId);
+        await Assert.That(member.Assignment).IsNotEmpty();
+        await Assert.That(consumer.MemberId).IsEqualTo(memberId);
+
+        await ProduceAsAdminAsync(topic, "second", cancellationToken);
+        ConsumeResult<string, string>? second = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
+        await Assert.That(second).IsNotNull();
+        await Assert.That(second!.Value.Value).IsEqualTo("second");
+        await Assert.That(consumer.MemberId).IsEqualTo(memberId);
+    }
+
+    [Test]
+    [Timeout(120_000)]
+    public async Task Consumer_GroupReadRevokedWhileMember_HeartbeatReportsGroupAuthorizationFailed(CancellationToken cancellationToken)
+    {
+        // The broker authorizes READ on the group for every ConsumerGroupHeartbeat, not only the
+        // join. Revoking it from a stable member makes the next heartbeat fail with
+        // GROUP_AUTHORIZATION_FAILED, which the consumer reports as a non-retriable error (#4890).
+        string topic = await kafka.CreateTestTopicAsync();
+        string groupId = $"acl-test-group-heartbeat-revoked-{Guid.NewGuid():N}";
+
+        await using IAdminClient admin = kafka.CreateAdminClient();
+        await SetShortGroupLivenessAsync(admin, groupId, cancellationToken);
+        await GrantConsumerAclsAsync(admin, topic, groupId);
+        await ProduceAsAdminAsync(topic, "before-revoke", cancellationToken);
+
+        // Manual commits keep OffsetCommit, which also needs the group ACL, out of the test.
+        await using IKafkaConsumer<string, string> consumer = await CreateTestUserConsumerAsync(
+            groupId,
+            "acl-test-consumer-heartbeat-revoked",
+            OffsetCommitMode.Manual);
+        consumer.Subscribe(topic);
+
+        ConsumeResult<string, string>? consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
+        await Assert.That(consumed).IsNotNull();
+        await Assert.That(consumed!.Value.Value).IsEqualTo("before-revoke");
+
+        var groupFilter = new AclBindingFilter
+        {
+            ResourceType = ResourceType.Group,
+            ResourceName = groupId,
+            Principal = AclKafkaContainer.TestPrincipal
+        };
+        await admin.DeleteAclsAsync([groupFilter], cancellationToken: cancellationToken);
+        await WaitForAclDeletionAsync(admin, AclBindingFilter.ForResource(ResourceType.Group, groupId));
+
+        using var deniedTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deniedTimeout.CancelAfter(TimeSpan.FromSeconds(30));
+        AuthorizationException? denied = null;
+        while (denied is null)
+        {
+            try
+            {
+                await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), deniedTimeout.Token);
+            }
+            catch (AuthorizationException ex)
+            {
+                denied = ex;
+            }
+        }
+
+        await Assert.That(denied.ErrorCode).IsEqualTo(Dekaf.Protocol.ErrorCode.GroupAuthorizationFailed);
+        await Assert.That(denied.IsRetriable).IsFalse();
+        await Assert.That(denied.Message).Contains("ConsumerGroupHeartbeat");
+    }
+
+    private static async Task SetShortGroupLivenessAsync(IAdminClient admin, string groupId, CancellationToken cancellationToken)
+    {
+        // The broker sets the heartbeat cadence; short per-group values keep the tests fast.
+        var resource = new ConfigResource { Type = ConfigResourceType.Group, Name = groupId };
+        await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
+        {
+            [resource] =
+            [
+                ConfigAlter.Set("consumer.session.timeout.ms", "6000"),
+                ConfigAlter.Set("consumer.heartbeat.interval.ms", "1000")
+            ]
+        }, cancellationToken: cancellationToken);
+        await Assert.That(async () =>
+        {
+            IReadOnlyList<ConfigEntry> configs = (await admin.DescribeConfigsAsync([resource], cancellationToken: cancellationToken))[resource];
+            return configs.Single(entry => entry.Name == "consumer.heartbeat.interval.ms").Value;
+        }).Eventually(value => value.IsEqualTo("1000"), TimeSpan.FromSeconds(15));
+    }
+
+    private static async Task GrantConsumerAclsAsync(IAdminClient admin, string topic, string groupId)
+    {
+        await admin.CreateAclsAsync([
+            AclBinding.Allow(ResourcePattern.Group(groupId), AclKafkaContainer.TestPrincipal, AclOperation.Read),
+            AclBinding.Allow(ResourcePattern.Topic(topic), AclKafkaContainer.TestPrincipal, AclOperation.Read),
+            AclBinding.Allow(ResourcePattern.Topic(topic), AclKafkaContainer.TestPrincipal, AclOperation.Describe)
+        ]);
+        await WaitForAclPropagationAsync(admin, AclBindingFilter.ForResource(ResourceType.Topic, topic), expectedCount: 2);
+        await WaitForAclPropagationAsync(admin, AclBindingFilter.ForResource(ResourceType.Group, groupId), expectedCount: 1);
+    }
+
+    private async Task ProduceAsAdminAsync(string topic, string value, CancellationToken cancellationToken)
+    {
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(kafka.BootstrapServers)
+            .WithSaslPlain(AclKafkaContainer.AdminUsername, AclKafkaContainer.AdminPassword)
+            .WithClientId("acl-test-admin-producer-heartbeat")
+            .BuildAsync(cancellationToken);
+        await producer.ProduceAsync(new ProducerMessage<string, string>
+        {
+            Topic = topic,
+            Key = value,
+            Value = value
+        }, cancellationToken);
+    }
+
+    private async Task<IKafkaConsumer<string, string>> CreateTestUserConsumerAsync(
+        string groupId,
+        string clientId,
+        OffsetCommitMode offsetCommitMode = OffsetCommitMode.Auto)
+    {
+        return await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(kafka.BootstrapServers)
+            .WithSaslPlain(AclKafkaContainer.TestUsername, AclKafkaContainer.TestPassword)
+            .WithClientId(clientId)
+            .WithGroupId(groupId)
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithOffsetCommitMode(offsetCommitMode)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+    }
+
+    #endregion
+
     #region Consumer ACL Enforcement - Success
 
     [Test]
