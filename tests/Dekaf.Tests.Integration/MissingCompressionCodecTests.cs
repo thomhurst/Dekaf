@@ -97,6 +97,9 @@ public sealed class MissingCompressionCodecTests(KafkaTestContainer kafka) : Kaf
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
             while (!received.Contains("after") || errors.Count < 2)
             {
+                // Both polling APIs can end without throwing when the token is cancelled, so fail at the deadline
+                // here instead of polling again with a cancelled token.
+                timeout.Token.ThrowIfCancellationRequested();
                 try
                 {
                     if (pollBatches)
