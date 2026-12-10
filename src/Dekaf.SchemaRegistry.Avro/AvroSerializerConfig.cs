@@ -17,6 +17,16 @@ public sealed class AvroSerializerConfig
     } = 1000;
 
     /// <summary>
+    /// Maximum JSON nesting depth accepted when parsing Avro schema documents, including referenced
+    /// schemas and, for the deserializer, the reader schema. Each nested record adds about three JSON levels.
+    /// Must be greater than zero. Default is 256.
+    /// </summary>
+    public int MaxSchemaDocumentDepth
+    {
+        get; init;
+    } = SchemaDocumentDepth.DefaultMax;
+
+    /// <summary>
     /// Whether to automatically register schemas with the Schema Registry.
     /// Default is true.
     /// </summary>
@@ -140,6 +150,16 @@ public sealed class AvroDeserializerConfig
     {
         get; init;
     } = SchemaIdDeserializerStrategy.Dual;
+
+    /// <summary>
+    /// Maximum JSON nesting depth accepted when parsing Avro schema documents, including referenced
+    /// schemas and, for the deserializer, the reader schema. Each nested record adds about three JSON levels.
+    /// Must be greater than zero. Default is 256.
+    /// </summary>
+    public int MaxSchemaDocumentDepth
+    {
+        get; init;
+    } = SchemaDocumentDepth.DefaultMax;
 
     /// <summary>
     /// Whether to use the latest registered subject version as the reader schema and execute

@@ -27,6 +27,16 @@ public sealed class StreamingJsonSchemaValidatorOptions
     {
         get; init;
     } = 128;
+
+    /// <summary>
+    /// Maximum JSON nesting depth accepted when parsing a schema document, including referenced schemas.
+    /// Payloads are validated up to the greater of 128 levels and this depth. Must be greater than zero.
+    /// Default is 256.
+    /// </summary>
+    public int MaxSchemaDocumentDepth
+    {
+        get; init;
+    } = SchemaDocumentDepth.DefaultMax;
 }
 
 /// <summary>
@@ -40,6 +50,7 @@ public sealed class StreamingJsonSchemaValidatorFactory : IJsonSchemaValidatorFa
     private readonly StreamingJsonSchemaValidatorOptions _options;
     private readonly ConditionalWeakTable<RegistrySchema, IJsonSchemaValidator> _validators = new();
     private readonly ConditionalWeakTable<RegistrySchema, IJsonSchemaValidator>.CreateValueCallback _createValidator;
+    private readonly int _maxPayloadDepth;
 
     /// <summary>Creates a streaming validator factory.</summary>
     public StreamingJsonSchemaValidatorFactory(
@@ -65,6 +76,15 @@ public sealed class StreamingJsonSchemaValidatorFactory : IJsonSchemaValidatorFa
                 "Maximum schema depth must be between 1 and 512.");
         }
 
+        if (_options.MaxSchemaDocumentDepth < 1)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(options),
+                _options.MaxSchemaDocumentDepth,
+                $"{nameof(StreamingJsonSchemaValidatorOptions.MaxSchemaDocumentDepth)} must be greater than zero.");
+        }
+
+        _maxPayloadDepth = Math.Max(StreamingJsonSchemaValidator.MinPayloadDepth, _options.MaxSchemaDocumentDepth);
         _createValidator = CreateValidator;
     }
 
@@ -84,14 +104,17 @@ public sealed class StreamingJsonSchemaValidatorFactory : IJsonSchemaValidatorFa
     {
         using var compiler = new SchemaCompiler(_schemaRegistry, _options);
         CompiledSchemaNode root = compiler.Compile(schema, s_rootRetrievalUri);
-        return new StreamingJsonSchemaValidator(root, compiler.ValidationRulesDeclarationError);
+        return new StreamingJsonSchemaValidator(root, compiler.ValidationRulesDeclarationError, _maxPayloadDepth);
     }
 }
 
 internal sealed class StreamingJsonSchemaValidator(
     CompiledSchemaNode root,
-    string? validationRulesDeclarationError) : IJsonSchemaValidator
+    string? validationRulesDeclarationError,
+    int maxPayloadDepth) : IJsonSchemaValidator
 {
+    /// <summary>Payload nesting depth accepted regardless of the configured schema document depth.</summary>
+    internal const int MinPayloadDepth = 128;
     private const int MaxReferenceDepth = 128;
     private const int InitialCompositionMatchCapacity = 32;
     private const int InitialRetainedCompositionStorageCapacity = 4;
@@ -103,7 +126,7 @@ internal sealed class StreamingJsonSchemaValidator(
         var reader = new Utf8JsonReader(payload, new JsonReaderOptions
         {
             CommentHandling = JsonCommentHandling.Disallow,
-            MaxDepth = 128
+            MaxDepth = maxPayloadDepth
         });
 
         try
@@ -149,7 +172,7 @@ internal sealed class StreamingJsonSchemaValidator(
         var reader = new Utf8JsonReader(payload.Span, new JsonReaderOptions
         {
             CommentHandling = JsonCommentHandling.Disallow,
-            MaxDepth = 128
+            MaxDepth = maxPayloadDepth
         });
         var path = new ValidationPathBuilder();
         List<ValidationRuleError>? violations = null;
@@ -2032,7 +2055,9 @@ internal sealed class SchemaCompiler : IDisposable
         JsonDocument document;
         try
         {
-            document = JsonDocument.Parse(schema.SchemaString);
+            document = JsonDocument.Parse(
+                schema.SchemaString,
+                new JsonDocumentOptions { MaxDepth = _options.MaxSchemaDocumentDepth });
         }
         catch (JsonException exception)
         {

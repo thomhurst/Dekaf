@@ -6,10 +6,11 @@ internal static class AvroPocoReaderPlanBuilder
 {
     internal static AvroPocoReaderPlan Build<T, TCodec>(
         string writerSchemaJson,
-        AvroWriterSchemaNames? names = null)
+        AvroWriterSchemaNames? names = null,
+        int maxSchemaDepth = SchemaDocumentDepth.DefaultMax)
         where TCodec : struct, IAvroPocoCodec<T>
     {
-        return Build<T, TCodec>(AvroWriterSchema.Parse(writerSchemaJson, names));
+        return Build<T, TCodec>(AvroWriterSchema.Parse(writerSchemaJson, names, maxSchemaDepth));
     }
 
     internal static AvroPocoReaderPlan Build<T, TCodec>(AvroWriterSchema writerSchema)

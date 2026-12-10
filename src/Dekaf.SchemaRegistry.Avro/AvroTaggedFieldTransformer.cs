@@ -1657,12 +1657,17 @@ internal sealed class AvroTaggedFieldTransformerProvider : ISchemaRegistryTagged
     private readonly ConditionalWeakTable<RegistrySchema, AvroSchema> _resolvedSchemas = new();
     private readonly ConditionalWeakTable<RegistrySchema, PayloadSchemaTransformers>.CreateValueCallback
         _createPayloadTransformers;
+    private readonly ConditionalWeakTable<AvroSchema, SerializerPayloadTransformers>.CreateValueCallback
+        _createSerializerPayloadTransformers;
+    private readonly int _maxSchemaDepth;
     private SerializerTransformerEntry? _lastSerializerTransformer;
     private PayloadSchemaTransformers? _lastPayloadSchema;
 
-    internal AvroTaggedFieldTransformerProvider()
+    internal AvroTaggedFieldTransformerProvider(int maxSchemaDepth = SchemaDocumentDepth.DefaultMax)
     {
+        _maxSchemaDepth = maxSchemaDepth;
         _createPayloadTransformers = CreatePayloadTransformers;
+        _createSerializerPayloadTransformers = CreateSerializerPayloadTransformers;
     }
 
     public ISchemaRegistryTaggedFieldTransformer Get(
@@ -1700,7 +1705,7 @@ internal sealed class AvroTaggedFieldTransformerProvider : ISchemaRegistryTagged
                 "Referenced Avro schema is not prepared. Consume through an asynchronous API or call WarmupAsync first.");
         }
 
-        resolved = AvroSchema.Parse(schema.SchemaString);
+        resolved = AvroSchemaParser.Parse(schema.SchemaString, _maxSchemaDepth);
         _resolvedSchemas.AddOrUpdate(schema, resolved);
         return _resolvedSchemas.GetValue(
             schema,
@@ -1744,7 +1749,7 @@ internal sealed class AvroTaggedFieldTransformerProvider : ISchemaRegistryTagged
 
         entry = _serializerPayloads.GetValue(
                 avroSchema,
-                static value => new SerializerPayloadTransformers(value))
+                _createSerializerPayloadTransformers)
             .Get(schema);
         Volatile.Write(ref _lastSerializerTransformer, entry);
         return entry.Transformer;
@@ -1762,16 +1767,23 @@ internal sealed class AvroTaggedFieldTransformerProvider : ISchemaRegistryTagged
         return AvroTaggedFieldTransformer.BeginOperation();
     }
 
+    private SerializerPayloadTransformers CreateSerializerPayloadTransformers(AvroSchema payloadSchema)
+    {
+        return new(payloadSchema, _maxSchemaDepth);
+    }
+
     private sealed class SerializerPayloadTransformers
     {
         private readonly ConditionalWeakTable<RegistrySchema, SerializerTransformerEntry> _owners = new();
         private readonly ConditionalWeakTable<RegistrySchema, SerializerTransformerEntry>.CreateValueCallback _create;
         private readonly AvroSchema _payloadSchema;
+        private readonly int _maxSchemaDepth;
         private SerializerTransformerEntry? _lastOwner;
 
-        public SerializerPayloadTransformers(AvroSchema payloadSchema)
+        public SerializerPayloadTransformers(AvroSchema payloadSchema, int maxSchemaDepth)
         {
             _payloadSchema = payloadSchema;
+            _maxSchemaDepth = maxSchemaDepth;
             _create = Create;
         }
 
@@ -1795,7 +1807,7 @@ internal sealed class AvroTaggedFieldTransformerProvider : ISchemaRegistryTagged
             AvroTaggedFieldTransformer.Get(
                 _payloadSchema,
                 owner,
-                AvroSchema.Parse(owner.SchemaString)));
+                AvroSchemaParser.Parse(owner.SchemaString, _maxSchemaDepth)));
         }
     }
 

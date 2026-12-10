@@ -194,3 +194,7 @@ static Dekaf.SchemaRegistry.Avro.Poco.AvroValueReader.ValidateCollectionAllocati
 static Dekaf.SchemaRegistry.Avro.Poco.AvroValueReader.ValidateMapAllocation<T>(int count) -> void
 static Dekaf.SchemaRegistry.Avro.Poco.AvroValueReader.ValidateMapAllocation<T>(int count, int decodedItemAllocationSize) -> void
 static Dekaf.SchemaRegistry.Avro.Poco.AvroValueWriter.WriteNull() -> void
+Dekaf.SchemaRegistry.Avro.AvroDeserializerConfig.MaxSchemaDocumentDepth.get -> int
+Dekaf.SchemaRegistry.Avro.AvroDeserializerConfig.MaxSchemaDocumentDepth.init -> void
+Dekaf.SchemaRegistry.Avro.AvroSerializerConfig.MaxSchemaDocumentDepth.get -> int
+Dekaf.SchemaRegistry.Avro.AvroSerializerConfig.MaxSchemaDocumentDepth.init -> void

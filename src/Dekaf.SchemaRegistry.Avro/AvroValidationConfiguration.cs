@@ -9,7 +9,8 @@ internal static class AvroValidationConfiguration
     internal static AvroInlineRuleValidatorProvider? Create(
         ISchemaRegistryClient schemaRegistry,
         ValidationRulesExecution execution,
-        ISchemaRegistryRuleExecutor? ruleExecutor)
+        ISchemaRegistryRuleExecutor? ruleExecutor,
+        int maxSchemaDepth)
     {
         if (!Enum.IsDefined(execution))
         {
@@ -31,7 +32,7 @@ internal static class AvroValidationConfiguration
                 "Inline validation rules require SchemaRegistryRuleExecutor so domain and encoding rule boundaries are known.");
         }
 
-        return new AvroInlineRuleValidatorProvider(schemaRegistry);
+        return new AvroInlineRuleValidatorProvider(schemaRegistry, maxSchemaDepth);
     }
 }
 
@@ -41,11 +42,15 @@ internal sealed class AvroInlineRuleValidatorProvider : IInlineValidationRuleExe
     private readonly ConditionalWeakTable<RegistrySchema, AvroInlineRuleValidator> _registeredSchemas = new();
     private readonly ConditionalWeakTable<RegistrySchema, AvroSchema> _resolvedSchemas = new();
     private readonly ISchemaRegistryClient? _schemaRegistry;
+    private readonly int _maxSchemaDepth;
     private SchemaValidatorCacheEntry? _lastSchema;
 
-    internal AvroInlineRuleValidatorProvider(ISchemaRegistryClient? schemaRegistry = null)
+    internal AvroInlineRuleValidatorProvider(
+        ISchemaRegistryClient? schemaRegistry = null,
+        int maxSchemaDepth = SchemaDocumentDepth.DefaultMax)
     {
         _schemaRegistry = schemaRegistry;
+        _maxSchemaDepth = maxSchemaDepth;
     }
 
     internal AvroInlineRuleValidator Get(AvroSchema schema)
@@ -107,6 +112,7 @@ internal sealed class AvroInlineRuleValidatorProvider : IInlineValidationRuleExe
         AvroSchema resolvedSchema = await Poco.AvroSchemaReferenceResolver.ParseAsync(
                 _schemaRegistry!,
                 registrySchema,
+                _maxSchemaDepth,
                 cancellationToken)
             .ConfigureAwait(false);
         return Register(registrySchema, resolvedSchema);
@@ -125,7 +131,7 @@ internal sealed class AvroInlineRuleValidatorProvider : IInlineValidationRuleExe
                 "Referenced Avro schema is not prepared. Consume through an asynchronous API or call WarmupAsync first.");
         }
 
-        resolved = AvroSchema.Parse(registrySchema.SchemaString);
+        resolved = AvroSchemaParser.Parse(registrySchema.SchemaString, _maxSchemaDepth);
         _ = Register(registrySchema, resolved);
         return _resolvedSchemas.GetValue(
             registrySchema,
@@ -137,7 +143,7 @@ internal sealed class AvroInlineRuleValidatorProvider : IInlineValidationRuleExe
         RegistrySchema registrySchema,
         AvroSchema resolvedSchema)
     {
-        var validator = new AvroInlineRuleValidator(ParseRegisteredSchema(registrySchema, resolvedSchema));
+        var validator = new AvroInlineRuleValidator(ParseRegisteredSchema(registrySchema, resolvedSchema, _maxSchemaDepth));
         try
         {
             _registeredSchemas.Add(registrySchema, validator);
@@ -204,11 +210,12 @@ internal sealed class AvroInlineRuleValidatorProvider : IInlineValidationRuleExe
 
     private static AvroSchema ParseRegisteredSchema(
         RegistrySchema registrySchema,
-        AvroSchema resolvedSchema)
+        AvroSchema resolvedSchema,
+        int maxSchemaDepth)
     {
         if (registrySchema.References is not { Count: > 0 } references)
         {
-            return AvroSchema.Parse(registrySchema.SchemaString);
+            return AvroSchemaParser.Parse(registrySchema.SchemaString, maxSchemaDepth);
         }
 
         var names = new global::Avro.SchemaNames();
@@ -222,7 +229,7 @@ internal sealed class AvroInlineRuleValidatorProvider : IInlineValidationRuleExe
             }
         }
 
-        return AvroSchema.Parse(registrySchema.SchemaString, names);
+        return AvroSchemaParser.Parse(registrySchema.SchemaString, names, maxSchemaDepth);
     }
 
     private static global::Avro.NamedSchema? FindNamedSchema(

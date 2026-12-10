@@ -288,6 +288,23 @@ A trimmed JIT app that needs rules can keep them, accepting the Apache.Avro trim
 
 NativeAOT never supports rules, whatever the property says.
 
+### Deeply nested schemas
+
+Each nested Avro record adds about three levels of JSON nesting to the schema document, so a schema
+about 20 records deep exceeds the 64-level default of common JSON parsers. Dekaf parses Avro schema
+documents, including references and `ReaderSchema`, up to 256 levels deep by default. Raise the limit
+with `MaxSchemaDocumentDepth` on `AvroSerializerConfig` or `AvroDeserializerConfig`; it must be greater than
+zero:
+
+```csharp
+var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(schemaRegistry, new AvroDeserializerConfig
+{
+    MaxSchemaDocumentDepth = 512 // Default: 256
+});
+```
+
+The generic, specific, and generated POCO serializers and deserializers all honor the setting.
+
 ## Protobuf Serialization
 
 ```csharp
@@ -388,13 +405,21 @@ resolution and schema nesting limits when needed:
 var factory = new StreamingJsonSchemaValidatorFactory(registry, new StreamingJsonSchemaValidatorOptions
 {
     ReferenceResolutionTimeout = TimeSpan.FromSeconds(10),
-    MaxSchemaDepth = 192
+    MaxSchemaDepth = 192,
+    MaxSchemaDocumentDepth = 400
 });
 ```
 
 `ReferenceResolutionTimeout` applies to each reference. It must be greater than zero and at most
 4,294,967,294 milliseconds (about 49.7 days); `Timeout.InfiniteTimeSpan` is not supported. The
 factory constructor throws `ArgumentOutOfRangeException` for any other value.
+
+`MaxSchemaDepth` (default 128, at most 512) bounds the nesting of compiled schemas.
+`MaxSchemaDocumentDepth` (default 256, greater than zero) bounds the JSON nesting of each schema
+document, including referenced schemas; each nested object schema adds about two levels. Payloads are
+validated up to the greater of 128 levels and `MaxSchemaDocumentDepth`. The serializer also parses
+schema documents to match a registered schema against the configured one; set
+`JsonSchemaSerializerConfig.MaxSchemaDocumentDepth` (default 256) for that.
 
 Invalid payloads throw `JsonSchemaValidationException`. `SchemaId`, `Keyword`, and `JsonPath`
 identify the failure. Exception messages never include payload contents. Validation has measurable
