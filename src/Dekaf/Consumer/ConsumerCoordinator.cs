@@ -3102,7 +3102,9 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     /// <summary>
     /// Releases the listener lock a foreground drain held, and wakes the heartbeat loop when a
     /// heartbeat deferred an assignment behind it, so the assignment is published now rather than
-    /// a heartbeat interval later (#4846). One field read when nothing waits.
+    /// a heartbeat interval later (#4846). One field read when nothing waits. Only foreground
+    /// drains use it: the heartbeat's own callback worker releases the lock directly, because the
+    /// heartbeat loop already wakes through its delegated callbacks.
     /// </summary>
     private void ReleaseForegroundRebalanceListenerLock()
     {

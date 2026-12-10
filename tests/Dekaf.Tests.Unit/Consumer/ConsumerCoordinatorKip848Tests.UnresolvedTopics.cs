@@ -99,10 +99,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     {
         var resolved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         ConsumerCoordinator? coordinator = null;
+        var assignedCalls = 0;
         IRebalanceListener listener = Substitute.For<IRebalanceListener>();
         // Holds the join's listener lock until a heartbeat has deferred an assignment behind it.
+        // Later callbacks (the late topic's) return at once: nothing defers behind them.
         listener.OnPartitionsAssignedAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
-            .Returns(_ => new ValueTask(WaitUntilAsync(() => coordinator!.HasDeferredHeartbeatAssignment)));
+            .Returns(_ => Interlocked.Increment(ref assignedCalls) == 1
+                ? new ValueTask(WaitUntilAsync(() => coordinator!.HasDeferredHeartbeatAssignment))
+                : ValueTask.CompletedTask);
         SetupUnresolvedTopicCluster(
             count => LateTopicBeat(count == 1 ? CreateLateAssignment() : null),
             count => ValueTask.FromResult(CreateLateTopicMetadata(includeLateTopic: count >= 2)),
