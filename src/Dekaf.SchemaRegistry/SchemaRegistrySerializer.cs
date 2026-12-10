@@ -1287,7 +1287,7 @@ public sealed class SchemaRegistryDeserializer<T> :
 
         if (span[0] != MagicByte)
         {
-            throw new InvalidOperationException($"Unknown magic byte: {span[0]}. Expected Schema Registry format.");
+            SchemaIdentityFraming.ThrowUnknownMagicByte(span);
         }
 
         int schemaId = BinaryPrimitives.ReadInt32BigEndian(span.Slice(1, 4));
@@ -1368,7 +1368,7 @@ public sealed class SchemaRegistryDeserializer<T> :
 
         if (span[0] != MagicByte)
         {
-            throw new InvalidOperationException($"Unknown magic byte: {span[0]}. Expected Schema Registry format.");
+            SchemaIdentityFraming.ThrowUnknownMagicByte(span);
         }
 
         int schemaId = BinaryPrimitives.ReadInt32BigEndian(span.Slice(1, 4));

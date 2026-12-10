@@ -357,3 +357,5 @@ Dekaf.SchemaRegistry.SchemaRegistryConfig.RetryBackoffMs.get -> int
 Dekaf.SchemaRegistry.SchemaRegistryConfig.RetryBackoffMs.init -> void
 Dekaf.SchemaRegistry.JsonSchemaSerializerConfig.MaxSchemaDocumentDepth.get -> int
 Dekaf.SchemaRegistry.JsonSchemaSerializerConfig.MaxSchemaDocumentDepth.init -> void
+Dekaf.SchemaRegistry.SchemaRegistryException.StatusCode.get -> System.Net.HttpStatusCode?
+Dekaf.SchemaRegistry.SchemaRegistryException.StatusCode.init -> void

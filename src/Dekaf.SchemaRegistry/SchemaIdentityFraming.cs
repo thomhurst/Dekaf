@@ -160,7 +160,7 @@ internal static class SchemaIdentityFraming
 
         if (payload[0] != SchemaIdMagicByte)
         {
-            ThrowUnknownPrefixMagicByte(payload[0]);
+            ThrowUnknownMagicByte(payload);
         }
 
         int schemaId = BinaryPrimitives.ReadInt32BigEndian(payload[1..]);
@@ -248,12 +248,38 @@ internal static class SchemaIdentityFraming
         throw new InvalidOperationException("Message too short to contain Schema Registry wire format.");
     }
 
+    /// <summary>
+    /// Throws for a payload whose first byte is not the Schema Registry magic byte, naming the expected
+    /// framing and, when the payload starts like JSON or text, the likely cause: a producer that wrote it
+    /// without a Schema Registry serializer.
+    /// </summary>
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowUnknownPrefixMagicByte(byte magicByte)
+    internal static void ThrowUnknownMagicByte(ReadOnlySpan<byte> payload)
     {
-        throw new InvalidOperationException(
-            $"Unknown magic byte: {magicByte}. Expected Schema Registry format (0x00).");
+        throw new InvalidOperationException(DescribeUnknownMagicByte(payload));
+    }
+
+    internal static string DescribeUnknownMagicByte(ReadOnlySpan<byte> payload)
+    {
+        byte magicByte = payload[0];
+        string expected =
+            $"Unknown magic byte 0x{magicByte:X2}. Schema Registry framing starts with magic byte 0x00 " +
+            "followed by a 4-byte big-endian schema ID.";
+
+        if (magicByte is (byte)'{' or (byte)'[')
+        {
+            return $"{expected} The payload starts with '{(char)magicByte}', so it looks like unframed JSON: " +
+                "it was not written by a Schema Registry serializer.";
+        }
+
+        if (magicByte is >= 0x20 and < 0x7F)
+        {
+            return $"{expected} The payload starts with '{(char)magicByte}', so it looks like unframed text: " +
+                "it was not written by a Schema Registry serializer.";
+        }
+
+        return expected;
     }
 
     [DoesNotReturn]
