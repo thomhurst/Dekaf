@@ -98,6 +98,53 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         failure.ShareRecord = storage;
     }
 
+    // A batch the consumer cannot decode is released at once, so the broker delivers it again without waiting for
+    // the acquisition lock, and archives it at the delivery count limit. Its acquired offsets get storage of their
+    // own, so the release is sent, retried and superseded like a delivered record's. Error path only.
+    private void ReleaseUnreadableBatch(TopicPartition partition, TopicInfo topicInfo,
+        IReadOnlyList<ShareFetchAcquiredRecords> acquiredRecords, long firstOffset, long lastOffset)
+    {
+        int count = 0;
+        foreach (ShareFetchAcquiredRecords range in acquiredRecords)
+        {
+            long first = Math.Max(range.FirstOffset, firstOffset);
+            long last = Math.Min(range.LastOffset, lastOffset);
+            if (first <= last)
+            {
+                count = checked(count + (int)(last - first + 1));
+            }
+        }
+
+        if (count == 0)
+        {
+            return;
+        }
+
+        var source = RecordBatch.RentFromPool();
+        source.BaseOffset = firstOffset;
+        var storage = new ShareBatchStorage<TKey, TValue>(partition, source, count, _options.AcknowledgementMode)
+        {
+            Count = count
+        };
+        int index = 0;
+        foreach (ShareFetchAcquiredRecords range in acquiredRecords)
+        {
+            long last = Math.Min(range.LastOffset, lastOffset);
+            for (long offset = Math.Max(range.FirstOffset, firstOffset); offset <= last; offset++)
+            {
+                storage.Entries[index++].Raw = new ShareBatchRecordData { OffsetDelta = checked((int)(offset - firstOffset)) };
+            }
+        }
+
+        using var lease = new ShareConsumeBatch<TKey, TValue>(storage);
+        _batchAcknowledgements!.Register(lease, topicInfo);
+        for (index = 0; index < count; index++)
+        {
+            storage.Deliver(index);
+            storage.Acknowledge(index, AcknowledgeType.Release);
+        }
+    }
+
     internal bool IsTrackedByAnotherConsumer(ShareBatchStorage<TKey, TValue> storage)
     {
         return storage.Tracker is { } tracker && !ReferenceEquals(tracker, _batchAcknowledgements);

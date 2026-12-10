@@ -306,20 +306,23 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                         // Batch-optimized acquisition and independent broker responses may
                         // exceed the request budget. Drain every acquired batch while its
                         // response frame is owned, before starting another fetch.
-                        while (TryReadBatch(topicPartition, partition.RecordBytes, ref byteOffset, out RecordBatch? source,
-                            out DecompressedBatchTooLargeException? oversized))
+                        while (TryReadBatch(partition.RecordBytes, ref byteOffset, out RecordBatch? source,
+                            out UnreadableBatch? unreadable))
                         {
-                            if (oversized is not null)
+                            if (unreadable is { } skipped)
                             {
-                                // The batches before it were delivered. Its own offsets stay acquired until the
-                                // broker's lock expires, and the next poll resumes after it.
+                                // The batches before it were delivered. Its own offsets are released, so the
+                                // broker delivers them again without waiting for the lock to expire, and the
+                                // next poll resumes after it.
                                 nextGapOffset = TrackGapsBeforeFailure(topicPartition, topicInfo, partition.AcquiredRecords,
-                                    ref gapRangeIndex, oversized.BaseOffset, nextGapOffset);
-                                nextGapOffset = Math.Max(nextGapOffset, oversized.NextOffset);
+                                    ref gapRangeIndex, skipped.BaseOffset, nextGapOffset);
+                                nextGapOffset = Math.Max(nextGapOffset, skipped.NextOffset);
+                                ReleaseUnreadableBatch(topicPartition, topicInfo, partition.AcquiredRecords,
+                                    skipped.BaseOffset, skipped.NextOffset - 1);
                                 DetachFetchAt(fetchTasks, fetchResults, new BatchFetchCursor(brokerIndex, topicIndex,
                                     partitionIndex, byteOffset, BatchParserPosition.Start, nextGapOffset, gapRangeIndex));
                                 throw ConsumeException.ForRecordBatchReadFailure(
-                                    topicPartition.Topic, topicPartition.Partition, oversized, canSeek: false);
+                                    topicPartition.Topic, topicPartition.Partition, skipped.Error, canSeek: false);
                             }
 
                             // Control batches (transaction markers) are never delivered.
@@ -499,12 +502,13 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         return nextGapOffset;
     }
 
-    // A batch over the decompression limit returns true with oversized set and byteOffset past it.
-    private bool TryReadBatch(TopicPartition partition, ReadOnlyMemory<byte> bytes, ref int byteOffset, out RecordBatch? batch,
-        out DecompressedBatchTooLargeException? oversized)
+    // A batch the consumer cannot decode (over the decompression limit, or with a codec that is not
+    // registered) returns true with unreadable set and byteOffset past it.
+    private bool TryReadBatch(ReadOnlyMemory<byte> bytes, ref int byteOffset, out RecordBatch? batch,
+        out UnreadableBatch? unreadable)
     {
         batch = null;
-        oversized = null;
+        unreadable = null;
         if (byteOffset >= bytes.Length)
         {
             return false;
@@ -533,14 +537,21 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         {
             // The whole batch was read before decompression failed.
             byteOffset += checked((int)reader.Consumed);
-            oversized = ex;
+            unreadable = new UnreadableBatch(ex.BaseOffset, ex.NextOffset, ex);
             return true;
         }
         catch (CompressionCodecNotRegisteredException ex)
         {
-            throw ConsumeException.ForRecordBatchReadFailure(partition.Topic, partition.Partition, ex, canSeek: false);
+            // The whole batch was read before its codec was looked up.
+            long nextOffset = RecordBatch.ReadNextOffset(bytes.Span[byteOffset..], out long baseOffset);
+            byteOffset += checked((int)reader.Consumed);
+            unreadable = new UnreadableBatch(baseOffset, nextOffset, ex);
+            return true;
         }
     }
+
+    // A batch PollBatchesAsync steps past: the offsets it covers and why it could not be decoded.
+    private readonly record struct UnreadableBatch(long BaseOffset, long NextOffset, Exception Error);
 
     internal ValueTask<ShareConsumeBatch<TKey, TValue>> ParseRecordBatchAsync(
         TopicPartition partition,

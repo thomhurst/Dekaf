@@ -99,9 +99,9 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         }
 
         // Its offsets went back to the broker when the parser stepped past the batch: only the report goes.
-        if (_oversizedBatchFailure is not null && !assignment.Contains(_oversizedBatchPartition))
+        if (_skippedBatchFailure is not null && !assignment.Contains(_skippedBatchPartition))
         {
-            _oversizedBatchFailure = null;
+            _skippedBatchFailure = null;
         }
 
         // Assignment changes are infrequent. Release undisclosed ranges before the
@@ -148,7 +148,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     private async ValueTask<bool> BufferNextPartitionAsync(TopicPartitionSet assignment, int maxRecords,
         CancellationToken cancellationToken)
     {
-        while (_pendingFetches is not null && _deserializationFailure is null && _oversizedBatchFailure is null
+        while (_pendingFetches is not null && _deserializationFailure is null && _skippedBatchFailure is null
             && !cancellationToken.IsCancellationRequested)
         {
             // Bookkeeping awaited every task before transferring these response frames.
@@ -202,7 +202,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                     // Its response frames remain scoped until this parser has unwound.
                     ReleaseUndisclosedBatchOwners(firstOwner);
                     _deserializationFailure = null;
-                    _oversizedBatchFailure = null;
+                    _skippedBatchFailure = null;
                     return false;
                 }
 
@@ -218,12 +218,12 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                     _deserializationFailureReceivedTimestamp = fetch.ReceivedTimestamp;
                 }
 
-                if (_oversizedBatchFailure is not null)
+                if (_skippedBatchFailure is not null)
                 {
                     // Its offsets are released: no later release may cover them again. Recorded before the
                     // cursor can move to the next partition. The poll throws it once the buffered records are
                     // delivered, and the parser resumes after it.
-                    _pendingPartitionLastParsedOffset = Math.Max(_pendingPartitionLastParsedOffset, _oversizedBatchLastOffset);
+                    _pendingPartitionLastParsedOffset = Math.Max(_pendingPartitionLastParsedOffset, _skippedBatchLastOffset);
                 }
 
                 if (_pendingParserState.CurrentBatch is null &&
@@ -636,7 +636,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         }
 
         _deserializationFailure = null;
-        _oversizedBatchFailure = null;
+        _skippedBatchFailure = null;
         if (_bufferedPartitions is null)
         {
             return;
