@@ -995,6 +995,9 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         // Before reading _membershipRequested: a join either sees this flag or is seen below.
         Interlocked.Exchange(ref _leaveRequested, 1);
 
+        // A heartbeat failure not yet reported belongs to the subscription being left.
+        ClearHeartbeatErrorToReport();
+
         // Before the owner drops its staged rebalance seeks: a callback whose notification
         // predates this (queued, or running now) can no longer stage one (WasRevokedSince).
         RecordLeaveRevocation();
@@ -1439,6 +1442,12 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     /// </summary>
     private void ReportHeartbeatError(KafkaException exception)
     {
+        // A membership that is leaving reports nothing: the application has unsubscribed.
+        if (Volatile.Read(ref _leaveRequested) != 0)
+        {
+            return;
+        }
+
         Interlocked.CompareExchange(ref _heartbeatErrorToReport, exception, null);
     }
 
@@ -3051,6 +3060,9 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         _generationId = -1;
         _state = CoordinatorState.Unjoined;
         Volatile.Write(ref _membershipFenced, 0);
+
+        // The heartbeat loop has stopped, so nothing queues a report for the ended membership.
+        ClearHeartbeatErrorToReport();
         if (Volatile.Read(ref _maxPollExpiredAtPollVersion) >= 0)
         {
             // The expired membership has ended, and the version change above rejects its commits
@@ -3814,7 +3826,8 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     private string CreateTopicAuthorizationFailedMessage(string? errorMessage, string? subscribedTopicRegex)
     {
         const int MaxNamedTopics = 10;
-        string subscription = subscribedTopicRegex is not null
+        // Heartbeat v1+ sends an empty regex for a named-topic subscription.
+        string subscription = !string.IsNullOrEmpty(subscribedTopicRegex)
             ? $"topics matching '{subscribedTopicRegex}'"
             : _subscriptionState.Topics is { Count: > 0 } topics
                 ? topics.Count <= MaxNamedTopics

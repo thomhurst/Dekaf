@@ -156,6 +156,108 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         await Assert.That(logger.Messages.Count(static m => m.Level >= LogLevel.Warning)).IsEqualTo(1);
     }
 
+    [Test]
+    public async Task ConsumerProtocol_HeartbeatV1TopicAuthorizationFailed_NamesSubscribedTopics()
+    {
+        // v1+ resends a named-topic subscription with an empty regex; the retry's denial still
+        // names the topics.
+        _metadataManager.SetApiVersion(ApiKey.ConsumerGroupHeartbeat, 0, 1);
+        SetupFindCoordinator();
+        var retrySent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseRetry = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var retryFailureReported = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requests = new ConcurrentQueue<ConsumerGroupHeartbeatRequest>();
+        int calls = 0;
+        _connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
+                Arg.Any<ConsumerGroupHeartbeatRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                requests.Enqueue(call.ArgAt<ConsumerGroupHeartbeatRequest>(0));
+                CancellationToken cancellationToken = call.ArgAt<CancellationToken>(2);
+                return Interlocked.Increment(ref calls) switch
+                {
+                    1 => ValueTask.FromResult(Success()),
+                    2 => ValueTask.FromResult(TopicAuthorizationFailed()),
+                    3 => RespondAfter(retrySent, releaseRetry, TopicAuthorizationFailed(), cancellationToken),
+                    _ => RespondAfter(retryFailureReported, new TaskCompletionSource(), Success(), cancellationToken)
+                };
+            });
+        await using var coordinator = new ConsumerCoordinator(
+            CreateConsumerProtocolOptions(retryBackoffMs: 1, retryBackoffMaxMs: 1),
+            _connectionPool,
+            _metadataManager);
+
+        await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
+
+        // The first denial answers an incremental heartbeat; it is reported and drained.
+        await retrySent.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await Assert.That(async () => await coordinator.RecordPollAsync(CancellationToken.None))
+            .Throws<AuthorizationException>();
+
+        // The retry resent the subscription with an empty regex and was denied too.
+        releaseRetry.SetResult();
+        await retryFailureReported.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        AuthorizationException? reported = await Assert.That(async () =>
+                await coordinator.RecordPollAsync(CancellationToken.None))
+            .Throws<AuthorizationException>();
+        await coordinator.StopHeartbeatAsync();
+
+        await Assert.That(requests.ToArray()[2].SubscribedTopicRegex).IsEqualTo(string.Empty);
+        await Assert.That(reported!.Message).Contains("[test-topic]");
+        await Assert.That(reported.Message).DoesNotContain("matching");
+
+        static ConsumerGroupHeartbeatResponse TopicAuthorizationFailed() => new()
+        {
+            ErrorCode = ErrorCode.TopicAuthorizationFailed,
+            HeartbeatIntervalMs = 10
+        };
+    }
+
+    [Test]
+    [Timeout(10_000)]
+    public async Task ConsumerProtocol_HeartbeatTopicAuthorizationFailed_NotReportedAfterUnsubscribe(
+        CancellationToken cancellationToken)
+    {
+        SetupFindCoordinator();
+        var failureSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        _connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
+                Arg.Any<ConsumerGroupHeartbeatRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                if (call.ArgAt<ConsumerGroupHeartbeatRequest>(0).MemberEpoch == -1)
+                {
+                    return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse { ErrorCode = ErrorCode.None, MemberId = "member-1", MemberEpoch = -1 });
+                }
+
+                return Interlocked.Increment(ref calls) switch
+                {
+                    1 => ValueTask.FromResult(Success()),
+                    2 => ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
+                    {
+                        ErrorCode = ErrorCode.TopicAuthorizationFailed,
+                        HeartbeatIntervalMs = 10
+                    }),
+                    _ => RespondAfter(failureSent, new TaskCompletionSource(), Success(), call.ArgAt<CancellationToken>(2))
+                };
+            });
+        await using var coordinator = new ConsumerCoordinator(
+            CreateConsumerProtocolOptions(retryBackoffMs: 1, retryBackoffMaxMs: 1),
+            _connectionPool,
+            _metadataManager);
+
+        await coordinator.EnsureActiveGroupAsync(s_leaveTestTopics, cancellationToken);
+        await failureSent.Task.WaitAsync(cancellationToken);
+        await Assert.That(GetPrivateField<KafkaException?>(coordinator, "_heartbeatErrorToReport") is not null).IsTrue();
+
+        // The application unsubscribes before polling: the old subscription's denial is dropped.
+        coordinator.RequestLeaveGroup();
+        await GetPrivateField<Task>(coordinator, "_pendingLeave").WaitAsync(cancellationToken);
+
+        await Assert.That(GetPrivateField<KafkaException?>(coordinator, "_heartbeatErrorToReport") is null).IsTrue();
+        await coordinator.RecordPollAsync(cancellationToken);
+    }
+
     private static ConsumerGroupHeartbeatResponse Success() => new()
     {
         ErrorCode = ErrorCode.None,
