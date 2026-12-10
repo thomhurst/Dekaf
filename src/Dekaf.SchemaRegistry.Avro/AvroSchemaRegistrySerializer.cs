@@ -98,8 +98,9 @@ public sealed class AvroSchemaRegistrySerializer<
         bool ownsClient = false)
     {
         _schemaRegistry = schemaRegistry ?? throw new ArgumentNullException(nameof(schemaRegistry));
-        _taggedFieldTransformers = new AvroTaggedFieldTransformerProvider();
         _config = config ?? new AvroSerializerConfig();
+        ArgumentOutOfRangeException.ThrowIfLessThan(_config.MaxSchemaDocumentDepth, 1);
+        _taggedFieldTransformers = new AvroTaggedFieldTransformerProvider(_config.MaxSchemaDocumentDepth);
         _schemaIdStrategy = _config.SchemaIdStrategy;
         _schemaSelectionMode = SchemaRegistrySerializerConfigValidator.ValidateAndResolve(
             _config.UseSchemaId,
@@ -113,7 +114,8 @@ public sealed class AvroSchemaRegistrySerializer<
         _inlineRuleValidators = AvroValidationConfiguration.Create(
             schemaRegistry,
             _config.ValidationRulesExecution,
-            _config.RuleExecutor);
+            _config.RuleExecutor,
+            _config.MaxSchemaDocumentDepth);
         if (_config.CustomSubjectNameStrategy is null)
         {
             _asyncSubjectNameStrategy = _config.AsyncSubjectNameStrategy
@@ -1031,7 +1033,7 @@ public sealed class AvroSchemaRegistrySerializer<
             // Schema Registry includes metadata and rules in lookup equality. Runtime Avro
             // schemas do not carry those fields, so recover the exact semantic schema and
             // retain its registered rule metadata on this cached cold path.
-            var parsedWriterSchema = AvroSchema.Parse(writerSchema.SchemaString);
+            AvroSchema parsedWriterSchema = AvroSchemaParser.Parse(writerSchema.SchemaString, _config.MaxSchemaDocumentDepth);
             IReadOnlyList<int> versions = await _schemaRegistry.GetVersionsAsync(subject, cancellationToken)
                 .ConfigureAwait(false);
             for (int index = versions.Count - 1; index >= 0; index--)
@@ -1085,7 +1087,7 @@ public sealed class AvroSchemaRegistrySerializer<
         int schemaId,
         CancellationToken cancellationToken)
     {
-        var writer = AvroSchema.Parse(writerSchema.SchemaString);
+        AvroSchema writer = AvroSchemaParser.Parse(writerSchema.SchemaString, _config.MaxSchemaDocumentDepth);
         if (!await MatchesWriterSchemaAsync(selectedSchema, writer, cancellationToken).ConfigureAwait(false))
         {
             throw new InvalidOperationException(
@@ -1107,12 +1109,13 @@ public sealed class AvroSchemaRegistrySerializer<
             ? await AvroSchemaReferenceResolver.ResolveAsync(
                     _schemaRegistry,
                     selectedSchema,
+                    _config.MaxSchemaDocumentDepth,
                     cancellationToken)
                 .ConfigureAwait(false)
             : null;
         AvroSchema selected = names is null
-            ? AvroSchema.Parse(selectedSchema.SchemaString)
-            : AvroSchema.Parse(selectedSchema.SchemaString, names);
+            ? AvroSchemaParser.Parse(selectedSchema.SchemaString, _config.MaxSchemaDocumentDepth)
+            : AvroSchemaParser.Parse(selectedSchema.SchemaString, names, _config.MaxSchemaDocumentDepth);
         return string.Equals(
             global::Avro.SchemaNormalization.ToParsingForm(writerSchema),
             global::Avro.SchemaNormalization.ToParsingForm(selected),

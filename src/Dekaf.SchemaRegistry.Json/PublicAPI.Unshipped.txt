@@ -8,3 +8,5 @@ Dekaf.SchemaRegistry.Json.StreamingJsonSchemaValidatorOptions.MaxSchemaDepth.get
 Dekaf.SchemaRegistry.Json.StreamingJsonSchemaValidatorOptions.MaxSchemaDepth.init -> void
 Dekaf.SchemaRegistry.Json.StreamingJsonSchemaValidatorOptions.ReferenceResolutionTimeout.get -> System.TimeSpan
 Dekaf.SchemaRegistry.Json.StreamingJsonSchemaValidatorOptions.ReferenceResolutionTimeout.init -> void
+Dekaf.SchemaRegistry.Json.StreamingJsonSchemaValidatorOptions.MaxSchemaDocumentDepth.get -> int
+Dekaf.SchemaRegistry.Json.StreamingJsonSchemaValidatorOptions.MaxSchemaDocumentDepth.init -> void

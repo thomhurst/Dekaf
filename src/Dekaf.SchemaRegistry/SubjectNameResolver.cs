@@ -87,7 +87,10 @@ internal static class SubjectNameResolver
         };
     }
 
-    internal static string GetRecordName(Schema schema, string fallback)
+    internal static string GetRecordName(
+        Schema schema,
+        string fallback,
+        int maxSchemaDepth = SchemaDocumentDepth.DefaultMax)
     {
         if (schema.SchemaType is not (SchemaType.Avro or SchemaType.Json))
         {
@@ -96,7 +99,7 @@ internal static class SubjectNameResolver
 
         try
         {
-            using var document = JsonDocument.Parse(schema.SchemaString);
+            using var document = JsonDocument.Parse(schema.SchemaString, new JsonDocumentOptions { MaxDepth = maxSchemaDepth });
             JsonElement root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
             {

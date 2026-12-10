@@ -355,3 +355,5 @@ Dekaf.SchemaRegistry.SchemaRegistryConfig.RetryBackoffMaxMs.get -> int
 Dekaf.SchemaRegistry.SchemaRegistryConfig.RetryBackoffMaxMs.init -> void
 Dekaf.SchemaRegistry.SchemaRegistryConfig.RetryBackoffMs.get -> int
 Dekaf.SchemaRegistry.SchemaRegistryConfig.RetryBackoffMs.init -> void
+Dekaf.SchemaRegistry.JsonSchemaSerializerConfig.MaxSchemaDocumentDepth.get -> int
+Dekaf.SchemaRegistry.JsonSchemaSerializerConfig.MaxSchemaDocumentDepth.init -> void

@@ -51,6 +51,19 @@ public sealed class JsonSchemaSerializerConfig
         get; init;
     }
 
+    /// <summary>
+    /// Maximum JSON nesting depth accepted when the serializer parses schema documents, for example to
+    /// match a registered schema against the configured one. Must be greater than zero. Default is 256.
+    /// </summary>
+    /// <remarks>
+    /// Payload validation parses schemas through the validator factory; configure its depth with
+    /// <c>StreamingJsonSchemaValidatorOptions.MaxSchemaDocumentDepth</c>.
+    /// </remarks>
+    public int MaxSchemaDocumentDepth
+    {
+        get; init;
+    } = SchemaDocumentDepth.DefaultMax;
+
     /// <summary>Optional rule executor applied before framing.</summary>
     public ISchemaRegistryRuleExecutor? RuleExecutor
     {

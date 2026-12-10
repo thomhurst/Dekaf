@@ -64,6 +64,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
     private readonly IJsonSchemaValidatorFactory? _validationRulesFactory;
     private readonly ValidationRulesExecution _validationRulesExecution;
     private readonly bool _validationRulesFailFast;
+    private readonly int _maxSchemaDepth = SchemaDocumentDepth.DefaultMax;
 
     private readonly SchemaResolutionCache<SubjectSchemaIdCache.SubjectSchemaIdCacheValue> _schemaCache = new();
     private readonly SubjectSchemaIdCache _subjectSchemaIdCache = new();
@@ -135,12 +136,14 @@ public sealed class JsonSchemaRegistrySerializer<T> :
             throw new ArgumentOutOfRangeException(nameof(config), _schemaIdStrategy, "Unknown schema identity strategy.");
         }
 
+        ArgumentOutOfRangeException.ThrowIfLessThan(config.MaxSchemaDocumentDepth, 1);
+        _maxSchemaDepth = config.MaxSchemaDocumentDepth;
         _schema = new Schema
         {
             SchemaType = SchemaType.Json,
             SchemaString = jsonSchema
         };
-        _recordName = SubjectNameResolver.GetRecordName(_schema, typeof(T).FullName ?? typeof(T).Name);
+        _recordName = SubjectNameResolver.GetRecordName(_schema, typeof(T).FullName ?? typeof(T).Name, _maxSchemaDepth);
         SubscribeToAssociatedNameInvalidation();
     }
 
@@ -304,12 +307,14 @@ public sealed class JsonSchemaRegistrySerializer<T> :
             throw new ArgumentOutOfRangeException(nameof(config), _schemaIdStrategy, "Unknown schema identity strategy.");
         }
 
+        ArgumentOutOfRangeException.ThrowIfLessThan(config.MaxSchemaDocumentDepth, 1);
+        _maxSchemaDepth = config.MaxSchemaDocumentDepth;
         _schema = new Schema
         {
             SchemaType = SchemaType.Json,
             SchemaString = jsonSchema
         };
-        _recordName = SubjectNameResolver.GetRecordName(_schema, typeof(T).FullName ?? typeof(T).Name);
+        _recordName = SubjectNameResolver.GetRecordName(_schema, typeof(T).FullName ?? typeof(T).Name, _maxSchemaDepth);
         SubscribeToAssociatedNameInvalidation();
     }
 
@@ -1235,7 +1240,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
                     cancellationToken)
                 .ConfigureAwait(false);
             ValidateSchemaFormat(schemaId, explicitSchema);
-            ValidateSelectedSchema(schemaId, explicitSchema, schema);
+            ValidateSelectedSchema(schemaId, explicitSchema, schema, _maxSchemaDepth);
             return await CreateResolvedValueAsync(
                     subject,
                     schemaId,
@@ -1320,7 +1325,8 @@ public sealed class JsonSchemaRegistrySerializer<T> :
             // Schema Registry includes metadata and rules in lookup equality. Constructor-created
             // JSON schemas do not carry those fields, so recover the newest semantic match and
             // retain its registered rule metadata on this cached cold path.
-            var configuredDocument = JsonNode.Parse(configuredSchema.SchemaString);
+            var documentOptions = new JsonDocumentOptions { MaxDepth = _maxSchemaDepth };
+            var configuredDocument = JsonNode.Parse(configuredSchema.SchemaString, documentOptions: documentOptions);
             IReadOnlyList<int> versions = await _schemaRegistry.GetVersionsAsync(subject, cancellationToken)
                 .ConfigureAwait(false);
             for (int index = versions.Count - 1; index >= 0; index--)
@@ -1331,7 +1337,9 @@ public sealed class JsonSchemaRegistrySerializer<T> :
                         cancellationToken)
                     .ConfigureAwait(false);
                 if (candidate.Schema.SchemaType == SchemaType.Json &&
-                    JsonNode.DeepEquals(JsonNode.Parse(candidate.Schema.SchemaString), configuredDocument))
+                    JsonNode.DeepEquals(
+                        JsonNode.Parse(candidate.Schema.SchemaString, documentOptions: documentOptions),
+                        configuredDocument))
                 {
                     return candidate;
                 }
@@ -1371,11 +1379,13 @@ public sealed class JsonSchemaRegistrySerializer<T> :
     private static void ValidateSelectedSchema(
         int schemaId,
         Schema selectedSchema,
-        Schema configuredSchema)
+        Schema configuredSchema,
+        int maxSchemaDepth)
     {
+        var documentOptions = new JsonDocumentOptions { MaxDepth = maxSchemaDepth };
         if (!JsonNode.DeepEquals(
-                JsonNode.Parse(selectedSchema.SchemaString),
-                JsonNode.Parse(configuredSchema.SchemaString)))
+                JsonNode.Parse(selectedSchema.SchemaString, documentOptions: documentOptions),
+                JsonNode.Parse(configuredSchema.SchemaString, documentOptions: documentOptions)))
         {
             throw new InvalidOperationException(
                 $"Schema ID {schemaId} does not match the configured JSON schema.");

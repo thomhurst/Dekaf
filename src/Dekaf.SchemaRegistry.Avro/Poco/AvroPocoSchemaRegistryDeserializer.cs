@@ -65,6 +65,7 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
     {
         _schemaRegistry = schemaRegistry ?? throw new ArgumentNullException(nameof(schemaRegistry));
         _config = config ?? new AvroDeserializerConfig();
+        ArgumentOutOfRangeException.ThrowIfLessThan(_config.MaxSchemaDocumentDepth, 1);
         if (_config.SchemaIdStrategy is not (
             SchemaIdDeserializerStrategy.Dual
             or SchemaIdDeserializerStrategy.Prefix
@@ -86,12 +87,13 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
 
         if (AvroPocoRuleSupport.IsSupported)
         {
-            _taggedFieldTransformers = new AvroTaggedFieldTransformerProvider();
+            _taggedFieldTransformers = new AvroTaggedFieldTransformerProvider(_config.MaxSchemaDocumentDepth);
             _ruleExecutor = _config.RuleExecutor;
             _inlineRuleValidators = AvroValidationConfiguration.Create(
                 schemaRegistry,
                 _config.ValidationRulesExecution,
-                _config.RuleExecutor);
+                _config.RuleExecutor,
+                _config.MaxSchemaDocumentDepth);
             if (_config.UseLatestVersion)
             {
                 (_migrationRunner, _ruleExecutor) = SchemaRegistryMigrationRunner.Create(
@@ -862,7 +864,7 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
     /// Returns the Apache.Avro writer schema that rule processing needs, attached to <paramref name="plan"/>.
     /// Plans of referenced schemas get it from <see cref="AttachRuleSchemaAsync"/> when they are built.
     /// </summary>
-    private static AvroSchema GetRuleSchema(Schema schema, AvroPocoReaderPlan plan)
+    private AvroSchema GetRuleSchema(Schema schema, AvroPocoReaderPlan plan)
     {
         if (!AvroPocoRuleSupport.IsSupported)
         {
@@ -874,7 +876,7 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
             return resolved;
         }
 
-        var parsed = AvroSchema.Parse(schema.SchemaString);
+        AvroSchema parsed = AvroSchemaParser.Parse(schema.SchemaString, _config.MaxSchemaDocumentDepth);
         plan.ResolvedWriterSchema = parsed;
         return parsed;
     }
@@ -896,6 +898,7 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
         plan.ResolvedWriterSchema = await AvroSchemaReferenceResolver.ParseAsync(
                 _schemaRegistry,
                 schema,
+                _config.MaxSchemaDocumentDepth,
                 cancellationToken)
             .ConfigureAwait(false);
     }
@@ -1216,18 +1219,19 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
         AvroWriterSchemaNames writerNames = await AvroSchemaReferenceResolver.ResolveWriterSchemaNamesAsync(
                 _schemaRegistry,
                 schema,
+                _config.MaxSchemaDocumentDepth,
                 cancellationToken)
             .ConfigureAwait(false);
         return BuildPlan(schemaId, schema, writerNames);
     }
 
-    private static AvroPocoReaderPlan BuildPlan(
+    private AvroPocoReaderPlan BuildPlan(
         int schemaId,
         Schema schema,
         AvroWriterSchemaNames? names = null)
     {
         ValidateAvroSchema(schemaId, schema);
-        return AvroPocoReaderPlanBuilder.Build<T, TCodec>(schema.SchemaString, names);
+        return AvroPocoReaderPlanBuilder.Build<T, TCodec>(schema.SchemaString, names, _config.MaxSchemaDocumentDepth);
     }
 
     private static void ValidateAvroSchema(int schemaId, Schema schema)

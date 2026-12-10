@@ -12,27 +12,31 @@ internal static class AvroSchemaReferenceResolver
     internal static async Task<AvroSchema> ParseAsync(
         ISchemaRegistryClient schemaRegistry,
         RegistrySchema schema,
+        int maxSchemaDepth,
         CancellationToken cancellationToken)
     {
         if (schema.References is not { Count: > 0 })
         {
-            return AvroSchema.Parse(schema.SchemaString);
+            return AvroSchemaParser.Parse(schema.SchemaString, maxSchemaDepth);
         }
 
-        AvroSchemaNames names = await ResolveAsync(schemaRegistry, schema, cancellationToken).ConfigureAwait(false);
-        return AvroSchema.Parse(schema.SchemaString, names);
+        AvroSchemaNames names = await ResolveAsync(schemaRegistry, schema, maxSchemaDepth, cancellationToken)
+            .ConfigureAwait(false);
+        return AvroSchemaParser.Parse(schema.SchemaString, names, maxSchemaDepth);
     }
 
     internal static Task<AvroSchemaNames> ResolveAsync(
         ISchemaRegistryClient schemaRegistry,
         RegistrySchema schema,
+        int maxSchemaDepth,
         CancellationToken cancellationToken)
     {
         return ResolveAsync(
             schemaRegistry,
             schema,
             new AvroSchemaNames(),
-            static (json, names) => _ = AvroSchema.Parse(json, names),
+            static (json, names, maxDepth) => _ = AvroSchemaParser.Parse(json, names, maxDepth),
+            maxSchemaDepth,
             cancellationToken);
     }
 
@@ -40,13 +44,15 @@ internal static class AvroSchemaReferenceResolver
     internal static Task<AvroWriterSchemaNames> ResolveWriterSchemaNamesAsync(
         ISchemaRegistryClient schemaRegistry,
         RegistrySchema schema,
+        int maxSchemaDepth,
         CancellationToken cancellationToken)
     {
         return ResolveAsync(
             schemaRegistry,
             schema,
             new AvroWriterSchemaNames(),
-            static (json, names) => _ = AvroWriterSchema.Parse(json, names),
+            static (json, names, maxDepth) => _ = AvroWriterSchema.Parse(json, names, maxDepth),
+            maxSchemaDepth,
             cancellationToken);
     }
 
@@ -54,7 +60,8 @@ internal static class AvroSchemaReferenceResolver
         ISchemaRegistryClient schemaRegistry,
         RegistrySchema schema,
         TNames names,
-        Action<string, TNames> parse,
+        Action<string, TNames, int> parse,
+        int maxSchemaDepth,
         CancellationToken cancellationToken)
     {
         await ResolveAsync(
@@ -62,6 +69,7 @@ internal static class AvroSchemaReferenceResolver
                 schema,
                 names,
                 parse,
+                maxSchemaDepth,
                 new HashSet<ReferenceKey>(),
                 new HashSet<ReferenceKey>(),
                 depth: 0,
@@ -74,7 +82,8 @@ internal static class AvroSchemaReferenceResolver
         ISchemaRegistryClient schemaRegistry,
         RegistrySchema schema,
         TNames names,
-        Action<string, TNames> parse,
+        Action<string, TNames, int> parse,
+        int maxSchemaDepth,
         HashSet<ReferenceKey> resolved,
         HashSet<ReferenceKey> visiting,
         int depth,
@@ -119,12 +128,13 @@ internal static class AvroSchemaReferenceResolver
                     registered.Schema,
                     names,
                     parse,
+                    maxSchemaDepth,
                     resolved,
                     visiting,
                     depth + 1,
                     cancellationToken)
                 .ConfigureAwait(false);
-            parse(registered.Schema.SchemaString, names);
+            parse(registered.Schema.SchemaString, names, maxSchemaDepth);
             visiting.Remove(key);
             resolved.Add(key);
         }

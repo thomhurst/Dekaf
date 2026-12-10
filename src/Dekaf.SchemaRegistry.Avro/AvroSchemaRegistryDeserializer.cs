@@ -96,8 +96,9 @@ public sealed class AvroSchemaRegistryDeserializer<
         bool ownsClient = false)
     {
         _schemaRegistry = schemaRegistry ?? throw new ArgumentNullException(nameof(schemaRegistry));
-        _taggedFieldTransformers = new AvroTaggedFieldTransformerProvider();
         _config = config ?? new AvroDeserializerConfig();
+        ArgumentOutOfRangeException.ThrowIfLessThan(_config.MaxSchemaDocumentDepth, 1);
+        _taggedFieldTransformers = new AvroTaggedFieldTransformerProvider(_config.MaxSchemaDocumentDepth);
         if (_config.SchemaIdStrategy is not (SchemaIdDeserializerStrategy.Dual or SchemaIdDeserializerStrategy.Prefix or SchemaIdDeserializerStrategy.Header))
         {
             throw new ArgumentOutOfRangeException(nameof(config), _config.SchemaIdStrategy, "Unknown schema identity strategy.");
@@ -107,7 +108,8 @@ public sealed class AvroSchemaRegistryDeserializer<
         _inlineRuleValidators = AvroValidationConfiguration.Create(
             schemaRegistry,
             _config.ValidationRulesExecution,
-            _config.RuleExecutor);
+            _config.RuleExecutor,
+            _config.MaxSchemaDocumentDepth);
         _ownsClient = ownsClient;
         if (_config.UseLatestVersion && !string.IsNullOrEmpty(_config.ReaderSchema))
         {
@@ -266,6 +268,7 @@ public sealed class AvroSchemaRegistryDeserializer<
         AvroSchema writerSchema = await AvroSchemaReferenceResolver.ParseAsync(
                 _schemaRegistry,
                 scopedSchema,
+                _config.MaxSchemaDocumentDepth,
                 cancellationToken)
             .ConfigureAwait(false);
         await PrepareMigrationSchemasAsync(
@@ -308,6 +311,7 @@ public sealed class AvroSchemaRegistryDeserializer<
         AvroSchema resolved = await AvroSchemaReferenceResolver.ParseAsync(
                 _schemaRegistry,
                 registrySchema,
+                _config.MaxSchemaDocumentDepth,
                 cancellationToken)
             .ConfigureAwait(false);
         _ = _taggedFieldTransformers.GetResolved(registrySchema, resolved);
@@ -722,12 +726,13 @@ public sealed class AvroSchemaRegistryDeserializer<
                 ? await AvroSchemaReferenceResolver.ResolveAsync(
                         _schemaRegistry,
                         unscopedSchema,
+                        _config.MaxSchemaDocumentDepth,
                         cancellationToken)
                     .ConfigureAwait(false)
                 : null;
             AvroSchema unscopedWriterSchema = unscopedNames is null
-                ? AvroSchema.Parse(unscopedSchema.SchemaString)
-                : AvroSchema.Parse(unscopedSchema.SchemaString, unscopedNames);
+                ? AvroSchemaParser.Parse(unscopedSchema.SchemaString, _config.MaxSchemaDocumentDepth)
+                : AvroSchemaParser.Parse(unscopedSchema.SchemaString, unscopedNames, _config.MaxSchemaDocumentDepth);
             return new GuidResolvedSchema(
                 Interlocked.Decrement(ref _nextGuidSchemaId),
                 null,
@@ -760,12 +765,13 @@ public sealed class AvroSchemaRegistryDeserializer<
             ? await AvroSchemaReferenceResolver.ResolveAsync(
                     _schemaRegistry,
                     registered.Schema,
+                    _config.MaxSchemaDocumentDepth,
                     cancellationToken)
                 .ConfigureAwait(false)
             : null;
         AvroSchema writerSchema = names is null
-            ? AvroSchema.Parse(registered.Schema.SchemaString)
-            : AvroSchema.Parse(registered.Schema.SchemaString, names);
+            ? AvroSchemaParser.Parse(registered.Schema.SchemaString, _config.MaxSchemaDocumentDepth)
+            : AvroSchemaParser.Parse(registered.Schema.SchemaString, names, _config.MaxSchemaDocumentDepth);
         var resolved = new GuidResolvedSchema(
             registered.Id,
             subject,
@@ -1076,6 +1082,7 @@ public sealed class AvroSchemaRegistryDeserializer<
             return await Poco.AvroSchemaReferenceResolver.ParseAsync(
                     _schemaRegistry,
                     registrySchema,
+                    _config.MaxSchemaDocumentDepth,
                     CancellationToken.None)
                 .ConfigureAwait(false);
         }
@@ -1091,7 +1098,7 @@ public sealed class AvroSchemaRegistryDeserializer<
         // If custom reader schema is provided, parse and use it
         if (!string.IsNullOrEmpty(_config.ReaderSchema))
         {
-            return AvroSchema.Parse(_config.ReaderSchema);
+            return AvroSchemaParser.Parse(_config.ReaderSchema, _config.MaxSchemaDocumentDepth);
         }
 
         // For specific records, try to get schema from type

@@ -72,6 +72,7 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
     {
         _schemaRegistry = schemaRegistry ?? throw new ArgumentNullException(nameof(schemaRegistry));
         _config = config ?? new AvroSerializerConfig();
+        ArgumentOutOfRangeException.ThrowIfLessThan(_config.MaxSchemaDocumentDepth, 1);
         _schemaIdStrategy = _config.SchemaIdStrategy;
         _schemaSelectionMode = SchemaRegistrySerializerConfigValidator.ValidateAndResolve(
             _config.UseSchemaId,
@@ -84,11 +85,12 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
 
         if (AvroPocoRuleSupport.IsSupported)
         {
-            _taggedFieldTransformers = new AvroTaggedFieldTransformerProvider();
+            _taggedFieldTransformers = new AvroTaggedFieldTransformerProvider(_config.MaxSchemaDocumentDepth);
             _inlineRuleValidators = AvroValidationConfiguration.Create(
                 schemaRegistry,
                 _config.ValidationRulesExecution,
-                _config.RuleExecutor);
+                _config.RuleExecutor,
+                _config.MaxSchemaDocumentDepth);
         }
         else
         {
@@ -1059,10 +1061,11 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
                 ? await AvroSchemaReferenceResolver.ResolveWriterSchemaNamesAsync(
                         _schemaRegistry,
                         registrySchema,
+                        _config.MaxSchemaDocumentDepth,
                         cancellationToken)
                     .ConfigureAwait(false)
                 : null;
-            selectedSchema = AvroWriterSchema.Parse(registrySchema.SchemaString, names);
+            selectedSchema = AvroWriterSchema.Parse(registrySchema.SchemaString, names, _config.MaxSchemaDocumentDepth);
         }
 
         if (selectedSchema is null ||
@@ -1076,7 +1079,7 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
     /// <summary>Generated schema as Apache.Avro parses it, for rule processing only.</summary>
     private static class GeneratedSchema
     {
-        internal static readonly AvroSchema Value = AvroSchema.Parse(TCodec.SchemaJson);
+        internal static readonly AvroSchema Value = AvroSchemaParser.Parse(TCodec.SchemaJson, SchemaDocumentDepth.DefaultMax);
     }
 
     private static class GeneratedWriterSchema

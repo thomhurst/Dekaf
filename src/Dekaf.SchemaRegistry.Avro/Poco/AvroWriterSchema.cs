@@ -37,11 +37,6 @@ internal enum AvroWriterSchemaTag : byte
 /// </remarks>
 internal sealed class AvroWriterSchema
 {
-    /// <summary>Newtonsoft.Json's default depth, which bounds a schema document Apache.Avro parses.</summary>
-    private const int MaxDocumentDepth = 64;
-
-    private static readonly JsonDocumentOptions s_documentOptions = new() { MaxDepth = MaxDocumentDepth };
-
     private AvroWriterSchema(AvroWriterSchemaTag tag, (string Name, JsonElement Value)[] props)
     {
         Tag = tag;
@@ -99,7 +94,13 @@ internal sealed class AvroWriterSchema
     internal bool IsNamed => Tag is AvroWriterSchemaTag.Record or AvroWriterSchemaTag.Enumeration or AvroWriterSchemaTag.Fixed;
 
     /// <summary>Parses a schema, resolving named references through <paramref name="names"/> and adding the types it defines.</summary>
-    internal static AvroWriterSchema Parse(string json, AvroWriterSchemaNames? names = null)
+    /// <param name="json">The schema JSON.</param>
+    /// <param name="names">Named types already defined, such as resolved references.</param>
+    /// <param name="maxDepth">Maximum JSON nesting depth of the schema document.</param>
+    internal static AvroWriterSchema Parse(
+        string json,
+        AvroWriterSchemaNames? names = null,
+        int maxDepth = SchemaDocumentDepth.DefaultMax)
     {
         ArgumentNullException.ThrowIfNull(json);
         names ??= new AvroWriterSchemaNames();
@@ -117,7 +118,7 @@ internal sealed class AvroWriterSchema
         JsonDocument document;
         try
         {
-            document = JsonDocument.Parse(trimmed, s_documentOptions);
+            document = JsonDocument.Parse(trimmed, new JsonDocumentOptions { MaxDepth = maxDepth });
         }
         catch (JsonException exception)
         {
