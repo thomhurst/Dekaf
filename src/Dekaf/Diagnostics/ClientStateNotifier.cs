@@ -37,6 +37,7 @@ internal sealed partial class ClientStateNotifier : IConnectionStateObserver, IA
     private readonly Dictionary<(string Host, int Port), EndpointState> _endpoints = [];
     private readonly List<(string Host, int Port)> _retiredEndpoints = [];
     private readonly Task _dispatchTask;
+    private long _openSequence;
     private bool _allBrokersDown;
     private int _fatalReported;
     private int _disposed;
@@ -59,6 +60,7 @@ internal sealed partial class ClientStateNotifier : IConnectionStateObserver, IA
             EndpointState state = GetEndpoint(brokerId, host, port);
             state.OpenConnections++;
             state.Status = EndpointStatus.Connected;
+            state.LastOpened = ++_openSequence;
             RetireOtherAddresses(state);
             if (!state.ReportedConnected)
             {
@@ -101,6 +103,12 @@ internal sealed partial class ClientStateNotifier : IConnectionStateObserver, IA
                     port,
                     BrokerStateChangeKind.Disconnected,
                     disconnectReason: ToPublicReason(reason)));
+            }
+
+            if (HasMovedAway(state))
+            {
+                // The broker connected at a newer address while this one drained, so forget it.
+                _endpoints.Remove((host, port));
             }
 
             UpdateConnectivity();
@@ -215,6 +223,28 @@ internal sealed partial class ClientStateNotifier : IConnectionStateObserver, IA
         }
 
         _retiredEndpoints.Clear();
+    }
+
+    /// <summary>
+    /// Whether the broker of <paramref name="state"/> opened a connection at another address after
+    /// its last connection at this one opened.
+    /// </summary>
+    private bool HasMovedAway(EndpointState state)
+    {
+        if (state.BrokerId < 0)
+        {
+            return false;
+        }
+
+        foreach (EndpointState other in _endpoints.Values)
+        {
+            if (!ReferenceEquals(other, state) && other.BrokerId == state.BrokerId && other.LastOpened > state.LastOpened)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private BrokerStateChange CreateChange(
@@ -340,6 +370,7 @@ internal sealed partial class ClientStateNotifier : IConnectionStateObserver, IA
     {
         public int BrokerId = -1;
         public int OpenConnections;
+        public long LastOpened;
         public EndpointStatus Status;
         public bool ReportedConnected;
     }

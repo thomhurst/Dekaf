@@ -201,6 +201,29 @@ public sealed class ClientStateNotifierTests
     }
 
     [Test]
+    public async Task BrokerThatMovesWhileTheOldConnectionDrains_OldAddressLossDoesNotReportAllBrokersDown()
+    {
+        var listener = new RecordingClientStateListener();
+        var notifier = new ClientStateNotifier(listener);
+
+        notifier.OnConnectionOpened(1, Host, 9092);
+        notifier.OnConnectionOpened(1, "moved", 9092);
+        notifier.OnConnectionClosed(1, Host, 9092, DisconnectReason.PeerClosed);
+        notifier.OnConnectionClosed(1, "moved", 9092, DisconnectReason.Idle);
+        await notifier.DisposeAsync();
+
+        // The drained old address is forgotten once it closes, so the idle cluster does not look down.
+        await Assert.That(listener.Drain()).IsEquivalentTo(
+            [
+                "1 Connected",
+                "1 Connected",
+                "1 Disconnected PeerClosed",
+                "1 Disconnected Idle"
+            ],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
     public async Task FatalError_IsReportedOnce()
     {
         var listener = new RecordingClientStateListener();
