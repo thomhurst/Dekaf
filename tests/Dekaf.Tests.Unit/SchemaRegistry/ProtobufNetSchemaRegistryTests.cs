@@ -1,0 +1,460 @@
+using System.Buffers;
+using System.Buffers.Binary;
+using Dekaf.SchemaRegistry;
+using Dekaf.SchemaRegistry.Protobuf;
+using Dekaf.SchemaRegistry.ProtobufNet;
+using Dekaf.Serialization;
+using ProtoBuf;
+using ProtoBuf.Meta;
+using SerializationContext = Dekaf.Serialization.SerializationContext;
+
+namespace Dekaf.Tests.Unit.SchemaRegistry;
+
+public class ProtobufNetSchemaRegistryTests
+{
+    private static SerializationContext ValueContext(string topic = "orders")
+    {
+        return new SerializationContext { Topic = topic, Component = SerializationComponent.Value };
+    }
+
+    private static byte[] Serialize<T>(SchemaRegistrySerializer<T> serializer, T value, string topic = "orders")
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        serializer.Serialize(value, ref buffer, ValueContext(topic));
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    [Test]
+    public async Task Serializer_RegistersProtobufNetGeneratedSchemaUnderTopicSubject()
+    {
+        using var registry = new MockSchemaRegistryClient();
+        await using SchemaRegistrySerializer<PnOrder> serializer = ProtobufNetSchemaRegistry.CreateSerializer<PnOrder>(registry);
+
+        _ = Serialize(serializer, new PnOrder { Id = 1 });
+
+        RegisteredSchema registered = await registry.GetSchemaBySubjectAsync("orders-value");
+        string expected = RuntimeTypeModel.Default.GetSchema(new SchemaGenerationOptions
+        {
+            Types = { typeof(PnOrder) },
+            Syntax = ProtoSyntax.Proto3
+        });
+        await Assert.That(registered.Schema.SchemaType).IsEqualTo(SchemaType.Protobuf);
+        await Assert.That(registered.Schema.SchemaString).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task Serializer_WritesConfluentFramingWithMessageIndexOfContract()
+    {
+        using var registry = new MockSchemaRegistryClient();
+        await using SchemaRegistrySerializer<PnOrder> serializer = ProtobufNetSchemaRegistry.CreateSerializer<PnOrder>(registry);
+        var order = new PnOrder { Id = 7, Name = "seven", Lines = { new PnLine { Sku = "a", Quantity = 2 } } };
+
+        byte[] bytes = Serialize(serializer, order);
+
+        int schemaId = (await registry.GetSchemaBySubjectAsync("orders-value")).Id;
+        var expectedPayload = new ArrayBufferWriter<byte>();
+        RuntimeTypeModel.Default.Serialize(expectedPayload, order);
+
+        // PnLine sorts before PnOrder in the generated file, so the contract is message 1:
+        // array length 1 and index 1, both zig-zag encoded.
+        await Assert.That(bytes[0]).IsEqualTo((byte)0);
+        await Assert.That(BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(1, 4))).IsEqualTo(schemaId);
+        await Assert.That(bytes.AsSpan(5, 2).ToArray()).IsEquivalentTo(new byte[] { 2, 2 });
+        await Assert.That(bytes.AsSpan(7).ToArray()).IsEquivalentTo(expectedPayload.WrittenSpan.ToArray());
+    }
+
+    [Test]
+    public async Task Serializer_FirstMessageUsesSingleZeroIndexByte()
+    {
+        using var registry = new MockSchemaRegistryClient();
+        await using SchemaRegistrySerializer<PnTestMessage> serializer =
+            ProtobufNetSchemaRegistry.CreateSerializer<PnTestMessage>(registry);
+
+        byte[] bytes = Serialize(serializer, new PnTestMessage { Id = 3 });
+
+        await Assert.That(bytes[5]).IsEqualTo((byte)0);
+        await Assert.That(bytes.AsSpan(6).ToArray()).IsEquivalentTo(new byte[] { 0x08, 0x03 });
+    }
+
+    [Test]
+    public async Task RoundTrip_ProtobufNetSerializerToProtobufNetDeserializer()
+    {
+        using var registry = new MockSchemaRegistryClient();
+        await using SchemaRegistrySerializer<PnOrder> serializer = ProtobufNetSchemaRegistry.CreateSerializer<PnOrder>(registry);
+        await using SchemaRegistryDeserializer<PnOrder> deserializer = ProtobufNetSchemaRegistry.CreateDeserializer<PnOrder>(registry);
+        var order = new PnOrder
+        {
+            Id = 42,
+            Name = "answer",
+            Status = PnStatus.Open,
+            Lines = { new PnLine { Sku = "x", Quantity = 1 }, new PnLine { Sku = "y", Quantity = 5 } }
+        };
+
+        PnOrder result = deserializer.Deserialize(Serialize(serializer, order), ValueContext());
+
+        await Assert.That(result.Id).IsEqualTo(42);
+        await Assert.That(result.Name).IsEqualTo("answer");
+        await Assert.That(result.Status).IsEqualTo(PnStatus.Open);
+        await Assert.That(result.Lines.Count).IsEqualTo(2);
+        await Assert.That(result.Lines[1].Sku).IsEqualTo("y");
+        await Assert.That(result.Lines[1].Quantity).IsEqualTo(5);
+    }
+
+    [Test]
+    public async Task ProtobufNetSerializer_IsReadableByGoogleProtobufDeserializer()
+    {
+        using var registry = new MockSchemaRegistryClient();
+        await using SchemaRegistrySerializer<PnTestMessage> serializer =
+            ProtobufNetSchemaRegistry.CreateSerializer<PnTestMessage>(registry);
+        await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(registry);
+
+        byte[] bytes = Serialize(serializer, new PnTestMessage { Id = 11, Name = "interop", Value = 2.5 });
+        TestMessage result = deserializer.Deserialize(bytes, ValueContext());
+
+        await Assert.That(result.Id).IsEqualTo(11);
+        await Assert.That(result.Name).IsEqualTo("interop");
+        await Assert.That(result.Value).IsEqualTo(2.5);
+    }
+
+    [Test]
+    public async Task GoogleProtobufSerializer_IsReadableByProtobufNetDeserializer()
+    {
+        using var registry = new MockSchemaRegistryClient();
+        await using var serializer = new ProtobufSchemaRegistrySerializer<TestMessage>(registry);
+        await using SchemaRegistryDeserializer<PnTestMessage> deserializer =
+            ProtobufNetSchemaRegistry.CreateDeserializer<PnTestMessage>(registry);
+
+        var buffer = new ArrayBufferWriter<byte>();
+        serializer.Serialize(new TestMessage { Id = 12, Name = "google", Value = 4.25 }, ref buffer, ValueContext());
+        PnTestMessage result = deserializer.Deserialize(buffer.WrittenMemory, ValueContext());
+
+        await Assert.That(result.Id).IsEqualTo(12);
+        await Assert.That(result.Name).IsEqualTo("google");
+        await Assert.That(result.Value).IsEqualTo(4.25);
+    }
+
+    [Test]
+    [Arguments(SubjectNameStrategy.RecordName, false, "Dekaf.Tests.Unit.SchemaRegistry.PnOrder")]
+    [Arguments(SubjectNameStrategy.TopicRecordName, false, "orders-Dekaf.Tests.Unit.SchemaRegistry.PnOrder")]
+    [Arguments(SubjectNameStrategy.RecordName, true, "Dekaf.Tests.Unit.SchemaRegistry.PnOrder-value")]
+    [Arguments(SubjectNameStrategy.TopicRecordName, true, "orders-Dekaf.Tests.Unit.SchemaRegistry.PnOrder-value")]
+    public async Task RecordStrategies_UseFullyQualifiedProtobufMessageName(
+        SubjectNameStrategy strategy,
+        bool legacy,
+        string expectedSubject)
+    {
+        using var registry = new MockSchemaRegistryClient();
+        await using SchemaRegistrySerializer<PnOrder> serializer = ProtobufNetSchemaRegistry.CreateSerializer<PnOrder>(
+            registry,
+            new ProtobufNetSerializerConfig { SubjectNameStrategy = strategy, UseLegacySubjectNames = legacy });
+
+        _ = Serialize(serializer, new PnOrder { Id = 1 });
+
+        IReadOnlyList<string> subjects = await registry.GetAllSubjectsAsync();
+        await Assert.That(string.Join(",", subjects)).IsEqualTo(expectedSubject);
+    }
+
+    [Test]
+    public async Task RecordStrategy_UsesProtoContractNameOverClrName()
+    {
+        using var registry = new MockSchemaRegistryClient();
+        await using SchemaRegistrySerializer<PnRenamed> serializer = ProtobufNetSchemaRegistry.CreateSerializer<PnRenamed>(
+            registry,
+            new ProtobufNetSerializerConfig { SubjectNameStrategy = SubjectNameStrategy.RecordName });
+
+        _ = Serialize(serializer, new PnRenamed { A = 1 });
+
+        IReadOnlyList<string> subjects = await registry.GetAllSubjectsAsync();
+        await Assert.That(string.Join(",", subjects)).IsEqualTo("Dekaf.Tests.Unit.SchemaRegistry.renamed_message");
+    }
+
+    [Test]
+    public async Task CustomSubjectNameStrategy_ReceivesProtobufMessageName()
+    {
+        using var registry = new MockSchemaRegistryClient();
+        var strategy = new CapturingSubjectNameStrategy();
+        await using SchemaRegistrySerializer<PnOrder> serializer = ProtobufNetSchemaRegistry.CreateSerializer<PnOrder>(
+            registry,
+            new ProtobufNetSerializerConfig { CustomSubjectNameStrategy = strategy });
+
+        _ = Serialize(serializer, new PnOrder { Id = 1 });
+
+        await Assert.That(strategy.RecordType).IsEqualTo("Dekaf.Tests.Unit.SchemaRegistry.PnOrder");
+        IReadOnlyList<string> subjects = await registry.GetAllSubjectsAsync();
+        await Assert.That(string.Join(",", subjects)).IsEqualTo("custom-Dekaf.Tests.Unit.SchemaRegistry.PnOrder");
+    }
+
+    [Test]
+    public async Task AsyncSubjectNameStrategy_ReceivesProtobufMessageName()
+    {
+        using var registry = new MockSchemaRegistryClient();
+        var strategy = new CapturingSubjectNameStrategy();
+        await using SchemaRegistrySerializer<PnOrder> serializer = ProtobufNetSchemaRegistry.CreateSerializer<PnOrder>(
+            registry,
+            new ProtobufNetSerializerConfig { AsyncSubjectNameStrategy = strategy });
+
+        await serializer.PrepareAsync(new PnOrder(), ValueContext());
+        _ = Serialize(serializer, new PnOrder { Id = 1 });
+
+        await Assert.That(strategy.RecordType).IsEqualTo("Dekaf.Tests.Unit.SchemaRegistry.PnOrder");
+        IReadOnlyList<string> subjects = await registry.GetAllSubjectsAsync();
+        await Assert.That(string.Join(",", subjects)).IsEqualTo("custom-Dekaf.Tests.Unit.SchemaRegistry.PnOrder");
+    }
+
+    [Test]
+    public async Task CreateSerializer_RejectsSchemaThatImportsProtobufNetBclTypes()
+    {
+        using var registry = new MockSchemaRegistryClient();
+
+        NotSupportedException? exception = await Assert.That(
+                () => ProtobufNetSchemaRegistry.CreateSerializer<PnBclTimestamp>(registry))
+            .Throws<NotSupportedException>();
+
+        await Assert.That(exception!.Message).Contains("protobuf-net/bcl.proto");
+    }
+
+    [Test]
+    public async Task CreateSerializer_AllowsWellKnownTypeImports()
+    {
+        using var registry = new MockSchemaRegistryClient();
+        await using SchemaRegistrySerializer<PnWellKnownTimestamp> serializer =
+            ProtobufNetSchemaRegistry.CreateSerializer<PnWellKnownTimestamp>(registry);
+        await using SchemaRegistryDeserializer<PnWellKnownTimestamp> deserializer =
+            ProtobufNetSchemaRegistry.CreateDeserializer<PnWellKnownTimestamp>(registry);
+        var when = new DateTime(2026, 12, 10, 8, 30, 0, DateTimeKind.Utc);
+
+        PnWellKnownTimestamp result = deserializer.Deserialize(
+            Serialize(serializer, new PnWellKnownTimestamp { When = when }),
+            ValueContext());
+
+        RegisteredSchema registered = await registry.GetSchemaBySubjectAsync("orders-value");
+        await Assert.That(registered.Schema.SchemaString).Contains("import \"google/protobuf/timestamp.proto\";");
+        await Assert.That(result.When).IsEqualTo(when);
+    }
+
+    [Test]
+    public async Task Deserializer_SkipsMultiElementMessageIndexArray()
+    {
+        using var registry = new MockSchemaRegistryClient();
+        int schemaId = await registry.RegisterSchemaAsync(
+            "orders-value",
+            new Schema { SchemaType = SchemaType.Protobuf, SchemaString = "syntax = \"proto3\";" });
+        await using SchemaRegistryDeserializer<PnTestMessage> deserializer =
+            ProtobufNetSchemaRegistry.CreateDeserializer<PnTestMessage>(registry);
+
+        // Index path [1, 0]: length 2, then 1 and 0, all zig-zag encoded.
+        byte[] bytes = Frame(schemaId, [4, 2, 0, 0x08, 0x09]);
+        PnTestMessage result = deserializer.Deserialize(bytes, ValueContext());
+
+        await Assert.That(result.Id).IsEqualTo(9);
+    }
+
+    [Test]
+    public async Task Deserializer_RejectsTruncatedMessageIndexArray()
+    {
+        using var registry = new MockSchemaRegistryClient();
+        int schemaId = await registry.RegisterSchemaAsync(
+            "orders-value",
+            new Schema { SchemaType = SchemaType.Protobuf, SchemaString = "syntax = \"proto3\";" });
+        await using SchemaRegistryDeserializer<PnTestMessage> deserializer =
+            ProtobufNetSchemaRegistry.CreateDeserializer<PnTestMessage>(registry);
+
+        await Assert.That(() => deserializer.Deserialize(Frame(schemaId, [6, 2]), ValueContext()))
+            .Throws<InvalidDataException>();
+    }
+
+    [Test]
+    public async Task Deserializer_RejectsNonProtobufSchema()
+    {
+        using var registry = new MockSchemaRegistryClient();
+        int schemaId = await registry.RegisterSchemaAsync(
+            "orders-value",
+            new Schema { SchemaType = SchemaType.Json, SchemaString = "{}" });
+        await using SchemaRegistryDeserializer<PnTestMessage> deserializer =
+            ProtobufNetSchemaRegistry.CreateDeserializer<PnTestMessage>(registry);
+
+        await Assert.That(() => deserializer.Deserialize(Frame(schemaId, [0, 0x08, 0x01]), ValueContext()))
+            .Throws<InvalidOperationException>();
+    }
+
+    [Test]
+    [Arguments(0, new byte[] { 0 })]
+    [Arguments(1, new byte[] { 2, 2 })]
+    [Arguments(64, new byte[] { 2, 0x80, 0x01 })]
+    public async Task EncodeMessageIndexes_MatchesConfluentEncoding(int index, byte[] expected)
+    {
+        byte[] encoded = ProtobufNetContract.EncodeMessageIndexes(index);
+
+        await Assert.That(encoded).IsEquivalentTo(expected);
+        await Assert.That(ProtobufNetContract.ReadMessageIndexesLength(encoded)).IsEqualTo(expected.Length);
+    }
+
+    [Test]
+    public async Task Serialize_SteadyStateAllocatesNothingPerMessage()
+    {
+        using var registry = new MockSchemaRegistryClient();
+        await using SchemaRegistrySerializer<PnOrder> serializer = ProtobufNetSchemaRegistry.CreateSerializer<PnOrder>(registry);
+        var order = new PnOrder { Id = 7, Name = "seven", Lines = { new PnLine { Sku = "a", Quantity = 2 } } };
+        var buffer = new ArrayBufferWriter<byte>(256);
+        SerializationContext context = ValueContext();
+        for (int i = 0; i < 100; i++)
+        {
+            buffer.ResetWrittenCount();
+            serializer.Serialize(order, ref buffer, context);
+        }
+
+        // One-off runtime allocations can land on this thread inside a window; a per-message
+        // allocation shows up in every round, so keep the smallest of several rounds.
+        long minAllocated = long.MaxValue;
+        for (int round = 0; round < 5; round++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1_000; i++)
+            {
+                buffer.ResetWrittenCount();
+                serializer.Serialize(order, ref buffer, context);
+            }
+
+            minAllocated = Math.Min(minAllocated, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+
+        await Assert.That(minAllocated).IsEqualTo(0);
+    }
+
+    private static byte[] Frame(int schemaId, byte[] payload)
+    {
+        byte[] bytes = new byte[5 + payload.Length];
+        BinaryPrimitives.WriteInt32BigEndian(bytes.AsSpan(1, 4), schemaId);
+        payload.CopyTo(bytes.AsSpan(5));
+        return bytes;
+    }
+
+    private sealed class CapturingSubjectNameStrategy : ISubjectNameStrategy, IAsyncSubjectNameStrategy
+    {
+        public string? RecordType
+        {
+            get; private set;
+        }
+
+        public string GetSubjectName(string topic, string? recordType, bool isKey)
+        {
+            RecordType = recordType;
+            return "custom-" + recordType;
+        }
+
+        public ValueTask<string> GetSubjectNameAsync(
+            string topic,
+            string? recordType,
+            bool isKey,
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromResult(GetSubjectName(topic, recordType, isKey));
+        }
+    }
+}
+
+[ProtoContract]
+public sealed class PnOrder
+{
+    [ProtoMember(1)]
+    public int Id
+    {
+        get; set;
+    }
+
+    [ProtoMember(2)]
+    public string? Name
+    {
+        get; set;
+    }
+
+    [ProtoMember(3)]
+    public List<PnLine> Lines
+    {
+        get;
+    } = [];
+
+    [ProtoMember(4)]
+    public PnStatus Status
+    {
+        get; set;
+    }
+}
+
+[ProtoContract]
+public sealed class PnLine
+{
+    [ProtoMember(1)]
+    public string? Sku
+    {
+        get; set;
+    }
+
+    [ProtoMember(2)]
+    public int Quantity
+    {
+        get; set;
+    }
+}
+
+public enum PnStatus
+{
+    None = 0,
+    Open = 1
+}
+
+/// <summary>
+/// protobuf-net equivalent of <see cref="TestMessage" />.
+/// </summary>
+[ProtoContract]
+public sealed class PnTestMessage
+{
+    [ProtoMember(1)]
+    public int Id
+    {
+        get; set;
+    }
+
+    [ProtoMember(2)]
+    public string? Name
+    {
+        get; set;
+    }
+
+    [ProtoMember(3)]
+    public double Value
+    {
+        get; set;
+    }
+}
+
+[ProtoContract(Name = "renamed_message")]
+public sealed class PnRenamed
+{
+    [ProtoMember(1)]
+    public int A
+    {
+        get; set;
+    }
+}
+
+[ProtoContract]
+public sealed class PnBclTimestamp
+{
+    [ProtoMember(1)]
+    public DateTime When
+    {
+        get; set;
+    }
+}
+
+[ProtoContract]
+[CompatibilityLevel(CompatibilityLevel.Level300)]
+public sealed class PnWellKnownTimestamp
+{
+    [ProtoMember(1)]
+    public DateTime When
+    {
+        get; set;
+    }
+}

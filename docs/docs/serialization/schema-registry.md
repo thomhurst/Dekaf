@@ -19,6 +19,9 @@ dotnet add package Dekaf.SchemaRegistry.Avro
 # For Protobuf serialization
 dotnet add package Dekaf.SchemaRegistry.Protobuf
 
+# For protobuf-net contract types ([ProtoContract] classes)
+dotnet add package Dekaf.SchemaRegistry.ProtobufNet
+
 # Optional JSON Schema payload validation
 dotnet add package Dekaf.SchemaRegistry.Json
 ```
@@ -315,6 +318,64 @@ registration behavior that omits references.
 Known `google/protobuf` imports are skipped by default, matching Confluent's built-in dependency
 handling. This differs from earlier Dekaf releases. Set `SkipKnownTypes = false` if existing subjects
 must retain explicit references to those imports.
+
+
+### protobuf-net contract types
+
+`Dekaf.SchemaRegistry.ProtobufNet` serializes [protobuf-net](https://github.com/protobuf-net/protobuf-net)
+code-first contracts (`[ProtoContract]` / `[ProtoMember]` classes) without `.proto` code generation.
+The serializer asks protobuf-net for the contract's `.proto` schema, registers or looks it up under
+the configured subject, and writes the same Confluent wire format as `Dekaf.SchemaRegistry.Protobuf`:
+magic byte, schema ID, message-index array, then the Protobuf payload. Google.Protobuf consumers can
+read the records, and the protobuf-net deserializer reads records that Google.Protobuf producers write
+when the contract matches the message on the wire.
+
+```csharp
+using Dekaf.SchemaRegistry;
+using Dekaf.SchemaRegistry.ProtobufNet;
+using ProtoBuf;
+
+using var schemaRegistry = new SchemaRegistryClient(
+    new SchemaRegistryConfig { Url = "http://localhost:8081" }
+);
+
+await using var producer = await Kafka.CreateProducer<string, OrderPlaced>()
+    .WithBootstrapServers("localhost:9092")
+    .UseProtobufNetSchemaRegistry(schemaRegistry)
+    .BuildAsync();
+
+await using var consumer = await Kafka.CreateConsumer<string, OrderPlaced>()
+    .WithBootstrapServers("localhost:9092")
+    .WithGroupId("orders")
+    .UseProtobufNetSchemaRegistry(schemaRegistry)
+    .BuildAsync();
+
+[ProtoContract]
+public sealed class OrderPlaced
+{
+    [ProtoMember(1)]
+    public int OrderId { get; set; }
+
+    [ProtoMember(2)]
+    public string? Customer { get; set; }
+}
+```
+
+`ProtobufNetSerializerConfig` selects the subject name strategy, automatic registration, schema
+normalization, the protobuf-net `RuntimeTypeModel`, and the generated syntax (proto3 by default).
+`RecordName` and `TopicRecordName` use the fully-qualified Protobuf message name that protobuf-net
+generates (`package.Message`, where the package defaults to the contract's .NET namespace), not the
+.NET type name.
+
+Schema Registry provides the `google/protobuf` well-known types, but not protobuf-net's own
+`protobuf-net/bcl.proto`. Contracts whose schema imports it, for example through `DateTime`,
+`TimeSpan`, `Guid`, or `decimal` members at the default compatibility level, are rejected when the
+serializer is created. Apply `[CompatibilityLevel(CompatibilityLevel.Level300)]` so `DateTime` and
+`TimeSpan` map to `Timestamp` and `Duration`, and `Guid` and `decimal` to strings.
+
+protobuf-net builds serializers through reflection, so this package does not support trimming or
+NativeAOT. It does not run data-contract rules, select the latest registered schema, or write
+schema-ID headers; use `Dekaf.SchemaRegistry.Protobuf` with generated types for those features.
 
 ## JSON Schema validation
 

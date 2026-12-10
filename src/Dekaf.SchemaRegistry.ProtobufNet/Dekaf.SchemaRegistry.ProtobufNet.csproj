@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>Dekaf.SchemaRegistry.ProtobufNet</PackageId>
+    <Description>Schema Registry serialization for protobuf-net contract types with the Dekaf Kafka client</Description>
+    <PackageTags>kafka;schema-registry;protobuf;protobuf-net</PackageTags>
+    <PackageValidationBaselineVersion></PackageValidationBaselineVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Dekaf.Tests.Unit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Dekaf\Dekaf.csproj" />
+    <ProjectReference Include="..\Dekaf.SchemaRegistry\Dekaf.SchemaRegistry.csproj" />
+    <PackageReference Include="protobuf-net" />
+  </ItemGroup>
+
+</Project>
