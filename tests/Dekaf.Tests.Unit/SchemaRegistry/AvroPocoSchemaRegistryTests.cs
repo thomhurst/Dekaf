@@ -3345,7 +3345,7 @@ public sealed class AvroPocoSchemaRegistryTests
     }
 
     [Test]
-    public async Task GeneratedCodec_RejectsDifferentTimestampLogicalUnits()
+    public async Task GeneratedCodec_ConvertsDifferentTimestampLogicalUnits()
     {
         const string WriterSchemaJson =
             """
@@ -3369,11 +3369,10 @@ public sealed class AvroPocoSchemaRegistryTests
             Topic = "poco-timestamp-unit",
             Component = SerializationComponent.Value
         };
-        int payloadLength = 5 + writer.WrittenCount;
 
-        await Assert.That(() => reader.Deserialize(payload.AsMemory(0, payloadLength), context))
-            .Throws<InvalidOperationException>()
-            .WithMessageContaining("incompatible");
+        PocoTimestampEvolution actual = reader.Deserialize(payload.AsMemory(0, 5 + writer.WrittenCount), context);
+
+        await Assert.That(actual.Value).IsEqualTo(DateTime.UnixEpoch.AddSeconds(1));
     }
 
     [Test]

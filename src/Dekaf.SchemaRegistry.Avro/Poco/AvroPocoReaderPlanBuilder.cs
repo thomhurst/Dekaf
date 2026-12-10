@@ -159,7 +159,7 @@ internal static class AvroPocoReaderPlanBuilder
             AvroWriterSchemaTag.Map when reader.Kind == AvroPocoTypeKind.Map =>
                 BuildCollectionNode(AvroPocoTypeKind.Map, writer.Child!, reader.Item!),
             _ when IsPrimitiveCompatible(writer.Tag, reader.Kind) =>
-                new AvroPocoReadNode(ToKind(writer.Tag)),
+                new AvroPocoReadNode(IsTemporalKind(reader.Kind) ? reader.Kind : ToKind(writer.Tag)),
             _ => throw Incompatible(writer, reader)
         };
     }
@@ -205,7 +205,7 @@ internal static class AvroPocoReaderPlanBuilder
             return BuildNode(writer.Child!, reader);
         }
 
-        if (reader.Kind != logicalKind)
+        if (!LogicalKindsMatch(logicalKind, reader.Kind))
         {
             if (IsLogicalKind(reader.Kind))
             {
@@ -321,7 +321,7 @@ internal static class AvroPocoReaderPlanBuilder
                 return IsCompatible(writer.Child!, reader);
             }
 
-            if (reader.Kind != logicalKind)
+            if (!LogicalKindsMatch(logicalKind.Value, reader.Kind))
             {
                 return !IsLogicalKind(reader.Kind) && IsCompatible(writer.Child!, reader);
             }
@@ -354,7 +354,8 @@ internal static class AvroPocoReaderPlanBuilder
                 AvroPocoTypeKind.TimeMilliseconds,
             AvroWriterSchemaTag.Long => reader is AvroPocoTypeKind.Long or AvroPocoTypeKind.Float or
                 AvroPocoTypeKind.Double or AvroPocoTypeKind.TimeMicroseconds or
-                AvroPocoTypeKind.TimestampMilliseconds or AvroPocoTypeKind.TimestampMicroseconds,
+                AvroPocoTypeKind.TimestampMilliseconds or AvroPocoTypeKind.TimestampMicroseconds or
+                AvroPocoTypeKind.LocalTimestampMilliseconds or AvroPocoTypeKind.LocalTimestampMicroseconds,
             AvroWriterSchemaTag.Float => reader is AvroPocoTypeKind.Float or AvroPocoTypeKind.Double,
             AvroWriterSchemaTag.Double => reader == AvroPocoTypeKind.Double,
             AvroWriterSchemaTag.Bytes => reader is AvroPocoTypeKind.Bytes or AvroPocoTypeKind.String,
@@ -516,7 +517,9 @@ internal static class AvroPocoReaderPlanBuilder
 
     private static InvalidOperationException Incompatible(AvroWriterSchema writer, AvroPocoType reader)
     {
-        return new($"Writer Avro type '{writer.Tag}' is incompatible with generated POCO type '{reader.Kind}'.");
+        return writer.Tag == AvroWriterSchemaTag.Logical
+            ? new($"Writer Avro logical type '{writer.LogicalTypeName}' is incompatible with generated POCO type '{reader.Kind}'.")
+            : new($"Writer Avro type '{writer.Tag}' is incompatible with generated POCO type '{reader.Kind}'.");
     }
 
     private static AvroPocoTypeKind? GetLogicalKind(string logicalTypeName)
@@ -528,6 +531,10 @@ internal static class AvroPocoReaderPlanBuilder
             "time-micros" => AvroPocoTypeKind.TimeMicroseconds,
             "timestamp-millis" => AvroPocoTypeKind.TimestampMilliseconds,
             "timestamp-micros" => AvroPocoTypeKind.TimestampMicroseconds,
+            "timestamp-nanos" => AvroPocoTypeKind.TimestampNanoseconds,
+            "local-timestamp-millis" => AvroPocoTypeKind.LocalTimestampMilliseconds,
+            "local-timestamp-micros" => AvroPocoTypeKind.LocalTimestampMicroseconds,
+            "local-timestamp-nanos" => AvroPocoTypeKind.LocalTimestampNanoseconds,
             "uuid" => AvroPocoTypeKind.Uuid,
             "decimal" => AvroPocoTypeKind.Decimal,
             _ => null
@@ -536,10 +543,49 @@ internal static class AvroPocoReaderPlanBuilder
 
     private static bool IsLogicalKind(AvroPocoTypeKind kind)
     {
-        return kind is AvroPocoTypeKind.Date or
-            AvroPocoTypeKind.TimeMilliseconds or AvroPocoTypeKind.TimeMicroseconds or
+        return kind is AvroPocoTypeKind.Date or AvroPocoTypeKind.Decimal or AvroPocoTypeKind.Uuid ||
+            IsTemporalKind(kind);
+    }
+
+    private static bool IsTemporalKind(AvroPocoTypeKind kind)
+    {
+        return GetTemporalFamily(kind) != TemporalFamily.None;
+    }
+
+    /// <summary>
+    /// Time, UTC timestamp and local timestamp values convert between units of the same family,
+    /// because the generated reader scales the writer's value to ticks when it decodes it.
+    /// </summary>
+    private static bool LogicalKindsMatch(AvroPocoTypeKind writer, AvroPocoTypeKind reader)
+    {
+        if (writer == reader)
+        {
+            return true;
+        }
+
+        TemporalFamily family = GetTemporalFamily(writer);
+        return family != TemporalFamily.None && family == GetTemporalFamily(reader);
+    }
+
+    private static TemporalFamily GetTemporalFamily(AvroPocoTypeKind kind)
+    {
+        return kind switch
+        {
+            AvroPocoTypeKind.TimeMilliseconds or AvroPocoTypeKind.TimeMicroseconds => TemporalFamily.Time,
             AvroPocoTypeKind.TimestampMilliseconds or AvroPocoTypeKind.TimestampMicroseconds or
-            AvroPocoTypeKind.Decimal or AvroPocoTypeKind.Uuid;
+                AvroPocoTypeKind.TimestampNanoseconds => TemporalFamily.Timestamp,
+            AvroPocoTypeKind.LocalTimestampMilliseconds or AvroPocoTypeKind.LocalTimestampMicroseconds or
+                AvroPocoTypeKind.LocalTimestampNanoseconds => TemporalFamily.LocalTimestamp,
+            _ => TemporalFamily.None
+        };
+    }
+
+    private enum TemporalFamily
+    {
+        None,
+        Time,
+        Timestamp,
+        LocalTimestamp
     }
 
     private static bool DecimalMatches(AvroWriterSchema writer, AvroPocoType reader)

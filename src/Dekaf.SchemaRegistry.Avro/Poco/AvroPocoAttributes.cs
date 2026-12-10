@@ -53,7 +53,13 @@ public sealed class AvroFieldAttribute : Attribute
         get; init;
     }
 
-    /// <summary>Requires this member's standard logical-type mapping to match the specified name.</summary>
+    /// <summary>
+    /// Requires this member's logical-type mapping to match the specified name. Time members accept
+    /// <c>time-millis</c> or <c>time-micros</c>; <see cref="DateTime"/> and <see cref="DateTimeOffset"/>
+    /// members accept <c>timestamp-millis</c> or <c>timestamp-micros</c>; and <see cref="DateTime"/>
+    /// members also accept <c>local-timestamp-millis</c> or <c>local-timestamp-micros</c>. Other members
+    /// accept only their standard mapping.
+    /// </summary>
     public string? LogicalType
     {
         get; init;
