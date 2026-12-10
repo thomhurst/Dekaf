@@ -2986,10 +2986,17 @@ public class RecordAccumulatorTests
             await Assert.That(currentBatch.CompletionSourcesCount).IsEqualTo(1);
 
             DateTimeOffset timestamp = DateTimeOffset.UtcNow;
+
+            // The drained batch is in flight: take it out of the pipeline as the sender does,
+            // or disposal waits its full 5 s grace period for it (#4874).
             sealedBatch.CompleteSend(baseOffset: 10, timestamp);
+            await Assert.That(accumulator.OnBatchExitsPipeline(sealedBatch)).IsTrue();
+            accumulator.ReturnReadyBatch(sealedBatch);
+            await Assert.That(accumulator.InFlightBatchCount).IsEqualTo(0);
+
             currentBatch.CompleteSend(baseOffset: 11, timestamp);
-            _ = await firstCompletionTask;
-            _ = await secondCompletionTask;
+            await Assert.That((await firstCompletionTask).Offset).IsEqualTo(10);
+            await Assert.That((await secondCompletionTask).Offset).IsEqualTo(11);
         }
         finally
         {

@@ -657,11 +657,20 @@ public sealed class FlushCheckpointTests
             await Assert.That(accumulator.InFlightBatchCount).IsEqualTo(0);
             await Assert.That(accumulator.RotatingPartitionCountForTest).IsEqualTo(1);
 
+            // The flush spins on the rotation gate before it returns, so let the rotation finish
+            // once the flush has seen it. Releasing it only after FlushAsync returned would leave
+            // the hook above to run out its bound (#4874).
+            accumulator.BeforeFlushWaitsForRotationsForTest = () =>
+            {
+                accumulator.BeforeFlushWaitsForRotationsForTest = null;
+                releaseEnqueue.Set();
+            };
             Task flushTask = accumulator.FlushAsync(CancellationToken.None).AsTask();
             await Assert.That(flushTask.IsCompleted).IsFalse()
                 .Because("the detached batch holds a record appended before the flush started");
+            await Assert.That(releaseEnqueue.IsSet).IsTrue()
+                .Because("the flush waits for the rotation instead of taking its fast path");
 
-            releaseEnqueue.Set();
             await sealTask.WaitAsync(s_bound);
             await Assert.That(accumulator.RotatingPartitionCountForTest).IsEqualTo(0);
 
@@ -677,6 +686,7 @@ public sealed class FlushCheckpointTests
         {
             releaseEnqueue.Set();
             accumulator.BeforeCompletedBatchEnqueueForTest = null;
+            accumulator.BeforeFlushWaitsForRotationsForTest = null;
             if (sealTask is not null)
             {
                 await sealTask.WaitAsync(s_bound);
