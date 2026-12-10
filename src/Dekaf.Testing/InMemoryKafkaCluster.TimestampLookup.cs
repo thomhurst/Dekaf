@@ -1,5 +1,6 @@
 using Dekaf.Admin;
 using Dekaf.Consumer;
+using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
 
 namespace Dekaf.Testing;
@@ -33,6 +34,22 @@ public sealed partial class InMemoryKafkaCluster
                     partition, spec.Timestamp ?? 0, isolationLevel),
                 _ => OffsetAndTimestamp.NotFound
             };
+        }
+    }
+
+    /// <summary>
+    /// Reads a partition's end offset for the isolation level, checking under the same lock that the partition exists.
+    /// Returns the partition error, or <see cref="ErrorCode.None"/> when <paramref name="found"/> holds the end offset.
+    /// </summary>
+    internal ErrorCode FindLatestOffset(TopicPartition partition, IsolationLevel isolationLevel, out OffsetAndTimestamp found)
+    {
+        lock (_gate)
+        {
+            ErrorCode error = GetTopicPartitionErrorUnderLock(partition);
+            found = error == ErrorCode.None
+                ? FindOffsetForTimestamp(partition, TopicPartitionTimestamp.Latest, isolationLevel)
+                : OffsetAndTimestamp.NotFound;
+            return error;
         }
     }
 

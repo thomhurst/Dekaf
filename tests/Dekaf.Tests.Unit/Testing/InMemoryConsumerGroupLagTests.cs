@@ -76,4 +76,33 @@ public sealed class InMemoryConsumerGroupLagTests
         await Assert.That(deleted.Lag).IsNull();
         await Assert.That(results["missing"].Partitions).IsEmpty();
     }
+
+    [Test]
+    public async Task Lag_ReportsTopicDeletedDuringEndOffsetLookupPerPartition()
+    {
+        var cluster = new InMemoryKafkaCluster();
+        cluster.CreateTopic("orders");
+        cluster.CreateTopic("removed");
+        await using var producer = new InMemoryProducer<string, string>(cluster);
+        await producer.ProduceAsync(new ProducerMessage<string, string> { Topic = "orders", Partition = 0, Key = "k", Value = "v" });
+        await using var admin = new InMemoryAdminClient(cluster);
+        await admin.AlterConsumerGroupOffsetsAsync("group", [new("orders", 0, 0), new("removed", 0, 0)]);
+        // The committed-offset fetch has no topic scope, so the barrier pauses the end-offset lookup.
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
+            new KafkaFaultScope(KafkaFaultOperation.Admin, topic: "removed"));
+        IAdminClient client = admin;
+
+        Task<ConsumerGroupLagResult> pending = client.ListConsumerGroupLagAsync("group").AsTask();
+        await barrier.WaitUntilEnteredAsync();
+        cluster.DeleteTopic("removed");
+        await Assert.That(barrier.Release()).IsTrue();
+        ConsumerGroupLagResult result = await pending;
+
+        await Assert.That(result.ErrorCode).IsEqualTo(ErrorCode.None);
+        await Assert.That(result.Partitions[new("orders", 0)].Lag).IsEqualTo(1);
+        ConsumerGroupPartitionLag deleted = result.Partitions[new("removed", 0)];
+        await Assert.That(deleted.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
+        await Assert.That(deleted.EndOffset).IsNull();
+        await Assert.That(deleted.Lag).IsNull();
+    }
 }

@@ -47,27 +47,45 @@ public sealed partial class InMemoryAdminClient : IConsumerGroupLagAdminClient
 
             // Offsets for a deleted topic or partition are reported per partition, as the broker client does.
             Dictionary<TopicPartition, ErrorCode>? partitionErrors = null;
-            var specs = new List<TopicPartitionOffsetSpec>(partitions.Count);
+            var live = new List<TopicPartition>(partitions.Count);
             foreach (TopicPartition partition in partitions)
             {
                 ErrorCode error = _cluster.GetTopicPartitionError(partition);
                 if (error == ErrorCode.None)
                 {
-                    specs.Add(new TopicPartitionOffsetSpec { TopicPartition = partition, Spec = OffsetSpec.Latest });
+                    live.Add(partition);
                 }
                 else
                 {
                     partitionErrors ??= [];
-                    partitionErrors.Add(partition, error == ErrorCode.UnknownTopicId ? ErrorCode.UnknownTopicOrPartition : error);
+                    partitionErrors.Add(partition, ToLagPartitionError(error));
                 }
             }
 
-            IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo>? endOffsets = specs.Count == 0
-                ? null
-                : await ListOffsetsAsync(
-                    specs,
-                    new ListOffsetsOptions { IsolationLevel = opts.IsolationLevel, TimeoutMs = opts.TimeoutMs },
-                    token).ConfigureAwait(false);
+            foreach (TopicPartition partition in live)
+            {
+                await ApplyAdminFaultAsync(token, partition.Topic, partition.Partition).ConfigureAwait(false);
+            }
+
+            // A topic deleted while an end-offset lookup is paused is also reported on its partitions only.
+            Dictionary<TopicPartition, ListOffsetsResultInfo>? endOffsets = live.Count == 0 ? null : new(live.Count);
+            foreach (TopicPartition partition in live)
+            {
+                ErrorCode error = _cluster.FindLatestOffset(partition, opts.IsolationLevel, out InMemoryKafkaCluster.OffsetAndTimestamp found);
+                if (error != ErrorCode.None)
+                {
+                    partitionErrors ??= [];
+                    partitionErrors.Add(partition, ToLagPartitionError(error));
+                    continue;
+                }
+
+                endOffsets!.Add(partition, new ListOffsetsResultInfo
+                {
+                    Offset = found.Offset,
+                    Timestamp = found.Timestamp,
+                    LeaderEpoch = found.Offset >= 0 ? 0 : null
+                });
+            }
 
             var results = new Dictionary<string, ConsumerGroupLagResult>(committed.Count, StringComparer.Ordinal);
             foreach ((string groupId, ConsumerGroupOffsetsResult group) in committed)
@@ -78,5 +96,10 @@ public sealed partial class InMemoryAdminClient : IConsumerGroupLagAdminClient
             token.ThrowIfCancellationRequested();
             return (IReadOnlyDictionary<string, ConsumerGroupLagResult>)results;
         }, opts.TimeoutMs, nameof(ListConsumerGroupLagAsync), cancellationToken).ConfigureAwait(false);
+    }
+
+    private static ErrorCode ToLagPartitionError(ErrorCode error)
+    {
+        return error == ErrorCode.UnknownTopicId ? ErrorCode.UnknownTopicOrPartition : error;
     }
 }
