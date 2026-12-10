@@ -27,7 +27,9 @@ class ReviewPostingTests(unittest.TestCase):
         gh = self.folder / 'gh'
         gh.write_text(f'#!{sys.executable}\n' + '''import json, os, sys
 from pathlib import Path
-if os.environ['FAKE_GH_EXIT'] != '0': sys.exit(int(os.environ['FAKE_GH_EXIT']))
+if os.environ['FAKE_GH_EXIT'] != '0':
+    sys.stderr.write(os.environ.get('FAKE_GH_STDERR', ''))
+    sys.exit(int(os.environ['FAKE_GH_EXIT']))
 if sys.argv[1] == 'api':
     if sys.argv[2] == 'repos/example/repo/pulls/42':
         print(json.dumps({'head': {'sha': os.environ['FAKE_HEAD_SHA']}}))
@@ -151,6 +153,33 @@ else:
         self.assertNotEqual(self.post(body).returncode, 0)
         self.assertFalse(self.receipt.exists())
         self.assertNotEqual(self.verify().returncode, 0)
+
+    def test_failed_gh_call_reports_the_call_and_its_stderr_without_the_body(self):
+        body = 'Secret review body that must stay out of the log.'
+        self.env['FAKE_GH_EXIT'] = '1'
+        self.env['FAKE_GH_STDERR'] = '\nHTTP 422: Validation Failed (https://api.github.com/repos/example/repo)\n'
+        result = self.post(body)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('review posting failed: `gh pr comment` exited with 1: '
+                      'HTTP 422: Validation Failed (https://api.github.com/repos/example/repo)', result.stderr)
+        self.assertNotIn(body, result.stderr + result.stdout)
+        self.assertNotIn('--body', result.stderr)
+
+    def test_failed_gh_api_call_names_the_endpoint_and_caps_stderr(self):
+        self.assertEqual(self.post('Reviewed.').returncode, 0)
+        self.env['FAKE_GH_EXIT'] = '4'
+        self.env['FAKE_GH_STDERR'] = 'x' * 5000
+        result = self.verify()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('`gh api repos/example/repo/issues/comments/123` exited with 4: ' + 'x' * 2000 + ' [truncated]',
+                      result.stderr)
+        self.assertNotIn('x' * 2001, result.stderr)
+
+    def test_failed_gh_call_without_stderr_says_so(self):
+        self.env['FAKE_GH_EXIT'] = '1'
+        result = self.post('Reviewed.')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('`gh pr comment` exited with 1: (no stderr)', result.stderr)
 
     def test_review_can_discuss_the_verdict_token(self):
         body = 'The helper writes `<!-- REVIEW_VERDICT: BLOCKING -->` from the verdict field.'
