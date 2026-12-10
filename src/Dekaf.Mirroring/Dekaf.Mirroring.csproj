@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>Dekaf.Mirroring</PackageId>
+    <Description>MirrorMaker 2 utilities for the Dekaf Kafka client - translate consumer offsets between mirrored clusters for disaster recovery</Description>
+    <PackageTags>kafka;mirrormaker;mirrormaker2;replication;disaster-recovery;failover</PackageTags>
+    <!-- First release: there is no published baseline to validate against yet. -->
+    <PackageValidationBaselineVersion></PackageValidationBaselineVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Dekaf.Tests.Unit" />
+    <ProjectReference Include="..\Dekaf\Dekaf.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -50,6 +50,7 @@ const sidebars = {
         'consumer/linq-extensions',
         'consumer/dead-letter-queues',
         'consumer/manual-assignment',
+        'consumer/mirrormaker-offset-translation',
       ],
     },
     {

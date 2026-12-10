@@ -119,6 +119,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Dekaf.Tests.Aot.AvroPoco", 
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Dekaf.SchemaRegistry.ProtobufNet", "src\Dekaf.SchemaRegistry.ProtobufNet\Dekaf.SchemaRegistry.ProtobufNet.csproj", "{9E3D8373-9DEC-4A1D-98E9-F7FC87C82BDE}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Dekaf.Mirroring", "src\Dekaf.Mirroring\Dekaf.Mirroring.csproj", "{58932D4F-67A2-49A8-B341-80CDABE27A15}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -777,6 +779,18 @@ Global
 		{9E3D8373-9DEC-4A1D-98E9-F7FC87C82BDE}.Release|x64.Build.0 = Release|Any CPU
 		{9E3D8373-9DEC-4A1D-98E9-F7FC87C82BDE}.Release|x86.ActiveCfg = Release|Any CPU
 		{9E3D8373-9DEC-4A1D-98E9-F7FC87C82BDE}.Release|x86.Build.0 = Release|Any CPU
+		{58932D4F-67A2-49A8-B341-80CDABE27A15}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{58932D4F-67A2-49A8-B341-80CDABE27A15}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{58932D4F-67A2-49A8-B341-80CDABE27A15}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{58932D4F-67A2-49A8-B341-80CDABE27A15}.Debug|x64.Build.0 = Debug|Any CPU
+		{58932D4F-67A2-49A8-B341-80CDABE27A15}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{58932D4F-67A2-49A8-B341-80CDABE27A15}.Debug|x86.Build.0 = Debug|Any CPU
+		{58932D4F-67A2-49A8-B341-80CDABE27A15}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{58932D4F-67A2-49A8-B341-80CDABE27A15}.Release|Any CPU.Build.0 = Release|Any CPU
+		{58932D4F-67A2-49A8-B341-80CDABE27A15}.Release|x64.ActiveCfg = Release|Any CPU
+		{58932D4F-67A2-49A8-B341-80CDABE27A15}.Release|x64.Build.0 = Release|Any CPU
+		{58932D4F-67A2-49A8-B341-80CDABE27A15}.Release|x86.ActiveCfg = Release|Any CPU
+		{58932D4F-67A2-49A8-B341-80CDABE27A15}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -836,5 +850,6 @@ Global
 		{DF1EFA67-B403-49E5-A833-C2E4207CB1A9} = {C3D4E5F6-A7B8-9012-CDEF-123456789012}
 		{DBCDD45B-981B-400F-9FBF-BB8F5655CB54} = {B2C3D4E5-F6A7-8901-BCDE-F12345678901}
 		{9E3D8373-9DEC-4A1D-98E9-F7FC87C82BDE} = {A1B2C3D4-E5F6-7890-ABCD-EF1234567890}
+		{58932D4F-67A2-49A8-B341-80CDABE27A15} = {A1B2C3D4-E5F6-7890-ABCD-EF1234567890}
 	EndGlobalSection
 EndGlobal

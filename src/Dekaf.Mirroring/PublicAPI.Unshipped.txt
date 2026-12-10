@@ -1,0 +1,135 @@
+#nullable enable
+const Dekaf.Mirroring.DefaultReplicationPolicy.DefaultSeparator = "." -> string!
+Dekaf.Mirroring.DefaultReplicationPolicy
+Dekaf.Mirroring.DefaultReplicationPolicy.CheckpointsTopic(string! sourceClusterAlias) -> string!
+Dekaf.Mirroring.DefaultReplicationPolicy.DefaultReplicationPolicy() -> void
+Dekaf.Mirroring.DefaultReplicationPolicy.DefaultReplicationPolicy(string! separator, bool internalTopicSeparatorEnabled = true) -> void
+Dekaf.Mirroring.DefaultReplicationPolicy.FormatRemoteTopic(string! sourceClusterAlias, string! topic) -> string!
+Dekaf.Mirroring.DefaultReplicationPolicy.HeartbeatsTopic.get -> string!
+Dekaf.Mirroring.DefaultReplicationPolicy.IsCheckpointsTopic(string! topic) -> bool
+Dekaf.Mirroring.DefaultReplicationPolicy.IsHeartbeatsTopic(string! topic) -> bool
+Dekaf.Mirroring.DefaultReplicationPolicy.IsInternalTopic(string! topic) -> bool
+Dekaf.Mirroring.DefaultReplicationPolicy.IsMirrorInternalTopic(string! topic) -> bool
+Dekaf.Mirroring.DefaultReplicationPolicy.OffsetSyncsTopic(string! targetClusterAlias) -> string!
+Dekaf.Mirroring.DefaultReplicationPolicy.OriginalTopic(string! topic) -> string!
+Dekaf.Mirroring.DefaultReplicationPolicy.Separator.get -> string!
+Dekaf.Mirroring.DefaultReplicationPolicy.TopicSource(string! topic) -> string?
+Dekaf.Mirroring.DefaultReplicationPolicy.UpstreamTopic(string! topic) -> string?
+Dekaf.Mirroring.IdentityReplicationPolicy
+Dekaf.Mirroring.IdentityReplicationPolicy.CheckpointsTopic(string! sourceClusterAlias) -> string!
+Dekaf.Mirroring.IdentityReplicationPolicy.FormatRemoteTopic(string! sourceClusterAlias, string! topic) -> string!
+Dekaf.Mirroring.IdentityReplicationPolicy.HeartbeatsTopic.get -> string!
+Dekaf.Mirroring.IdentityReplicationPolicy.IdentityReplicationPolicy(string? sourceClusterAlias = null) -> void
+Dekaf.Mirroring.IdentityReplicationPolicy.IdentityReplicationPolicy(string? sourceClusterAlias, string! separator, bool internalTopicSeparatorEnabled = true) -> void
+Dekaf.Mirroring.IdentityReplicationPolicy.IsCheckpointsTopic(string! topic) -> bool
+Dekaf.Mirroring.IdentityReplicationPolicy.IsHeartbeatsTopic(string! topic) -> bool
+Dekaf.Mirroring.IdentityReplicationPolicy.IsInternalTopic(string! topic) -> bool
+Dekaf.Mirroring.IdentityReplicationPolicy.IsMirrorInternalTopic(string! topic) -> bool
+Dekaf.Mirroring.IdentityReplicationPolicy.OffsetSyncsTopic(string! targetClusterAlias) -> string!
+Dekaf.Mirroring.IdentityReplicationPolicy.OriginalTopic(string! topic) -> string!
+Dekaf.Mirroring.IdentityReplicationPolicy.SourceClusterAlias.get -> string?
+Dekaf.Mirroring.IdentityReplicationPolicy.TopicSource(string! topic) -> string?
+Dekaf.Mirroring.IdentityReplicationPolicy.UpstreamTopic(string! topic) -> string?
+Dekaf.Mirroring.IMirrorClient
+Dekaf.Mirroring.IMirrorClient.CheckpointTopicsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlySet<string!>!>
+Dekaf.Mirroring.IMirrorClient.HeartbeatTopicsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlySet<string!>!>
+Dekaf.Mirroring.IMirrorClient.ReadCheckpointsAsync(string! sourceClusterAlias, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Dekaf.Mirroring.MirrorCheckpoint!>!>
+Dekaf.Mirroring.IMirrorClient.ReadOffsetSyncsAsync(string! targetClusterAlias, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Dekaf.Mirroring.OffsetSyncHistory!>
+Dekaf.Mirroring.IMirrorClient.RemoteConsumerOffsetsAsync(string! consumerGroupId, string! sourceClusterAlias, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyDictionary<Dekaf.TopicPartition, Dekaf.TopicPartitionOffset>!>
+Dekaf.Mirroring.IMirrorClient.ReplicationHopsAsync(string! upstreamClusterAlias, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+Dekaf.Mirroring.IMirrorClient.ReplicationPolicy.get -> Dekaf.Mirroring.IReplicationPolicy!
+Dekaf.Mirroring.IMirrorClient.TranslateConsumerGroupOffsetsAsync(string! consumerGroupId, string! sourceClusterAlias, string! targetClusterAlias, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Dekaf.Mirroring.MirroredConsumerGroupOffsets!>
+Dekaf.Mirroring.IMirrorClient.UpstreamClustersAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlySet<string!>!>
+Dekaf.Mirroring.IReplicationPolicy
+Dekaf.Mirroring.IReplicationPolicy.CheckpointsTopic(string! sourceClusterAlias) -> string!
+Dekaf.Mirroring.IReplicationPolicy.FormatRemoteTopic(string! sourceClusterAlias, string! topic) -> string!
+Dekaf.Mirroring.IReplicationPolicy.HeartbeatsTopic.get -> string!
+Dekaf.Mirroring.IReplicationPolicy.IsCheckpointsTopic(string! topic) -> bool
+Dekaf.Mirroring.IReplicationPolicy.IsHeartbeatsTopic(string! topic) -> bool
+Dekaf.Mirroring.IReplicationPolicy.IsInternalTopic(string! topic) -> bool
+Dekaf.Mirroring.IReplicationPolicy.IsMirrorInternalTopic(string! topic) -> bool
+Dekaf.Mirroring.IReplicationPolicy.OffsetSyncsTopic(string! targetClusterAlias) -> string!
+Dekaf.Mirroring.IReplicationPolicy.OriginalTopic(string! topic) -> string!
+Dekaf.Mirroring.IReplicationPolicy.TopicSource(string! topic) -> string?
+Dekaf.Mirroring.IReplicationPolicy.UpstreamTopic(string! topic) -> string?
+Dekaf.Mirroring.KafkaClientMirroringExtensions
+Dekaf.Mirroring.MirrorCheckpoint
+Dekaf.Mirroring.MirrorCheckpoint.<Clone>$() -> Dekaf.Mirroring.MirrorCheckpoint!
+Dekaf.Mirroring.MirrorCheckpoint.ConsumerGroupId.get -> string!
+Dekaf.Mirroring.MirrorCheckpoint.ConsumerGroupId.init -> void
+Dekaf.Mirroring.MirrorCheckpoint.Deconstruct(out string! ConsumerGroupId, out Dekaf.TopicPartition Partition, out long UpstreamOffset, out long DownstreamOffset, out string! Metadata) -> void
+Dekaf.Mirroring.MirrorCheckpoint.DownstreamOffset.get -> long
+Dekaf.Mirroring.MirrorCheckpoint.DownstreamOffset.init -> void
+Dekaf.Mirroring.MirrorCheckpoint.Equals(Dekaf.Mirroring.MirrorCheckpoint? other) -> bool
+Dekaf.Mirroring.MirrorCheckpoint.Metadata.get -> string!
+Dekaf.Mirroring.MirrorCheckpoint.Metadata.init -> void
+Dekaf.Mirroring.MirrorCheckpoint.MirrorCheckpoint(string! ConsumerGroupId, Dekaf.TopicPartition Partition, long UpstreamOffset, long DownstreamOffset, string! Metadata) -> void
+Dekaf.Mirroring.MirrorCheckpoint.Partition.get -> Dekaf.TopicPartition
+Dekaf.Mirroring.MirrorCheckpoint.Partition.init -> void
+Dekaf.Mirroring.MirrorCheckpoint.ToTopicPartitionOffset() -> Dekaf.TopicPartitionOffset
+Dekaf.Mirroring.MirrorCheckpoint.UpstreamOffset.get -> long
+Dekaf.Mirroring.MirrorCheckpoint.UpstreamOffset.init -> void
+Dekaf.Mirroring.MirroredConsumerGroupOffsets
+Dekaf.Mirroring.MirroredConsumerGroupOffsets.Offsets.get -> System.Collections.Generic.IReadOnlyDictionary<Dekaf.TopicPartition, Dekaf.TopicPartitionOffset>!
+Dekaf.Mirroring.MirroredConsumerGroupOffsets.Untranslated.get -> System.Collections.Generic.IReadOnlyDictionary<Dekaf.TopicPartition, Dekaf.Mirroring.OffsetTranslation>!
+Dekaf.Mirroring.MirrorOffsetSync
+Dekaf.Mirroring.MirrorOffsetSync.Deconstruct(out Dekaf.TopicPartition SourcePartition, out long UpstreamOffset, out long DownstreamOffset) -> void
+Dekaf.Mirroring.MirrorOffsetSync.DownstreamOffset.get -> long
+Dekaf.Mirroring.MirrorOffsetSync.DownstreamOffset.init -> void
+Dekaf.Mirroring.MirrorOffsetSync.Equals(Dekaf.Mirroring.MirrorOffsetSync other) -> bool
+Dekaf.Mirroring.MirrorOffsetSync.MirrorOffsetSync() -> void
+Dekaf.Mirroring.MirrorOffsetSync.MirrorOffsetSync(Dekaf.TopicPartition SourcePartition, long UpstreamOffset, long DownstreamOffset) -> void
+Dekaf.Mirroring.MirrorOffsetSync.SourcePartition.get -> Dekaf.TopicPartition
+Dekaf.Mirroring.MirrorOffsetSync.SourcePartition.init -> void
+Dekaf.Mirroring.MirrorOffsetSync.UpstreamOffset.get -> long
+Dekaf.Mirroring.MirrorOffsetSync.UpstreamOffset.init -> void
+Dekaf.Mirroring.MirrorRecordFormatException
+Dekaf.Mirroring.MirrorRecordFormatException.MirrorRecordFormatException(string! message) -> void
+Dekaf.Mirroring.MirrorRecordFormatException.MirrorRecordFormatException(string! message, System.Exception! innerException) -> void
+Dekaf.Mirroring.MirrorRecordSerializer
+Dekaf.Mirroring.OffsetSyncHistory
+Dekaf.Mirroring.OffsetSyncHistory.Add(Dekaf.Mirroring.MirrorOffsetSync offsetSync) -> void
+Dekaf.Mirroring.OffsetSyncHistory.OffsetSyncHistory() -> void
+Dekaf.Mirroring.OffsetSyncHistory.Partitions.get -> System.Collections.Generic.IReadOnlyCollection<Dekaf.TopicPartition>!
+Dekaf.Mirroring.OffsetSyncHistory.Translate(Dekaf.TopicPartition sourcePartition, long upstreamOffset) -> Dekaf.Mirroring.OffsetTranslation
+Dekaf.Mirroring.OffsetSyncHistory.TranslateConsumerGroupOffsets(System.Collections.Generic.IReadOnlyDictionary<Dekaf.TopicPartition, long>! sourceOffsets, string! sourceClusterAlias, Dekaf.Mirroring.IReplicationPolicy? replicationPolicy = null) -> Dekaf.Mirroring.MirroredConsumerGroupOffsets!
+Dekaf.Mirroring.OffsetSyncHistory.TryGetLatest(Dekaf.TopicPartition sourcePartition, out Dekaf.Mirroring.MirrorOffsetSync offsetSync) -> bool
+Dekaf.Mirroring.OffsetTranslation
+Dekaf.Mirroring.OffsetTranslation.Deconstruct(out Dekaf.Mirroring.OffsetTranslationStatus Status, out long DownstreamOffset, out Dekaf.Mirroring.MirrorOffsetSync? Sync) -> void
+Dekaf.Mirroring.OffsetTranslation.DownstreamOffset.get -> long
+Dekaf.Mirroring.OffsetTranslation.DownstreamOffset.init -> void
+Dekaf.Mirroring.OffsetTranslation.Equals(Dekaf.Mirroring.OffsetTranslation other) -> bool
+Dekaf.Mirroring.OffsetTranslation.IsTranslated.get -> bool
+Dekaf.Mirroring.OffsetTranslation.OffsetTranslation() -> void
+Dekaf.Mirroring.OffsetTranslation.OffsetTranslation(Dekaf.Mirroring.OffsetTranslationStatus Status, long DownstreamOffset, Dekaf.Mirroring.MirrorOffsetSync? Sync) -> void
+Dekaf.Mirroring.OffsetTranslation.Status.get -> Dekaf.Mirroring.OffsetTranslationStatus
+Dekaf.Mirroring.OffsetTranslation.Status.init -> void
+Dekaf.Mirroring.OffsetTranslation.Sync.get -> Dekaf.Mirroring.MirrorOffsetSync?
+Dekaf.Mirroring.OffsetTranslation.Sync.init -> void
+Dekaf.Mirroring.OffsetTranslationStatus
+Dekaf.Mirroring.OffsetTranslationStatus.AfterSync = 3 -> Dekaf.Mirroring.OffsetTranslationStatus
+Dekaf.Mirroring.OffsetTranslationStatus.BeforeOldestSync = 1 -> Dekaf.Mirroring.OffsetTranslationStatus
+Dekaf.Mirroring.OffsetTranslationStatus.Exact = 2 -> Dekaf.Mirroring.OffsetTranslationStatus
+Dekaf.Mirroring.OffsetTranslationStatus.NoSync = 0 -> Dekaf.Mirroring.OffsetTranslationStatus
+override Dekaf.Mirroring.MirrorCheckpoint.Equals(object? obj) -> bool
+override Dekaf.Mirroring.MirrorCheckpoint.GetHashCode() -> int
+override Dekaf.Mirroring.MirrorCheckpoint.ToString() -> string!
+override Dekaf.Mirroring.MirrorOffsetSync.GetHashCode() -> int
+override Dekaf.Mirroring.OffsetTranslation.GetHashCode() -> int
+static Dekaf.Mirroring.KafkaClientMirroringExtensions.CreateMirrorClient(this Dekaf.KafkaClient! client, Dekaf.Mirroring.IReplicationPolicy? replicationPolicy = null) -> Dekaf.Mirroring.IMirrorClient!
+static Dekaf.Mirroring.MirrorCheckpoint.operator !=(Dekaf.Mirroring.MirrorCheckpoint? left, Dekaf.Mirroring.MirrorCheckpoint? right) -> bool
+static Dekaf.Mirroring.MirrorCheckpoint.operator ==(Dekaf.Mirroring.MirrorCheckpoint? left, Dekaf.Mirroring.MirrorCheckpoint? right) -> bool
+static Dekaf.Mirroring.MirrorOffsetSync.operator !=(Dekaf.Mirroring.MirrorOffsetSync left, Dekaf.Mirroring.MirrorOffsetSync right) -> bool
+static Dekaf.Mirroring.MirrorOffsetSync.operator ==(Dekaf.Mirroring.MirrorOffsetSync left, Dekaf.Mirroring.MirrorOffsetSync right) -> bool
+static Dekaf.Mirroring.MirrorRecordSerializer.DeserializeCheckpoint(System.ReadOnlySpan<byte> key, System.ReadOnlySpan<byte> value) -> Dekaf.Mirroring.MirrorCheckpoint!
+static Dekaf.Mirroring.MirrorRecordSerializer.DeserializeOffsetSync(System.ReadOnlySpan<byte> key, System.ReadOnlySpan<byte> value) -> Dekaf.Mirroring.MirrorOffsetSync
+static Dekaf.Mirroring.MirrorRecordSerializer.SerializeCheckpointKey(Dekaf.Mirroring.MirrorCheckpoint! checkpoint) -> byte[]!
+static Dekaf.Mirroring.MirrorRecordSerializer.SerializeCheckpointValue(Dekaf.Mirroring.MirrorCheckpoint! checkpoint) -> byte[]!
+static Dekaf.Mirroring.MirrorRecordSerializer.SerializeOffsetSyncKey(Dekaf.Mirroring.MirrorOffsetSync offsetSync) -> byte[]!
+static Dekaf.Mirroring.MirrorRecordSerializer.SerializeOffsetSyncValue(Dekaf.Mirroring.MirrorOffsetSync offsetSync) -> byte[]!
+static Dekaf.Mirroring.OffsetTranslation.operator !=(Dekaf.Mirroring.OffsetTranslation left, Dekaf.Mirroring.OffsetTranslation right) -> bool
+static Dekaf.Mirroring.OffsetTranslation.operator ==(Dekaf.Mirroring.OffsetTranslation left, Dekaf.Mirroring.OffsetTranslation right) -> bool
+~override Dekaf.Mirroring.MirrorOffsetSync.Equals(object obj) -> bool
+~override Dekaf.Mirroring.MirrorOffsetSync.ToString() -> string
+~override Dekaf.Mirroring.OffsetTranslation.Equals(object obj) -> bool
+~override Dekaf.Mirroring.OffsetTranslation.ToString() -> string

@@ -37,7 +37,7 @@ assets and tested runtimes are separate:
 | Packages | Target frameworks shipped in NuGet |
 | --- | --- |
 | `Dekaf`, `Dekaf.Abstractions` | `net11.0`, `net10.0`, `netstandard2.0` |
-| `Dekaf.Compression.*`, `Dekaf.Serialization.*`, `Dekaf.SchemaRegistry` and its extensions, `Dekaf.Extensions.*`, `Dekaf.OpenTelemetry`, `Dekaf.Outbox` and its EF Core and DynamoDB extensions, `Dekaf.Testing`, `Dekaf.Streams` and its storage, hosting and testing packages, `Dekaf.Aspire`, `Dekaf.Aspire.SchemaRegistry`, `Dekaf.Aspire.Hosting` | `net10.0`, `net11.0` |
+| `Dekaf.Compression.*`, `Dekaf.Serialization.*`, `Dekaf.SchemaRegistry` and its extensions, `Dekaf.Extensions.*`, `Dekaf.OpenTelemetry`, `Dekaf.Outbox` and its EF Core and DynamoDB extensions, `Dekaf.Mirroring`, `Dekaf.Testing`, `Dekaf.Streams` and its storage, hosting and testing packages, `Dekaf.Aspire`, `Dekaf.Aspire.SchemaRegistry`, `Dekaf.Aspire.Hosting` | `net10.0`, `net11.0` |
 
 - **Tested runtimes:** CI runs unit tests on .NET 10 and .NET 11. PR Kafka integration
   tests and GSSAPI package round trips run on both runtimes; the NuGet release gate tests both runtimes against Kafka

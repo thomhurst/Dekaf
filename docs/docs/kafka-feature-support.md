@@ -46,6 +46,7 @@ below do not extend Dekaf's tested broker range to older Kafka releases.
 | [KIP-227][kip227] incremental fetch sessions | Complete: session establishment, incremental updates and recovery | `Fetch` v7+ | [Fetch session handler][src/Consumer/FetchSessionHandler.cs], [consumer options](configuration/consumer-options.md) | Configured CI: [session tests][unit/Consumer/FetchSessionHandlerTests.cs]. No outstanding issue tracked for this scope. |
 | [KIP-320][kip320] log truncation handling | Complete: consumer epoch tracking and fetch-position recovery | Epoch fields require `Fetch` v9+; last-fetched epoch uses v12+ | [Consumer implementation][src/Consumer/KafkaConsumer.cs], [offset management](consumer/offset-management.md) | Configured CI: [truncation integration tests][integration/ConsumerLogTruncationIntegrationTests.cs]. No claim of replica/broker implementation. |
 | [KIP-951][kip951] leader discovery | Complete: use leader hints in produce/fetch responses and recover through metadata | `Produce` v10+ / `Fetch` v16+ for hints; older versions use metadata recovery | [Response fields][src/Protocol/Messages/LeaderDiscoveryFields.cs] | Configured CI: [wire tests][unit/Protocol/LeaderDiscoveryResponseTests.cs], [consumer failover][integration/ConsumerLeaderFailoverIntegrationTests.cs], [producer failover][integration/ProducerLeaderFailoverIntegrationTests.cs]. No outstanding issue tracked. |
+| [KIP-382][kip382] MirrorMaker 2 offset translation | Complete for client-side translation in the optional `Dekaf.Mirroring` package: read checkpoints and offset syncs, translate consumer group offsets, name topics by replication policy and trace heartbeat topology. MirrorMaker 2 performs the replication | Any cluster that MirrorMaker 2 writes its internal topics to; uses only `Metadata`, `ListOffsets`, `Fetch` and `OffsetFetch` | [MirrorMaker 2 offset translation](consumer/mirrormaker-offset-translation.md), [mirror client][src/Mirroring/IMirrorClient.cs] | Configured CI: [two-cluster MirrorMaker 2 tests][integration/MirrorMakerOffsetTranslationTests.cs], [wire fixture tests][unit/Mirroring/MirrorRecordSerializerTests.cs]. Delivered under [#2754][issue2754]. |
 
 ## Producers and share consumers
 
@@ -126,6 +127,7 @@ SHA, runtime, broker image and relevant results; skipped cases remain unverified
 [integration/ConsumerLeaderFailoverIntegrationTests.cs]: https://github.com/thomhurst/Dekaf/blob/main/tests/Dekaf.Tests.Integration/ConsumerLeaderFailoverIntegrationTests.cs
 [integration/ConsumerLogTruncationIntegrationTests.cs]: https://github.com/thomhurst/Dekaf/blob/main/tests/Dekaf.Tests.Integration/ConsumerLogTruncationIntegrationTests.cs
 [integration/IdempotentProducerTests.cs]: https://github.com/thomhurst/Dekaf/blob/main/tests/Dekaf.Tests.Integration/IdempotentProducerTests.cs
+[integration/MirrorMakerOffsetTranslationTests.cs]: https://github.com/thomhurst/Dekaf/blob/main/tests/Dekaf.Tests.Integration/MirrorMakerOffsetTranslationTests.cs
 [integration/ProducerLeaderFailoverIntegrationTests.cs]: https://github.com/thomhurst/Dekaf/blob/main/tests/Dekaf.Tests.Integration/ProducerLeaderFailoverIntegrationTests.cs
 [integration/Security/GssapiAuthenticationIntegrationTests.cs]: https://github.com/thomhurst/Dekaf/blob/main/tests/Dekaf.Tests.Integration/Security/GssapiAuthenticationIntegrationTests.cs
 [integration/Security/SaslAuthenticationTests.cs]: https://github.com/thomhurst/Dekaf/blob/main/tests/Dekaf.Tests.Integration/Security/SaslAuthenticationTests.cs
@@ -140,6 +142,7 @@ SHA, runtime, broker image and relevant results; skipped cases remain unverified
 [integration/TransactionTests.cs]: https://github.com/thomhurst/Dekaf/blob/main/tests/Dekaf.Tests.Integration/TransactionTests.cs
 [integration/TransactionV2Tests.cs]: https://github.com/thomhurst/Dekaf/blob/main/tests/Dekaf.Tests.Integration/TransactionV2Tests.cs
 [issue2747]: https://github.com/thomhurst/Dekaf/issues/2747
+[issue2754]: https://github.com/thomhurst/Dekaf/issues/2754
 [issue2766]: https://github.com/thomhurst/Dekaf/issues/2766
 [issue2958]: https://github.com/thomhurst/Dekaf/issues/2958
 [issue3311]: https://github.com/thomhurst/Dekaf/issues/3311
@@ -159,6 +162,7 @@ SHA, runtime, broker image and relevant results; skipped cases remain unverified
 [kip320]: https://cwiki.apache.org/confluence/pages/viewpage.action?pageId=87295403
 [kip368]: https://cwiki.apache.org/confluence/display/KAFKA/KIP-368%3A+Allow+SASL+Connections+to+Periodically+Re-Authenticate
 [kip43]: https://cwiki.apache.org/confluence/display/KAFKA/KIP-43%3A+Kafka+SASL+enhancements
+[kip382]: https://cwiki.apache.org/confluence/display/KAFKA/KIP-382%3A+MirrorMaker+2.0
 [kip516]: https://cwiki.apache.org/confluence/display/KAFKA/KIP-516%3A+Topic+Identifiers
 [kip584]: https://cwiki.apache.org/confluence/display/KAFKA/KIP-584%3A+Versioning+scheme+for+features
 [kip714]: https://cwiki.apache.org/confluence/pages/viewpage.action?pageId=173085915
@@ -178,6 +182,7 @@ SHA, runtime, broker image and relevant results; skipped cases remain unverified
 [src/Consumer/KafkaConsumer.cs]: https://github.com/thomhurst/Dekaf/blob/main/src/Dekaf/Consumer/KafkaConsumer.cs
 [src/Networking/KafkaConnection.cs]: https://github.com/thomhurst/Dekaf/blob/main/src/Dekaf/Networking/KafkaConnection.cs
 [src/Producer/KafkaProducer.cs]: https://github.com/thomhurst/Dekaf/blob/main/src/Dekaf/Producer/KafkaProducer.cs
+[src/Mirroring/IMirrorClient.cs]: https://github.com/thomhurst/Dekaf/blob/main/src/Dekaf.Mirroring/IMirrorClient.cs
 [src/Producer/ProducerOptions.cs]: https://github.com/thomhurst/Dekaf/blob/main/src/Dekaf/Producer/ProducerOptions.cs
 [src/Protocol/Messages/LeaderDiscoveryFields.cs]: https://github.com/thomhurst/Dekaf/blob/main/src/Dekaf/Protocol/Messages/LeaderDiscoveryFields.cs
 [src/Security/Sasl/GssapiAuthenticator.cs]: https://github.com/thomhurst/Dekaf/blob/main/src/Dekaf/Security/Sasl/GssapiAuthenticator.cs
@@ -201,6 +206,7 @@ SHA, runtime, broker image and relevant results; skipped cases remain unverified
 [unit/Consumer/FetchSessionHandlerTests.cs]: https://github.com/thomhurst/Dekaf/blob/main/tests/Dekaf.Tests.Unit/Consumer/FetchSessionHandlerTests.cs
 [unit/Producer/TransactionTests.cs]: https://github.com/thomhurst/Dekaf/blob/main/tests/Dekaf.Tests.Unit/Producer/TransactionTests.cs
 [unit/Protocol/LeaderDiscoveryResponseTests.cs]: https://github.com/thomhurst/Dekaf/blob/main/tests/Dekaf.Tests.Unit/Protocol/LeaderDiscoveryResponseTests.cs
+[unit/Mirroring/MirrorRecordSerializerTests.cs]: https://github.com/thomhurst/Dekaf/blob/main/tests/Dekaf.Tests.Unit/Mirroring/MirrorRecordSerializerTests.cs
 [unit/Protocol/ReleasedKafkaApiVersionTests.cs]: https://github.com/thomhurst/Dekaf/blob/main/tests/Dekaf.Tests.Unit/Protocol/ReleasedKafkaApiVersionTests.cs
 [unit/Protocol/StreamsGroupDescribeMessageTests.cs]: https://github.com/thomhurst/Dekaf/blob/main/tests/Dekaf.Tests.Unit/Protocol/StreamsGroupDescribeMessageTests.cs
 [unit/Protocol/StreamsGroupTopologyDescriptionUpdateMessageTests.cs]: https://github.com/thomhurst/Dekaf/blob/main/tests/Dekaf.Tests.Unit/Protocol/StreamsGroupTopologyDescriptionUpdateMessageTests.cs
