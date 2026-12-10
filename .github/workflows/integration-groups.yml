@@ -51,7 +51,7 @@ jobs:
               produce: Producer,MultiInFlightProducer,Backpressure,Compression,Transaction
               consume: Consumer,ConsumerLag,Offsets
               consumer-groups: ConsumerGroup,ShareConsumerAdmin,Streams
-              share: ShareConsumerCore,ShareConsumerOther,CatchAll
+              share: ShareConsumerCore,ShareConsumerOther,Mirroring,CatchAll
               messaging: Messaging,MessagingPatterns,MessagingOrdering,Serialization,Interop,Telemetry,Admin,DynamicQuorum
 
     steps:
