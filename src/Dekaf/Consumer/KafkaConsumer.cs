@@ -13772,6 +13772,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
 
         long now = Dekaf.MonotonicClock.GetMilliseconds();
+        long previousRefresh = Volatile.Read(ref _lastFilterRefreshTicks);
 
         Volatile.Write(ref _lastFilterRefreshTicks, now);
 
@@ -13794,6 +13795,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             Volatile.Write(ref _lastFilterRefreshTicks, now - FilterRefreshIntervalMilliseconds + retryMs);
             LogPatternSubscriptionRefreshFailed(ex, currentCount, retryMs);
             return false;
+        }
+        catch
+        {
+            // A fatal failure leaves the refresh due. The prefetch loop logs a fatal failure only at
+            // Debug, so the next foreground poll must repeat the refresh and throw it to the caller.
+            Interlocked.CompareExchange(ref _lastFilterRefreshTicks, previousRefresh, now);
+            throw;
         }
 
         IReadOnlyList<TopicInfo> allTopics = _metadataManager.Metadata.GetTopics();

@@ -369,6 +369,46 @@ public sealed partial class KafkaConsumerServiceTests
     }
 
     [Test]
+    public async Task StopAsync_DrainedRecordHookFailsWithReportedCause_LogsWarning()
+    {
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
+        int consumeCalls = 0;
+        var failedTwice = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        consumer.ConsumeAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            if (Interlocked.Increment(ref consumeCalls) >= 2)
+            {
+                failedTwice.TrySetResult();
+            }
+
+            return ThrowAfterResults(TopicAuthorizationFailure());
+        });
+        consumer.ConsumeOneAsync(Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult<ConsumeResult<string, string>?>(CreateResult("orders", 0, 5)));
+        var logger = new CapturingLogger();
+
+        var service = new HookFailingConsumerService(
+            consumer,
+            new KafkaConsumerServiceOptions
+            {
+                DrainOnShutdown = true,
+                PollRetryBackoff = TimeSpan.FromMilliseconds(1),
+                MaxPollRetryBackoff = TimeSpan.FromMilliseconds(1)
+            },
+            logger);
+
+        await service.StartAsync(CancellationToken.None);
+        await failedTwice.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await service.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+
+        // The error hook's failure has the tracked cause but is new: only a failed read repeats it.
+        await Assert.That(logger.Messages.Count(m =>
+            m.Level == LogLevel.Warning && m.Message.StartsWith("Error during drain", StringComparison.Ordinal))).IsEqualTo(1);
+        await Assert.That(logger.Messages.Count(m =>
+            m.Message.StartsWith("Drain of buffered messages stopped on the failure", StringComparison.Ordinal))).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task StopAsync_DrainFailsWithOtherFailure_LogsWarning()
     {
         IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
@@ -408,5 +448,29 @@ public sealed partial class KafkaConsumerServiceTests
 
         await Task.CompletedTask;
         throw exception;
+    }
+
+    private sealed class HookFailingConsumerService : TestableKafkaConsumerService
+    {
+        public HookFailingConsumerService(
+            IKafkaConsumer<string, string> consumer,
+            KafkaConsumerServiceOptions options,
+            ILogger logger)
+            : base(consumer, ["orders"], options, logger: logger)
+        {
+        }
+
+        protected override ValueTask ProcessAsync(ConsumeResult<string, string> result, CancellationToken cancellationToken)
+        {
+            throw new InvalidOperationException("Handler failed");
+        }
+
+        protected override ValueTask OnErrorAsync(
+            Exception exception,
+            ConsumeResult<string, string>? result,
+            CancellationToken cancellationToken)
+        {
+            throw TopicAuthorizationFailure();
+        }
     }
 }

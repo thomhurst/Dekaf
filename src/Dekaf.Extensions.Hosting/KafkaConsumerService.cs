@@ -559,6 +559,18 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
                     drainedCount++;
                     continue;
                 }
+                // Only a failure to read a record can repeat the cause the consume loop already
+                // reported (see ReportRestartFailure); processing and hook failures are new.
+                catch (Exception ex) when (ex is not OperationCanceledException && _restartFailures.IsCurrentCause(ex))
+                {
+                    if (_logger.IsEnabled(LogLevel.Debug))
+                    {
+                        string exceptionType = ex.GetType().Name;
+                        LogDrainStoppedByReportedFailure(exceptionType, ex.Message);
+                    }
+
+                    return;
+                }
 
                 if (result is null)
                 {
@@ -587,15 +599,6 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
         catch (OperationCanceledException) when (drainCts.Token.IsCancellationRequested)
         {
             LogDrainTimedOut(_serviceOptions.ShutdownTimeout, drainedCount);
-        }
-        // The consume loop already reported this failure (see ReportRestartFailure).
-        catch (Exception ex) when (_restartFailures.IsCurrentCause(ex))
-        {
-            if (_logger.IsEnabled(LogLevel.Debug))
-            {
-                string exceptionType = ex.GetType().Name;
-                LogDrainStoppedByReportedFailure(exceptionType, ex.Message);
-            }
         }
         catch (Exception ex)
         {

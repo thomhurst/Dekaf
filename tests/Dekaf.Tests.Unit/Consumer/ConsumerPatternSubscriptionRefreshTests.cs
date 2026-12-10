@@ -114,6 +114,11 @@ public sealed class ConsumerPatternSubscriptionRefreshTests
 
         await Assert.That(async () => await InvokeRefreshFilteredTopicsAsync(consumer, filter))
             .Throws<AuthenticationException>();
+
+        // The refresh stays due: when the prefetch loop hit the failure, the next foreground poll
+        // retries the refresh and throws it to the caller instead of waiting 30 s.
+        await Assert.That(async () => await InvokeRefreshFilteredTopicsAsync(consumer, filter))
+            .Throws<AuthenticationException>();
     }
 
     [Test]
