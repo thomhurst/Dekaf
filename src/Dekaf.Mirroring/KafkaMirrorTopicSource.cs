@@ -66,7 +66,28 @@ internal sealed class KafkaMirrorTopicSource : IMirrorTopicSource
             .BuildAsync(cancellationToken)
             .ConfigureAwait(false);
         consumer.IncrementalAssign(assignment);
+        await ReadUntilEndsAsync(consumer, topic, pending, records, cancellationToken).ConfigureAwait(false);
+        return records;
+    }
 
+    /// <summary>
+    /// Consumes until every partition in <paramref name="pending"/> reaches its captured end offset,
+    /// adding the records before that end to <paramref name="records"/>.
+    /// </summary>
+    /// <remarks>
+    /// A partition can end in a transaction marker or a compaction gap, so no record has offset
+    /// <c>end - 1</c>. Completion therefore also uses the consumer's position, checked after every
+    /// poll: while MirrorMaker 2 keeps writing, polls may never come back empty. Completed partitions
+    /// are paused so that later writes to them stop arriving.
+    /// </remarks>
+    internal static async ValueTask ReadUntilEndsAsync(
+        IKafkaConsumer<byte[]?, byte[]?> consumer,
+        string topic,
+        Dictionary<TopicPartition, long> pending,
+        List<MirrorTopicRecord> records,
+        CancellationToken cancellationToken)
+    {
+        List<TopicPartition>? completed = null;
         while (pending.Count > 0)
         {
             ConsumeResult<byte[]?, byte[]?>? result = await consumer
@@ -75,30 +96,40 @@ internal sealed class KafkaMirrorTopicSource : IMirrorTopicSource
             if (result is { } record)
             {
                 var partition = new TopicPartition(topic, record.Partition);
-                if (pending.TryGetValue(partition, out long end) && record.Offset < end)
+                if (pending.TryGetValue(partition, out long end))
                 {
-                    records.Add(new MirrorTopicRecord(record.Partition, record.Offset, record.Key, record.Value));
+                    if (record.Offset < end)
+                    {
+                        records.Add(new MirrorTopicRecord(record.Partition, record.Offset, record.Key, record.Value));
+                    }
+
                     if (record.Offset + 1 >= end)
                     {
                         pending.Remove(partition);
+                        (completed ??= []).Add(partition);
                     }
                 }
-
-                continue;
             }
 
-            // Nothing arrived: a partition whose log ends with transaction markers is complete once
-            // the consumer's position has passed its end offset.
             foreach (KeyValuePair<TopicPartition, long> partition in pending)
             {
                 if (consumer.GetPosition(partition.Key) is { } position && position >= partition.Value)
                 {
-                    pending.Remove(partition.Key);
+                    (completed ??= []).Add(partition.Key);
                 }
             }
-        }
 
-        return records;
+            if (completed is { Count: > 0 })
+            {
+                foreach (TopicPartition partition in completed)
+                {
+                    pending.Remove(partition);
+                }
+
+                consumer.Pause([.. completed]);
+                completed.Clear();
+            }
+        }
     }
 
     private static async ValueTask<Dictionary<int, (long Start, long End)>> GetOffsetRangesAsync(
