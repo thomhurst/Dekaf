@@ -654,6 +654,7 @@ public sealed class FetchResponsePartition
         List<RecordBatch>? records = null;
         Exception? recordParseError = null;
         bool recordsDeferred = false;
+        AbortedTransactionTracker abortedTracker = default;
 
         try
         {
@@ -689,6 +690,7 @@ public sealed class FetchResponsePartition
             if (recordsLength > 0)
             {
                 long recordsEndPosition = reader.Consumed + recordsLength;
+                abortedTracker = AbortedTransactionTracker.Create(abortedTransactions);
 
                 // A batch of this response filled the fetch budget with decompressed data: leave this
                 // partition's batches for a later fetch, from the position the consumer reaches. No batch
@@ -714,9 +716,7 @@ public sealed class FetchResponsePartition
                     try
                     {
                         int availableBytes = (int)(recordsEndPosition - reader.Consumed);
-                        records.Add(abortedTransactions is { Count: > 0 } aborted
-                            ? RecordBatch.Read(ref reader, availableBytes, aborted, records)
-                            : RecordBatch.Read(ref reader, availableBytes: availableBytes));
+                        records.Add(RecordBatch.Read(ref reader, availableBytes, ref abortedTracker));
                     }
                     catch (InsufficientDataException)
                     {
@@ -795,6 +795,10 @@ public sealed class FetchResponsePartition
 
             ReturnRecordBatchListAfterFailedParse(records);
             throw;
+        }
+        finally
+        {
+            abortedTracker.Dispose();
         }
     }
 

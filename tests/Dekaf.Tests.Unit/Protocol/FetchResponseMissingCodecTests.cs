@@ -62,6 +62,35 @@ public sealed class FetchResponseMissingCodecTests
     }
 
     [Test]
+    public async Task Read_AbortedBatchWithUnregisteredCodec_IsKeptWithoutRecords()
+    {
+        // read_committed never delivers an aborted transaction's records, so they are never decompressed.
+        ReadOnlyMemory<byte> buffer = CreateResponseWithZstdBatch(abortedProducerId: 7);
+
+        FetchResponse response;
+        using (DefaultRegistryWithout(CompressionType.Zstd))
+        {
+            response = ReadResponse(buffer);
+        }
+
+        FetchResponsePartition partition = response.Responses[0].Partitions[0];
+        Exception? parseError = partition.RecordParseError;
+        int batches = partition.Records?.Count ?? -1;
+        int records = partition.Records?[0].UnparsedLazyRecordCount ?? -1;
+        foreach (RecordBatch batch in partition.Records ?? [])
+        {
+            batch.Dispose();
+        }
+
+        partition.Records = null;
+        response.ReturnToPool();
+
+        await Assert.That(parseError).IsNull();
+        await Assert.That(batches).IsEqualTo(1);
+        await Assert.That(records).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task ForRecordBatchReadFailure_MalformedData_KeepsTheParseMessage()
     {
         var malformed = new MalformedProtocolDataException("Failed to parse record batch for partition 3", new InvalidDataException());
@@ -89,7 +118,9 @@ public sealed class FetchResponseMissingCodecTests
         return (FetchResponse)FetchResponse.Read(ref reader, version: 16);
     }
 
-    private static ReadOnlyMemory<byte> CreateResponseWithZstdBatch()
+    // With an aborted producer id, the batch is that producer's transactional batch and the partition lists
+    // its transaction as aborted from offset 0.
+    private static ReadOnlyMemory<byte> CreateResponseWithZstdBatch(long abortedProducerId = -1)
     {
         var batchBuffer = new ArrayBufferWriter<byte>();
         using (var batch = new RecordBatch
@@ -98,6 +129,8 @@ public sealed class FetchResponseMissingCodecTests
             PartitionLeaderEpoch = -1,
             BaseTimestamp = 1_000,
             MaxTimestamp = 1_000,
+            ProducerId = abortedProducerId,
+            Attributes = abortedProducerId >= 0 ? RecordBatchAttributes.IsTransactional : RecordBatchAttributes.None,
             Records = [new Record { OffsetDelta = 0, TimestampDelta = 0, Value = "value"u8.ToArray() }]
         })
         {
@@ -117,7 +150,18 @@ public sealed class FetchResponseMissingCodecTests
         writer.WriteInt64(1);
         writer.WriteInt64(1);
         writer.WriteInt64(0);
-        writer.WriteUnsignedVarInt(1);
+        if (abortedProducerId >= 0)
+        {
+            writer.WriteUnsignedVarInt(2);
+            writer.WriteInt64(abortedProducerId);
+            writer.WriteInt64(0);
+            writer.WriteUnsignedVarInt(0);
+        }
+        else
+        {
+            writer.WriteUnsignedVarInt(1);
+        }
+
         writer.WriteInt32(-1);
         writer.WriteCompactNullableBytes(batchBuffer.WrittenSpan, isNull: false);
         writer.WriteUnsignedVarInt(0);

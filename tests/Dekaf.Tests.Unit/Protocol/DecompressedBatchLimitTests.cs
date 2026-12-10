@@ -469,37 +469,54 @@ public sealed class DecompressedBatchLimitTests
     }
 
     [Test]
-    [Arguments(39L, false)] // before the transaction's first offset
-    [Arguments(40L, true)]
-    [Arguments(50L, true)]
-    public async Task AbortedTransactionBatch_FollowsTheConsumersRule(long baseOffset, bool expected)
+    public async Task FetchResponse_AbortedBatches_AreNotDecompressedOrCharged()
     {
-        AbortedTransaction[] aborted = [new() { ProducerId = 7, FirstOffset = 40 }];
+        // Producer 7's aborted batch is not valid gzip: decompressing it would fail the partition. Producer 8's
+        // commit marker precedes its aborted range, so its batch at 41 is still committed and is delivered.
+        CompressionCodecRegistry codecs = CreateRegistry();
+        byte[] payload = Compress(codecs, CompressionType.Gzip, new byte[64 * 1024]);
+        byte[] notGzip = new byte[64];
+        byte[] firstPartition =
+        [
+            .. CreateBatch([], CompressionType.None, baseOffset: 38, producerId: 8, transactional: true, control: true),
+            .. CreateBatch(notGzip, CompressionType.Gzip, baseOffset: 40, producerId: 7, transactional: true),
+            .. CreateBatch(payload, CompressionType.Gzip, baseOffset: 41, producerId: 8, transactional: true),
+            .. CreateBatch(notGzip, CompressionType.Gzip, baseOffset: 42, producerId: 7, transactional: true),
+            .. CreateBatch([], CompressionType.None, baseOffset: 43, producerId: 7, transactional: true, control: true),
+            .. CreateBatch(payload, CompressionType.Gzip, baseOffset: 44, producerId: 7, transactional: true)
+        ];
+        byte[] response = CreateFetchResponse(
+            firstPartition,
+            CreateBatch(payload, CompressionType.Gzip, baseOffset: 0),
+            [(7, 40), (8, 50)]);
 
-        bool isAborted = RecordBatch.IsAbortedTransactionBatch(
-            RecordBatchAttributes.IsTransactional, 7, baseOffset, aborted, []);
+        using var pool = new FetchBufferMemoryPool(64L * 1024 * 1024);
+        await Assert.That(pool.TryReserve(response.Length)).IsTrue();
+        var buffer = new PooledResponseBuffer(response, response.Length, isPooled: false);
+        var parsed = KafkaConnection.ParseFetchResponse<FetchRequest, FetchResponse>(
+            buffer,
+            16,
+            reservation: FetchBufferMemoryReservation.Create(pool, response.Length),
+            maxDecompressedBatchBytes: Limit);
 
-        await Assert.That(isAborted).IsEqualTo(expected);
-    }
+        FetchResponsePartition partition = parsed.Responses[0].Partitions[0];
+        Exception? parseError = partition.RecordParseError;
+        (long BaseOffset, int Records, int Bytes)[] batches = partition.Records is { } records
+            ? [.. records.Select(b => (b.BaseOffset, b.UnparsedLazyRecordCount, b.DecompressedRecordDataBytes))]
+            : [];
+        long used = pool.UsedBytes;
+        DisposeRecords(parsed);
+        parsed.ReturnToPool();
 
-    [Test]
-    public async Task AbortedTransactionBatch_AfterItsControlBatch_IsNotAborted()
-    {
-        AbortedTransaction[] aborted = [new() { ProducerId = 7, FirstOffset = 40 }];
-        using var marker = new RecordBatch
-        {
-            BaseOffset = 42,
-            ProducerId = 7,
-            Attributes = RecordBatchAttributes.IsTransactional | RecordBatchAttributes.IsControlBatch,
-            Records = []
-        };
+        await Assert.That(parseError).IsNull();
+        await Assert.That(string.Join(",", batches.Select(b => b.BaseOffset))).IsEqualTo("38,40,41,42,43,44");
+        await Assert.That(string.Join(",", batches.Select(b => b.Records))).IsEqualTo("1,0,1,0,1,1");
+        await Assert.That(batches[1].Bytes).IsEqualTo(0);
+        await Assert.That(batches[3].Bytes).IsEqualTo(0);
 
-        await Assert.That(RecordBatch.IsAbortedTransactionBatch(
-            RecordBatchAttributes.IsTransactional, 7, 43, aborted, [marker])).IsFalse();
-        await Assert.That(RecordBatch.IsAbortedTransactionBatch(
-            RecordBatchAttributes.IsTransactional, 8, 43, aborted, [marker])).IsFalse();
-        await Assert.That(RecordBatch.IsAbortedTransactionBatch(
-            RecordBatchAttributes.None, 7, 41, aborted, [])).IsFalse();
+        // The committed batches (41, 44 and the second partition's) hold decompressed data against the budget;
+        // the aborted ones hold none.
+        await Assert.That(used).IsGreaterThanOrEqualTo(3 * 64L * 1024);
     }
 
     [Test]
