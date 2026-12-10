@@ -1,4 +1,5 @@
 using System.Reflection;
+using Dekaf.Diagnostics;
 using Dekaf.Errors;
 using Dekaf.Internal;
 using Dekaf.Metadata;
@@ -7,6 +8,7 @@ using Dekaf.Producer;
 using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
 using Dekaf.Serialization;
+using Dekaf.Tests.Unit.Diagnostics;
 
 namespace Dekaf.Tests.Unit.Producer;
 
@@ -1231,6 +1233,34 @@ public sealed class TransactionalProduceFaultTests
     }
 
     /// <summary>
+    /// The client state listener hears once, with the exception the caller sees, that the
+    /// transactional producer became fatal; a later fatal failure is not reported again.
+    /// </summary>
+    [Test]
+    [Timeout(60_000)]
+    public async Task ProduceFailedBeforeAppend_ClusterAuthorization_ReportsTheFatalErrorToTheClientStateListener(
+        CancellationToken cancellationToken)
+    {
+        var listener = new RecordingClientStateListener();
+        await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
+            transactionVersion: 2,
+            produceError: static (_, _) => ErrorCode.None,
+            clientStateListener: listener);
+        KafkaProducer<string, string> producer = harness.Producer;
+        ITransaction<string, string> transaction = producer.BeginTransaction();
+
+        var clusterAuthorization = KafkaException.FromErrorCode(ErrorCode.ClusterAuthorizationFailed, "denied");
+        producer.OnProduceFailedBeforeAppend(clusterAuthorization, producer.TransactionHandleGeneration);
+        await Assert.That(async () => await transaction.CommitAsync(cancellationToken))
+            .Throws<FatalTransactionException>();
+
+        await Assert.That(await listener.TakeAsync(1, cancellationToken)).IsEquivalentTo(["fatal"]);
+        KafkaException reported = listener.FatalErrors.Single();
+        await Assert.That(reported).IsSameReferenceAs(clusterAuthorization);
+        await Assert.That(reported.IsFatal).IsTrue();
+    }
+
+    /// <summary>
     /// Two produces of one transaction fail before append. A fatal failure wins whichever is
     /// reported first, so the caller cannot abort and reuse a producer that must be closed.
     /// </summary>
@@ -1448,7 +1478,8 @@ public sealed class TransactionalProduceFaultTests
             Dekaf.Retry.IRetryPolicy? retryPolicy = null,
             IReadOnlyList<object>? interceptors = null,
             bool enableTwoPhaseCommit = false,
-            int maxRequestSize = 1_048_576)
+            int maxRequestSize = 1_048_576,
+            IClientStateListener? clientStateListener = null)
         {
             var broker = new ScriptedTransactionalBroker(produceError, bumpsEpochAtEndTxn: transactionVersion >= 2);
             var pool = new ConnectionPool(
@@ -1517,7 +1548,8 @@ public sealed class TransactionalProduceFaultTests
                     MaxRequestSize = maxRequestSize,
                     CloseTimeoutMs = 1_000,
                     RetryPolicy = retryPolicy,
-                    Interceptors = interceptors
+                    Interceptors = interceptors,
+                    ClientStateListener = clientStateListener
                 },
                 Serializers.String,
                 valueSerializer ?? Serializers.String,

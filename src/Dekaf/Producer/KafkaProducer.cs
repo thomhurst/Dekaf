@@ -81,6 +81,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     private readonly bool _usesCustomPartitioner;
     private readonly IUniformStickyPartitioner? _uniformStickyPartitioner;
     private readonly ConnectionPool _connectionPool;
+    private readonly ClientStateNotifier? _clientStateNotifier;
     private readonly MetadataManager _metadataManager;
     private readonly IDisposable _brokerCountDiscoveredRegistration;
     private readonly ClientTelemetryMetricCollector _telemetryMetricCollector;
@@ -818,6 +819,12 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         _connectionPool = infrastructure.Pool;
         _metadataManager = infrastructure.Metadata;
         _telemetryMetricCollector = infrastructure.TelemetryMetricCollector;
+        // Builders reject a listener on a producer that shares a KafkaClient's connections.
+        if (options.ClientStateListener is { } clientStateListener)
+        {
+            _clientStateNotifier = _connectionPool.AttachClientStateListener(clientStateListener);
+        }
+
         if (!ownsInfrastructure)
         {
             _telemetryMetricCollector.ConnectionCreationTotalProvider = _connectionPool.GetConnectionCreationTotal;
@@ -7116,6 +7123,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 _lastTransactionError = errorCode;
                 _transactionState = TransactionState.FatalError;
                 (failure as KafkaException)?.MarkFatal();
+                ReportTransactionFatal(failure as KafkaException);
                 LogTransactionalBatchFailedFatal(errorCode, _options.TransactionalId);
                 return true;
             }
@@ -7164,10 +7172,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             // replaces an abortable one that another produce of the transaction reported first.
             if (TransactionErrorClassifier.ClassifyFailedBatch(errorCode) == TransactionErrorClassification.Fatal)
             {
-                MarkTransactionFatal(errorCode);
-
                 // The caller rethrows this exception, and the producer can no longer be used.
-                (exception as KafkaException)?.MarkFatal();
+                var kafkaException = exception as KafkaException;
+                kafkaException?.MarkFatal();
+                MarkTransactionFatal(errorCode, kafkaException);
             }
             else
             {
@@ -7261,9 +7269,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// (<see cref="MarkTransactionAbortable"/>) or a finalizing commit or abort
     /// (<see cref="FinalizeCompletedTransactionState"/>) cannot read a nonfatal state and then
     /// overwrite this one. The first fatal error code is kept: it is the cause the caller sees
-    /// from every later operation. Error paths only.
+    /// from every later operation. The first transition is reported to the client state listener,
+    /// with <paramref name="cause"/> when the caller has the exception. Error paths only.
     /// </summary>
-    private void MarkTransactionFatal(ErrorCode errorCode)
+    private void MarkTransactionFatal(ErrorCode errorCode, KafkaException? cause = null)
     {
         lock (_partitionsInTransactionLock)
         {
@@ -7274,6 +7283,19 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
             _lastTransactionError = errorCode;
             _transactionState = TransactionState.FatalError;
+            ReportTransactionFatal(cause);
+        }
+    }
+
+    /// <summary>
+    /// Tells the client state listener that the producer became fatal, with the error that made
+    /// it so, or the error every later operation reports. Once per producer; error paths only.
+    /// </summary>
+    private void ReportTransactionFatal(KafkaException? cause)
+    {
+        if (_clientStateNotifier is { } notifier)
+        {
+            notifier.ReportFatal(cause ?? CreateFatalTransactionError("Transaction failed"));
         }
     }
 

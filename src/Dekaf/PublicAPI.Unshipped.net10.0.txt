@@ -1035,3 +1035,53 @@ static Dekaf.Producer.ProducerExtensions.ProduceAllAsync<TKey, TValue>(this Deka
 static Dekaf.Producer.ProducerExtensions.ProduceAllAsync<TKey, TValue>(this Dekaf.Producer.IKafkaProducer<TKey, TValue>! producer, string! topic, System.Collections.Generic.IEnumerable<(TKey? Key, TValue Value, Dekaf.Serialization.Headers? Headers)>! messages, bool preserveTraceHeaders, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Dekaf.Producer.RecordMetadata[]!>!
 static Dekaf.Producer.ProducerExtensions.ProduceAllAsync<TKey, TValue>(this Dekaf.Producer.ITopicProducer<TKey, TValue>! producer, System.Collections.Generic.IEnumerable<(TKey? Key, TValue Value, Dekaf.Serialization.Headers? Headers)>! messages, bool preserveTraceHeaders, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Dekaf.Producer.RecordMetadata[]!>!
 static Dekaf.Consumer.ConsumerExtensions.Take<TKey, TValue>(this System.Collections.Generic.IAsyncEnumerable<Dekaf.Consumer.ConsumeResult<TKey, TValue>>! source, int count) -> System.Collections.Generic.IAsyncEnumerable<Dekaf.Consumer.ConsumeResult<TKey, TValue>>!
+Dekaf.Admin.AdminClientBuilder.WithClientStateListener(Dekaf.Diagnostics.IClientStateListener! listener) -> Dekaf.Admin.AdminClientBuilder!
+Dekaf.Admin.AdminClientOptions.ClientStateListener.get -> Dekaf.Diagnostics.IClientStateListener?
+Dekaf.Admin.AdminClientOptions.ClientStateListener.init -> void
+Dekaf.Consumer.ConsumerOptions.ClientStateListener.get -> Dekaf.Diagnostics.IClientStateListener?
+Dekaf.Consumer.ConsumerOptions.ClientStateListener.init -> void
+Dekaf.ConsumerBuilder<TKey, TValue>.WithClientStateListener(Dekaf.Diagnostics.IClientStateListener! listener) -> Dekaf.ConsumerBuilder<TKey, TValue>!
+Dekaf.Diagnostics.BrokerDisconnectReason
+Dekaf.Diagnostics.BrokerDisconnectReason.Authentication = 4 -> Dekaf.Diagnostics.BrokerDisconnectReason
+Dekaf.Diagnostics.BrokerDisconnectReason.Idle = 5 -> Dekaf.Diagnostics.BrokerDisconnectReason
+Dekaf.Diagnostics.BrokerDisconnectReason.IoError = 2 -> Dekaf.Diagnostics.BrokerDisconnectReason
+Dekaf.Diagnostics.BrokerDisconnectReason.PeerClosed = 1 -> Dekaf.Diagnostics.BrokerDisconnectReason
+Dekaf.Diagnostics.BrokerDisconnectReason.Timeout = 3 -> Dekaf.Diagnostics.BrokerDisconnectReason
+Dekaf.Diagnostics.BrokerDisconnectReason.Unknown = 0 -> Dekaf.Diagnostics.BrokerDisconnectReason
+Dekaf.Diagnostics.BrokerStateChange
+Dekaf.Diagnostics.BrokerStateChange.BrokerId.get -> int
+Dekaf.Diagnostics.BrokerStateChange.BrokerId.init -> void
+Dekaf.Diagnostics.BrokerStateChange.BrokerStateChange() -> void
+Dekaf.Diagnostics.BrokerStateChange.DisconnectReason.get -> Dekaf.Diagnostics.BrokerDisconnectReason?
+Dekaf.Diagnostics.BrokerStateChange.DisconnectReason.init -> void
+Dekaf.Diagnostics.BrokerStateChange.Error.get -> System.Exception?
+Dekaf.Diagnostics.BrokerStateChange.Error.init -> void
+Dekaf.Diagnostics.BrokerStateChange.Host.get -> string!
+Dekaf.Diagnostics.BrokerStateChange.Host.init -> void
+Dekaf.Diagnostics.BrokerStateChange.Kind.get -> Dekaf.Diagnostics.BrokerStateChangeKind
+Dekaf.Diagnostics.BrokerStateChange.Kind.init -> void
+Dekaf.Diagnostics.BrokerStateChange.OccurredAtUtc.get -> System.DateTimeOffset
+Dekaf.Diagnostics.BrokerStateChange.OccurredAtUtc.init -> void
+Dekaf.Diagnostics.BrokerStateChange.Port.get -> int
+Dekaf.Diagnostics.BrokerStateChange.Port.init -> void
+Dekaf.Diagnostics.BrokerStateChangeKind
+Dekaf.Diagnostics.BrokerStateChangeKind.AuthenticationFailed = 3 -> Dekaf.Diagnostics.BrokerStateChangeKind
+Dekaf.Diagnostics.BrokerStateChangeKind.Connected = 0 -> Dekaf.Diagnostics.BrokerStateChangeKind
+Dekaf.Diagnostics.BrokerStateChangeKind.ConnectionFailed = 2 -> Dekaf.Diagnostics.BrokerStateChangeKind
+Dekaf.Diagnostics.BrokerStateChangeKind.Disconnected = 1 -> Dekaf.Diagnostics.BrokerStateChangeKind
+Dekaf.Diagnostics.ClientConnectivityChange
+Dekaf.Diagnostics.ClientConnectivityChange.AllBrokersDown.get -> bool
+Dekaf.Diagnostics.ClientConnectivityChange.AllBrokersDown.init -> void
+Dekaf.Diagnostics.ClientConnectivityChange.ClientConnectivityChange() -> void
+Dekaf.Diagnostics.ClientConnectivityChange.OccurredAtUtc.get -> System.DateTimeOffset
+Dekaf.Diagnostics.ClientConnectivityChange.OccurredAtUtc.init -> void
+Dekaf.Diagnostics.IClientStateListener
+Dekaf.Diagnostics.IClientStateListener.OnBrokerStateChanged(Dekaf.Diagnostics.BrokerStateChange! change) -> void
+Dekaf.Diagnostics.IClientStateListener.OnConnectivityChanged(Dekaf.Diagnostics.ClientConnectivityChange! change) -> void
+Dekaf.Diagnostics.IClientStateListener.OnFatalError(Dekaf.Errors.KafkaException! exception) -> void
+Dekaf.Producer.ProducerOptions.ClientStateListener.get -> Dekaf.Diagnostics.IClientStateListener?
+Dekaf.Producer.ProducerOptions.ClientStateListener.init -> void
+Dekaf.ProducerBuilder<TKey, TValue>.WithClientStateListener(Dekaf.Diagnostics.IClientStateListener! listener) -> Dekaf.ProducerBuilder<TKey, TValue>!
+Dekaf.ShareConsumer.ShareConsumerOptions.ClientStateListener.get -> Dekaf.Diagnostics.IClientStateListener?
+Dekaf.ShareConsumer.ShareConsumerOptions.ClientStateListener.init -> void
+Dekaf.ShareConsumerBuilder<TKey, TValue>.WithClientStateListener(Dekaf.Diagnostics.IClientStateListener! listener) -> Dekaf.ShareConsumerBuilder<TKey, TValue>!

@@ -212,6 +212,14 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         _connectionPool = infrastructure.Pool;
         _metadataManager = infrastructure.Metadata;
         _ownsInfrastructure = ownsInfrastructure;
+        if (ownsInfrastructure
+            && options.ClientStateListener is { } clientStateListener
+            && _connectionPool is ConnectionPool ownedPool)
+        {
+            // Share consumers report connectivity only: none of their errors is fatal.
+            ownedPool.AttachClientStateListener(clientStateListener);
+        }
+
         _logger = loggerFactory?.CreateLogger<KafkaShareConsumer<TKey, TValue>>()
             ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<KafkaShareConsumer<TKey, TValue>>.Instance;
 
