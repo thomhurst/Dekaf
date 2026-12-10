@@ -675,7 +675,7 @@ public sealed class AvroSchemaRegistryDeserializer<
 
     private Lazy<Task<GuidResolvedSchema>> CreateGuidSchemaLazy(GuidTopicKey key)
     {
-        return new(() => FetchGuidSchemaAsync(key));
+        return new(() => TaskFaultObserver.Observe(FetchGuidSchemaAsync(key)));
     }
 
     private async Task<GuidResolvedSchema> FetchGuidSchemaAsync(GuidTopicKey key)
@@ -1057,7 +1057,7 @@ public sealed class AvroSchemaRegistryDeserializer<
 
     private Lazy<Task<AvroSchema>> CreateWriterSchemaLazy(int schemaId)
     {
-        return new(() => FetchWriterSchemaAsync(schemaId));
+        return new(() => TaskFaultObserver.Observe(FetchWriterSchemaAsync(schemaId)));
     }
 
     private async Task<AvroSchema> FetchWriterSchemaAsync(int schemaId)
