@@ -9,7 +9,9 @@ function Remove-ReleasedWorktree {
     )
 
     if (-not (Test-Path -LiteralPath $Worktree)) { return }
-    $target = (Resolve-Path -LiteralPath $Worktree).Path.TrimEnd('\', '/')
+    . (Join-Path $PSScriptRoot 'WorktreeCleanup.ps1')
+    # Git reports paths with symbolic links resolved; compare in that form.
+    $target = Get-WorktreePhysicalPath -Path (Resolve-Path -LiteralPath $Worktree).Path
     $common = git rev-parse --path-format=absolute --git-common-dir 2>$null
     if ($LASTEXITCODE -ne 0) { throw 'Cannot identify the calling repository.' }
     $targetCommon = git -C $target rev-parse --path-format=absolute --git-common-dir 2>$null
@@ -17,7 +19,7 @@ function Remove-ReleasedWorktree {
         throw "Worktree belongs to another repository: $target"
     }
     $top = git -C $target rev-parse --show-toplevel 2>$null
-    if ($LASTEXITCODE -ne 0 -or [IO.Path]::GetFullPath($top) -ne $target) {
+    if ($LASTEXITCODE -ne 0 -or (Get-WorktreePhysicalPath -Path $top) -ne $target) {
         throw "Not a worktree root: $target"
     }
     $gitDirectory = git -C $target rev-parse --absolute-git-dir 2>$null
@@ -30,14 +32,14 @@ function Remove-ReleasedWorktree {
     $markerOwner = git -C $target config --worktree --get agent.lockWorktree 2>$null
     # A marker copied in by `git worktree add` names another checkout's path.
     if ($marker -cne $LockName -or -not $markerOwner -or
-        [IO.Path]::GetFullPath($markerOwner.Trim()).TrimEnd('\', '/') -ne $target) {
+        (Get-WorktreePhysicalPath -Path $markerOwner.Trim()) -ne $target) {
         Write-Host "Preserving worktree without a matching lock marker: $target"
         return
     }
     $entries = @(git worktree list --porcelain)
     if ($LASTEXITCODE -ne 0) { throw 'Cannot list registered worktrees.' }
     $paths = @($entries | Where-Object { $_.StartsWith('worktree ') } |
-        ForEach-Object { [IO.Path]::GetFullPath($_.Substring(9)).TrimEnd('\', '/') })
+        ForEach-Object { Get-WorktreePhysicalPath -Path $_.Substring(9) })
     if ($target -notin $paths -or $paths.Count -eq 0) { throw "Unregistered worktree: $target" }
     $repo = $paths[0]
     $relative = [IO.Path]::GetRelativePath($repo, $target)
@@ -47,7 +49,6 @@ function Remove-ReleasedWorktree {
         return
     }
 
-    . (Join-Path $PSScriptRoot 'WorktreeCleanup.ps1')
     $status = @(git -C $target status --porcelain=v1 --untracked-files=all --ignored=matching 2>$null)
     if ($LASTEXITCODE -ne 0) { throw "Cannot inspect worktree: $target" }
     $work = @(Get-WorktreeUncommittedWork -Status $status)

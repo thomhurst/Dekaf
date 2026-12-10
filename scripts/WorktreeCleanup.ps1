@@ -147,9 +147,9 @@ function Get-WorktreeCleanupLockName {
                 # against Git's root as well, which is the path the writer records.
                 $top = git -C $Worktree rev-parse --show-toplevel 2>$null
                 if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($top)) { throw 'Cannot resolve worktree root.' }
-                $recorded = [IO.Path]::GetFullPath($owner.Trim()).TrimEnd('\', '/')
+                $recorded = Get-WorktreePhysicalPath -Path $owner.Trim()
                 foreach ($candidate in @($Worktree, $top.Trim())) {
-                    if ($recorded -eq [IO.Path]::GetFullPath($candidate).TrimEnd('\', '/')) { return $marker.Trim() }
+                    if ($recorded -eq (Get-WorktreePhysicalPath -Path $candidate)) { return $marker.Trim() }
                 }
             }
         }
@@ -160,6 +160,46 @@ function Get-WorktreeCleanupLockName {
     $name = [IO.Path]::GetFileName($Worktree.TrimEnd('\', '/'))
     if ($name -match '^(pr|issue)-(\d+)(?:-|$)') { return "$($Matches[1])-$($Matches[2])" }
     return $null
+}
+
+function Get-WorktreePhysicalPath {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)][string]$Path)
+
+    # Git reports worktree paths with every symbolic link resolved (macOS's temp
+    # directory /var/folders/... is reported as /private/var/folders/...), so compare
+    # paths only after resolving links in each existing component the same way.
+    $full = [IO.Path]::GetFullPath($Path)
+    $root = [IO.Path]::GetPathRoot($full)
+    $resolved = $root
+    $remaining = [System.Collections.Generic.Queue[string]]::new()
+    foreach ($segment in $full.Substring($root.Length).Split([char[]]@('/', '\'), [StringSplitOptions]::RemoveEmptyEntries)) {
+        $remaining.Enqueue($segment)
+    }
+    $links = 0
+    while ($remaining.Count -gt 0) {
+        $candidate = Join-Path $resolved $remaining.Dequeue()
+        $item = Get-Item -LiteralPath $candidate -Force -ErrorAction SilentlyContinue
+        if ($item -and $item.LinkTarget) {
+            if (++$links -gt 40) { throw "Too many symbolic links while resolving $Path" }
+            $target = [IO.Path]::GetFullPath($item.LinkTarget, $resolved)
+            # Re-walk the target, whose own components may be links too.
+            $rest = @($remaining)
+            $remaining.Clear()
+            $resolved = [IO.Path]::GetPathRoot($target)
+            foreach ($segment in $target.Substring($resolved.Length).Split([char[]]@('/', '\'), [StringSplitOptions]::RemoveEmptyEntries)) {
+                $remaining.Enqueue($segment)
+            }
+            foreach ($segment in $rest) { $remaining.Enqueue($segment) }
+            continue
+        }
+        $resolved = $candidate
+    }
+
+    $trimmed = $resolved.TrimEnd('\', '/')
+    if ($trimmed.Length -eq 0) { return $root }
+    return $trimmed
 }
 
 function Invoke-WorktreeOwnershipCommand {
@@ -293,8 +333,8 @@ function Remove-MergedWorktreeCore {
         return
     }
 
-    $repoPath = (Resolve-Path -LiteralPath $Repo).Path.TrimEnd('\', '/')
-    $worktreePath = (Resolve-Path -LiteralPath $Worktree).Path.TrimEnd('\', '/')
+    $repoPath = Get-WorktreePhysicalPath -Path (Resolve-Path -LiteralPath $Repo).Path
+    $worktreePath = Get-WorktreePhysicalPath -Path (Resolve-Path -LiteralPath $Worktree).Path
     $relativePath = [IO.Path]::GetRelativePath($repoPath, $worktreePath)
     if ($relativePath -eq '.' -or (-not [IO.Path]::IsPathRooted($relativePath) -and
         $relativePath -ne '..' -and -not $relativePath.StartsWith("..$([IO.Path]::DirectorySeparatorChar)"))) {
@@ -302,7 +342,7 @@ function Remove-MergedWorktreeCore {
         return
     }
     $topLevel = git -C $Worktree rev-parse --show-toplevel 2>$null
-    if ($LASTEXITCODE -ne 0 -or [IO.Path]::GetFullPath($topLevel) -ne $worktreePath) {
+    if ($LASTEXITCODE -ne 0 -or (Get-WorktreePhysicalPath -Path $topLevel) -ne $worktreePath) {
         Write-Host "Preserving worktree $Label : $Worktree (could not verify repository path)"
         return
     }
