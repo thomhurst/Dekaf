@@ -35,6 +35,7 @@ internal sealed partial class ClientStateNotifier : IConnectionStateObserver, IA
         new UnboundedChannelOptions { SingleReader = true, AllowSynchronousContinuations = false });
     private readonly Lock _sync = new();
     private readonly Dictionary<(string Host, int Port), EndpointState> _endpoints = [];
+    private readonly List<(string Host, int Port)> _retiredEndpoints = [];
     private readonly Task _dispatchTask;
     private bool _allBrokersDown;
     private int _fatalReported;
@@ -198,15 +199,22 @@ internal sealed partial class ClientStateNotifier : IConnectionStateObserver, IA
             return;
         }
 
-        // Dictionary.Remove does not invalidate an enumeration in progress.
+        // Removing while enumerating throws on .NET Framework (the netstandard2.0 asset), so collect the keys first.
         foreach (KeyValuePair<(string Host, int Port), EndpointState> endpoint in _endpoints)
         {
             EndpointState state = endpoint.Value;
             if (!ReferenceEquals(state, current) && state.BrokerId == current.BrokerId && state.OpenConnections == 0)
             {
-                _endpoints.Remove(endpoint.Key);
+                _retiredEndpoints.Add(endpoint.Key);
             }
         }
+
+        foreach ((string Host, int Port) key in _retiredEndpoints)
+        {
+            _endpoints.Remove(key);
+        }
+
+        _retiredEndpoints.Clear();
     }
 
     private BrokerStateChange CreateChange(

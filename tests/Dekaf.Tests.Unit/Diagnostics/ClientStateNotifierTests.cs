@@ -170,6 +170,37 @@ public sealed class ClientStateNotifierTests
     }
 
     [Test]
+    public async Task BrokerThatMovesTwice_RetiresEveryOldAddress()
+    {
+        var listener = new RecordingClientStateListener();
+        var notifier = new ClientStateNotifier(listener);
+
+        notifier.OnConnectionOpened(2, Host, 9093);
+        notifier.OnConnectionFailed(1, Host, 9092, new SocketException((int)SocketError.ConnectionRefused));
+        notifier.OnConnectionFailed(1, "first-move", 9092, new SocketException((int)SocketError.ConnectionRefused));
+        notifier.OnConnectionOpened(3, Host, 9094);
+        notifier.OnConnectionOpened(1, "second-move", 9092);
+        notifier.OnConnectionClosed(1, "second-move", 9092, DisconnectReason.Idle);
+        notifier.OnConnectionClosed(2, Host, 9093, DisconnectReason.Idle);
+        notifier.OnConnectionClosed(3, Host, 9094, DisconnectReason.Idle);
+        await notifier.DisposeAsync();
+
+        // Neither failed old address of broker 1 survives to make the idle cluster look down.
+        await Assert.That(listener.Drain()).IsEquivalentTo(
+            [
+                "2 Connected",
+                "1 ConnectionFailed",
+                "1 ConnectionFailed",
+                "3 Connected",
+                "1 Connected",
+                "1 Disconnected Idle",
+                "2 Disconnected Idle",
+                "3 Disconnected Idle"
+            ],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
     public async Task FatalError_IsReportedOnce()
     {
         var listener = new RecordingClientStateListener();
