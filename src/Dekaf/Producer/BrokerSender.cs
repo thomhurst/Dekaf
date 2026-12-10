@@ -2228,7 +2228,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
                             if (!batch.IsRetry
                                 && (_mutedPartitions.ContainsKey(batch.TopicPartition)
-                                    || _accumulator.IsMuted(batch.TopicPartition)))
+                                    || _accumulator.IsMuted(batch.TopicPartition))
+                                && !IsUnansweredPreviousStateBatchPastMute(batch))
                             {
                                 // Normal batch whose partition was muted during the in-flight
                                 // wait (a different batch for this partition triggered a retry).
@@ -3124,7 +3125,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         // recovered batch reaches this replacement sender.
         bool locallyMuted = _transactionEnrollmentPendingPartitions.Contains(batch.TopicPartition)
             || _mutedPartitions.ContainsKey(batch.TopicPartition);
-        if (locallyMuted || _accumulator.IsMuted(batch.TopicPartition))
+        if ((locallyMuted || _accumulator.IsMuted(batch.TopicPartition))
+            && !IsUnansweredPreviousStateBatchPastMute(batch))
         {
             // Another sender can release its handoff mute during this pass. Reserve the
             // partition so a later channel batch cannot overtake this carried-over batch.
@@ -3172,6 +3174,26 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             ref coalescedCount,
             ref coalescedRequestBudgetUsed,
             normalBatchRequestBodySize);
+    }
+
+    /// <summary>
+    /// True for a batch that may pass its partition's retry or handoff mute: one sent under a
+    /// previous producer state and not answered since (<see cref="KeepsPreviousStateStamp"/>),
+    /// typically rerouted here after its leader moved. Its sequence is fixed, so the broker orders
+    /// it whatever is sent first, and it is what the partition's held batches wait for: they cannot
+    /// restart the partition under the new state until it is answered (#4873). Held behind their
+    /// mute it would never be sent, and the partition would stall until every batch expired. A
+    /// partition still enrolling in a transaction stays muted. With send-time muting (one request
+    /// in flight) a partition never has two unanswered batches, and that batch's answer would lift
+    /// the retry mute, so the mute is kept there. Muted partitions only, while the sequence-restart
+    /// hold is armed (after a bump); otherwise one bool check.
+    /// </summary>
+    private bool IsUnansweredPreviousStateBatchPastMute(ReadyBatch batch)
+    {
+        return _sequenceRestartHoldArmed
+            && !_muteOnSend
+            && !_transactionEnrollmentPendingPartitions.Contains(batch.TopicPartition)
+            && KeepsPreviousStateStamp(batch, _iterationProducerState!);
     }
 
     internal void PublishRerouteBarrier()
