@@ -46,6 +46,7 @@ internal static partial class DekafOptionsBinding
         builder.WithFetchMinBytes(options.FetchMinBytes);
         builder.WithFetchMaxBytes(options.FetchMaxBytes);
         builder.WithMaxPartitionFetchBytes(options.MaxPartitionFetchBytes);
+        builder.WithMaxDecompressedBatchBytes(options.MaxDecompressedBatchBytes);
         builder.WithFetchMaxWaitMs(options.FetchMaxWaitMs);
         builder.WithMaxPollRecords(options.MaxPollRecords);
         builder.WithAcknowledgementMode(options.AcknowledgementMode);

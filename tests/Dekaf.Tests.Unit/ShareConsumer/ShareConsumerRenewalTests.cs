@@ -1653,7 +1653,8 @@ public sealed partial class ShareConsumerRenewalTests
         int retryBackoffMs = 100,
         SharedTopicInterests? sharedTopics = null,
         ILoggerFactory? loggerFactory = null,
-        int? retryBackoffMaxMs = null)
+        int? retryBackoffMaxMs = null,
+        int maxDecompressedBatchBytes = RecordBatch.DefaultMaxDecompressedBatchBytes)
     {
         var options = new ShareConsumerOptions
         {
@@ -1664,7 +1665,8 @@ public sealed partial class ShareConsumerRenewalTests
             FetchMaxWaitMs = fetchMaxWaitMs,
             RetryBackoffMs = retryBackoffMs,
             RetryBackoffMaxMs = retryBackoffMaxMs ?? Math.Max(retryBackoffMs, 1000),
-            AcknowledgementCommitCallback = acknowledgementCommitCallback
+            AcknowledgementCommitCallback = acknowledgementCommitCallback,
+            MaxDecompressedBatchBytes = maxDecompressedBatchBytes
         };
         IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(1, Arg.Any<CancellationToken>()).Returns(connection);

@@ -1120,3 +1120,10 @@ Dekaf.Admin.ListConsumerGroupLagOptions.TimeoutMs.init -> void
 static Dekaf.Admin.AdminClientConsumerGroupLagExtensions.ListConsumerGroupLagAsync(this Dekaf.Admin.IAdminClient! adminClient, System.Collections.Generic.IEnumerable<string!>! groupIds, Dekaf.Admin.ListConsumerGroupLagOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyDictionary<string!, Dekaf.Admin.ConsumerGroupLagResult!>!>
 static Dekaf.Admin.AdminClientConsumerGroupLagExtensions.ListConsumerGroupLagAsync(this Dekaf.Admin.IAdminClient! adminClient, System.Collections.Generic.IReadOnlyDictionary<string!, Dekaf.Admin.ListConsumerGroupOffsetsSpec!>! groupSpecs, Dekaf.Admin.ListConsumerGroupLagOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyDictionary<string!, Dekaf.Admin.ConsumerGroupLagResult!>!>
 static Dekaf.Admin.AdminClientConsumerGroupLagExtensions.ListConsumerGroupLagAsync(this Dekaf.Admin.IAdminClient! adminClient, string! groupId, Dekaf.Admin.ListConsumerGroupLagOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Dekaf.Admin.ConsumerGroupLagResult!>
+Dekaf.ConsumerBuilder<TKey, TValue>.WithMaxDecompressedBatchBytes(int maxDecompressedBatchBytes) -> Dekaf.ConsumerBuilder<TKey, TValue>!
+Dekaf.ShareConsumerBuilder<TKey, TValue>.WithMaxDecompressedBatchBytes(int maxDecompressedBatchBytes) -> Dekaf.ShareConsumerBuilder<TKey, TValue>!
+Dekaf.Consumer.ConsumerOptions.MaxDecompressedBatchBytes.get -> int
+Dekaf.Consumer.ConsumerOptions.MaxDecompressedBatchBytes.init -> void
+Dekaf.ShareConsumer.ShareConsumerOptions.MaxDecompressedBatchBytes.get -> int
+Dekaf.ShareConsumer.ShareConsumerOptions.MaxDecompressedBatchBytes.init -> void
+Dekaf.Errors.ConsumeException.SkipOffset.get -> Dekaf.TopicPartitionOffset?

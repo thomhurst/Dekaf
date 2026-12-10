@@ -1,5 +1,6 @@
 using System.Text;
 using Dekaf.Producer;
+using Dekaf.Protocol.Records;
 
 namespace Dekaf.Protocol.Messages;
 
@@ -104,6 +105,11 @@ public sealed class FetchRequest : IKafkaRequest<FetchResponse>, IRequestWriteSe
         get; set;
     } = true;
 
+    internal int MaxDecompressedBatchBytes
+    {
+        get; set;
+    } = RecordBatch.DefaultMaxDecompressedBatchBytes;
+
     internal IResponseMemoryPool? ResponseMemoryPool
     {
         get; set;
@@ -190,6 +196,7 @@ public sealed class FetchRequest : IKafkaRequest<FetchResponse>, IRequestWriteSe
             item.MinBytes = 0;
             item.MaxBytes = 0x7FFFFFFF;
             item.CheckCrcs = true;
+            item.MaxDecompressedBatchBytes = RecordBatch.DefaultMaxDecompressedBatchBytes;
             item.ResponseMemoryPool = null;
             item.IsolationLevel = IsolationLevel.ReadUncommitted;
             item.SessionId = 0;

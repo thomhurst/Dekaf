@@ -32,7 +32,7 @@ public sealed class ShareRecordBufferPoolTests
 
         using var pool = new ShareRecordBufferPool(1024 * 1024);
         var reader = new KafkaProtocolReader(bytes.WrittenMemory);
-        var batch = RecordBatch.ReadForShareConsumer(ref reader, null, pool);
+        var batch = RecordBatch.ReadForShareConsumer(ref reader, null, pool, RecordBatch.DefaultMaxDecompressedBatchBytes);
         var owners = new ShareRecordBatchOwner.Pool(new TopicPartition("topic", 0));
         ShareRecordBatchOwner owner = owners.Rent(batch);
         try

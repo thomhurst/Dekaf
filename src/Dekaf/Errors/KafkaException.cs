@@ -534,11 +534,32 @@ public sealed class ConsumeException : KafkaException
     {
     }
 
+    private ConsumeException(string message, Exception innerException, TopicPartitionOffset skipOffset)
+        : base(message, innerException)
+    {
+        SkipOffset = skipOffset;
+    }
+
+    /// <summary>
+    /// Where a seek skips the record batch this error is about: the offset after the batch's last record.
+    /// Set for a batch that decompresses to more than the consumer's <c>MaxDecompressedBatchBytes</c>,
+    /// null for every other error. Records after the batch's first offset but inside it cannot be read
+    /// on their own, because the broker returns the whole batch for any offset in it.
+    /// </summary>
+    public TopicPartitionOffset? SkipOffset
+    {
+        get;
+    }
+
     /// <summary>
     /// Wraps a failure to read the record batches of a partition. A missing codec gets a message that
     /// names the fix, since "failed to parse" reads like corrupt data on the broker.
     /// </summary>
-    internal static ConsumeException ForRecordBatchReadFailure(string topic, int partition, Exception error)
+    internal static ConsumeException ForRecordBatchReadFailure(
+        string topic,
+        int partition,
+        Exception error,
+        bool canSeek = true)
     {
         if (error is CompressionCodecNotRegisteredException missingCodec)
         {
@@ -546,6 +567,26 @@ public sealed class ConsumeException : KafkaException
                 $"Records in {topic}-{partition} are compressed with {missingCodec.Type}, but no {missingCodec.Type} codec is registered. "
                 + CompressionCodecNotRegisteredException.GetRegistrationHint(missingCodec.Type),
                 error);
+        }
+
+        if (error is DecompressedBatchTooLargeException tooLarge)
+        {
+            string message =
+                $"The record batch at offsets {tooLarge.BaseOffset} to {tooLarge.NextOffset - 1} in {topic}-{partition} "
+                + $"needs more than {tooLarge.MaxDecompressedBatchBytes} bytes to decompress, the consumer's "
+                + "MaxDecompressedBatchBytes. Raise the limit if its producer writes batches that large";
+            if (!canSeek)
+            {
+                return new ConsumeException(
+                    message + ". The records after it are delivered; the batch goes back to the broker, "
+                    + "which delivers it again and archives it at the share group's delivery count limit.",
+                    error);
+            }
+
+            return new ConsumeException(
+                message + $", or seek to offset {tooLarge.NextOffset} (SkipOffset) to skip the batch.",
+                error,
+                new TopicPartitionOffset(topic, partition, tooLarge.NextOffset));
         }
 
         return new ConsumeException($"Failed to parse record batch for {topic}-{partition}", error);

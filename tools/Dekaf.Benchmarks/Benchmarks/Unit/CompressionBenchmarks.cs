@@ -6,7 +6,9 @@ using Dekaf.Compression;
 using Dekaf.Compression.Lz4;
 using Dekaf.Compression.Snappy;
 using Dekaf.Compression.Zstd;
+using Dekaf.Networking;
 using Dekaf.Producer;
+using Dekaf.Protocol;
 using Dekaf.Protocol.Records;
 
 namespace Dekaf.Benchmarks.Benchmarks.Unit;
@@ -35,6 +37,10 @@ public class CompressionBenchmarks
     private Action _lz45MB = null!;
     private Action _snappy1MB = null!;
     private Action _snappy5MB = null!;
+    private CompressionCodecRegistry _registry = null!;
+    private byte[] _zstdBatchWire = null!;
+    private PooledResponseMemory _zstdBatchFrame = null!;
+    private Dekaf.Consumer.FetchBufferMemoryPool _fetchBudget = null!;
 
     [GlobalSetup]
     public void Setup()
@@ -56,6 +62,10 @@ public class CompressionBenchmarks
         _lz45MB = BindPreCompression(_batch5MB, registry, CompressionType.Lz4, data5MB);
         _snappy1MB = BindPreCompression(_batch1MB, registry, CompressionType.Snappy, data1MB);
         _snappy5MB = BindPreCompression(_batch5MB, registry, CompressionType.Snappy, data5MB);
+        _registry = registry;
+        _zstdBatchWire = CreateZstdBatchWire(registry);
+        _zstdBatchFrame = PooledResponseMemory.Create(_zstdBatchWire, _zstdBatchWire.Length, isPooled: false, offset: 0);
+        _fetchBudget = new Dekaf.Consumer.FetchBufferMemoryPool(100L * 1024 * 1024);
 
         _outputBuffer = new ArrayBufferWriter<byte>(2 * 1024 * 1024);
 
@@ -142,6 +152,42 @@ public class CompressionBenchmarks
         return PreCompressAndReturn(_batch5MB, _snappy5MB);
     }
 
+    // A fetched zstd batch of 256 KiB records data, read the way fetch parsing reads it: inside the
+    // response parsing scope, decompressed into a pooled buffer charged to the fetch budget, returned
+    // and released on dispose. Per batch.
+    [Benchmark]
+    public long Zstd_FetchedBatchRead()
+    {
+        using ResponseParsingContext.ParsingScope scope = ResponseParsingContext.SetPooledMemory(
+            _zstdBatchFrame,
+            decompressedBudget: _fetchBudget);
+        var reader = new KafkaProtocolReader(_zstdBatchWire);
+        using RecordBatch batch = RecordBatch.Read(ref reader, _registry);
+        return batch.BaseOffset;
+    }
+
+    private static byte[] CreateZstdBatchWire(CompressionCodecRegistry registry)
+    {
+        var records = new Record[256];
+        byte[] value = GenerateMixedData(1024);
+        for (int i = 0; i < records.Length; i++)
+        {
+            records[i] = new Record { OffsetDelta = i, TimestampDelta = i, Value = value };
+        }
+
+        using var batch = new RecordBatch
+        {
+            BaseOffset = 0,
+            BaseTimestamp = 1_700_000_000_000L,
+            MaxTimestamp = 1_700_000_000_000L + records.Length - 1,
+            LastOffsetDelta = records.Length - 1,
+            Records = records
+        };
+        var writer = new ArrayBufferWriter<byte>();
+        batch.Write(writer, CompressionType.Zstd, registry);
+        return writer.WrittenSpan.ToArray();
+    }
+
     private static int PreCompressAndReturn(RecordBatch batch, Action preCompress)
     {
         preCompress();
@@ -155,6 +201,8 @@ public class CompressionBenchmarks
     {
         _batch1MB.Dispose();
         _batch5MB.Dispose();
+        _zstdBatchFrame.Dispose();
+        _fetchBudget.Dispose();
     }
 
     private static Action BindPreCompression(

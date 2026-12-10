@@ -97,6 +97,7 @@ public class ShareConsumerConfigurationRegistrationTests
             ["FetchMinBytes"] = "11",
             ["FetchMaxBytes"] = "2000000",
             ["MaxPartitionFetchBytes"] = "300000",
+            ["MaxDecompressedBatchBytes"] = "4194304",
             ["FetchMaxWaitMs"] = "150",
             ["MaxPollRecords"] = "42",
             ["AcknowledgementMode"] = "Explicit",
@@ -139,6 +140,7 @@ public class ShareConsumerConfigurationRegistrationTests
         await Assert.That(options.FetchMinBytes).IsEqualTo(11);
         await Assert.That(options.FetchMaxBytes).IsEqualTo(2000000);
         await Assert.That(options.MaxPartitionFetchBytes).IsEqualTo(300000);
+        await Assert.That(options.MaxDecompressedBatchBytes).IsEqualTo(4194304);
         await Assert.That(options.FetchMaxWaitMs).IsEqualTo(150);
         await Assert.That(options.MaxPollRecords).IsEqualTo(42);
         await Assert.That(options.AcknowledgementMode).IsEqualTo(ShareAcknowledgementMode.Explicit);

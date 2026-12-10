@@ -186,6 +186,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         bool ownsInfrastructure)
     {
         ExponentialRetryBackoff.Validate(options.RetryBackoffMs, options.RetryBackoffMaxMs);
+        ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxDecompressedBatchBytes, 1);
         _groupConfigAlters = CreateGroupConfigAlters(options);
         _options = options;
         _acknowledgementCommitCallback = options.AcknowledgementCommitCallback;
@@ -501,7 +502,9 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                 continue;
             }
 
-            if (_detachedFetch is not null || (_pendingFetches is null && _bufferedRecordCount == 0 && _deserializationFailure is null))
+            if (_detachedFetch is not null
+                || (_pendingFetches is null && _bufferedRecordCount == 0 && _deserializationFailure is null
+                    && _oversizedBatchFailure is null))
             {
                 if (_detachedFetch is null)
                 {
@@ -716,6 +719,12 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             if (_deserializationFailure is not null && _bufferedRecordCount == 0 && !cancellationToken.IsCancellationRequested)
             {
                 ThrowDeserializationFailure();
+            }
+
+            if (_oversizedBatchFailure is { } oversized && _bufferedRecordCount == 0 && !cancellationToken.IsCancellationRequested)
+            {
+                _oversizedBatchFailure = null;
+                throw oversized;
             }
 
             // If this poll round returned nothing, the broker's MaxWaitMs already
@@ -2270,6 +2279,9 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
     /// ShareFetchResponse borrows frame bytes during response decoding. This later RecordBatch.Read
     /// runs outside that parsing scope and copies into independent pooled batch storage, so a renewed
     /// record retains its batch rather than the complete multi-partition response frame.
+    /// Only tests and benchmarks call it. A deserialization failure or a batch over the decompression
+    /// limit fails the whole call, discarding the records parsed before it; the poll paths deliver
+    /// those records first.
     /// </summary>
     private List<ShareConsumeResult<TKey, TValue>> ParsePartitionRecords(
         TopicInfo topicInfo,
@@ -2286,6 +2298,12 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             {
                 _deserializationFailure = null;
                 throw failure;
+            }
+
+            if (_oversizedBatchFailure is { } oversized)
+            {
+                _oversizedBatchFailure = null;
+                throw oversized;
             }
 
             return results;
@@ -2331,6 +2349,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         ShareConsumerTelemetryMetrics.FetchSample? telemetryFetch = _activeTelemetryFetch;
         int initialCount = results.Count;
         long parsedBytes = 0;
+        long decompressedBytes = 0;
         // A parser call covers one partition; reuse its owner pool across source batches.
         ShareRecordBatchOwner.Pool? ownerPool = null;
         while (results.Count < maxRecords)
@@ -2342,11 +2361,19 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                     break;
                 }
 
+                // The window's records hold their batches until the next poll. Once it holds a limit's
+                // worth of decompressed data, the next poll reads on, so one window of small, highly
+                // compressed batches cannot hold far more memory than one batch may.
+                if (decompressedBytes >= _options.MaxDecompressedBatchBytes && results.Count != initialCount)
+                {
+                    break;
+                }
+
                 var reader = new KafkaProtocolReader(partition.RecordBytes[parserState.NextBatchByteOffset..]);
                 try
                 {
                     parserState.CurrentBatch = RecordBatch.ReadForShareConsumer(ref reader, _compressionCodecs,
-                        _recordBuffers ??= new ShareRecordBufferPool(_options.FetchMaxBytes));
+                        _recordBuffers ??= new ShareRecordBufferPool(_options.FetchMaxBytes), _options.MaxDecompressedBatchBytes);
                 }
                 catch (InsufficientDataException)
                 {
@@ -2354,11 +2381,18 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                     parserState.NextBatchByteOffset = partition.RecordBytes.Length;
                     break;
                 }
+                catch (DecompressedBatchTooLargeException oversized)
+                {
+                    // The records parsed before it are delivered first; the poll throws once they are.
+                    SkipOversizedBatch(topicInfo, partition, ref parserState, checked((int)reader.Consumed), oversized);
+                    break;
+                }
                 catch (CompressionCodecNotRegisteredException ex)
                 {
-                    throw ConsumeException.ForRecordBatchReadFailure(topicInfo.Name, partition.PartitionIndex, ex);
+                    throw ConsumeException.ForRecordBatchReadFailure(topicInfo.Name, partition.PartitionIndex, ex, canSeek: false);
                 }
 
+                decompressedBytes += parserState.CurrentBatch.DecompressedRecordDataBytes;
                 parserState.NextBatchByteOffset += checked((int)reader.Consumed);
                 if (IsControlBatch(parserState.CurrentBatch))
                 {
@@ -2569,6 +2603,8 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
     {
         ShareConsumerTelemetryMetrics.FetchSample? telemetryFetch = _activeTelemetryFetch;
         long parsedBytes = 0;
+        int initialCount = results.Count;
+        long decompressedBytes = 0;
         try
         {
             ShareRecordBatchOwner.Pool? ownerPool = null;
@@ -2581,12 +2617,19 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                         break;
                     }
 
+                    // As in ParsePartitionRecordsCore: a window holds at most a limit's worth of
+                    // decompressed data past its first batch.
+                    if (decompressedBytes >= _options.MaxDecompressedBatchBytes && results.Count != initialCount)
+                    {
+                        break;
+                    }
+
                     var reader = new KafkaProtocolReader(
                         partition.RecordBytes[parserState.NextBatchByteOffset..]);
                     try
                     {
                         parserState.CurrentBatch = RecordBatch.ReadForShareConsumer(ref reader, _compressionCodecs,
-                            _recordBuffers ??= new ShareRecordBufferPool(_options.FetchMaxBytes));
+                            _recordBuffers ??= new ShareRecordBufferPool(_options.FetchMaxBytes), _options.MaxDecompressedBatchBytes);
                     }
                     catch (InsufficientDataException)
                     {
@@ -2594,11 +2637,18 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                         parserState.NextBatchByteOffset = partition.RecordBytes.Length;
                         break; // Partial batch
                     }
+                    catch (DecompressedBatchTooLargeException oversized)
+                    {
+                        // As in ParsePartitionRecordsCore: the records before it are delivered first.
+                        SkipOversizedBatch(topicInfo, partition, ref parserState, checked((int)reader.Consumed), oversized);
+                        break;
+                    }
                     catch (CompressionCodecNotRegisteredException ex)
                     {
-                        throw ConsumeException.ForRecordBatchReadFailure(topicInfo.Name, partition.PartitionIndex, ex);
+                        throw ConsumeException.ForRecordBatchReadFailure(topicInfo.Name, partition.PartitionIndex, ex, canSeek: false);
                     }
 
+                    decompressedBytes += parserState.CurrentBatch.DecompressedRecordDataBytes;
                     parserState.NextBatchByteOffset += checked((int)reader.Consumed);
                     if (IsControlBatch(parserState.CurrentBatch))
                     {
@@ -4373,6 +4423,46 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
     private static bool IsControlBatch(RecordBatch batch)
     {
         return (batch.Attributes & RecordBatchAttributes.IsControlBatch) != 0;
+    }
+
+    /// <summary>
+    /// Steps past a batch over the decompression limit, so it is decompressed once. Its acquired offsets are
+    /// released, so the broker delivers them again and archives them at the delivery count limit. The poll
+    /// delivers the records parsed before it, then throws <see cref="_oversizedBatchFailure"/>; the batches
+    /// after it stay acquired and are parsed by the next poll. Error path only.
+    /// </summary>
+    private void SkipOversizedBatch(
+        TopicInfo topicInfo,
+        ShareFetchResponsePartition partition,
+        ref DeserializerPreparationParserState parserState,
+        int batchBytes,
+        DecompressedBatchTooLargeException oversized)
+    {
+        parserState.NextBatchByteOffset += batchBytes;
+        var topicPartition = new TopicPartition(topicInfo.Name, partition.PartitionIndex);
+        long first = oversized.BaseOffset;
+        long last = oversized.NextOffset - 1;
+        if (parserState.NextGapOffset < first)
+        {
+            TrackAcquiredGaps(topicPartition, topicInfo, partition.AcquiredRecords, ref parserState.GapRangeIndex,
+                parserState.NextGapOffset, first - 1);
+        }
+
+        parserState.NextGapOffset = Math.Max(parserState.NextGapOffset, last + 1);
+        foreach (ShareFetchAcquiredRecords range in partition.AcquiredRecords)
+        {
+            long releaseFirst = Math.Max(range.FirstOffset, first);
+            long releaseLast = Math.Min(range.LastOffset, last);
+            if (releaseFirst <= releaseLast)
+            {
+                _ackTracker.ReleaseUndeliveredRecords(topicPartition, releaseFirst, releaseLast, topicInfo);
+            }
+        }
+
+        _oversizedBatchFailure = ConsumeException.ForRecordBatchReadFailure(
+            topicInfo.Name, partition.PartitionIndex, oversized, canSeek: false);
+        _oversizedBatchLastOffset = last;
+        _oversizedBatchPartition = topicPartition;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

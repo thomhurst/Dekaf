@@ -450,6 +450,7 @@ Common builder options. For TLS and SASL, see [Connecting with TLS and SASL](#co
 | `WithMaxPollRecords` | 500 | Maximum records per poll |
 | `WithFetchMinBytes` / `WithFetchMaxBytes` | 1 / 50 MiB | Broker fetch accumulation bounds |
 | `WithMaxPartitionFetchBytes` | 1 MiB | Per-partition fetch cap for ShareFetch version 0 (Kafka 4.0 early access) only. No effect on Kafka 4.1 and later; use `WithFetchMaxBytes` to limit the whole fetch response |
+| `WithMaxDecompressedBatchBytes` | 100 MiB | Most bytes one fetched batch may decompress to. A poll also stops reading further batches once it holds this much decompressed data, and the next poll reads on. The records before a batch over it are delivered first; then the poll fails with a `ConsumeException` naming its offsets, and the records after it are delivered by the next polls. Share consumers cannot seek: the batch goes back to the broker (`PollBatchesAsync` leaves it to the acquisition lock), which delivers it again and archives it at the group's delivery count limit |
 | `WithFetchMaxWaitMs` | 200 | Max broker wait in milliseconds for `FetchMinBytes`; 0 makes the broker answer immediately |
 | `WithRequestTimeoutMs` | 30000 | Timeout for broker requests, in milliseconds (`request.timeout.ms`); configuration key `RequestTimeoutMs`. Producers and consumers use `WithRequestTimeout`, which takes a `TimeSpan` |
 | `WithSessionTimeoutMs` | 45000 | Coordinator removes the member without a heartbeat within this window |

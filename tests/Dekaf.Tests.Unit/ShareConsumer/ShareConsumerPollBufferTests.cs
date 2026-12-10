@@ -532,6 +532,163 @@ public sealed partial class ShareConsumerRenewalTests
     }
 
     [Test]
+    public async Task Poll_OversizedLastBatchOfAPartition_LeavesTheNextPartitionToBeReleased()
+    {
+        // Partition 0's only batch is over the limit; partition 1's offsets are lower than its offset.
+        ShareFetchResponse response = CreateFetchResponse(1, 200, 2);
+        ShareFetchResponsePartition second = response.Responses[0].Partitions[0];
+        var oversized = new ShareFetchResponsePartition
+        {
+            PartitionIndex = 0,
+            CurrentLeader = new ShareFetchLeaderIdAndEpoch(),
+            RecordBytes = CreateGzipBatch(baseOffset: 500, uncompressedBytes: 64 * 1024),
+            AcquiredRecords = [new ShareFetchAcquiredRecords { FirstOffset = 500, LastOffset = 500, DeliveryCount = 1 }]
+        };
+        response = new ShareFetchResponse
+        {
+            ErrorCode = ErrorCode.None,
+            Responses = [new ShareFetchResponseTopic { TopicId = response.Responses[0].TopicId, Partitions = [oversized, second] }],
+            NodeEndpoints = []
+        };
+        var connection = new CapturingConnection(ApiKey.ShareFetch, 2) { ShareFetchResponses = new([response]) };
+        await using Fixture fixture = CreateFixture(connection, maxDecompressedBatchBytes: 1024);
+        PrepareForPoll(fixture.Consumer, new("topic", 0), new("topic", 1));
+        fixture.Consumer.Subscribe("topic");
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using (IAsyncEnumerator<ShareConsumeResult<string, string>> poll = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator())
+        {
+            await Assert.That(async () => await poll.MoveNextAsync()).Throws<ConsumeException>();
+        }
+
+        // Releasing the window releases partition 1's records, which no poll has delivered yet.
+        fixture.Consumer.Subscribe("topic", "additional-topic");
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> pending = FlushPendingAcknowledgements(fixture.Consumer);
+        await Assert.That(pending[new("topic", 0)].SelectMany(static batch => ExpandAcknowledgementTypes(batch.FirstOffset, batch.LastOffset, batch.AcknowledgeTypes)))
+            .IsEquivalentTo([(byte)AcknowledgeType.Release]);
+        await Assert.That(pending.ContainsKey(new("topic", 1))).IsTrue();
+        List<AcknowledgementBatchData> secondPartition = pending[new("topic", 1)];
+        await Assert.That(secondPartition[0].FirstOffset).IsEqualTo(200);
+        await Assert.That(secondPartition[^1].LastOffset).IsEqualTo(201);
+        await Assert.That(secondPartition.SelectMany(static batch => ExpandAcknowledgementTypes(batch.FirstOffset, batch.LastOffset, batch.AcknowledgeTypes)))
+            .IsEquivalentTo([(byte)AcknowledgeType.Release, (byte)AcknowledgeType.Release]);
+    }
+
+    [Test]
+    public async Task Poll_OversizedBatchAfterRecords_IsSteppedPastInTheSameWindow()
+    {
+        // Offset 42 is readable; the batch at 43 is over the limit.
+        ShareFetchResponse response = CreateFetchResponse(0, 42, 1);
+        ShareFetchResponsePartition readable = response.Responses[0].Partitions[0];
+        byte[] oversizedBatch = CreateGzipBatch(baseOffset: 43, uncompressedBytes: 64 * 1024);
+        byte[] recordBytes = [.. readable.RecordBytes.Span, .. oversizedBatch];
+        var partition = new ShareFetchResponsePartition
+        {
+            PartitionIndex = 0,
+            CurrentLeader = new ShareFetchLeaderIdAndEpoch(),
+            RecordBytes = recordBytes,
+            AcquiredRecords = [new ShareFetchAcquiredRecords { FirstOffset = 42, LastOffset = 43, DeliveryCount = 1 }]
+        };
+        response = new ShareFetchResponse
+        {
+            ErrorCode = ErrorCode.None,
+            Responses = [new ShareFetchResponseTopic { TopicId = response.Responses[0].TopicId, Partitions = [partition] }],
+            NodeEndpoints = []
+        };
+        var connection = new CapturingConnection(ApiKey.ShareFetch, 2) { ShareFetchResponses = new([response]) };
+        await using Fixture fixture = CreateFixture(connection, valueDeserializer: Serializers.String, maxDecompressedBatchBytes: 1024);
+        PrepareForPoll(fixture.Consumer);
+        fixture.Consumer.Subscribe("topic");
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> poll = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator();
+
+        // The window that delivers 42 has already stepped past the batch, decompressing it once, and
+        // released it; the error follows the delivered record.
+        await Assert.That(await poll.MoveNextAsync()).IsTrue();
+        await Assert.That(poll.Current.Offset).IsEqualTo(42L);
+        List<AcknowledgementBatchData> released = FlushPendingAcknowledgements(fixture.Consumer)[new("topic", 0)];
+        await Assert.That(released).HasSingleItem();
+        await Assert.That(released[0].FirstOffset).IsEqualTo(43);
+        await Assert.That(released[0].LastOffset).IsEqualTo(43);
+        await Assert.That(released[0].AcknowledgeTypes).IsEquivalentTo([(byte)AcknowledgeType.Release]);
+        await Assert.That(async () => await poll.MoveNextAsync()).Throws<ConsumeException>();
+    }
+
+    [Test]
+    public async Task Poll_OversizedBatchOfARevokedPartition_IsNotReported()
+    {
+        // Partition 0 holds offset 42 and then a batch over the limit; partition 1 is on another broker.
+        ShareFetchResponse firstResponse = CreateFetchResponse(0, 42, 1);
+        ShareFetchResponsePartition readable = firstResponse.Responses[0].Partitions[0];
+        var partition = new ShareFetchResponsePartition
+        {
+            PartitionIndex = 0,
+            CurrentLeader = new ShareFetchLeaderIdAndEpoch(),
+            RecordBytes = (byte[])[.. readable.RecordBytes.Span, .. CreateGzipBatch(baseOffset: 43, uncompressedBytes: 64 * 1024)],
+            AcquiredRecords = [new ShareFetchAcquiredRecords { FirstOffset = 42, LastOffset = 43, DeliveryCount = 1 }]
+        };
+        firstResponse = new ShareFetchResponse
+        {
+            ErrorCode = ErrorCode.None,
+            Responses = [new ShareFetchResponseTopic { TopicId = firstResponse.Responses[0].TopicId, Partitions = [partition] }],
+            NodeEndpoints = []
+        };
+        var first = new CapturingConnection(ApiKey.ShareFetch, 2, includeShareAcknowledge: true)
+        {
+            ShareFetchResponses = new([firstResponse]),
+            ShareAcknowledgeResponse = CreateAcknowledgeResponse((0, ErrorCode.None))
+        };
+        var second = new CapturingConnection(ApiKey.ShareFetch, 2, brokerId: 2) { ShareFetchResponses = new([CreateFetchResponse(1, 200, 3)]) };
+        await using Fixture fixture = CreateFixture(first, secondConnection: second, valueDeserializer: Serializers.String,
+            maxDecompressedBatchBytes: 1024);
+        PrepareForPoll(fixture.Consumer, new("topic", 0), new("topic", 1));
+        fixture.Consumer.Subscribe("topic");
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using (IAsyncEnumerator<ShareConsumeResult<string, string>> poll = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator())
+        {
+            await Assert.That(await poll.MoveNextAsync()).IsTrue();
+            await Assert.That(poll.Current.Offset).IsEqualTo(42);
+        }
+
+        // Partition 0 is revoked before the error was reported: the next poll goes on with partition 1.
+        PrepareForPoll(fixture.Consumer, new TopicPartition("topic", 1));
+        var offsets = new List<long>();
+        await foreach (ShareConsumeResult<string, string> record in fixture.Consumer.PollAsync(stop.Token))
+        {
+            offsets.Add(record.Offset);
+            if (offsets.Count == 3)
+            {
+                break;
+            }
+        }
+
+        await Assert.That(offsets).IsEquivalentTo([200L, 201L, 202L]);
+    }
+
+    private static byte[] CreateGzipBatch(long baseOffset, int uncompressedBytes)
+    {
+        var compressed = new MemoryStream();
+        using (var gzip = new System.IO.Compression.GZipStream(compressed, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true))
+        {
+            gzip.Write(new byte[uncompressedBytes]);
+        }
+
+        byte[] payload = compressed.ToArray();
+        byte[] batch = new byte[RecordBatch.TotalBatchHeaderSize + payload.Length];
+        Span<byte> span = batch;
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64BigEndian(span, baseOffset);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(span[8..], RecordBatch.BatchHeaderSize + payload.Length);
+        span[16] = 2;                                                                       // magic
+        System.Buffers.Binary.BinaryPrimitives.WriteInt16BigEndian(span[21..], (short)CompressionType.Gzip);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64BigEndian(span[43..], -1);          // producer id
+        System.Buffers.Binary.BinaryPrimitives.WriteInt16BigEndian(span[51..], -1);          // producer epoch
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(span[53..], -1);          // base sequence
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(span[57..], 1);           // record count
+        payload.CopyTo(span[RecordBatch.TotalBatchHeaderSize..]);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(span[17..], Crc32C.Compute(span[21..]));
+        return batch;
+    }
+
+    [Test]
     public async Task Poll_PartialRenewalReplay_PreservesFreshRemainder()
     {
         var connection = new CapturingConnection(ApiKey.ShareAcknowledge, 2, supportShareFetch: true)

@@ -6,10 +6,11 @@ using Dekaf.Protocol;
 namespace Dekaf.Consumer;
 
 /// <summary>
-/// Tracks aggregate raw Fetch response memory across queued and in-flight requests.
+/// Tracks aggregate Fetch response memory across queued and in-flight requests: raw responses, and
+/// the decompressed batches parsed from them (<see cref="IDecompressedMemoryBudget"/>).
 /// Memory is reserved, not preallocated.
 /// </summary>
-internal sealed class FetchBufferMemoryPool : IResponseMemoryPool, IDisposable
+internal sealed class FetchBufferMemoryPool : IResponseMemoryPool, IDecompressedMemoryBudget, IDisposable
 {
     private readonly long _limitBytes;
     private readonly long _createdTimestamp = Stopwatch.GetTimestamp();
@@ -133,6 +134,24 @@ internal sealed class FetchBufferMemoryPool : IResponseMemoryPool, IDisposable
                 SignalNextWaiter(currentWaiterIncluded: false);
             }
         }
+    }
+
+    /// <summary>
+    /// Counts a decompressed batch parsed from an admitted response. It never waits: the response is
+    /// already in memory, and one batch must always be kept so the consumer makes progress. A full
+    /// budget makes the parser leave the response's remaining batches for a later fetch, and holds
+    /// back the next responses until the application consumes. One atomic add per compressed batch.
+    /// </summary>
+    public bool Charge(long bytes, long allowance)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(bytes, 1);
+        // At the limit still fits, as in TryReserve.
+        return Interlocked.Add(ref _usedBytes, bytes) - allowance <= _limitBytes;
+    }
+
+    void IDecompressedMemoryBudget.Release(long bytes)
+    {
+        Release(bytes);
     }
 
     internal void Release(long bytes)
@@ -303,6 +322,12 @@ internal sealed class FetchBufferMemoryReservation : IResponseMemoryReservation
         owner._disposed = 0;
         return owner;
     }
+
+    /// <summary>The pool that the response's decompressed batches are counted against while parsed.</summary>
+    internal IDecompressedMemoryBudget? DecompressedBudget => _pool;
+
+    /// <summary>The bytes this reservation holds for the raw response.</summary>
+    internal long ReservedBytes => _reservedBytes;
 
     public void Dispose()
     {

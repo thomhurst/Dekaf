@@ -1202,6 +1202,9 @@ public sealed partial class KafkaConnection :
                     cancellationToken,
                     registerCancellation: false,
                     checkCrcs: request is FetchRequest { CheckCrcs: true },
+                    maxDecompressedBatchBytes: request is FetchRequest fetch
+                        ? fetch.MaxDecompressedBatchBytes
+                        : RecordBatch.DefaultMaxDecompressedBatchBytes,
                     responseMemoryPool: responseMemoryPool,
                     admissionConnection: this);
                 try
@@ -1730,6 +1733,9 @@ public sealed partial class KafkaConnection :
                     cancellationToken,
                     registerCancellation: false,
                     checkCrcs: request is FetchRequest { CheckCrcs: true },
+                    maxDecompressedBatchBytes: request is FetchRequest fetch
+                        ? fetch.MaxDecompressedBatchBytes
+                        : RecordBatch.DefaultMaxDecompressedBatchBytes,
                     runContinuationsAsynchronously: false,
                     responseMemoryPool: responseMemoryPool,
                     admissionConnection: this);
@@ -1980,10 +1986,11 @@ public sealed partial class KafkaConnection :
                 responseReceived = true;
                 connection.LogResponseReceived(_correlationId);
 
-                response = ParsePipelinedResponse<TRequest, TResponse>(
+                response = ParsePipelinedResponseCore<TRequest, TResponse>(
                     pooledBuffer,
                     _apiVersion,
                     pending.CheckCrcs,
+                    pending.MaxDecompressedBatchBytes,
                     pending.TakeResponseMemoryReservation());
                 connection.ObserveBrokerThrottle<TRequest, TResponse>(response, _apiVersion);
 
@@ -2363,10 +2370,11 @@ public sealed partial class KafkaConnection :
 
             LogResponseReceived(correlationId);
 
-            TResponse response = ParsePipelinedResponse<TRequest, TResponse>(
+            TResponse response = ParsePipelinedResponseCore<TRequest, TResponse>(
                 pooledBuffer,
                 apiVersion,
                 pending.CheckCrcs,
+                pending.MaxDecompressedBatchBytes,
                 pending.TakeResponseMemoryReservation());
             ObserveBrokerThrottle<TRequest, TResponse>(response, apiVersion);
             return response;
@@ -2377,12 +2385,33 @@ public sealed partial class KafkaConnection :
         }
     }
 
+    // Tests and the ShareFetch decoding benchmark bind this signature by reflection in both the
+    // baseline and the candidate revision; the connection passes the batch limit through the core.
     private static TResponse ParsePipelinedResponse<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TRequest,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TResponse>(
         PooledResponseBuffer pooledBuffer,
         short apiVersion,
         bool checkCrcs,
+        IResponseMemoryReservation? reservation)
+        where TRequest : IKafkaRequest<TResponse>
+        where TResponse : IKafkaResponse
+    {
+        return ParsePipelinedResponseCore<TRequest, TResponse>(
+            pooledBuffer,
+            apiVersion,
+            checkCrcs,
+            RecordBatch.DefaultMaxDecompressedBatchBytes,
+            reservation);
+    }
+
+    private static TResponse ParsePipelinedResponseCore<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TRequest,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TResponse>(
+        PooledResponseBuffer pooledBuffer,
+        short apiVersion,
+        bool checkCrcs,
+        int maxDecompressedBatchBytes,
         IResponseMemoryReservation? reservation)
         where TRequest : IKafkaRequest<TResponse>
         where TResponse : IKafkaResponse
@@ -2396,7 +2425,8 @@ public sealed partial class KafkaConnection :
                 pooledBuffer,
                 apiVersion,
                 checkCrcs,
-                reservation);
+                reservation,
+                maxDecompressedBatchBytes);
         }
 
         try
@@ -2442,7 +2472,8 @@ public sealed partial class KafkaConnection :
         PooledResponseBuffer pooledBuffer,
         short apiVersion,
         bool checkCrcs = false,
-        IResponseMemoryReservation? reservation = null)
+        IResponseMemoryReservation? reservation = null,
+        int maxDecompressedBatchBytes = RecordBatch.DefaultMaxDecompressedBatchBytes)
         where TRequest : IKafkaRequest<TResponse>
         where TResponse : IKafkaResponse
     {
@@ -2452,7 +2483,13 @@ public sealed partial class KafkaConnection :
         }
 
         PooledResponseMemory memoryOwner = pooledBuffer.TransferOwnership(reservation);
-        using ResponseParsingContext.ParsingScope parsingScope = ResponseParsingContext.SetPooledMemory(memoryOwner, checkCrcs);
+        var fetchReservation = reservation as global::Dekaf.Consumer.FetchBufferMemoryReservation;
+        using ResponseParsingContext.ParsingScope parsingScope = ResponseParsingContext.SetPooledMemory(
+            memoryOwner,
+            checkCrcs,
+            maxDecompressedBatchBytes,
+            fetchReservation?.DecompressedBudget,
+            fetchReservation?.ReservedBytes ?? 0);
 
         try
         {
@@ -6739,6 +6776,7 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
     private KafkaConnection? _admissionConnection;
     private int _admissionState; // High 16 bits = core version; low 16 bits = Admission*
     private bool _checkCrcs;
+    private int _maxDecompressedBatchBytes = RecordBatch.DefaultMaxDecompressedBatchBytes;
     private IResponseMemoryPool? _responseMemoryPool;
     private IResponseMemoryReservation? _responseMemoryReservation;
     private int _state; // High 16 bits = core version; low 16 bits = State*
@@ -6752,6 +6790,7 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
         bool registerCancellation = true,
         bool checkCrcs = false,
         bool runContinuationsAsynchronously = true,
+        int maxDecompressedBatchBytes = RecordBatch.DefaultMaxDecompressedBatchBytes,
         IResponseMemoryPool? responseMemoryPool = null,
         KafkaConnection? admissionConnection = null)
     {
@@ -6760,6 +6799,7 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
         _cancellationToken = cancellationToken;
         _callerCancellationToken = cancellationToken;
         _checkCrcs = checkCrcs;
+        _maxDecompressedBatchBytes = maxDecompressedBatchBytes;
         _responseMemoryPool = responseMemoryPool;
         _core.RunContinuationsAsynchronously = runContinuationsAsynchronously;
         _state = CreateState(_core.Version, StatePending);
@@ -6906,6 +6946,8 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
     public short Version => _core.Version;
 
     public bool CheckCrcs => _checkCrcs;
+
+    public int MaxDecompressedBatchBytes => _maxDecompressedBatchBytes;
 
     public bool TryGetResponseMemoryPool(
         short expectedVersion,
@@ -7166,6 +7208,7 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
         _callerCancellationToken = default;
         _admissionConnection = null;
         _checkCrcs = false;
+        _maxDecompressedBatchBytes = RecordBatch.DefaultMaxDecompressedBatchBytes;
         _responseMemoryPool = null;
         Interlocked.Exchange(ref _responseMemoryReservation, null)?.Dispose();
 

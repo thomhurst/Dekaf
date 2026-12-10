@@ -3,6 +3,7 @@ using Dekaf.Internal;
 using Dekaf.Metadata;
 using Dekaf.Networking;
 using Dekaf.Protocol.Messages;
+using Dekaf.Protocol.Records;
 using Dekaf.Retry;
 using Dekaf.Security;
 using Dekaf.Security.Sasl;
@@ -211,9 +212,21 @@ public sealed class ConsumerOptions
     /// <see cref="FetchMaxBytes"/>. Default is 100 MiB.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Kafka may return one record batch larger than the configured fetch limits so a
     /// consumer can make progress. Such an oversized response is admitted only when it is
     /// the pool's sole reservation.
+    /// </para>
+    /// <para>
+    /// This limit counts response bytes as they arrive, which are compressed when the producer
+    /// compressed them, and also the decompressed batches parsed from them while their records are
+    /// held. A response's own bytes do not count against its batches, so one response can always
+    /// decompress up to this limit. When decompressed data fills it, the consumer keeps what it has
+    /// parsed and fetches the rest of the response again once the application has consumed, so some
+    /// data is fetched twice under a tight limit. One batch per response may go
+    /// past the limit, at most <see cref="MaxDecompressedBatchBytes"/>, so the consumer always makes
+    /// progress.
+    /// </para>
     /// </remarks>
     public long FetchBufferMemoryBytes
     {
@@ -236,6 +249,28 @@ public sealed class ConsumerOptions
     {
         get; init;
     } = 1048576;
+
+    /// <summary>
+    /// The most bytes one fetched record batch may decompress to. Default is 100 MiB, as librdkafka.
+    /// </summary>
+    /// <remarks>
+    /// A compressed batch is decompressed whole before its records are read, so a small batch of very
+    /// compressible data can need far more memory than it takes on the wire. The records before a batch
+    /// over this limit are delivered first; then the partition fails with a
+    /// <see cref="Dekaf.Errors.ConsumeException"/> naming the batch's offsets, whose
+    /// <see cref="Dekaf.Errors.ConsumeException.SkipOffset"/> is the offset after the batch. The partition
+    /// stays at the batch until the application seeks to <c>SkipOffset</c> or the limit is raised. It does not
+    /// fetch the batch again while the error waits to be delivered. After that it waits
+    /// <see cref="RetryBackoffMs"/>, doubling with each repeat of the error for the same batch up to 30
+    /// seconds, so an application that keeps consuming without seeking rarely decompresses it. A seek,
+    /// rebalance or assignment change starts the doubling over. Under read_committed, a batch of an aborted
+    /// transaction is skipped instead, as its records are never delivered. Raise it only for producers that
+    /// legitimately write larger batches.
+    /// </remarks>
+    public int MaxDecompressedBatchBytes
+    {
+        get; init;
+    } = RecordBatch.DefaultMaxDecompressedBatchBytes;
 
     /// <summary>
     /// The longest time in milliseconds that a broker holds a fetch request while it has fewer

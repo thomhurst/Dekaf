@@ -1423,6 +1423,7 @@ internal static partial class DekafOptionsBinding
         }
 
         builder.WithMaxPartitionFetchBytes(options.MaxPartitionFetchBytes);
+        builder.WithMaxDecompressedBatchBytes(options.MaxDecompressedBatchBytes);
         builder.WithFetchMaxWait(TimeSpan.FromMilliseconds(options.FetchMaxWaitMs));
         builder.WithFetchSessions(options.EnableFetchSessions);
         builder.WithMaxPollRecords(options.MaxPollRecords);
@@ -2197,6 +2198,11 @@ internal static class DekafConfigurationBinding
             builder.WithMaxPartitionFetchBytes(maxPartitionFetchBytes);
         }
 
+        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.MaxDecompressedBatchBytes), out int maxDecompressedBatchBytes))
+        {
+            builder.WithMaxDecompressedBatchBytes(maxDecompressedBatchBytes);
+        }
+
         if (TryGetValue<int>(configuration, nameof(ConsumerOptions.FetchMaxWaitMs), out int fetchMaxWaitMs))
         {
             builder.WithFetchMaxWait(TimeSpan.FromMilliseconds(fetchMaxWaitMs));
@@ -2565,6 +2571,11 @@ internal static class DekafConfigurationBinding
         if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.MaxPartitionFetchBytes), out int maxPartitionFetchBytes))
         {
             builder.WithMaxPartitionFetchBytes(maxPartitionFetchBytes);
+        }
+
+        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.MaxDecompressedBatchBytes), out int maxDecompressedBatchBytes))
+        {
+            builder.WithMaxDecompressedBatchBytes(maxDecompressedBatchBytes);
         }
 
         if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.FetchMaxWaitMs), out int fetchMaxWaitMs))

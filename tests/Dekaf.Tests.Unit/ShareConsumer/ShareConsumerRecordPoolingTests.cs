@@ -192,10 +192,10 @@ public sealed class ShareConsumerRecordPoolingTests
             "TryReadBatch", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
         var partition = new TopicPartition("topic", 0);
-        object?[] first = [partition, bytes, 0, null];
+        object?[] first = [partition, bytes, 0, null, null];
         bool readFirst = (bool)tryReadBatch.Invoke(consumer, first)!;
         using var firstBatch = (RecordBatch?)first[3];
-        object?[] tail = [partition, bytes, first[2], null];
+        object?[] tail = [partition, bytes, first[2], null, null];
         bool readTail = (bool)tryReadBatch.Invoke(consumer, tail)!;
 
         await Assert.That(readFirst).IsTrue();
@@ -1053,6 +1053,75 @@ public sealed class ShareConsumerRecordPoolingTests
         {
             callback();
             return System.Text.Encoding.UTF8.GetString(data.Span);
+        }
+    }
+
+    [Test]
+    [Arguments(false, 4 * 1024)]
+    [Arguments(true, 4 * 1024)]
+    [Arguments(false, 64 * 1024 * 1024)]
+    [Arguments(true, 64 * 1024 * 1024)]
+    public async Task Parse_WindowStopsReadingBatchesAtTheDecompressedLimit(bool preparationPath, int limit)
+    {
+        // Three gzip batches of one 3 KiB record: each fits a 4 KiB limit, and so does no pair.
+        var buffer = new ArrayBufferWriter<byte>();
+        for (int index = 0; index < 3; index++)
+        {
+            using var source = new RecordBatch
+            {
+                BaseOffset = 17 + index,
+                LastOffsetDelta = 0,
+                Records = [new Record { OffsetDelta = 0, IsKeyNull = true, Value = new byte[3 * 1024] }]
+            };
+            source.Write(buffer, CompressionType.Gzip);
+        }
+
+        var options = new ShareConsumerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            GroupId = "window-share",
+            MaxDecompressedBatchBytes = limit
+        };
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        await using var metadata = new MetadataManager(pool, options.BootstrapServers);
+        await using var consumer = new KafkaShareConsumer<string, string>(options, Serializers.String, Serializers.String, pool, metadata);
+        var partition = new ShareFetchResponsePartition
+        {
+            PartitionIndex = 0,
+            CurrentLeader = new ShareFetchLeaderIdAndEpoch(),
+            RecordBytes = buffer.WrittenMemory,
+            AcquiredRecords = [new ShareFetchAcquiredRecords { FirstOffset = 17, LastOffset = 19, DeliveryCount = 1 }]
+        };
+        var topic = new TopicInfo { Name = "topic", Partitions = [] };
+        int parsed;
+        if (preparationPath)
+        {
+            var state = new KafkaShareConsumer<string, string>.DeserializerPreparationParserState();
+            List<ShareConsumeResult<string, string>> results = [];
+            try
+            {
+                _ = consumer.ParsePartitionRecordsWithPreparation(topic, partition, 500, results, ref state, false, null);
+                parsed = results.Count;
+            }
+            finally
+            {
+                state.DisposeCurrentBatch();
+            }
+        }
+        else
+        {
+            MethodInfo method = typeof(KafkaShareConsumer<string, string>).GetMethod("ParsePartitionRecords", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            parsed = ((List<ShareConsumeResult<string, string>>)method.Invoke(consumer, [topic, partition, 500])!).Count;
+        }
+
+        // A window holds at most a limit's worth of decompressed data past its first batch.
+        if (limit == 4 * 1024)
+        {
+            await Assert.That(parsed).IsBetween(1, 2);
+        }
+        else
+        {
+            await Assert.That(parsed).IsEqualTo(3);
         }
     }
 }

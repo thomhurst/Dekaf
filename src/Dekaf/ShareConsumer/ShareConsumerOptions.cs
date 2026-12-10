@@ -3,6 +3,7 @@ using Dekaf.Consumer;
 using Dekaf.Internal;
 using Dekaf.Metadata;
 using Dekaf.Networking;
+using Dekaf.Protocol.Records;
 using Dekaf.Retry;
 using Dekaf.Security;
 using Dekaf.Security.Sasl;
@@ -147,6 +148,25 @@ public sealed class ShareConsumerOptions
     {
         get; init;
     } = 1048576; // 1 MiB
+
+    /// <summary>
+    /// The most bytes one fetched record batch may decompress to. Default is 100 MiB, as librdkafka.
+    /// </summary>
+    /// <remarks>
+    /// A compressed batch is decompressed whole before its records are read, so a small batch of very
+    /// compressible data can need far more memory than it takes on the wire. A poll also stops reading further
+    /// batches once it holds this much decompressed data, and the next poll reads on. The records before a batch over
+    /// this limit are delivered first; then the poll fails with a <see cref="Dekaf.Errors.ConsumeException"/>
+    /// naming the partition and the batch's offsets, and the next polls deliver the records after it. Share
+    /// consumers cannot seek: the batch goes back to the broker (released at once, or for
+    /// <c>PollBatchesAsync</c> when its acquisition lock expires), which delivers it again and archives it at
+    /// the group's delivery count limit. Raise the limit only for producers that legitimately write larger
+    /// batches.
+    /// </remarks>
+    public int MaxDecompressedBatchBytes
+    {
+        get; init;
+    } = RecordBatch.DefaultMaxDecompressedBatchBytes;
 
     /// <summary>
     /// Maximum time in milliseconds the broker will wait for FetchMinBytes to be satisfied.

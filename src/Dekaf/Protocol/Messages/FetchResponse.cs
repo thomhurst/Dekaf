@@ -540,12 +540,24 @@ public sealed class FetchResponsePartition
     } = -1;
 
     /// <summary>
-    /// A <see cref="MalformedProtocolDataException"/> for unreadable record data, or a
-    /// <see cref="CompressionCodecNotRegisteredException"/> when the batch uses a codec that is not registered.
+    /// A <see cref="MalformedProtocolDataException"/> for unreadable record data, a
+    /// <see cref="CompressionCodecNotRegisteredException"/> when the batch uses a codec that is not registered,
+    /// or a <see cref="DecompressedBatchTooLargeException"/> for a batch over the decompression limit. Only the
+    /// last keeps <see cref="Records"/>: the whole batches before the oversized one, which the consumer owns.
     /// </summary>
     internal Exception? RecordParseError
     {
         get; private set;
+    }
+
+    /// <summary>
+    /// The partition's record batches were left unread because decompressed batches earlier in the
+    /// response filled the fetch budget. It has data at the fetch position: the consumer fetches it
+    /// again rather than treating it as empty (no end of partition, snapshot end or stuck position).
+    /// </summary>
+    internal bool RecordsDeferred
+    {
+        get; set;
     }
 
     /// <summary>
@@ -584,11 +596,20 @@ public sealed class FetchResponsePartition
             _abortedTransactions = null;
         }
 
-        // Non-empty Records lists transfer to PendingFetchData. An empty list carries no
-        // transferable data, so this response wrapper retains and returns its ownership.
-        if (_records is List<RecordBatch> { Count: 0 } emptyRecords)
+        // The consumer detaches the Records lists it moves to PendingFetchData. A list still here was
+        // not delivered: a stale, unresolved or failed partition. Its batches are disposed with it, so
+        // pooled arrays and their fetch-budget charges go back now rather than never.
+        if (_records is List<RecordBatch> records)
         {
-            s_recordBatchListPool.Return(emptyRecords);
+            if (records.Count == 0)
+            {
+                s_recordBatchListPool.Return(records);
+            }
+            else
+            {
+                ReturnRecordBatchListAfterFailedParse(records);
+            }
+
             _records = null;
         }
 
@@ -632,6 +653,7 @@ public sealed class FetchResponsePartition
         bool abortedListReturned = false;
         List<RecordBatch>? records = null;
         Exception? recordParseError = null;
+        bool recordsDeferred = false;
 
         try
         {
@@ -666,20 +688,54 @@ public sealed class FetchResponsePartition
 
             if (recordsLength > 0)
             {
-                records = RentRecordBatchList();
                 long recordsEndPosition = reader.Consumed + recordsLength;
 
-                while (reader.Consumed < recordsEndPosition && !reader.End)
+                // A batch of this response filled the fetch budget with decompressed data: leave this
+                // partition's batches for a later fetch, from the position the consumer reaches. No batch
+                // list, unlike a response whose bytes held no complete batch, so this is not a stuck
+                // partition. The skip below moves past the bytes.
+                if (!ResponseParsingContext.DecompressedBudgetExhausted)
                 {
+                    records = RentRecordBatchList();
+                }
+                else
+                {
+                    recordsDeferred = true;
+                }
+
+                while (records is not null && reader.Consumed < recordsEndPosition && !reader.End)
+                {
+                    if (ResponseParsingContext.DecompressedBudgetExhausted)
+                    {
+                        // The batches parsed so far stay; the consumer refetches from after them.
+                        break;
+                    }
+
                     try
                     {
                         int availableBytes = (int)(recordsEndPosition - reader.Consumed);
-                        records.Add(RecordBatch.Read(ref reader, availableBytes: availableBytes));
+                        records.Add(abortedTransactions is { Count: > 0 } aborted
+                            ? RecordBatch.Read(ref reader, availableBytes, aborted, records)
+                            : RecordBatch.Read(ref reader, availableBytes: availableBytes));
                     }
                     catch (InsufficientDataException)
                     {
                         // Partial batch at end of records section — not enough data to read a complete batch.
                         // This is a normal Kafka scenario when the fetch response is truncated.
+                        break;
+                    }
+                    catch (DecompressedBatchTooLargeException ex)
+                    {
+                        // Not malformed data, so not in the parse-error metric. The batches before it
+                        // are whole and readable: they stay, and the consumer delivers them before the
+                        // error, so the error comes at the oversized batch's own offset.
+                        recordParseError = ex;
+                        if (records.Count == 0)
+                        {
+                            ReturnRecordBatchListAfterFailedParse(records);
+                            records = null;
+                        }
+
                         break;
                     }
                     catch (CompressionCodecNotRegisteredException ex)
@@ -727,6 +783,7 @@ public sealed class FetchResponsePartition
             result.PreferredReadReplica = preferredReadReplica;
             result.Records = records;
             result.RecordParseError = recordParseError;
+            result.RecordsDeferred = recordsDeferred;
             return result;
         }
         catch
@@ -807,6 +864,7 @@ public sealed class FetchResponsePartition
             item.PreferredReadReplica = -1;
             item._records = null;
             item.RecordParseError = null;
+            item.RecordsDeferred = false;
         }
     }
 

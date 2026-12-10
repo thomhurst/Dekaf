@@ -163,4 +163,26 @@ public sealed class FetchBufferMemoryPoolTests
         await Assert.That(async () => await second.WaitAsync(cancellationToken))
             .Throws<ObjectDisposedException>();
     }
+
+    [Test]
+    public async Task Charge_PastTheLimit_HoldsBackResponsesUntilReleased()
+    {
+        using var pool = new FetchBufferMemoryPool(1000);
+        await Assert.That(pool.TryReserve(400)).IsTrue();
+
+        // Decompressed data is always counted, even past the limit. The response being parsed holds 400
+        // bytes, which its own batches are not measured against; at the limit still fits.
+        await Assert.That(pool.Charge(500, allowance: 400)).IsTrue();
+        await Assert.That(pool.Charge(500, allowance: 400)).IsTrue();
+        await Assert.That(pool.Charge(1, allowance: 400)).IsFalse();
+        await Assert.That(pool.UsedBytes).IsEqualTo(1401L);
+        await Assert.That(pool.TryReserve(1)).IsFalse();
+
+        IDecompressedMemoryBudget budget = pool;
+        budget.Release(500);
+        budget.Release(500);
+        budget.Release(1);
+        await Assert.That(pool.UsedBytes).IsEqualTo(400L);
+        await Assert.That(pool.TryReserve(600)).IsTrue();
+    }
 }

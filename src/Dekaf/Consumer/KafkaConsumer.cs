@@ -365,9 +365,20 @@ internal sealed class PendingFetchData : IDisposable
     /// <summary>
     /// The error is one the partition backs off for, so prefetch publishes one per fetch
     /// position. A record-parse error has no backoff, and its repeats stay throttled by the
-    /// bounded buffer instead.
+    /// bounded buffer instead, except for a batch over the decompression limit, which holds its
+    /// partition (<see cref="HoldsPartitionFetch"/>).
     /// </summary>
     internal bool ClaimsFetchPosition
+    {
+        get; set;
+    }
+
+    /// <summary>
+    /// This error holds its partition's fetch while it is queued: refetching an oversized batch would
+    /// decompress it again only to repeat the error. When the error leaves the queues the partition's
+    /// hold becomes <c>RetryBackoffMs</c> from then, unless another backoff has replaced it.
+    /// </summary>
+    internal bool HoldsPartitionFetch
     {
         get; set;
     }
@@ -1401,6 +1412,7 @@ internal sealed class PendingFetchData : IDisposable
         _yieldExhausted = false;
         _error = null;
         ClaimsFetchPosition = false;
+        HoldsPartitionFetch = false;
         ClaimedErrorPosition = NoErrorClaim;
         unchecked
         {
@@ -2319,6 +2331,21 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     // RetryBackoffMs; the partition then refetches and either delivers data or raises the error
     // again, as after a retriable error.
     private readonly Dictionary<TopicPartition, long> _partitionFetchBackoffs = [];
+
+    // Each partition's oversized-batch hold (CreateOversizedBatchError), under _partitionCacheLock. A
+    // partition's backoff that still equals HeldUntil is a hold, whichever error item wrote it; any other
+    // value is a backoff the hold must not end. Deliveries counts the errors delivered for the batch at
+    // BatchOffset, and doubles the wait after each one. ClearFetchBackoffs, which runs whenever fetch
+    // buffers are cleared (seeks, rebalances, assignment changes), removes the entry and so restarts the
+    // count; so does a hold for another batch.
+    private readonly Dictionary<TopicPartition, OversizedBatchHold> _oversizedBatchHolds = [];
+
+    private struct OversizedBatchHold
+    {
+        internal long HeldUntil;
+        internal long BatchOffset;
+        internal int Deliveries;
+    }
     private int _assignmentVersion;
 
     // Fetch request cache - reduces allocations when partition assignment is stable.
@@ -2672,6 +2699,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentOutOfRangeException.ThrowIfLessThan(options.FetchBufferMemoryBytes, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxDecompressedBatchBytes, 1);
 
         if (options.FetchBufferMemoryBytes < options.FetchMaxBytes)
         {
@@ -6808,6 +6836,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             request.MinBytes = _options.FetchMinBytes;
             request.MaxBytes = fetchMaxBytes;
             request.CheckCrcs = _options.CheckCrcs;
+            request.MaxDecompressedBatchBytes = _options.MaxDecompressedBatchBytes;
             request.ResponseMemoryPool = _fetchBufferMemoryPool;
             request.IsolationLevel = _options.IsolationLevel;
             request.RackId = _options.ClientRack;
@@ -6909,10 +6938,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         if (partitionResponse.RecordParseError is { } parseError)
                         {
                             fetchState?.RecordFailure();
-                            pendingItems.Add(PendingFetchData.CreateError(
-                                topic,
-                                partitionResponse.PartitionIndex,
-                                ConsumeException.ForRecordBatchReadFailure(topic, partitionResponse.PartitionIndex, parseError)));
+                            AddRecordParseFailure(
+                                pendingItems,
+                                tp,
+                                fetchBufferEpoch,
+                                partitionResponse,
+                                activityName,
+                                fetchState,
+                                parseError);
                             continue;
                         }
 
@@ -6993,7 +7026,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                         // Cache Records reference to avoid repeated Volatile.Read from the pool guard
                         IReadOnlyList<RecordBatch>? records = partitionResponse.Records;
-                        fetchState?.RecordSuccess(visibleEndOffset, hasRecords: records is { Count: > 0 });
+                        // Deferred records exist; this response just did not have the budget to read them.
+                        fetchState?.RecordSuccess(
+                            visibleEndOffset,
+                            hasRecords: records is { Count: > 0 } || partitionResponse.RecordsDeferred);
 
                         if (records is { Count: > 0 })
                         {
@@ -7011,12 +7047,15 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                 stopAtOffsetExclusive: GetSnapshotEndOffset(tp),
                                 ownershipStart: _ownershipStartGenerations.GetValueOrDefault(tp),
                                 fetchState: fetchState);
+                            // Moved: the response must not dispose it when it goes back to its pool.
+                            partitionResponse.Records = null;
 
                             // Collect for later - we'll assign memory owner to the last one
                             pendingItems.Add(pending);
                         }
-                        else
+                        else if (!partitionResponse.RecordsDeferred)
                         {
+                            // Deferred records are fetched again: not empty, so no EOF, snapshot end or stuck check.
                             ConsumeException? stuckError = HandleEmptyFetchResponse(tp, records, visibleEndOffset, fetchBufferEpoch);
                             if (stuckError is not null)
                             {
@@ -11535,6 +11574,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private void SeekLocked(TopicPartitionOffset offset)
     {
         var partition = new TopicPartition(offset.Topic, offset.Partition);
+        // Before the clear bumps the fetch epoch: the prefetch loop reads the epoch and then the
+        // position without this lock, so a fetch that sees the new epoch must also see the new
+        // position. Otherwise it fetches the old position under a current epoch, and a partition
+        // error from there, which has no record offset to filter on, is delivered after the seek.
+        SetFetchPosition(partition, offset.Offset);
         ClearFetchBufferForPartitions([partition], stagePendingClear: true);
         SetExplicitPosition(partition, offset, dirty: true);
     }
@@ -11824,6 +11868,48 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             _queuedFetchErrorPositions.TryRemove(
                 new KeyValuePair<TopicPartition, long>(pending.TopicPartition, pending.ClaimedErrorPosition));
             pending.ClaimedErrorPosition = PendingFetchData.NoErrorClaim;
+        }
+
+        if (pending.HoldsPartitionFetch)
+        {
+            pending.HoldsPartitionFetch = false;
+            EndOversizedBatchHold(pending.TopicPartition);
+        }
+    }
+
+    /// <summary>
+    /// Replaces the partition's oversized-batch hold with a retry wait: <c>RetryBackoffMs</c> after the first
+    /// delivered error, doubling with each further one up to the hold's own 30 s, until the position is
+    /// replaced. An application that catches the error and polls on without seeking then decompresses the
+    /// batch ever more rarely, while one that seeks at once is not slowed. The hold may have been rewritten
+    /// by a duplicate error from an overlapping response, which prefetch dropped; it still ends here. A
+    /// backoff that is not a hold, written by another error since, is left alone. Error path only.
+    /// </summary>
+    private void EndOversizedBatchHold(TopicPartition partition)
+    {
+        long now = Stopwatch.GetTimestamp();
+        lock (_partitionCacheLock)
+        {
+            if (!_oversizedBatchHolds.TryGetValue(partition, out OversizedBatchHold hold) || hold.HeldUntil == 0)
+            {
+                return;
+            }
+
+            long waitMs = Math.Max(
+                _options.RetryBackoffMs,
+                Math.Min((long)_options.RetryBackoffMs << Math.Min(hold.Deliveries, 20), OversizedBatchFetchHoldMs));
+            if (_partitionFetchBackoffs.TryGetValue(partition, out long expiresAt) && expiresAt == hold.HeldUntil)
+            {
+                Interlocked.Increment(ref _assignmentVersion);
+                _partitionFetchBackoffs[partition] = now + waitMs * Stopwatch.Frequency / 1000;
+                _cachedPartitionsByBroker = null;
+            }
+
+            _oversizedBatchHolds[partition] = new OversizedBatchHold
+            {
+                BatchOffset = hold.BatchOffset,
+                Deliveries = hold.Deliveries + 1
+            };
         }
     }
 
@@ -16143,6 +16229,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         request.MinBytes = _options.FetchMinBytes;
         request.MaxBytes = fetchMaxBytes;
         request.CheckCrcs = _options.CheckCrcs;
+        request.MaxDecompressedBatchBytes = _options.MaxDecompressedBatchBytes;
         request.ResponseMemoryPool = _fetchBufferMemoryPool;
         request.IsolationLevel = _options.IsolationLevel;
         request.RackId = _options.ClientRack;
@@ -16240,10 +16327,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     {
                         fetchState?.RecordFailure();
                         pendingItems ??= ConsumerFetchPools.RentPendingFetchDataList();
-                        pendingItems.Add(PendingFetchData.CreateError(
-                            topic,
-                            partitionResponse.PartitionIndex,
-                            ConsumeException.ForRecordBatchReadFailure(topic, partitionResponse.PartitionIndex, parseError)));
+                        AddRecordParseFailure(
+                            pendingItems,
+                            tp,
+                            fetchBufferEpoch,
+                            partitionResponse,
+                            activityName,
+                            fetchState,
+                            parseError);
                         continue;
                     }
 
@@ -16325,7 +16416,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                     // Cache Records reference to avoid repeated Volatile.Read from the pool guard
                     IReadOnlyList<RecordBatch>? records = partitionResponse.Records;
-                    fetchState?.RecordSuccess(visibleEndOffset, hasRecords: records is { Count: > 0 });
+                    // Deferred records exist; this response just did not have the budget to read them.
+                    fetchState?.RecordSuccess(
+                        visibleEndOffset,
+                        hasRecords: records is { Count: > 0 } || partitionResponse.RecordsDeferred);
 
                     if (records is { Count: > 0 })
                     {
@@ -16344,9 +16438,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             stopAtOffsetExclusive: GetSnapshotEndOffset(tp),
                             ownershipStart: _ownershipStartGenerations.GetValueOrDefault(tp),
                             fetchState: fetchState));
+                        // Moved: the response must not dispose it when it goes back to its pool.
+                        partitionResponse.Records = null;
                     }
-                    else
+                    else if (!partitionResponse.RecordsDeferred)
                     {
+                        // Deferred records are fetched again: not empty, so no EOF, snapshot end or stuck check.
                         ConsumeException? stuckError = HandleEmptyFetchResponse(tp, records, visibleEndOffset, fetchBufferEpoch);
                         if (stuckError is not null)
                         {
@@ -17410,6 +17507,109 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     }
 
     /// <summary>
+    /// How long a partition waits at most to refetch a batch over the decompression limit while its
+    /// error is queued. The error's delivery replaces the wait with <c>RetryBackoffMs</c>; this bound
+    /// covers an error item that is disposed before it is published.
+    /// </summary>
+    private const int OversizedBatchFetchHoldMs = 30_000;
+
+    /// <summary>
+    /// Queues a partition's record parse failure. For a batch over the decompression limit, the whole
+    /// batches before it are queued first, so the error comes at the oversized batch's own offset, and
+    /// the partition does not refetch the batch until the error is delivered. Once per failed partition
+    /// response.
+    /// </summary>
+    private void AddRecordParseFailure(
+        List<PendingFetchData> pendingItems,
+        TopicPartition partition,
+        int fetchBufferEpoch,
+        FetchResponsePartition partitionResponse,
+        string activityName,
+        PartitionFetchState? fetchState,
+        Exception parseError)
+    {
+        ConsumeException error = ConsumeException.ForRecordBatchReadFailure(
+            partition.Topic,
+            partition.Partition,
+            parseError);
+        if (parseError is not DecompressedBatchTooLargeException oversized)
+        {
+            pendingItems.Add(PendingFetchData.CreateError(partition.Topic, partition.Partition, error));
+            return;
+        }
+
+        if (partitionResponse.Records is { Count: > 0 } readable)
+        {
+            _stuckFetchPositionTracker.Reset(partition);
+            pendingItems.Add(PendingFetchData.Create(
+                partition.Topic,
+                partition.Partition,
+                readable,
+                partitionResponse.AbortedTransactions,
+                activityName: activityName,
+                skipRecordsBelowOffset: _fetchPositions.GetValueOrDefault(partition, -1),
+                stopAtOffsetExclusive: GetSnapshotEndOffset(partition),
+                ownershipStart: _ownershipStartGenerations.GetValueOrDefault(partition),
+                fetchState: fetchState));
+            partitionResponse.Records = null;
+        }
+
+        if (CreateOversizedBatchError(partition, fetchBufferEpoch, oversized.BaseOffset, error) is { } errorItem)
+        {
+            pendingItems.Add(errorItem);
+        }
+    }
+
+    /// <summary>
+    /// As <see cref="CreateFetchPartitionError"/>, but the partition is held whichever broker served
+    /// the fetch, a preferred read replica included: refetching would decompress the batch again only to
+    /// repeat the error. The hold lasts until the error is delivered (see
+    /// <see cref="ReleaseFetchErrorClaim"/>), then <c>RetryBackoffMs</c> paces the next fetch.
+    /// </summary>
+    private PendingFetchData? CreateOversizedBatchError(
+        TopicPartition partition,
+        int fetchBufferEpoch,
+        long batchOffset,
+        KafkaException error)
+    {
+        lock (_coordinatorRevokedPartitionsPendingFetchClearLock)
+        {
+            if (ShouldDropStaleFetchPartition(partition, fetchBufferEpoch))
+            {
+                return null;
+            }
+
+            long heldUntil = Stopwatch.GetTimestamp() + (long)OversizedBatchFetchHoldMs * Stopwatch.Frequency / 1000;
+
+            // The backoff and its hold record change together, under one lock, as in SetPartitionFetchBackoff:
+            // a delivery that ends an earlier hold sees either both or neither.
+            lock (_partitionCacheLock)
+            {
+                Interlocked.Increment(ref _assignmentVersion);
+                _partitionFetchBackoffs[partition] = heldUntil;
+                _cachedPartitionsByBroker = null;
+
+                // The delivery count belongs to one batch: a different batch, reached by any path, starts over.
+                int deliveries = _oversizedBatchHolds.TryGetValue(partition, out OversizedBatchHold hold) &&
+                    hold.BatchOffset == batchOffset
+                        ? hold.Deliveries
+                        : 0;
+                _oversizedBatchHolds[partition] = new OversizedBatchHold
+                {
+                    HeldUntil = heldUntil,
+                    BatchOffset = batchOffset,
+                    Deliveries = deliveries
+                };
+            }
+        }
+
+        var item = PendingFetchData.CreateError(partition.Topic, partition.Partition, error);
+        item.ClaimsFetchPosition = true;
+        item.HoldsPartitionFetch = true;
+        return item;
+    }
+
+    /// <summary>
     /// Creates the item that carries, in the partition's fetch order, an error that refetching
     /// cannot fix: a fatal fetch partition error, or an out-of-range position with
     /// auto.offset.reset 'none'. The consume call that reaches it throws it; the consumer and
@@ -17475,8 +17675,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return false;
         }
 
-        long expiresAtTimestamp = Stopwatch.GetTimestamp()
-            + _options.RetryBackoffMs * Stopwatch.Frequency / 1000;
+        SetPartitionFetchBackoff(partition, _options.RetryBackoffMs);
+        return true;
+    }
+
+    /// <summary>Backs the partition off for <paramref name="backoffMs"/> and returns the expiry it wrote.</summary>
+    private long SetPartitionFetchBackoff(TopicPartition partition, int backoffMs)
+    {
+        long expiresAtTimestamp = Stopwatch.GetTimestamp() + (long)backoffMs * Stopwatch.Frequency / 1000;
 
         // Bump the version under the lock with the backoff write: a grouping rebuild captures
         // the version under this lock, so it sees either both changes or neither and cannot
@@ -17488,7 +17694,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             _cachedPartitionsByBroker = null;
         }
 
-        return true;
+        return expiresAtTimestamp;
     }
 
     /// <summary>
@@ -17504,6 +17710,22 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         lock (_partitionCacheLock)
         {
+            // A replaced position starts a new oversized-batch history.
+            if (_oversizedBatchHolds.Count != 0)
+            {
+                if (partitions is null)
+                {
+                    _oversizedBatchHolds.Clear();
+                }
+                else
+                {
+                    foreach (TopicPartition partition in partitions)
+                    {
+                        _oversizedBatchHolds.Remove(partition);
+                    }
+                }
+            }
+
             if (_partitionFetchBackoffs.Count == 0)
             {
                 return;

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Reflection;
 using Dekaf.Consumer;
 using Dekaf.Errors;
@@ -235,6 +236,154 @@ public sealed class ConsumerFetchPartitionErrorTests
 
         await Assert.That(error).IsNull();
         await AssertBothPartitionsGrouped(consumer);
+    }
+
+    [Test]
+    public async Task OversizedBatchError_HoldsThePartitionUntilDeliveredThenPacesTheRefetch()
+    {
+        using var harness = new Harness(ErrorCode.TopicAuthorizationFailed);
+        await using MetadataManager metadataManager = harness.CreateMetadataManager();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer(metadataManager);
+        await AssertBothPartitionsGrouped(consumer);
+
+        // Refetching an oversized batch would only decompress it again, so the partition waits for
+        // the application to see the error.
+        int epoch = GetFetchBufferEpoch(consumer);
+        PendingFetchData error = CreateOversizedBatchError(consumer, epoch);
+        await Assert.That(error.HoldsPartitionFetch).IsTrue();
+        long heldUntil = GetFetchBackoffs(consumer)[s_partition0];
+        await PublishPrefetchedAsync(consumer, error, epoch);
+        List<PendingFetchData> buffered = DrainPrefetchBuffer(consumer);
+        await Assert.That(buffered.Count).IsEqualTo(1);
+
+        Dictionary<int, List<TopicPartition>> held = await InvokeGroupPartitionsByBrokerAsync(consumer);
+        await Assert.That(held[1]).IsEquivalentTo([s_partition1]);
+
+        // Delivery replaces the hold with RetryBackoffMs (60 s here) from then: an application that
+        // catches the error and consumes again does not make the consumer decompress the batch back to back.
+        long retryBackoff = 60 * Stopwatch.Frequency;
+        long before = Stopwatch.GetTimestamp();
+        DeliverQueuedError(consumer, buffered[0]);
+        long after = Stopwatch.GetTimestamp();
+        long retryAt = GetFetchBackoffs(consumer)[s_partition0];
+        await Assert.That(retryAt).IsNotEqualTo(heldUntil);
+        await Assert.That(retryAt).IsBetween(before + retryBackoff, after + retryBackoff);
+
+        Dictionary<int, List<TopicPartition>> paced = await InvokeGroupPartitionsByBrokerAsync(consumer);
+        await Assert.That(paced[1]).IsEquivalentTo([s_partition1]);
+        ExpireFetchBackoffs(consumer);
+        await AssertBothPartitionsGrouped(consumer);
+    }
+
+    [Test]
+    public async Task OversizedBatchError_DuplicateFromAnOverlappingResponse_DoesNotOutlastDelivery()
+    {
+        using var harness = new Harness(ErrorCode.TopicAuthorizationFailed);
+        await using MetadataManager metadataManager = harness.CreateMetadataManager();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer(metadataManager);
+
+        // Two responses for the same position each hold the partition. Prefetch publishes the first
+        // error and drops the second, whose hold rewrote the first one's.
+        int epoch = GetFetchBufferEpoch(consumer);
+        PendingFetchData first = CreateOversizedBatchError(consumer, epoch);
+        PendingFetchData duplicate = CreateOversizedBatchError(consumer, epoch);
+        long rewrittenHold = GetFetchBackoffs(consumer)[s_partition0];
+        await PublishPrefetchedAsync(consumer, first, epoch);
+        await PublishPrefetchedAsync(consumer, duplicate, epoch);
+        List<PendingFetchData> buffered = DrainPrefetchBuffer(consumer);
+        await Assert.That(buffered.Count).IsEqualTo(1);
+
+        // Delivering the published error still ends the hold, so RetryBackoffMs paces the refetch.
+        long before = Stopwatch.GetTimestamp();
+        DeliverQueuedError(consumer, buffered[0]);
+        long after = Stopwatch.GetTimestamp();
+        long retryAt = GetFetchBackoffs(consumer)[s_partition0];
+        long retryBackoff = 60 * Stopwatch.Frequency;
+        await Assert.That(retryAt).IsNotEqualTo(rewrittenHold);
+        await Assert.That(retryAt).IsBetween(before + retryBackoff, after + retryBackoff);
+    }
+
+    [Test]
+    public async Task OversizedBatchError_RepeatedForOneBatch_DoublesTheWaitUntilThePositionChanges()
+    {
+        using var harness = new Harness(ErrorCode.TopicAuthorizationFailed);
+        await using MetadataManager metadataManager = harness.CreateMetadataManager();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer(metadataManager, retryBackoffMs: 5_000);
+
+        // An application that catches the error and polls on without seeking: each repeat waits twice as
+        // long, up to the hold's 30 s, so the batch is decompressed ever more rarely.
+        long[] expected = [5_000, 10_000, 20_000, 30_000, 30_000];
+        foreach (long expectedMs in expected)
+        {
+            long waitMs = await DeliverOversizedBatchErrorAsync(consumer, batchOffset: 5);
+            await Assert.That(waitMs).IsBetween(expectedMs - 1_000, expectedMs);
+        }
+
+        // Another batch starts over.
+        long otherWaitMs = await DeliverOversizedBatchErrorAsync(consumer, batchOffset: 9);
+        await Assert.That(otherWaitMs).IsBetween(4_000, 5_000);
+        long againWaitMs = await DeliverOversizedBatchErrorAsync(consumer, batchOffset: 9);
+        await Assert.That(againWaitMs).IsBetween(9_000, 10_000);
+
+        // So does the same batch after a seek replaces the position.
+        consumer.Seek(new TopicPartitionOffset(Topic, 0, 9));
+        long seekWaitMs = await DeliverOversizedBatchErrorAsync(consumer, batchOffset: 9);
+        await Assert.That(seekWaitMs).IsBetween(4_000, 5_000);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task DeferredPartition_PastTheSnapshotEnd_DoesNotEndTheSnapshot(bool deferred)
+    {
+        // Partition 0 has records up to 10, past the snapshot end of 5. The response carries none of
+        // them: either the fetch budget deferred them, or the partition really returned nothing.
+        using var harness = new Harness(ErrorCode.None, () =>
+        {
+            FetchResponse response = CreateFetchResponse(ErrorCode.None);
+            FetchResponsePartition partition0 = response.Responses[0].Partitions[0];
+            partition0.HighWatermark = 10;
+            partition0.LastStableOffset = 10;
+            partition0.RecordsDeferred = deferred;
+            return response;
+        });
+        await using MetadataManager metadataManager = harness.CreateMetadataManager();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer(metadataManager);
+        typeof(KafkaConsumer<string, string>)
+            .GetField("_activeSnapshot", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(consumer, new SnapshotConsumeState(new Dictionary<TopicPartition, long>
+            {
+                [s_partition0] = 5,
+                [s_partition1] = 100
+            }));
+
+        List<PendingFetchData>? pendingItems = await InvokeFetchFromBrokerAsync(consumer);
+        bool endsPartition0 = pendingItems?.Exists(static item =>
+            item.IsSnapshotEnd && item.PartitionIndex == 0) ?? false;
+        DisposeAndReturn(pendingItems);
+
+        // Deferred records are still to come: only a partition that really is empty ends the snapshot.
+        await Assert.That(endsPartition0).IsEqualTo(!deferred);
+    }
+
+    [Test]
+    public async Task OversizedBatchError_DeliveredAfterAnotherBackoff_LeavesThatBackoff()
+    {
+        using var harness = new Harness(ErrorCode.TopicAuthorizationFailed);
+        await using MetadataManager metadataManager = harness.CreateMetadataManager();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer(metadataManager);
+
+        int epoch = GetFetchBufferEpoch(consumer);
+        PendingFetchData error = CreateOversizedBatchError(consumer, epoch);
+        await PublishPrefetchedAsync(consumer, error, epoch);
+        List<PendingFetchData> buffered = DrainPrefetchBuffer(consumer);
+
+        // A later error backs the partition off on its own terms; delivering the old error must not end it.
+        long otherBackoff = GetFetchBackoffs(consumer)[s_partition0] + 1;
+        GetFetchBackoffs(consumer)[s_partition0] = otherBackoff;
+        DeliverQueuedError(consumer, buffered[0]);
+
+        await Assert.That(GetFetchBackoffs(consumer)[s_partition0]).IsEqualTo(otherBackoff);
     }
 
     [Test]
@@ -494,7 +643,7 @@ public sealed class ConsumerFetchPartitionErrorTests
         private readonly TaskCompletionSource<IKafkaConnection> _metadataConnection =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public Harness(ErrorCode partition0Error)
+        public Harness(ErrorCode partition0Error, Func<FetchResponse>? createResponse = null)
         {
             Pool = Substitute.For<IConnectionPool>();
             IKafkaConnection fetchConnection = Substitute.For<IKafkaConnection>();
@@ -502,7 +651,7 @@ public sealed class ConsumerFetchPartitionErrorTests
                     Arg.Any<FetchRequest>(),
                     Arg.Any<short>(),
                     Arg.Any<CancellationToken>())
-                .Returns(_ => ValueTask.FromResult(CreateFetchResponse(partition0Error)));
+                .Returns(_ => ValueTask.FromResult(createResponse?.Invoke() ?? CreateFetchResponse(partition0Error)));
             Pool.GetConnectionByIndexAsync(1, Arg.Any<int>(), Arg.Any<CancellationToken>())
                 .Returns(ValueTask.FromResult(fetchConnection));
 
@@ -535,7 +684,8 @@ public sealed class ConsumerFetchPartitionErrorTests
 
         public KafkaConsumer<string, string> CreateConsumer(
             MetadataManager metadataManager,
-            AutoOffsetReset autoOffsetReset = AutoOffsetReset.Latest)
+            AutoOffsetReset autoOffsetReset = AutoOffsetReset.Latest,
+            int retryBackoffMs = 60_000)
         {
             var consumer = new KafkaConsumer<string, string>(
                 new ConsumerOptions
@@ -544,8 +694,8 @@ public sealed class ConsumerFetchPartitionErrorTests
                     ClientId = "test-consumer",
                     AutoOffsetReset = autoOffsetReset,
                     // Long enough that the backoff never expires on its own during a test.
-                    RetryBackoffMs = 60_000,
-                    RetryBackoffMaxMs = 60_000
+                    RetryBackoffMs = retryBackoffMs,
+                    RetryBackoffMaxMs = Math.Max(retryBackoffMs, 60_000)
                 },
                 Serializers.String,
                 Serializers.String,
@@ -703,6 +853,41 @@ public sealed class ConsumerFetchPartitionErrorTests
         }
 
         return await valueTask.ConfigureAwait(false);
+    }
+
+    /// <summary>As the consumer queues a batch over the decompression limit.</summary>
+    private static PendingFetchData CreateOversizedBatchError(
+        KafkaConsumer<string, string> consumer,
+        int epoch,
+        long batchOffset = 5)
+    {
+        return (PendingFetchData)typeof(KafkaConsumer<string, string>)
+            .GetMethod("CreateOversizedBatchError", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .Invoke(consumer, [s_partition0, epoch, batchOffset, KafkaException.FromErrorCode(ErrorCode.None, "too large")])!;
+    }
+
+    /// <summary>
+    /// Holds partition 0 for an oversized batch at <paramref name="batchOffset"/>, delivers the error, and
+    /// returns the wait in milliseconds before the partition is fetched again, measured from just after the
+    /// delivery, so at most the delivery's own duration short of the wait it installed.
+    /// </summary>
+    private static async Task<long> DeliverOversizedBatchErrorAsync(
+        KafkaConsumer<string, string> consumer,
+        long batchOffset)
+    {
+        int epoch = GetFetchBufferEpoch(consumer);
+        await PublishPrefetchedAsync(consumer, CreateOversizedBatchError(consumer, epoch, batchOffset), epoch);
+        List<PendingFetchData> buffered = DrainPrefetchBuffer(consumer);
+        DeliverQueuedError(consumer, buffered[0]);
+        long after = Stopwatch.GetTimestamp();
+        return (GetFetchBackoffs(consumer)[s_partition0] - after) * 1000 / Stopwatch.Frequency;
+    }
+
+    private static Dictionary<TopicPartition, long> GetFetchBackoffs(KafkaConsumer<string, string> consumer)
+    {
+        return (Dictionary<TopicPartition, long>)typeof(KafkaConsumer<string, string>)
+            .GetField("_partitionFetchBackoffs", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(consumer)!;
     }
 
     private static void ExpireFetchBackoffs(KafkaConsumer<string, string> consumer)

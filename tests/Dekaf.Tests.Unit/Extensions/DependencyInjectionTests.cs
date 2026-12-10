@@ -3006,6 +3006,7 @@ public class DependencyInjectionTests
             ["Kafka:Consumers:Orders:FetchMinBytes"] = "1024",
             ["Kafka:Consumers:Orders:FetchMaxBytes"] = "2097152",
             ["Kafka:Consumers:Orders:MaxPartitionFetchBytes"] = "1048576",
+            ["Kafka:Consumers:Orders:MaxDecompressedBatchBytes"] = "8388608",
             ["Kafka:Consumers:Orders:FetchMaxWaitMs"] = "150",
             ["Kafka:Consumers:Orders:EnableFetchSessions"] = "false",
             ["Kafka:Consumers:Orders:MaxPollRecords"] = "250",
@@ -3077,6 +3078,7 @@ public class DependencyInjectionTests
         await Assert.That(options.FetchMinBytes).IsEqualTo(1024);
         await Assert.That(options.FetchMaxBytes).IsEqualTo(2097152);
         await Assert.That(options.MaxPartitionFetchBytes).IsEqualTo(1048576);
+        await Assert.That(options.MaxDecompressedBatchBytes).IsEqualTo(8388608);
         await Assert.That(options.FetchMaxWaitMs).IsEqualTo(150);
         await Assert.That(options.EnableFetchSessions).IsFalse();
         await Assert.That(options.MaxPollRecords).IsEqualTo(250);

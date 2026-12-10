@@ -306,8 +306,22 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                         // Batch-optimized acquisition and independent broker responses may
                         // exceed the request budget. Drain every acquired batch while its
                         // response frame is owned, before starting another fetch.
-                        while (TryReadBatch(topicPartition, partition.RecordBytes, ref byteOffset, out RecordBatch? source))
+                        while (TryReadBatch(topicPartition, partition.RecordBytes, ref byteOffset, out RecordBatch? source,
+                            out DecompressedBatchTooLargeException? oversized))
                         {
+                            if (oversized is not null)
+                            {
+                                // The batches before it were delivered. Its own offsets stay acquired until the
+                                // broker's lock expires, and the next poll resumes after it.
+                                nextGapOffset = TrackGapsBeforeFailure(topicPartition, topicInfo, partition.AcquiredRecords,
+                                    ref gapRangeIndex, oversized.BaseOffset, nextGapOffset);
+                                nextGapOffset = Math.Max(nextGapOffset, oversized.NextOffset);
+                                DetachFetchAt(fetchTasks, fetchResults, new BatchFetchCursor(brokerIndex, topicIndex,
+                                    partitionIndex, byteOffset, BatchParserPosition.Start, nextGapOffset, gapRangeIndex));
+                                throw ConsumeException.ForRecordBatchReadFailure(
+                                    topicPartition.Topic, topicPartition.Partition, oversized, canSeek: false);
+                            }
+
                             // Control batches (transaction markers) are never delivered.
                             if ((source!.Attributes & RecordBatchAttributes.IsControlBatch) != 0)
                             {
@@ -485,9 +499,12 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         return nextGapOffset;
     }
 
-    private bool TryReadBatch(TopicPartition partition, ReadOnlyMemory<byte> bytes, ref int byteOffset, out RecordBatch? batch)
+    // A batch over the decompression limit returns true with oversized set and byteOffset past it.
+    private bool TryReadBatch(TopicPartition partition, ReadOnlyMemory<byte> bytes, ref int byteOffset, out RecordBatch? batch,
+        out DecompressedBatchTooLargeException? oversized)
     {
         batch = null;
+        oversized = null;
         if (byteOffset >= bytes.Length)
         {
             return false;
@@ -500,7 +517,11 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             // (or decompressed buffer), so replay does not borrow the response frame.
             // Bounding by the remaining bytes reports a last batch the broker cut at the
             // response byte limit as InsufficientDataException instead of malformed data.
-            batch = RecordBatch.Read(ref reader, _compressionCodecs, bytes.Length - byteOffset);
+            batch = RecordBatch.Read(
+                ref reader,
+                _compressionCodecs,
+                bytes.Length - byteOffset,
+                _options.MaxDecompressedBatchBytes);
             byteOffset += checked((int)reader.Consumed);
             return true;
         }
@@ -508,9 +529,16 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         {
             return false;
         }
+        catch (DecompressedBatchTooLargeException ex)
+        {
+            // The whole batch was read before decompression failed.
+            byteOffset += checked((int)reader.Consumed);
+            oversized = ex;
+            return true;
+        }
         catch (CompressionCodecNotRegisteredException ex)
         {
-            throw ConsumeException.ForRecordBatchReadFailure(partition.Topic, partition.Partition, ex);
+            throw ConsumeException.ForRecordBatchReadFailure(partition.Topic, partition.Partition, ex, canSeek: false);
         }
     }
 

@@ -10,6 +10,7 @@ using Dekaf.Compression;
 using Dekaf.Consumer;
 using Dekaf.Internal;
 using Dekaf.Producer;
+using Dekaf.Protocol.Messages;
 using Dekaf.Serialization;
 
 namespace Dekaf.Protocol.Records;
@@ -200,6 +201,14 @@ internal sealed class DetachableBufferWriter : IBufferWriter<byte>, IDisposable
 {
     private const int MinimumInitialCapacity = 256;
 
+    /// <summary>The <see cref="MaxLength"/> of a writer without a limit.</summary>
+    internal const int Unlimited = 0x7FFFFFC7; // Array.MaxLength
+
+    // A size hint may ask for more than the bytes left under a limit even when the data fits
+    // (stream decoders ask for a fixed chunk). Up to this much is lent past the limit;
+    // Advance still refuses any byte past it.
+    private const int SizeHintSlack = 64 * 1024;
+
     // Single-slot cache: nested rents safely allocate another wrapper instead of sharing live state.
     [ThreadStatic]
     private static DetachableBufferWriter? s_threadCachedWriter;
@@ -207,6 +216,7 @@ internal sealed class DetachableBufferWriter : IBufferWriter<byte>, IDisposable
     private ArrayPool<byte>? _arrayPool;
     private byte[] _buffer = [];
     private int _written;
+    private int _maxLength = Array.MaxLength;
     private bool _returnedToCache;
 
     private DetachableBufferWriter()
@@ -214,6 +224,16 @@ internal sealed class DetachableBufferWriter : IBufferWriter<byte>, IDisposable
     }
 
     public static DetachableBufferWriter Rent(ArrayPool<byte> arrayPool, int initialCapacity)
+    {
+        return Rent(arrayPool, initialCapacity, Array.MaxLength);
+    }
+
+    /// <summary>
+    /// Rents a writer that refuses to hold more than <paramref name="maxLength"/> bytes. A write past
+    /// the limit throws <see cref="BufferLimitExceededException"/> and sets <see cref="LimitExceeded"/>,
+    /// so a caller can recognise the failure even when a codec wraps the exception.
+    /// </summary>
+    public static DetachableBufferWriter Rent(ArrayPool<byte> arrayPool, int initialCapacity, int maxLength)
     {
         DetachableBufferWriter? writer = s_threadCachedWriter;
         if (writer is null)
@@ -226,13 +246,29 @@ internal sealed class DetachableBufferWriter : IBufferWriter<byte>, IDisposable
         }
 
         writer._arrayPool = arrayPool;
-        writer._buffer = arrayPool.Rent(Math.Max(MinimumInitialCapacity, initialCapacity));
+        writer._maxLength = maxLength;
+        writer._buffer = arrayPool.Rent(Math.Min(Math.Max(MinimumInitialCapacity, initialCapacity), maxLength));
         writer._written = 0;
+        writer.LimitExceeded = false;
         writer._returnedToCache = false;
         return writer;
     }
 
     public ReadOnlySpan<byte> WrittenSpan => _buffer.AsSpan(0, _written);
+
+    /// <summary>
+    /// The most bytes this writer holds, or <see cref="Array.MaxLength"/> when it has no limit.
+    /// </summary>
+    public int MaxLength => _maxLength;
+
+    /// <summary>
+    /// Whether a write was refused because it would pass the limit given to
+    /// <see cref="Rent(ArrayPool{byte}, int, int)"/>.
+    /// </summary>
+    public bool LimitExceeded
+    {
+        get; private set;
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Advance(int count)
@@ -240,6 +276,11 @@ internal sealed class DetachableBufferWriter : IBufferWriter<byte>, IDisposable
         if ((uint)count > (uint)(_buffer.Length - _written))
         {
             throw new InvalidOperationException("Advance called with count exceeding available space.");
+        }
+
+        if (count > _maxLength - _written)
+        {
+            ThrowLimitExceeded();
         }
 
         _written += count;
@@ -306,8 +347,16 @@ internal sealed class DetachableBufferWriter : IBufferWriter<byte>, IDisposable
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void Grow(int sizeHint)
     {
-        long doubled = Math.Min((long)_buffer.Length * 2, Array.MaxLength);
-        long required = Math.Min((long)_written + sizeHint, Array.MaxLength);
+        long required = (long)_written + sizeHint;
+        if (_maxLength < Array.MaxLength && required > (long)_maxLength + SizeHintSlack)
+        {
+            ThrowLimitExceeded();
+        }
+
+        // Doubling stops at the limit, so a refused batch never costs more than the limit plus slack.
+        long cap = Math.Min(Math.Max(_maxLength, required), Array.MaxLength);
+        long doubled = Math.Min((long)_buffer.Length * 2, cap);
+        required = Math.Min(required, Array.MaxLength);
         int newSize = (int)Math.Max(doubled, required);
 
         if (newSize <= _buffer.Length)
@@ -320,6 +369,37 @@ internal sealed class DetachableBufferWriter : IBufferWriter<byte>, IDisposable
         _buffer.AsSpan(0, _written).CopyTo(newBuffer);
         arrayPool.Return(_buffer, clearArray: false);
         _buffer = newBuffer;
+    }
+
+    /// <summary>
+    /// Refuses output that a codec knows in advance would pass the limit, such as a declared
+    /// size or decoding window, as if it had been written.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public void ThrowLimitExceeded()
+    {
+        LimitExceeded = true;
+        throw new BufferLimitExceededException(_maxLength);
+    }
+}
+
+/// <summary>
+/// Thrown by a <see cref="DetachableBufferWriter"/> asked to hold more bytes than its limit.
+/// Deliberately not an <see cref="ArgumentException"/> or <see cref="InvalidOperationException"/>:
+/// codec wrappers relabel those as corrupt input. Record batch reads turn it into
+/// <see cref="DecompressedBatchTooLargeException"/>.
+/// </summary>
+internal sealed class BufferLimitExceededException : Dekaf.Errors.KafkaException
+{
+    public BufferLimitExceededException(int maxLength)
+        : base($"The output would exceed the limit of {maxLength} bytes.", isRetriable: false)
+    {
+        MaxLength = maxLength;
+    }
+
+    public int MaxLength
+    {
+        get;
     }
 }
 
@@ -370,6 +450,11 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     /// Total header size including baseOffset(8) + batchLength(4) + BatchHeaderSize(49) = 61 bytes.
     /// </summary>
     internal const int TotalBatchHeaderSize = BatchBodyOffset + BatchHeaderSize;
+
+    /// <summary>
+    /// Default limit on the decompressed size of one fetched record batch: 100 MiB, as librdkafka.
+    /// </summary>
+    internal const int DefaultMaxDecompressedBatchBytes = 100 * 1024 * 1024;
 
     // Strictly bounded pool of scratch buffer caches for RecordBatch serialization/deserialization.
     // Previously [ThreadStatic], but ConfigureAwait(false) in BrokerSender send loops causes
@@ -566,6 +651,10 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     private ReadOnlyMemory<byte> _rawRecordData;
     private byte[]? _pooledRecordData;
     private ArrayPool<byte>? _recordDataPool;
+
+    // The fetch budget charged for _pooledRecordData while this batch holds it (ReadCore).
+    private IDecompressedMemoryBudget? _decompressedBudget;
+    private long _decompressedBudgetBytes;
     private Record[]? _parsedRecords;
     private int _parsedRecordsOffset;
     private bool _ownsParsedRecords;
@@ -853,6 +942,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         }
 
         _recordDataPool = null;
+        ReleaseDecompressedBudget();
 
         Record[]? parsedRecords = _parsedRecords;
         _parsedRecords = null;
@@ -885,6 +975,10 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         _headerRoutingPlan = null;
     }
 
+    /// <summary>The bytes of decompressed record data this batch holds; 0 for an uncompressed batch.</summary>
+    internal int DecompressedRecordDataBytes =>
+        ((int)Attributes & 0x07) != 0 ? _pooledRecordData?.Length ?? 0 : 0;
+
     /// <summary>Transfers copied/decompressed payload storage before returning the batch metadata.</summary>
     internal byte[]? DetachRecordData(out ArrayPool<byte> pool)
     {
@@ -892,7 +986,17 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         pool = _recordDataPool ?? ArrayPool<byte>.Shared;
         _pooledRecordData = null;
         _recordDataPool = null;
+        // Share consumers read outside a fetch budget; nothing new owner-side would release one.
+        ReleaseDecompressedBudget();
         return data;
+    }
+
+    private void ReleaseDecompressedBudget()
+    {
+        IDecompressedMemoryBudget? budget = _decompressedBudget;
+        _decompressedBudget = null;
+        budget?.Release(_decompressedBudgetBytes);
+        _decompressedBudgetBytes = 0;
     }
 
     /// <summary>
@@ -1278,6 +1382,8 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
             item._preEncodedRecordsCrc = 0;
             item._consumerPoolOwner = null;
             item._consumerPoolOwnerGeneration = 0;
+            // Disposal releases the charge; a batch returned without it must not keep the budget held.
+            item.ReleaseDecompressedBudget();
 
             // Reset mutable state to defaults
             item.BaseOffset = 0;
@@ -1794,22 +1900,99 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         int availableBytes,
         bool checkCrcs)
     {
-        return ReadCore(ref reader, codecs, availableBytes, checkCrcs, ArrayPool<byte>.Shared, borrowResponseMemory: true);
+        // Bounded only while a consumer parses a Fetch response; other callers decode their own data.
+        return ReadCore(ref reader, codecs, availableBytes, checkCrcs, ArrayPool<byte>.Shared, borrowResponseMemory: true,
+            ResponseParsingContext.MaxDecompressedBatchBytes);
+    }
+
+    internal static RecordBatch Read(
+        ref KafkaProtocolReader reader,
+        CompressionCodecRegistry? codecs,
+        int availableBytes,
+        int maxDecompressedBatchBytes)
+    {
+        return ReadCore(ref reader, codecs, availableBytes, false, ArrayPool<byte>.Shared, borrowResponseMemory: true,
+            maxDecompressedBatchBytes);
+    }
+
+    /// <summary>
+    /// Fetch parsing under read_committed, when the partition response lists aborted transactions. A batch
+    /// over the decompression limit that belongs to one of them is returned without records, as the
+    /// consumer would skip its records anyway, instead of failing the partition.
+    /// <paramref name="precedingBatches"/> are the batches read before it from the same response.
+    /// </summary>
+    internal static RecordBatch Read(
+        ref KafkaProtocolReader reader,
+        int availableBytes,
+        IReadOnlyList<AbortedTransaction> abortedTransactions,
+        IReadOnlyList<RecordBatch> precedingBatches)
+    {
+        return ReadCore(ref reader, null, availableBytes, false, ArrayPool<byte>.Shared, borrowResponseMemory: true,
+            ResponseParsingContext.MaxDecompressedBatchBytes, abortedTransactions, precedingBatches);
+    }
+
+    /// <summary>
+    /// Whether the consumer skips this transactional data batch as part of an aborted transaction. The
+    /// same rule as the consumer's, applied in the same order: a producer's aborted transactions are taken
+    /// in list order, and its control batch at or past the current one's first offset ends it.
+    /// </summary>
+    internal static bool IsAbortedTransactionBatch(
+        RecordBatchAttributes attributes,
+        long producerId,
+        long baseOffset,
+        IReadOnlyList<AbortedTransaction> abortedTransactions,
+        IReadOnlyList<RecordBatch> precedingBatches)
+    {
+        if ((attributes & RecordBatchAttributes.IsTransactional) == 0
+            || (attributes & RecordBatchAttributes.IsControlBatch) != 0)
+        {
+            return false;
+        }
+
+        int current = NextAbortedTransaction(abortedTransactions, producerId, -1);
+        for (int index = 0; index < precedingBatches.Count && current >= 0; index++)
+        {
+            RecordBatch preceding = precedingBatches[index];
+            if (preceding.ProducerId == producerId
+                && (preceding.Attributes & RecordBatchAttributes.IsControlBatch) != 0
+                && preceding.BaseOffset >= abortedTransactions[current].FirstOffset)
+            {
+                current = NextAbortedTransaction(abortedTransactions, producerId, current);
+            }
+        }
+
+        return current >= 0 && baseOffset >= abortedTransactions[current].FirstOffset;
+    }
+
+    private static int NextAbortedTransaction(IReadOnlyList<AbortedTransaction> abortedTransactions, long producerId, int after)
+    {
+        for (int index = after + 1; index < abortedTransactions.Count; index++)
+        {
+            if (abortedTransactions[index].ProducerId == producerId)
+            {
+                return index;
+            }
+        }
+
+        return -1;
     }
 
     // The reader spans the rest of one partition's ShareFetch records. A broker truncates the
     // last batch at the response byte limit; bounding the read by what remains reports that
     // tail as InsufficientDataException, which the parser skips, instead of malformed data.
     internal static RecordBatch ReadForShareConsumer(
-        ref KafkaProtocolReader reader, CompressionCodecRegistry? codecs, ArrayPool<byte> recordDataPool)
+        ref KafkaProtocolReader reader, CompressionCodecRegistry? codecs, ArrayPool<byte> recordDataPool,
+        int maxDecompressedBatchBytes)
     {
         return ReadCore(ref reader, codecs, (int)Math.Min(reader.Remaining, int.MaxValue), false, recordDataPool,
-            borrowResponseMemory: false);
+            borrowResponseMemory: false, maxDecompressedBatchBytes);
     }
 
     private static RecordBatch ReadCore(
         ref KafkaProtocolReader reader, CompressionCodecRegistry? codecs, int availableBytes,
-        bool checkCrcs, ArrayPool<byte> recordDataPool, bool borrowResponseMemory)
+        bool checkCrcs, ArrayPool<byte> recordDataPool, bool borrowResponseMemory, int maxDecompressedBatchBytes,
+        IReadOnlyList<AbortedTransaction>? abortedTransactions = null,
+        IReadOnlyList<RecordBatch>? precedingBatches = null)
     {
         if (availableBytes < TotalBatchHeaderSize)
         {
@@ -1875,6 +2058,8 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         // Determine how to handle the record data based on compression and pooled memory availability
         ReadOnlyMemory<byte> lazyRecordData;
         byte[]? pooledRecordData;
+        IDecompressedMemoryBudget? chargedBudget = null;
+        long chargedBytes = 0;
 
         if (compression != CompressionType.None)
         {
@@ -1883,14 +2068,57 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
             // This eliminates the previous decompress-to-scratch-then-copy pattern.
             CompressionCodecRegistry registry = codecs ?? CompressionCodecRegistry.Default;
             ICompressionCodec codec = registry.GetCodec(compression);
-            int estimatedSize = recordsLength * 4; // Estimate 4x expansion
-            using var decompressWriter = DetachableBufferWriter.Rent(recordDataPool, estimatedSize);
-            codec.Decompress(new ReadOnlySequence<byte>(rawRecordData), decompressWriter);
+            // Estimate 4x expansion. The limit bounds what a small, highly compressed batch can cost.
+            int estimatedSize = (int)Math.Min((long)recordsLength * 4, maxDecompressedBatchBytes);
+            using var decompressWriter = DetachableBufferWriter.Rent(recordDataPool, estimatedSize, maxDecompressedBatchBytes);
+            bool skippedAborted = false;
+            try
+            {
+                codec.Decompress(new ReadOnlySequence<byte>(rawRecordData), decompressWriter);
+            }
+            catch (Exception) when (decompressWriter.LimitExceeded
+                && abortedTransactions is not null
+                && IsAbortedTransactionBatch(attributes, producerId, baseOffset, abortedTransactions, precedingBatches!))
+            {
+                // The consumer never delivers this batch's records. Keep its header, so offsets and
+                // transaction tracking go on past it, and drop what was decompressed.
+                skippedAborted = true;
+            }
+            catch (Exception ex) when (decompressWriter.LimitExceeded)
+            {
+                // The flag, not the exception type: a codec may wrap what the writer threw.
+                // A negative delta from a corrupt header must not send a seek back into the batch.
+                throw new DecompressedBatchTooLargeException(
+                    baseOffset, baseOffset + Math.Max(lastOffsetDelta, 0) + 1, maxDecompressedBatchBytes, ex);
+            }
 
-            // Transfer ownership of the pooled array — Dispose is a no-op after DetachBuffer.
-            byte[] pooledArray = decompressWriter.DetachBuffer(out int writtenLength);
-            lazyRecordData = pooledArray.AsMemory(0, writtenLength);
-            pooledRecordData = pooledArray;
+            if (skippedAborted)
+            {
+                lazyRecordData = ReadOnlyMemory<byte>.Empty;
+                pooledRecordData = null;
+                recordCount = 0;
+            }
+            else
+            {
+                // Transfer ownership of the pooled array — Dispose is a no-op after DetachBuffer.
+                byte[] pooledArray = decompressWriter.DetachBuffer(out int writtenLength);
+                lazyRecordData = pooledArray.AsMemory(0, writtenLength);
+                pooledRecordData = pooledArray;
+
+                // In a fetch parse, the batch holds its array against the fetch budget. A charge that fills
+                // the budget still keeps this batch, so a response always yields one; the parser leaves the
+                // rest of the response for a later fetch. Per compressed batch, never per record.
+                if (ResponseParsingContext.DecompressedBudget is { } budget)
+                {
+                    if (!budget.Charge(pooledArray.Length, ResponseParsingContext.DecompressedBudgetAllowance))
+                    {
+                        ResponseParsingContext.MarkDecompressedBudgetExhausted();
+                    }
+
+                    chargedBudget = budget;
+                    chargedBytes = pooledArray.Length;
+                }
+            }
         }
         else if (borrowResponseMemory && ResponseParsingContext.HasPooledMemory)
         {
@@ -1927,6 +2155,8 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         batch.BaseSequence = baseSequence;
         batch.InitializeLazyRecords(lazyRecordData, pooledRecordData, recordCount);
         batch._recordDataPool = ReferenceEquals(recordDataPool, ArrayPool<byte>.Shared) ? null : recordDataPool;
+        batch._decompressedBudget = chargedBudget;
+        batch._decompressedBudgetBytes = chargedBytes;
         return batch;
     }
 

@@ -75,4 +75,78 @@ public sealed class DetachableBufferWriterTests
             second.Dispose();
         }
     }
+
+    [Test]
+    public async Task LimitedWriter_AcceptsBytesUpToTheLimit()
+    {
+        using var writer = DetachableBufferWriter.Rent(ArrayPool<byte>.Shared, initialCapacity: 16, maxLength: 1000);
+        for (int i = 0; i < 10; i++)
+        {
+            writer.GetSpan(100);
+            writer.Advance(100);
+        }
+
+        await Assert.That(writer.WrittenSpan.Length).IsEqualTo(1000);
+        await Assert.That(writer.LimitExceeded).IsFalse();
+    }
+
+    [Test]
+    public async Task LimitedWriter_RefusesAByteOverTheLimit()
+    {
+        var writer = DetachableBufferWriter.Rent(ArrayPool<byte>.Shared, initialCapacity: 16, maxLength: 1000);
+        try
+        {
+            writer.GetSpan(1000);
+            writer.Advance(1000);
+            writer.GetSpan(1);
+
+            await Assert.That(() => writer.Advance(1)).Throws<BufferLimitExceededException>();
+            await Assert.That(writer.LimitExceeded).IsTrue();
+            await Assert.That(writer.WrittenSpan.Length).IsEqualTo(1000);
+        }
+        finally
+        {
+            writer.Dispose();
+        }
+    }
+
+    [Test]
+    public async Task LimitedWriter_RefusesASizeHintFarPastTheLimitWithoutGrowing()
+    {
+        var writer = DetachableBufferWriter.Rent(ArrayPool<byte>.Shared, initialCapacity: 16, maxLength: 1000);
+        try
+        {
+            await Assert.That(() => writer.GetSpan(int.MaxValue)).Throws<BufferLimitExceededException>();
+            await Assert.That(writer.LimitExceeded).IsTrue();
+        }
+        finally
+        {
+            writer.Dispose();
+        }
+    }
+
+    [Test]
+    public async Task Rent_AfterLimitExceeded_StartsWithAClearFlagAndNewLimit()
+    {
+        var limited = DetachableBufferWriter.Rent(ArrayPool<byte>.Shared, initialCapacity: 16, maxLength: 10);
+        limited.GetSpan(10);
+        limited.Advance(10);
+        limited.GetSpan(1);
+        await Assert.That(() => limited.Advance(1)).Throws<BufferLimitExceededException>();
+        limited.Dispose();
+
+        var unlimited = DetachableBufferWriter.Rent(ArrayPool<byte>.Shared, initialCapacity: 16);
+        try
+        {
+            unlimited.GetSpan(4096);
+            unlimited.Advance(4096);
+
+            await Assert.That(unlimited.LimitExceeded).IsFalse();
+            await Assert.That(unlimited.WrittenSpan.Length).IsEqualTo(4096);
+        }
+        finally
+        {
+            unlimited.Dispose();
+        }
+    }
 }

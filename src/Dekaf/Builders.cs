@@ -6,6 +6,7 @@ using Dekaf.Metadata;
 using Dekaf.Networking;
 using Dekaf.Producer;
 using Dekaf.Protocol.Messages;
+using Dekaf.Protocol.Records;
 using Dekaf.Retry;
 using Dekaf.Security;
 using Dekaf.Security.Sasl;
@@ -2044,6 +2045,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
     private long _fetchBufferMemoryBytes = 100L * 1024 * 1024;
     private bool _isFetchBufferMemoryConfigured;
     private int _maxPartitionFetchBytes = 1048576;
+    private int _maxDecompressedBatchBytes = RecordBatch.DefaultMaxDecompressedBatchBytes;
     private int _fetchMaxWaitMs = 500;
     private int _maxPollRecords = 500;
     private int _maxPollIntervalMs = 300000;
@@ -2504,6 +2506,22 @@ public sealed class ConsumerBuilder<TKey, TValue>
             ApplyHighThroughputAdaptiveDefaults();
         }
 
+        return this;
+    }
+
+    /// <summary>
+    /// Sets the most bytes one fetched record batch may decompress to. Default is 100 MiB.
+    /// </summary>
+    /// <remarks>
+    /// A compressed batch is decompressed whole before its records are read. This limit stops a small,
+    /// highly compressed batch from making the consumer allocate gigabytes.
+    /// </remarks>
+    /// <param name="maxDecompressedBatchBytes">The limit in bytes. Must be at least 1.</param>
+    /// <returns>The builder instance for method chaining.</returns>
+    public ConsumerBuilder<TKey, TValue> WithMaxDecompressedBatchBytes(int maxDecompressedBatchBytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxDecompressedBatchBytes, 1);
+        _maxDecompressedBatchBytes = maxDecompressedBatchBytes;
         return this;
     }
 
@@ -4004,6 +4022,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
             FetchMaxBytes = _fetchMaxBytes,
             FetchBufferMemoryBytes = _fetchBufferMemoryBytes,
             MaxPartitionFetchBytes = _maxPartitionFetchBytes,
+            MaxDecompressedBatchBytes = _maxDecompressedBatchBytes,
             FetchMaxWaitMs = _fetchMaxWaitMs,
             EnableFetchSessions = _enableFetchSessions,
             MaxPollRecords = _maxPollRecords,
@@ -4212,6 +4231,7 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
     private int _fetchMinBytes = 1;
     private int _fetchMaxBytes = 52428800;
     private int _maxPartitionFetchBytes = 1048576;
+    private int _maxDecompressedBatchBytes = RecordBatch.DefaultMaxDecompressedBatchBytes;
     private int _fetchMaxWaitMs = 200;
     private int _maxPollRecords = 500;
     private ShareAcknowledgementMode _acknowledgementMode = ShareAcknowledgementMode.Implicit;
@@ -4416,6 +4436,22 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxPartitionFetchBytes, 1);
         _maxPartitionFetchBytes = maxPartitionFetchBytes;
+        return this;
+    }
+
+    /// <summary>
+    /// Sets the most bytes one fetched record batch may decompress to. Default is 100 MiB.
+    /// </summary>
+    /// <remarks>
+    /// A compressed batch is decompressed whole before its records are read. This limit stops a small,
+    /// highly compressed batch from making the consumer allocate gigabytes.
+    /// </remarks>
+    /// <param name="maxDecompressedBatchBytes">The limit in bytes. Must be at least 1.</param>
+    /// <returns>The builder instance for method chaining.</returns>
+    public ShareConsumerBuilder<TKey, TValue> WithMaxDecompressedBatchBytes(int maxDecompressedBatchBytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxDecompressedBatchBytes, 1);
+        _maxDecompressedBatchBytes = maxDecompressedBatchBytes;
         return this;
     }
 
@@ -5201,6 +5237,7 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
             FetchMinBytes = _fetchMinBytes,
             FetchMaxBytes = _fetchMaxBytes,
             MaxPartitionFetchBytes = _maxPartitionFetchBytes,
+            MaxDecompressedBatchBytes = _maxDecompressedBatchBytes,
             FetchMaxWaitMs = _fetchMaxWaitMs,
             MaxPollRecords = _maxPollRecords,
             AcknowledgementMode = _acknowledgementMode,

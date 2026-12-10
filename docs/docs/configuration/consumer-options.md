@@ -97,6 +97,7 @@ Configuration is applied before the optional fluent callback, so fluent calls ca
 | `WithFetchMaxBytes(...)` | `FetchMaxBytes` | Bytes |
 | `WithFetchBufferMemory(...)` | `FetchBufferMemoryBytes` | Aggregate raw Fetch response bytes; default 100 MiB |
 | `WithMaxPartitionFetchBytes(...)` | `MaxPartitionFetchBytes` | Bytes |
+| `WithMaxDecompressedBatchBytes(...)` | `MaxDecompressedBatchBytes` | Bytes one fetched batch may decompress to; default 100 MiB |
 | `WithFetchMaxWait(...)` | `FetchMaxWaitMs` | Milliseconds |
 | `WithFetchSessions(...)` | `EnableFetchSessions` | Boolean |
 | `WithMaxPollRecords(...)` | `MaxPollRecords` | Integer |
@@ -307,6 +308,29 @@ An adaptive or oversized first-batch response larger than the limit is admitted 
 it is the sole reservation. Coordinator responses do not consume this budget. Observe current pressure through
 `dekaf.consumer.fetch_buffer.used_bytes`, `free_bytes`,
 `depleted_percent`, and `depleted_duration`.
+
+The fetch buffer counts bytes as they arrive from the broker, which are compressed when the producer
+compressed them. The consumer decompresses each compressed batch whole before reading its records, and
+counts the decompressed batches against the same budget while it holds them. A response's own bytes
+do not count against its batches: one response can always decompress up to the budget. When
+decompressed batches fill it, the consumer keeps the batches it has parsed and fetches the rest of the
+response again after the application consumes, so a consumer of highly compressed data under a tight
+budget fetches some data twice. One batch per response may go past the budget so the consumer always
+makes progress. `WithMaxDecompressedBatchBytes` bounds each batch:
+
+```csharp
+.WithMaxDecompressedBatchBytes(100 * 1024 * 1024) // Default: 100 MiB, as librdkafka
+```
+
+The records before a batch that would decompress to more are delivered first. Then the partition fails with
+a `ConsumeException` that names the batch's offsets, and the partition stays at the batch. If the application
+keeps consuming without skipping it, the consumer fetches the batch again after `RetryBackoffMs`, doubling the
+wait with each repeat up to 30 seconds; a seek, rebalance or assignment change starts it over. Raise the limit
+if a producer legitimately writes batches that large, or skip the batch with
+`consumer.Seek(exception.SkipOffset!.Value)`. Under read_committed, a batch of an aborted transaction is
+skipped instead, since its records are never delivered. The limit stops a small, highly compressed batch, written by
+mistake or by anyone who can write to the topic, from making every consumer of the topic allocate gigabytes.
+For zstd, a batch whose decoding window is larger than both the limit and 128 MiB fails the same way.
 
 ### WithQueuedMinMessages
 
@@ -662,6 +686,7 @@ For transactional reads:
 | `WithFetchMaxBytes` | 52428800 | Maximum total fetch bytes |
 | `WithFetchBufferMemory` | 104857600 | Aggregate queued and in-flight raw Fetch response limit |
 | `WithMaxPartitionFetchBytes` | 1048576 | Maximum fetch bytes per partition |
+| `WithMaxDecompressedBatchBytes` | 104857600 | Maximum decompressed size of one fetched batch |
 | `WithFetchMaxWait` | 500ms | Maximum fetch wait |
 | `WithFetchSessions` | true | Enable incremental fetch sessions |
 | `WithMaxPollRecords` | 500 | Max messages per poll |

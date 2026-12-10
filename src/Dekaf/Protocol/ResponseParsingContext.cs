@@ -1,3 +1,5 @@
+using Dekaf.Protocol.Records;
+
 namespace Dekaf.Protocol;
 
 /// <summary>
@@ -26,6 +28,10 @@ internal static class ResponseParsingContext
         public IPooledMemory? PooledMemory;
         public bool MemoryUsed;
         public bool CheckCrcs;
+        public int MaxDecompressedBatchBytes = Array.MaxLength;
+        public IDecompressedMemoryBudget? DecompressedBudget;
+        public long DecompressedBudgetAllowance;
+        public bool DecompressedBudgetExhausted;
     }
 
     /// <summary>
@@ -34,7 +40,12 @@ internal static class ResponseParsingContext
     /// Must be called before parsing a FetchResponse. Use with <c>using</c>:
     /// <code>using var scope = ResponseParsingContext.SetPooledMemory(memory);</code>
     /// </summary>
-    public static ParsingScope SetPooledMemory(IPooledMemory memory, bool checkCrcs = false)
+    public static ParsingScope SetPooledMemory(
+        IPooledMemory memory,
+        bool checkCrcs = false,
+        int maxDecompressedBatchBytes = RecordBatch.DefaultMaxDecompressedBatchBytes,
+        IDecompressedMemoryBudget? decompressedBudget = null,
+        long decompressedBudgetAllowance = 0)
     {
         ParsingContextState state = s_threadState ??= new ParsingContextState();
 
@@ -44,6 +55,10 @@ internal static class ResponseParsingContext
         state.PooledMemory = memory;
         state.MemoryUsed = false;
         state.CheckCrcs = checkCrcs;
+        state.MaxDecompressedBatchBytes = maxDecompressedBatchBytes;
+        state.DecompressedBudget = decompressedBudget;
+        state.DecompressedBudgetAllowance = decompressedBudgetAllowance;
+        state.DecompressedBudgetExhausted = false;
         return new ParsingScope();
     }
 
@@ -53,6 +68,35 @@ internal static class ResponseParsingContext
     public static bool HasPooledMemory => s_threadState?.PooledMemory is not null;
 
     public static bool CheckCrcs => s_threadState?.CheckCrcs ?? false;
+
+    /// <summary>
+    /// The most bytes one record batch may decompress to while this response is parsed.
+    /// Outside a parsing scope there is no limit.
+    /// </summary>
+    public static int MaxDecompressedBatchBytes => s_threadState?.MaxDecompressedBatchBytes ?? Array.MaxLength;
+
+    /// <summary>
+    /// The budget each decompressed batch of this response is charged to while a batch holds it, or null
+    /// outside a fetch parse.
+    /// </summary>
+    public static IDecompressedMemoryBudget? DecompressedBudget => s_threadState?.DecompressedBudget;
+
+    /// <summary>
+    /// Whether a batch of this response filled <see cref="DecompressedBudget"/>. The fetch parser then
+    /// keeps what it has parsed and leaves the response's remaining batches for a later fetch.
+    /// </summary>
+    public static bool DecompressedBudgetExhausted => s_threadState?.DecompressedBudgetExhausted ?? false;
+
+    /// <summary>The raw response's own reservation, which its decompressed batches are not measured against.</summary>
+    public static long DecompressedBudgetAllowance => s_threadState?.DecompressedBudgetAllowance ?? 0;
+
+    public static void MarkDecompressedBudgetExhausted()
+    {
+        if (s_threadState is { } state)
+        {
+            state.DecompressedBudgetExhausted = true;
+        }
+    }
 
     /// <summary>
     /// Marks the pooled memory as being used by at least one batch.
@@ -104,6 +148,10 @@ internal static class ResponseParsingContext
             state.PooledMemory = null;
             state.MemoryUsed = false;
             state.CheckCrcs = false;
+            state.MaxDecompressedBatchBytes = Array.MaxLength;
+            state.DecompressedBudget = null;
+            state.DecompressedBudgetAllowance = 0;
+            state.DecompressedBudgetExhausted = false;
         }
     }
 

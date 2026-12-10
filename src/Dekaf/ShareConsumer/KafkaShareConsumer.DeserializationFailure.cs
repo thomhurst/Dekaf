@@ -15,6 +15,12 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     private RecordDeserializationException? _deserializationFailure;
     private long _deserializationFailureReceivedTimestamp;
 
+    // A batch over the decompression limit that the parser stepped past (SkipOversizedBatch). The poll
+    // throws it once the records parsed before it are delivered.
+    private ConsumeException? _oversizedBatchFailure;
+    private TopicPartition _oversizedBatchPartition;
+    private long _oversizedBatchLastOffset;
+
     private void CaptureDeserializationFailure(
         SerializationComponent component,
         TopicInfo topicInfo,
