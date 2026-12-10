@@ -100,7 +100,8 @@ public sealed class ConsumerGroupPartitionLag
 
     /// <summary>
     /// The partition lookup error, for example <see cref="ErrorCode.UnknownTopicOrPartition"/> when
-    /// the group still has an offset for a deleted topic. When set, <see cref="EndOffset"/> and
+    /// the group still has an offset for a deleted topic, or <see cref="ErrorCode.TopicAuthorizationFailed"/>
+    /// when the caller cannot read the partition's end offset. When set, <see cref="EndOffset"/> and
     /// <see cref="Lag"/> are null.
     /// </summary>
     public ErrorCode ErrorCode

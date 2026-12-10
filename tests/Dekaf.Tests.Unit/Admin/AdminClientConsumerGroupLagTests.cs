@@ -100,6 +100,34 @@ public sealed class AdminClientConsumerGroupLagTests
     }
 
     [Test]
+    public async Task Lag_EndOffsetErrorIsReportedPerPartitionWithoutFailingTheQuery()
+    {
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
+        SetupOffsetFetch(connection, new()
+        {
+            [Group] = [(Topic, 0, 40), (Topic, 1, 20)],
+            [SecondGroup] = [(Topic, 0, 10)]
+        });
+        List<ListOffsetsRequest> listOffsets = SetupListOffsets(
+            connection,
+            new() { [0] = 100 },
+            new() { [1] = ErrorCode.TopicAuthorizationFailed });
+
+        IReadOnlyDictionary<string, ConsumerGroupLagResult> results = await ((IAdminClient)admin).ListConsumerGroupLagAsync([Group, SecondGroup]);
+
+        await Assert.That(results[Group].ErrorCode).IsEqualTo(ErrorCode.None);
+        await Assert.That(results[Group].Partitions[new(Topic, 0)].Lag).IsEqualTo(60);
+        ConsumerGroupPartitionLag denied = results[Group].Partitions[new(Topic, 1)];
+        await Assert.That(denied.ErrorCode).IsEqualTo(ErrorCode.TopicAuthorizationFailed);
+        await Assert.That(denied.CommittedOffset).IsEqualTo(20);
+        await Assert.That(denied.EndOffset).IsNull();
+        await Assert.That(denied.Lag).IsNull();
+        await Assert.That(results[SecondGroup].Partitions[new(Topic, 0)].Lag).IsEqualTo(90);
+        await Assert.That(listOffsets.Count).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task Lag_GroupAndPartitionErrorsSkipTheEndOffsetLookup()
     {
         (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
@@ -190,7 +218,10 @@ public sealed class AdminClientConsumerGroupLagTests
             }));
     }
 
-    private static List<ListOffsetsRequest> SetupListOffsets(IKafkaConnection connection, Dictionary<int, long> endOffsets)
+    private static List<ListOffsetsRequest> SetupListOffsets(
+        IKafkaConnection connection,
+        Dictionary<int, long> endOffsets,
+        Dictionary<int, ErrorCode>? partitionErrors = null)
     {
         var requests = new List<ListOffsetsRequest>();
         connection.SendAsync<ListOffsetsRequest, ListOffsetsResponse>(Arg.Any<ListOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
@@ -206,8 +237,8 @@ public sealed class AdminClientConsumerGroupLagTests
                         Partitions = topic.Partitions.Select(partition => new ListOffsetsResponsePartition
                         {
                             PartitionIndex = partition.PartitionIndex,
-                            ErrorCode = ErrorCode.None,
-                            Offset = endOffsets[partition.PartitionIndex],
+                            ErrorCode = partitionErrors?.GetValueOrDefault(partition.PartitionIndex) ?? ErrorCode.None,
+                            Offset = endOffsets.GetValueOrDefault(partition.PartitionIndex, -1),
                             LeaderEpoch = 0
                         }).ToArray()
                     }).ToArray()

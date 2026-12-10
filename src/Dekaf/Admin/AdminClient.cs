@@ -4885,6 +4885,21 @@ public sealed partial class AdminClient :
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
         var specList = specs.ToList();
 
+        (IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> offsets, _) = await ListOffsetsCoreAsync(
+            specList, opts, reportPartitionErrors: false, cancellationToken).ConfigureAwait(false);
+        return offsets;
+    }
+
+    /// <summary>
+    /// Looks up offsets for <paramref name="specList"/>. With <paramref name="reportPartitionErrors"/>, a
+    /// non-retriable partition error is returned for that partition instead of failing the whole lookup.
+    /// </summary>
+    private async ValueTask<(IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> Offsets, Dictionary<TopicPartition, ErrorCode>? Errors)> ListOffsetsCoreAsync(
+        List<TopicPartitionOffsetSpec> specList,
+        ListOffsetsOptions opts,
+        bool reportPartitionErrors,
+        CancellationToken cancellationToken)
+    {
         return await WithRetryAsync(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken, nameof(ListOffsetsAsync)).ConfigureAwait(false);
@@ -4939,6 +4954,7 @@ public sealed partial class AdminClient :
             }
 
             var result = new Dictionary<TopicPartition, ListOffsetsResultInfo>();
+            Dictionary<TopicPartition, ErrorCode>? errors = null;
 
             // Send requests to each leader
             foreach ((int leaderId, ListOffsetsLeaderRequest? leaderRequest) in requestsByLeader)
@@ -4979,6 +4995,13 @@ public sealed partial class AdminClient :
 
                         if (partition.ErrorCode != Protocol.ErrorCode.None)
                         {
+                            if (reportPartitionErrors && !partition.ErrorCode.IsRetriable())
+                            {
+                                errors ??= [];
+                                errors[tp] = partition.ErrorCode;
+                                continue;
+                            }
+
                             throw new KafkaException(partition.ErrorCode,
                                 $"ListOffsets failed for {tp.Topic}-{tp.Partition}: {partition.ErrorCode}");
                         }
@@ -4993,7 +5016,7 @@ public sealed partial class AdminClient :
                 }
             }
 
-            return (IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo>)result;
+            return ((IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo>)result, errors);
         }, cancellationToken, OperationTimeoutBudget(opts.TimeoutMs)).ConfigureAwait(false);
     }
 

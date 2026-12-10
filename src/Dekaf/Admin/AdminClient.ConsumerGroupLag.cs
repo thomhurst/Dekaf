@@ -97,10 +97,21 @@ public sealed partial class AdminClient : IConsumerGroupLagAdminClient
 
             if (specs.Count != 0)
             {
-                endOffsets = await ListOffsetsAsync(
+                // A partition the caller cannot read (TopicAuthorizationFailed, for example) is reported on
+                // that partition so it does not hide the lag of every other partition and group.
+                (endOffsets, Dictionary<TopicPartition, ErrorCode>? endOffsetErrors) = await ListOffsetsCoreAsync(
                     specs,
                     new ListOffsetsOptions { IsolationLevel = options.IsolationLevel, TimeoutMs = options.TimeoutMs },
+                    reportPartitionErrors: true,
                     cancellationToken).ConfigureAwait(false);
+                if (endOffsetErrors is not null)
+                {
+                    partitionErrors ??= [];
+                    foreach ((TopicPartition partition, ErrorCode error) in endOffsetErrors)
+                    {
+                        partitionErrors[partition] = error;
+                    }
+                }
             }
         }
 
