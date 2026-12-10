@@ -2425,7 +2425,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     // value is a backoff the hold must not end. Deliveries counts the errors delivered for the batch at
     // BatchOffset, and doubles the wait after each one. ClearFetchBackoffs, which runs whenever fetch
     // buffers are cleared (seeks, rebalances, assignment changes), removes the entry and so restarts the
-    // count; so does a hold for another batch.
+    // count; so does a hold for another batch. RewindToUndecodableBatch, which returns to the batch that
+    // failed, keeps that batch's count.
     private readonly Dictionary<TopicPartition, OversizedBatchHold> _oversizedBatchHolds = [];
 
     private struct OversizedBatchHold
@@ -8959,7 +8960,24 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             // comes after it. Only the fetches are invalidated: nothing of this fetch has been delivered.
             int epoch = Interlocked.Increment(ref _fetchBufferEpoch);
             _minimumFetchBufferEpochsByPartition[partition] = epoch;
-            ClearFetchBackoffs(partitions);
+
+            // The rewind returns to the batch that failed, so it keeps that batch's delivery count: an
+            // application that catches each error and polls on without seeking still waits longer each time.
+            lock (_partitionCacheLock)
+            {
+                bool sameBatch = _oversizedBatchHolds.TryGetValue(partition, out OversizedBatchHold hold)
+                    && hold.BatchOffset == batchOffset;
+                ClearFetchBackoffs(partitions);
+                if (sameBatch)
+                {
+                    _oversizedBatchHolds[partition] = new OversizedBatchHold
+                    {
+                        BatchOffset = batchOffset,
+                        Deliveries = hold.Deliveries
+                    };
+                }
+            }
+
             SetFetchPosition(partition, batchOffset);
             _eofEmitted.TryRemove(partition, out _);
             errorItem = CreateOversizedBatchError(partition, epoch, batchOffset, error);

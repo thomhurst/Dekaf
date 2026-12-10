@@ -810,8 +810,10 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
                 LastOffsetDelta,
                 out writtenLength);
         }
-        catch (Exception ex) when (ex is not DecompressedBatchTooLargeException)
+        catch (Exception ex) when (ex is not (DecompressedBatchTooLargeException or OutOfMemoryException or OperationCanceledException))
         {
+            // A failed pool rent or a cancellation says nothing about the batch: it propagates, and the
+            // consumer rewinds to the fetch and reads it again instead of reporting the batch undecodable.
             DekafMetrics.BatchParseErrors.Add(1);
             throw new MalformedProtocolDataException(
                 $"Failed to decompress the record batch at base offset {BaseOffset}", ex);
@@ -822,7 +824,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         _pooledRecordData = pooledArray;
         _recordDataPool = null;
 
-        // A full budget does not stop this batch: its records are being read now. The charge holds back the
+        // A full budget does not stop this batch: delivery has reached its fetch. The charge holds back the
         // consumer's next fetch responses until the application has consumed enough to release it.
         if (_deferredBudget is { } budget)
         {

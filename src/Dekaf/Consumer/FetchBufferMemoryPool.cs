@@ -137,9 +137,10 @@ internal sealed class FetchBufferMemoryPool : IResponseMemoryPool, IDecompressed
     }
 
     /// <summary>
-    /// Counts a batch the consumer decompresses as it reaches it. It never waits: the application is
-    /// reading the batch, so it must be kept for the consumer to make progress. A full budget holds back
-    /// the next responses until the application consumes. One atomic add per compressed batch.
+    /// Counts a batch the consumer decompresses when delivery reaches its fetch, before the fetch's records
+    /// are delivered. It never waits: the batch must be kept for the consumer to make progress. A full
+    /// budget holds back the next responses until the application consumes. One atomic add per compressed
+    /// batch.
     /// </summary>
     public void Charge(long bytes)
     {

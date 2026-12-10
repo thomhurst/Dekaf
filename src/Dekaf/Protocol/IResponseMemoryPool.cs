@@ -22,8 +22,9 @@ internal interface IResponseMemoryReservation : IDisposable;
 internal interface IDecompressedMemoryBudget
 {
     /// <summary>
-    /// Counts <paramref name="bytes"/> against the budget, even past its limit: the batch is already
-    /// being read. Every charge is released with <see cref="Release"/>.
+    /// Counts <paramref name="bytes"/> against the budget, even past its limit: delivery has reached the
+    /// batch's fetch, which is decompressed before any of its records is delivered. Every charge is
+    /// released with <see cref="Release"/>.
     /// </summary>
     /// <param name="bytes">The decompressed batch's buffer size.</param>
     void Charge(long bytes);

@@ -504,6 +504,63 @@ public sealed class ConsumerFetchPartitionErrorTests
     }
 
     [Test]
+    public async Task UndecodableBatch_FoundAgainEachTimeItsFetchIsDelivered_DoublesTheWait()
+    {
+        using var harness = new Harness(ErrorCode.TopicAuthorizationFailed);
+        await using MetadataManager metadataManager = harness.CreateMetadataManager();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer(metadataManager, retryBackoffMs: 5_000);
+        CompressionCodecRegistry codecs = DecompressedBatchLimitTests.CreateRegistry();
+        byte[] good = DecompressedBatchLimitTests.CreateBatch(
+            DecompressedBatchLimitTests.Compress(codecs, CompressionType.Gzip, DecompressedBatchLimitTests.ValidRecord),
+            CompressionType.Gzip,
+            baseOffset: 30,
+            lastOffsetDelta: 11);
+        byte[] oversized = DecompressedBatchLimitTests.CreateBatch(
+            DecompressedBatchLimitTests.Compress(codecs, CompressionType.Gzip, new byte[16 * 1024 * 1024]),
+            CompressionType.Gzip,
+            baseOffset: 42,
+            lastOffsetDelta: 9);
+        byte[] otherPartition = DecompressedBatchLimitTests.CreateBatch(DecompressedBatchLimitTests.ValidRecord, CompressionType.None, baseOffset: 0);
+        byte[] response = DecompressedBatchLimitTests.CreateFetchResponse([.. good, .. oversized], otherPartition);
+        using var pool = new FetchBufferMemoryPool(256L * 1024 * 1024);
+
+        Type type = typeof(KafkaConsumer<string, string>);
+        var pendingFetches = (Queue<PendingFetchData>)type
+            .GetField("_pendingFetches", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(consumer)!;
+        MethodInfo enqueue = type.GetMethod("EnqueuePendingFetch", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        MethodInfo parse = type.GetMethod(
+            "EagerParsePendingOrRemove",
+            BindingFlags.NonPublic | BindingFlags.Instance,
+            [typeof(PendingFetchData)])!;
+
+        // An application that catches each error and polls on without seeking fetches the same batch again, and
+        // finds it undecodable again only once delivery reaches it: each repeat still waits twice as long.
+        long[] expected = [5_000, 10_000, 20_000];
+        foreach (long expectedMs in expected)
+        {
+            await Assert.That(pool.TryReserve(response.Length)).IsTrue();
+            PendingFetchData head = DecompressedBatchLimitTests.CreatePendingFetch(pool, response, 30, Topic);
+            enqueue.Invoke(consumer, [head]);
+            GetFetchPositions(consumer)[s_partition0] = 52;
+            parse.Invoke(consumer, [head]);
+            pendingFetches.Dequeue().Dispose();
+
+            try
+            {
+                parse.Invoke(consumer, [pendingFetches.Peek()]);
+            }
+            catch (TargetInvocationException ex) when (ex.InnerException is ConsumeException)
+            {
+            }
+
+            long after = Stopwatch.GetTimestamp();
+            long waitMs = (GetFetchBackoffs(consumer)[s_partition0] - after) * 1000 / Stopwatch.Frequency;
+            await Assert.That(pendingFetches.Count).IsEqualTo(0);
+            await Assert.That(waitMs).IsBetween(expectedMs - 1_000, expectedMs);
+        }
+    }
+
+    [Test]
     public async Task OversizedBatchError_DeliveredAfterAnotherBackoff_LeavesThatBackoff()
     {
         using var harness = new Harness(ErrorCode.TopicAuthorizationFailed);
