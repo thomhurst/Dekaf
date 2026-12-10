@@ -17,9 +17,10 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 /// Every entry here is unanswered, so each call measures the per-entry scan cost alone, without the
 /// response handling that follows a claim. <see cref="WakeOnResponseCompletion"/> measures the
 /// wake-up each completed response raises for the loop, and drains the event it publishes as the
-/// loop would. The send loop is stopped in setup, so the measured thread owns the pending lists and
-/// the event channel. The private members are bound once through reflection, so the fixture
-/// compiles against revisions that do not expose them.
+/// loop would. The send loop is stopped in setup, so the measured thread owns the pending lists, and
+/// the sender gets a fresh open event channel, because the stopped loop completed its own. The
+/// private members are bound once through reflection, so the fixture compiles against revisions
+/// that do not expose them.
 /// </summary>
 [MemoryDiagnoser]
 [SimpleJob(RunStrategy.Throughput, launchCount: 1, warmupCount: 3, iterationCount: 5)]
@@ -115,9 +116,21 @@ public class BrokerSenderResponseScanBenchmarks
         _responseCompletionCallback = (Action)senderType
             .GetField("_responseCompletionCallback", Instance)!
             .GetValue(_sender)!;
-        _events = ((Channel<BrokerSender.SendLoopEvent>)senderType
-            .GetField("_eventChannel", Instance)!
-            .GetValue(_sender)!).Reader;
+
+        // The stopped loop completed its event channel on exit, so the callback's write would be
+        // rejected. Give the sender an open channel, as a running loop has, and check that one
+        // callback publishes one readable event.
+        var events = Channel.CreateUnbounded<BrokerSender.SendLoopEvent>(new UnboundedChannelOptions
+        {
+            SingleReader = true,
+            SingleWriter = false,
+        });
+        senderType.GetField("_eventChannel", Instance)!.SetValue(_sender, events);
+        _events = events.Reader;
+        if (!WakeOnResponseCompletion() || _events.TryRead(out _))
+        {
+            throw new InvalidOperationException("A response completion must publish exactly one event.");
+        }
     }
 
     [Benchmark]
@@ -136,7 +149,12 @@ public class BrokerSenderResponseScanBenchmarks
     public bool WakeOnResponseCompletion()
     {
         _responseCompletionCallback();
-        return _events.TryRead(out _);
+        if (!_events.TryRead(out _))
+        {
+            throw new InvalidOperationException("A response completion must publish an event.");
+        }
+
+        return true;
     }
 
     [GlobalCleanup]
