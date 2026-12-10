@@ -60,6 +60,7 @@ internal static partial class Program
         using Dekaf.Extensions.DependencyInjection;
         using Dekaf.Extensions.Hosting;
         using Dekaf.OpenTelemetry;
+        using Dekaf.Mirroring;
         using Dekaf.Networking;
         using Dekaf.Outbox;
         using Dekaf.Outbox.EntityFrameworkCore;

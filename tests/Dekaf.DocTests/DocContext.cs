@@ -7,6 +7,7 @@ using Dekaf.Admin;
 using Dekaf.Consumer;
 using Dekaf.Consumer.DeadLetter;
 using Dekaf.Extensions.Hosting;
+using Dekaf.Mirroring;
 using Dekaf.Outbox;
 using Dekaf.Producer;
 using Dekaf.SchemaRegistry;
@@ -39,6 +40,9 @@ public static class DocContext
     public static readonly IKafkaConsumer<string, string> consumer = null!;
     public static readonly IKafkaShareConsumer<string, string> shareConsumer = null!;
     public static readonly IAdminClient admin = null!;
+    public static readonly KafkaClient target = null!;
+    public static readonly IMirrorClient mirror = null!;
+    public static readonly IReadOnlyDictionary<TopicPartition, TopicPartitionOffset> remoteOffsets = new Dictionary<TopicPartition, TopicPartitionOffset>();
     public static readonly Dekaf.Streams.IStreamsGroupMember member = null!;
     public static readonly IReadOnlyList<Dekaf.Streams.StreamsGroupSubtopology> subtopologies = [];
     public static readonly IReadOnlyList<StreamsGroupTopologyDescriptionSubtopology> describedSubtopologies = [];
