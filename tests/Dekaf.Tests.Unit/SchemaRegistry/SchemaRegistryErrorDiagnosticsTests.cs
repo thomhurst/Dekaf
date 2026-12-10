@@ -79,6 +79,74 @@ public sealed class SchemaRegistryErrorDiagnosticsTests
     }
 
     [Test]
+    public async Task RegistryErrorWithByteOrderMark_KeepsRegistryCode()
+    {
+        using SchemaRegistryClient client = NewClient(
+            HttpStatusCode.NotFound,
+            "\uFEFF{\"error_code\":40403,\"message\":\"Schema 7 not found\"}",
+            "application/json");
+
+        SchemaRegistryException? exception =
+            await Assert.ThrowsAsync<SchemaRegistryException>(() => client.GetSchemaAsync(7));
+
+        await Assert.That(exception!.ErrorCode).IsEqualTo(40403);
+        await Assert.That(exception.Message).IsEqualTo("Schema 7 not found");
+    }
+
+    [Test]
+    public async Task IsCompatibleAsync_MissingSubjectWithByteOrderMark_ReturnsTrue()
+    {
+        using SchemaRegistryClient client = NewClient(
+            HttpStatusCode.NotFound,
+            "\uFEFF{\"error_code\":40401,\"message\":\"Subject not found\"}",
+            "application/json");
+
+        bool compatible = await client.IsCompatibleAsync("orders-value", new Schema { SchemaString = "{}" });
+
+        await Assert.That(compatible).IsTrue();
+    }
+
+    [Test]
+    [Arguments("not json", "invalid compatibility response")]
+    [Arguments("null", "null compatibility response")]
+    public async Task IsCompatibleAsync_UnreadableResponse_ExposesHttpStatus(string body, string expected)
+    {
+        using SchemaRegistryClient client = NewClient(HttpStatusCode.OK, body, "application/json");
+
+        SchemaRegistryException? exception = await Assert.ThrowsAsync<SchemaRegistryException>(() =>
+            client.IsCompatibleAsync("orders-value", new Schema { SchemaString = "{}" }));
+
+        await Assert.That(exception!.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(exception.Message).Contains(expected);
+    }
+
+    [Test]
+    public async Task GetCompatibilityAsync_UnknownLevel_ExposesHttpStatus()
+    {
+        using SchemaRegistryClient client = NewClient(
+            HttpStatusCode.OK, """{"compatibilityLevel":"SIDEWAYS"}""", "application/json");
+
+        SchemaRegistryException? exception =
+            await Assert.ThrowsAsync<SchemaRegistryException>(() => client.GetCompatibilityAsync());
+
+        await Assert.That(exception!.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(exception.Message).Contains("unknown compatibility level 'SIDEWAYS'");
+    }
+
+    [Test]
+    public async Task InvalidSchemaGuid_ExposesHttpStatus()
+    {
+        using SchemaRegistryClient client = NewClient(
+            HttpStatusCode.OK, """{"id":42,"guid":"not-a-guid"}""", "application/json");
+
+        SchemaRegistryException? exception = await Assert.ThrowsAsync<SchemaRegistryException>(() =>
+            client.RegisterSchemaAsync("orders-value", new Schema { SchemaString = "{}" }));
+
+        await Assert.That(exception!.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(exception.Message).Contains("invalid schema GUID");
+    }
+
+    [Test]
     public async Task JsonWithoutRegistryMessage_MessageQuotesBody()
     {
         const string Body = """{"error":"upstream unavailable"}""";

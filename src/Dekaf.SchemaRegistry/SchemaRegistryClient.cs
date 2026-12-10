@@ -659,7 +659,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             SchemaRegistryJsonContext.Default.RegisterSchemaResponse, cancellationToken).ConfigureAwait(false);
 
         int id = result!.Id;
-        Guid? schemaGuid = ParseSchemaGuid(result.Guid);
+        Guid? schemaGuid = ParseSchemaGuid(result.Guid, response.StatusCode);
 
         CacheSchema(
             id,
@@ -864,7 +864,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         }
 
         Schema schema = CreateSchema(result);
-        Guid? schemaGuid = ParseSchemaGuid(result.Guid);
+        Guid? schemaGuid = ParseSchemaGuid(result.Guid, response.StatusCode);
 
         if (format is null)
         {
@@ -925,7 +925,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         }
 
         Schema registeredSchema = CreateSchema(result);
-        Guid? schemaGuid = ParseSchemaGuid(result.Guid);
+        Guid? schemaGuid = ParseSchemaGuid(result.Guid, response.StatusCode);
         CacheSchema(
             result.Id,
             ignoreDeletedSchemas ? subject : null,
@@ -996,7 +996,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         }
 
         Schema registeredSchema = CreateSchema(result);
-        Guid? schemaGuid = ParseSchemaGuid(result.Guid);
+        Guid? schemaGuid = ParseSchemaGuid(result.Guid, response.StatusCode);
         CacheSchema(
             result.Id,
             subject,
@@ -1110,7 +1110,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         _schemaByGuidCache.Clear();
     }
 
-    private static Guid? ParseSchemaGuid(string? guid)
+    private static Guid? ParseSchemaGuid(string? guid, HttpStatusCode statusCode)
     {
         if (guid is null)
         {
@@ -1122,7 +1122,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             return parsedGuid;
         }
 
-        throw new SchemaRegistryException(0, "Schema Registry returned an invalid schema GUID.");
+        throw SchemaRegistryException.ForResponse(statusCode, "Schema Registry returned an invalid schema GUID.");
     }
 
     public async Task<IReadOnlyList<string>> GetAllSubjectsAsync(CancellationToken cancellationToken = default)
@@ -1190,12 +1190,14 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         }
         catch (JsonException exception)
         {
-            throw new SchemaRegistryException(0, "Schema Registry returned an invalid compatibility response.", exception);
+            throw SchemaRegistryException.ForResponse(
+                response.StatusCode, "Schema Registry returned an invalid compatibility response.", exception);
         }
 
         if (result is null)
         {
-            throw new SchemaRegistryException(0, "Schema Registry returned a null compatibility response.");
+            throw SchemaRegistryException.ForResponse(
+                response.StatusCode, "Schema Registry returned a null compatibility response.");
         }
 
         return result.IsCompatible;
@@ -1213,7 +1215,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         GetCompatibilityResponse? result = await response.Content.ReadFromJsonAsync<GetCompatibilityResponse>(
             SchemaRegistryJsonContext.Default.GetCompatibilityResponse,
             cancellationToken).ConfigureAwait(false);
-        return ParseCompatibilityLevel(result?.CompatibilityLevel);
+        return ParseCompatibilityLevel(result?.CompatibilityLevel, response.StatusCode);
     }
 
     public async Task<SchemaCompatibilityLevel> UpdateCompatibilityAsync(
@@ -1237,7 +1239,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         UpdateCompatibilityResponse? result = await response.Content.ReadFromJsonAsync<UpdateCompatibilityResponse>(
             SchemaRegistryJsonContext.Default.UpdateCompatibilityResponse,
             cancellationToken).ConfigureAwait(false);
-        return ParseCompatibilityLevel(result?.Compatibility);
+        return ParseCompatibilityLevel(result?.Compatibility, response.StatusCode);
     }
 
     public async Task<IReadOnlyList<int>> DeleteSubjectAsync(string subject, bool permanent = false, CancellationToken cancellationToken = default)
@@ -1379,7 +1381,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         };
     }
 
-    private static SchemaCompatibilityLevel ParseCompatibilityLevel(string? compatibility)
+    private static SchemaCompatibilityLevel ParseCompatibilityLevel(string? compatibility, HttpStatusCode statusCode)
     {
         return compatibility switch
         {
@@ -1390,8 +1392,8 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             "FORWARD_TRANSITIVE" => SchemaCompatibilityLevel.ForwardTransitive,
             "FULL" => SchemaCompatibilityLevel.Full,
             "FULL_TRANSITIVE" => SchemaCompatibilityLevel.FullTransitive,
-            _ => throw new SchemaRegistryException(
-                0,
+            _ => throw SchemaRegistryException.ForResponse(
+                statusCode,
                 $"Schema Registry returned unknown compatibility level '{compatibility ?? "<null>"}'.")
         };
     }
@@ -2163,7 +2165,9 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
                 }
 
                 Encoding encoding = GetContentEncoding(response.Content) ?? Encoding.UTF8;
-                return encoding.GetString(buffer, 0, length);
+                string body = encoding.GetString(buffer, 0, length);
+                // Decoding keeps a byte order mark, which the JSON parser rejects: a registry error would lose its code.
+                return body.StartsWith('\uFEFF') ? body[1..] : body;
             }
         }
         catch (Exception exception) when (exception is HttpRequestException or IOException)
