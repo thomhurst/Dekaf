@@ -48,7 +48,7 @@ await using IKafkaConsumer<string, string> consumer = await target
 consumer.Subscribe("us-west.orders");
 ```
 
-Partitions that have no checkpoint are absent from the result, and `AlterConsumerGroupOffsetsAsync` leaves their target-cluster commits unchanged. The consumer resumes such a partition from its existing commit on the target cluster, and uses its `AutoOffsetReset` policy only when the partition has no commit there. Check partitions missing from the result for existing commits (`ListConsumerGroupOffsetsAsync`), and reset any that are stale.
+Partitions that have no checkpoint are absent from the result, and `AlterConsumerGroupOffsetsAsync` leaves their target-cluster commits unchanged. The consumer resumes such a partition from its existing commit on the target cluster, and uses its `AutoOffsetReset` policy only when the partition has no valid commit there (none, or one outside the partition's current offset range). Check partitions missing from the result for existing commits (`ListConsumerGroupOffsetsAsync`), and reset any that are stale.
 
 To resume without a consumer group, seek instead of committing:
 
