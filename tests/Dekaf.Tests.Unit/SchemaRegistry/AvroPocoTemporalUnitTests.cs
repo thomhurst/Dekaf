@@ -17,6 +17,12 @@ public sealed class AvroPocoTemporalUnitTests
     // An instant after the Unix epoch with precision below one microsecond.
     private const long InstantTicks = 17_554_340_967_891_234L;
 
+    // DateTime.MaxValue and DateTime.MinValue as ticks since the Unix epoch.
+    private const long MaxDateTimeTicks = 3_155_378_975_999_999_999L - 621_355_968_000_000_000L;
+    private const long MinDateTimeTicks = -621_355_968_000_000_000L;
+
+    private const string DateType = "{\"type\":\"int\",\"logicalType\":\"date\"}";
+
     private static readonly DateTime s_instant = DateTime.UnixEpoch.AddTicks(InstantTicks);
 
     [Test]
@@ -136,6 +142,68 @@ public sealed class AvroPocoTemporalUnitTests
                 nameof(PocoTemporalUnitTimeMicros), "{\"type\":\"int\",\"logicalType\":\"time-millis\"}", milliseconds))
             .Throws<InvalidDataException>()
             .WithMessageContaining("time-millis");
+    }
+
+    [Test]
+    [Arguments("timestamp-millis", long.MaxValue)]
+    [Arguments("timestamp-millis", long.MinValue)]
+    [Arguments("timestamp-millis", MaxDateTimeTicks / 10_000 + 1)]
+    [Arguments("timestamp-millis", MinDateTimeTicks / 10_000 - 1)]
+    [Arguments("timestamp-micros", long.MaxValue)]
+    [Arguments("timestamp-micros", long.MinValue)]
+    [Arguments("timestamp-micros", MaxDateTimeTicks / 10 + 1)]
+    [Arguments("timestamp-micros", MinDateTimeTicks / 10 - 1)]
+    public async Task Timestamp_RejectsValueOutsideDateTimeRange(string writerLogicalType, long writerValue)
+    {
+        string fieldType = LongLogical(writerLogicalType);
+        string localFieldType = LongLogical("local-" + writerLogicalType);
+
+        await AssertTimestampOutOfRange(() => DeserializeAsync<PocoTemporalUnitMicros, PocoTemporalUnitMicros.AvroCodec>(
+            nameof(PocoTemporalUnitMicros), fieldType, writerValue));
+        await AssertTimestampOutOfRange(() => DeserializeAsync<PocoTemporalUnitOffsetMillis, PocoTemporalUnitOffsetMillis.AvroCodec>(
+            nameof(PocoTemporalUnitOffsetMillis), fieldType, writerValue));
+        await AssertTimestampOutOfRange(() => DeserializeAsync<PocoTemporalUnitLocalMicros, PocoTemporalUnitLocalMicros.AvroCodec>(
+            nameof(PocoTemporalUnitLocalMicros), localFieldType, writerValue));
+    }
+
+    [Test]
+    [Arguments("timestamp-millis", MaxDateTimeTicks / 10_000, MaxDateTimeTicks / 10_000 * 10_000)]
+    [Arguments("timestamp-millis", MinDateTimeTicks / 10_000, MinDateTimeTicks)]
+    [Arguments("timestamp-micros", MaxDateTimeTicks / 10, MaxDateTimeTicks / 10 * 10)]
+    [Arguments("timestamp-micros", MinDateTimeTicks / 10, MinDateTimeTicks)]
+    [Arguments("timestamp-nanos", long.MaxValue, long.MaxValue / 100)]
+    [Arguments("timestamp-nanos", long.MinValue, long.MinValue / 100 - 1)]
+    public async Task Timestamp_ReadsValuesAtTheDateTimeRangeLimits(string writerLogicalType, long writerValue, long expectedTicks)
+    {
+        PocoTemporalUnitMicros actual = await DeserializeAsync<PocoTemporalUnitMicros, PocoTemporalUnitMicros.AvroCodec>(
+            nameof(PocoTemporalUnitMicros), LongLogical(writerLogicalType), writerValue);
+
+        await Assert.That(actual.Value.Ticks).IsEqualTo(DateTime.UnixEpoch.Ticks + expectedTicks);
+    }
+
+    [Test]
+    [Arguments(int.MaxValue)]
+    [Arguments(int.MinValue)]
+    [Arguments(2_932_897)]
+    [Arguments(-719_163)]
+    public async Task Date_RejectsValueOutsideDateOnlyRange(long days)
+    {
+        await Assert.That(() => DeserializeAsync<PocoTemporalUnitDate, PocoTemporalUnitDate.AvroCodec>(
+                nameof(PocoTemporalUnitDate), DateType, days))
+            .ThrowsExactly<InvalidDataException>()
+            .WithMessageContaining("date value is outside the range of DateOnly");
+    }
+
+    [Test]
+    [Arguments(0L, 1970, 1, 1)]
+    [Arguments(2_932_896L, 9999, 12, 31)]
+    [Arguments(-719_162L, 1, 1, 1)]
+    public async Task Date_ReadsDaysSinceTheUnixEpoch(long days, int year, int month, int day)
+    {
+        PocoTemporalUnitDate actual = await DeserializeAsync<PocoTemporalUnitDate, PocoTemporalUnitDate.AvroCodec>(
+            nameof(PocoTemporalUnitDate), DateType, days);
+
+        await Assert.That(actual.Value).IsEqualTo(new DateOnly(year, month, day));
     }
 
     [Test]
@@ -262,6 +330,13 @@ public sealed class AvroPocoTemporalUnitTests
         await Assert.That(poco.Value).IsEqualTo(expected);
     }
 
+    private static async Task AssertTimestampOutOfRange(Func<Task> read)
+    {
+        await Assert.That(read)
+            .ThrowsExactly<InvalidDataException>()
+            .WithMessageContaining("timestamp value is outside the range of DateTime");
+    }
+
     private static string LongLogical(string logicalType)
     {
         return logicalType.StartsWith("time-millis", StringComparison.Ordinal)
@@ -370,6 +445,15 @@ internal sealed partial class PocoTemporalUnitTimeMillis
 internal sealed partial class PocoTemporalUnitTimeMicros
 {
     public TimeSpan Value
+    {
+        get; init;
+    }
+}
+
+[AvroRecord(Name = "PocoTemporalUnitDate", Namespace = "Dekaf.Tests")]
+internal sealed partial class PocoTemporalUnitDate
+{
+    public DateOnly Value
     {
         get; init;
     }
