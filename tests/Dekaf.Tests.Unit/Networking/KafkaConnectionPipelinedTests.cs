@@ -302,9 +302,13 @@ public sealed class KafkaConnectionPipelinedTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task ReceiveLoop_ReceiveTimeout_LogsOnceAtWarning(bool responseMemoryAdmissionsEnabled)
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task ReceiveLoop_ReceiveTimeout_LogsOnceAtWarning(
+        bool responseMemoryAdmissionsEnabled,
+        bool hasReceivedResponse)
     {
         var logger = new CapturingLogger<KafkaConnection>();
         var connection = new KafkaConnection(
@@ -322,6 +326,10 @@ public sealed class KafkaConnectionPipelinedTests
         using ResponseFrameReader frameReader = CreateFrameReader(stream);
         using var receiveCts = new CancellationTokenSource();
         SetPrivateField(connection, "_frameReader", frameReader);
+
+        // Before the first response the receive loop's generic handler logs at Debug, after it
+        // at Error; the timeout must be logged once in both states.
+        SetPrivateField(connection, "_hasReceivedResponse", hasReceivedResponse);
 
         await ReservePendingRequestSlotAsync(connection);
         var request = new PooledPendingRequest();

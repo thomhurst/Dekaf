@@ -1533,22 +1533,40 @@ public sealed partial class KafkaConnectionTests
     }
 
     [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task WriteTimeout_AbandonedWriteCompletes_LateResponseIsNotLoggedAsUnknown(bool callerOwnsTimeout)
+    [Arguments(AbandonedWriteReason.CallerOwnedTimeout)]
+    [Arguments(AbandonedWriteReason.Cancellation)]
+    [Arguments(AbandonedWriteReason.RequestTimeout)]
+    public async Task WriteTimeout_AbandonedWriteCompletes_LateResponseIsNotLoggedAsUnknown(AbandonedWriteReason reason)
     {
         var logger = new CapturingLogger<KafkaConnection>();
-        await using var connection = new KafkaConnection("localhost", 9092, logger: logger);
+        await using var connection = new KafkaConnection(
+            "localhost",
+            9092,
+            clientId: null,
+            options: new ConnectionOptions { RequestTimeout = TimeSpan.FromMilliseconds(50) },
+            logger: logger,
+            responseBufferPool: ResponseBufferPool.Default,
+            // Wait for the abandoned write itself, so the grace period cannot expire and abort
+            // the connection before the test completes the write.
+            waitForAbandonedWriteAsync: static (writeTask, _) => writeTask);
         var stream = new PendingWriteStream();
         SetPrivateField(connection, "_stream", stream);
 
         (Task writeTask, _) = await StartFrameWriteAsync(connection);
         using var cts = new CancellationTokenSource();
-        cts.Cancel();
+        if (reason != AbandonedWriteReason.RequestTimeout)
+        {
+            cts.Cancel();
+        }
 
-        // The caller gives up while its frame is still being written (correlation id 1).
+        // The caller gives up while its frame is still being written (correlation id 1). With
+        // RequestTimeout the token stays live and the connection's own write timeout elapses.
         await Assert.That(async () =>
-                await InvokeAwaitFrameWriteAsync(connection, writeTask, callerOwnsTimeout, cts.Token))
+                await InvokeAwaitFrameWriteAsync(
+                    connection,
+                    writeTask,
+                    callerOwnsTimeout: reason == AbandonedWriteReason.CallerOwnedTimeout,
+                    cts.Token))
             .ThrowsException();
 
         // The frame still reaches the broker, which answers it after the caller is gone.
@@ -1561,6 +1579,13 @@ public sealed partial class KafkaConnectionTests
             entry.Message.Contains("late response for cancelled/timed-out correlation ID 1", StringComparison.Ordinal))).IsTrue();
         await Assert.That(logger.Entries.Any(static entry =>
             entry.Message.Contains("unknown correlation ID", StringComparison.Ordinal))).IsFalse();
+    }
+
+    public enum AbandonedWriteReason
+    {
+        CallerOwnedTimeout,
+        Cancellation,
+        RequestTimeout,
     }
 
     [Test]
