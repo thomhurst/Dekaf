@@ -297,12 +297,13 @@ public sealed class DecompressedBatchLimitTests
 
         long usedAfterPartition = pool.UsedBytes;
         bool secondStillCompressed = second.Records![0].HasDeferredRecordData;
+        Exception? firstParseError = first.RecordParseError;
         DisposeRecords(parsed);
         long usedAfterRecords = pool.UsedBytes;
         parsed.ReturnToPool();
 
         // Whatever the budget, every batch is kept: none is left for a later fetch.
-        await Assert.That(first.RecordParseError).IsNull();
+        await Assert.That(firstParseError).IsNull();
         await Assert.That(firstBatches).IsEqualTo(3);
         await Assert.That(secondBatches).IsEqualTo(1);
 

@@ -8958,6 +8958,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             // Under the seek lock, as in RewindAfterDeliveryFailure: a seek either replaces this position or
             // comes after it. Only the fetches are invalidated: nothing of this fetch has been delivered.
+            // The position is set before the epoch moves, as in SeekLocked: prefetch reads the epoch and then
+            // the position without this lock, so a fetch that sees the new epoch must see the batch's offset.
+            SetFetchPosition(partition, batchOffset);
             int epoch = Interlocked.Increment(ref _fetchBufferEpoch);
             _minimumFetchBufferEpochsByPartition[partition] = epoch;
 
@@ -8978,12 +8981,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 }
             }
 
-            SetFetchPosition(partition, batchOffset);
             _eofEmitted.TryRemove(partition, out _);
             errorItem = CreateOversizedBatchError(partition, epoch, batchOffset, error);
+
+            // Inside the lock, as the clear in RewindAfterDeliveryFailure: a response published for the new
+            // epoch waits for the drain, so the drain cannot dispose it after it moved the fetch position.
+            RemoveQueuedFetchesForPartitions(partitions, stagePendingClear: false, keep: pending);
         }
 
-        RemoveQueuedFetchesForPartitions(partitions, stagePendingClear: false, keep: pending);
         if (errorItem is not null)
         {
             EnqueuePendingFetch(errorItem);
@@ -10544,9 +10549,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             // Preserve the successfully processed prefix before disposing this fetch.
             FlushConsumedPositions(pending);
+            // Before the clear moves the epoch, as in SeekLocked.
+            SetFetchPosition(partition, failedOffset);
             ClearFetchBufferForRewindLocked([partition]);
             _positions[partition] = failedOffset;
-            SetFetchPosition(partition, failedOffset);
             _eofEmitted.TryRemove(partition, out _);
         }
     }
