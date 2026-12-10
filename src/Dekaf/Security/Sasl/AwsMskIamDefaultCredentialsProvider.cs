@@ -290,7 +290,7 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
             RequiredElement(credentials, "AccessKeyId"),
             RequiredElement(credentials, "SecretAccessKey"),
             RequiredElement(credentials, "SessionToken"),
-            DateTimeOffset.Parse(RequiredElement(credentials, "Expiration"), null, System.Globalization.DateTimeStyles.AssumeUniversal));
+            DateTimeOffset.Parse(RequiredElement(credentials, "Expiration"), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal));
     }
 
     // STS reports throttling and an unreachable identity provider as HTTP 400, like permanent errors.
@@ -595,7 +595,7 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
 
     private static DateTimeOffset? TryParseExpiration(string? value)
     {
-        return DateTimeOffset.TryParse(value, null, System.Globalization.DateTimeStyles.AssumeUniversal, out DateTimeOffset expiration)
+        return DateTimeOffset.TryParse(value, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out DateTimeOffset expiration)
             ? expiration
             : null;
     }

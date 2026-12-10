@@ -1,3 +1,4 @@
+using System.Globalization;
 using Dekaf.Admin;
 using Dekaf.Diagnostics;
 using Dekaf.Errors;
@@ -448,6 +449,62 @@ public sealed class AdminClientControllerBootstrapTests
             .Throws<ArgumentException>();
 
         await Assert.That(exception!.Message).Contains("invalid");
+    }
+
+    [Test]
+    [Arguments("controller-1:#9093")]
+    [Arguments("controller-1:+9093")]
+    [Arguments("controller-1: 9093")]
+    public async Task ControllerMetadataManager_PortWithSignOrWhitespace_FailsFast(string endpoint)
+    {
+        // The culture flows with this test's execution context only.
+        CultureInfo.CurrentCulture = CreateCultureWithCustomSigns();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        await using var metadataManager = new MetadataManager(pool, []);
+
+        ArgumentException? exception = await Assert.That(() => new ControllerMetadataManager(
+                pool,
+                metadataManager,
+                [endpoint],
+                new MetadataOptions()))
+            .Throws<ArgumentException>();
+
+        await Assert.That(exception!.Message).Contains(endpoint);
+    }
+
+    [Test]
+    [Arguments("#1")]
+    [Arguments("+1")]
+    [Arguments("-1")]
+    public async Task DescribeBrokerLoggerConfig_ControllerIdWithSign_ThrowsArgumentException(string controllerId)
+    {
+        // The culture flows with this test's execution context only.
+        CultureInfo.CurrentCulture = CreateCultureWithCustomSigns();
+        await using var context = new ControllerAdminContext();
+        var resource = new ConfigResource { Type = ConfigResourceType.BrokerLogger, Name = controllerId };
+
+        ArgumentException? exception = await Assert.That(async () => await context.Client.DescribeConfigsAsync([resource]))
+            .Throws<ArgumentException>();
+
+        await Assert.That(exception!.Message).Contains("must identify a controller node ID");
+    }
+
+    [Test]
+    public async Task ConfigResource_BrokerLogger_FormatsIdIndependentOfCurrentCulture()
+    {
+        // The culture flows with this test's execution context only.
+        CultureInfo.CurrentCulture = CreateCultureWithCustomSigns();
+
+        await Assert.That(ConfigResource.BrokerLogger(-1).Name).IsEqualTo("-1");
+        await Assert.That(ConfigResource.Broker(-1).Name).IsEqualTo("-1");
+    }
+
+    private static CultureInfo CreateCultureWithCustomSigns()
+    {
+        var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+        culture.NumberFormat.PositiveSign = "#";
+        culture.NumberFormat.NegativeSign = "~";
+        return culture;
     }
 
     [Test]

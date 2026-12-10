@@ -14,6 +14,8 @@
       CS1573: member documents some parameters but not all.
     -->
     <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+    <!-- CA1305: shipping code formats and parses with an explicit culture. The root props suppress it for tests and tools. -->
+    <NoWarn>$(NoWarn.Replace('CA1305', ''))</NoWarn>
   </PropertyGroup>
 
   <PropertyGroup>

@@ -3941,7 +3941,8 @@ public sealed partial class AdminClient :
                 continue;
             }
 
-            if (!int.TryParse(resource.Name, out int controllerId))
+            if (!int.TryParse(resource.Name, System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out int controllerId))
             {
                 throw new ArgumentException(
                     $"BrokerLogger resource '{resource.Name}' must identify a controller node ID.",
