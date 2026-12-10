@@ -145,12 +145,14 @@ public sealed class ClientStateNotifierTests
     public async Task BrokerThatMovesToANewAddress_OldAddressFailureDoesNotReportAllBrokersDown()
     {
         var listener = new RecordingClientStateListener();
-        var notifier = new ClientStateNotifier(listener);
+        var addresses = new BrokerAddresses();
+        ClientStateNotifier notifier = addresses.CreateNotifier(listener);
 
         notifier.OnConnectionOpened(1, Host, 9092);
         notifier.OnConnectionOpened(2, Host, 9093);
         notifier.OnConnectionClosed(1, Host, 9092, DisconnectReason.PeerClosed);
         notifier.OnConnectionFailed(1, Host, 9092, new SocketException((int)SocketError.ConnectionRefused));
+        addresses.Move(1, "moved", 9092);
         notifier.OnConnectionOpened(1, "moved", 9092);
         notifier.OnConnectionClosed(1, "moved", 9092, DisconnectReason.Idle);
         notifier.OnConnectionClosed(2, Host, 9093, DisconnectReason.Idle);
@@ -173,12 +175,15 @@ public sealed class ClientStateNotifierTests
     public async Task BrokerThatMovesTwice_RetiresEveryOldAddress()
     {
         var listener = new RecordingClientStateListener();
-        var notifier = new ClientStateNotifier(listener);
+        var addresses = new BrokerAddresses();
+        ClientStateNotifier notifier = addresses.CreateNotifier(listener);
 
         notifier.OnConnectionOpened(2, Host, 9093);
         notifier.OnConnectionFailed(1, Host, 9092, new SocketException((int)SocketError.ConnectionRefused));
+        addresses.Move(1, "first-move", 9092);
         notifier.OnConnectionFailed(1, "first-move", 9092, new SocketException((int)SocketError.ConnectionRefused));
         notifier.OnConnectionOpened(3, Host, 9094);
+        addresses.Move(1, "second-move", 9092);
         notifier.OnConnectionOpened(1, "second-move", 9092);
         notifier.OnConnectionClosed(1, "second-move", 9092, DisconnectReason.Idle);
         notifier.OnConnectionClosed(2, Host, 9093, DisconnectReason.Idle);
@@ -204,9 +209,11 @@ public sealed class ClientStateNotifierTests
     public async Task BrokerThatMovesWhileTheOldConnectionDrains_OldAddressLossDoesNotReportAllBrokersDown()
     {
         var listener = new RecordingClientStateListener();
-        var notifier = new ClientStateNotifier(listener);
+        var addresses = new BrokerAddresses();
+        ClientStateNotifier notifier = addresses.CreateNotifier(listener);
 
         notifier.OnConnectionOpened(1, Host, 9092);
+        addresses.Move(1, "moved", 9092);
         notifier.OnConnectionOpened(1, "moved", 9092);
         notifier.OnConnectionClosed(1, Host, 9092, DisconnectReason.PeerClosed);
         notifier.OnConnectionClosed(1, "moved", 9092, DisconnectReason.Idle);
@@ -220,6 +227,45 @@ public sealed class ClientStateNotifierTests
                 "1 Disconnected PeerClosed",
                 "1 Disconnected Idle"
             ],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task LateFailureAtAnAddressTheBrokerMovedAwayFrom_IsNotReported()
+    {
+        var listener = new RecordingClientStateListener();
+        var addresses = new BrokerAddresses();
+        ClientStateNotifier notifier = addresses.CreateNotifier(listener);
+
+        addresses.Move(1, "moved", 9092);
+        notifier.OnConnectionOpened(1, "moved", 9092);
+        notifier.OnConnectionFailed(1, Host, 9092, new SocketException((int)SocketError.ConnectionRefused));
+        notifier.OnConnectionClosed(1, "moved", 9092, DisconnectReason.Idle);
+        await notifier.DisposeAsync();
+
+        // The attempt that started before the move fails after it, but the idle cluster does not look down.
+        await Assert.That(listener.Drain()).IsEquivalentTo(
+            ["1 Connected", "1 Disconnected Idle"],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task LateSetupAtAnOldAddress_DoesNotHideTheLossOfTheCurrentAddress()
+    {
+        var listener = new RecordingClientStateListener();
+        var addresses = new BrokerAddresses();
+        ClientStateNotifier notifier = addresses.CreateNotifier(listener);
+
+        addresses.Move(1, "moved", 9092);
+        notifier.OnConnectionOpened(1, "moved", 9092);
+        notifier.OnConnectionOpened(1, Host, 9092);
+        notifier.OnConnectionClosed(1, "moved", 9092, DisconnectReason.PeerClosed);
+        notifier.OnConnectionClosed(1, Host, 9092, DisconnectReason.ClientClose);
+        await notifier.DisposeAsync();
+
+        // The stale setup is neither reported nor allowed to hide that the broker's real address failed.
+        await Assert.That(listener.Drain()).IsEquivalentTo(
+            ["1 Connected", "1 Disconnected PeerClosed", "all down"],
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
@@ -311,5 +357,27 @@ public sealed class ClientStateNotifierTests
         await notifier.DisposeAsync();
 
         await Assert.That(listener.Drain()).IsEquivalentTo(["1 Connected"]);
+    }
+
+    /// <summary>The broker addresses a connection pool has registered, as the notifier sees them.</summary>
+    private sealed class BrokerAddresses
+    {
+        private readonly Dictionary<int, (string Host, int Port)> _addresses = [];
+
+        public void Move(int brokerId, string host, int port)
+        {
+            _addresses[brokerId] = (host, port);
+        }
+
+        public ClientStateNotifier CreateNotifier(RecordingClientStateListener listener)
+        {
+            return new ClientStateNotifier(listener, isCurrentAddress: IsCurrent);
+        }
+
+        private bool IsCurrent(int brokerId, string host, int port)
+        {
+            return !_addresses.TryGetValue(brokerId, out (string Host, int Port) address)
+                || (address.Host == host && address.Port == port);
+        }
     }
 }

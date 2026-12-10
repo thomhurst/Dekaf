@@ -3324,9 +3324,23 @@ public sealed partial class ConnectionPool :
             throw new InvalidOperationException("A client state listener is already attached to this connection pool.");
         }
 
-        var notifier = new ClientStateNotifier(listener, _loggerFactory?.CreateLogger<ClientStateNotifier>());
+        var notifier = new ClientStateNotifier(
+            listener,
+            _loggerFactory?.CreateLogger<ClientStateNotifier>(),
+            isCurrentAddress: IsCurrentBrokerAddress);
         Volatile.Write(ref _clientStateNotifier, notifier);
         return notifier;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="host"/>:<paramref name="port"/> is the address registered for the
+    /// broker, or the broker is not registered. A connection or attempt at any other address belongs
+    /// to an address the broker moved away from.
+    /// </summary>
+    private bool IsCurrentBrokerAddress(int brokerId, string host, int port)
+    {
+        return !_brokers.TryGetValue(brokerId, out BrokerInfo broker)
+            || (broker.Port == port && StringComparer.OrdinalIgnoreCase.Equals(broker.Host, host));
     }
 
     public async ValueTask DisposeAsync()

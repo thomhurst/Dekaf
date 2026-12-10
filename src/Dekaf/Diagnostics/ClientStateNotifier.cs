@@ -31,25 +31,35 @@ internal sealed partial class ClientStateNotifier : IConnectionStateObserver, IA
     private readonly IClientStateListener _listener;
     private readonly ILogger _logger;
     private readonly Func<DateTimeOffset> _utcNow;
+    private readonly Func<int, string, int, bool>? _isCurrentAddress;
     private readonly Channel<object> _notifications = Channel.CreateUnbounded<object>(
         new UnboundedChannelOptions { SingleReader = true, AllowSynchronousContinuations = false });
     private readonly Lock _sync = new();
     private readonly Dictionary<(string Host, int Port), EndpointState> _endpoints = [];
     private readonly List<(string Host, int Port)> _retiredEndpoints = [];
     private readonly Task _dispatchTask;
-    private long _openSequence;
     private bool _allBrokersDown;
     private int _fatalReported;
     private int _disposed;
 
+    /// <param name="listener">Receives the notifications.</param>
+    /// <param name="logger">Logs listener failures.</param>
+    /// <param name="utcNow">The clock that stamps notifications.</param>
+    /// <param name="isCurrentAddress">
+    /// Whether an address is the one the client currently uses for a broker (broker ID, host, port).
+    /// An address a broker moved away from is superseded: its failures are not reported and do not
+    /// count towards all brokers being down. <see langword="null"/> treats every address as current.
+    /// </param>
     public ClientStateNotifier(
         IClientStateListener listener,
         ILogger? logger = null,
-        Func<DateTimeOffset>? utcNow = null)
+        Func<DateTimeOffset>? utcNow = null,
+        Func<int, string, int, bool>? isCurrentAddress = null)
     {
         _listener = listener ?? throw new ArgumentNullException(nameof(listener));
         _logger = logger ?? NullLogger.Instance;
         _utcNow = utcNow ?? (static () => DateTimeOffset.UtcNow);
+        _isCurrentAddress = isCurrentAddress;
         _dispatchTask = DispatchAsync();
     }
 
@@ -60,9 +70,7 @@ internal sealed partial class ClientStateNotifier : IConnectionStateObserver, IA
             EndpointState state = GetEndpoint(brokerId, host, port);
             state.OpenConnections++;
             state.Status = EndpointStatus.Connected;
-            state.LastOpened = ++_openSequence;
-            RetireOtherAddresses(state);
-            if (!state.ReportedConnected)
+            if (!state.ReportedConnected && !IsSuperseded(state.BrokerId, host, port))
             {
                 // A connection the client replaced itself was never reported as lost.
                 state.ReportedConnected = true;
@@ -77,7 +85,12 @@ internal sealed partial class ClientStateNotifier : IConnectionStateObserver, IA
     {
         lock (_sync)
         {
-            EndpointState state = GetEndpoint(brokerId, host, port);
+            if (!_endpoints.TryGetValue((host, port), out EndpointState? state))
+            {
+                // Only a connection that was reported open is reported closed, so there is nothing to undo.
+                return;
+            }
+
             if (state.OpenConnections > 0)
             {
                 state.OpenConnections--;
@@ -96,21 +109,20 @@ internal sealed partial class ClientStateNotifier : IConnectionStateObserver, IA
             else
             {
                 state.Status = reason == DisconnectReason.Idle ? EndpointStatus.Unknown : EndpointStatus.Failing;
-                state.ReportedConnected = false;
-                Publish(CreateChange(
-                    state,
-                    host,
-                    port,
-                    BrokerStateChangeKind.Disconnected,
-                    disconnectReason: ToPublicReason(reason)));
+                if (state.ReportedConnected)
+                {
+                    // A superseded address that was never reported connected is not reported lost either.
+                    state.ReportedConnected = false;
+                    Publish(CreateChange(
+                        state,
+                        host,
+                        port,
+                        BrokerStateChangeKind.Disconnected,
+                        disconnectReason: ToPublicReason(reason)));
+                }
             }
 
-            if (HasMovedAway(state))
-            {
-                // The broker connected at a newer address while this one drained, so forget it.
-                _endpoints.Remove((host, port));
-            }
-
+            // UpdateConnectivity forgets the address if the broker has moved away from it.
             UpdateConnectivity();
         }
     }
@@ -133,6 +145,12 @@ internal sealed partial class ClientStateNotifier : IConnectionStateObserver, IA
 
         lock (_sync)
         {
+            if (IsSuperseded(brokerId, host, port))
+            {
+                // A late attempt at an address the broker has moved away from says nothing about the broker.
+                return;
+            }
+
             EndpointState state = GetEndpoint(brokerId, host, port);
             if (state.OpenConnections > 0 || state.Status == status)
             {
@@ -196,55 +214,9 @@ internal sealed partial class ClientStateNotifier : IConnectionStateObserver, IA
         return state;
     }
 
-    /// <summary>
-    /// Forgets the idle or failed addresses the broker of <paramref name="current"/> used before
-    /// it moved, so a failure at an address the client no longer uses cannot report all brokers down.
-    /// </summary>
-    private void RetireOtherAddresses(EndpointState current)
+    private bool IsSuperseded(int brokerId, string host, int port)
     {
-        if (current.BrokerId < 0)
-        {
-            return;
-        }
-
-        // Removing while enumerating throws on .NET Framework (the netstandard2.0 asset), so collect the keys first.
-        foreach (KeyValuePair<(string Host, int Port), EndpointState> endpoint in _endpoints)
-        {
-            EndpointState state = endpoint.Value;
-            if (!ReferenceEquals(state, current) && state.BrokerId == current.BrokerId && state.OpenConnections == 0)
-            {
-                _retiredEndpoints.Add(endpoint.Key);
-            }
-        }
-
-        foreach ((string Host, int Port) key in _retiredEndpoints)
-        {
-            _endpoints.Remove(key);
-        }
-
-        _retiredEndpoints.Clear();
-    }
-
-    /// <summary>
-    /// Whether the broker of <paramref name="state"/> opened a connection at another address after
-    /// its last connection at this one opened.
-    /// </summary>
-    private bool HasMovedAway(EndpointState state)
-    {
-        if (state.BrokerId < 0)
-        {
-            return false;
-        }
-
-        foreach (EndpointState other in _endpoints.Values)
-        {
-            if (!ReferenceEquals(other, state) && other.BrokerId == state.BrokerId && other.LastOpened > state.LastOpened)
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return brokerId >= 0 && _isCurrentAddress is { } isCurrentAddress && !isCurrentAddress(brokerId, host, port);
     }
 
     private BrokerStateChange CreateChange(
@@ -271,18 +243,35 @@ internal sealed partial class ClientStateNotifier : IConnectionStateObserver, IA
     {
         bool anyConnected = false;
         bool anyFailing = false;
-        foreach (EndpointState state in _endpoints.Values)
+        foreach (KeyValuePair<(string Host, int Port), EndpointState> endpoint in _endpoints)
         {
+            EndpointState state = endpoint.Value;
             if (state.OpenConnections > 0)
             {
+                // An open connection counts even at a superseded address: it is still usable until it closes.
                 anyConnected = true;
-                break;
+                continue;
+            }
+
+            if (IsSuperseded(state.BrokerId, endpoint.Key.Host, endpoint.Key.Port))
+            {
+                // The broker moved away from this address, so its last failure no longer describes the broker.
+                _retiredEndpoints.Add(endpoint.Key);
+                continue;
             }
 
             anyFailing |= state.Status is EndpointStatus.Failing
                 or EndpointStatus.ConnectionFailed
                 or EndpointStatus.AuthenticationFailed;
         }
+
+        // Removing while enumerating throws on .NET Framework (the netstandard2.0 asset), so remove afterwards.
+        foreach ((string Host, int Port) key in _retiredEndpoints)
+        {
+            _endpoints.Remove(key);
+        }
+
+        _retiredEndpoints.Clear();
 
         bool allBrokersDown = !anyConnected && anyFailing;
         if (allBrokersDown == _allBrokersDown)
@@ -370,7 +359,6 @@ internal sealed partial class ClientStateNotifier : IConnectionStateObserver, IA
     {
         public int BrokerId = -1;
         public int OpenConnections;
-        public long LastOpened;
         public EndpointStatus Status;
         public bool ReportedConnected;
     }
