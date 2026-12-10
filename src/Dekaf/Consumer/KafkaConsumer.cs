@@ -6278,6 +6278,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 {
                     break;
                 }
+                catch (Errors.AuthorizationException ex) when (ex.IsRetriable)
+                {
+                    // The group refused a subscribed topic (#4881). The coordinator already backed
+                    // off and retries on the next join; the foreground poll reports it.
+                    LogPrefetchLoopError(ex, LogLevel.Debug);
+                    await Task.Delay(AllPartitionsPausedDelayMs, cancellationToken).ConfigureAwait(false);
+                }
                 catch (Exception ex) when (IsFatalPrefetchError(ex))
                 {
                     LogPrefetchLoopFailure(ex);
@@ -6733,7 +6740,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         return ex is
         Errors.AuthenticationException { IsRetriable: false } or
-        Errors.AuthorizationException or
+        Errors.AuthorizationException { IsRetriable: false } or
         KafkaException { ErrorCode: not null, IsRetriable: false };
     }
 

@@ -809,6 +809,16 @@ public sealed class AuthorizationException : KafkaException
     }
 
     /// <summary>
+    /// A denial the client keeps retrying by itself, such as a group heartbeat that names a topic
+    /// the principal may not describe: <see cref="KafkaException.IsRetriable"/> is
+    /// <paramref name="isRetriable"/> instead of the error code's default.
+    /// </summary>
+    internal AuthorizationException(ErrorCode errorCode, string message, bool isRetriable)
+        : base(errorCode, message, isRetriable)
+    {
+    }
+
+    /// <summary>
     /// The operation that was denied.
     /// </summary>
     public string? Operation
