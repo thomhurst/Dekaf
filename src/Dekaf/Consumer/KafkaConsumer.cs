@@ -2921,7 +2921,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // request issued with the old mapping before publishing the new width, otherwise
         // old and new connections can fetch overlapping offsets for the same partition.
         Exception? drainError = await _brokerPrefetchScheduler
-            .DrainAllSafelyAsync(LogPrefetchLoopError, IsFatalPrefetchError)
+            .DrainAllSafelyAsync(LogPrefetchLoopFailure, IsFatalPrefetchError)
             .ConfigureAwait(false);
         if (drainError is not null)
         {
@@ -4585,6 +4585,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 // Close clears the assignment, so a stream read after it ends here.
                 ThrowIfClosed();
+                // A fatal failure that stopped the prefetch loop (for example from a topic filter)
+                // reaches the caller even while nothing is assigned.
+                _prefetchBuffer.ThrowIfCompletedWithError();
                 await DelayForForegroundPollAsync(100, cancellationToken).ConfigureAwait(false);
                 continue;
             }
@@ -5287,6 +5290,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 // Close clears the assignment, so a stream read after it ends here.
                 ThrowIfClosed();
+                // A fatal failure that stopped the prefetch loop (for example from a topic filter)
+                // reaches the caller even while nothing is assigned.
+                _prefetchBuffer.ThrowIfCompletedWithError();
                 await DelayForForegroundPollAsync(100, cancellationToken).ConfigureAwait(false);
                 continue;
             }
@@ -5503,6 +5509,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 // Close clears the assignment, so a stream read after it ends here.
                 ThrowIfClosed();
+                // A fatal failure that stopped the prefetch loop (for example from a topic filter)
+                // reaches the caller even while nothing is assigned.
+                _prefetchBuffer.ThrowIfCompletedWithError();
                 await DelayForForegroundPollAsync(100, cancellationToken).ConfigureAwait(false);
                 continue;
             }
@@ -6204,7 +6213,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     if (_assignmentSnapshot.Count == 0)
                     {
                         Exception? drainError = await _brokerPrefetchScheduler
-                            .DrainAllSafelyAsync(LogPrefetchLoopError, IsFatalPrefetchError)
+                            .DrainAllSafelyAsync(LogPrefetchLoopFailure, IsFatalPrefetchError)
                             .ConfigureAwait(false);
                         if (drainError is not null)
                         {
@@ -6264,14 +6273,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 }
                 catch (Exception ex) when (IsFatalPrefetchError(ex))
                 {
-                    LogPrefetchLoopError(ex);
+                    LogPrefetchLoopFailure(ex);
                     completionError = ex;
                     break;
                 }
                 catch (Exception ex)
                 {
                     consecutiveErrors = PrefetchLoopControl.RecordConsecutiveError(consecutiveErrors, ex);
-                    LogPrefetchLoopError(ex);
+                    LogPrefetchLoopFailure(ex);
 
                     if (PrefetchLoopControl.ShouldBreakOnConsecutiveError(
                         consecutiveErrors,
@@ -6296,7 +6305,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
 
             Exception? drainError = await _brokerPrefetchScheduler
-                .DrainAllSafelyAsync(LogPrefetchLoopError, IsFatalPrefetchError)
+                .DrainAllSafelyAsync(LogPrefetchLoopFailure, IsFatalPrefetchError)
                 .ConfigureAwait(false);
             if (completionError is null && drainError is not null && IsFatalPrefetchError(drainError))
             {
@@ -6670,6 +6679,23 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             options.FetchMaxBytes,
             options.PrefetchPipelineDepth,
             options.ConnectionsPerBroker);
+    }
+
+    /// <summary>
+    /// Logs a failure the prefetch loop observed. A fatal failure completes the prefetch buffer, so the
+    /// consume caller receives it (a failed broker fetch also logged it at Error before rethrowing), so
+    /// the loop logs it at Debug instead of reporting the same failure again. Recoverable failures,
+    /// which the loop absorbs and retries, stay at Warning.
+    /// </summary>
+    private void LogPrefetchLoopFailure(Exception exception)
+    {
+        LogLevel level = GetPrefetchLoopFailureLevel(exception);
+        LogPrefetchLoopError(exception, level);
+    }
+
+    internal static LogLevel GetPrefetchLoopFailureLevel(Exception exception)
+    {
+        return IsFatalPrefetchError(exception) ? LogLevel.Debug : LogLevel.Warning;
     }
 
     internal static bool IsFatalPrefetchError(Exception ex)
@@ -8577,6 +8603,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             if (_assignmentSnapshot.Count == 0)
             {
                 ThrowIfClosed();
+                _prefetchBuffer.ThrowIfCompletedWithError();
                 if (IsFetchingStopped)
                 {
                     return null;
@@ -13755,6 +13782,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
 
         long now = Dekaf.MonotonicClock.GetMilliseconds();
+        long previousRefresh = Volatile.Read(ref _lastFilterRefreshTicks);
 
         Volatile.Write(ref _lastFilterRefreshTicks, now);
 
@@ -13778,24 +13806,38 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             LogPatternSubscriptionRefreshFailed(ex, currentCount, retryMs);
             return false;
         }
+        catch
+        {
+            RestoreFilterRefreshDue(previousRefresh, now);
+            throw;
+        }
 
         IReadOnlyList<TopicInfo> allTopics = _metadataManager.Metadata.GetTopics();
         bool changed = false;
 
         // Build new subscription from matching topics
         var newTopics = new HashSet<string>();
-        foreach (TopicInfo topic in allTopics)
+        try
         {
-            // Skip internal topics (e.g., __consumer_offsets, __transaction_state)
-            if (topic.IsInternal)
+            foreach (TopicInfo topic in allTopics)
             {
-                continue;
-            }
+                // Skip internal topics (e.g., __consumer_offsets, __transaction_state)
+                if (topic.IsInternal)
+                {
+                    continue;
+                }
 
-            if (filter(topic.Name))
-            {
-                newTopics.Add(topic.Name);
+                if (filter(topic.Name))
+                {
+                    newTopics.Add(topic.Name);
+                }
             }
+        }
+        catch (Exception ex) when (IsFatalFilterRefreshError(ex))
+        {
+            // A fatal failure from the caller's filter also leaves the refresh due.
+            RestoreFilterRefreshDue(previousRefresh, now);
+            throw;
         }
 
         // Check if subscription changed (use volatile snapshot — already published, avoids allocation)
@@ -13819,6 +13861,16 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
 
         return changed;
+    }
+
+    /// <summary>
+    /// Leaves the filter refresh due after a fatal failure. The prefetch loop logs a fatal failure only
+    /// at Debug, so the next foreground poll must repeat the refresh and throw it to the caller. A
+    /// concurrent refresh that already advanced the timestamp wins.
+    /// </summary>
+    private void RestoreFilterRefreshDue(long previousRefresh, long attemptStarted)
+    {
+        Interlocked.CompareExchange(ref _lastFilterRefreshTicks, previousRefresh, attemptStarted);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -19219,8 +19271,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     [LoggerMessage(Level = LogLevel.Information, Message = "Committed offsets for {Count} assigned partitions are not available yet because {Reason}; those partitions are not fetched until a retry in {RetryMs} ms reads them")]
     private partial void LogPositionInitializationDeferred(Exception? exception, int count, string reason, int retryMs);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Error in prefetch loop")]
-    private partial void LogPrefetchLoopError(Exception exception);
+    [LoggerMessage(Message = "Error in prefetch loop")]
+    private partial void LogPrefetchLoopError(Exception exception, LogLevel level);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Fatal error prefetching from broker {BrokerId}")]
     private partial void LogFatalPrefetchError(Exception exception, int brokerId);
