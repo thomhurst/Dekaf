@@ -1060,6 +1060,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         int transactionalGeneration,
         CancellationToken cancellationToken)
     {
+        ThrowIfInvalidTopic(message.Topic);
+
         // The retry wrapper's continuation runs retry-policy code (classification, delay
         // computation); ProduceAllAsync's bounded-harvest inline request must not run it on the
         // broker ack thread. The InlineTransactionCompletions opt-in keeps its documented
@@ -1384,6 +1386,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         CancellationToken cancellationToken,
         bool preserveTraceHeaders = false)
     {
+        ThrowIfInvalidTopic(topic);
+
         if (_retryPolicy is not null || _interceptors is not null)
         {
             return ProduceAsync(new ProducerMessage<TKey, TValue>
@@ -2005,6 +2009,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// <inheritdoc />
     public ValueTask FireAsync(ProducerMessage<TKey, TValue> message)
     {
+        ThrowIfInvalidTopic(message.Topic);
+
         if (Volatile.Read(ref _disposed) != 0)
         {
             throw new ObjectDisposedException(nameof(KafkaProducer<TKey, TValue>));
@@ -2203,6 +2209,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         int? partition,
         DateTimeOffset? timestamp)
     {
+        ThrowIfInvalidTopic(topic);
+
         if (Volatile.Read(ref _disposed) != 0)
         {
             throw new ObjectDisposedException(nameof(KafkaProducer<TKey, TValue>));
@@ -2679,7 +2687,30 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             }
         }
 
+        // An interceptor may replace the record; reject a topic it emptied before serializers
+        // derive anything (a Schema Registry subject, for example) from it.
+        ThrowIfInvalidTopic(message.Topic);
         return message;
+    }
+
+    /// <summary>
+    /// Rejects a null, empty or whitespace topic at every produce entry point, before interceptors,
+    /// tracing or serializers (a Schema Registry serializer would otherwise derive a subject such
+    /// as <c>-value</c> from it). A valid topic costs a length and first-character check.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void ThrowIfInvalidTopic(string? topic)
+    {
+        if (topic is null || topic.Length == 0 || char.IsWhiteSpace(topic[0]))
+        {
+            ThrowIfInvalidTopicSlow(topic);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowIfInvalidTopicSlow(string? topic)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(topic, nameof(topic));
     }
 
     /// <summary>
@@ -2830,6 +2861,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// <inheritdoc />
     public ValueTask FireAsync(ProducerMessage<TKey, TValue> message, Action<RecordMetadata, Exception?> deliveryHandler)
     {
+        ThrowIfInvalidTopic(message.Topic);
+
         if (!TryAdmitCallbackFire(deliveryHandler, out int transactionalGeneration))
         {
             return default;
@@ -2858,6 +2891,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         DateTimeOffset? timestamp,
         Action<RecordMetadata, Exception?> deliveryHandler)
     {
+        ThrowIfInvalidTopic(topic);
+
         if (!TryAdmitCallbackFire(deliveryHandler, out int transactionalGeneration))
         {
             return default;
@@ -3416,7 +3451,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         CancellationToken cancellationToken)
         where TFields : struct, IBatchFields<TMessage>
     {
-        ArgumentNullException.ThrowIfNull(topic);
+        ThrowIfInvalidTopic(topic);
         ArgumentNullException.ThrowIfNull(messages);
 
         // Read once for the whole call, before any record's state check: every record of this call
@@ -3506,7 +3541,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         IEnumerable<TopicProducerMessage<TKey, TValue>> messages,
         CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(topic);
+        ThrowIfInvalidTopic(topic);
         ArgumentNullException.ThrowIfNull(messages);
 
         // Read once for the whole call, before any record's state check: every record of this call
