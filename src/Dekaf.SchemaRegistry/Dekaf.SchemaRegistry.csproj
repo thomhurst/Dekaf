@@ -13,6 +13,7 @@
     <InternalsVisibleTo Include="Dekaf.Benchmarks" />
     <InternalsVisibleTo Include="Dekaf.SchemaRegistry.Avro" />
     <InternalsVisibleTo Include="Dekaf.SchemaRegistry.Protobuf" />
+    <InternalsVisibleTo Include="Dekaf.SchemaRegistry.ProtobufNet" />
     <InternalsVisibleTo Include="Dekaf.SchemaRegistry.Json" />
     <InternalsVisibleTo Include="Dekaf.SchemaRegistry.Kms.AliCloud" />
     <InternalsVisibleTo Include="Dekaf.SchemaRegistry.Kms.Aws" />

@@ -145,9 +145,13 @@ public static class ProtobufNetSchemaRegistry
         }
     }
 
+    // Forwards the Protobuf message name as the record type. IDelegatingAsyncSubjectNameStrategy lets the
+    // serializer subscribe to a wrapped AssociatedNameStrategy's cache updates.
     private sealed class MessageNameAsyncSubjectNameStrategy(IAsyncSubjectNameStrategy inner, string messageName)
-        : IAsyncSubjectNameStrategy
+        : IAsyncSubjectNameStrategy, IDelegatingAsyncSubjectNameStrategy
     {
+        public IAsyncSubjectNameStrategy InnerStrategy => inner;
+
         public ValueTask<string> GetSubjectNameAsync(
             string topic,
             string? recordType,

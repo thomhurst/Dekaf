@@ -9,7 +9,8 @@ namespace Dekaf.SchemaRegistry.ProtobufNet;
 /// </summary>
 /// <remarks>
 /// Built once per serializer. protobuf-net emits every contract as a top-level message, so the
-/// message-index path always has a single element.
+/// message-index path always has a single element. For a <c>[ProtoInclude]</c> subtype it names the
+/// hierarchy's root message, which is the message protobuf-net writes.
 /// </remarks>
 internal sealed class ProtobufNetContract
 {
@@ -45,7 +46,15 @@ internal sealed class ProtobufNetContract
             Types = { type },
             Syntax = syntax
         });
-        string messageName = model[type].GetSchemaTypeName();
+        // protobuf-net writes a [ProtoInclude] subtype inside its root base message, so the payload's
+        // message, and the name subject strategies receive, is the hierarchy's root.
+        MetaType root = model[type];
+        while (root.BaseType is { } baseType)
+        {
+            root = baseType;
+        }
+
+        string messageName = root.GetSchemaTypeName();
 
         string? package = null;
         int messageIndex = -1;
@@ -196,6 +205,12 @@ internal sealed class ProtobufNetContract
             }
 
             byte current = payload[offset++];
+            if (shift == 28 && current > 0x0F)
+            {
+                // Only the low four bits of the fifth byte fit in 32 bits.
+                throw new InvalidDataException("Protobuf message-index varint overflows a 32-bit integer.");
+            }
+
             result |= (uint)(current & 0x7F) << shift;
             if ((current & 0x80) == 0)
             {

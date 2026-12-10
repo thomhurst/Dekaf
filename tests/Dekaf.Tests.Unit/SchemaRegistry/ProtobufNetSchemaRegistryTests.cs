@@ -77,6 +77,28 @@ public class ProtobufNetSchemaRegistryTests
     }
 
     [Test]
+    public async Task Serializer_IndexesRootMessageOfProtoIncludeHierarchy()
+    {
+        using var registry = new MockSchemaRegistryClient();
+        await using SchemaRegistrySerializer<PnCircle> serializer = ProtobufNetSchemaRegistry.CreateSerializer<PnCircle>(
+            registry,
+            new ProtobufNetSerializerConfig { SubjectNameStrategy = SubjectNameStrategy.RecordName });
+        await using SchemaRegistryDeserializer<PnCircle> deserializer =
+            ProtobufNetSchemaRegistry.CreateDeserializer<PnCircle>(registry);
+
+        byte[] bytes = Serialize(serializer, new PnCircle { Name = "c", Radius = 2 });
+        PnCircle result = deserializer.Deserialize(bytes, ValueContext());
+
+        // protobuf-net writes a subtype inside its root base message, and PnShape sorts after
+        // PnCircle in the generated file, so the payload's message is index 1.
+        await Assert.That(bytes.AsSpan(5, 2).ToArray()).IsEquivalentTo(new byte[] { 2, 2 });
+        IReadOnlyList<string> subjects = await registry.GetAllSubjectsAsync();
+        await Assert.That(string.Join(",", subjects)).IsEqualTo("Dekaf.Tests.Unit.SchemaRegistry.PnShape");
+        await Assert.That(result.Name).IsEqualTo("c");
+        await Assert.That(result.Radius).IsEqualTo(2);
+    }
+
+    [Test]
     public async Task RoundTrip_ProtobufNetSerializerToProtobufNetDeserializer()
     {
         using var registry = new MockSchemaRegistryClient();
@@ -202,6 +224,26 @@ public class ProtobufNetSchemaRegistryTests
     }
 
     [Test]
+    public async Task AssociatedNameStrategy_CacheInvalidationRefreshesPreparedSubject()
+    {
+        using var registry = new MockSchemaRegistryClient();
+        await SetAssociationAsync(registry, "orders", "orders-v1");
+        var strategy = new AssociatedNameStrategy(registry);
+        await using SchemaRegistrySerializer<PnOrder> serializer = ProtobufNetSchemaRegistry.CreateSerializer<PnOrder>(
+            registry,
+            new ProtobufNetSerializerConfig { AsyncSubjectNameStrategy = strategy });
+
+        ResolvedSchemaContext first = await serializer.PrepareAsync("orders", new PnOrder());
+        await registry.DeleteAssociationsAsync("orders", "topic", ["value"]);
+        await SetAssociationAsync(registry, "orders", "orders-v2");
+        strategy.ClearCache();
+        ResolvedSchemaContext second = await serializer.PrepareAsync("orders", new PnOrder());
+
+        await Assert.That(first.Subject).IsEqualTo("orders-v1");
+        await Assert.That(second.Subject).IsEqualTo("orders-v2");
+    }
+
+    [Test]
     public async Task CreateSerializer_RejectsSchemaThatImportsProtobufNetBclTypes()
     {
         using var registry = new MockSchemaRegistryClient();
@@ -264,6 +306,23 @@ public class ProtobufNetSchemaRegistryTests
     }
 
     [Test]
+    public async Task Deserializer_RejectsOverflowingMessageIndexArrayLength()
+    {
+        using var registry = new MockSchemaRegistryClient();
+        int schemaId = await registry.RegisterSchemaAsync(
+            "orders-value",
+            new Schema { SchemaType = SchemaType.Protobuf, SchemaString = "syntax = \"proto3\";" });
+        await using SchemaRegistryDeserializer<PnTestMessage> deserializer =
+            ProtobufNetSchemaRegistry.CreateDeserializer<PnTestMessage>(registry);
+
+        // A five-byte varint whose last byte carries bits beyond 32: truncating it would read as the [0] shorthand.
+        byte[] bytes = Frame(schemaId, [0x80, 0x80, 0x80, 0x80, 0x10, 0x08, 0x09]);
+
+        await Assert.That(() => deserializer.Deserialize(bytes, ValueContext()))
+            .Throws<InvalidDataException>();
+    }
+
+    [Test]
     public async Task Deserializer_RejectsNonProtobufSchema()
     {
         using var registry = new MockSchemaRegistryClient();
@@ -319,6 +378,29 @@ public class ProtobufNetSchemaRegistryTests
         }
 
         await Assert.That(minAllocated).IsEqualTo(0);
+    }
+
+    private static Task<AssociationResponse> SetAssociationAsync(
+        ISchemaRegistryClient registry,
+        string topic,
+        string subject)
+    {
+        return registry.CreateAssociationAsync(new AssociationCreateOrUpdateRequest
+        {
+            ResourceName = topic,
+            ResourceNamespace = AssociatedNameStrategy.NamespaceWildcard,
+            ResourceId = topic,
+            ResourceType = "topic",
+            Associations =
+            [
+                new AssociationCreateOrUpdateInfo
+                {
+                    Subject = subject,
+                    AssociationType = "value",
+                    Lifecycle = "WEAK"
+                }
+            ]
+        });
     }
 
     private static byte[] Frame(int schemaId, byte[] payload)
@@ -423,6 +505,27 @@ public sealed class PnTestMessage
 
     [ProtoMember(3)]
     public double Value
+    {
+        get; set;
+    }
+}
+
+[ProtoContract]
+[ProtoInclude(10, typeof(PnCircle))]
+public class PnShape
+{
+    [ProtoMember(1)]
+    public string? Name
+    {
+        get; set;
+    }
+}
+
+[ProtoContract]
+public sealed class PnCircle : PnShape
+{
+    [ProtoMember(1)]
+    public int Radius
     {
         get; set;
     }

@@ -365,7 +365,8 @@ public sealed class OrderPlaced
 normalization, the protobuf-net `RuntimeTypeModel`, and the generated syntax (proto3 by default).
 `RecordName` and `TopicRecordName` use the fully-qualified Protobuf message name that protobuf-net
 generates (`package.Message`, where the package defaults to the contract's .NET namespace), not the
-.NET type name.
+.NET type name. protobuf-net writes a `[ProtoInclude]` subtype inside its base message, so a
+serializer for a subtype names the hierarchy's root message in the subject and the message index.
 
 Schema Registry provides the `google/protobuf` well-known types, but not protobuf-net's own
 `protobuf-net/bcl.proto`. Contracts whose schema imports it, for example through `DateTime`,
