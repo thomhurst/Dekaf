@@ -142,6 +142,34 @@ public sealed class ClientStateNotifierTests
     }
 
     [Test]
+    public async Task BrokerThatMovesToANewAddress_OldAddressFailureDoesNotReportAllBrokersDown()
+    {
+        var listener = new RecordingClientStateListener();
+        var notifier = new ClientStateNotifier(listener);
+
+        notifier.OnConnectionOpened(1, Host, 9092);
+        notifier.OnConnectionOpened(2, Host, 9093);
+        notifier.OnConnectionClosed(1, Host, 9092, DisconnectReason.PeerClosed);
+        notifier.OnConnectionFailed(1, Host, 9092, new SocketException((int)SocketError.ConnectionRefused));
+        notifier.OnConnectionOpened(1, "moved", 9092);
+        notifier.OnConnectionClosed(1, "moved", 9092, DisconnectReason.Idle);
+        notifier.OnConnectionClosed(2, Host, 9093, DisconnectReason.Idle);
+        await notifier.DisposeAsync();
+
+        await Assert.That(listener.Drain()).IsEquivalentTo(
+            [
+                "1 Connected",
+                "2 Connected",
+                "1 Disconnected PeerClosed",
+                "1 ConnectionFailed",
+                "1 Connected",
+                "1 Disconnected Idle",
+                "2 Disconnected Idle"
+            ],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
     public async Task FatalError_IsReportedOnce()
     {
         var listener = new RecordingClientStateListener();

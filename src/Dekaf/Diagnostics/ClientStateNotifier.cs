@@ -58,6 +58,7 @@ internal sealed partial class ClientStateNotifier : IConnectionStateObserver, IA
             EndpointState state = GetEndpoint(brokerId, host, port);
             state.OpenConnections++;
             state.Status = EndpointStatus.Connected;
+            RetireOtherAddresses(state);
             if (!state.ReportedConnected)
             {
                 // A connection the client replaced itself was never reported as lost.
@@ -184,6 +185,28 @@ internal sealed partial class ClientStateNotifier : IConnectionStateObserver, IA
         }
 
         return state;
+    }
+
+    /// <summary>
+    /// Forgets the idle or failed addresses the broker of <paramref name="current"/> used before
+    /// it moved, so a failure at an address the client no longer uses cannot report all brokers down.
+    /// </summary>
+    private void RetireOtherAddresses(EndpointState current)
+    {
+        if (current.BrokerId < 0)
+        {
+            return;
+        }
+
+        // Dictionary.Remove does not invalidate an enumeration in progress.
+        foreach (KeyValuePair<(string Host, int Port), EndpointState> endpoint in _endpoints)
+        {
+            EndpointState state = endpoint.Value;
+            if (!ReferenceEquals(state, current) && state.BrokerId == current.BrokerId && state.OpenConnections == 0)
+            {
+                _endpoints.Remove(endpoint.Key);
+            }
+        }
     }
 
     private BrokerStateChange CreateChange(

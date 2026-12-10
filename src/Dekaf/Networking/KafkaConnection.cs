@@ -206,7 +206,10 @@ public sealed partial class KafkaConnection :
     private int _disconnectRecorded;
     private IConnectionStateObserver? _stateObserver;
     // 0: not reported, 1: open reported, 2: closed. Pairs every reported open with one close.
+    // Written, and the observer called, under _stateReportGate so a close never reaches the
+    // observer before the open it pairs with.
     private int _stateReport;
+    private readonly Lock _stateReportGate = new();
     private int _idleClose;
     // Maps a bootstrap connection's endpoint to the broker that metadata later registered there.
     private readonly Func<string, int, int>? _brokerIdResolver;
@@ -2540,9 +2543,15 @@ public sealed partial class KafkaConnection :
         {
             var reason = (DisconnectReason)Volatile.Read(ref _disconnectReason);
             BrokerMetrics.RecordDisconnect(GetMetricBrokerId(), _clientId, reason);
-            if (_stateObserver is { } observer && Interlocked.Exchange(ref _stateReport, 2) == 1)
+            if (_stateObserver is { } observer)
             {
-                observer.OnConnectionClosed(GetMetricBrokerId(), _host, _port, reason);
+                lock (_stateReportGate)
+                {
+                    if (Interlocked.Exchange(ref _stateReport, 2) == 1)
+                    {
+                        observer.OnConnectionClosed(GetMetricBrokerId(), _host, _port, reason);
+                    }
+                }
             }
         }
     }
@@ -2558,10 +2567,19 @@ public sealed partial class KafkaConnection :
 
     private void ReportOpened()
     {
-        // A concurrent close that already ran leaves 2, so the observer never sees a close first.
-        if (_stateObserver is { } observer && Interlocked.CompareExchange(ref _stateReport, 1, 0) == 0)
+        if (_stateObserver is not { } observer)
         {
-            observer.OnConnectionOpened(GetMetricBrokerId(), _host, _port);
+            return;
+        }
+
+        // A close that already ran leaves 2, and one that runs later waits for this open to be
+        // reported, so the observer never sees a close first or an open after the close.
+        lock (_stateReportGate)
+        {
+            if (Interlocked.CompareExchange(ref _stateReport, 1, 0) == 0)
+            {
+                observer.OnConnectionOpened(GetMetricBrokerId(), _host, _port);
+            }
         }
     }
 
