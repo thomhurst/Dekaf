@@ -13,6 +13,7 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
     private readonly ISubjectNameStrategy? _customStrategy;
     private readonly IAsyncSubjectNameStrategy? _asyncStrategy;
     private readonly bool _useLegacySubjectNames;
+    private readonly int _maxSchemaDocumentDepth;
     private readonly ConditionalWeakTable<string, PerTopicSubjectNames> _subjectsByTopicIdentity = new();
     private CacheState _state = new(generation: 0);
     private Queue<CacheKey> _subjectOrder = new(MaxCachedSubjectCount);
@@ -22,12 +23,14 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
         SubjectNameStrategy strategy,
         ISubjectNameStrategy? customStrategy,
         IAsyncSubjectNameStrategy? asyncStrategy,
-        bool useLegacySubjectNames)
+        bool useLegacySubjectNames,
+        int maxSchemaDocumentDepth)
     {
         _strategy = strategy;
         _customStrategy = customStrategy;
         _asyncStrategy = asyncStrategy;
         _useLegacySubjectNames = useLegacySubjectNames;
+        _maxSchemaDocumentDepth = maxSchemaDocumentDepth;
         if (asyncStrategy is AssociatedNameStrategy associatedNameStrategy)
         {
             associatedNameStrategy.RegisterCacheInvalidationTarget(this);
@@ -76,7 +79,8 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
             config.SubjectNameStrategy,
             config.CustomSubjectNameStrategy,
             asyncStrategy: null,
-            config.UseLegacySubjectNames);
+            config.UseLegacySubjectNames,
+            SchemaDocumentDepth.DefaultMax);
     }
 
     internal static DeserializerSubjectNameCache? Create(
@@ -84,7 +88,8 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
         SubjectNameStrategy strategy,
         ISubjectNameStrategy? customStrategy,
         IAsyncSubjectNameStrategy? asyncStrategy,
-        bool useLegacySubjectNames)
+        bool useLegacySubjectNames,
+        int maxSchemaDocumentDepth = SchemaDocumentDepth.DefaultMax)
     {
         ArgumentNullException.ThrowIfNull(schemaRegistry);
         if (customStrategy is not null)
@@ -107,7 +112,8 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
             strategy,
             customStrategy,
             asyncStrategy,
-            useLegacySubjectNames);
+            useLegacySubjectNames,
+            maxSchemaDocumentDepth);
     }
 
     internal bool RequiresPreparation => _asyncStrategy is not null;
@@ -225,7 +231,7 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
     {
         string recordName = schema is null
             ? fallbackRecordName
-            : SubjectNameResolver.GetRecordName(schema, fallbackRecordName);
+            : SubjectNameResolver.GetRecordName(schema, fallbackRecordName, _maxSchemaDocumentDepth);
         return _customStrategy is not null
             ? _customStrategy.GetSubjectName(topic, recordName, isKey)
             : SubjectNameResolver.GetSubjectName(
@@ -248,7 +254,7 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
             return new ValueTask<string>(ResolveSubjectName(schema, topic, isKey, fallbackRecordName));
         }
 
-        string recordName = SubjectNameResolver.GetRecordName(schema, fallbackRecordName);
+        string recordName = SubjectNameResolver.GetRecordName(schema, fallbackRecordName, _maxSchemaDocumentDepth);
         return _asyncStrategy.GetSubjectNameAsync(topic, recordName, isKey, cancellationToken);
     }
 
@@ -275,7 +281,7 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
             }
 
             Schema schema = await schemaRegistry.GetSchemaAsync(schemaId, cancellationToken).ConfigureAwait(false);
-            string recordName = SubjectNameResolver.GetRecordName(schema, fallbackRecordName);
+            string recordName = SubjectNameResolver.GetRecordName(schema, fallbackRecordName, _maxSchemaDocumentDepth);
             string subject = await _asyncStrategy!.GetSubjectNameAsync(
                     topic,
                     recordName,

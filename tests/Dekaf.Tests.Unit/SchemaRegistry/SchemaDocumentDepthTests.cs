@@ -19,6 +19,9 @@ public sealed class SchemaDocumentDepthTests
     // Each nested Avro record adds three JSON levels, so 30 records nest about 91 levels deep.
     private const int DeepRecordCount = 30;
 
+    // 100 nested Avro records nest about 301 JSON levels deep, beyond the default limit of 256.
+    private const int VeryDeepRecordCount = 100;
+
     // Each nested JSON Schema object adds two JSON levels, so 40 objects nest about 81 levels deep.
     private const int DeepObjectCount = 40;
 
@@ -303,6 +306,68 @@ public sealed class SchemaDocumentDepthTests
         await Assert.That(SubjectNameResolver.GetRecordName(schema, "fallback")).IsEqualTo("deep.Level0");
         await Assert.That(SubjectNameResolver.GetRecordName(schema, "fallback", maxSchemaDepth: 64))
             .IsEqualTo("fallback");
+    }
+
+    [Test]
+    public async Task DeserializerSubjectNameCache_ReadsRecordNameAtConfiguredDepth()
+    {
+        // About 301 JSON levels: deeper than the default limit of 256.
+        RegistrySchema schema = CreateAvroRegistrySchema(CreateNestedAvroRecordSchema(VeryDeepRecordCount));
+        using var registry = new MockSchemaRegistryClient();
+        DeserializerSubjectNameCache defaultDepth = DeserializerSubjectNameCache.Create(
+            registry,
+            SubjectNameStrategy.RecordName,
+            customStrategy: null,
+            asyncStrategy: null,
+            useLegacySubjectNames: false)!;
+        DeserializerSubjectNameCache raisedDepth = DeserializerSubjectNameCache.Create(
+            registry,
+            SubjectNameStrategy.RecordName,
+            customStrategy: null,
+            asyncStrategy: null,
+            useLegacySubjectNames: false,
+            maxSchemaDocumentDepth: 512)!;
+
+        await Assert.That(raisedDepth.ResolveSubjectName(schema, "topic", isKey: false, "fallback"))
+            .IsEqualTo("deep.Level0");
+        await Assert.That(defaultDepth.ResolveSubjectName(schema, "topic", isKey: false, "fallback"))
+            .IsEqualTo("fallback");
+    }
+
+    [Test]
+    public async Task GenericAvroDeserializer_UsesConfiguredDepthForRecordNameSubject()
+    {
+        var schema = (Avro.RecordSchema)AvroSchemaParser.Parse(
+            CreateNestedAvroRecordSchema(VeryDeepRecordCount),
+            maxDepth: 512);
+        using var registry = new MockSchemaRegistryClient();
+        await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(
+            registry,
+            new AvroSerializerConfig
+            {
+                SubjectNameStrategy = SubjectNameStrategy.RecordName,
+                MaxSchemaDocumentDepth = 512
+            });
+        await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(
+            registry,
+            new AvroDeserializerConfig
+            {
+                SubjectNameStrategy = SubjectNameStrategy.RecordName,
+                UseLatestVersion = true,
+                MaxSchemaDocumentDepth = 512
+            });
+        var buffer = new ArrayBufferWriter<byte>();
+        serializer.Serialize(CreateNestedRecord(schema, leaf: 42), ref buffer, s_context);
+
+        GenericRecord result = deserializer.Deserialize(buffer.WrittenMemory, s_context);
+
+        object current = result;
+        for (int level = 0; level < VeryDeepRecordCount; level++)
+        {
+            current = ((GenericRecord)current)["child"];
+        }
+
+        await Assert.That(current).IsEqualTo(42);
     }
 
     [Test]

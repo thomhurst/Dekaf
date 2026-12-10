@@ -123,7 +123,8 @@ public sealed class AvroSchemaRegistryDeserializer<
             _config.SubjectNameStrategy,
             _config.CustomSubjectNameStrategy,
             _config.AsyncSubjectNameStrategy,
-            _config.UseLegacySubjectNames);
+            _config.UseLegacySubjectNames,
+            _config.MaxSchemaDocumentDepth);
         if (_config.UseLatestVersion)
         {
             (_migrationRunner, _ruleExecutor) = SchemaRegistryMigrationRunner.Create(

@@ -119,7 +119,8 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
                 _config.SubjectNameStrategy,
                 _config.CustomSubjectNameStrategy,
                 _config.AsyncSubjectNameStrategy,
-                _config.UseLegacySubjectNames);
+                _config.UseLegacySubjectNames,
+                _config.MaxSchemaDocumentDepth);
         }
 
         _canUseSynchronousRuleCache = _migrationRunner is null && schemaRegistry is ISchemaRegistryCache;
