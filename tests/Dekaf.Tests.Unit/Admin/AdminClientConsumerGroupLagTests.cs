@@ -132,7 +132,7 @@ public sealed class AdminClientConsumerGroupLagTests
     {
         (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         await using AdminClient owned = admin;
-        var deleted = false;
+        bool deleted = false;
         connection.SendAsync<MetadataRequest, MetadataResponse>(Arg.Any<MetadataRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(_ => ValueTask.FromResult(deleted
                 ? MetadataResponseFor((Topic, Guid.Parse("00112233-4455-6677-8899-aabbccddeeff")))
