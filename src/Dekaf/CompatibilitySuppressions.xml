@@ -351,6 +351,18 @@
   </Suppression>
   <Suppression>
     <DiagnosticId>CP0008</DiagnosticId>
+    <Target>T:Dekaf.Diagnostics.BrokerDisconnectReason</Target>
+    <Left>lib/netstandard2.0/Dekaf.dll</Left>
+    <Right>lib/net10.0/Dekaf.dll</Right>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0008</DiagnosticId>
+    <Target>T:Dekaf.Diagnostics.BrokerStateChangeKind</Target>
+    <Left>lib/netstandard2.0/Dekaf.dll</Left>
+    <Right>lib/net10.0/Dekaf.dll</Right>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0008</DiagnosticId>
     <Target>T:Dekaf.Diagnostics.KafkaClientRole</Target>
     <Left>lib/netstandard2.0/Dekaf.dll</Left>
     <Right>lib/net10.0/Dekaf.dll</Right>
