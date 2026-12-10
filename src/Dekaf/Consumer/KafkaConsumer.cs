@@ -13798,9 +13798,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
         catch
         {
-            // A fatal failure leaves the refresh due. The prefetch loop logs a fatal failure only at
-            // Debug, so the next foreground poll must repeat the refresh and throw it to the caller.
-            Interlocked.CompareExchange(ref _lastFilterRefreshTicks, previousRefresh, now);
+            RestoreFilterRefreshDue(previousRefresh, now);
             throw;
         }
 
@@ -13809,18 +13807,27 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         // Build new subscription from matching topics
         var newTopics = new HashSet<string>();
-        foreach (TopicInfo topic in allTopics)
+        try
         {
-            // Skip internal topics (e.g., __consumer_offsets, __transaction_state)
-            if (topic.IsInternal)
+            foreach (TopicInfo topic in allTopics)
             {
-                continue;
-            }
+                // Skip internal topics (e.g., __consumer_offsets, __transaction_state)
+                if (topic.IsInternal)
+                {
+                    continue;
+                }
 
-            if (filter(topic.Name))
-            {
-                newTopics.Add(topic.Name);
+                if (filter(topic.Name))
+                {
+                    newTopics.Add(topic.Name);
+                }
             }
+        }
+        catch (Exception ex) when (IsFatalFilterRefreshError(ex))
+        {
+            // A fatal failure from the caller's filter also leaves the refresh due.
+            RestoreFilterRefreshDue(previousRefresh, now);
+            throw;
         }
 
         // Check if subscription changed (use volatile snapshot — already published, avoids allocation)
@@ -13844,6 +13851,16 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
 
         return changed;
+    }
+
+    /// <summary>
+    /// Leaves the filter refresh due after a fatal failure. The prefetch loop logs a fatal failure only
+    /// at Debug, so the next foreground poll must repeat the refresh and throw it to the caller. A
+    /// concurrent refresh that already advanced the timestamp wins.
+    /// </summary>
+    private void RestoreFilterRefreshDue(long previousRefresh, long attemptStarted)
+    {
+        Interlocked.CompareExchange(ref _lastFilterRefreshTicks, previousRefresh, attemptStarted);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

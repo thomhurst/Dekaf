@@ -122,6 +122,35 @@ public sealed class ConsumerPatternSubscriptionRefreshTests
     }
 
     [Test]
+    public async Task FilterRefresh_FilterCallbackFatalFailure_StaysDue()
+    {
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = CreateMetadataConnection("orders-eu");
+        pool.GetConnectionAsync("localhost", 9092, Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<IKafkaConnection>(connection));
+
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
+        int calls = 0;
+        Func<string, bool> filter = _ =>
+        {
+            Interlocked.Increment(ref calls);
+            throw new AuthorizationException("Topic authorization failed");
+        };
+        consumer.Subscribe(filter);
+
+        await Assert.That(async () => await InvokeRefreshFilteredTopicsAsync(consumer, filter))
+            .Throws<AuthorizationException>();
+
+        // The subscription is still empty, so the consumer has no assignment. The refresh stays due,
+        // and the next foreground poll calls the filter again and throws instead of waiting 30 s.
+        await Assert.That(consumer.Subscription.Count).IsEqualTo(0);
+        await Assert.That(async () => await InvokeRefreshFilteredTopicsAsync(consumer, filter))
+            .Throws<AuthorizationException>();
+        await Assert.That(Volatile.Read(ref calls)).IsEqualTo(2);
+    }
+
+    [Test]
     public async Task FilterRefresh_FailureRacingCallerCancellation_SurfacesCancellation()
     {
         using var cancellation = new CancellationTokenSource();
