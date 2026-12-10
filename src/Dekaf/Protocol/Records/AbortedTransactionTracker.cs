@@ -11,16 +11,18 @@ namespace Dekaf.Protocol.Records;
 /// that transaction, and its control batch at or past that offset ends it.
 /// </summary>
 /// <remarks>
-/// Each batch costs one scan of the partition's aborted transactions, never of the batches before it.
-/// The flags come from a shared pool once per partition that lists aborted transactions; a partition
-/// without any uses <see langword="default"/> and costs one null check per batch.
+/// Create indexes the aborted transactions by producer once per partition (one sort). Each transactional
+/// batch then costs a binary search for its producer and a cursor step, never a scan of the list or of the
+/// batches before it. The index comes from a shared pool; a partition without aborted transactions uses
+/// <see langword="default"/> and costs one null check per batch. Do not copy a created tracker: pass it by
+/// <see langword="ref"/>, because its cursors live in the pooled index and <see cref="Dispose"/> returns it.
 /// </remarks>
 internal struct AbortedTransactionTracker : IDisposable
 {
-    private IReadOnlyList<AbortedTransaction>? _abortedTransactions;
-
-    // _ended[i]: the control batch that ends _abortedTransactions[i] has been read.
-    private bool[]? _ended;
+    // Sorted by producer, then list order. A producer's entries are contiguous; the first one holds the
+    // producer's cursor: the position of its current aborted transaction, or -1 once all of them ended.
+    private Entry[]? _entries;
+    private int _count;
 
     internal static AbortedTransactionTracker Create(IReadOnlyList<AbortedTransaction>? abortedTransactions)
     {
@@ -29,9 +31,25 @@ internal struct AbortedTransactionTracker : IDisposable
             return default;
         }
 
-        bool[] ended = ArrayPool<bool>.Shared.Rent(aborted.Count);
-        Array.Clear(ended, 0, aborted.Count);
-        return new AbortedTransactionTracker { _abortedTransactions = aborted, _ended = ended };
+        int count = aborted.Count;
+        Entry[] entries = ArrayPool<Entry>.Shared.Rent(count);
+        for (int index = 0; index < count; index++)
+        {
+            AbortedTransaction transaction = aborted[index];
+            entries[index] = new Entry(transaction.ProducerId, transaction.FirstOffset, index);
+        }
+
+        Span<Entry> sorted = entries.AsSpan(0, count);
+        sorted.Sort();
+        for (int index = 0; index < count; index++)
+        {
+            if (index == 0 || sorted[index - 1].ProducerId != sorted[index].ProducerId)
+            {
+                sorted[index].Cursor = index;
+            }
+        }
+
+        return new AbortedTransactionTracker { _entries = entries, _count = count };
     }
 
     /// <summary>
@@ -40,7 +58,7 @@ internal struct AbortedTransactionTracker : IDisposable
     /// </summary>
     internal bool IsAbortedDataBatch(RecordBatchAttributes attributes, long producerId, long baseOffset)
     {
-        if (_abortedTransactions is not { } aborted)
+        if (_entries is not { } entries)
         {
             return false;
         }
@@ -51,40 +69,73 @@ internal struct AbortedTransactionTracker : IDisposable
             return false;
         }
 
-        bool[] ended = _ended!;
-        for (int index = 0; index < aborted.Count; index++)
+        int first = FindProducer(entries, _count, producerId);
+        if (first < 0)
         {
-            if (ended[index] || aborted[index].ProducerId != producerId)
-            {
-                continue;
-            }
-
-            // The producer's current aborted transaction. Nothing before its first offset belongs to it.
-            if (baseOffset < aborted[index].FirstOffset)
-            {
-                return false;
-            }
-
-            if (control)
-            {
-                ended[index] = true;
-                return false;
-            }
-
-            return true;
+            return false;
         }
 
-        return false;
+        int current = entries[first].Cursor;
+
+        // The producer's current aborted transaction. Nothing before its first offset belongs to it.
+        if (current < 0 || baseOffset < entries[current].FirstOffset)
+        {
+            return false;
+        }
+
+        if (control)
+        {
+            int next = current + 1;
+            entries[first].Cursor = next < _count && entries[next].ProducerId == producerId ? next : -1;
+            return false;
+        }
+
+        return true;
+    }
+
+    // The first entry of the producer, or -1 when it has no aborted transaction here.
+    private static int FindProducer(Entry[] entries, int count, long producerId)
+    {
+        int low = 0;
+        int high = count;
+        while (low < high)
+        {
+            int middle = low + ((high - low) >> 1);
+            if (entries[middle].ProducerId < producerId)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle;
+            }
+        }
+
+        return low < count && entries[low].ProducerId == producerId ? low : -1;
     }
 
     public void Dispose()
     {
-        bool[]? ended = _ended;
-        _ended = null;
-        _abortedTransactions = null;
-        if (ended is not null)
+        Entry[]? entries = _entries;
+        _entries = null;
+        _count = 0;
+        if (entries is not null)
         {
-            ArrayPool<bool>.Shared.Return(ended);
+            ArrayPool<Entry>.Shared.Return(entries);
+        }
+    }
+
+    private struct Entry(long producerId, long firstOffset, int listIndex) : IComparable<Entry>
+    {
+        public readonly long ProducerId = producerId;
+        public readonly long FirstOffset = firstOffset;
+        public readonly int ListIndex = listIndex;
+        public int Cursor;
+
+        public readonly int CompareTo(Entry other)
+        {
+            int byProducer = ProducerId.CompareTo(other.ProducerId);
+            return byProducer != 0 ? byProducer : ListIndex.CompareTo(other.ListIndex);
         }
     }
 }

@@ -98,6 +98,81 @@ public sealed class AbortedTransactionTrackerTests
         await Assert.That(string.Join(",", aborted)).IsEqualTo("True,True,False,True,False,False,False");
     }
 
+    [Test]
+    public async Task ManyInterleavedProducers_MatchTheConsumersPerProducerQueues()
+    {
+        // Producer IDs out of order in the list, so the tracker's producer index must not assume sorted IDs.
+        long[] producers = [9, 3, 7, 5];
+        var random = new Random(4904);
+        var log = new List<(RecordBatchAttributes Attributes, long ProducerId, long BaseOffset)>();
+        var abortedList = new List<AbortedTransaction>();
+        var open = new Dictionary<long, bool>();
+        long offset = 0;
+        for (int step = 0; step < 2000; step++)
+        {
+            long producerId = producers[random.Next(producers.Length)];
+            bool inTransaction = open.TryGetValue(producerId, out bool aborting);
+            if (inTransaction && random.Next(3) == 0)
+            {
+                log.Add((Marker, producerId, offset++));
+                open.Remove(producerId);
+                continue;
+            }
+
+            if (!inTransaction)
+            {
+                aborting = random.Next(2) == 0;
+                open[producerId] = aborting;
+                if (aborting)
+                {
+                    abortedList.Add(Aborted(producerId, offset));
+                }
+            }
+
+            RecordBatchAttributes attributes = random.Next(8) == 0 ? RecordBatchAttributes.None : Data;
+            log.Add((attributes, producerId, offset++));
+        }
+
+        // The consumer's rule: per producer, a queue of first offsets in list order.
+        var queues = new Dictionary<long, Queue<long>>();
+        foreach (AbortedTransaction transaction in abortedList)
+        {
+            if (!queues.TryGetValue(transaction.ProducerId, out Queue<long>? queue))
+            {
+                queues[transaction.ProducerId] = queue = new Queue<long>();
+            }
+
+            queue.Enqueue(transaction.FirstOffset);
+        }
+
+        using var tracker = AbortedTransactionTracker.Create(abortedList);
+        int mismatches = 0;
+        int abortedBatches = 0;
+        foreach ((RecordBatchAttributes attributes, long producerId, long baseOffset) in log)
+        {
+            bool control = (attributes & RecordBatchAttributes.IsControlBatch) != 0;
+            bool expected = false;
+            if (queues.TryGetValue(producerId, out Queue<long>? queue) && queue.Count > 0 && baseOffset >= queue.Peek())
+            {
+                if (control)
+                {
+                    queue.Dequeue();
+                }
+                else
+                {
+                    expected = (attributes & RecordBatchAttributes.IsTransactional) != 0;
+                }
+            }
+
+            bool actual = tracker.IsAbortedDataBatch(attributes, producerId, baseOffset);
+            mismatches += actual == expected ? 0 : 1;
+            abortedBatches += expected ? 1 : 0;
+        }
+
+        await Assert.That(mismatches).IsEqualTo(0);
+        await Assert.That(abortedBatches).IsGreaterThan(100);
+    }
+
     private static AbortedTransaction Aborted(long producerId, long firstOffset)
     {
         return new AbortedTransaction { ProducerId = producerId, FirstOffset = firstOffset };
