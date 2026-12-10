@@ -697,8 +697,22 @@ public sealed class ProducerOptions
     private readonly int? _topicMetadataPropagationTimeoutMs;
 
     /// <summary>
-    /// Maximum request size in bytes.
+    /// Maximum size of a produce request in bytes, Kafka's <c>max.request.size</c>. Default is 1048576 (1 MiB).
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// This also limits the size of a single record. The producer checks each record against it using the
+    /// record's uncompressed encoded size, plus the batch and request overhead, before compression runs.
+    /// A record that is too large fails with <see cref="Protocol.ErrorCode.MessageTooLarge"/>, even if it
+    /// would compress to well below the broker's limits. Java's <c>max.request.size</c> behaves the same way.
+    /// </para>
+    /// <para>
+    /// The broker's <c>message.max.bytes</c> and the topic's <c>max.message.bytes</c> apply to the record
+    /// batch as the broker receives it, which is after compression. Compression therefore helps a record pass
+    /// the broker limits but not this one: to send records whose uncompressed size is larger than this value,
+    /// raise it, even when compression brings them under the broker limits.
+    /// </para>
+    /// </remarks>
     public int MaxRequestSize
     {
         get; init;

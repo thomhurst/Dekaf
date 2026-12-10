@@ -84,7 +84,7 @@ Configuration is applied before the optional fluent callback, so fluent calls ca
 | `WithLinger(...)` | `LingerMs` | Milliseconds |
 | `WithBatchSize(...)` | `BatchSize` | Bytes |
 | `WithMaxRecordsPerBatch(...)` | `MaxRecordsPerBatch` | Records; omit for no record-count limit |
-| `WithMaxRequestSize(...)` | `MaxRequestSize` | Bytes; Kafka `max.request.size`, default 1048576 |
+| `WithMaxRequestSize(...)` | `MaxRequestSize` | Bytes; Kafka `max.request.size`, default 1048576; checks each record's uncompressed size |
 | `WithBufferMemory(...)` | `BufferMemory` | Bytes; omit to keep auto-tuning |
 | `WithMaxBufferedRecords(...)` | `MaxBufferedRecords` | Records; omit for no record-count limit |
 | `WithBufferMemoryAllocationStrategy(...)` | `BufferMemoryAllocationStrategy` | `Full` or `Incremental` |
@@ -323,7 +323,14 @@ Maximum size of a produce request in bytes:
 .WithMaxRequestSize(8 * 1024 * 1024) // 8 MiB; default is 1 MiB
 ```
 
-This also limits the size of a single record, measured before compression. A larger record fails with `MessageTooLarge`. To send larger records, raise this value and the topic's `max.message.bytes`. You do not have to raise `WithBatchSize`: a record larger than the batch size is sent in a batch of its own.
+This also limits the size of a single record, measured before compression. A larger record fails with `MessageTooLarge`, even if it would compress to well below the broker's limits. Java's `max.request.size` behaves the same way.
+
+The broker's `message.max.bytes` and the topic's `max.message.bytes` apply to the record batch after compression. Compression can bring a large record under those limits, but not under this one. To send larger records:
+
+- Raise `WithMaxRequestSize` to at least the records' uncompressed size, including when you rely on compression to fit them on the broker.
+- Raise the topic's `max.message.bytes` (or the broker's `message.max.bytes`) when the records, after compression, are still larger than it.
+
+You do not have to raise `WithBatchSize`: a record larger than the batch size is sent in a batch of its own.
 
 ## Compression
 
@@ -672,7 +679,7 @@ Enable logging:
 | `WithLinger` | 0ms | Batch wait time |
 | `WithBatchSize` | 1048576 | Max batch size in bytes |
 | `WithMaxRecordsPerBatch` | no limit | Max records in one batch |
-| `WithMaxRequestSize` | 1048576 | Max produce request size in bytes; also limits a single record |
+| `WithMaxRequestSize` | 1048576 | Max produce request size in bytes; also limits a single record's uncompressed size |
 | `WithIdempotence` | true | Prevent duplicates |
 | `WithMaxInFlightRequestsPerConnection` | 5 (100 without idempotence) | Max outstanding requests per connection |
 | `WithRetries` | unlimited | Max resends of a batch, within the delivery timeout |

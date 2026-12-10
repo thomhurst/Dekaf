@@ -1537,11 +1537,20 @@ public sealed class ProducerBuilder<TKey, TValue>
     /// Default is 1048576 (1 MiB).
     /// </summary>
     /// <remarks>
+    /// <para>
     /// This also limits the size of a single record, measured before compression: a record whose
-    /// request would be larger fails with <see cref="Protocol.ErrorCode.MessageTooLarge"/>. To send
-    /// larger records, raise this value and the topic's <c>max.message.bytes</c>. The batch size
+    /// uncompressed request would be larger fails with <see cref="Protocol.ErrorCode.MessageTooLarge"/>,
+    /// even if it would compress to well below the broker's limits. Java's <c>max.request.size</c> behaves
+    /// the same way.
+    /// </para>
+    /// <para>
+    /// The broker's <c>message.max.bytes</c> and the topic's <c>max.message.bytes</c> apply to the record
+    /// batch after compression. When you rely on compression to fit large records under those limits, raise
+    /// this value to at least the records' uncompressed size as well. When the compressed records are still
+    /// too large, raise the topic's <c>max.message.bytes</c> too. The batch size
     /// (<see cref="WithBatchSize"/>) does not have to be raised, because a record larger than the
     /// batch size is sent in a batch of its own.
+    /// </para>
     /// </remarks>
     /// <param name="maxRequestSize">The maximum request size in bytes. Must be at least 1.</param>
     public ProducerBuilder<TKey, TValue> WithMaxRequestSize(int maxRequestSize)
