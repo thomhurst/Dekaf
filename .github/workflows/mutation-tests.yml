@@ -102,13 +102,14 @@ jobs:
           run-id: ${{ steps.previous-run.outputs.run_id }}
 
       # The run history lets a run reuse steady verdicts and try last run's killer
-      # first. A GitHub cache can't be overwritten, so each run saves under its own
-      # key and the next restores the newest one for its campaign.
+      # first. A GitHub cache can't be overwritten, so each run attempt (a re-run
+      # included) saves under its own key and the next restores the newest one for
+      # its campaign.
       - name: Restore Mutato run history
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/mutato-cache
-          key: mutato-history-${{ matrix.campaign }}-${{ github.run_id }}
+          key: mutato-history-${{ matrix.campaign }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             mutato-history-${{ matrix.campaign }}-
 
@@ -155,7 +156,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/mutato-cache
-          key: mutato-history-${{ matrix.campaign }}-${{ github.run_id }}
+          key: mutato-history-${{ matrix.campaign }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Report trend and enforce large-drop gate
         env:
@@ -171,7 +172,9 @@ jobs:
           previous_report=$(find artifacts/previous -type f -name mutation-report.json 2>/dev/null | sort | tail -n 1 || true)
           args=("$current_report" --max-drop "$MAX_SCORE_DROP" --summary artifacts/mutation-summary.md)
           # A partial run's score covers only the mutants it reached: don't gate it.
-          if [ -n "$previous_report" ] && [ "$COMPLETE" = "true" ]; then
+          if [ "$COMPLETE" != "true" ]; then
+            args+=(--incomplete)
+          elif [ -n "$previous_report" ]; then
             args+=(--previous "$previous_report")
           fi
 

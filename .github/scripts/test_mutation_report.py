@@ -104,6 +104,46 @@ class MutationReportTests(unittest.TestCase):
         self.assertIn("| Pending | 1 |", markdown)
         self.assertFalse(failed)
 
+    def test_incomplete_run_is_reported_as_partial_and_not_gated(self):
+        current = mutation_report.summarize(
+            report_with(mutant("Killed", 1), mutant("Survived", 2), mutant("Pending", 3))
+        )
+        previous = mutation_report.summarize(report_with(mutant("Killed", 1), mutant("Killed", 2)))
+
+        markdown, failed = mutation_report.render_markdown(current, previous, max_drop=5, incomplete=True)
+
+        self.assertFalse(failed)
+        self.assertIn("- Run: **incomplete** (pending mutants: 1;", markdown)
+        self.assertIn("- Large-drop gate: skipped (incomplete run)", markdown)
+        self.assertNotIn("first retained run", markdown)
+        self.assertNotIn("Previous score", markdown)
+
+    def test_cli_ignores_previous_report_for_incomplete_run(self):
+        current = report_with(mutant("Killed", 1), mutant("Survived", 2), mutant("Pending", 3))
+        previous = report_with(mutant("Killed", 1), mutant("Killed", 2))
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            current_path = root / "current.json"
+            previous_path = root / "previous.json"
+            summary_path = root / "summary.md"
+            current_path.write_text(json.dumps(current), encoding="utf-8")
+            previous_path.write_text(json.dumps(previous), encoding="utf-8")
+
+            exit_code = mutation_report.main(
+                [
+                    str(current_path),
+                    "--previous",
+                    str(previous_path),
+                    "--incomplete",
+                    "--summary",
+                    str(summary_path),
+                ]
+            )
+
+            self.assertEqual(0, exit_code)
+            self.assertIn("skipped (incomplete run)", summary_path.read_text(encoding="utf-8"))
+
     def test_non_positive_max_drop_is_rejected(self):
         current = mutation_report.summarize(report_with(mutant("Killed", 1)))
 
@@ -144,10 +184,25 @@ class MutationReportTests(unittest.TestCase):
         self.assertIn('124|130)', run_step)
         self.assertIn('echo "complete=false"', run_step.split("124|130)", 1)[1])
         self.assertIn('exit "$status"', run_step)
-        # A partial run's score is never compared with the previous baseline.
+        # A partial run is reported as partial and never compared with the previous baseline.
         self.assertIn("COMPLETE: ${{ steps.mutato.outputs.complete }}", gate_step)
-        self.assertIn('if [ -n "$previous_report" ] && [ "$COMPLETE" = "true" ]; then', gate_step)
+        self.assertIn(
+            'if [ "$COMPLETE" != "true" ]; then\n'
+            "            args+=(--incomplete)\n"
+            '          elif [ -n "$previous_report" ]; then\n'
+            '            args+=(--previous "$previous_report")\n',
+            gate_step,
+        )
         self.assertEqual(1, gate_step.count("--previous"))
+
+    def test_workflow_keeps_run_history_of_every_attempt(self):
+        workflow_path = Path(__file__).parents[1] / "workflows" / "mutation-tests.yml"
+        workflow = workflow_path.read_text(encoding="utf-8")
+
+        # A re-run attempt keeps the run id; its history must not collide with the first attempt's.
+        key = "key: mutato-history-${{ matrix.campaign }}-${{ github.run_id }}-${{ github.run_attempt }}"
+        self.assertEqual(2, workflow.count(key))
+        self.assertIn("restore-keys: |\n            mutato-history-${{ matrix.campaign }}-\n", workflow)
 
     def test_workflow_builds_compatibility_fixture_before_mutato(self):
         workflow_path = Path(__file__).parents[1] / "workflows" / "mutation-tests.yml"
