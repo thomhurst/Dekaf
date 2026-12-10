@@ -92,6 +92,46 @@ public ref struct AvroValueReader
         return microseconds * 10;
     }
 
+    /// <summary>
+    /// Reads an Avro <c>time-millis</c> or <c>time-micros</c> value, in the writer's unit, as ticks since midnight.
+    /// </summary>
+    public long ReadTimeTicks(AvroPocoTypeKind writerKind)
+    {
+        if (writerKind != AvroPocoTypeKind.TimeMilliseconds)
+        {
+            return ReadTimeMicrosecondsTicks();
+        }
+
+        int milliseconds = ReadInt32();
+        if ((uint)milliseconds >= TimeSpan.TicksPerDay / TimeSpan.TicksPerMillisecond)
+        {
+            throw new InvalidDataException("Avro time-millis value must be from zero through less than 24 hours.");
+        }
+
+        return milliseconds * TimeSpan.TicksPerMillisecond;
+    }
+
+    /// <summary>
+    /// Reads an Avro timestamp or local-timestamp value, in the writer's unit, as ticks since the Unix epoch.
+    /// Nanosecond values are floored to whole 100 ns ticks.
+    /// </summary>
+    public long ReadTimestampTicks(AvroPocoTypeKind writerKind)
+    {
+        long value = ReadInt64();
+        switch (writerKind)
+        {
+            case AvroPocoTypeKind.TimestampMilliseconds:
+            case AvroPocoTypeKind.LocalTimestampMilliseconds:
+                return checked(value * TimeSpan.TicksPerMillisecond);
+            case AvroPocoTypeKind.TimestampNanoseconds:
+            case AvroPocoTypeKind.LocalTimestampNanoseconds:
+                long ticks = Math.DivRem(value, 100L, out long remainder);
+                return remainder < 0 ? ticks - 1 : ticks;
+            default:
+                return checked(value * 10L);
+        }
+    }
+
     /// <summary>Reads an Avro float.</summary>
     public float ReadSingle()
     {
@@ -438,6 +478,10 @@ public ref struct AvroValueReader
             case AvroPocoTypeKind.TimeMicroseconds:
             case AvroPocoTypeKind.TimestampMilliseconds:
             case AvroPocoTypeKind.TimestampMicroseconds:
+            case AvroPocoTypeKind.TimestampNanoseconds:
+            case AvroPocoTypeKind.LocalTimestampMilliseconds:
+            case AvroPocoTypeKind.LocalTimestampMicroseconds:
+            case AvroPocoTypeKind.LocalTimestampNanoseconds:
                 _ = ReadInt64();
                 return;
             case AvroPocoTypeKind.Enum:

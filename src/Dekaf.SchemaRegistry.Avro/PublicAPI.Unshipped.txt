@@ -118,6 +118,12 @@ Dekaf.SchemaRegistry.Avro.Poco.AvroPocoTypeKind.TimestampMilliseconds = 16 -> De
 Dekaf.SchemaRegistry.Avro.Poco.AvroPocoTypeKind.Union = 12 -> Dekaf.SchemaRegistry.Avro.Poco.AvroPocoTypeKind
 Dekaf.SchemaRegistry.Avro.Poco.AvroPocoTypeKind.Uuid = 18 -> Dekaf.SchemaRegistry.Avro.Poco.AvroPocoTypeKind
 Dekaf.SchemaRegistry.Avro.Poco.AvroPocoTypeKind.ZeroWidthArray = 20 -> Dekaf.SchemaRegistry.Avro.Poco.AvroPocoTypeKind
+Dekaf.SchemaRegistry.Avro.Poco.AvroPocoTypeKind.LocalTimestampMilliseconds = 21 -> Dekaf.SchemaRegistry.Avro.Poco.AvroPocoTypeKind
+Dekaf.SchemaRegistry.Avro.Poco.AvroPocoTypeKind.LocalTimestampMicroseconds = 22 -> Dekaf.SchemaRegistry.Avro.Poco.AvroPocoTypeKind
+Dekaf.SchemaRegistry.Avro.Poco.AvroPocoTypeKind.TimestampNanoseconds = 23 -> Dekaf.SchemaRegistry.Avro.Poco.AvroPocoTypeKind
+Dekaf.SchemaRegistry.Avro.Poco.AvroPocoTypeKind.LocalTimestampNanoseconds = 24 -> Dekaf.SchemaRegistry.Avro.Poco.AvroPocoTypeKind
+Dekaf.SchemaRegistry.Avro.Poco.AvroValueReader.ReadTimestampTicks(Dekaf.SchemaRegistry.Avro.Poco.AvroPocoTypeKind writerKind) -> long
+Dekaf.SchemaRegistry.Avro.Poco.AvroValueReader.ReadTimeTicks(Dekaf.SchemaRegistry.Avro.Poco.AvroPocoTypeKind writerKind) -> long
 Dekaf.SchemaRegistry.Avro.Poco.AvroRecordAttribute
 Dekaf.SchemaRegistry.Avro.Poco.AvroRecordAttribute.AvroRecordAttribute() -> void
 Dekaf.SchemaRegistry.Avro.Poco.AvroRecordAttribute.Name.get -> string?

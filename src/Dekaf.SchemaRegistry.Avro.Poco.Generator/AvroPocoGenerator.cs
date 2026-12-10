@@ -846,10 +846,9 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 {
                     "global::System.Guid" => TypeModel.Primitive(TypeKindModel.Uuid, display),
                     "global::System.DateOnly" => TypeModel.Primitive(TypeKindModel.Date, display),
-                    "global::System.TimeOnly" => TypeModel.Primitive(TypeKindModel.TimeMicroseconds, display),
-                    "global::System.TimeSpan" => TypeModel.Primitive(TypeKindModel.TimeMicroseconds, display),
-                    "global::System.DateTime" => TypeModel.Primitive(TypeKindModel.TimestampMicroseconds, display),
-                    "global::System.DateTimeOffset" => TypeModel.Primitive(TypeKindModel.TimestampMicroseconds, display),
+                    "global::System.TimeOnly" or "global::System.TimeSpan" or
+                        "global::System.DateTime" or "global::System.DateTimeOffset" =>
+                        TypeModel.Primitive(GetTemporalKind(display, logicalType), display),
                     "decimal" when precision is > 0 and <= 29 && scale >= 0 && scale <= 28 && scale <= precision =>
                         TypeModel.Decimal(display, precision, scale),
                     _ => null
@@ -886,7 +885,9 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             if (!string.IsNullOrEmpty(logicalType) && !string.Equals(model.LogicalTypeName, logicalType, StringComparison.Ordinal))
             {
                 Error(s_unsupportedType, member.Locations.FirstOrDefault(), member.Name, display,
-                    $"logical type '{logicalType}' does not match its CLR mapping");
+                    model.IsTemporal
+                        ? $"logical type '{logicalType}' is not supported for this CLR type; use {GetTemporalLogicalTypeNames(display)}"
+                        : $"logical type '{logicalType}' does not match its CLR mapping");
                 return null;
             }
 
@@ -1030,14 +1031,42 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             return symbol.ToDisplayString(s_nullableAnnotatedFormat);
         }
 
+        private static TypeKindModel GetTemporalKind(string clrType, string? logicalType)
+        {
+            bool isTime = clrType is "global::System.TimeOnly" or "global::System.TimeSpan";
+            return logicalType switch
+            {
+                "time-millis" when isTime => TypeKindModel.TimeMilliseconds,
+                "timestamp-millis" when !isTime => TypeKindModel.TimestampMilliseconds,
+                "local-timestamp-millis" when clrType == "global::System.DateTime" =>
+                    TypeKindModel.LocalTimestampMilliseconds,
+                "local-timestamp-micros" when clrType == "global::System.DateTime" =>
+                    TypeKindModel.LocalTimestampMicroseconds,
+                _ => isTime ? TypeKindModel.TimeMicroseconds : TypeKindModel.TimestampMicroseconds
+            };
+        }
+
+        private static string GetTemporalLogicalTypeNames(string clrType)
+        {
+            return clrType switch
+            {
+                "global::System.TimeOnly" or "global::System.TimeSpan" => "'time-millis' or 'time-micros'",
+                "global::System.DateTime" =>
+                    "'timestamp-millis', 'timestamp-micros', 'local-timestamp-millis' or 'local-timestamp-micros'",
+                _ => "'timestamp-millis' or 'timestamp-micros'"
+            };
+        }
+
         private static string GetUnionIdentity(TypeModel type)
         {
             return type.Kind switch
             {
                 TypeKindModel.Null => "null",
                 TypeKindModel.Boolean => "boolean",
-                TypeKindModel.Int or TypeKindModel.Date => "int",
-                TypeKindModel.Long or TypeKindModel.TimeMicroseconds or TypeKindModel.TimestampMicroseconds => "long",
+                TypeKindModel.Int or TypeKindModel.Date or TypeKindModel.TimeMilliseconds => "int",
+                TypeKindModel.Long or TypeKindModel.TimeMicroseconds or TypeKindModel.TimestampMilliseconds or
+                    TypeKindModel.TimestampMicroseconds or TypeKindModel.LocalTimestampMilliseconds or
+                    TypeKindModel.LocalTimestampMicroseconds => "long",
                 TypeKindModel.Float => "float",
                 TypeKindModel.Double => "double",
                 TypeKindModel.Bytes or TypeKindModel.Decimal => "bytes",
@@ -1489,26 +1518,44 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                         ".DayNumber - global::System.DateOnly.FromDateTime(global::System.DateTime.UnixEpoch).DayNumber",
                         indent, stopOnOverflow);
                     break;
+                case TypeKindModel.TimeMilliseconds:
                 case TypeKindModel.TimeMicroseconds:
                     if (type.SymbolType == "global::System.TimeSpan")
                     {
                         code.Append(indent).Append("if (").Append(value)
                             .Append(".Ticks < 0 || ").Append(value)
                             .AppendLine(".Ticks >= global::System.TimeSpan.TicksPerDay)");
-                        code.Append(indent).AppendLine("    throw new global::System.InvalidOperationException(\"Avro time-micros requires a TimeSpan from zero through less than 24 hours.\");");
+                        code.Append(indent).Append("    throw new global::System.InvalidOperationException(\"Avro ")
+                            .Append(type.LogicalTypeName)
+                            .AppendLine(" requires a TimeSpan from zero through less than 24 hours.\");");
                     }
 
-                    EmitFixedWrite(code, "Int64", value + ".Ticks / 10L", indent, stopOnOverflow);
+                    if (type.Kind == TypeKindModel.TimeMilliseconds)
+                    {
+                        EmitFixedWrite(code, "Int32", "(int)(" + value + ".Ticks / global::System.TimeSpan.TicksPerMillisecond)",
+                            indent, stopOnOverflow);
+                    }
+                    else
+                    {
+                        EmitFixedWrite(code, "Int64", value + ".Ticks / 10L", indent, stopOnOverflow);
+                    }
+
                     break;
+                case TypeKindModel.TimestampMilliseconds:
                 case TypeKindModel.TimestampMicroseconds:
                     if (type.SymbolType != "global::System.DateTimeOffset")
                     {
                         code.Append(indent).Append("if (").Append(value)
                             .AppendLine(".Kind != global::System.DateTimeKind.Utc)");
-                        code.Append(indent).AppendLine("    throw new global::System.InvalidOperationException(\"Avro timestamp-micros requires a UTC DateTime.\");");
+                        code.Append(indent).Append("    throw new global::System.InvalidOperationException(\"Avro ")
+                            .Append(type.LogicalTypeName).AppendLine(" requires a UTC DateTime.\");");
                     }
 
-                    EmitTimestampMicrosecondsWrite(code, type, value, indent, stopOnOverflow);
+                    EmitTimestampWrite(code, type, value, indent, stopOnOverflow);
+                    break;
+                case TypeKindModel.LocalTimestampMilliseconds:
+                case TypeKindModel.LocalTimestampMicroseconds:
+                    EmitTimestampWrite(code, type, value, indent, stopOnOverflow);
                     break;
                 case TypeKindModel.Uuid:
                     code.Append(indent).Append("writer.WriteUuid(").Append(value).AppendLine(");");
@@ -1666,15 +1713,25 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 case TypeKindModel.Date:
                     Assign(code, target, "global::System.DateOnly.FromDateTime(global::System.DateTime.UnixEpoch).AddDays(reader.ReadInt32())", indent);
                     break;
+                case TypeKindModel.TimeMilliseconds:
                 case TypeKindModel.TimeMicroseconds:
+                    string timeTicks = "reader.ReadTimeTicks(" + node + ".Kind)";
                     Assign(code, target, type.SymbolType == "global::System.TimeOnly"
-                        ? "new global::System.TimeOnly(reader.ReadTimeMicrosecondsTicks())"
-                        : "global::System.TimeSpan.FromTicks(reader.ReadTimeMicrosecondsTicks())", indent);
+                        ? "new global::System.TimeOnly(" + timeTicks + ")"
+                        : "global::System.TimeSpan.FromTicks(" + timeTicks + ")", indent);
                     break;
+                case TypeKindModel.TimestampMilliseconds:
                 case TypeKindModel.TimestampMicroseconds:
+                    string timestampTicks = "reader.ReadTimestampTicks(" + node + ".Kind)";
                     Assign(code, target, type.SymbolType == "global::System.DateTimeOffset"
-                        ? "global::System.DateTimeOffset.UnixEpoch.AddTicks(checked(reader.ReadInt64() * 10L))"
-                        : "global::System.DateTime.UnixEpoch.AddTicks(checked(reader.ReadInt64() * 10L))", indent);
+                        ? "global::System.DateTimeOffset.UnixEpoch.AddTicks(" + timestampTicks + ")"
+                        : "global::System.DateTime.UnixEpoch.AddTicks(" + timestampTicks + ")", indent);
+                    break;
+                case TypeKindModel.LocalTimestampMilliseconds:
+                case TypeKindModel.LocalTimestampMicroseconds:
+                    Assign(code, target,
+                        "global::System.DateTime.SpecifyKind(global::System.DateTime.UnixEpoch.AddTicks(reader.ReadTimestampTicks(" +
+                        node + ".Kind)), global::System.DateTimeKind.Unspecified)", indent);
                     break;
                 case TypeKindModel.Uuid:
                     Assign(code, target, "reader.ReadUuid()", indent);
@@ -1705,7 +1762,8 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             }
         }
 
-        private void EmitTimestampMicrosecondsWrite(
+        /// <summary>Writes ticks since the Unix epoch in the logical unit, flooring sub-unit precision.</summary>
+        private void EmitTimestampWrite(
             StringBuilder code,
             TypeModel type,
             string value,
@@ -1713,18 +1771,21 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             bool stopOnOverflow)
         {
             string ticks = "__timestampTicks" + _localId++;
-            string microseconds = "__timestampMicroseconds" + _localId++;
+            string units = "__timestampUnits" + _localId++;
+            string ticksPerUnit = type.Kind is TypeKindModel.TimestampMilliseconds or TypeKindModel.LocalTimestampMilliseconds
+                ? "global::System.TimeSpan.TicksPerMillisecond"
+                : "10L";
             string ticksExpression = type.SymbolType == "global::System.DateTimeOffset"
                 ? value + ".UtcTicks - global::System.DateTimeOffset.UnixEpoch.UtcTicks"
                 : value + ".Ticks - global::System.DateTime.UnixEpoch.Ticks";
             code.Append(indent).Append("var ").Append(ticks).Append(" = ")
                 .Append(ticksExpression).AppendLine(";");
-            code.Append(indent).Append("var ").Append(microseconds).Append(" = ")
-                .Append(ticks).AppendLine(" / 10L;");
+            code.Append(indent).Append("var ").Append(units).Append(" = ")
+                .Append(ticks).Append(" / ").Append(ticksPerUnit).AppendLine(";");
             code.Append(indent).Append("if (").Append(ticks).Append(" < 0 && ")
-                .Append(ticks).AppendLine(" % 10L != 0)");
-            code.Append(indent).Append("    ").Append(microseconds).AppendLine("--;");
-            EmitFixedWrite(code, "Int64", microseconds, indent, stopOnOverflow);
+                .Append(ticks).Append(" % ").Append(ticksPerUnit).AppendLine(" != 0)");
+            code.Append(indent).Append("    ").Append(units).AppendLine("--;");
+            EmitFixedWrite(code, "Int64", units, indent, stopOnOverflow);
         }
 
         private void EmitWriteEnum(
@@ -2256,11 +2317,15 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     return;
                 case TypeKindModel.Int:
                 case TypeKindModel.Date:
+                case TypeKindModel.TimeMilliseconds:
                     builder.Append("\"int\"");
                     return;
                 case TypeKindModel.Long:
                 case TypeKindModel.TimeMicroseconds:
+                case TypeKindModel.TimestampMilliseconds:
                 case TypeKindModel.TimestampMicroseconds:
+                case TypeKindModel.LocalTimestampMilliseconds:
+                case TypeKindModel.LocalTimestampMicroseconds:
                     builder.Append("\"long\"");
                     return;
                 case TypeKindModel.Float:
@@ -2504,11 +2569,15 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 case TypeKindModel.Date:
                     builder.Append("{\"type\":\"int\",\"logicalType\":\"date\"}");
                     return;
-                case TypeKindModel.TimeMicroseconds:
-                    builder.Append("{\"type\":\"long\",\"logicalType\":\"time-micros\"}");
+                case TypeKindModel.TimeMilliseconds:
+                    builder.Append("{\"type\":\"int\",\"logicalType\":\"time-millis\"}");
                     return;
+                case TypeKindModel.TimeMicroseconds:
+                case TypeKindModel.TimestampMilliseconds:
                 case TypeKindModel.TimestampMicroseconds:
-                    builder.Append("{\"type\":\"long\",\"logicalType\":\"timestamp-micros\"}");
+                case TypeKindModel.LocalTimestampMilliseconds:
+                case TypeKindModel.LocalTimestampMicroseconds:
+                    builder.Append("{\"type\":\"long\",\"logicalType\":\"").Append(type.LogicalTypeName).Append("\"}");
                     return;
                 case TypeKindModel.Uuid:
                     builder.Append("{\"type\":\"string\",\"logicalType\":\"uuid\"}");
@@ -2882,12 +2951,20 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         internal string? LogicalTypeName => Kind switch
         {
             TypeKindModel.Date => "date",
+            TypeKindModel.TimeMilliseconds => "time-millis",
             TypeKindModel.TimeMicroseconds => "time-micros",
+            TypeKindModel.TimestampMilliseconds => "timestamp-millis",
             TypeKindModel.TimestampMicroseconds => "timestamp-micros",
+            TypeKindModel.LocalTimestampMilliseconds => "local-timestamp-millis",
+            TypeKindModel.LocalTimestampMicroseconds => "local-timestamp-micros",
             TypeKindModel.Uuid => "uuid",
             TypeKindModel.Decimal => "decimal",
             _ => null
         };
+
+        internal bool IsTemporal => Kind is TypeKindModel.TimeMilliseconds or TypeKindModel.TimeMicroseconds or
+            TypeKindModel.TimestampMilliseconds or TypeKindModel.TimestampMicroseconds or
+            TypeKindModel.LocalTimestampMilliseconds or TypeKindModel.LocalTimestampMicroseconds;
 
         internal static TypeModel Primitive(TypeKindModel kind, string symbolType = "global::System.Object")
         {
@@ -2972,8 +3049,13 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         Nullable,
         Union,
         Date,
+        // Temporal names match AvroPocoTypeKind members, which KindExpression emits by name.
+        TimeMilliseconds,
         TimeMicroseconds,
+        TimestampMilliseconds,
         TimestampMicroseconds,
+        LocalTimestampMilliseconds,
+        LocalTimestampMicroseconds,
         Uuid,
         Decimal
     }

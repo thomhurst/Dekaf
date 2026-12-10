@@ -172,6 +172,39 @@ public sealed class AvroPocoGeneratorDiagnosticsTests
     }
 
     [Test]
+    [Arguments("DateTimeOffset", "local-timestamp-millis")]
+    [Arguments("DateTime", "time-millis")]
+    [Arguments("DateTime", "timestamp-nanos")]
+    [Arguments("TimeOnly", "timestamp-millis")]
+    [Arguments("TimeSpan", "local-timestamp-micros")]
+    public async Task Generator_RejectsTemporalLogicalTypeForOtherClrType(string typeName, string logicalType)
+    {
+        ImmutableArray<Diagnostic> diagnostics = RunGenerator(
+            $"[AvroRecord] public partial class Value {{ [AvroField(LogicalType = \"{logicalType}\")] public {typeName} When {{ get; set; }} }}");
+
+        await Assert.That(diagnostics.Any(diagnostic =>
+                diagnostic.Id == "DKAVRO002" &&
+                diagnostic.GetMessage().Contains($"logical type '{logicalType}' is not supported for this CLR type", StringComparison.Ordinal)))
+            .IsTrue()
+            .Because(string.Join(", ", diagnostics.Select(static diagnostic => diagnostic.GetMessage())));
+    }
+
+    [Test]
+    [Arguments("DateTime", "timestamp-millis")]
+    [Arguments("DateTime", "local-timestamp-millis")]
+    [Arguments("DateTime?", "local-timestamp-micros")]
+    [Arguments("DateTimeOffset", "timestamp-millis")]
+    [Arguments("TimeOnly", "time-millis")]
+    [Arguments("TimeSpan", "time-micros")]
+    public async Task Generator_AcceptsTemporalLogicalTypeUnits(string typeName, string logicalType)
+    {
+        ImmutableArray<Diagnostic> diagnostics = RunGenerator(
+            $"[AvroRecord] public partial class Value {{ [AvroField(LogicalType = \"{logicalType}\")] public {typeName} When {{ get; set; }} }}");
+
+        await Assert.That(diagnostics).IsEmpty();
+    }
+
+    [Test]
     public async Task Generator_SupportedPublicContract_ReportsNoDekafDiagnostics()
     {
         ImmutableArray<Diagnostic> diagnostics = RunGenerator(

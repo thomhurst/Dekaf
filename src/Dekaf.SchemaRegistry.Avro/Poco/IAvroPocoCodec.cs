@@ -181,5 +181,17 @@ public enum AvroPocoTypeKind : byte
 
     /// <summary>Internal optimized skip node for an array whose items encode no bytes.</summary>
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
-    ZeroWidthArray
+    ZeroWidthArray,
+
+    /// <summary>Avro <c>local-timestamp-millis</c>: wall-clock milliseconds since the Unix epoch, without a time zone.</summary>
+    LocalTimestampMilliseconds,
+
+    /// <summary>Avro <c>local-timestamp-micros</c>: wall-clock microseconds since the Unix epoch, without a time zone.</summary>
+    LocalTimestampMicroseconds,
+
+    /// <summary>Avro <c>timestamp-nanos</c>: nanoseconds since the Unix epoch in UTC. Read-only; values are truncated to 100 ns ticks.</summary>
+    TimestampNanoseconds,
+
+    /// <summary>Avro <c>local-timestamp-nanos</c>: wall-clock nanoseconds since the Unix epoch. Read-only; values are truncated to 100 ns ticks.</summary>
+    LocalTimestampNanoseconds
 }

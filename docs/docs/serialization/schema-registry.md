@@ -211,10 +211,25 @@ an `object` or interface carrier accept reference-type branches only; value-type
 rejected because assignment to the carrier would box on every read. Logical mappings are
 `DateOnly` → `date`, `TimeOnly`/`TimeSpan` → `time-micros`, `DateTime`/`DateTimeOffset` →
 `timestamp-micros`, `Guid` → `uuid`, and `decimal` → `decimal`. `TimeSpan` values must represent a
-time of day from zero through less than 24 hours. Generated `DateTime` fields must have
-`Kind == DateTimeKind.Utc`; local and unspecified values are rejected. Use `DateTimeOffset` when
-the source value carries an offset. Decimal members require
-`Precision` from 1 through 29 and `Scale` from 0 through the smaller of 28 and `Precision`.
+time of day from zero through less than 24 hours. Generated `DateTime` fields with a UTC timestamp
+type must have `Kind == DateTimeKind.Utc`; local and unspecified values are rejected. Use
+`DateTimeOffset` when the source value carries an offset. Decimal members require `Precision` from
+1 through 29 and `Scale` from 0 through the smaller of 28 and `Precision`.
+
+To match a subject that another client registered with a different unit, set
+`[AvroField(LogicalType = "...")]` on the member. `TimeOnly`/`TimeSpan` accept `time-millis` and
+`time-micros`; `DateTime` and `DateTimeOffset` accept `timestamp-millis` and `timestamp-micros`; and
+`DateTime` also accepts `local-timestamp-millis` and `local-timestamp-micros`. Writes floor values
+to the chosen unit. Local timestamps write the `DateTime` wall-clock ticks whatever its `Kind`, and
+read back with `DateTimeKind.Unspecified`.
+
+When reading, a member converts values written in any unit of its own family: time
+(`time-millis`, `time-micros`), UTC timestamp (`timestamp-millis`, `timestamp-micros`,
+`timestamp-nanos`) or local timestamp (`local-timestamp-millis`, `local-timestamp-micros`,
+`local-timestamp-nanos`). The value keeps the writer's precision down to 100 ns ticks, and
+nanosecond values are floored to whole ticks. A UTC timestamp is not read into a local-timestamp
+member or the reverse; the deserializer reports the writer schema as incompatible. A writer field
+of plain `long` (or `int` for `time-millis`) is read in the member's own unit.
 
 Use `Name`, `Aliases`, and `DefaultJson` for schema evolution. Defaults must match the first Avro
 union branch; nullable fields therefore use `DefaultJson = "null"`. Current generated defaults
