@@ -21,6 +21,7 @@ internal sealed partial class StreamThread
 {
     private static readonly TimeSpan s_maxRetryDelay = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan s_repartitionPurgeInterval = TimeSpan.FromSeconds(30);
+    private static readonly ListOffsetsOptions s_readCommitted = new() { IsolationLevel = IsolationLevel.ReadCommitted };
 
     // Kafka's default for delete.retention.ms.
     internal const long DefaultDeleteRetentionMs = 24 * 60 * 60 * 1000;
@@ -1029,6 +1030,7 @@ internal sealed partial class StreamThread
         }
 
         long started = Stopwatch.GetTimestamp();
+        await WaitForStableChangelogsAsync(plans, cancellationToken).ConfigureAwait(false);
         long restored = 0;
         _restoreConsumer.Partitions.Assign([.. plans.Keys]);
         try
@@ -1075,6 +1077,50 @@ internal sealed partial class StreamThread
         StreamsMetrics.RecordsRestored.Add(restored);
         double elapsedMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         LogRestored(ThreadName, restored, plans.Count, elapsedMs);
+    }
+
+    /// <summary>
+    /// Waits until no transaction is open or completing on the changelogs about to be restored. A restore
+    /// reads to the last stable offset, and a commit returns before Kafka writes its markers, which is
+    /// when its records become stable. Right after the previous owner's last commit, a restore would stop
+    /// before those records, and before every record of a transaction that the owner kept open longer,
+    /// and the task would then count on from state that lacks them.
+    /// </summary>
+    private async ValueTask WaitForStableChangelogsAsync(
+        Dictionary<TopicPartition, (ActiveTask Task, long End)> plans,
+        CancellationToken cancellationToken)
+    {
+        List<TopicPartitionOffsetSpec>? specs = null;
+        foreach (KeyValuePair<TopicPartition, (ActiveTask Task, long End)> plan in plans)
+        {
+            // A table's source topic is read only to the group's committed offset, which is stable already.
+            if (plan.Value.End == long.MaxValue)
+            {
+                (specs ??= []).Add(new TopicPartitionOffsetSpec { TopicPartition = plan.Key, Spec = OffsetSpec.Latest });
+            }
+        }
+
+        bool waited = false;
+        while (specs is { Count: > 0 })
+        {
+            // The end first: a record written between the two requests then cannot read as unstable.
+            IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> ends = await _admin.ListOffsetsAsync(specs, null, cancellationToken).ConfigureAwait(false);
+            IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> stable = await _admin.ListOffsetsAsync(specs, s_readCommitted, cancellationToken).ConfigureAwait(false);
+            specs.RemoveAll(spec => stable[spec.TopicPartition].Offset >= ends[spec.TopicPartition].Offset);
+            if (specs.Count == 0)
+            {
+                break;
+            }
+
+            if (!waited && _logger.IsEnabled(LogLevel.Debug))
+            {
+                string partitions = string.Join(", ", specs.Select(static spec => $"{spec.TopicPartition.Topic}-{spec.TopicPartition.Partition}"));
+                LogWaitingForChangelogTransactions(ThreadName, partitions);
+            }
+
+            waited = true;
+            await Task.Delay(_config.PollInterval, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <summary>
@@ -1376,7 +1422,7 @@ internal sealed partial class StreamThread
             {
                 ends = await _admin.ListOffsetsAsync(
                     specs,
-                    new ListOffsetsOptions { IsolationLevel = IsolationLevel.ReadCommitted },
+                    s_readCommitted,
                     cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is KafkaException or OperationCanceledException)
@@ -1520,6 +1566,9 @@ internal sealed partial class StreamThread
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Stream thread {Thread} now owns tasks [{Tasks}]")]
     private partial void LogAssignmentChanged(string thread, string tasks);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Stream thread {Thread} waits for transactions on {Partitions} to complete before it restores them")]
+    private partial void LogWaitingForChangelogTransactions(string thread, string partitions);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Stream thread {Thread} restored {Records} changelog records from {Partitions} partitions in {ElapsedMs} ms")]
     private partial void LogRestored(string thread, long records, int partitions, double elapsedMs);
