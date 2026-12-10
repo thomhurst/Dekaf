@@ -1288,19 +1288,25 @@ public sealed partial class MetadataManager : IAsyncDisposable
         {
             if (sharedTask.IsValueCreated && sharedTask.Value.IsCompleted)
             {
-                _pendingTopicFetches.TryRemove(topicName, out _);
+                // A fetch that failed just after this caller timed out has no awaiter left;
+                // observe its fault so it does not reach TaskScheduler.UnobservedTaskException.
+                _ = sharedTask.Value.Exception;
+                _pendingTopicFetches.TryRemove(new KeyValuePair<string, Lazy<Task<TopicInfo?>>>(topicName, sharedTask));
             }
             else if (sharedTask.IsValueCreated)
             {
                 // We timed out but the inner task is still running.
                 // Remove unconditionally on completion so callers always get a fresh
                 // fetch — a successful-but-late result would otherwise leave a stale
-                // entry permanently in the dictionary.
+                // entry permanently in the dictionary. Nothing may await the fetch by then,
+                // so observe its fault to keep it from reaching UnobservedTaskException.
+                // Removing only this entry leaves a newer caller's fetch in place.
                 sharedTask.Value.ContinueWith(static (t, state) =>
                 {
-                    (ConcurrentDictionary<string, Lazy<Task<TopicInfo?>>> dict, string key) = ((ConcurrentDictionary<string, Lazy<Task<TopicInfo?>>>, string))state!;
-                    dict.TryRemove(key, out _);
-                }, (_pendingTopicFetches, topicName),
+                    _ = t.Exception;
+                    (ConcurrentDictionary<string, Lazy<Task<TopicInfo?>>> dict, KeyValuePair<string, Lazy<Task<TopicInfo?>>> entry) = ((ConcurrentDictionary<string, Lazy<Task<TopicInfo?>>>, KeyValuePair<string, Lazy<Task<TopicInfo?>>>))state!;
+                    dict.TryRemove(entry);
+                }, (_pendingTopicFetches, new KeyValuePair<string, Lazy<Task<TopicInfo?>>>(topicName, sharedTask)),
                 CancellationToken.None,
                 TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default);
