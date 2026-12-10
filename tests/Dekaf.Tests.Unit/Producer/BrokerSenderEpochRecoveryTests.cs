@@ -725,7 +725,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
     [Test]
     public async Task LeaderMove_EarlierOldEpochBatchReroutedBehindHeldRetry_IsSentAndUnblocksThePartition(CancellationToken cancellationToken)
     {
-        // Regression for #4873. Broker 1 has two requests of partition 1 on the wire under epoch 5:
+        // Regression for #4873 and #4877. Broker 1 has two requests of partition 1 on the wire under epoch 5:
         // A (sequence 0) and B (sequence 1). The broker goes down and the partition's leader moves
         // to broker 2. B's request fails first and is rerouted; broker 2 never saw A, so it answers
         // B with OutOfOrderSequenceNumber, and the epoch is bumped to 6. A's request then fails and
@@ -755,6 +755,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
         await using var metadataManager = new MetadataManager(poolA, options.BootstrapServers);
         using var inflightTracker = new PartitionInflightTracker();
         var heldOnB = new TaskCompletionSource<TopicPartition>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int holdPassesOnB = 0;
         BrokerSender senderB = CreateSender(
             poolB, options, accumulator, (_, _, _, _, _) =>
             {
@@ -762,7 +763,11 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             metadataManager,
             bumpEpoch: LocalBump(accumulator, bumpRequests, state),
             getProducerState: () => state.Read(),
-            onSequenceRestartHeld: topicPartition => heldOnB.TrySetResult(topicPartition),
+            onSequenceRestartHeld: topicPartition =>
+            {
+                Interlocked.Increment(ref holdPassesOnB);
+                heldOnB.TrySetResult(topicPartition);
+            },
             brokerId: 2,
             inflightTracker: inflightTracker);
         BrokerSender senderA = CreateSender(
@@ -798,6 +803,14 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             // for A, which is unanswered on broker 1.
             batchBRejected.SetResult(CreateErrorResponse(Topic, 1, ErrorCode.OutOfOrderSequenceNumber));
             await Assert.That(await heldOnB.Task.WaitAsync(cancellationToken)).IsEqualTo(s_partition1);
+
+            // While B is held, broker 2's loop has nothing awaiting a response. It must wait for
+            // A's answer (or a deadline) instead of going round in a tight loop (#4877): the
+            // carry-over wait is capped at 100 ms, so a few passes at most in this window.
+            int holdPassesBefore = Volatile.Read(ref holdPassesOnB);
+            await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken);
+            int holdPassesWhileWaiting = Volatile.Read(ref holdPassesOnB) - holdPassesBefore;
+            await Assert.That(holdPassesWhileWaiting).IsLessThanOrEqualTo(25);
 
             // A's request fails and A is rerouted behind B. It goes out under its original stamp.
             batchALost.SetException(new IOException("connection reset"));

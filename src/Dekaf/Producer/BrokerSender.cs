@@ -1015,6 +1015,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     private readonly Action _inflightCompletionWake;
     private bool _inflightCompletionWakeRegistered;
 
+    // Mirrors _sequenceRestartHoldArmed for the enqueue paths (1 while armed). A held batch has no
+    // backoff to wake the loop, so while the hold lasts the loop waits on _anyResponseCompleted
+    // with only deadlines as timeouts (#4877); an enqueue signals it too, or a new batch for
+    // another partition would wait for the next response. One volatile read per enqueue.
+    private int _signalEnqueuesWhileHoldArmed;
+
     // Partitions whose oldest retry went back to carry-over in this coalescing pass (backoff, or
     // held for a sequence restart), with the time before which that retry will not be sent (0 when
     // something other than backoff blocks it). A later retry of the same partition must not pass
@@ -1513,6 +1519,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
         if (rejectedIndex < 0)
         {
+            SignalEnqueueWhileHoldArmed();
             return;
         }
 
@@ -1591,6 +1598,19 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         else if (!enqueued)
         {
             FailEnqueuedBatch(batch, expectedGeneration);
+        }
+        else
+        {
+            SignalEnqueueWhileHoldArmed();
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void SignalEnqueueWhileHoldArmed()
+    {
+        if (Volatile.Read(ref _signalEnqueuesWhileHoldArmed) != 0)
+        {
+            _anyResponseCompleted.Signal();
         }
     }
 
@@ -2989,10 +3009,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             }
 
             // An older retry of this partition went back to carry-over earlier in this pass.
+            // An elapsed backoff of its own is no reason to wake: it takes the older retry's
+            // (0 when that one is blocked by something else, such as a sequence-restart hold).
             if (_partitionsWithRequeuedRetry.Count > 0
                 && _partitionsWithRequeuedRetry.TryGetValue(batch.TopicPartition, out long olderRetryNotBefore))
             {
-                if (olderRetryNotBefore > batch.RetryNotBefore)
+                if (olderRetryNotBefore > batch.RetryNotBefore || now >= batch.RetryNotBefore)
                 {
                     batch.RetryNotBefore = olderRetryNotBefore;
                 }
@@ -3063,6 +3085,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             // its successors under the old epoch must be answered first.
             if (ShouldHoldForSequenceRestart(batch))
             {
+                // Its backoff has elapsed, and an elapsed backoff would make ComputeNextWakeupMs
+                // return 0 and spin the loop for as long as the hold lasts (#4877). The hold ends
+                // with an inflight answer, which the tracker's completion wake signals.
+                batch.RetryNotBefore = 0;
                 _partitionsWithRequeuedRetry[batch.TopicPartition] = 0;
                 HoldForSequenceRestart(batchRef, carryOver, fromCarryOver);
                 return;
@@ -3848,6 +3874,14 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         _sequenceRestartHoldArmed = retryKeepsPreviousStamp
             || _partitionsPendingUnderPreviousState.Count > 0
             || _previousStateBatchInflight;
+
+        // Published before this iteration drains the channel, so a batch enqueued after the
+        // drain wakes the wait that follows it.
+        int signalEnqueues = _sequenceRestartHoldArmed ? 1 : 0;
+        if (_signalEnqueuesWhileHoldArmed != signalEnqueues)
+        {
+            Volatile.Write(ref _signalEnqueuesWhileHoldArmed, signalEnqueues);
+        }
     }
 
     private void RegisterInflightCompletionWake()
