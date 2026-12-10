@@ -36,13 +36,19 @@ namespace Dekaf.Retry;
 /// Reports whether the operation already counted this failure against a retry limit of its own (one
 /// per group or partition). The loop then only recovers and backs off, and does not count it again.
 /// </param>
+/// <param name="GetTimestamp">
+/// Reads the <see cref="Stopwatch"/> timestamp that measures <paramref name="Budget"/>;
+/// <see langword="null"/> for <see cref="Stopwatch.GetTimestamp"/>. Tests pass a manual clock to
+/// spend the budget at a chosen point in the loop. Backoff delays still wait in real time.
+/// </param>
 internal readonly record struct RetryDeadline(
     string Operation,
     TimeSpan Budget,
     Func<bool>? IsOwnerDisposed = null,
     bool RetryCoordinatorErrors = false,
     bool BoundTransportFailures = false,
-    Func<Exception, bool>? IsCountedByOperation = null);
+    Func<Exception, bool>? IsCountedByOperation = null,
+    Func<long>? GetTimestamp = null);
 
 /// <summary>
 /// Centralized retry logic for retriable Kafka errors.
@@ -222,7 +228,7 @@ internal static class RetryHelper
         CancellationToken cancellationToken)
     {
         // A budget-less loop (the caller's token is the deadline) never reads the clock.
-        long startedAt = deadline.Budget == Timeout.InfiniteTimeSpan ? 0 : Stopwatch.GetTimestamp();
+        long startedAt = deadline.Budget == Timeout.InfiniteTimeSpan ? 0 : ReadTimestamp(deadline);
         Exception? lastFailure = null;
         bool recoveryOwed = false;
         int brokerAnsweredRetries = 0;
@@ -311,7 +317,7 @@ internal static class RetryHelper
                 return;
             }
 
-            TimeSpan elapsed = Stopwatch.GetElapsedTime(startedAt);
+            TimeSpan elapsed = Stopwatch.GetElapsedTime(startedAt, ReadTimestamp(deadline));
             if (elapsed + TimeSpan.FromMilliseconds(delayMs) < deadline.Budget)
             {
                 return;
@@ -332,6 +338,11 @@ internal static class RetryHelper
                 $"{deadline.Operation} did not complete within {(int)deadline.Budget.TotalMilliseconds}ms: {failure.Message}",
                 failure);
         }
+    }
+
+    private static long ReadTimestamp(RetryDeadline deadline)
+    {
+        return deadline.GetTimestamp?.Invoke() ?? Stopwatch.GetTimestamp();
     }
 
     private static bool SpendsRetryCount(Exception exception, RetryDeadline deadline)

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net.Sockets;
 using Dekaf.Errors;
 using Dekaf.Metadata;
@@ -551,6 +552,7 @@ public sealed class RetryHelperTests
         // No token stands behind the budget here, as for an offset lookup: a recovery that
         // outlasts it must end the call, not hand over to a backoff and one more request.
         await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
+        var clock = new ManualStopwatch();
         var failure = new SocketException((int)SocketError.ConnectionRefused);
         int attempts = 0;
 
@@ -563,10 +565,15 @@ public sealed class RetryHelperTests
                 CancellationToken.None,
                 retryBackoffMs: 0,
                 retryBackoffMaxMs: 0,
-                onRetry: static async token => await Task.Delay(TimeSpan.FromMilliseconds(400), token),
-                deadline: new RetryDeadline("TestOperation", TimeSpan.FromMilliseconds(200))));
+                onRetry: _ =>
+                {
+                    clock.Advance(TimeSpan.FromMilliseconds(400));
+                    return ValueTask.CompletedTask;
+                },
+                deadline: new RetryDeadline("TestOperation", TimeSpan.FromMilliseconds(200), GetTimestamp: clock.GetTimestamp)));
 
         await Assert.That(exception!.InnerException).IsSameReferenceAs(failure);
+        await Assert.That(exception.Elapsed).IsEqualTo(TimeSpan.FromMilliseconds(400));
         await Assert.That(attempts).IsEqualTo(1);
     }
 
@@ -574,15 +581,14 @@ public sealed class RetryHelperTests
     public async Task DeadlineMode_RecoveryKeepsFailing_EndsAtTheBudget()
     {
         // After the first failure, each round only retries the owed recovery, so the budget
-        // check after a failed recovery is all that ends the loop. The token is a backstop:
+        // check after a failed owed recovery is all that ends the loop. The token is a backstop:
         // without that check this call would retry until it fires and throw
-        // OperationCanceledException instead. How many recoveries fit in the budget depends on
-        // scheduling, so the test pins only what holds however the runner stalls: the budget
-        // ends the call and the request is never repeated. A stall of the whole budget before
-        // the first recovery ends the call with the request's own failure; otherwise the last
-        // recovery failure is the cause.
+        // OperationCanceledException instead. The clock spends the budget during the third
+        // recovery, the second owed one, so the first recovery's own budget check passes and
+        // the owed path must end the call.
         await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
         using var backstop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var clock = new ManualStopwatch();
         var requestFailure = new IOException("connection reset");
         var recoveryFailure = new SocketException((int)SocketError.ConnectionRefused);
         int attempts = 0;
@@ -597,17 +603,21 @@ public sealed class RetryHelperTests
                 },
                 metadataManager,
                 backstop.Token,
-                retryBackoffMs: 5,
-                retryBackoffMaxMs: 5,
+                retryBackoffMs: 0,
+                retryBackoffMaxMs: 0,
                 onRetry: _ =>
                 {
-                    Interlocked.Increment(ref recoveries);
+                    if (Interlocked.Increment(ref recoveries) == 3)
+                    {
+                        clock.Advance(TimeSpan.FromSeconds(1));
+                    }
+
                     return ValueTask.FromException(recoveryFailure);
                 },
-                deadline: new RetryDeadline("TestOperation", TimeSpan.FromSeconds(1))));
+                deadline: new RetryDeadline("TestOperation", TimeSpan.FromSeconds(1), GetTimestamp: clock.GetTimestamp)));
 
-        Exception expectedCause = recoveries == 0 ? requestFailure : recoveryFailure;
-        await Assert.That(exception!.InnerException).IsSameReferenceAs(expectedCause);
+        await Assert.That(exception!.InnerException).IsSameReferenceAs(recoveryFailure);
+        await Assert.That(recoveries).IsEqualTo(3);
         await Assert.That(attempts).IsEqualTo(1);
     }
 
@@ -784,5 +794,21 @@ public sealed class RetryHelperTests
     private static KafkaException CreateRequestTimeout()
     {
         return new(ErrorCode.RequestTimedOut, "request timed out");
+    }
+
+    // A Stopwatch-tick clock that moves only when a test advances it.
+    private sealed class ManualStopwatch
+    {
+        private long _timestamp;
+
+        public long GetTimestamp()
+        {
+            return Interlocked.Read(ref _timestamp);
+        }
+
+        public void Advance(TimeSpan elapsed)
+        {
+            Interlocked.Add(ref _timestamp, (long)(elapsed.TotalSeconds * Stopwatch.Frequency));
+        }
     }
 }
