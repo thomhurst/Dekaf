@@ -52,13 +52,13 @@ internal sealed class MirrorClient : IMirrorClient
     }
 
     public async ValueTask<OffsetSyncHistory> ReadOffsetSyncsAsync(
-        string targetClusterAlias,
+        string otherClusterAlias,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrEmpty(targetClusterAlias);
+        ArgumentException.ThrowIfNullOrEmpty(otherClusterAlias);
 
         IReadOnlyList<MirrorOffsetSync> offsetSyncs = await ReadRecordsAsync(
-                ReplicationPolicy.OffsetSyncsTopic(targetClusterAlias),
+                ReplicationPolicy.OffsetSyncsTopic(otherClusterAlias),
                 static (key, value) => MirrorRecordSerializer.DeserializeOffsetSync(key, value),
                 cancellationToken)
             .ConfigureAwait(false);

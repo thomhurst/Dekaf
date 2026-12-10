@@ -10,7 +10,7 @@ Dekaf.Mirroring.DefaultReplicationPolicy.IsCheckpointsTopic(string! topic) -> bo
 Dekaf.Mirroring.DefaultReplicationPolicy.IsHeartbeatsTopic(string! topic) -> bool
 Dekaf.Mirroring.DefaultReplicationPolicy.IsInternalTopic(string! topic) -> bool
 Dekaf.Mirroring.DefaultReplicationPolicy.IsMirrorInternalTopic(string! topic) -> bool
-Dekaf.Mirroring.DefaultReplicationPolicy.OffsetSyncsTopic(string! targetClusterAlias) -> string!
+Dekaf.Mirroring.DefaultReplicationPolicy.OffsetSyncsTopic(string! otherClusterAlias) -> string!
 Dekaf.Mirroring.DefaultReplicationPolicy.OriginalTopic(string! topic) -> string!
 Dekaf.Mirroring.DefaultReplicationPolicy.Separator.get -> string!
 Dekaf.Mirroring.DefaultReplicationPolicy.TopicSource(string! topic) -> string?
@@ -25,7 +25,7 @@ Dekaf.Mirroring.IdentityReplicationPolicy.IsCheckpointsTopic(string! topic) -> b
 Dekaf.Mirroring.IdentityReplicationPolicy.IsHeartbeatsTopic(string! topic) -> bool
 Dekaf.Mirroring.IdentityReplicationPolicy.IsInternalTopic(string! topic) -> bool
 Dekaf.Mirroring.IdentityReplicationPolicy.IsMirrorInternalTopic(string! topic) -> bool
-Dekaf.Mirroring.IdentityReplicationPolicy.OffsetSyncsTopic(string! targetClusterAlias) -> string!
+Dekaf.Mirroring.IdentityReplicationPolicy.OffsetSyncsTopic(string! otherClusterAlias) -> string!
 Dekaf.Mirroring.IdentityReplicationPolicy.OriginalTopic(string! topic) -> string!
 Dekaf.Mirroring.IdentityReplicationPolicy.SourceClusterAlias.get -> string?
 Dekaf.Mirroring.IdentityReplicationPolicy.TopicSource(string! topic) -> string?
@@ -34,7 +34,7 @@ Dekaf.Mirroring.IMirrorClient
 Dekaf.Mirroring.IMirrorClient.CheckpointTopicsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlySet<string!>!>
 Dekaf.Mirroring.IMirrorClient.HeartbeatTopicsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlySet<string!>!>
 Dekaf.Mirroring.IMirrorClient.ReadCheckpointsAsync(string! sourceClusterAlias, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Dekaf.Mirroring.MirrorCheckpoint!>!>
-Dekaf.Mirroring.IMirrorClient.ReadOffsetSyncsAsync(string! targetClusterAlias, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Dekaf.Mirroring.OffsetSyncHistory!>
+Dekaf.Mirroring.IMirrorClient.ReadOffsetSyncsAsync(string! otherClusterAlias, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Dekaf.Mirroring.OffsetSyncHistory!>
 Dekaf.Mirroring.IMirrorClient.RemoteConsumerOffsetsAsync(string! consumerGroupId, string! sourceClusterAlias, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyDictionary<Dekaf.TopicPartition, Dekaf.TopicPartitionOffset>!>
 Dekaf.Mirroring.IMirrorClient.ReplicationHopsAsync(string! upstreamClusterAlias, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
 Dekaf.Mirroring.IMirrorClient.ReplicationPolicy.get -> Dekaf.Mirroring.IReplicationPolicy!
@@ -48,7 +48,7 @@ Dekaf.Mirroring.IReplicationPolicy.IsCheckpointsTopic(string! topic) -> bool
 Dekaf.Mirroring.IReplicationPolicy.IsHeartbeatsTopic(string! topic) -> bool
 Dekaf.Mirroring.IReplicationPolicy.IsInternalTopic(string! topic) -> bool
 Dekaf.Mirroring.IReplicationPolicy.IsMirrorInternalTopic(string! topic) -> bool
-Dekaf.Mirroring.IReplicationPolicy.OffsetSyncsTopic(string! targetClusterAlias) -> string!
+Dekaf.Mirroring.IReplicationPolicy.OffsetSyncsTopic(string! otherClusterAlias) -> string!
 Dekaf.Mirroring.IReplicationPolicy.OriginalTopic(string! topic) -> string!
 Dekaf.Mirroring.IReplicationPolicy.TopicSource(string! topic) -> string?
 Dekaf.Mirroring.IReplicationPolicy.UpstreamTopic(string! topic) -> string?

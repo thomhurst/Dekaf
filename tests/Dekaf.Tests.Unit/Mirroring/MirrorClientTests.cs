@@ -69,6 +69,21 @@ public sealed class MirrorClientTests
     }
 
     [Test]
+    public async Task ReadOffsetSyncs_TargetHostedTopic_IsNamedAfterTheSourceCluster()
+    {
+        // With offset-syncs.topic.location = target, MirrorMaker 2 stores the topic on the target
+        // cluster and names it after the source cluster: mm2-offset-syncs.us-west.internal.
+        var target = new FakeTopicSource();
+        target.AddOffsetSync("us-west", new MirrorOffsetSync(new TopicPartition("orders", 0), 100, 40));
+        IMirrorClient client = target.CreateClient();
+
+        OffsetSyncHistory history = await client.ReadOffsetSyncsAsync(otherClusterAlias: "us-west");
+
+        await Assert.That(target.Topics.ContainsKey("mm2-offset-syncs.us-west.internal")).IsTrue();
+        await Assert.That(history.Translate(new TopicPartition("orders", 0), 100).DownstreamOffset).IsEqualTo(40);
+    }
+
+    [Test]
     public async Task HeartbeatTopology_CountsHopsAndUpstreamClusters()
     {
         var source = new FakeTopicSource();
@@ -126,10 +141,10 @@ public sealed class MirrorClientTests
                 MirrorRecordSerializer.SerializeCheckpointValue(checkpoint));
         }
 
-        public void AddOffsetSync(string targetAlias, MirrorOffsetSync sync)
+        public void AddOffsetSync(string otherClusterAlias, MirrorOffsetSync sync)
         {
             Add(
-                _policy.OffsetSyncsTopic(targetAlias),
+                _policy.OffsetSyncsTopic(otherClusterAlias),
                 MirrorRecordSerializer.SerializeOffsetSyncKey(sync),
                 MirrorRecordSerializer.SerializeOffsetSyncValue(sync));
         }

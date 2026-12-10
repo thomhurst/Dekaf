@@ -62,25 +62,39 @@ public interface IMirrorClient
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Reads the offset syncs that MirrorMaker 2 wrote on this cluster for replication to the cluster
-    /// named <paramref name="targetClusterAlias"/>.
+    /// Reads the offset syncs that MirrorMaker 2 wrote on this cluster for its replication flow with
+    /// the cluster named <paramref name="otherClusterAlias"/>.
     /// </summary>
     /// <remarks>
-    /// MirrorMaker 2 writes the offset-syncs topic on the source cluster, unless it is configured
-    /// with <c>offset-syncs.topic.location = target</c>.
+    /// MirrorMaker 2 writes the offset-syncs topic on the source cluster and names it after the target
+    /// cluster. With <c>offset-syncs.topic.location = target</c>, it writes the topic on the target
+    /// cluster and names it after the source cluster.
     /// </remarks>
+    /// <param name="otherClusterAlias">
+    /// The alias of the cluster at the other end of the flow: the target cluster's alias when this
+    /// client is connected to the source cluster, or the source cluster's alias when it is connected to
+    /// the target cluster and the topic is stored there.
+    /// </param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     /// <exception cref="Errors.KafkaException">
-    /// The offset-syncs topic does not exist on this cluster or cannot be read. Check the cluster alias.
+    /// The offset-syncs topic does not exist on this cluster or cannot be read. Check the cluster alias
+    /// and <c>offset-syncs.topic.location</c>.
     /// </exception>
     /// <exception cref="MirrorRecordFormatException">A record is not an offset sync.</exception>
     ValueTask<OffsetSyncHistory> ReadOffsetSyncsAsync(
-        string targetClusterAlias,
+        string otherClusterAlias,
         CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Translates a consumer group's committed offsets on this cluster, the source cluster, to the
     /// cluster named <paramref name="targetClusterAlias"/>, with the offset syncs stored on this cluster.
     /// </summary>
+    /// <remarks>
+    /// This needs MirrorMaker 2's default <c>offset-syncs.topic.location = source</c>. When the offset
+    /// syncs are on the target cluster, read the group's offsets on this cluster, read the syncs with
+    /// <see cref="ReadOffsetSyncsAsync"/> on a client for the target cluster, and translate them with
+    /// <see cref="OffsetSyncHistory.TranslateConsumerGroupOffsets"/>.
+    /// </remarks>
     /// <param name="consumerGroupId">The consumer group on this cluster.</param>
     /// <param name="sourceClusterAlias">The alias MirrorMaker 2 uses for this cluster.</param>
     /// <param name="targetClusterAlias">The alias MirrorMaker 2 uses for the target cluster.</param>

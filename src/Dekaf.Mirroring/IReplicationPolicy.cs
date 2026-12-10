@@ -42,10 +42,14 @@ public interface IReplicationPolicy
     }
 
     /// <summary>
-    /// Gets the name of the offset-syncs topic that MirrorMaker 2 writes for replication to the
-    /// cluster named <paramref name="targetClusterAlias"/>.
+    /// Gets the name of the offset-syncs topic that MirrorMaker 2 writes for a replication flow, named
+    /// after the cluster at the other end of the flow from the cluster that stores the topic.
     /// </summary>
-    string OffsetSyncsTopic(string targetClusterAlias);
+    /// <param name="otherClusterAlias">
+    /// The target cluster's alias when the topic is on the source cluster (the default), or the source
+    /// cluster's alias when MirrorMaker 2 runs with <c>offset-syncs.topic.location = target</c>.
+    /// </param>
+    string OffsetSyncsTopic(string otherClusterAlias);
 
     /// <summary>
     /// Gets the name of the checkpoints topic that MirrorMaker 2 writes on the target cluster for

@@ -18,7 +18,8 @@ MirrorMaker 2 writes two internal topics:
 
 | Topic | Cluster | Content |
 |---|---|---|
-| `mm2-offset-syncs.<target>.internal` | source (or target with `offset-syncs.topic.location = target`) | Pairs of source and target offsets of replicated records |
+| `mm2-offset-syncs.<target>.internal` | source | Pairs of source and target offsets of replicated records |
+| `mm2-offset-syncs.<source>.internal` | target, instead of the row above, with `offset-syncs.topic.location = target` | The same offset syncs, named after the source cluster |
 | `<source>.checkpoints.internal` | target | Each consumer group's committed offsets, translated to the target cluster |
 
 MirrorMaker 2 writes checkpoints only for groups that match its `groups` filter, every `emit.checkpoints.interval.seconds`. Offset syncs cover every replicated partition, so you can translate the offsets of any group from them, but you need the source cluster to read the group's committed offsets.
@@ -83,7 +84,9 @@ Stop the group's consumers on the source cluster first. Otherwise the group keep
 To translate offsets you hold yourself, for example offsets stored in a database, read the offset syncs and translate each one:
 
 ```csharp
-OffsetSyncHistory syncs = await mirror.ReadOffsetSyncsAsync(targetClusterAlias: "us-east");
+// On the source cluster, name the target cluster. When MirrorMaker 2 stores the offset syncs on the
+// target cluster (offset-syncs.topic.location = target), connect to the target and name the source.
+OffsetSyncHistory syncs = await mirror.ReadOffsetSyncsAsync(otherClusterAlias: "us-east");
 OffsetTranslation translation = syncs.Translate(new TopicPartition("orders", 0), 1_250);
 if (translation.IsTranslated)
 {

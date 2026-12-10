@@ -80,9 +80,9 @@ public sealed class IdentityReplicationPolicy : IReplicationPolicy
     }
 
     /// <inheritdoc />
-    public string OffsetSyncsTopic(string targetClusterAlias)
+    public string OffsetSyncsTopic(string otherClusterAlias)
     {
-        return _heartbeatPolicy.OffsetSyncsTopic(targetClusterAlias);
+        return _heartbeatPolicy.OffsetSyncsTopic(otherClusterAlias);
     }
 
     /// <inheritdoc />

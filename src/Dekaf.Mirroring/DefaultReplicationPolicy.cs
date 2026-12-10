@@ -103,11 +103,11 @@ public sealed class DefaultReplicationPolicy : IReplicationPolicy
     }
 
     /// <inheritdoc />
-    public string OffsetSyncsTopic(string targetClusterAlias)
+    public string OffsetSyncsTopic(string otherClusterAlias)
     {
-        ArgumentException.ThrowIfNullOrEmpty(targetClusterAlias);
+        ArgumentException.ThrowIfNullOrEmpty(otherClusterAlias);
 
-        return "mm2-offset-syncs" + _internalSeparator + targetClusterAlias + _internalSuffix;
+        return "mm2-offset-syncs" + _internalSeparator + otherClusterAlias + _internalSuffix;
     }
 
     /// <inheritdoc />
