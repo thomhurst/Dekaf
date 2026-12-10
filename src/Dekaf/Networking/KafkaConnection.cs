@@ -3112,6 +3112,7 @@ public sealed partial class KafkaConnection :
         }
         catch (OperationCanceledException)
         {
+            RememberAbandonedRequest(correlationId);
             bool isShutdown = shutdownToken.IsCancellationRequested;
             if (payloadIsBorrowed)
             {
@@ -3145,6 +3146,7 @@ public sealed partial class KafkaConnection :
         }
         catch (OperationCanceledException)
         {
+            RememberAbandonedRequest(correlationId);
             if (payloadIsBorrowed)
             {
                 await AbortAndObserveFrameWriteAsync(writeTask, DisconnectReason.ClientClose).ConfigureAwait(false);
@@ -3158,6 +3160,7 @@ public sealed partial class KafkaConnection :
         }
         catch (TimeoutException)
         {
+            RememberAbandonedRequest(correlationId);
             if (payloadIsBorrowed)
             {
                 await AbortAndObserveFrameWriteAsync(writeTask, DisconnectReason.Timeout).ConfigureAwait(false);
@@ -3169,6 +3172,19 @@ public sealed partial class KafkaConnection :
 
             throw CreateFlushTimeoutException(correlationId);
         }
+    }
+
+    /// <summary>
+    /// The caller gave up on a frame whose write already holds the write lock, so the frame
+    /// still reaches the broker unless the connection aborts. Remember its correlation id
+    /// before the send path stops tracking the request, so the broker's late response is
+    /// logged as a late response, not as an unknown correlation id. A request whose write
+    /// never started (lock wait cancelled, serialization failed) gets no response and is not
+    /// recorded.
+    /// </summary>
+    private void RememberAbandonedRequest(int correlationId)
+    {
+        _cancelledCorrelationIds.TryAdd(correlationId);
     }
 
     private KafkaException CreateFlushTimeoutException(int correlationId)
@@ -3212,8 +3228,9 @@ public sealed partial class KafkaConnection :
             await _waitForAbandonedWriteAsync(writeTask, _options.RequestTimeout).ConfigureAwait(false);
 
             // Completed after the caller gave up: the frame is intact, the outgoing stream is
-            // still frame-aligned, and the connection remains usable. Any late response is
-            // dropped by DispatchResponse as an unknown correlation id.
+            // still frame-aligned, and the connection remains usable. The awaiting caller
+            // recorded the correlation id (RememberAbandonedRequest), so DispatchResponse
+            // drops any late response as a late response to a cancelled request.
             LogAbandonedWriteCompleted(correlationId, BrokerId);
         }
         catch (TimeoutException)
@@ -3291,6 +3308,10 @@ public sealed partial class KafkaConnection :
 
         LogReceiveLoopStarted(_host, _port);
 
+        // Set when the receive timeout ends the loop. CreateReceiveTimeoutException logs that
+        // failure itself, so the catch below must not log it a second time.
+        bool receiveTimedOut = false;
+
         try
         {
             while (!cancellationToken.IsCancellationRequested)
@@ -3309,6 +3330,8 @@ public sealed partial class KafkaConnection :
                 }
                 catch (Exception) when (ConsumeReceiveTimeoutExpired())
                 {
+                    receiveTimedOut = true;
+
                     // OnReceiveTimeout aborted the source: no bytes arrived within
                     // RequestTimeout while requests were pending. Without this, the
                     // connection stays in the pool appearing healthy and every
@@ -3348,7 +3371,11 @@ public sealed partial class KafkaConnection :
         }
         catch (Exception ex)
         {
-            if (!_hasReceivedResponse)
+            if (receiveTimedOut)
+            {
+                // CreateReceiveTimeoutException already logged this failure.
+            }
+            else if (!_hasReceivedResponse)
             {
                 LogReceiveLoopEndedBeforeFirstResponse(ex, _host, _port);
             }
@@ -3379,6 +3406,10 @@ public sealed partial class KafkaConnection :
     {
         LogReceiveLoopStarted(_host, _port);
 
+        // Set when the receive timeout ends the loop. CreateReceiveTimeoutException logs that
+        // failure itself, so the catch below must not log it a second time.
+        bool receiveTimedOut = false;
+
         try
         {
             while (!cancellationToken.IsCancellationRequested)
@@ -3396,6 +3427,7 @@ public sealed partial class KafkaConnection :
                 }
                 catch (Exception) when (ConsumeReceiveTimeoutExpired())
                 {
+                    receiveTimedOut = true;
                     throw CreateReceiveTimeoutException();
                 }
 
@@ -3429,7 +3461,11 @@ public sealed partial class KafkaConnection :
         }
         catch (Exception ex)
         {
-            if (!_hasReceivedResponse)
+            if (receiveTimedOut)
+            {
+                // CreateReceiveTimeoutException already logged this failure.
+            }
+            else if (!_hasReceivedResponse)
             {
                 LogReceiveLoopEndedBeforeFirstResponse(ex, _host, _port);
             }
@@ -5583,7 +5619,7 @@ public sealed partial class KafkaConnection :
     [LoggerMessage(Level = LogLevel.Debug, Message = "Receive loop started for {Host}:{Port}")]
     private partial void LogReceiveLoopStarted(string host, int port);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Receive timeout after {Timeout}ms on broker {BrokerId} - marking connection as failed")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Receive timeout after {Timeout}ms on broker {BrokerId} - marking connection as failed")]
     private partial void LogReceiveTimeout(double timeout, int brokerId);
 
     [LoggerMessage(Level = LogLevel.Trace, Message = "Received {Length} bytes from {Host}:{Port}")]
