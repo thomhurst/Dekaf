@@ -48,7 +48,7 @@ public sealed class DecompressedBatchLimitTests
         try
         {
             var reader = new KafkaProtocolReader(batch);
-            using RecordBatch read = RecordBatch.ReadForShareConsumer(ref reader, codecs, pool, Limit);
+            using var read = RecordBatch.ReadForShareConsumer(ref reader, codecs, pool, Limit);
         }
         catch (Exception ex)
         {
@@ -78,7 +78,7 @@ public sealed class DecompressedBatchLimitTests
         try
         {
             var reader = new KafkaProtocolReader(batch);
-            using RecordBatch read = RecordBatch.ReadForShareConsumer(ref reader, CreateRegistry(), pool, Limit);
+            using var read = RecordBatch.ReadForShareConsumer(ref reader, CreateRegistry(), pool, Limit);
         }
         catch (Exception ex)
         {
@@ -102,13 +102,13 @@ public sealed class DecompressedBatchLimitTests
         byte[] batch = CreateBatch(Compress(codecs, type, new byte[Limit]), type);
 
         var reader = new KafkaProtocolReader(batch);
-        using RecordBatch read = RecordBatch.Read(ref reader, codecs, batch.Length, Limit);
+        using var read = RecordBatch.Read(ref reader, codecs, batch.Length, Limit);
 
         await Assert.That(read.BaseOffset).IsEqualTo(BaseOffset);
         await Assert.That(() =>
         {
             var overReader = new KafkaProtocolReader(batch);
-            using RecordBatch over = RecordBatch.Read(ref overReader, codecs, batch.Length, Limit - 1);
+            using var over = RecordBatch.Read(ref overReader, codecs, batch.Length, Limit - 1);
         }).Throws<DecompressedBatchTooLargeException>();
     }
 
@@ -120,7 +120,7 @@ public sealed class DecompressedBatchLimitTests
         byte[] batch = CreateBatch(Compress(codecs, CompressionType.Gzip, new byte[2 * Limit]), CompressionType.Gzip);
 
         var reader = new KafkaProtocolReader(batch);
-        using RecordBatch read = RecordBatch.Read(ref reader, codecs);
+        using var read = RecordBatch.Read(ref reader, codecs);
 
         await Assert.That(read.BaseOffset).IsEqualTo(BaseOffset);
         await Assert.That(ResponseParsingContext.MaxDecompressedBatchBytes).IsEqualTo(DetachableBufferWriter.Unlimited);
@@ -178,12 +178,12 @@ public sealed class DecompressedBatchLimitTests
     public async Task Zstd_LowerLimitAfterAHigherOne_StillCapsTheWindow()
     {
         // The decoder is cached per thread; a cap set for one batch must not leak into the next.
-        const int largeLimit = 512 * 1024 * 1024; // cap 2^29
+        const int LargeLimit = 512 * 1024 * 1024; // cap 2^29
         byte[] wide = [0x28, 0xB5, 0x2F, 0xFD, 0x00, 0x90, 0x09, 0x00, 0x00, 0x41]; // 2^28 window
-        await Assert.That(ReadZstd(wide, largeLimit)).IsEqualTo(1);
+        await Assert.That(ReadZstd(wide, LargeLimit)).IsEqualTo(1);
 
         await Assert.That(() => ReadZstd(wide, Limit)).Throws<DecompressedBatchTooLargeException>();
-        await Assert.That(ReadZstd(wide, largeLimit)).IsEqualTo(1);
+        await Assert.That(ReadZstd(wide, LargeLimit)).IsEqualTo(1);
     }
 
     [Test]
@@ -275,7 +275,7 @@ public sealed class DecompressedBatchLimitTests
         using var pool = new FetchBufferMemoryPool(budgetFull ? response.Length : 64L * 1024 * 1024);
         await Assert.That(pool.TryReserve(response.Length)).IsTrue();
         var buffer = new PooledResponseBuffer(response, response.Length, isPooled: false);
-        var parsed = KafkaConnection.ParseFetchResponse<FetchRequest, FetchResponse>(
+        FetchResponse parsed = KafkaConnection.ParseFetchResponse<FetchRequest, FetchResponse>(
             buffer,
             16,
             reservation: FetchBufferMemoryReservation.Create(pool, response.Length),
@@ -329,7 +329,7 @@ public sealed class DecompressedBatchLimitTests
         using var pool = new FetchBufferMemoryPool(64L * 1024 * 1024);
         await Assert.That(pool.TryReserve(response.Length)).IsTrue();
         var buffer = new PooledResponseBuffer(response, response.Length, isPooled: false);
-        var parsed = KafkaConnection.ParseFetchResponse<FetchRequest, FetchResponse>(
+        FetchResponse parsed = KafkaConnection.ParseFetchResponse<FetchRequest, FetchResponse>(
             buffer,
             16,
             reservation: FetchBufferMemoryReservation.Create(pool, response.Length),
@@ -368,7 +368,7 @@ public sealed class DecompressedBatchLimitTests
         listener.Start();
 
         var buffer = new PooledResponseBuffer(response, response.Length, isPooled: false);
-        var parsed = KafkaConnection.ParseFetchResponse<FetchRequest, FetchResponse>(
+        FetchResponse parsed = KafkaConnection.ParseFetchResponse<FetchRequest, FetchResponse>(
             buffer,
             16,
             maxDecompressedBatchBytes: Limit);
@@ -412,7 +412,7 @@ public sealed class DecompressedBatchLimitTests
         byte[] response = CreateFetchResponse([.. before, .. oversized], small);
 
         var buffer = new PooledResponseBuffer(response, response.Length, isPooled: false);
-        var parsed = KafkaConnection.ParseFetchResponse<FetchRequest, FetchResponse>(
+        FetchResponse parsed = KafkaConnection.ParseFetchResponse<FetchRequest, FetchResponse>(
             buffer,
             16,
             maxDecompressedBatchBytes: Limit);
@@ -446,7 +446,7 @@ public sealed class DecompressedBatchLimitTests
         byte[] response = CreateFetchResponse([.. aborted, .. marker, .. committed], small, [(7, 40)]);
 
         var buffer = new PooledResponseBuffer(response, response.Length, isPooled: false);
-        var parsed = KafkaConnection.ParseFetchResponse<FetchRequest, FetchResponse>(
+        FetchResponse parsed = KafkaConnection.ParseFetchResponse<FetchRequest, FetchResponse>(
             buffer,
             16,
             maxDecompressedBatchBytes: Limit);
@@ -493,7 +493,7 @@ public sealed class DecompressedBatchLimitTests
         using var pool = new FetchBufferMemoryPool(64L * 1024 * 1024);
         await Assert.That(pool.TryReserve(response.Length)).IsTrue();
         var buffer = new PooledResponseBuffer(response, response.Length, isPooled: false);
-        var parsed = KafkaConnection.ParseFetchResponse<FetchRequest, FetchResponse>(
+        FetchResponse parsed = KafkaConnection.ParseFetchResponse<FetchRequest, FetchResponse>(
             buffer,
             16,
             reservation: FetchBufferMemoryReservation.Create(pool, response.Length),
@@ -529,7 +529,7 @@ public sealed class DecompressedBatchLimitTests
         DecompressedBatchTooLargeException? exception = null;
         try
         {
-            using RecordBatch read = RecordBatch.Read(ref reader, codecs, batch.Length, Limit);
+            using var read = RecordBatch.Read(ref reader, codecs, batch.Length, Limit);
         }
         catch (DecompressedBatchTooLargeException ex)
         {
@@ -610,7 +610,7 @@ public sealed class DecompressedBatchLimitTests
     {
         byte[] batch = CreateBatch(frame, CompressionType.Zstd);
         var reader = new KafkaProtocolReader(batch);
-        using RecordBatch read = RecordBatch.Read(ref reader, CreateRegistry(), batch.Length, limit);
+        using var read = RecordBatch.Read(ref reader, CreateRegistry(), batch.Length, limit);
         return read.GetUnparsedRecordData().Length;
     }
 

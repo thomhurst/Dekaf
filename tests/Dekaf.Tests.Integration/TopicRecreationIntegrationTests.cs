@@ -117,7 +117,7 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
 
         await consumer.CommitAsync([new TopicPartitionOffset(topic, 0, 2)], cancellationToken);
         var partition = new TopicPartition(topic, 0);
-        var offsets = await consumer.GetCommittedOffsetsAsync([partition], cancellationToken);
+        IReadOnlyDictionary<TopicPartition, TopicPartitionOffset> offsets = await consumer.GetCommittedOffsetsAsync([partition], cancellationToken);
         await Assert.That(offsets[partition].Offset).IsEqualTo(2);
     }
 

@@ -326,7 +326,10 @@ public sealed class AdminClientClassicGroupDescriptionTests
                 });
             });
         IReadOnlyDictionary<string, ClassicGroupDescriptionResult> results = await admin.DescribeClassicGroupsAsync(
-            ["ok", "retry"], new() { TimeoutMs = exhaust ? 300 : 30_000 });
+            ["ok", "retry"], new()
+            {
+                TimeoutMs = exhaust ? 300 : 30_000
+            });
         await Assert.That(results["ok"].ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(results["retry"].ErrorCode).IsEqualTo(exhaust ? ErrorCode.NotCoordinator : ErrorCode.None);
         if (exhaust)

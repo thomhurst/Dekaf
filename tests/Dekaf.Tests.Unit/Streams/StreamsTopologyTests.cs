@@ -440,7 +440,7 @@ public sealed class StreamsTopologyTests
     {
         // With size 2 the record also belongs to an older window whose end fits.
         var windows = TimeWindows.Hopping(TimeSpan.FromMilliseconds(sizeMs), TimeSpan.FromMilliseconds(1));
-        using var driver = CreateWindowCountDriver(windows);
+        using TopologyTestDriver driver = CreateWindowCountDriver(windows);
         TestInputTopic<string, string> input = driver.CreateInputTopic("clicks", s_text, s_text);
         TestOutputTopic<Windowed<string>, long> output = driver.CreateOutputTopic("out", WindowedSerde.Create(s_text, windows.Size), s_long);
 
@@ -459,7 +459,7 @@ public sealed class StreamsTopologyTests
     public async Task TumblingWindow_AcceptsWindowEndingAtMaxTimestamp(int sizeMs)
     {
         var windows = TimeWindows.Tumbling(TimeSpan.FromMilliseconds(sizeMs));
-        using var driver = CreateWindowCountDriver(windows);
+        using TopologyTestDriver driver = CreateWindowCountDriver(windows);
         driver.CreateInputTopic("clicks", s_text, s_text).Pipe("u", "x", timestamp: long.MaxValue - 1);
 
         Record<Windowed<string>, long> record = driver.CreateOutputTopic("out", WindowedSerde.Create(s_text, windows.Size), s_long).ReadAll().Single();
@@ -704,13 +704,13 @@ public sealed class StreamsTopologyTests
     public async Task Pipe_AfterAFailureDiscardsTheRecordsStillQueued()
     {
         using var driver = new TopologyTestDriver(BuildFailingWordCount(new StreamsBuilder("app")));
-        var input = driver.CreateInputTopic("in", Serializers.String, Serializers.String);
-        var output = driver.CreateOutputTopic("out", Serializers.String, Serializers.Int64);
+        TestInputTopic<string, string> input = driver.CreateInputTopic("in", Serializers.String, Serializers.String);
+        TestOutputTopic<string, long> output = driver.CreateOutputTopic("out", Serializers.String, Serializers.Int64);
 
         await Assert.That(() => input.Pipe("k", "before bad after")).Throws<StreamsException>();
         input.Pipe("k", "next");
 
-        var store = driver.GetKeyValueStore<string, long>("counts");
+        IReadOnlyKeyValueStore<string, long> store = driver.GetKeyValueStore<string, long>("counts");
         await Assert.That(store.TryGet("before", out _)).IsTrue();
         await Assert.That(store.TryGet("after", out _)).IsFalse();
         await Assert.That(store.TryGet("next", out _)).IsTrue();
@@ -723,12 +723,12 @@ public sealed class StreamsTopologyTests
         var builder = new StreamsBuilder("app");
         builder.OnError(static _ => ErrorResponse.Continue);
         using var driver = new TopologyTestDriver(BuildFailingWordCount(builder));
-        var input = driver.CreateInputTopic("in", Serializers.String, Serializers.String);
-        var output = driver.CreateOutputTopic("out", Serializers.String, Serializers.Int64);
+        TestInputTopic<string, string> input = driver.CreateInputTopic("in", Serializers.String, Serializers.String);
+        TestOutputTopic<string, long> output = driver.CreateOutputTopic("out", Serializers.String, Serializers.Int64);
 
         input.Pipe("k", "before bad after");
 
-        var store = driver.GetKeyValueStore<string, long>("counts");
+        IReadOnlyKeyValueStore<string, long> store = driver.GetKeyValueStore<string, long>("counts");
         await Assert.That(store.TryGet("bad", out _)).IsFalse();
         await Assert.That(output.ReadAll().Select(static record => record.Key)).IsEquivalentTo(["before", "after"]);
     }
@@ -1215,7 +1215,7 @@ public sealed class StreamsTopologyTests
         builder.Stream("in", Serializers.String, Serializers.String)
             .SelectMany<string>(static (key, text, words) =>
             {
-                foreach (var word in text.Split(' '))
+                foreach (string word in text.Split(' '))
                 {
                     words.Add(word);
                 }

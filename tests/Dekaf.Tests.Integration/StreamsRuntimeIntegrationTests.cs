@@ -2219,7 +2219,7 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     private async Task JoinAsEarlierVersionAsync(
         Admin.IAdminClient admin, Topology topology, string changelog, CancellationToken cancellationToken)
     {
-        StreamsGroupTopology current = topology.ToStreamsGroupTopology();
+        var current = topology.ToStreamsGroupTopology();
         StreamsGroupSubtopology subtopology = current.Subtopologies.Single();
         var earlier = new StreamsGroupTopology
         {
@@ -2499,7 +2499,7 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         consumer.Subscribe(topic);
         var records = new List<(string Value, long TimestampMs)>();
         using var timeout = new CancellationTokenSource(s_timeout);
-        Task read = Task.Run(async () =>
+        var read = Task.Run(async () =>
         {
             await foreach (ConsumeResult<string, string> record in consumer.ConsumeAsync(timeout.Token))
             {

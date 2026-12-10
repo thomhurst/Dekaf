@@ -120,7 +120,10 @@ public class ClientConfigurationInfoTests
 
     private sealed class PassThroughInterceptor : IConsumerInterceptor<string, string>
     {
-        public ConsumeResult<string, string> OnConsume(ConsumeResult<string, string> result) => result;
+        public ConsumeResult<string, string> OnConsume(ConsumeResult<string, string> result)
+        {
+            return result;
+        }
 
         public void OnCommit(IReadOnlyList<TopicPartitionOffset> offsets)
         {
@@ -129,6 +132,9 @@ public class ClientConfigurationInfoTests
 
     private sealed class AcceptAllFilter : IConsumerRecordFilter
     {
-        public bool ShouldDeserialize(scoped in ConsumerRecordFilterContext context) => true;
+        public bool ShouldDeserialize(scoped in ConsumerRecordFilterContext context)
+        {
+            return true;
+        }
     }
 }

@@ -74,7 +74,7 @@ public sealed class StreamsHostingTests
     [Arguments(int.MaxValue)]
     public async Task KafkaStreamsBuilder_AcceptsTransactionTimeoutAtTheLimits(int milliseconds)
     {
-        TimeSpan timeout = TimeSpan.FromMilliseconds(milliseconds);
+        var timeout = TimeSpan.FromMilliseconds(milliseconds);
         KafkaStreamsBuilder builder = CreateStreamsBuilder()
             .WithCommitInterval(TimeSpan.FromMilliseconds(1))
             .WithTransactionTimeout(timeout);
@@ -92,8 +92,8 @@ public sealed class StreamsHostingTests
     public async Task KafkaStreamsBuilder_ExactlyOnce_RejectsCommitIntervalLongerThanTransactionTimeout(
         int commitIntervalMs, int? transactionTimeoutMs)
     {
-        TimeSpan commitInterval = TimeSpan.FromMilliseconds(commitIntervalMs);
-        TimeSpan transactionTimeout = TimeSpan.FromMilliseconds(transactionTimeoutMs ?? 10_000);
+        var commitInterval = TimeSpan.FromMilliseconds(commitIntervalMs);
+        var transactionTimeout = TimeSpan.FromMilliseconds(transactionTimeoutMs ?? 10_000);
 
         KafkaStreamsBuilder intervalFirst = CreateStreamsBuilder().WithCommitInterval(commitInterval);
         KafkaStreamsBuilder timeoutFirst = CreateStreamsBuilder();

@@ -25,7 +25,11 @@ public sealed class AdminClientConsumerGroupLagTests
             [Group] = [(Topic, 0, 40), (Topic, 1, 95)],
             [SecondGroup] = [(Topic, 0, 10)]
         });
-        List<ListOffsetsRequest> listOffsets = SetupListOffsets(connection, new() { [0] = 100, [1] = 90 });
+        List<ListOffsetsRequest> listOffsets = SetupListOffsets(connection, new()
+        {
+            [0] = 100,
+            [1] = 90
+        });
 
         IAdminClient client = admin;
         IReadOnlyDictionary<string, ConsumerGroupLagResult> results = await client.ListConsumerGroupLagAsync(
@@ -54,8 +58,14 @@ public sealed class AdminClientConsumerGroupLagTests
     {
         (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         await using AdminClient owned = admin;
-        SetupOffsetFetch(connection, new() { [Group] = [(Topic, 0, -1)] });
-        SetupListOffsets(connection, new() { [0] = 100 });
+        SetupOffsetFetch(connection, new()
+        {
+            [Group] = [(Topic, 0, -1)]
+        });
+        SetupListOffsets(connection, new()
+        {
+            [0] = 100
+        });
 
         IReadOnlyDictionary<string, ConsumerGroupLagResult> results = await admin.ListConsumerGroupLagAsync(
             new Dictionary<string, ListConsumerGroupOffsetsSpec>
@@ -79,7 +89,10 @@ public sealed class AdminClientConsumerGroupLagTests
         {
             [Group] = [(Topic, 0, 40), (Topic, 7, 3), (DeletedTopic, 0, 5)]
         });
-        List<ListOffsetsRequest> listOffsets = SetupListOffsets(connection, new() { [0] = 100 });
+        List<ListOffsetsRequest> listOffsets = SetupListOffsets(connection, new()
+        {
+            [0] = 100
+        });
 
         ConsumerGroupLagResult result = await ((IAdminClient)admin).ListConsumerGroupLagAsync(Group);
 
@@ -111,8 +124,14 @@ public sealed class AdminClientConsumerGroupLagTests
         });
         List<ListOffsetsRequest> listOffsets = SetupListOffsets(
             connection,
-            new() { [0] = 100 },
-            new() { [1] = ErrorCode.TopicAuthorizationFailed });
+            new()
+            {
+                [0] = 100
+            },
+            new()
+            {
+                [1] = ErrorCode.TopicAuthorizationFailed
+            });
 
         IReadOnlyDictionary<string, ConsumerGroupLagResult> results = await ((IAdminClient)admin).ListConsumerGroupLagAsync([Group, SecondGroup]);
 
@@ -139,7 +158,10 @@ public sealed class AdminClientConsumerGroupLagTests
                 : MetadataResponseFor(
                     (Topic, Guid.Parse("00112233-4455-6677-8899-aabbccddeeff")),
                     (DeletedTopic, Guid.Parse("10112233-4455-6677-8899-aabbccddeeff")))));
-        SetupOffsetFetch(connection, new() { [Group] = [(Topic, 0, 40), (DeletedTopic, 0, 5)] });
+        SetupOffsetFetch(connection, new()
+        {
+            [Group] = [(Topic, 0, 40), (DeletedTopic, 0, 5)]
+        });
 
         // The topic is deleted after the metadata check: its leader answers UnknownTopicOrPartition.
         var listOffsets = new List<ListOffsetsRequest>();
@@ -188,7 +210,10 @@ public sealed class AdminClientConsumerGroupLagTests
         {
             [Group] = [(Topic, 0, 40)],
             [SecondGroup] = [(Topic, 1, 40)]
-        }, groupErrors: new() { [Group] = ErrorCode.GroupAuthorizationFailed }, partitionError: ErrorCode.TopicAuthorizationFailed);
+        }, groupErrors: new()
+        {
+            [Group] = ErrorCode.GroupAuthorizationFailed
+        }, partitionError: ErrorCode.TopicAuthorizationFailed);
         List<ListOffsetsRequest> listOffsets = SetupListOffsets(connection, []);
 
         IReadOnlyDictionary<string, ConsumerGroupLagResult> results = await ((IAdminClient)admin).ListConsumerGroupLagAsync([Group, SecondGroup]);

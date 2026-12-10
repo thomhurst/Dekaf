@@ -214,7 +214,7 @@ public sealed class TransactionTests
         var initialState = (TransactionState)initialStateValue;
         await using KafkaProducer<string, string> producer = BuildTransactionalProducer(initialState);
         var transaction = new Transaction<string, string>(producer);
-        KafkaException failure = KafkaException.FromErrorCode(errorCode, "Produce failed");
+        var failure = KafkaException.FromErrorCode(errorCode, "Produce failed");
 
         producer.OnTransactionalBatchFailed(42, 5, errorCode, failure);
 

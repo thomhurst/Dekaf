@@ -224,11 +224,11 @@ public sealed class MaxBufferedRecordsTests
         // releasing the batch's bytes after its TCP write. Whichever order the two take, the
         // batch's record slot must be released exactly once: a claim that fails while the byte
         // release runs must retry once that release leaves the slots held.
-        const int iterations = 2_000;
+        const int Iterations = 2_000;
         await using var accumulator = new RecordAccumulator(CreateOptions(maxBufferedRecords: 1));
         using var barrier = new Barrier(2);
 
-        for (int i = 0; i < iterations; i++)
+        for (int i = 0; i < Iterations; i++)
         {
             await Assert.That(await AppendAsync(accumulator, partition: 0)).IsTrue();
             await AccumulatorTestHelpers.SealAllAsync(accumulator);
@@ -456,7 +456,7 @@ public sealed class MaxBufferedRecordsTests
         await Assert.That(accumulator.TryReserveMemoryForTest(100)).IsTrue();
 
         using var stop = new CancellationTokenSource();
-        Task[] reservers = new Task[Math.Max(2, Environment.ProcessorCount - 1)];
+        var reservers = new Task[Math.Max(2, Environment.ProcessorCount - 1)];
         int failedReservations = 0;
         for (int i = 0; i < reservers.Length; i++)
         {

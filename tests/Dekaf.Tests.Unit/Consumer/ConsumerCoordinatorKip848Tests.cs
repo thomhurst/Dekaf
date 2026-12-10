@@ -3194,7 +3194,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             return id == currentId ? ErrorCode.None : failure;
         }
 
-        var options = CreateConsumerProtocolOptions(retryBackoffMs: 1, retryBackoffMaxMs: 1);
+        ConsumerOptions options = CreateConsumerProtocolOptions(retryBackoffMs: 1, retryBackoffMaxMs: 1);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         if (api == ApiKey.OffsetCommit)

@@ -49,7 +49,7 @@ public static class Program
     private const string ProducerFnf3ConnGcScenario = "producer-fnf-3conn-gc";
     private const int ProducerFnf3ConnGcPartitions = 6;
     private const ulong ProducerBufferMemoryBytes = 512UL * 1024 * 1024;
-    private static readonly byte[] KafkaRunWrapperScript = Encoding.UTF8.GetBytes(
+    private static readonly byte[] s_kafkaRunWrapperScript = Encoding.UTF8.GetBytes(
         "#!/bin/bash\n" +
         ". /etc/kafka/docker/bash-config\n" +
         "export KAFKA_ADVERTISED_LISTENERS=$(echo \"$KAFKA_ADVERTISED_LISTENERS\" | sed 's/,$//')\n" +
@@ -61,7 +61,7 @@ public static class Program
     /// Pre-allocated keys to eliminate string interpolation allocations in hot paths.
     /// Using 10,000 keys provides good distribution without excessive memory usage.
     /// </summary>
-    private static readonly string[] PreAllocatedKeys = CreatePreAllocatedKeys(10_000);
+    private static readonly string[] s_preAllocatedKeys = CreatePreAllocatedKeys(10_000);
 
     private static string[] CreatePreAllocatedKeys(int count)
     {
@@ -80,7 +80,7 @@ public static class Program
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static string GetKey(long index)
     {
-        return PreAllocatedKeys[index % PreAllocatedKeys.Length];
+        return s_preAllocatedKeys[index % s_preAllocatedKeys.Length];
     }
 
     public static async Task<int> Main(string[] args)
@@ -733,7 +733,7 @@ public static class Program
         KafkaContainer container = new KafkaBuilder("apache/kafka:4.3.1")
             .WithPortBinding(9092, true)
             .WithResourceMapping(
-                KafkaRunWrapperScript,
+                s_kafkaRunWrapperScript,
                 FilePath.Of("/etc/kafka/docker/run"),
                 0,
                 0,

@@ -9,10 +9,10 @@ namespace Dekaf.Tests.Unit.Testing;
 public sealed class InMemoryDeleteConsumerGroupOffsetsTests
 {
     private const string Group = "group";
-    private static readonly TopicPartition Subscribed = new("subscribed", 0);
-    private static readonly TopicPartition Other = new("other", 0);
-    private static readonly TopicPartition MissingPartition = new("other", 99);
-    private static readonly TopicPartition MissingTopic = new("missing", 0);
+    private static readonly TopicPartition s_subscribed = new("subscribed", 0);
+    private static readonly TopicPartition s_other = new("other", 0);
+    private static readonly TopicPartition s_missingPartition = new("other", 99);
+    private static readonly TopicPartition s_missingTopic = new("missing", 0);
 
     [Test]
     public async Task SubscribedTopic_ThrowsAndKeepsOffsetUntilMemberLeaves()
@@ -20,14 +20,14 @@ public sealed class InMemoryDeleteConsumerGroupOffsetsTests
         InMemoryKafkaCluster cluster = CreateCluster();
         await using var admin = new InMemoryAdminClient(cluster);
         await using var consumer = new InMemoryConsumer<string, string>(cluster, new InMemoryConsumerOptions { GroupId = Group });
-        consumer.Subscribe(Subscribed.Topic);
-        await consumer.CommitAsync([new TopicPartitionOffset(Subscribed.Topic, Subscribed.Partition, 1)]);
+        consumer.Subscribe(s_subscribed.Topic);
+        await consumer.CommitAsync([new TopicPartitionOffset(s_subscribed.Topic, s_subscribed.Partition, 1)]);
 
-        await AssertDeleteFailsAsync(admin, Group, [Subscribed], ErrorCode.GroupSubscribedToTopic);
-        await Assert.That(await admin.ListConsumerGroupOffsetsAsync(Group)).ContainsKey(Subscribed);
+        await AssertDeleteFailsAsync(admin, Group, [s_subscribed], ErrorCode.GroupSubscribedToTopic);
+        await Assert.That(await admin.ListConsumerGroupOffsetsAsync(Group)).ContainsKey(s_subscribed);
 
         consumer.Unsubscribe();
-        await admin.DeleteConsumerGroupOffsetsAsync(Group, [Subscribed]);
+        await admin.DeleteConsumerGroupOffsetsAsync(Group, [s_subscribed]);
 
         await Assert.That(await admin.ListConsumerGroupOffsetsAsync(Group)).IsEmpty();
     }
@@ -42,26 +42,26 @@ public sealed class InMemoryDeleteConsumerGroupOffsetsTests
         await using var consumer = new InMemoryConsumer<string, string>(cluster, new InMemoryConsumerOptions { GroupId = Group });
 
         // Manual assignment also ends an earlier subscription to the topic.
-        consumer.Subscribe(Subscribed.Topic);
+        consumer.Subscribe(s_subscribed.Topic);
         if (incremental)
         {
-            consumer.IncrementalAssign([new TopicPartitionOffset(Subscribed.Topic, Subscribed.Partition, 0)]);
+            consumer.IncrementalAssign([new TopicPartitionOffset(s_subscribed.Topic, s_subscribed.Partition, 0)]);
         }
         else
         {
-            consumer.Assign(Subscribed);
+            consumer.Assign(s_subscribed);
         }
 
-        await consumer.CommitAsync([new TopicPartitionOffset(Subscribed.Topic, Subscribed.Partition, 1)]);
-        await Assert.That(await admin.ListConsumerGroupOffsetsAsync(Group)).ContainsKey(Subscribed);
+        await consumer.CommitAsync([new TopicPartitionOffset(s_subscribed.Topic, s_subscribed.Partition, 1)]);
+        await Assert.That(await admin.ListConsumerGroupOffsetsAsync(Group)).ContainsKey(s_subscribed);
 
-        await admin.DeleteConsumerGroupOffsetsAsync(Group, [Subscribed]);
+        await admin.DeleteConsumerGroupOffsetsAsync(Group, [s_subscribed]);
 
         await Assert.That(await admin.ListConsumerGroupOffsetsAsync(Group)).IsEmpty();
 
         // Subscribing again makes the consumer a group member, so the deletion is rejected.
-        consumer.Subscribe(Subscribed.Topic);
-        await AssertDeleteFailsAsync(admin, Group, [Subscribed], ErrorCode.GroupSubscribedToTopic);
+        consumer.Subscribe(s_subscribed.Topic);
+        await AssertDeleteFailsAsync(admin, Group, [s_subscribed], ErrorCode.GroupSubscribedToTopic);
     }
 
     [Test]
@@ -70,13 +70,13 @@ public sealed class InMemoryDeleteConsumerGroupOffsetsTests
     public async Task UnknownPartition_ThrowsAndDeletesValidPartition(bool missingTopic)
     {
         await using var admin = new InMemoryAdminClient(CreateCluster());
-        await admin.AlterConsumerGroupOffsetsAsync(Group, [new(Other.Topic, Other.Partition, 2)]);
-        TopicPartition unknown = missingTopic ? MissingTopic : MissingPartition;
+        await admin.AlterConsumerGroupOffsetsAsync(Group, [new(s_other.Topic, s_other.Partition, 2)]);
+        TopicPartition unknown = missingTopic ? s_missingTopic : s_missingPartition;
 
         await AssertDeleteFailsAsync(admin, Group, [unknown], ErrorCode.UnknownTopicOrPartition);
-        await Assert.That(await admin.ListConsumerGroupOffsetsAsync(Group)).ContainsKey(Other);
+        await Assert.That(await admin.ListConsumerGroupOffsetsAsync(Group)).ContainsKey(s_other);
 
-        await AssertDeleteFailsAsync(admin, Group, [unknown, Other], ErrorCode.UnknownTopicOrPartition);
+        await AssertDeleteFailsAsync(admin, Group, [unknown, s_other], ErrorCode.UnknownTopicOrPartition);
         await Assert.That(await admin.ListConsumerGroupOffsetsAsync(Group)).IsEmpty();
     }
 
@@ -87,15 +87,15 @@ public sealed class InMemoryDeleteConsumerGroupOffsetsTests
         await using var admin = new InMemoryAdminClient(cluster);
         await admin.AlterConsumerGroupOffsetsAsync(
             Group,
-            [new(Subscribed.Topic, Subscribed.Partition, 1), new(Other.Topic, Other.Partition, 2)]);
+            [new(s_subscribed.Topic, s_subscribed.Partition, 1), new(s_other.Topic, s_other.Partition, 2)]);
         await using var consumer = new InMemoryConsumer<string, string>(cluster, new InMemoryConsumerOptions { GroupId = Group });
-        consumer.Subscribe(Subscribed.Topic);
+        consumer.Subscribe(s_subscribed.Topic);
 
-        await AssertDeleteFailsAsync(admin, Group, [Subscribed, MissingPartition, Other], ErrorCode.UnknownTopicOrPartition);
+        await AssertDeleteFailsAsync(admin, Group, [s_subscribed, s_missingPartition, s_other], ErrorCode.UnknownTopicOrPartition);
 
         IReadOnlyDictionary<TopicPartition, long> offsets = await admin.ListConsumerGroupOffsetsAsync(Group);
-        await Assert.That(offsets).ContainsKey(Subscribed);
-        await Assert.That(offsets).DoesNotContainKey(Other);
+        await Assert.That(offsets).ContainsKey(s_subscribed);
+        await Assert.That(offsets).DoesNotContainKey(s_other);
     }
 
     [Test]
@@ -103,8 +103,8 @@ public sealed class InMemoryDeleteConsumerGroupOffsetsTests
     {
         await using var admin = new InMemoryAdminClient(CreateCluster());
 
-        await AssertDeleteFailsAsync(admin, "missing-group", [Other], ErrorCode.GroupIdNotFound);
-        await AssertDeleteFailsAsync(admin, "missing-group", [MissingPartition], ErrorCode.GroupIdNotFound);
+        await AssertDeleteFailsAsync(admin, "missing-group", [s_other], ErrorCode.GroupIdNotFound);
+        await AssertDeleteFailsAsync(admin, "missing-group", [s_missingPartition], ErrorCode.GroupIdNotFound);
         await AssertDeleteFailsAsync(admin, "missing-group", [], ErrorCode.GroupIdNotFound);
     }
 
@@ -115,26 +115,26 @@ public sealed class InMemoryDeleteConsumerGroupOffsetsTests
         await using var admin = new InMemoryAdminClient(cluster);
         await admin.AlterConsumerGroupOffsetsAsync(
             Group,
-            [new(Subscribed.Topic, Subscribed.Partition, 1), new(Other.Topic, Other.Partition, 2)]);
+            [new(s_subscribed.Topic, s_subscribed.Partition, 1), new(s_other.Topic, s_other.Partition, 2)]);
         var failure = new InvalidOperationException("scripted failure");
         cluster.FaultPlan.Fail(
-            new KafkaFaultScope(KafkaFaultOperation.Admin, topic: Other.Topic, partition: Other.Partition),
+            new KafkaFaultScope(KafkaFaultOperation.Admin, topic: s_other.Topic, partition: s_other.Partition),
             failure);
 
         InvalidOperationException? thrown = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            await admin.DeleteConsumerGroupOffsetsAsync(Group, [Subscribed, Other]));
+            await admin.DeleteConsumerGroupOffsetsAsync(Group, [s_subscribed, s_other]));
 
         await Assert.That(thrown).IsSameReferenceAs(failure);
         IReadOnlyDictionary<TopicPartition, long> offsets = await admin.ListConsumerGroupOffsetsAsync(Group);
-        await Assert.That(offsets).ContainsKey(Subscribed);
-        await Assert.That(offsets).ContainsKey(Other);
+        await Assert.That(offsets).ContainsKey(s_subscribed);
+        await Assert.That(offsets).ContainsKey(s_other);
     }
 
     private static InMemoryKafkaCluster CreateCluster()
     {
         var cluster = new InMemoryKafkaCluster();
-        cluster.CreateTopic(Subscribed.Topic);
-        cluster.CreateTopic(Other.Topic);
+        cluster.CreateTopic(s_subscribed.Topic);
+        cluster.CreateTopic(s_other.Topic);
         return cluster;
     }
 

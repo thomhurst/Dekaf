@@ -143,7 +143,10 @@ public sealed class BenchmarkJobSelectionTests
         private int _value;
 
         [Benchmark]
-        public int Run() => ++_value;
+        public int Run()
+        {
+            return ++_value;
+        }
     }
 
     [Config(typeof(CustomizedShortJobConfig))]

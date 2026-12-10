@@ -6327,7 +6327,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         var poolSetupTimeout = new KafkaException(
             ErrorCode.RequestTimedOut,
             "Connection setup timeout after 1000ms to broker 1 (localhost:9092)");
-        AuthenticationException tokenEndpointUnavailable = AuthenticationException.FromTemporaryTokenEndpointFailure(
+        var tokenEndpointUnavailable = AuthenticationException.FromTemporaryTokenEndpointFailure(
             "OAuth token request failed with status ServiceUnavailable: ");
         var invalidClient = new AuthenticationException("OAuth token request failed with status BadRequest: invalid_client");
 

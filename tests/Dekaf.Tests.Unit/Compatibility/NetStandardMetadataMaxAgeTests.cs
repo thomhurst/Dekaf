@@ -23,8 +23,10 @@ public sealed class NetStandardMetadataMaxAgeTests
                 .Throws<ArgumentOutOfRangeException>();
             await Assert.That(exception!.ParamName).IsEqualTo("interval");
 
-            TimeSpan Validate(TimeSpan interval) =>
-                (TimeSpan)validate.Invoke(null, BindingFlags.DoNotWrapExceptions, null, [interval, "interval"], null)!;
+            TimeSpan Validate(TimeSpan interval)
+            {
+                return (TimeSpan)validate.Invoke(null, BindingFlags.DoNotWrapExceptions, null, [interval, "interval"], null)!;
+            }
         }
         finally
         {

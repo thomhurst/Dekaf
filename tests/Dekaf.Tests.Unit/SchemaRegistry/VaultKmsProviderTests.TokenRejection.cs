@@ -30,7 +30,10 @@ public partial class VaultKmsProviderTests
 
         // The second request must repeat the first one exactly, apart from the token.
         TransitRequest rejected = vault.TransitRequests[0];
-        await Assert.That(vault.TransitRequests[1]).IsEqualTo(rejected with { Token = "token-2" });
+        await Assert.That(vault.TransitRequests[1]).IsEqualTo(rejected with
+        {
+            Token = "token-2"
+        });
         await Assert.That(rejected.Namespace).IsEqualTo("finance");
     }
 
@@ -59,7 +62,7 @@ public partial class VaultKmsProviderTests
     [Test]
     public async Task AppRole_ConcurrentRejectionsShareOneLogin()
     {
-        const int callers = 16;
+        const int Callers = 16;
         var allSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         int sent = 0;
         var vault = new FakeVault(static (token, _) => token != "token-1")
@@ -69,7 +72,7 @@ public partial class VaultKmsProviderTests
                 // Hold every rejection until all callers have used the first token.
                 if (token == "token-1")
                 {
-                    if (Interlocked.Increment(ref sent) == callers)
+                    if (Interlocked.Increment(ref sent) == Callers)
                     {
                         allSent.SetResult();
                     }
@@ -81,7 +84,7 @@ public partial class VaultKmsProviderTests
         using var http = new HttpClient(vault);
         var client = new VaultTransitHttpClient(http, new VaultAppRoleTokenProvider(http, "role", "secret"));
 
-        byte[][] results = await Task.WhenAll(Enumerable.Range(0, callers).Select(_ => DecryptAsync(client)))
+        byte[][] results = await Task.WhenAll(Enumerable.Range(0, Callers).Select(_ => DecryptAsync(client)))
             .WaitAsync(TimeSpan.FromSeconds(30));
 
         foreach (byte[] result in results)
@@ -90,7 +93,7 @@ public partial class VaultKmsProviderTests
         }
 
         await Assert.That(vault.Logins).IsEqualTo(2);
-        await Assert.That(vault.TransitRequests.Count).IsEqualTo(callers * 2);
+        await Assert.That(vault.TransitRequests.Count).IsEqualTo(Callers * 2);
     }
 
     [Test]

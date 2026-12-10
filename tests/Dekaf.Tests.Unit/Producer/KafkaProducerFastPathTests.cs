@@ -160,7 +160,7 @@ public class KafkaProducerFastPathTests
         {
         }
 
-        DateTimeOffset timestamp = DateTimeOffset.FromUnixTimeMilliseconds(5);
+        var timestamp = DateTimeOffset.FromUnixTimeMilliseconds(5);
         await producer.FireWithTimestampMsAsync(Topic, "k", "v", headers: null, partition: 0, Micros, OnDelivery);
         await producer.FireAsync(Topic, "k", "v", headers: null, partition: 0, timestamp, OnDelivery);
         await producer.FireAsync(

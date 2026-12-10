@@ -490,7 +490,7 @@ public class RoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kaf
         consumer.Subscribe(topic);
 
         // Different timestamps in one call, out of order, and a record without its own timestamp.
-        DateTimeOffset start = DateTimeOffset.FromUnixTimeMilliseconds(
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(
             DateTimeOffset.UtcNow.AddHours(-1).ToUnixTimeMilliseconds());
         DateTimeOffset?[] timestamps = [start, start.AddMinutes(5), start.AddMinutes(-5), null];
 

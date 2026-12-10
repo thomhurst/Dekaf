@@ -162,7 +162,7 @@ public class CompressionBenchmarks
             _zstdBatchFrame,
             decompressedBudget: _fetchBudget);
         var reader = new KafkaProtocolReader(_zstdBatchWire);
-        using RecordBatch batch = RecordBatch.Read(ref reader, _registry);
+        using var batch = RecordBatch.Read(ref reader, _registry);
         return batch.BaseOffset;
     }
 

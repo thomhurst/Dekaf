@@ -291,7 +291,9 @@ public sealed partial class KafkaShareConsumerServiceTests
             });
         await using var service = new TestService(consumer,
             deadLetterOptions: new DeadLetterOptions { RetryTopics = retryTopics })
-        { Producer = producer };
+        {
+            Producer = producer
+        };
 
         await RunAsync(service);
 

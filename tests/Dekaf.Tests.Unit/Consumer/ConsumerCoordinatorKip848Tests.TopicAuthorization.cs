@@ -101,11 +101,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         // One Warning for the run of failures.
         await Assert.That(logger.Messages.Count(static m => m.Level >= LogLevel.Warning)).IsEqualTo(1);
 
-        static ConsumerGroupHeartbeatResponse TopicAuthorizationFailed() => new()
+        static ConsumerGroupHeartbeatResponse TopicAuthorizationFailed()
         {
-            ErrorCode = ErrorCode.TopicAuthorizationFailed,
-            HeartbeatIntervalMs = 10
-        };
+            return new()
+            {
+                ErrorCode = ErrorCode.TopicAuthorizationFailed,
+                HeartbeatIntervalMs = 10
+            };
+        }
     }
 
     [Test]
@@ -206,11 +209,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         await Assert.That(reported!.Message).Contains("[test-topic]");
         await Assert.That(reported.Message).DoesNotContain("matching");
 
-        static ConsumerGroupHeartbeatResponse TopicAuthorizationFailed() => new()
+        static ConsumerGroupHeartbeatResponse TopicAuthorizationFailed()
         {
-            ErrorCode = ErrorCode.TopicAuthorizationFailed,
-            HeartbeatIntervalMs = 10
-        };
+            return new()
+            {
+                ErrorCode = ErrorCode.TopicAuthorizationFailed,
+                HeartbeatIntervalMs = 10
+            };
+        }
     }
 
     [Test]
@@ -258,13 +264,16 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         await coordinator.RecordPollAsync(cancellationToken);
     }
 
-    private static ConsumerGroupHeartbeatResponse Success() => new()
+    private static ConsumerGroupHeartbeatResponse Success()
     {
-        ErrorCode = ErrorCode.None,
-        MemberId = "member-1",
-        MemberEpoch = 5,
-        HeartbeatIntervalMs = 10
-    };
+        return new()
+        {
+            ErrorCode = ErrorCode.None,
+            MemberId = "member-1",
+            MemberEpoch = 5,
+            HeartbeatIntervalMs = 10
+        };
+    }
 
     private static async ValueTask<ConsumerGroupHeartbeatResponse> RespondAfter(
         TaskCompletionSource sent,

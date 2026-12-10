@@ -50,11 +50,11 @@ public sealed partial class ShareConsumerRenewalTests
         }
 
         // The record before the failed one is delivered.
-        const double delivered = 1d;
+        const double Delivered = 1d;
         await Assert.That(deserializer.Calls).IsGreaterThanOrEqualTo(1);
-        await Assert.That(ShareMetricValue(metrics, "records.consumed.total")).IsEqualTo(delivered);
-        await Assert.That(ShareMetricValue(metrics, "bytes.consumed.total")).IsEqualTo(delivered * 16);
-        await Assert.That(ShareMetricValue(metrics, "records.per.request.max")).IsEqualTo(delivered);
+        await Assert.That(ShareMetricValue(metrics, "records.consumed.total")).IsEqualTo(Delivered);
+        await Assert.That(ShareMetricValue(metrics, "bytes.consumed.total")).IsEqualTo(Delivered * 16);
+        await Assert.That(ShareMetricValue(metrics, "records.per.request.max")).IsEqualTo(Delivered);
 
         deserializer.Fail = false;
         if (batchApi)
@@ -68,8 +68,8 @@ public sealed partial class ShareConsumerRenewalTests
             await Assert.That(await poll.MoveNextAsync()).IsTrue();
         }
 
-        await Assert.That(ShareMetricValue(metrics, "records.consumed.total")).IsEqualTo(delivered + 2);
-        await Assert.That(ShareMetricValue(metrics, "bytes.consumed.total")).IsEqualTo((delivered + 2) * 16);
+        await Assert.That(ShareMetricValue(metrics, "records.consumed.total")).IsEqualTo(Delivered + 2);
+        await Assert.That(ShareMetricValue(metrics, "bytes.consumed.total")).IsEqualTo((Delivered + 2) * 16);
     }
 
     [Test]

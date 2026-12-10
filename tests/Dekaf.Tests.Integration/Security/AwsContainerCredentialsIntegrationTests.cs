@@ -13,7 +13,7 @@ public sealed class AwsContainerCredentialsIntegrationTests
     [Test]
     public async Task FullUri_FetchesCredentialsFromLoopbackHttpServer()
     {
-        DateTimeOffset expiration = DateTimeOffset.Parse("2099-01-01T00:00:00Z");
+        var expiration = DateTimeOffset.Parse("2099-01-01T00:00:00Z");
 
         await RunWithServerAsync(
             [CredentialsResponse("loopback", expiration)],
