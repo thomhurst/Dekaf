@@ -1774,6 +1774,58 @@ public class MetadataManagerTests
     }
 
     [Test]
+    public async Task RefreshMetadataAsync_OneEndpointFailsAndAnotherAnswers_LogsDebugOnly()
+    {
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
+        bool failFirstBroker = false;
+        pool.GetConnectionAsync("localhost", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<IKafkaConnection>(connection));
+        pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(call => failFirstBroker && call.ArgAt<int>(0) == 1
+                ? ValueTask.FromException<IKafkaConnection>(new SocketException((int)SocketError.ConnectionReset))
+                : new ValueTask<IKafkaConnection>(connection));
+        connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
+                Arg.Any<ApiVersionsRequest>(),
+                Arg.Any<short>(),
+                Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<ApiVersionsResponse>(new ApiVersionsResponse
+            {
+                ErrorCode = ErrorCode.None,
+                ApiKeys =
+                [
+                    new ApiVersion(
+                        ApiKey.Metadata,
+                        MetadataRequest.LowestSupportedVersion,
+                        MetadataRequest.HighestSupportedVersion)
+                ]
+            }));
+        connection.SendAsync<MetadataRequest, MetadataResponse>(
+                Arg.Any<MetadataRequest>(),
+                Arg.Any<short>(),
+                Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<MetadataResponse>(
+                CreateMetadataResponse((1, "localhost", 9092), (2, "localhost", 9093))));
+        var logger = new CapturingLogger<MetadataManager>();
+        await using var manager = new MetadataManager(
+            pool,
+            ["localhost:9092"],
+            new MetadataOptions { EnableBackgroundRefresh = false },
+            logger);
+        await manager.InitializeAsync();
+        failFirstBroker = true;
+
+        await manager.RefreshMetadataAsync();
+
+        await Assert.That(logger.Entries.Any(entry =>
+            entry.Level == LogLevel.Debug &&
+            entry.Message.Contains("Failed to refresh metadata from localhost:9092", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(logger.Entries.Any(entry =>
+            entry.Level >= LogLevel.Warning &&
+            entry.Message.Contains("Failed to refresh metadata", StringComparison.Ordinal))).IsFalse();
+    }
+
+    [Test]
     public async Task InitializeAsync_DisposeDuringRefresh_DoesNotStartBackgroundRefresh()
     {
         IConnectionPool pool = Substitute.For<IConnectionPool>();
