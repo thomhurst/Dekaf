@@ -128,6 +128,58 @@ public sealed class AdminClientConsumerGroupLagTests
     }
 
     [Test]
+    public async Task Lag_TopicDeletedDuringEndOffsetLookupIsReportedPerPartitionAfterRetry()
+    {
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
+        var deleted = false;
+        connection.SendAsync<MetadataRequest, MetadataResponse>(Arg.Any<MetadataRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
+            .Returns(_ => ValueTask.FromResult(deleted
+                ? MetadataResponseFor((Topic, Guid.Parse("00112233-4455-6677-8899-aabbccddeeff")))
+                : MetadataResponseFor(
+                    (Topic, Guid.Parse("00112233-4455-6677-8899-aabbccddeeff")),
+                    (DeletedTopic, Guid.Parse("10112233-4455-6677-8899-aabbccddeeff")))));
+        SetupOffsetFetch(connection, new() { [Group] = [(Topic, 0, 40), (DeletedTopic, 0, 5)] });
+
+        // The topic is deleted after the metadata check: its leader answers UnknownTopicOrPartition.
+        var listOffsets = new List<ListOffsetsRequest>();
+        connection.SendAsync<ListOffsetsRequest, ListOffsetsResponse>(Arg.Any<ListOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                ListOffsetsRequest request = call.ArgAt<ListOffsetsRequest>(0);
+                listOffsets.Add(request);
+                bool deletedNow = request.Topics.Any(static topic => topic.Name == DeletedTopic);
+                deleted = true;
+                return ValueTask.FromResult(new ListOffsetsResponse
+                {
+                    Topics = request.Topics.Select(topic => new ListOffsetsResponseTopic
+                    {
+                        Name = topic.Name,
+                        Partitions = topic.Partitions.Select(partition => new ListOffsetsResponsePartition
+                        {
+                            PartitionIndex = partition.PartitionIndex,
+                            ErrorCode = topic.Name == DeletedTopic && deletedNow ? ErrorCode.UnknownTopicOrPartition : ErrorCode.None,
+                            Offset = topic.Name == Topic ? 100 : -1,
+                            LeaderEpoch = 0
+                        }).ToArray()
+                    }).ToArray()
+                });
+            });
+
+        ConsumerGroupLagResult result = await ((IAdminClient)admin).ListConsumerGroupLagAsync(
+            Group, new ListConsumerGroupLagOptions { TimeoutMs = 30_000 });
+
+        await Assert.That(result.ErrorCode).IsEqualTo(ErrorCode.None);
+        await Assert.That(result.Partitions[new(Topic, 0)].Lag).IsEqualTo(60);
+        ConsumerGroupPartitionLag gone = result.Partitions[new(DeletedTopic, 0)];
+        await Assert.That(gone.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
+        await Assert.That(gone.CommittedOffset).IsEqualTo(5);
+        await Assert.That(gone.EndOffset).IsNull();
+        await Assert.That(listOffsets.Count).IsEqualTo(2);
+        await Assert.That(listOffsets[1].Topics.Select(static t => t.Name)).IsEquivalentTo([Topic]);
+    }
+
+    [Test]
     public async Task Lag_GroupAndPartitionErrorsSkipTheEndOffsetLookup()
     {
         (AdminClient admin, IKafkaConnection connection) = CreateAdmin();

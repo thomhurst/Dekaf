@@ -4892,7 +4892,8 @@ public sealed partial class AdminClient :
 
     /// <summary>
     /// Looks up offsets for <paramref name="specList"/>. With <paramref name="reportPartitionErrors"/>, a
-    /// non-retriable partition error is returned for that partition instead of failing the whole lookup.
+    /// non-retriable partition error, or a topic or partition that refreshed metadata no longer has, is
+    /// returned for that partition instead of failing the whole lookup.
     /// </summary>
     private async ValueTask<(IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> Offsets, Dictionary<TopicPartition, ErrorCode>? Errors)> ListOffsetsCoreAsync(
         List<TopicPartitionOffsetSpec> specList,
@@ -4907,12 +4908,25 @@ public sealed partial class AdminClient :
 
             // Get partition leaders from metadata and group specs by leader
             var requestsByLeader = new Dictionary<int, ListOffsetsLeaderRequest>();
+            Dictionary<TopicPartition, ErrorCode>? errors = null;
 
             foreach (TopicPartitionOffsetSpec spec in specList)
             {
                 BrokerNode? leaderNode = _metadataManager.Metadata.GetPartitionLeader(spec.TopicPartition.Topic, spec.TopicPartition.Partition);
                 if (leaderNode is null)
                 {
+                    // A topic or partition deleted after the caller's check answers UnknownTopicOrPartition,
+                    // which is retriable. Once the retry refreshes metadata, report it on that partition.
+                    ErrorCode missing = reportPartitionErrors
+                        ? GetLagPartitionError(_metadataManager.Metadata, spec.TopicPartition)
+                        : Protocol.ErrorCode.None;
+                    if (missing != Protocol.ErrorCode.None)
+                    {
+                        errors ??= [];
+                        errors[spec.TopicPartition] = missing;
+                        continue;
+                    }
+
                     throw new KafkaException(Protocol.ErrorCode.LeaderNotAvailable,
                         $"No leader available for {spec.TopicPartition.Topic}-{spec.TopicPartition.Partition}");
                 }
@@ -4954,7 +4968,6 @@ public sealed partial class AdminClient :
             }
 
             var result = new Dictionary<TopicPartition, ListOffsetsResultInfo>();
-            Dictionary<TopicPartition, ErrorCode>? errors = null;
 
             // Send requests to each leader
             foreach ((int leaderId, ListOffsetsLeaderRequest? leaderRequest) in requestsByLeader)
