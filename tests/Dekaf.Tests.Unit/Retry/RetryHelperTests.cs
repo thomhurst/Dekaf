@@ -571,6 +571,84 @@ public sealed class RetryHelperTests
     }
 
     [Test]
+    public async Task DeadlineMode_RecoveryKeepsFailing_EndsAtTheBudget()
+    {
+        // After the first failure, each round only retries the owed recovery, so the budget
+        // check after a failed recovery is all that ends the loop. The token is a backstop:
+        // without that check this call would retry until it fires and throw
+        // OperationCanceledException instead. How many recoveries fit in the budget depends on
+        // scheduling, so the test pins only what holds however the runner stalls: the budget
+        // ends the call and the request is never repeated. A stall of the whole budget before
+        // the first recovery ends the call with the request's own failure; otherwise the last
+        // recovery failure is the cause.
+        await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
+        using var backstop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var requestFailure = new IOException("connection reset");
+        var recoveryFailure = new SocketException((int)SocketError.ConnectionRefused);
+        int attempts = 0;
+        int recoveries = 0;
+
+        KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
+            await RetryHelper.WithRetryAsync<int>(
+                () =>
+                {
+                    Interlocked.Increment(ref attempts);
+                    return ValueTask.FromException<int>(requestFailure);
+                },
+                metadataManager,
+                backstop.Token,
+                retryBackoffMs: 5,
+                retryBackoffMaxMs: 5,
+                onRetry: _ =>
+                {
+                    Interlocked.Increment(ref recoveries);
+                    return ValueTask.FromException(recoveryFailure);
+                },
+                deadline: new RetryDeadline("TestOperation", TimeSpan.FromSeconds(1))));
+
+        Exception expectedCause = recoveries == 0 ? requestFailure : recoveryFailure;
+        await Assert.That(exception!.InnerException).IsSameReferenceAs(expectedCause);
+        await Assert.That(attempts).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    public async Task DeadlineMode_RecoveryFailureABrokerAnswered_SpendsTheRetryCount(int maxRetries)
+    {
+        // The request fails at the transport level, which rides the deadline, but the recovery
+        // fails with an error a live broker answered. Those failures keep the maxRetries bound
+        // whichever step raised them: the first recovery counts, then each owed one.
+        await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
+        var recoveryFailure = new GroupException(ErrorCode.NotCoordinator, "moved");
+        int attempts = 0;
+        int recoveries = 0;
+
+        GroupException? exception = await Assert.ThrowsAsync<GroupException>(async () =>
+            await RetryHelper.WithRetryAsync<int>(
+                () =>
+                {
+                    Interlocked.Increment(ref attempts);
+                    return ValueTask.FromException<int>(new IOException("connection reset"));
+                },
+                metadataManager,
+                CancellationToken.None,
+                retryBackoffMs: 0,
+                retryBackoffMaxMs: 0,
+                onRetry: _ =>
+                {
+                    Interlocked.Increment(ref recoveries);
+                    return ValueTask.FromException(recoveryFailure);
+                },
+                maxRetries: maxRetries,
+                deadline: new RetryDeadline("TestOperation", TimeSpan.FromSeconds(30))));
+
+        await Assert.That(exception).IsSameReferenceAs(recoveryFailure);
+        await Assert.That(recoveries).IsEqualTo(maxRetries + 1);
+        await Assert.That(attempts).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task DeadlineMode_RetiredConnection_RetriedOnlyWhileTheOwnerIsAlive()
     {
         await using MetadataManager metadataManager = CreateUnavailableMetadataManager();

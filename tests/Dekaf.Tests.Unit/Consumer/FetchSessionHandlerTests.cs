@@ -46,6 +46,30 @@ public sealed class FetchSessionHandlerTests
     }
 
     [Test]
+    public async Task HandleResponse_IncrementalAccepted_NextRequestOmitsTheUpdatedPartition()
+    {
+        // Once the broker accepts an incremental request, its session holds the new position, so
+        // the next incremental request must not resend it. This needs the cached partitions to
+        // follow incremental replies, not only the full one that opened the session.
+        var handler = new FetchSessionHandler();
+        handler.Build(Topics(("topic-a", 0, 100, 1024), ("topic-a", 1, 200, 1024)), clusterMetadata: null);
+        handler.HandleResponse(Response(sessionId: 42));
+
+        List<FetchRequestTopic> advanced = Topics(("topic-a", 0, 150, 1024), ("topic-a", 1, 200, 1024));
+        FetchSessionBuildResult update = handler.Build(advanced, clusterMetadata: null);
+        await Assert.That(update.IsFull).IsFalse();
+        await Assert.That(update.Topics).Count().IsEqualTo(1);
+        await Assert.That(handler.HandleResponse(Response(sessionId: 42))).IsTrue();
+
+        FetchSessionBuildResult next = handler.Build(advanced, clusterMetadata: null);
+
+        await Assert.That(next.SessionId).IsEqualTo(42);
+        await Assert.That(next.SessionEpoch).IsEqualTo(2);
+        await Assert.That(next.IsFull).IsFalse();
+        await Assert.That(next.Topics).IsEmpty();
+    }
+
+    [Test]
     public async Task IncrementalSession_ContinuesAcrossV16AndV18Requests()
     {
         var handler = new FetchSessionHandler();

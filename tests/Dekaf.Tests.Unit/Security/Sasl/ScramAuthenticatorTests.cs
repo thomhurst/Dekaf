@@ -56,6 +56,28 @@ public class ScramAuthenticatorTests
         await Assert.That(message).Contains(",tokenauth=true");
     }
 
+    [Test]
+    public async Task GetInitialResponse_UsernameWithEqualsAndComma_EscapesThemAsSaslName()
+    {
+        // RFC 5802 saslname: '=' becomes "=3D" and ',' becomes "=2C". '=' goes first, so the
+        // '=' that "=2C" introduces is not escaped again.
+        var authenticator = new ScramAuthenticator(SaslMechanism.ScramSha256, "team,a=b", "password");
+
+        string message = Encoding.UTF8.GetString(authenticator.GetInitialResponse());
+
+        await Assert.That(message).StartsWith("n,,n=team=2Ca=3Db,r=");
+    }
+
+    [Test]
+    [Arguments(SaslMechanism.ScramSha256, "SCRAM-SHA-256")]
+    [Arguments(SaslMechanism.ScramSha512, "SCRAM-SHA-512")]
+    public async Task MechanismName_IsTheNameTheHandshakeSends(SaslMechanism mechanism, string expected)
+    {
+        var authenticator = new ScramAuthenticator(mechanism, "user", "password");
+
+        await Assert.That(authenticator.MechanismName).IsEqualTo(expected);
+    }
+
     private static byte[] InvokeHmac(SaslMechanism mechanism, byte[] key, byte[] message)
     {
         var authenticator = new ScramAuthenticator(mechanism, "user", "password");
