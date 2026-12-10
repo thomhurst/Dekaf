@@ -67,7 +67,7 @@ The relay does not make that decision. It has no dead-letter table and no attemp
 
 ### A store that fails
 
-A cycle whose store call throws (a throttled or briefly unavailable database) is retried after the error backoff. The first two failed cycles in a row log a warning with the count; from the third in a row the failure logs an error, and the first cycle that works after that logs the recovery once at information. A single failure that the next cycle recovers from therefore never logs an error.
+A cycle whose store call throws (a throttled or briefly unavailable database) is retried after the error backoff. The first two failed cycles in a row log a warning with the count; from the third in a row the failure logs an error, and the first cycle that works after that logs the recovery once at information. A single failure that the next cycle recovers from therefore never logs an error. A cycle that fails without a store call throwing (for example a lease that expired during a slow acquisition, which logs its own warning) neither adds to that count nor ends it.
 
 ## Running the Relay
 

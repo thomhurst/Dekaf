@@ -184,7 +184,6 @@ public sealed partial class OutboxRelayService : BackgroundService
         while (!stoppingToken.IsCancellationRequested)
         {
             CycleResult cycle;
-            bool cycleThrew = false;
             try
             {
                 cycle = await RunCycleAsync(stoppingToken).ConfigureAwait(false);
@@ -203,7 +202,6 @@ public sealed partial class OutboxRelayService : BackgroundService
             }
             catch (Exception ex)
             {
-                cycleThrew = true;
                 LogCycleFailure(ex);
                 if (_leaseCallInFlight)
                 {
@@ -225,9 +223,11 @@ public sealed partial class OutboxRelayService : BackgroundService
                 cycle = new CycleResult(PublishedAny: false, HadError: true);
             }
 
-            if (_failedCycles > 0 && !cycleThrew)
+            if (_failedCycles > 0 && !cycle.HadError)
             {
-                // Only a run that logged an error logs its end.
+                // A cycle that failed without throwing (a lease that expired during a slow
+                // acquisition, a failed publish) logged its own failure; it neither extends the
+                // run nor ends it. Only a run that logged an error logs its end.
                 if (_failedCycles >= FailedCyclesBeforeError)
                 {
                     LogRelayCycleRecovered(_failedCycles);

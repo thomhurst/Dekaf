@@ -538,6 +538,62 @@ public sealed class OutboxRelayResilienceTests
     }
 
     [Test]
+    public async Task FailedCycles_FollowedByACycleThatFailsWithoutThrowing_LogTheRecoveryOnlyOnceACycleWorks()
+    {
+        // Probes fail until a lease acquisition outlasts the lease, and once more after it. The
+        // slow acquisition fails its cycle without throwing, so it neither ends the run of
+        // failures nor adds to it.
+        var time = new AutoAdvanceTimeProvider(fireLimit: 30);
+        var options = new OutboxRelayOptions
+        {
+            RelayId = "relay-logs",
+            BucketCount = 1,
+            MaxPublishDuration = TimeSpan.FromSeconds(5),
+            ErrorBackoff = TimeSpan.FromSeconds(1),
+            PollInterval = TimeSpan.FromSeconds(1),
+            LeaseRenewInterval = TimeSpan.FromSeconds(4),
+            LeaseDuration = TimeSpan.FromSeconds(30)
+        };
+        int probesBeforeSlowAcquisition = 0;
+        RowStore? store = null;
+        store = new RowStore
+        {
+            ProbeFails = call =>
+            {
+                int before = Volatile.Read(ref probesBeforeSlowAcquisition);
+                return before == 0 || call == before + 1;
+            },
+            OnLeaseCall = () =>
+            {
+                int probes = store!.ProbeCalls;
+                if (probes >= 3 && Interlocked.CompareExchange(ref probesBeforeSlowAcquisition, probes, 0) == 0)
+                {
+                    time.Advance(options.LeaseDuration + TimeSpan.FromSeconds(1));
+                }
+            }
+        };
+        var logger = new CapturingLogger<OutboxRelayService>();
+
+        using var relay = new OutboxRelayService(store, new ConcurrentSendPublisher(), options, logger, time);
+        await relay.StartAsync(CancellationToken.None);
+        await time.LimitReached.Task.WaitAsync(s_signalTimeout);
+        await relay.StopAsync(CancellationToken.None).WaitAsync(s_signalTimeout);
+
+        string[] logs = [.. logger.Messages
+            .Where(static entry => entry.Message.StartsWith("Outbox relay cycle", StringComparison.Ordinal)
+                || entry.Message.StartsWith("Lease acquisition took longer", StringComparison.Ordinal))
+            .Select(static entry => $"{entry.Level}: {entry.Message}")];
+        int failedBefore = Volatile.Read(ref probesBeforeSlowAcquisition);
+
+        await Assert.That(failedBefore).IsGreaterThanOrEqualTo(3);
+        await Assert.That(string.Join('\n', logs.Skip(failedBefore).Take(3))).IsEqualTo(string.Join('\n',
+            "Warning: Lease acquisition took longer than LeaseDuration (00:00:30); the leases were expired before they could be used. Publishing is paused - raise LeaseDuration above the store's worst-case latency",
+            $"Error: Outbox relay cycle failed ({failedBefore + 1} in a row); backing off before retry",
+            $"Information: Outbox relay cycle succeeded after {failedBefore + 1} failed cycle(s) in a row"));
+        await Assert.That(logs.Count(static line => line.Contains("succeeded after", StringComparison.Ordinal))).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task RenewalThatThrows_WhileThePublishFinishesInsideTheLease_StillMarksTheRows()
     {
         var time = new ManualTimeProvider();
@@ -778,6 +834,12 @@ public sealed class OutboxRelayResilienceTests
             return new InertTimer();
         }
 
+        /// <summary>Moves the clock forward, as a slow store call would.</summary>
+        public void Advance(TimeSpan by)
+        {
+            Interlocked.Add(ref _ticks, by.Ticks);
+        }
+
         private sealed class InertTimer : ITimer
         {
             public bool Change(TimeSpan dueTime, TimeSpan period)
@@ -812,6 +874,17 @@ public sealed class OutboxRelayResilienceTests
         {
             get; init;
         } = [];
+        /// <summary>Decides, by call number, whether a probe throws.</summary>
+        public Func<int, bool>? ProbeFails
+        {
+            get; init;
+        }
+        /// <summary>Runs inside every lease acquisition, before it returns.</summary>
+        public Action? OnLeaseCall
+        {
+            get; init;
+        }
+        public int ProbeCalls => Volatile.Read(ref _probeCalls);
         public TimeProvider? Clock
         {
             get; init;
@@ -892,6 +965,7 @@ public sealed class OutboxRelayResilienceTests
         {
             await Task.Yield();
             Interlocked.Increment(ref _leaseCalls);
+            OnLeaseCall?.Invoke();
             if (Clock is not null)
             {
                 LeaseCallTimestamps.Enqueue(Clock.GetTimestamp());
@@ -905,7 +979,7 @@ public sealed class OutboxRelayResilienceTests
         {
             await Task.Yield();
             int call = Interlocked.Increment(ref _probeCalls);
-            if (ProbeAlwaysFails || FailingProbes.Contains(call))
+            if (ProbeAlwaysFails || FailingProbes.Contains(call) || ProbeFails?.Invoke(call) == true)
             {
                 throw new InvalidOperationException("Simulated throttled probe.");
             }
