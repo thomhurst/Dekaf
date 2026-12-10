@@ -1037,12 +1037,12 @@ public readonly record struct PreparedTransactionState(long ProducerId, short Pr
             return false;
         }
 
-        if (!long.TryParse(parts[0], out long producerId))
+        if (!long.TryParse(parts[0], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out long producerId))
         {
             return false;
         }
 
-        if (!short.TryParse(parts[1], out short producerEpoch))
+        if (!short.TryParse(parts[1], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out short producerEpoch))
         {
             return false;
         }
@@ -1053,7 +1053,12 @@ public readonly record struct PreparedTransactionState(long ProducerId, short Pr
 
     public override string ToString()
     {
-        return HasTransaction ? $"{ProducerId}:{ProducerEpoch}" : string.Empty;
+        return HasTransaction
+            ? string.Concat(
+                ProducerId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ":",
+                ProducerEpoch.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            : string.Empty;
     }
 }
 #endif

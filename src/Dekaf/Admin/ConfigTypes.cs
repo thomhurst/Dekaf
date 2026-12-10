@@ -145,7 +145,7 @@ public sealed class ConfigResource : IEquatable<ConfigResource>
         return new()
         {
             Type = ConfigResourceType.Broker,
-            Name = brokerId.ToString()
+            Name = brokerId.ToString(System.Globalization.CultureInfo.InvariantCulture)
         };
     }
 
@@ -169,7 +169,7 @@ public sealed class ConfigResource : IEquatable<ConfigResource>
         return new()
         {
             Type = ConfigResourceType.BrokerLogger,
-            Name = brokerId.ToString()
+            Name = brokerId.ToString(System.Globalization.CultureInfo.InvariantCulture)
         };
     }
 

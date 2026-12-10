@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -1322,6 +1323,31 @@ public sealed class TransactionTests
         await Assert.That(text).IsEqualTo("42:7");
         await Assert.That(parsed).IsEqualTo(state);
         await Assert.That(parsed.HasTransaction).IsTrue();
+    }
+
+    [Test]
+    public async Task PreparedTransactionState_IgnoresCurrentCulture()
+    {
+        // The culture flows with this test's execution context only.
+        CultureInfo.CurrentCulture = CreateCultureWithCustomSigns();
+        var state = new PreparedTransactionState(9_000_000_000, 7);
+
+        string text = state.ToString();
+
+        await Assert.That(text).IsEqualTo("9000000000:7");
+        await Assert.That(PreparedTransactionState.Parse(text)).IsEqualTo(state);
+        await Assert.That(PreparedTransactionState.TryParse("+42:+7", out PreparedTransactionState signed)).IsTrue();
+        await Assert.That(signed).IsEqualTo(new PreparedTransactionState(42, 7));
+        await Assert.That(PreparedTransactionState.TryParse("#42:7", out _)).IsFalse();
+        await Assert.That(PreparedTransactionState.TryParse("42:#7", out _)).IsFalse();
+    }
+
+    private static CultureInfo CreateCultureWithCustomSigns()
+    {
+        var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+        culture.NumberFormat.PositiveSign = "#";
+        culture.NumberFormat.NegativeSign = "~";
+        return culture;
     }
 
     [Test]

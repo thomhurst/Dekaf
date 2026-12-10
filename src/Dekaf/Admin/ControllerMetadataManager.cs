@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.ExceptionServices;
 using Dekaf.Errors;
 using Dekaf.Metadata;
@@ -319,9 +320,9 @@ internal sealed class ControllerMetadataManager : IDisposable
             }
 
 #if NETSTANDARD2_0
-            if (!int.TryParse(value.Substring(colon + 1), out int port))
+            if (!int.TryParse(value.Substring(colon + 1), NumberStyles.None, CultureInfo.InvariantCulture, out int port))
 #else
-            if (!int.TryParse(value.AsSpan(colon + 1), out int port))
+            if (!int.TryParse(value.AsSpan(colon + 1), NumberStyles.None, CultureInfo.InvariantCulture, out int port))
 #endif
             {
                 throw InvalidEndpoint(value);
