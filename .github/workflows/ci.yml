@@ -197,7 +197,6 @@ jobs:
               - '!tests/Dekaf.Tests.Aot*/**'
               - '!tests/Dekaf.Tests.Aspire.Hosting*/**'
               - '!tests/Dekaf.Tests.Compatibility.*/**'
-              - '!tests/Dekaf.Tests.Mutation.*/**'
               - '!tests/Dekaf.Tests.Unit/**'
               - '!tools/Dekaf.*/**'
 

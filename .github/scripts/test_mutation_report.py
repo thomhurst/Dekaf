@@ -93,6 +93,57 @@ class MutationReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no 'files' object"):
             mutation_report.summarize({})
 
+    def test_pending_mutants_are_reported_but_not_scored(self):
+        summary = mutation_report.summarize(
+            report_with(mutant("Killed", 1), mutant("Survived", 2), mutant("Pending", 3))
+        )
+
+        markdown, failed = mutation_report.render_markdown(summary, None, max_drop=5)
+
+        self.assertEqual(50.0, summary.score)
+        self.assertIn("| Pending | 1 |", markdown)
+        self.assertFalse(failed)
+
+    def test_incomplete_run_is_reported_as_partial_and_not_gated(self):
+        current = mutation_report.summarize(
+            report_with(mutant("Killed", 1), mutant("Survived", 2), mutant("Pending", 3))
+        )
+        previous = mutation_report.summarize(report_with(mutant("Killed", 1), mutant("Killed", 2)))
+
+        markdown, failed = mutation_report.render_markdown(current, previous, max_drop=5, incomplete=True)
+
+        self.assertFalse(failed)
+        self.assertIn("- Run: **incomplete** (pending mutants: 1;", markdown)
+        self.assertIn("- Large-drop gate: skipped (incomplete run)", markdown)
+        self.assertNotIn("first retained run", markdown)
+        self.assertNotIn("Previous score", markdown)
+
+    def test_cli_ignores_previous_report_for_incomplete_run(self):
+        current = report_with(mutant("Killed", 1), mutant("Survived", 2), mutant("Pending", 3))
+        previous = report_with(mutant("Killed", 1), mutant("Killed", 2))
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            current_path = root / "current.json"
+            previous_path = root / "previous.json"
+            summary_path = root / "summary.md"
+            current_path.write_text(json.dumps(current), encoding="utf-8")
+            previous_path.write_text(json.dumps(previous), encoding="utf-8")
+
+            exit_code = mutation_report.main(
+                [
+                    str(current_path),
+                    "--previous",
+                    str(previous_path),
+                    "--incomplete",
+                    "--summary",
+                    str(summary_path),
+                ]
+            )
+
+            self.assertEqual(0, exit_code)
+            self.assertIn("skipped (incomplete run)", summary_path.read_text(encoding="utf-8"))
+
     def test_non_positive_max_drop_is_rejected(self):
         current = mutation_report.summarize(report_with(mutant("Killed", 1)))
 
@@ -106,34 +157,78 @@ class MutationReportTests(unittest.TestCase):
         self.assertIn('if [ -f artifacts/mutation-summary.md ]; then', workflow)
         self.assertIn('cat artifacts/mutation-summary.md >> "$GITHUB_STEP_SUMMARY"', workflow)
 
-    def test_producer_mutation_host_presizes_thread_pool(self):
-        project_path = (
-            Path(__file__).parents[2]
-            / "tests"
-            / "Dekaf.Tests.Mutation.Producer"
-            / "Dekaf.Tests.Mutation.Producer.csproj"
-        )
-
-        self.assertIn(
-            "ThreadPoolConfiguration.cs",
-            project_path.read_text(encoding="utf-8"),
-        )
-
     def test_workflow_finds_only_successful_campaign_baselines(self):
         workflow_path = Path(__file__).parents[1] / "workflows" / "mutation-tests.yml"
         workflow = workflow_path.read_text(encoding="utf-8")
 
-        self.assertIn("ARTIFACT_NAME: mutation-baseline-${{ matrix.campaign }}", workflow)
+        self.assertIn("ARTIFACT_NAME: mutato-baseline-${{ matrix.campaign }}", workflow)
         self.assertIn("actions/artifacts?name=${ARTIFACT_NAME}", workflow)
-        self.assertIn("- name: Upload successful mutation baseline\n        if: success()", workflow)
-        self.assertIn("name: mutation-baseline-${{ matrix.campaign }}", workflow)
+        self.assertIn(
+            "- name: Upload successful mutation baseline\n"
+            "        if: success() && steps.mutato.outputs.complete == 'true'\n",
+            workflow,
+        )
+        self.assertIn("name: mutato-baseline-${{ matrix.campaign }}", workflow)
         self.assertIn("name: mutation-results-${{ matrix.campaign }}", workflow)
+
+    def test_workflow_neither_gates_nor_keeps_partial_runs(self):
+        workflow_path = Path(__file__).parents[1] / "workflows" / "mutation-tests.yml"
+        workflow = workflow_path.read_text(encoding="utf-8")
+        run_step = workflow.split("- name: Run mutation tests", 1)[1]
+        run_step = run_step.split("- name: Save Mutato run history", 1)[0]
+        gate_step = workflow.split("- name: Report trend and enforce large-drop gate", 1)[1]
+        gate_step = gate_step.split("- name: Upload successful mutation baseline", 1)[0]
+
+        # Only a clean exit counts as complete; a budget stop is partial, anything else fails.
+        self.assertIn('0)\n              echo "complete=true"', run_step)
+        self.assertIn('124|130)', run_step)
+        self.assertIn('echo "complete=false"', run_step.split("124|130)", 1)[1])
+        self.assertIn('exit "$status"', run_step)
+        # A partial run is reported as partial and never compared with the previous baseline.
+        self.assertIn("COMPLETE: ${{ steps.mutato.outputs.complete }}", gate_step)
+        self.assertIn(
+            'if [ "$COMPLETE" != "true" ]; then\n'
+            "            args+=(--incomplete)\n"
+            '          elif [ -n "$previous_report" ]; then\n'
+            '            args+=(--previous "$previous_report")\n',
+            gate_step,
+        )
+        self.assertEqual(1, gate_step.count("--previous"))
+
+    def test_workflow_keeps_run_history_of_every_attempt(self):
+        workflow_path = Path(__file__).parents[1] / "workflows" / "mutation-tests.yml"
+        workflow = workflow_path.read_text(encoding="utf-8")
+
+        # A re-run attempt keeps the run id; its history must not collide with the first attempt's.
+        key = "key: mutato-history-${{ matrix.campaign }}-${{ github.run_id }}-${{ github.run_attempt }}"
+        self.assertEqual(2, workflow.count(key))
+        self.assertIn("restore-keys: |\n            mutato-history-${{ matrix.campaign }}-\n", workflow)
+
+    def test_workflow_builds_compatibility_fixture_before_mutato(self):
+        workflow_path = Path(__file__).parents[1] / "workflows" / "mutation-tests.yml"
+        workflow = workflow_path.read_text(encoding="utf-8")
+        before_run = workflow.split("- name: Run mutation tests", 1)[0]
+
+        # Mutato's own build can't produce the bin/Release copy Dekaf.Benchmarks needs.
+        self.assertIn(
+            "dotnet build src/Dekaf/Dekaf.csproj --configuration Release --framework netstandard2.0",
+            before_run,
+        )
+
+    def test_workflow_caps_mutation_host_heaps(self):
+        workflow_path = Path(__file__).parents[1] / "workflows" / "mutation-tests.yml"
+        workflow = workflow_path.read_text(encoding="utf-8")
+        run_step = workflow.split("- name: Run mutation tests", 1)[1]
+        run_step = run_step.split("run: |", 1)[0]
+
+        # An allocating mutant must fail its own worker, not exhaust the runner.
+        self.assertIn("DOTNET_GCHeapHardLimit: '0xC0000000'", run_step)
 
     def test_workflow_fails_closed_when_baseline_download_fails(self):
         workflow_path = Path(__file__).parents[1] / "workflows" / "mutation-tests.yml"
         workflow = workflow_path.read_text(encoding="utf-8")
         download_step = workflow.split("- name: Download previous mutation result", 1)[1]
-        download_step = download_step.split("- name: Run focused mutation tests", 1)[0]
+        download_step = download_step.split("- name: Run mutation tests", 1)[0]
 
         self.assertNotIn("continue-on-error", download_step)
 

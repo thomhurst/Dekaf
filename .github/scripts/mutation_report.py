@@ -1,4 +1,4 @@
-"""Summarize Stryker.NET JSON and gate only material score regressions."""
+"""Summarize a Stryker-schema mutation report (Mutato --json) and gate only material score regressions."""
 
 from __future__ import annotations
 
@@ -13,7 +13,8 @@ from typing import Any, Sequence
 DETECTED_STATUSES = frozenset({"Killed", "Timeout"})
 UNDETECTED_STATUSES = frozenset({"Survived", "NoCoverage"})
 BACKLOG_PRIORITY = {"Survived": 0, "NoCoverage": 1}
-OUTCOME_ORDER = ("Killed", "Timeout", "Survived", "NoCoverage", "CompileError", "RuntimeError", "Ignored")
+# Pending marks a mutant an interrupted run never scored; it is reported but not scored.
+OUTCOME_ORDER = ("Killed", "Timeout", "Survived", "NoCoverage", "Pending", "CompileError", "RuntimeError", "Ignored")
 
 
 @dataclass(frozen=True)
@@ -44,7 +45,7 @@ def summarize(report: dict[str, Any]) -> MutationSummary:
 
     files = report.get("files")
     if not isinstance(files, dict):
-        raise ValueError("Stryker report has no 'files' object")
+        raise ValueError("Mutation report has no 'files' object")
 
     for path, source_file in files.items():
         for mutant in source_file.get("mutants", []):
@@ -92,6 +93,7 @@ def render_markdown(
     previous: MutationSummary | None,
     max_drop: float,
     backlog_limit: int = 50,
+    incomplete: bool = False,
 ) -> tuple[str, bool]:
     if max_drop <= 0:
         raise ValueError("max_drop must be greater than zero")
@@ -99,7 +101,14 @@ def render_markdown(
     lines = ["# Mutation testing", "", f"- Current score: **{current.score:.2f}%**"]
     failed = False
 
-    if previous is None:
+    if incomplete:
+        # A run stopped at its time budget scored only the mutants it reached.
+        lines.append(
+            f"- Run: **incomplete** (pending mutants: {current.statuses['Pending']}; "
+            "the next run resumes from the run history)"
+        )
+        lines.append("- Large-drop gate: skipped (incomplete run)")
+    elif previous is None:
         lines.append("- Previous score: unavailable (first retained run)")
         lines.append("- Large-drop gate: passed (no baseline)")
     else:
@@ -156,16 +165,23 @@ def _load(path: Path) -> MutationSummary:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("current", type=Path, help="Current Stryker JSON report")
+    parser.add_argument("current", type=Path, help="Current Stryker-schema JSON report")
     parser.add_argument("--previous", type=Path, help="Previous successful main-branch JSON report")
     parser.add_argument("--max-drop", type=float, default=5.0, help="Maximum allowed score drop in points")
     parser.add_argument("--summary", type=Path, help="Write GitHub-flavored Markdown summary here")
     parser.add_argument("--backlog-limit", type=int, default=50)
+    parser.add_argument(
+        "--incomplete",
+        action="store_true",
+        help="The run stopped before scoring every mutant: report it as partial and skip the gate",
+    )
     args = parser.parse_args(argv)
 
     current = _load(args.current)
-    previous = _load(args.previous) if args.previous else None
-    markdown, failed = render_markdown(current, previous, args.max_drop, args.backlog_limit)
+    previous = _load(args.previous) if args.previous and not args.incomplete else None
+    markdown, failed = render_markdown(
+        current, previous, args.max_drop, args.backlog_limit, incomplete=args.incomplete
+    )
 
     if args.summary:
         args.summary.parent.mkdir(parents=True, exist_ok=True)
