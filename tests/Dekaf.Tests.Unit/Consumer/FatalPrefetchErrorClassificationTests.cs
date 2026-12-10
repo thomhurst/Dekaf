@@ -27,6 +27,44 @@ public class FatalPrefetchErrorClassificationTests
             .IsEqualTo(Microsoft.Extensions.Logging.LogLevel.Warning);
     }
 
+    [Test]
+    [Arguments(true, 1, Microsoft.Extensions.Logging.LogLevel.Debug)]
+    [Arguments(false, 3, Microsoft.Extensions.Logging.LogLevel.Error)]
+    public async Task PrefetchFromBrokerFailureLevel_ParseFailure_LogsTerminalFailureOnlyThroughFatalError(
+        bool isTerminal, int consecutiveFailures, Microsoft.Extensions.Logging.LogLevel expected)
+    {
+        // The terminal attempt is reported at Error by the fatal ConsumeException that wraps it, so
+        // logging the inner failure at Error too would repeat its stack trace.
+        var ex = new InvalidDataException("Malformed record batch");
+        var decision = new PrefetchFailureDecision(DelayMs: 100, isTerminal, Count: consecutiveFailures, consecutiveFailures);
+
+        await Assert.That(KafkaConsumer<string, string>.GetPrefetchFromBrokerFailureLevel(ex, deterministic: true, decision))
+            .IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments(1, Microsoft.Extensions.Logging.LogLevel.Information)]
+    [Arguments(2, Microsoft.Extensions.Logging.LogLevel.Warning)]
+    public async Task PrefetchFromBrokerFailureLevel_LostConnection_WarnsOnlyOnRepeat(
+        int consecutiveFailures, Microsoft.Extensions.Logging.LogLevel expected)
+    {
+        var ex = new IOException("Connection reset");
+        var decision = new PrefetchFailureDecision(DelayMs: 100, IsTerminal: false, Count: consecutiveFailures, consecutiveFailures);
+
+        await Assert.That(KafkaConsumer<string, string>.GetPrefetchFromBrokerFailureLevel(ex, deterministic: false, decision))
+            .IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task PrefetchFromBrokerFailureLevel_NonConnectionFailure_IsError()
+    {
+        var ex = new InvalidOperationException("unexpected");
+        var decision = new PrefetchFailureDecision(DelayMs: 100, IsTerminal: false, Count: 1, ConsecutiveFailures: 1);
+
+        await Assert.That(KafkaConsumer<string, string>.GetPrefetchFromBrokerFailureLevel(ex, deterministic: false, decision))
+            .IsEqualTo(Microsoft.Extensions.Logging.LogLevel.Error);
+    }
+
     #region Fatal errors — should return true
 
     [Test]
