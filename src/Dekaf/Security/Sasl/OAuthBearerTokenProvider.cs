@@ -140,7 +140,7 @@ public sealed class OAuthBearerTokenProvider : IDisposable
             }
 
             CachedToken updated = cached is not null && now < cached.Token.Expiration
-                ? await RefreshUnexpiredTokenAsync(cached, cancellationToken).ConfigureAwait(false)
+                ? await RefreshUnexpiredTokenAsync(cached.Token, cancellationToken).ConfigureAwait(false)
                 : await FetchAsync(cancellationToken).ConfigureAwait(false);
             Volatile.Write(ref _cachedToken, updated);
             return updated.Token;
@@ -156,9 +156,10 @@ public sealed class OAuthBearerTokenProvider : IDisposable
     /// </summary>
     /// <remarks>
     /// Only the cached token is affected, compared by reference: a token that another connection
-    /// already replaced stays replaced. A token fetched less than <see cref="RefreshRetryInterval"/>
-    /// ago is refreshed when that interval ends, so a broker that rejects every token does not make
-    /// each reconnect request a new one.
+    /// already replaced stays replaced. A token fetched, or last refreshed without success, less
+    /// than <see cref="RefreshRetryInterval"/> ago is refreshed when that interval ends, so a broker
+    /// that rejects every token, or a token endpoint outage, does not make each reconnect request
+    /// a new token.
     /// </remarks>
     internal void InvalidateToken(OAuthBearerToken token)
     {
@@ -166,7 +167,7 @@ public sealed class OAuthBearerTokenProvider : IDisposable
         while (cached is not null && ReferenceEquals(cached.Token, token))
         {
             DateTimeOffset now = _utcNow();
-            DateTimeOffset refreshAt = cached.FetchedAt + RefreshRetryInterval;
+            DateTimeOffset refreshAt = cached.AttemptedAt + RefreshRetryInterval;
             if (refreshAt < now)
             {
                 refreshAt = now;
@@ -177,7 +178,7 @@ public sealed class OAuthBearerTokenProvider : IDisposable
                 return;
             }
 
-            var invalidated = new CachedToken(token, refreshAt, cached.FetchedAt);
+            var invalidated = new CachedToken(token, refreshAt, cached.AttemptedAt);
             CachedToken? observed = Interlocked.CompareExchange(ref _cachedToken, invalidated, cached);
             if (ReferenceEquals(observed, cached))
             {
@@ -189,10 +190,9 @@ public sealed class OAuthBearerTokenProvider : IDisposable
     }
 
     private async Task<CachedToken> RefreshUnexpiredTokenAsync(
-        CachedToken current,
+        OAuthBearerToken currentToken,
         CancellationToken cancellationToken)
     {
-        OAuthBearerToken currentToken = current.Token;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(_refreshTimeout);
         try
@@ -210,7 +210,7 @@ public sealed class OAuthBearerTokenProvider : IDisposable
                 return new CachedToken(
                     currentToken,
                     retryAt < currentToken.Expiration ? retryAt : currentToken.Expiration,
-                    current.FetchedAt);
+                    now);
             }
 
             if (exception is not OperationCanceledException || !timeout.IsCancellationRequested)
@@ -588,7 +588,7 @@ public sealed class OAuthBearerTokenProvider : IDisposable
         }
     }
 
-    private sealed class CachedToken(OAuthBearerToken token, DateTimeOffset refreshAt, DateTimeOffset fetchedAt)
+    private sealed class CachedToken(OAuthBearerToken token, DateTimeOffset refreshAt, DateTimeOffset attemptedAt)
     {
         public OAuthBearerToken Token
         {
@@ -600,9 +600,10 @@ public sealed class OAuthBearerTokenProvider : IDisposable
             get;
         } = refreshAt;
 
-        public DateTimeOffset FetchedAt
+        // When the token endpoint was last called for this token: its fetch, or the latest failed refresh.
+        public DateTimeOffset AttemptedAt
         {
             get;
-        } = fetchedAt;
+        } = attemptedAt;
     }
 }

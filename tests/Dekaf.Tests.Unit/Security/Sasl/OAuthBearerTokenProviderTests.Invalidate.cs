@@ -97,6 +97,35 @@ public sealed partial class OAuthBearerTokenProviderTests
         await Assert.That(handler.RequestCount).IsEqualTo(3);
     }
 
+    [Test]
+    public async Task InvalidateToken_AfterFailedRefresh_KeepsRetryInterval()
+    {
+        var clock = new TestClock();
+        var handler = new HangingHandler(
+            _ => TokenResponse("t1", 3600),
+            _ => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable)),
+            _ => TokenResponse("t2", 3600));
+        using OAuthBearerTokenProvider provider = CreateCachingProvider(handler, clock);
+        OAuthBearerToken rejected = await provider.GetTokenAsync();
+        clock.Advance(OAuthBearerTokenProvider.RefreshRetryInterval);
+        provider.InvalidateToken(rejected);
+        OAuthBearerToken afterFailure = await provider.GetTokenAsync();
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        // The broker rejects the fallback token again during the token endpoint outage.
+        provider.InvalidateToken(afterFailure);
+        OAuthBearerToken insideInterval = await provider.GetTokenAsync();
+
+        await Assert.That(insideInterval).IsSameReferenceAs(rejected);
+        await Assert.That(handler.RequestCount).IsEqualTo(2);
+
+        clock.Advance(OAuthBearerTokenProvider.RefreshRetryInterval - TimeSpan.FromSeconds(1));
+        OAuthBearerToken next = await provider.GetTokenAsync();
+
+        await Assert.That(next.TokenValue).IsEqualTo("t2");
+        await Assert.That(handler.RequestCount).IsEqualTo(3);
+    }
+
     private static OAuthBearerTokenProvider CreateCachingProvider(HttpMessageHandler handler, TestClock clock)
     {
         return new OAuthBearerTokenProvider(
