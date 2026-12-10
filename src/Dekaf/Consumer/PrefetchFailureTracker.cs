@@ -6,7 +6,11 @@ internal readonly record struct PrefetchFailureKey(int BrokerId, int ConnectionI
 
 internal readonly record struct PrefetchPosition(TopicPartition Partition, long Offset);
 
-internal readonly record struct PrefetchFailureDecision(int DelayMs, bool IsTerminal, int Count);
+/// <param name="DelayMs">Backoff before the next attempt.</param>
+/// <param name="IsTerminal">Whether the same deterministic failure repeated too often to retry.</param>
+/// <param name="Count">Consecutive failures of the same kind at the same positions; drives the backoff.</param>
+/// <param name="ConsecutiveFailures">Failures of any kind since the connection last fetched successfully.</param>
+internal readonly record struct PrefetchFailureDecision(int DelayMs, bool IsTerminal, int Count, int ConsecutiveFailures);
 
 internal sealed class PrefetchFailureTracker
 {
@@ -41,7 +45,9 @@ internal sealed class PrefetchFailureTracker
         {
             int count;
             PrefetchPosition[] storedPositions;
-            if (_failures.TryGetValue(key, out FailureState current)
+            bool hasCurrent = _failures.TryGetValue(key, out FailureState current);
+            int consecutiveFailures = hasCurrent ? current.ConsecutiveFailures + 1 : 1;
+            if (hasCurrent
                 && current.Deterministic == deterministic
                 && PositionsEqual(current.Positions, positions))
             {
@@ -54,7 +60,7 @@ internal sealed class PrefetchFailureTracker
                 storedPositions = (PrefetchPosition[])positions.Clone();
             }
 
-            _failures[key] = new FailureState(deterministic, storedPositions, count);
+            _failures[key] = new FailureState(deterministic, storedPositions, count, consecutiveFailures);
 
             int delayMs = _randomDouble is null
                 ? ExponentialRetryBackoff.CalculateDelayMilliseconds(_initialDelayMs, _maxDelayMs, count)
@@ -66,7 +72,8 @@ internal sealed class PrefetchFailureTracker
             return new PrefetchFailureDecision(
                 delayMs,
                 IsTerminal: deterministic && count >= _terminalThreshold,
-                count);
+                count,
+                consecutiveFailures);
         }
     }
 
@@ -96,5 +103,9 @@ internal sealed class PrefetchFailureTracker
         return true;
     }
 
-    private readonly record struct FailureState(bool Deterministic, PrefetchPosition[] Positions, int Count);
+    private readonly record struct FailureState(
+        bool Deterministic,
+        PrefetchPosition[] Positions,
+        int Count,
+        int ConsecutiveFailures);
 }

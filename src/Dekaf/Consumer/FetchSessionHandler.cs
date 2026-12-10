@@ -18,6 +18,7 @@ internal sealed class FetchSessionHandler
     private ClusterMetadataSnapshot? _responseMetadataSnapshot;
     private ClusterMetadataSnapshot? _lastBuildMetadataSnapshot;
     private bool _lastBuildWasFull;
+    private int _consecutiveSessionResets;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     public Task WaitAsync(CancellationToken cancellationToken)
@@ -31,6 +32,13 @@ internal sealed class FetchSessionHandler
     }
 
     public bool HasActiveSession => _sessionId != 0;
+
+    /// <summary>
+    /// Session rejections (<see cref="ErrorCode.FetchSessionIdNotFound"/> or
+    /// <see cref="ErrorCode.InvalidFetchSessionEpoch"/>) since the broker last accepted a fetch.
+    /// The first is a routine cache eviction; a repeat means the new full session did not take.
+    /// </summary>
+    public int ConsecutiveSessionResets => _consecutiveSessionResets;
 
     public FetchSessionBuildResult Build(IReadOnlyList<FetchRequestTopic> desiredTopics, ClusterMetadata? clusterMetadata)
     {
@@ -115,6 +123,7 @@ internal sealed class FetchSessionHandler
         }
 
         _sessionMetadataSnapshot = _lastBuildMetadataSnapshot;
+        _consecutiveSessionResets = 0;
 
         _nextEpoch = _sessionId == 0 ? InitialSessionEpoch : NextEpoch(_nextEpoch);
         return true;
@@ -160,10 +169,18 @@ internal sealed class FetchSessionHandler
         if (errorCode == ErrorCode.FetchSessionIdNotFound)
         {
             Reset();
+            _consecutiveSessionResets++;
             return;
         }
 
-        if (errorCode is ErrorCode.InvalidFetchSessionEpoch or ErrorCode.FetchSessionTopicIdError)
+        if (errorCode == ErrorCode.InvalidFetchSessionEpoch)
+        {
+            HandleError();
+            _consecutiveSessionResets++;
+            return;
+        }
+
+        if (errorCode == ErrorCode.FetchSessionTopicIdError)
         {
             HandleError();
             return;

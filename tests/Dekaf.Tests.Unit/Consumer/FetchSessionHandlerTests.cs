@@ -136,6 +136,30 @@ public sealed class FetchSessionHandlerTests
     }
 
     [Test]
+    public async Task HandleResponse_SessionRejections_CountUntilAFetchSucceeds()
+    {
+        var handler = new FetchSessionHandler();
+        List<FetchRequestTopic> topics = Topics(("topic-a", 0, 100, 1024));
+
+        handler.Build(topics, clusterMetadata: null);
+        handler.HandleResponse(Response(sessionId: 42));
+        handler.HandleResponse(Response(sessionId: 0, ErrorCode.FetchSessionIdNotFound));
+        handler.Build(topics, clusterMetadata: null);
+        handler.HandleResponse(Response(sessionId: 0, ErrorCode.InvalidFetchSessionEpoch));
+        int beforeSuccess = handler.ConsecutiveSessionResets;
+
+        handler.Build(topics, clusterMetadata: null);
+        handler.HandleResponse(Response(sessionId: 43));
+        int afterSuccess = handler.ConsecutiveSessionResets;
+
+        handler.HandleResponse(Response(sessionId: 0, ErrorCode.FetchSessionTopicIdError));
+
+        await Assert.That(beforeSuccess).IsEqualTo(2);
+        await Assert.That(afterSuccess).IsEqualTo(0);
+        await Assert.That(handler.ConsecutiveSessionResets).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task HandleResponse_InvalidEpoch_ClosesExistingAndAttemptsNewSession()
     {
         var handler = new FetchSessionHandler();

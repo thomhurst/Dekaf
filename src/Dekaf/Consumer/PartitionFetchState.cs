@@ -22,6 +22,7 @@ internal sealed class PartitionFetchState
     private long _bufferedRecords;
     private long _bufferedBytes;
     private int _lastFetchFailed;
+    private int _consecutiveLeaderErrors;
 
     /// <summary>Fetched records the consumer has not finished delivering.</summary>
     public long BufferedRecords => Volatile.Read(ref _bufferedRecords);
@@ -69,12 +70,23 @@ internal sealed class PartitionFetchState
         if (Volatile.Read(ref _lastFetchFailed) != 0)
         {
             Volatile.Write(ref _lastFetchFailed, 0);
+            Volatile.Write(ref _consecutiveLeaderErrors, 0);
         }
     }
 
     public void RecordFailure()
     {
         Volatile.Write(ref _lastFetchFailed, 1);
+    }
+
+    /// <summary>
+    /// Records a fetch error that means the leader moved (each one triggers a metadata refresh)
+    /// and returns how many the partition has had since it last fetched successfully.
+    /// </summary>
+    public int RecordLeaderError()
+    {
+        Volatile.Write(ref _lastFetchFailed, 1);
+        return Interlocked.Increment(ref _consecutiveLeaderErrors);
     }
 
     public void RecordCommit(long offset)
