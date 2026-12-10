@@ -110,9 +110,17 @@ jobs:
       # group before the job limit; Mutato then finishes the mutants in flight and
       # writes its partial report and run history (exit 130), and the next run
       # resumes from that history instead of starting over.
+      #
+      # Some RecordAccumulator mutants allocate without bound until their time runs
+      # out, and several warm workers doing that at once exhaust the runner's memory
+      # and lose the runner before the report and history are saved. Cap every .NET
+      # process in the step (build, Mutato and its workers: at most CPUs-1 of them) at
+      # 3 GiB of GC heap, so such a mutant fails with OutOfMemoryException instead.
+      # Mutato has no per-worker setting, so the cap also covers the build, which fits.
       - name: Run mutation tests
         id: mutato
         env:
+          DOTNET_GCHeapHardLimit: '0xC0000000'
           MUTATO_CACHE_DIR: ${{ runner.temp }}/mutato-cache
           NO_REUSE: ${{ github.event.inputs.no_reuse == 'true' && '--no-reuse' || '' }}
           BUDGET_MINUTES: '140'

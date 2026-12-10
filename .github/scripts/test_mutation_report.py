@@ -123,9 +123,40 @@ class MutationReportTests(unittest.TestCase):
 
         self.assertIn("ARTIFACT_NAME: mutato-baseline-${{ matrix.campaign }}", workflow)
         self.assertIn("actions/artifacts?name=${ARTIFACT_NAME}", workflow)
-        self.assertIn("- name: Upload successful mutation baseline\n        if: success()", workflow)
+        self.assertIn(
+            "- name: Upload successful mutation baseline\n"
+            "        if: success() && steps.mutato.outputs.complete == 'true'\n",
+            workflow,
+        )
         self.assertIn("name: mutato-baseline-${{ matrix.campaign }}", workflow)
         self.assertIn("name: mutation-results-${{ matrix.campaign }}", workflow)
+
+    def test_workflow_neither_gates_nor_keeps_partial_runs(self):
+        workflow_path = Path(__file__).parents[1] / "workflows" / "mutation-tests.yml"
+        workflow = workflow_path.read_text(encoding="utf-8")
+        run_step = workflow.split("- name: Run mutation tests", 1)[1]
+        run_step = run_step.split("- name: Save Mutato run history", 1)[0]
+        gate_step = workflow.split("- name: Report trend and enforce large-drop gate", 1)[1]
+        gate_step = gate_step.split("- name: Upload successful mutation baseline", 1)[0]
+
+        # Only a clean exit counts as complete; a budget stop is partial, anything else fails.
+        self.assertIn('0)\n              echo "complete=true"', run_step)
+        self.assertIn('124|130)', run_step)
+        self.assertIn('echo "complete=false"', run_step.split("124|130)", 1)[1])
+        self.assertIn('exit "$status"', run_step)
+        # A partial run's score is never compared with the previous baseline.
+        self.assertIn("COMPLETE: ${{ steps.mutato.outputs.complete }}", gate_step)
+        self.assertIn('if [ -n "$previous_report" ] && [ "$COMPLETE" = "true" ]; then', gate_step)
+        self.assertEqual(1, gate_step.count("--previous"))
+
+    def test_workflow_caps_mutation_host_heaps(self):
+        workflow_path = Path(__file__).parents[1] / "workflows" / "mutation-tests.yml"
+        workflow = workflow_path.read_text(encoding="utf-8")
+        run_step = workflow.split("- name: Run mutation tests", 1)[1]
+        run_step = run_step.split("run: |", 1)[0]
+
+        # An allocating mutant must fail its own worker, not exhaust the runner.
+        self.assertIn("DOTNET_GCHeapHardLimit: '0xC0000000'", run_step)
 
     def test_workflow_fails_closed_when_baseline_download_fails(self):
         workflow_path = Path(__file__).parents[1] / "workflows" / "mutation-tests.yml"
