@@ -9,6 +9,7 @@ using Dekaf.Protocol.Messages;
 using Dekaf.Protocol.Records;
 using Dekaf.Serialization;
 using Dekaf.ShareConsumer;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 
 namespace Dekaf.Tests.Unit.ShareConsumer;
@@ -1650,7 +1651,8 @@ public sealed partial class ShareConsumerRenewalTests
         Func<CancellationToken, ValueTask<IKafkaConnection>>? leaseHandler = null,
         int fetchMaxWaitMs = 200,
         int retryBackoffMs = 100,
-        SharedTopicInterests? sharedTopics = null)
+        SharedTopicInterests? sharedTopics = null,
+        ILoggerFactory? loggerFactory = null)
     {
         var options = new ShareConsumerOptions
         {
@@ -1725,7 +1727,8 @@ public sealed partial class ShareConsumerRenewalTests
             keyDeserializer ?? Substitute.For<IDeserializer<string>>(),
             valueDeserializer ?? Substitute.For<IDeserializer<string>>(),
             pool,
-            metadataManager);
+            metadataManager,
+            loggerFactory);
         SetMemberId(consumer, "member-1");
         return new Fixture(consumer, metadataManager);
     }

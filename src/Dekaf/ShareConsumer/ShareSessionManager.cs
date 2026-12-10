@@ -39,6 +39,7 @@ internal sealed class ShareSessionManager
         int epoch = Volatile.Read(ref slot.Epoch);
         Volatile.Write(ref slot.Epoch, epoch == int.MaxValue ? 1 : epoch + 1);
         Volatile.Write(ref slot.Opened, true);
+        Volatile.Write(ref slot.ConsecutiveResets, 0);
     }
 
     /// <summary>
@@ -52,6 +53,21 @@ internal sealed class ShareSessionManager
         {
             Volatile.Write(ref slot.Epoch, 0);
         }
+    }
+
+    /// <summary>
+    /// Resets a broker's session after the broker rejected it (ShareSessionNotFound or
+    /// InvalidShareSessionEpoch) and returns how many rejections in a row the broker has sent
+    /// since it last accepted a session epoch. The first is a routine expiry; a repeat means
+    /// the client cannot re-establish the session.
+    /// </summary>
+    internal int RecordSessionRejected(int brokerId)
+    {
+        EpochSlot slot = _sessionEpochs.GetOrAdd(brokerId, static _ => new EpochSlot());
+        Volatile.Write(ref slot.Epoch, 0);
+        int resets = Volatile.Read(ref slot.ConsecutiveResets) + 1;
+        Volatile.Write(ref slot.ConsecutiveResets, resets);
+        return resets;
     }
 
     /// <summary>
@@ -142,6 +158,8 @@ internal sealed class ShareSessionManager
         public int Epoch;
         // Set by the first epoch advance. A slot can exist earlier, when a request reads its partitions.
         public bool Opened;
+        // Session rejections since the broker last accepted an epoch; cleared by IncrementEpoch.
+        public int ConsecutiveResets;
         public readonly Dictionary<TopicPartition, Guid> Partitions = [];
     }
 }

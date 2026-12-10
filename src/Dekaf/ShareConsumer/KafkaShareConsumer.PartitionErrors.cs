@@ -124,9 +124,27 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             now + backoffMs * Stopwatch.Frequency / 1000);
         _partitionMetadataRefreshRequested = true;
 
-        // Warn when an error starts or changes. Repeats of the same error are expected while
-        // metadata catches up, so they log at debug level.
-        if (consecutiveErrors == 1)
+        // Leadership moves during routine broker churn and a metadata refresh follows it, so a
+        // leader-movement error warns only once refreshes have not fixed it. Any other error warns
+        // when it starts or changes. Further repeats are expected while metadata catches up.
+        if (IsLeaderMovementError(errorCode))
+        {
+            if (consecutiveErrors == LeaderMovementWarningThreshold)
+            {
+                LogPartitionLeaderMovementPersists(topicPartition.Topic, topicPartition.Partition, errorCode,
+                    consecutiveErrors, backoffMs);
+            }
+            else if (consecutiveErrors == 1)
+            {
+                LogPartitionLeaderMovement(topicPartition.Topic, topicPartition.Partition, errorCode, backoffMs);
+            }
+            else
+            {
+                LogPartitionFetchErrorRepeated(topicPartition.Topic, topicPartition.Partition, errorCode,
+                    consecutiveErrors, backoffMs);
+            }
+        }
+        else if (consecutiveErrors == 1)
         {
             LogPartitionFetchError(topicPartition.Topic, topicPartition.Partition, errorCode, backoffMs);
         }
@@ -135,6 +153,19 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             LogPartitionFetchErrorRepeated(topicPartition.Topic, topicPartition.Partition, errorCode,
                 consecutiveErrors, backoffMs);
         }
+    }
+
+    // Consecutive leader-movement errors on one partition (each followed by a metadata refresh)
+    // before the consumer warns. Two refreshes that leave the partition on a stale leader are not routine.
+    private const int LeaderMovementWarningThreshold = 3;
+
+    /// <summary>
+    /// Partition errors that mean the client's view of the partition leader is stale. They log at
+    /// debug level until <see cref="LeaderMovementWarningThreshold"/> refreshes in a row fail to fix them.
+    /// </summary>
+    private static bool IsLeaderMovementError(ErrorCode errorCode)
+    {
+        return errorCode is ErrorCode.NotLeaderOrFollower or ErrorCode.FencedLeaderEpoch or ErrorCode.UnknownLeaderEpoch;
     }
 
     /// <summary>
@@ -381,6 +412,15 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "ShareFetch partition error: {Topic}-{Partition}: {ErrorCode}. Refreshing metadata and retrying the partition in {BackoffMs} ms")]
     private partial void LogPartitionFetchError(string topic, int partition, ErrorCode errorCode, int backoffMs);
+
+    [LoggerMessage(Level = LogLevel.Debug,
+        Message = "ShareFetch partition {Topic}-{Partition} leader moved ({ErrorCode}). Refreshing metadata and retrying the partition in {BackoffMs} ms")]
+    private partial void LogPartitionLeaderMovement(string topic, int partition, ErrorCode errorCode, int backoffMs);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "ShareFetch partition error persists after metadata refreshes: {Topic}-{Partition}: {ErrorCode} ({ConsecutiveErrors} in a row). Retrying the partition in {BackoffMs} ms")]
+    private partial void LogPartitionLeaderMovementPersists(string topic, int partition, ErrorCode errorCode,
+        int consecutiveErrors, int backoffMs);
 
     [LoggerMessage(Level = LogLevel.Debug,
         Message = "ShareFetch partition error repeated: {Topic}-{Partition}: {ErrorCode} ({ConsecutiveErrors} in a row). Retrying the partition in {BackoffMs} ms")]
