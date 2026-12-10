@@ -270,6 +270,53 @@ public sealed class ClientStateNotifierTests
     }
 
     [Test]
+    public async Task BootstrapConnectionThatLearnsItsBrokerId_IsRetiredWhenTheBrokerMoves()
+    {
+        var listener = new RecordingClientStateListener();
+        var addresses = new BrokerAddresses();
+        ClientStateNotifier notifier = addresses.CreateNotifier(listener);
+
+        // A bootstrap connection opens before metadata names its broker, then closes as broker 1.
+        notifier.OnConnectionOpened(-1, Host, 9092);
+        notifier.OnConnectionOpened(2, Host, 9093);
+        notifier.OnConnectionClosed(1, Host, 9092, DisconnectReason.PeerClosed);
+        addresses.Move(1, "moved", 9092);
+        notifier.OnConnectionOpened(1, "moved", 9092);
+        notifier.OnConnectionClosed(1, "moved", 9092, DisconnectReason.Idle);
+        notifier.OnConnectionClosed(2, Host, 9093, DisconnectReason.Idle);
+        await notifier.DisposeAsync();
+
+        // The old failed address belongs to broker 1, so it is retired and the idle cluster does not look down.
+        await Assert.That(listener.Drain()).IsEquivalentTo(
+            [
+                "-1 Connected",
+                "2 Connected",
+                "1 Disconnected PeerClosed",
+                "1 Connected",
+                "1 Disconnected Idle",
+                "2 Disconnected Idle"
+            ],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task HostsThatDifferOnlyInCase_AreOneEndpoint()
+    {
+        var listener = new RecordingClientStateListener();
+        var notifier = new ClientStateNotifier(listener);
+
+        notifier.OnConnectionOpened(1, "Broker", 9092);
+        notifier.OnConnectionOpened(1, "broker", 9092);
+        notifier.OnConnectionClosed(1, "BROKER", 9092, DisconnectReason.PeerClosed);
+        notifier.OnConnectionClosed(1, "broker", 9092, DisconnectReason.PeerClosed);
+        await notifier.DisposeAsync();
+
+        await Assert.That(listener.Drain()).IsEquivalentTo(
+            ["1 Connected", "1 Disconnected PeerClosed", "all down"],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
     public async Task FatalError_IsReportedOnce()
     {
         var listener = new RecordingClientStateListener();

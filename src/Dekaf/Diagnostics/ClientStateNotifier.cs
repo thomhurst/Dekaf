@@ -35,7 +35,8 @@ internal sealed partial class ClientStateNotifier : IConnectionStateObserver, IA
     private readonly Channel<object> _notifications = Channel.CreateUnbounded<object>(
         new UnboundedChannelOptions { SingleReader = true, AllowSynchronousContinuations = false });
     private readonly Lock _sync = new();
-    private readonly Dictionary<(string Host, int Port), EndpointState> _endpoints = [];
+    // Hosts compare case-insensitively, as in the connection pool, so one broker is one endpoint.
+    private readonly Dictionary<(string Host, int Port), EndpointState> _endpoints = new(EndpointComparer.Instance);
     private readonly List<(string Host, int Port)> _retiredEndpoints = [];
     private readonly Task _dispatchTask;
     private bool _allBrokersDown;
@@ -89,6 +90,13 @@ internal sealed partial class ClientStateNotifier : IConnectionStateObserver, IA
             {
                 // Only a connection that was reported open is reported closed, so there is nothing to undo.
                 return;
+            }
+
+            if (brokerId >= 0)
+            {
+                // A connection opened during bootstrap learns its broker ID later. Without it, the
+                // endpoint could never be retired once the broker moves to another address.
+                state.BrokerId = brokerId;
             }
 
             if (state.OpenConnections > 0)
@@ -361,5 +369,20 @@ internal sealed partial class ClientStateNotifier : IConnectionStateObserver, IA
         public int OpenConnections;
         public EndpointStatus Status;
         public bool ReportedConnected;
+    }
+
+    private sealed class EndpointComparer : IEqualityComparer<(string Host, int Port)>
+    {
+        public static readonly EndpointComparer Instance = new();
+
+        public bool Equals((string Host, int Port) x, (string Host, int Port) y)
+        {
+            return x.Port == y.Port && StringComparer.OrdinalIgnoreCase.Equals(x.Host, y.Host);
+        }
+
+        public int GetHashCode((string Host, int Port) obj)
+        {
+            return (StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Host) * 31) + obj.Port;
+        }
     }
 }
