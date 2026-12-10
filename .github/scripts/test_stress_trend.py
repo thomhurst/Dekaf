@@ -1403,6 +1403,39 @@ class StressTrendTests(unittest.TestCase):
         self.assertEqual(3, throughput["baselineCount"])
         self.assertEqual(1000.0, throughput["median"])
 
+    def test_accepted_baseline_metrics_enter_band_despite_environment_shift(self):
+        runs = [history_run(i) for i in range(1, 4)]
+        for index in range(4, 7):
+            accepted = history_run(
+                index, messages_per_second=800.0, cpu_micros_per_message=4.0
+            )
+            accepted["results"].append({
+                **accepted["results"][0],
+                "client": "Confluent",
+                "messagesPerSecondTrend": "regression",
+            })
+            accepted["results"][0]["baselineAccepted"] = {
+                "issue": 4882,
+                "metrics": ["messagesPerSecond"],
+            }
+            runs.append(accepted)
+
+        evaluations, updated, _ = evaluate_and_update(
+            {"version": 1, "runs": runs},
+            [result(messages_per_second=800.0)],
+            "2026-07-01T02:00:00Z",
+        )
+
+        throughput = client_metric(evaluations, "messagesPerSecond", "Dekaf")
+        self.assertEqual(6, throughput["baselineCount"])
+        self.assertEqual(900.0, throughput["median"])
+        self.assertEqual("stable", throughput["status"])
+        # Metrics the maintainer did not accept keep excluding the shifted runs.
+        cpu = client_metric(evaluations, "cpuMicrosPerMessage", "Dekaf")
+        self.assertEqual(3, cpu["baselineCount"])
+        self.assertEqual(2.0, cpu["median"])
+        self.assertTrue(updated["runs"][3]["results"][0]["environmentShiftSuspected"])
+
     def test_environment_shift_observations_do_not_enter_ratio_baseline(self):
         runs = [paired_history_run(i) for i in range(1, 4)]
         environment_shift = paired_history_run(

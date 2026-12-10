@@ -3657,7 +3657,7 @@
           "pairedSampleCount": 2,
           "orderBalancedAggregate": true,
           "messagesPerSecond": 1333660.3290453474,
-          "messagesPerSecondTrend": "regression",
+          "messagesPerSecondTrend": "stable",
           "messagesPerSecondControlRatio": 1.1658358155832467,
           "messagesPerSecondControlRatioTrend": "stable",
           "cpuMicrosPerMessage": 1.1201284321097376,
@@ -3667,7 +3667,13 @@
           "environmentShiftSuspected": true,
           "deliveryLatencyP50Ms": 8.649421946003098,
           "deliveryLatencyP95Ms": 25.608055373260974,
-          "deliveryLatencyP99Ms": 35.2687184343293
+          "deliveryLatencyP99Ms": 35.2687184343293,
+          "baselineAccepted": {
+            "issue": 4882,
+            "metrics": [
+              "messagesPerSecond"
+            ]
+          }
         },
         {
           "scenario": "producer-idempotent",
@@ -4515,7 +4521,13 @@
           "environmentShiftSuspected": true,
           "deliveryLatencyP50Ms": 6.7470363864440515,
           "deliveryLatencyP95Ms": 12.64782590013003,
-          "deliveryLatencyP99Ms": 26.064391418178168
+          "deliveryLatencyP99Ms": 26.064391418178168,
+          "baselineAccepted": {
+            "issue": 4882,
+            "metrics": [
+              "messagesPerSecond"
+            ]
+          }
         },
         {
           "scenario": "producer-acks-all",
@@ -5389,7 +5401,7 @@
           "pairedSampleCount": 2,
           "orderBalancedAggregate": true,
           "messagesPerSecond": 1424790.5553643184,
-          "messagesPerSecondTrend": "regression",
+          "messagesPerSecondTrend": "stable",
           "messagesPerSecondControlRatio": 1.3152467711775384,
           "messagesPerSecondControlRatioTrend": "stable",
           "cpuMicrosPerMessage": 0.7962442878490501,
@@ -5399,7 +5411,13 @@
           "environmentShiftSuspected": true,
           "deliveryLatencyP50Ms": 7.686839402511282,
           "deliveryLatencyP95Ms": 19.2618145562665,
-          "deliveryLatencyP99Ms": 32.25511587329985
+          "deliveryLatencyP99Ms": 32.25511587329985,
+          "baselineAccepted": {
+            "issue": 4882,
+            "metrics": [
+              "messagesPerSecond"
+            ]
+          }
         },
         {
           "scenario": "producer-idempotent",
@@ -6320,7 +6338,7 @@
           "pairedSampleCount": 2,
           "orderBalancedAggregate": true,
           "messagesPerSecond": 1245247.3972316296,
-          "messagesPerSecondTrend": "regression",
+          "messagesPerSecondTrend": "stable",
           "messagesPerSecondControlRatio": 1.282283414356,
           "messagesPerSecondControlRatioTrend": "stable",
           "cpuMicrosPerMessage": 0.9962074003469787,
@@ -6330,7 +6348,13 @@
           "environmentShiftSuspected": true,
           "deliveryLatencyP50Ms": 8.849152501793606,
           "deliveryLatencyP95Ms": 18.460295230575273,
-          "deliveryLatencyP99Ms": 32.41492711699349
+          "deliveryLatencyP99Ms": 32.41492711699349,
+          "baselineAccepted": {
+            "issue": 4882,
+            "metrics": [
+              "messagesPerSecond"
+            ]
+          }
         },
         {
           "scenario": "producer-acks-all",
@@ -7225,7 +7249,7 @@
           "pairedSampleCount": 2,
           "orderBalancedAggregate": true,
           "messagesPerSecond": 1402800.4826826134,
-          "messagesPerSecondTrend": "regression",
+          "messagesPerSecondTrend": "stable",
           "messagesPerSecondControlRatio": 1.1196968055647183,
           "messagesPerSecondControlRatioTrend": "regression",
           "cpuMicrosPerMessage": 0.8276859198187697,
@@ -7235,7 +7259,13 @@
           "environmentShiftSuspected": true,
           "deliveryLatencyP50Ms": 8.099845677542259,
           "deliveryLatencyP95Ms": 19.74835436181962,
-          "deliveryLatencyP99Ms": 30.773649442339465
+          "deliveryLatencyP99Ms": 30.773649442339465,
+          "baselineAccepted": {
+            "issue": 4882,
+            "metrics": [
+              "messagesPerSecond"
+            ]
+          }
         },
         {
           "scenario": "producer-idempotent",
@@ -8172,7 +8202,13 @@
           "cpuMicrosPerMessageControlRatioTrend": "stable",
           "deliveryLatencyP50Ms": 7.298458741405613,
           "deliveryLatencyP95Ms": 24.732114749855096,
-          "deliveryLatencyP99Ms": 30.52658677284442
+          "deliveryLatencyP99Ms": 30.52658677284442,
+          "baselineAccepted": {
+            "issue": 4882,
+            "metrics": [
+              "messagesPerSecond"
+            ]
+          }
         },
         {
           "scenario": "producer-acks-all",
@@ -9061,7 +9097,13 @@
           "cpuMicrosPerMessageControlRatioTrend": "stable",
           "deliveryLatencyP50Ms": 6.799816173985882,
           "deliveryLatencyP95Ms": 11.680004280821136,
-          "deliveryLatencyP99Ms": 21.490172172414074
+          "deliveryLatencyP99Ms": 21.490172172414074,
+          "baselineAccepted": {
+            "issue": 4882,
+            "metrics": [
+              "messagesPerSecond"
+            ]
+          }
         },
         {
           "scenario": "producer-idempotent",
@@ -9974,7 +10016,7 @@
           "pairedSampleCount": 2,
           "orderBalancedAggregate": true,
           "messagesPerSecond": 1490271.3056296124,
-          "messagesPerSecondTrend": "regression",
+          "messagesPerSecondTrend": "stable",
           "messagesPerSecondControlRatio": 1.1794299414586027,
           "messagesPerSecondControlRatioTrend": "stable",
           "cpuMicrosPerMessage": 0.6892316676200243,
@@ -9992,7 +10034,13 @@
           "deliveryLatencyP99Ms": 24.01952330917497,
           "deliveryLatencyP99MsTrend": "stable",
           "deliveryLatencyP99MsControlRatio": 0.5448134388872309,
-          "deliveryLatencyP99MsControlRatioTrend": "improvement"
+          "deliveryLatencyP99MsControlRatioTrend": "improvement",
+          "baselineAccepted": {
+            "issue": 4882,
+            "metrics": [
+              "messagesPerSecond"
+            ]
+          }
         },
         {
           "scenario": "producer-acks-all",
@@ -11173,7 +11221,7 @@
           "pairedSampleCount": 2,
           "orderBalancedAggregate": true,
           "messagesPerSecond": 1398546.1675842414,
-          "messagesPerSecondTrend": "regression",
+          "messagesPerSecondTrend": "stable",
           "messagesPerSecondControlRatio": 1.4052653235415318,
           "messagesPerSecondControlRatioTrend": "improvement",
           "cpuMicrosPerMessage": 0.7901236314147666,
@@ -11192,7 +11240,13 @@
           "deliveryLatencyP99MsTrend": "improvement",
           "deliveryLatencyP99MsControlRatio": 0.262846764657288,
           "deliveryLatencyP99MsControlRatioTrend": "improvement",
-          "environmentShiftSuspected": true
+          "environmentShiftSuspected": true,
+          "baselineAccepted": {
+            "issue": 4882,
+            "metrics": [
+              "messagesPerSecond"
+            ]
+          }
         },
         {
           "scenario": "producer-idempotent",
@@ -12434,7 +12488,7 @@
           "hostCpu": "AMD Ryzen 9 7950X3D 16-Core Processor (L3 98304K)",
           "orderBalancedAggregate": true,
           "messagesPerSecond": 1421295.1362873137,
-          "messagesPerSecondTrend": "regression",
+          "messagesPerSecondTrend": "stable",
           "messagesPerSecondControlRatio": 1.0778526197999325,
           "messagesPerSecondControlRatioTrend": "regression",
           "cpuMicrosPerMessage": 0.6981326704922959,
@@ -12452,7 +12506,13 @@
           "deliveryLatencyP99Ms": 16.159130545917378,
           "deliveryLatencyP99MsTrend": "improvement",
           "deliveryLatencyP99MsControlRatio": 0.4232303824777954,
-          "deliveryLatencyP99MsControlRatioTrend": "improvement"
+          "deliveryLatencyP99MsControlRatioTrend": "improvement",
+          "baselineAccepted": {
+            "issue": 4882,
+            "metrics": [
+              "messagesPerSecond"
+            ]
+          }
         },
         {
           "scenario": "producer-idempotent",

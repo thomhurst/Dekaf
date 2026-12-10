@@ -107,6 +107,23 @@ def _history_metric_value(observation, metric):
     return observation.get(metric)
 
 
+def _in_clean_baseline(observation, metric):
+    """Whether a stored observation's metric belongs in that metric's trailing band.
+
+    Regressed and environment-shifted observations are excluded. A maintainer can
+    accept a lane's new level by listing the metric under the observation's
+    ``baselineAccepted.metrics`` (with the issue that records the decision); the
+    environment-shift flag is recomputed on every run, so this override keeps the
+    accepted observations in that metric's band without touching the others (#4882).
+    """
+    if observation.get(f"{metric}Trend") == "regression":
+        return False
+    if not observation.get("environmentShiftSuspected", False):
+        return True
+    accepted = observation.get("baselineAccepted")
+    return isinstance(accepted, dict) and metric in accepted.get("metrics", ())
+
+
 def _delivered_rate_if_backlogged(result, control):
     """Whole-run delivered mean when the candidate's flush drain lags its control.
 
@@ -619,8 +636,7 @@ def _limit_observations_per_identity(runs):
                 baseline_key = (key, metric)
                 if (
                     _finite_number(_history_metric_value(observation, metric))
-                    and observation.get(f"{metric}Trend") != "regression"
-                    and not observation.get("environmentShiftSuspected", False)
+                    and _in_clean_baseline(observation, metric)
                     and retained_baseline_counts.get(baseline_key, 0) < HISTORY_LIMIT
                 ):
                     baseline_keys.append(baseline_key)
@@ -817,8 +833,7 @@ def evaluate_and_update(history, current_results, run_started_at):
             history_values = [
                 _history_metric_value(item, metric)
                 for item in prior
-                if item.get(trend_field) != "regression"
-                and not item.get("environmentShiftSuspected", False)
+                if _in_clean_baseline(item, metric)
             ]
             history_values = [
                 item for item in history_values if _finite_number(item)
