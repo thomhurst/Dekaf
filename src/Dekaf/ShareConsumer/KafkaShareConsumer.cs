@@ -875,16 +875,29 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             // Handle top-level errors
             if (response.ErrorCode != ErrorCode.None)
             {
-                LogFetchTopLevelError(response.ErrorCode, response.ErrorMessage);
-                if (response.ErrorCode == ErrorCode.ShareSessionNotFound ||
-                    response.ErrorCode == ErrorCode.InvalidShareSessionEpoch)
+                if (response.ErrorCode is ErrorCode.ShareSessionNotFound or ErrorCode.InvalidShareSessionEpoch)
                 {
-                    _sessionManager.ResetSession(brokerId);
+                    // The broker expires idle sessions and drops them on restart, and the next
+                    // request opens a new one. Warn only when that new session is rejected too.
+                    int resets = _sessionManager.RecordSessionRejected(brokerId);
+                    if (resets == 1)
+                    {
+                        LogFetchSessionReset(brokerId, response.ErrorCode, response.ErrorMessage);
+                    }
+                    else
+                    {
+                        LogFetchSessionResetRepeated(brokerId, response.ErrorCode, response.ErrorMessage, resets);
+                    }
+
                     // Pending acks from the now-invalid session stay queued. The next poll opens
                     // a new session without them and the request after it carries them.
                     // Renewal records represent partition locks, not fetch-session membership.
                     // Keep active records available for replay and pending Renew records ready
                     // for activation after the new session accepts them.
+                }
+                else
+                {
+                    LogFetchTopLevelError(response.ErrorCode, response.ErrorMessage);
                 }
 
                 RequeueAcknowledgements(sentAcks);
@@ -1961,6 +1974,8 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                     if (!closeSession && response.ErrorCode is (ErrorCode.ShareSessionNotFound
                         or ErrorCode.InvalidShareSessionEpoch))
                     {
+                        // The thrown error reports this rejection. Counting it toward the ShareFetch
+                        // streak would turn one expiry that rejects a fetch and an acknowledgement into a warning.
                         _sessionManager.ResetSession(brokerId);
                     }
                     else if (!closeSession)
@@ -4756,6 +4771,14 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "ShareFetch top-level error: {ErrorCode} - {ErrorMessage}")]
     private partial void LogFetchTopLevelError(ErrorCode errorCode, string? errorMessage);
+
+    [LoggerMessage(Level = LogLevel.Debug,
+        Message = "ShareFetch session on broker {BrokerId} ended ({ErrorCode} - {ErrorMessage}); opening a new session")]
+    private partial void LogFetchSessionReset(int brokerId, ErrorCode errorCode, string? errorMessage);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "ShareFetch session on broker {BrokerId} ended again ({ErrorCode} - {ErrorMessage}) before any request succeeded: {Resets} session resets in a row; opening a new session")]
+    private partial void LogFetchSessionResetRepeated(int brokerId, ErrorCode errorCode, string? errorMessage, int resets);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Metadata refresh for final share acknowledgements failed")]
     private partial void LogReleaseMetadataRefreshFailed(Exception exception);

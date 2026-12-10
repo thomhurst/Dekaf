@@ -57,6 +57,25 @@ public class ShareSessionManagerTests
     }
 
     [Test]
+    public async Task RecordSessionRejected_CountsRejectionsUntilAnEpochIsAccepted()
+    {
+        var manager = new ShareSessionManager();
+        manager.IncrementEpoch(brokerId: 1);
+
+        int first = manager.RecordSessionRejected(brokerId: 1);
+        int second = manager.RecordSessionRejected(brokerId: 1);
+        int otherBroker = manager.RecordSessionRejected(brokerId: 2);
+        manager.IncrementEpoch(brokerId: 1);
+        int afterSuccess = manager.RecordSessionRejected(brokerId: 1);
+
+        await Assert.That(first).IsEqualTo(1);
+        await Assert.That(second).IsEqualTo(2);
+        await Assert.That(otherBroker).IsEqualTo(1);
+        await Assert.That(afterSuccess).IsEqualTo(1);
+        await Assert.That(manager.GetSessionEpoch(brokerId: 1)).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task CloseEpoch_ReturnsMinusOne()
     {
         int closeEpoch = ShareSessionManager.CloseEpoch;

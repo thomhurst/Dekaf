@@ -65,3 +65,22 @@ internal sealed class CapturingLogger<T> : ILogger<T>
         _inner.Log(logLevel, eventId, state, exception, formatter);
     }
 }
+
+/// <summary>
+/// Logger factory that hands every category the same <see cref="CapturingLogger"/>.
+/// </summary>
+internal sealed class CapturingLoggerFactory(CapturingLogger logger) : ILoggerFactory
+{
+    public ILogger CreateLogger(string categoryName)
+    {
+        return logger;
+    }
+
+    public void AddProvider(ILoggerProvider provider)
+    {
+    }
+
+    public void Dispose()
+    {
+    }
+}

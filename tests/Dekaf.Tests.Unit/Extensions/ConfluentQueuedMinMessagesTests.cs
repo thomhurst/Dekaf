@@ -94,20 +94,4 @@ public sealed class ConfluentQueuedMinMessagesTests
             .Select(static entry => entry.Message)
             .ToArray();
     }
-
-    private sealed class CapturingLoggerFactory(CapturingLogger logger) : ILoggerFactory
-    {
-        public ILogger CreateLogger(string categoryName)
-        {
-            return logger;
-        }
-
-        public void AddProvider(ILoggerProvider provider)
-        {
-        }
-
-        public void Dispose()
-        {
-        }
-    }
 }
