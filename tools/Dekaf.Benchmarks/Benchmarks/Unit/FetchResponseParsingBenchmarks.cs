@@ -1,6 +1,8 @@
 using System.Buffers;
 using BenchmarkDotNet.Attributes;
 using Dekaf.Compression;
+using Dekaf.Consumer;
+using Dekaf.Networking;
 using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
 using Dekaf.Protocol.Records;
@@ -44,6 +46,7 @@ public class FetchResponseParsingBenchmarks
         ParseAndReturn();
         ParseAndReturn(_abortedTransactionResponse);
         ParseAndReturn(_committedTransactionResponse);
+        ConsumeCommittedGzipBatches();
     }
 
     [Benchmark]
@@ -70,6 +73,37 @@ public class FetchResponseParsingBenchmarks
     public int ParseReadCommittedCommittedGzipBatches()
     {
         return ParseAndReturn(_committedTransactionResponse);
+    }
+
+    /// <summary>
+    /// The consumer's whole path for the committed gzip batches: the fetch parse, then decompressing and reading
+    /// every record as delivery reaches the partition's fetch, then releasing it. Per fetch of 8 batches.
+    /// </summary>
+    [Benchmark]
+    public long ConsumeCommittedGzipBatches()
+    {
+        var response = KafkaConnection.ParseFetchResponse<FetchRequest, FetchResponse>(
+            new PooledResponseBuffer(_committedTransactionResponse, _committedTransactionResponse.Length, isPooled: false),
+            apiVersion: 6);
+        FetchResponsePartition partition = response.Responses[0].Partitions[0];
+        PendingFetchData pending = PendingFetchData.Create(
+            "topic",
+            0,
+            partition.Records!,
+            memoryOwner: response.PooledMemoryOwner);
+        partition.Records = null;
+        response.PooledMemoryOwner = null;
+        response.ReturnToPool();
+
+        pending.EagerParseAll();
+        long offsets = 0;
+        while (pending.MoveNext())
+        {
+            offsets += pending.CurrentBaseOffset + pending.CurrentRecord.OffsetDelta;
+        }
+
+        pending.Dispose();
+        return offsets;
     }
 
     private int ParseAndReturn()

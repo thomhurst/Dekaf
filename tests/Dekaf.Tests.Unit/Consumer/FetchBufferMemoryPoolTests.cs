@@ -170,11 +170,10 @@ public sealed class FetchBufferMemoryPoolTests
         using var pool = new FetchBufferMemoryPool(1000);
         await Assert.That(pool.TryReserve(400)).IsTrue();
 
-        // Decompressed data is always counted, even past the limit. The response being parsed holds 400
-        // bytes, which its own batches are not measured against; at the limit still fits.
-        await Assert.That(pool.Charge(500, allowance: 400)).IsTrue();
-        await Assert.That(pool.Charge(500, allowance: 400)).IsTrue();
-        await Assert.That(pool.Charge(1, allowance: 400)).IsFalse();
+        // Decompressed data is always counted, even past the limit: the application is reading it.
+        pool.Charge(500);
+        pool.Charge(500);
+        pool.Charge(1);
         await Assert.That(pool.UsedBytes).IsEqualTo(1401L);
         await Assert.That(pool.TryReserve(1)).IsFalse();
 

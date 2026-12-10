@@ -270,7 +270,8 @@ public sealed class DecompressedBatchLimitTests(KafkaTestContainer kafka) : Kafk
     public async Task Consumer_FetchBudgetFilledByDecompressedBatches_StillDeliversEveryRecordInOrder()
     {
         // 40 gzip batches of 256 KiB each: a 1 MiB fetch carries all of them, a 1 MiB budget holds two or
-        // three decompressed. Each response is cut short and the rest fetched again as the consumer reads.
+        // three decompressed. Each response is kept whole and decompressed as delivery reaches it, past the
+        // budget, and the consumer fetches no more until the application has drained it.
         const int Count = 40;
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
         await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()

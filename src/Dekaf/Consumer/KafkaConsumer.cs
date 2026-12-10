@@ -126,6 +126,8 @@ internal sealed class PendingFetchData : IDisposable
     private object? _checkpointOwner;
     private bool _eagerParsed;
     private bool _hasBufferedCurrent;
+    private Exception? _undecodableBatchError;
+    private long _undecodableBatchOffset = -1;
 
     // Only CreateError assigns this; instances carrying an error never parse, so
     // EagerParseAll may check _eagerParsed before draining it. A second writer would
@@ -467,22 +469,7 @@ internal sealed class PendingFetchData : IDisposable
         instance._memoryOwner = memoryOwner;
         instance._skipRecordsBelowOffset = skipRecordsBelowOffset;
         instance._stopAtOffsetExclusive = stopAtOffsetExclusive;
-
-        if (batches.Count > 0)
-        {
-            RecordBatch lastBatch = batches[^1];
-            long actualEndOffset = lastBatch.BaseOffset + lastBatch.LastOffsetDelta + 1;
-            instance.ReachedSnapshotEnd = stopAtOffsetExclusive >= 0
-                                          && actualEndOffset >= stopAtOffsetExclusive;
-            instance.FetchEndOffsetExclusive = stopAtOffsetExclusive >= 0
-                ? Math.Min(actualEndOffset, stopAtOffsetExclusive)
-                : actualEndOffset;
-            instance.FetchEndLeaderEpoch = FindFetchEndLeaderEpoch(
-                batches,
-                instance.FetchEndOffsetExclusive,
-                lastBatch,
-                actualEndOffset);
-        }
+        instance.SetFetchEnd();
 
         // Reuse the owner-attachment traversal. Poll-batch construction and eager
         // parsing must not add another scan over all record batches.
@@ -522,6 +509,78 @@ internal sealed class PendingFetchData : IDisposable
         }
 
         return instance;
+    }
+
+    private void SetFetchEnd()
+    {
+        IReadOnlyList<RecordBatch> batches = _batches;
+        if (batches.Count == 0)
+        {
+            ReachedSnapshotEnd = false;
+            FetchEndOffsetExclusive = -1;
+            FetchEndLeaderEpoch = -1;
+            return;
+        }
+
+        RecordBatch lastBatch = batches[^1];
+        long actualEndOffset = lastBatch.BaseOffset + lastBatch.LastOffsetDelta + 1;
+        ReachedSnapshotEnd = _stopAtOffsetExclusive >= 0 && actualEndOffset >= _stopAtOffsetExclusive;
+        FetchEndOffsetExclusive = _stopAtOffsetExclusive >= 0
+            ? Math.Min(actualEndOffset, _stopAtOffsetExclusive)
+            : actualEndOffset;
+        FetchEndLeaderEpoch = FindFetchEndLeaderEpoch(batches, FetchEndOffsetExclusive, lastBatch, actualEndOffset);
+    }
+
+    /// <summary>
+    /// The error of the batch that <see cref="EagerParseAll"/> could not decompress, or null. The fetch then
+    /// ends before that batch: the consumer delivers the batches before it, and rewinds the partition's
+    /// fetch to <see cref="UndecodableBatchOffset"/> so the error comes at the batch's own offset.
+    /// </summary>
+    internal Exception? UndecodableBatchError => _undecodableBatchError;
+
+    /// <summary>The offset the partition is fetched from again after <see cref="UndecodableBatchError"/>.</summary>
+    internal long UndecodableBatchOffset => _undecodableBatchOffset;
+
+    internal void ClearUndecodableBatchError()
+    {
+        _undecodableBatchError = null;
+        _undecodableBatchOffset = -1;
+    }
+
+    /// <summary>
+    /// Drops the batch at <paramref name="index"/>, which cannot be decompressed, and every batch after it.
+    /// Records are read in offset order, so only the batches before it are delivered. Error path only.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void TruncateAtUndecodableBatch(int index, Exception error)
+    {
+        IReadOnlyList<RecordBatch> batches = _batches;
+        _undecodableBatchError = error;
+        _undecodableBatchOffset = index == 0
+            ? FirstDeliverableOffset
+            : Math.Max(batches[index].BaseOffset, _skipRecordsBelowOffset);
+
+        for (int i = index; i < batches.Count; i++)
+        {
+            batches[i].DisposeAndReturnConsumerBatch(this, HeaderGeneration);
+        }
+
+        if (batches is List<RecordBatch> list)
+        {
+            list.RemoveRange(index, list.Count - index);
+        }
+        else
+        {
+            var kept = new RecordBatch[index];
+            for (int i = 0; i < index; i++)
+            {
+                kept[i] = batches[i];
+            }
+
+            _batches = kept;
+        }
+
+        SetFetchEnd();
     }
 
     private static int FindFetchEndLeaderEpoch(
@@ -978,6 +1037,17 @@ internal sealed class PendingFetchData : IDisposable
             }
         }
 
+        // Compressed batches stay compressed in the response buffer until here, so only the fetch being
+        // delivered holds decompressed data. A batch that cannot be decompressed ends the fetch.
+        for (int i = 0; i < batchCount; i++)
+        {
+            if (_batches[i].HasDeferredRecordData && !TryDecompressRecordData(i))
+            {
+                batchCount = i;
+                break;
+            }
+        }
+
         AttachParsedRecordSlab(_batches, batchCount);
 
         try
@@ -1007,6 +1077,22 @@ internal sealed class PendingFetchData : IDisposable
         }
 
         _eagerParsed = true;
+    }
+
+    // Per compressed batch, once per fetch.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryDecompressRecordData(int index)
+    {
+        try
+        {
+            _batches[index].EnsureRecordDataDecompressed();
+            return true;
+        }
+        catch (Exception ex) when (ex is DecompressedBatchTooLargeException or MalformedProtocolDataException)
+        {
+            TruncateAtUndecodableBatch(index, ex);
+            return false;
+        }
     }
 
     [DoesNotReturn]
@@ -1406,6 +1492,8 @@ internal sealed class PendingFetchData : IDisposable
         _fallbackCurrentRecord = default;
         _eagerParsed = false;
         _hasBufferedCurrent = false;
+        _undecodableBatchError = null;
+        _undecodableBatchOffset = -1;
         _yieldBatchIndex = -1;
         _yieldRecordIndex = -1;
         _yieldBuffered = false;
@@ -7041,10 +7129,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                         // Cache Records reference to avoid repeated Volatile.Read from the pool guard
                         IReadOnlyList<RecordBatch>? records = partitionResponse.Records;
-                        // Deferred records exist; this response just did not have the budget to read them.
-                        fetchState?.RecordSuccess(
-                            visibleEndOffset,
-                            hasRecords: records is { Count: > 0 } || partitionResponse.RecordsDeferred);
+                        fetchState?.RecordSuccess(visibleEndOffset, hasRecords: records is { Count: > 0 });
 
                         if (records is { Count: > 0 })
                         {
@@ -7068,9 +7153,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             // Collect for later - we'll assign memory owner to the last one
                             pendingItems.Add(pending);
                         }
-                        else if (!partitionResponse.RecordsDeferred)
+                        else
                         {
-                            // Deferred records are fetched again: not empty, so no EOF, snapshot end or stuck check.
                             ConsumeException? stuckError = HandleEmptyFetchResponse(tp, records, visibleEndOffset, fetchBufferEpoch);
                             if (stuckError is not null)
                             {
@@ -8843,6 +8927,48 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
 
             throw;
+        }
+
+        if (pending.UndecodableBatchError is not null)
+        {
+            RewindToUndecodableBatch(pending);
+        }
+    }
+
+    /// <summary>
+    /// Follows a fetch that <see cref="PendingFetchData.EagerParseAll"/> ended at a batch it could not
+    /// decompress. The partition's fetch position has already moved past the whole response, and later
+    /// fetches of it may be queued or in flight: they are dropped, with this fetch kept so the batches
+    /// before the failed one are delivered first, and the partition is fetched again from that batch.
+    /// The error is queued after them and holds the partition's fetch until it is delivered, so it comes
+    /// at the batch's own offset and the batch is not decompressed again before then. Error path only.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void RewindToUndecodableBatch(PendingFetchData pending)
+    {
+        Exception cause = pending.UndecodableBatchError!;
+        long batchOffset = pending.UndecodableBatchOffset;
+        pending.ClearUndecodableBatchError();
+        TopicPartition partition = pending.TopicPartition;
+        var error = ConsumeException.ForRecordBatchReadFailure(partition.Topic, partition.Partition, cause);
+        HashSet<TopicPartition> partitions = [partition];
+        PendingFetchData? errorItem;
+        lock (_coordinatorRevokedPartitionsPendingFetchClearLock)
+        {
+            // Under the seek lock, as in RewindAfterDeliveryFailure: a seek either replaces this position or
+            // comes after it. Only the fetches are invalidated: nothing of this fetch has been delivered.
+            int epoch = Interlocked.Increment(ref _fetchBufferEpoch);
+            _minimumFetchBufferEpochsByPartition[partition] = epoch;
+            ClearFetchBackoffs(partitions);
+            SetFetchPosition(partition, batchOffset);
+            _eofEmitted.TryRemove(partition, out _);
+            errorItem = CreateOversizedBatchError(partition, epoch, batchOffset, error);
+        }
+
+        RemoveQueuedFetchesForPartitions(partitions, stagePendingClear: false, keep: pending);
+        if (errorItem is not null)
+        {
+            EnqueuePendingFetch(errorItem);
         }
     }
 
@@ -12419,8 +12545,22 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
         }
 
+        RemoveQueuedFetchesForPartitions(removeSet, stagePendingClear, keep: null);
+    }
+
+    /// <summary>
+    /// Disposes the partitions' queued, held, paused and prefetched fetches, except <paramref name="keep"/>,
+    /// and their queued end-of-partition events. Consumer thread; control plane and error paths only.
+    /// </summary>
+    private void RemoveQueuedFetchesForPartitions(
+        HashSet<TopicPartition> removeSet,
+        bool stagePendingClear,
+        PendingFetchData? keep)
+    {
         // A removed head is disposed below, so stop publishing it first.
-        if (_pendingFetches.TryPeek(out PendingFetchData? head) && removeSet.Contains(head.TopicPartition))
+        if (_pendingFetches.TryPeek(out PendingFetchData? head)
+            && removeSet.Contains(head.TopicPartition)
+            && !ReferenceEquals(head, keep))
         {
             Volatile.Write(ref _headFetch, null);
         }
@@ -12435,7 +12575,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
             // Check if this partition should be kept
             // Build TopicPartition inline for the Contains check
-            if (!removeSet.Contains(pending.TopicPartition))
+            if (!removeSet.Contains(pending.TopicPartition) || ReferenceEquals(pending, keep))
             {
                 // Keep this item by re-enqueueing it
                 EnqueuePendingFetchCore(pending);
@@ -12459,7 +12599,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         for (int i = 0; i < count; i++)
         {
             PendingFetchData pending = _heldSkippedFetches.Dequeue();
-            if (!removeSet.Contains(pending.TopicPartition))
+            if (!removeSet.Contains(pending.TopicPartition) || ReferenceEquals(pending, keep))
             {
                 _heldSkippedFetches.Enqueue(pending);
             }
@@ -12479,7 +12619,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         for (int i = 0; i < count; i++)
         {
             PendingFetchData pending = _pausedPendingFetches.Dequeue();
-            if (!removeSet.Contains(pending.TopicPartition))
+            if (!removeSet.Contains(pending.TopicPartition) || ReferenceEquals(pending, keep))
             {
                 _pausedPendingFetches.Enqueue(pending);
             }
@@ -16431,10 +16571,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                     // Cache Records reference to avoid repeated Volatile.Read from the pool guard
                     IReadOnlyList<RecordBatch>? records = partitionResponse.Records;
-                    // Deferred records exist; this response just did not have the budget to read them.
-                    fetchState?.RecordSuccess(
-                        visibleEndOffset,
-                        hasRecords: records is { Count: > 0 } || partitionResponse.RecordsDeferred);
+                    fetchState?.RecordSuccess(visibleEndOffset, hasRecords: records is { Count: > 0 });
 
                     if (records is { Count: > 0 })
                     {
@@ -16456,9 +16593,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         // Moved: the response must not dispose it when it goes back to its pool.
                         partitionResponse.Records = null;
                     }
-                    else if (!partitionResponse.RecordsDeferred)
+                    else
                     {
-                        // Deferred records are fetched again: not empty, so no EOF, snapshot end or stuck check.
                         ConsumeException? stuckError = HandleEmptyFetchResponse(tp, records, visibleEndOffset, fetchBufferEpoch);
                         if (stuckError is not null)
                         {

@@ -10,6 +10,7 @@ using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
 using Dekaf.Protocol.Records;
 using Dekaf.Serialization;
+using Dekaf.Tests.Unit.Protocol;
 using NSubstitute;
 
 namespace Dekaf.Tests.Unit.Consumer;
@@ -392,19 +393,15 @@ public sealed class ConsumerFetchPartitionErrorTests
     }
 
     [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task DeferredPartition_PastTheSnapshotEnd_DoesNotEndTheSnapshot(bool deferred)
+    public async Task EmptyPartition_PastTheSnapshotEnd_EndsTheSnapshot()
     {
-        // Partition 0 has records up to 10, past the snapshot end of 5. The response carries none of
-        // them: either the fetch budget deferred them, or the partition really returned nothing.
+        // Partition 0 has records up to 10, past the snapshot end of 5, but the response carries none of them.
         using var harness = new Harness(ErrorCode.None, () =>
         {
             FetchResponse response = CreateFetchResponse(ErrorCode.None);
             FetchResponsePartition partition0 = response.Responses[0].Partitions[0];
             partition0.HighWatermark = 10;
             partition0.LastStableOffset = 10;
-            partition0.RecordsDeferred = deferred;
             return response;
         });
         await using MetadataManager metadataManager = harness.CreateMetadataManager();
@@ -422,8 +419,88 @@ public sealed class ConsumerFetchPartitionErrorTests
             item.IsSnapshotEnd && item.PartitionIndex == 0) ?? false;
         DisposeAndReturn(pendingItems);
 
-        // Deferred records are still to come: only a partition that really is empty ends the snapshot.
-        await Assert.That(endsPartition0).IsEqualTo(!deferred);
+        await Assert.That(endsPartition0).IsTrue();
+    }
+
+    [Test]
+    public async Task UndecodableBatch_FoundWhenItsFetchIsDelivered_DeliversTheBatchesBeforeItThenItsError()
+    {
+        // The partition's fetch position is already past the response, and a later fetch of it is queued.
+        using var harness = new Harness(ErrorCode.TopicAuthorizationFailed);
+        await using MetadataManager metadataManager = harness.CreateMetadataManager();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer(metadataManager);
+        CompressionCodecRegistry codecs = DecompressedBatchLimitTests.CreateRegistry();
+        byte[] good = DecompressedBatchLimitTests.CreateBatch(
+            DecompressedBatchLimitTests.Compress(codecs, CompressionType.Gzip, DecompressedBatchLimitTests.ValidRecord),
+            CompressionType.Gzip,
+            baseOffset: 30,
+            lastOffsetDelta: 11);
+        byte[] oversized = DecompressedBatchLimitTests.CreateBatch(
+            DecompressedBatchLimitTests.Compress(codecs, CompressionType.Gzip, new byte[16 * 1024 * 1024]),
+            CompressionType.Gzip,
+            baseOffset: 42,
+            lastOffsetDelta: 9);
+        byte[] later = DecompressedBatchLimitTests.CreateBatch(DecompressedBatchLimitTests.ValidRecord, CompressionType.None, baseOffset: 60);
+        byte[] otherPartition = DecompressedBatchLimitTests.CreateBatch(DecompressedBatchLimitTests.ValidRecord, CompressionType.None, baseOffset: 0);
+        byte[] headResponse = DecompressedBatchLimitTests.CreateFetchResponse([.. good, .. oversized], otherPartition);
+        byte[] laterResponse = DecompressedBatchLimitTests.CreateFetchResponse(later, otherPartition);
+        using var pool = new FetchBufferMemoryPool(256L * 1024 * 1024);
+        await Assert.That(pool.TryReserve(headResponse.Length)).IsTrue();
+        await Assert.That(pool.TryReserve(laterResponse.Length)).IsTrue();
+        PendingFetchData head = DecompressedBatchLimitTests.CreatePendingFetch(pool, headResponse, 30, Topic);
+        PendingFetchData laterFetch = DecompressedBatchLimitTests.CreatePendingFetch(pool, laterResponse, 60, Topic);
+        PendingFetchData other = PendingFetchData.Create(Topic, 1, []);
+
+        Type type = typeof(KafkaConsumer<string, string>);
+        var pendingFetches = (Queue<PendingFetchData>)type
+            .GetField("_pendingFetches", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(consumer)!;
+        MethodInfo enqueue = type.GetMethod("EnqueuePendingFetch", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        enqueue.Invoke(consumer, [head]);
+        enqueue.Invoke(consumer, [other]);
+        enqueue.Invoke(consumer, [laterFetch]);
+        GetFetchPositions(consumer)[s_partition0] = 61;
+        MethodInfo parse = type.GetMethod(
+            "EagerParsePendingOrRemove",
+            BindingFlags.NonPublic | BindingFlags.Instance,
+            [typeof(PendingFetchData)])!;
+        parse.Invoke(consumer, [head]);
+
+        PendingFetchData[] queued = [.. pendingFetches];
+        int keptBatches = head.GetBatches().Count;
+        bool delivered = head.MoveNext();
+        long deliveredOffset = head.CurrentBaseOffset + head.CurrentRecord.OffsetDelta;
+        bool more = head.MoveNext();
+
+        // The batches before the oversized one stay with the fetch, the partition's later fetch is dropped, and
+        // the error follows, holding the partition until it is delivered, after which it is fetched from 42.
+        await Assert.That(queued.Length).IsEqualTo(3);
+        await Assert.That(queued[0]).IsSameReferenceAs(head);
+        await Assert.That(queued[1]).IsSameReferenceAs(other);
+        await Assert.That(queued[2].IsError).IsTrue();
+        await Assert.That(queued[2].HoldsPartitionFetch).IsTrue();
+        await Assert.That(keptBatches).IsEqualTo(1);
+        await Assert.That(delivered).IsTrue();
+        await Assert.That(deliveredOffset).IsEqualTo(30);
+        await Assert.That(more).IsFalse();
+        await Assert.That(GetFetchPositions(consumer)[s_partition0]).IsEqualTo(42);
+        await Assert.That(GetFetchBackoffs(consumer).ContainsKey(s_partition0)).IsTrue();
+
+        pendingFetches.Dequeue().Dispose();
+        pendingFetches.Dequeue().Dispose();
+        Exception? error = null;
+        try
+        {
+            parse.Invoke(consumer, [pendingFetches.Peek()]);
+        }
+        catch (TargetInvocationException ex)
+        {
+            error = ex.InnerException;
+        }
+
+        await Assert.That(error).IsTypeOf<ConsumeException>();
+        await Assert.That(error!.InnerException).IsTypeOf<DecompressedBatchTooLargeException>();
+        await Assert.That(((ConsumeException)error).SkipOffset).IsEqualTo(new TopicPartitionOffset(Topic, 0, 52));
+        await Assert.That(pool.UsedBytes).IsEqualTo(0L);
     }
 
     [Test]

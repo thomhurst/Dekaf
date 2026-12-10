@@ -8,6 +8,7 @@ using ArmCrc32 = System.Runtime.Intrinsics.Arm.Crc32;
 #endif
 using Dekaf.Compression;
 using Dekaf.Consumer;
+using Dekaf.Diagnostics;
 using Dekaf.Internal;
 using Dekaf.Producer;
 using Dekaf.Protocol.Messages;
@@ -666,9 +667,15 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     private byte[]? _pooledRecordData;
     private ArrayPool<byte>? _recordDataPool;
 
-    // The fetch budget charged for _pooledRecordData while this batch holds it (ReadCore).
+    // The fetch budget charged for _pooledRecordData while this batch holds it (DecompressDeferredRecords).
     private IDecompressedMemoryBudget? _decompressedBudget;
     private long _decompressedBudgetBytes;
+
+    // A compressed batch of a fetch response keeps its compressed bytes in the response buffer
+    // (_rawRecordData) until its records are first read; this codec then decompresses them.
+    private ICompressionCodec? _deferredCodec;
+    private IDecompressedMemoryBudget? _deferredBudget;
+    private int _deferredMaxDecompressedBytes;
     private Record[]? _parsedRecords;
     private int _parsedRecordsOffset;
     private bool _ownsParsedRecords;
@@ -764,21 +771,83 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
             throw new InvalidOperationException("The batch records have already been materialized.");
         }
 
+        EnsureRecordDataDecompressed();
         return _rawRecordData;
+    }
+
+    /// <summary>Whether the batch's records are still compressed in the fetch response buffer.</summary>
+    internal bool HasDeferredRecordData => _deferredCodec is not null;
+
+    /// <summary>
+    /// Decompresses a fetched batch whose records were left compressed in the response buffer, and charges
+    /// the decompressed buffer to the fetch budget until the batch is disposed. Once per compressed batch;
+    /// a no-op for every other batch.
+    /// </summary>
+    /// <exception cref="DecompressedBatchTooLargeException">The batch decompresses past the consumer's limit.</exception>
+    /// <exception cref="MalformedProtocolDataException">The codec cannot decompress the batch.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void EnsureRecordDataDecompressed()
+    {
+        if (_deferredCodec is not null)
+        {
+            DecompressDeferredRecords();
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void DecompressDeferredRecords()
+    {
+        byte[] pooledArray;
+        int writtenLength;
+        try
+        {
+            pooledArray = Decompress(
+                _deferredCodec!,
+                _rawRecordData,
+                ArrayPool<byte>.Shared,
+                _deferredMaxDecompressedBytes,
+                BaseOffset,
+                LastOffsetDelta,
+                out writtenLength);
+        }
+        catch (Exception ex) when (ex is not DecompressedBatchTooLargeException)
+        {
+            DekafMetrics.BatchParseErrors.Add(1);
+            throw new MalformedProtocolDataException(
+                $"Failed to decompress the record batch at base offset {BaseOffset}", ex);
+        }
+
+        _deferredCodec = null;
+        _rawRecordData = pooledArray.AsMemory(0, writtenLength);
+        _pooledRecordData = pooledArray;
+        _recordDataPool = null;
+
+        // A full budget does not stop this batch: its records are being read now. The charge holds back the
+        // consumer's next fetch responses until the application has consumed enough to release it.
+        if (_deferredBudget is { } budget)
+        {
+            _deferredBudget = null;
+            budget.Charge(pooledArray.Length);
+            _decompressedBudget = budget;
+            _decompressedBudgetBytes = pooledArray.Length;
+        }
     }
 
     internal int UnparsedLazyRecordCount =>
         ReferenceEquals(_records, this) && _parsedRecords is null ? _recordCount : -1;
 
     // Each encoded record occupies at least MinimumEncodedSize bytes. A malformed declared count
-    // must not turn a small frame into an unbounded completion reservation.
+    // must not turn a small frame into an unbounded completion reservation. A batch that is still
+    // compressed is bounded by the most it may decompress to.
     internal int RecordCountUpperBound
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get
         {
             return ReferenceEquals(_records, this)
-                ? Math.Min(_recordCount, _rawRecordData.Length / Record.MinimumEncodedSize)
+                ? Math.Min(
+                    _recordCount,
+                    (_deferredCodec is null ? _rawRecordData.Length : _deferredMaxDecompressedBytes) / Record.MinimumEncodedSize)
                 : _records is Record[] records ? records.Length : _records.Count;
         }
     }
@@ -896,6 +965,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
 
     private void EnsureLazyRecordsParsedUpTo(int index)
     {
+        EnsureRecordDataDecompressed();
         if (_parsedRecords is null)
         {
             int capacity = _recordCount > MaxReasonableLazyRecordCount ? 16 : _recordCount;
@@ -957,6 +1027,9 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
 
         _recordDataPool = null;
         ReleaseDecompressedBudget();
+        _deferredCodec = null;
+        _deferredBudget = null;
+        _deferredMaxDecompressedBytes = 0;
 
         Record[]? parsedRecords = _parsedRecords;
         _parsedRecords = null;
@@ -1398,6 +1471,9 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
             item._consumerPoolOwnerGeneration = 0;
             // Disposal releases the charge; a batch returned without it must not keep the budget held.
             item.ReleaseDecompressedBudget();
+            item._deferredCodec = null;
+            item._deferredBudget = null;
+            item._deferredMaxDecompressedBytes = 0;
 
             // Reset mutable state to defaults
             item.BaseOffset = 0;
@@ -2026,8 +2102,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         // Determine how to handle the record data based on compression and pooled memory availability
         ReadOnlyMemory<byte> lazyRecordData;
         byte[]? pooledRecordData;
-        IDecompressedMemoryBudget? chargedBudget = null;
-        long chargedBytes = 0;
+        ICompressionCodec? deferredCodec = null;
 
         if (abortedTransactions.IsAbortedDataBatch(attributes, producerId, baseOffset))
         {
@@ -2040,43 +2115,30 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         }
         else if (compression != CompressionType.None)
         {
-            // Decompress directly into a writer backed by the selected array pool, then
-            // detach the array for zero-copy handoff to the pooled RecordBatch.
-            // This eliminates the previous decompress-to-scratch-then-copy pattern.
+            // Resolved here, so a missing codec fails the fetch parse as before.
             CompressionCodecRegistry registry = codecs ?? CompressionCodecRegistry.Default;
             ICompressionCodec codec = registry.GetCodecForBatch(compression, baseOffset);
-            // Estimate 4x expansion. The limit bounds what a small, highly compressed batch can cost.
-            int estimatedSize = (int)Math.Min((long)recordsLength * 4, maxDecompressedBatchBytes);
-            using var decompressWriter = DetachableBufferWriter.Rent(recordDataPool, estimatedSize, maxDecompressedBatchBytes);
-            try
+            if (borrowResponseMemory && ResponseParsingContext.HasPooledMemory)
             {
-                codec.Decompress(new ReadOnlySequence<byte>(rawRecordData), decompressWriter);
+                // A fetch response: keep the compressed bytes in the pooled response buffer, which the
+                // consumer owns with the batches, and decompress them when the consumer first reads the
+                // batch's records. A response then never holds all its batches decompressed at once.
+                ResponseParsingContext.MarkMemoryUsed();
+                lazyRecordData = rawRecordData;
+                pooledRecordData = null;
+                deferredCodec = codec;
             }
-            catch (Exception ex) when (decompressWriter.LimitExceeded)
+            else
             {
-                // The flag, not the exception type: a codec may wrap what the writer threw.
-                // A negative delta from a corrupt header must not send a seek back into the batch.
-                throw new DecompressedBatchTooLargeException(
-                    baseOffset, baseOffset + Math.Max(lastOffsetDelta, 0) + 1, maxDecompressedBatchBytes, ex);
-            }
-
-            // Transfer ownership of the pooled array — Dispose is a no-op after DetachBuffer.
-            byte[] pooledArray = decompressWriter.DetachBuffer(out int writtenLength);
-            lazyRecordData = pooledArray.AsMemory(0, writtenLength);
-            pooledRecordData = pooledArray;
-
-            // In a fetch parse, the batch holds its array against the fetch budget. A charge that fills
-            // the budget still keeps this batch, so a response always yields one; the parser leaves the
-            // rest of the response for a later fetch. Per compressed batch, never per record.
-            if (ResponseParsingContext.DecompressedBudget is { } budget)
-            {
-                if (!budget.Charge(pooledArray.Length, ResponseParsingContext.DecompressedBudgetAllowance))
-                {
-                    ResponseParsingContext.MarkDecompressedBudgetExhausted();
-                }
-
-                chargedBudget = budget;
-                chargedBytes = pooledArray.Length;
+                pooledRecordData = Decompress(
+                    codec,
+                    rawRecordData,
+                    recordDataPool,
+                    maxDecompressedBatchBytes,
+                    baseOffset,
+                    lastOffsetDelta,
+                    out int writtenLength);
+                lazyRecordData = pooledRecordData.AsMemory(0, writtenLength);
             }
         }
         else if (borrowResponseMemory && ResponseParsingContext.HasPooledMemory)
@@ -2114,9 +2176,46 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         batch.BaseSequence = baseSequence;
         batch.InitializeLazyRecords(lazyRecordData, pooledRecordData, recordCount);
         batch._recordDataPool = ReferenceEquals(recordDataPool, ArrayPool<byte>.Shared) ? null : recordDataPool;
-        batch._decompressedBudget = chargedBudget;
-        batch._decompressedBudgetBytes = chargedBytes;
+        if (deferredCodec is not null)
+        {
+            batch._deferredCodec = deferredCodec;
+            batch._deferredBudget = ResponseParsingContext.DecompressedBudget;
+            batch._deferredMaxDecompressedBytes = maxDecompressedBatchBytes;
+        }
+
         return batch;
+    }
+
+    /// <summary>
+    /// Decompresses a batch's records into an array rented from <paramref name="pool"/>, which the caller
+    /// then owns. Decompresses straight into the array that the batch keeps, without a scratch copy.
+    /// </summary>
+    private static byte[] Decompress(
+        ICompressionCodec codec,
+        ReadOnlyMemory<byte> compressed,
+        ArrayPool<byte> pool,
+        int maxDecompressedBatchBytes,
+        long baseOffset,
+        int lastOffsetDelta,
+        out int writtenLength)
+    {
+        // Estimate 4x expansion. The limit bounds what a small, highly compressed batch can cost.
+        int estimatedSize = (int)Math.Min((long)compressed.Length * 4, maxDecompressedBatchBytes);
+        using var decompressWriter = DetachableBufferWriter.Rent(pool, estimatedSize, maxDecompressedBatchBytes);
+        try
+        {
+            codec.Decompress(new ReadOnlySequence<byte>(compressed), decompressWriter);
+        }
+        catch (Exception ex) when (decompressWriter.LimitExceeded)
+        {
+            // The flag, not the exception type: a codec may wrap what the writer threw.
+            // A negative delta from a corrupt header must not send a seek back into the batch.
+            throw new DecompressedBatchTooLargeException(
+                baseOffset, baseOffset + Math.Max(lastOffsetDelta, 0) + 1, maxDecompressedBatchBytes, ex);
+        }
+
+        // Transfer ownership of the pooled array — Dispose is a no-op after DetachBuffer.
+        return decompressWriter.DetachBuffer(out writtenLength);
     }
 
     private static void ValidateCrc(
