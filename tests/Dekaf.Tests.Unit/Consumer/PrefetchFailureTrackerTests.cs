@@ -21,9 +21,9 @@ public sealed class PrefetchFailureTrackerTests
         PrefetchFailureDecision second = tracker.Observe(s_key, s_positions, deterministic: true);
         PrefetchFailureDecision third = tracker.Observe(s_key, s_positions, deterministic: true);
 
-        await Assert.That(first).IsEqualTo(new PrefetchFailureDecision(100, IsTerminal: false, Count: 1));
-        await Assert.That(second).IsEqualTo(new PrefetchFailureDecision(200, IsTerminal: false, Count: 2));
-        await Assert.That(third).IsEqualTo(new PrefetchFailureDecision(400, IsTerminal: true, Count: 3));
+        await Assert.That(first).IsEqualTo(new PrefetchFailureDecision(100, IsTerminal: false, Count: 1, ConsecutiveFailures: 1));
+        await Assert.That(second).IsEqualTo(new PrefetchFailureDecision(200, IsTerminal: false, Count: 2, ConsecutiveFailures: 2));
+        await Assert.That(third).IsEqualTo(new PrefetchFailureDecision(400, IsTerminal: true, Count: 3, ConsecutiveFailures: 3));
     }
 
     [Test]
@@ -40,7 +40,7 @@ public sealed class PrefetchFailureTrackerTests
 
         PrefetchFailureDecision decision = tracker.Observe(s_key, advanced, deterministic: true);
 
-        await Assert.That(decision).IsEqualTo(new PrefetchFailureDecision(100, IsTerminal: false, Count: 1));
+        await Assert.That(decision).IsEqualTo(new PrefetchFailureDecision(100, IsTerminal: false, Count: 1, ConsecutiveFailures: 3));
     }
 
     [Test]
@@ -52,7 +52,7 @@ public sealed class PrefetchFailureTrackerTests
 
         PrefetchFailureDecision decision = tracker.Observe(s_key, s_positions, deterministic: true);
 
-        await Assert.That(decision).IsEqualTo(new PrefetchFailureDecision(100, IsTerminal: false, Count: 1));
+        await Assert.That(decision).IsEqualTo(new PrefetchFailureDecision(100, IsTerminal: false, Count: 1, ConsecutiveFailures: 3));
     }
 
     [Test]
@@ -82,6 +82,7 @@ public sealed class PrefetchFailureTrackerTests
         PrefetchFailureDecision decision = tracker.Observe(s_key, s_positions, deterministic: true);
 
         await Assert.That(decision.Count).IsEqualTo(1);
+        await Assert.That(decision.ConsecutiveFailures).IsEqualTo(1);
     }
 
     [Test]

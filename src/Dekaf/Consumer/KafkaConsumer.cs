@@ -6611,9 +6611,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 deterministic);
 
             ClearPreferredReadReplicasForBroker(brokerId, partitions, partitionStartIndex, partitionCount);
-            LogLevel logLevel = !deterministic && TransportFailureClassifier.IsSocketLevelFailure(ex)
-                ? LogLevel.Warning
-                : LogLevel.Error;
+            // A lost connection (a reset, or the broker closing it) is routine during broker churn
+            // and the next attempt reconnects, so only a repeat before any successful fetch warns.
+            LogLevel logLevel = deterministic || decision.IsTerminal || !TransportFailureClassifier.IsConnectionFailure(ex)
+                ? LogLevel.Error
+                : decision.ConsecutiveFailures == 1
+                    ? LogLevel.Information
+                    : LogLevel.Warning;
             LogPrefetchFromBrokerError(ex, brokerId, logLevel);
 
             if (decision.IsTerminal)
@@ -6813,7 +6817,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 fetchSessionHandler?.HandleResponse(response);
                 RecordPartitionFetchFailures(partitions, partitionStartIndex, partitionCount, fetchBufferEpoch);
                 ClearPreferredReadReplicasForBroker(brokerId, partitions, partitionStartIndex, partitionCount);
-                LogFetchSessionError(brokerId, response.ErrorCode);
+                LogFetchSessionError(brokerId, response.ErrorCode, fetchSessionHandler);
                 response.ReturnToPool();
                 memoryOwner?.Dispose();
                 return;
@@ -6916,7 +6920,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                 await HandleLeaderEpochRefreshAsync(
                                     topic,
                                     partitionResponse,
-                                    response.NodeEndpoints).ConfigureAwait(false);
+                                    response.NodeEndpoints,
+                                    fetchState).ConfigureAwait(false);
                             }
                             else if (IsTopicIdentityRefreshError(partitionResponse.ErrorCode))
                             {
@@ -16139,7 +16144,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             fetchSessionHandler?.HandleResponse(response);
             RecordPartitionFetchFailures(partitions, 0, partitions.Count, fetchBufferEpoch);
             ClearPreferredReadReplicasForBroker(brokerId, partitions);
-            LogFetchSessionError(brokerId, response.ErrorCode);
+            LogFetchSessionError(brokerId, response.ErrorCode, fetchSessionHandler);
             response.ReturnToPool();
             memoryOwner?.Dispose();
             return null;
@@ -16238,7 +16243,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             await HandleLeaderEpochRefreshAsync(
                                 topic,
                                 partitionResponse,
-                                response.NodeEndpoints).ConfigureAwait(false);
+                                response.NodeEndpoints,
+                                fetchState).ConfigureAwait(false);
                         }
                         else if (IsTopicIdentityRefreshError(partitionResponse.ErrorCode))
                         {
@@ -17564,7 +17570,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private ValueTask HandleLeaderEpochRefreshAsync(
         string topic,
         FetchResponsePartition partitionResponse,
-        IReadOnlyList<NodeEndpoint> nodeEndpoints)
+        IReadOnlyList<NodeEndpoint> nodeEndpoints,
+        PartitionFetchState? fetchState)
     {
         ClearPreferredReadReplica(new TopicPartition(topic, partitionResponse.PartitionIndex));
 
@@ -17582,7 +17589,18 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 endpoint);
 
         InvalidatePartitionCache();
-        LogLeaderEpochRefresh(topic, partitionResponse.PartitionIndex, partitionResponse.ErrorCode);
+
+        // Leadership moves during routine broker churn and the refresh below follows it, so warn
+        // only once refreshes have not fixed the partition. Later repeats stay at debug level.
+        int leaderErrors = fetchState?.RecordLeaderError() ?? 1;
+        if (leaderErrors == LeaderErrorWarningThreshold)
+        {
+            LogLeaderEpochRefreshPersists(topic, partitionResponse.PartitionIndex, partitionResponse.ErrorCode, leaderErrors);
+        }
+        else
+        {
+            LogLeaderEpochRefresh(topic, partitionResponse.PartitionIndex, partitionResponse.ErrorCode);
+        }
 
         if (!updated)
         {
@@ -19283,8 +19301,15 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     [LoggerMessage(Level = LogLevel.Warning, Message = "OffsetOutOfRange for {Topic}-{Partition}, resetting to {Reset}")]
     private partial void LogOffsetOutOfRangeReset(string topic, int partition, string reset);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "{Error} for {Topic}-{Partition}, refreshing leader metadata")]
+    // Leader errors in a row on one partition, each followed by a metadata refresh, before the
+    // consumer warns. Two refreshes that leave the partition on a stale leader are not routine.
+    private const int LeaderErrorWarningThreshold = 3;
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "{Error} for {Topic}-{Partition}, refreshing leader metadata")]
     private partial void LogLeaderEpochRefresh(string topic, int partition, ErrorCode error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Error} for {Topic}-{Partition} persists after metadata refreshes ({Count} in a row without a successful fetch), refreshing leader metadata")]
+    private partial void LogLeaderEpochRefreshPersists(string topic, int partition, ErrorCode error, int count);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Log truncation detected for {Topic}-{Partition}; reset fetch position to offset {ResumeOffset} from broker correction {EndOffset} at leader epoch {LeaderEpoch}")]
     private partial void LogDivergingEpochReset(
@@ -19318,8 +19343,36 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     [LoggerMessage(Level = LogLevel.Error, Message = "Failed to fetch from broker {BrokerId}")]
     private partial void LogFetchFromBrokerError(Exception exception, int brokerId);
 
+    private void LogFetchSessionError(int brokerId, ErrorCode error, FetchSessionHandler? fetchSessionHandler)
+    {
+        // Brokers evict incremental sessions under cache pressure, and the next request opens a
+        // full session. Warn only when the broker rejects sessions again before accepting a fetch.
+        if (error is ErrorCode.FetchSessionIdNotFound or ErrorCode.InvalidFetchSessionEpoch)
+        {
+            int resets = fetchSessionHandler?.ConsecutiveSessionResets ?? 1;
+            if (resets <= 1)
+            {
+                LogFetchSessionReset(brokerId, error);
+            }
+            else
+            {
+                LogFetchSessionResetRepeated(brokerId, error, resets);
+            }
+
+            return;
+        }
+
+        LogFetchSessionError(brokerId, error);
+    }
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Fetch session error from broker {BrokerId}: {Error}")]
     private partial void LogFetchSessionError(int brokerId, ErrorCode error);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Fetch session on broker {BrokerId} ended ({Error}); starting a full fetch session")]
+    private partial void LogFetchSessionReset(int brokerId, ErrorCode error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Fetch session on broker {BrokerId} ended again ({Error}) before any fetch succeeded: {Resets} session resets in a row; starting a full fetch session")]
+    private partial void LogFetchSessionResetRepeated(int brokerId, ErrorCode error, int resets);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Fetch error for {Topic}-{Partition}: {Error}")]
     private partial void LogFetchError(string topic, int partition, ErrorCode error);

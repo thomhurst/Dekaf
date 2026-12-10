@@ -117,6 +117,19 @@ internal static class TransportFailureClassifier
     }
 
     /// <summary>
+    /// A lost or unusable broker connection: a socket-level failure, a client routing failure, or
+    /// a connection the broker closed (a <see cref="KafkaException"/> carrying
+    /// <see cref="Protocol.ErrorCode.NetworkException"/>, as an EOF raises). A new connection can
+    /// succeed after any of them.
+    /// </summary>
+    internal static bool IsConnectionFailure(Exception exception)
+    {
+        return IsSocketLevelFailure(exception)
+            || IsClientRoutingFailure(exception)
+            || exception is KafkaException { ErrorCode: Protocol.ErrorCode.NetworkException };
+    }
+
+    /// <summary>
     /// True when a retry should first refresh cluster metadata: the client has no route for the
     /// broker it was told to use, so only newer metadata can fix the next attempt.
     /// </summary>

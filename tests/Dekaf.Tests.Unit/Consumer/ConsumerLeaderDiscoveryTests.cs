@@ -994,7 +994,7 @@ public sealed class ConsumerLeaderDiscoveryTests
             .GetMethod("HandleLeaderEpochRefreshAsync", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("HandleLeaderEpochRefreshAsync method not found");
 
-        object? result = method.Invoke(consumer, [Topic, partitionResponse, nodeEndpoints]);
+        object? result = method.Invoke(consumer, [Topic, partitionResponse, nodeEndpoints, null]);
         if (result is not ValueTask valueTask)
         {
             throw new InvalidOperationException("HandleLeaderEpochRefreshAsync did not return ValueTask");
