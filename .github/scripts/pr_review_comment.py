@@ -100,6 +100,19 @@ def comment_identity(url, repo, pr):
     return match[1]
 
 
+GH_STDERR_LIMIT = 2000
+
+
+def failed_gh_call(error):
+    """Name the failed gh call and its stderr, but never the full command: it can include the review body."""
+    # Both calls put the subcommand in the first three arguments: 'gh pr comment' or 'gh api <endpoint>'.
+    call = ' '.join(str(argument) for argument in error.cmd[:3])
+    stderr = (error.stderr or '').strip()
+    if len(stderr) > GH_STDERR_LIMIT:
+        stderr = stderr[:GH_STDERR_LIMIT] + ' [truncated]'
+    return f'`{call}` exited with {error.returncode}: {stderr or "(no stderr)"}'
+
+
 def main():
     repo, pr = os.environ['GH_REPO'], os.environ['PR_NUMBER']
     receipt = Path(os.environ['REVIEW_RECEIPT'])
@@ -128,7 +141,9 @@ if __name__ == '__main__':
     except ValueError as error:
         print(f'review posting failed: {error}', file=sys.stderr)
         sys.exit(1)
-    except (KeyError, OSError, subprocess.CalledProcessError) as error:
-        # Do not echo a failed subprocess command: it includes the entire review body.
+    except subprocess.CalledProcessError as error:
+        print(f'review posting failed: {failed_gh_call(error)}', file=sys.stderr)
+        sys.exit(1)
+    except (KeyError, OSError) as error:
         print(f'review posting failed: {type(error).__name__}', file=sys.stderr)
         sys.exit(1)
