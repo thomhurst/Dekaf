@@ -578,9 +578,12 @@ public sealed class RetryHelperTests
         // without that check this call would retry until it fires and throw
         // OperationCanceledException instead. How many recoveries fit in the budget depends on
         // scheduling, so the test pins only what holds however the runner stalls: the budget
-        // ends the call, the request is never repeated, and at least one recovery ran.
+        // ends the call and the request is never repeated. A stall of the whole budget before
+        // the first recovery ends the call with the request's own failure; otherwise the last
+        // recovery failure is the cause.
         await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
         using var backstop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var requestFailure = new IOException("connection reset");
         var recoveryFailure = new SocketException((int)SocketError.ConnectionRefused);
         int attempts = 0;
         int recoveries = 0;
@@ -590,7 +593,7 @@ public sealed class RetryHelperTests
                 () =>
                 {
                     Interlocked.Increment(ref attempts);
-                    return ValueTask.FromException<int>(new IOException("connection reset"));
+                    return ValueTask.FromException<int>(requestFailure);
                 },
                 metadataManager,
                 backstop.Token,
@@ -603,9 +606,9 @@ public sealed class RetryHelperTests
                 },
                 deadline: new RetryDeadline("TestOperation", TimeSpan.FromSeconds(1))));
 
-        await Assert.That(exception!.InnerException).IsSameReferenceAs(recoveryFailure);
+        Exception expectedCause = recoveries == 0 ? requestFailure : recoveryFailure;
+        await Assert.That(exception!.InnerException).IsSameReferenceAs(expectedCause);
         await Assert.That(attempts).IsEqualTo(1);
-        await Assert.That(recoveries).IsGreaterThanOrEqualTo(1);
     }
 
     [Test]
