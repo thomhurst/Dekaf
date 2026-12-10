@@ -244,7 +244,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
 
     // Kafka cannot read a null required string or a string longer than short.MaxValue bytes and
     // drops the connection, so these arguments must fail before sending instead of timing out.
-    private static readonly string OversizedConfigValue = new string(' ', 33000) + "1";
+    private static readonly string s_oversizedConfigValue = new string(' ', 33000) + "1";
 
     [Test]
     public async Task CreateTopicsAsync_NullTopicName_ThrowsBeforeSending()
@@ -270,7 +270,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
                 [new NewTopic
                 {
                     Name = $"oversized-config-{Guid.NewGuid():N}",
-                    Configs = new Dictionary<string, string> { ["retention.ms"] = OversizedConfigValue }
+                    Configs = new Dictionary<string, string> { ["retention.ms"] = s_oversizedConfigValue }
                 }],
                 new CreateTopicsOptions { ValidateOnly = true },
                 deadline.Token).ConfigureAwait(false));
@@ -287,7 +287,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
             await admin.AlterConfigsAsync(
                 new Dictionary<ConfigResource, IReadOnlyList<ConfigEntry>>
                 {
-                    [ConfigResource.Topic(topic)] = [new ConfigEntry { Name = "retention.ms", Value = OversizedConfigValue }]
+                    [ConfigResource.Topic(topic)] = [new ConfigEntry { Name = "retention.ms", Value = s_oversizedConfigValue }]
                 },
                 new AlterConfigsOptions { ValidateOnly = true },
                 deadline.Token).ConfigureAwait(false));
@@ -304,7 +304,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
             await admin.IncrementalAlterConfigsAsync(
                 new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
                 {
-                    [ConfigResource.Topic(topic)] = [ConfigAlter.Set("retention.ms", OversizedConfigValue)]
+                    [ConfigResource.Topic(topic)] = [ConfigAlter.Set("retention.ms", s_oversizedConfigValue)]
                 },
                 new IncrementalAlterConfigsOptions { ValidateOnly = true },
                 deadline.Token).ConfigureAwait(false));
@@ -726,7 +726,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
         async Task CheckOffsetAsync(string name)
         {
             var partition = new TopicPartition(name, 0);
-            var offsets = await admin.ListOffsetsAsync([new TopicPartitionOffsetSpec
+            IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> offsets = await admin.ListOffsetsAsync([new TopicPartitionOffsetSpec
             {
                 TopicPartition = partition,
                 Spec = OffsetSpec.Latest

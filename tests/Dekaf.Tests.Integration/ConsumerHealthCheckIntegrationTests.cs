@@ -59,21 +59,21 @@ public sealed class ConsumerHealthCheckIntegrationTests(KafkaTestContainer kafka
         OffsetCommitMode commitMode,
         CancellationToken cancellationToken)
     {
-        const int partitionCount = 2;
-        const int messagesPerPartition = 5_000;
-        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
+        const int PartitionCount = 2;
+        const int MessagesPerPartition = 5_000;
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: PartitionCount);
         await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
                          .WithBootstrapServers(KafkaContainer.BootstrapServers)
                          .BuildAsync(cancellationToken))
         {
-            var deliveries = new List<Task>(partitionCount * messagesPerPartition);
-            for (int i = 0; i < partitionCount * messagesPerPartition; i++)
+            var deliveries = new List<Task>(PartitionCount * MessagesPerPartition);
+            for (int i = 0; i < PartitionCount * MessagesPerPartition; i++)
             {
                 deliveries.Add(producer.ProduceAsync(
                     new ProducerMessage<string, string>
                     {
                         Topic = topic,
-                        Partition = i % partitionCount,
+                        Partition = i % PartitionCount,
                         Value = "value"
                     },
                     cancellationToken).AsTask());
@@ -100,8 +100,8 @@ public sealed class ConsumerHealthCheckIntegrationTests(KafkaTestContainer kafka
                 UnhealthyThreshold = long.MaxValue
             });
 
-        long[] next = new long[partitionCount];
-        Task reading = Task.Run(ReadAllAsync, cancellationToken);
+        long[] next = new long[PartitionCount];
+        var reading = Task.Run(ReadAllAsync, cancellationToken);
         int checks = 0;
         while (!reading.IsCompleted)
         {
@@ -121,13 +121,13 @@ public sealed class ConsumerHealthCheckIntegrationTests(KafkaTestContainer kafka
         await Assert.That(checks).IsGreaterThan(0);
         foreach (TopicPartition partition in partitions)
         {
-            await Assert.That(consumer.Positions.GetPosition(partition)).IsEqualTo(messagesPerPartition);
+            await Assert.That(consumer.Positions.GetPosition(partition)).IsEqualTo(MessagesPerPartition);
             await Assert.That(await consumer.QueryCurrentLagAsync(partition, cancellationToken)).IsEqualTo(0);
         }
 
         async Task ReadAllAsync()
         {
-            int remaining = partitionCount * messagesPerPartition;
+            int remaining = PartitionCount * MessagesPerPartition;
             await foreach (ConsumeResult<string, string> record in consumer.ConsumeAsync(cancellationToken))
             {
                 // Every record arrives once and in order.

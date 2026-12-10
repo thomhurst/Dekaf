@@ -17543,7 +17543,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         PartitionFetchState? fetchState,
         Exception parseError)
     {
-        ConsumeException error = ConsumeException.ForRecordBatchReadFailure(
+        var error = ConsumeException.ForRecordBatchReadFailure(
             partition.Topic,
             partition.Partition,
             parseError);

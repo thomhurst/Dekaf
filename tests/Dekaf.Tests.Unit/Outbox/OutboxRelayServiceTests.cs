@@ -296,7 +296,7 @@ public class OutboxRelayServiceTests
         TimeSpan configured = option == nameof(OutboxRelayOptions.ErrorBackoff)
             ? options.ErrorBackoff
             : options.LeaseRenewInterval;
-        Task delay = Task.Delay(configured, TimeProvider.System, cancellation.Token);
+        var delay = Task.Delay(configured, TimeProvider.System, cancellation.Token);
         cancellation.Cancel();
         await Assert.That(async () => await delay).Throws<OperationCanceledException>();
     }

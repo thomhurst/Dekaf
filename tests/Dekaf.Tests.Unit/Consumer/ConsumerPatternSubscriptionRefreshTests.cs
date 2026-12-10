@@ -222,7 +222,7 @@ public sealed class ConsumerPatternSubscriptionRefreshTests
             .SetValue(consumer, true);
 
         // As the prefetch loop does when a fatal failure (here a topic filter that threw once) stops it.
-        MpscFetchBuffer buffer = (MpscFetchBuffer)(typeof(KafkaConsumer<string, string>)
+        var buffer = (MpscFetchBuffer)(typeof(KafkaConsumer<string, string>)
             .GetField("_prefetchBuffer", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_prefetchBuffer field not found")).GetValue(consumer)!;
         KafkaConsumer<string, string>.CompletePrefetchBuffer(

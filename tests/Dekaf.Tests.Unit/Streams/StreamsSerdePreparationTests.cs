@@ -46,7 +46,7 @@ public sealed class StreamsSerdePreparationTests
         using var client = new MockSchemaRegistryClient();
         await AssociateAsync(client, "app-totals-changelog", "governed-state");
         await using SchemaRegistrySerializer<int> serializer = CreateAssociatedSerializer(client);
-        await using SchemaRegistryDeserializer<int> deserializer = SchemaRegistryDeserializer.Create(
+        await using var deserializer = SchemaRegistryDeserializer.Create(
             client,
             static (ReadOnlyMemory<byte> data, Schema _) => BinaryPrimitives.ReadInt32BigEndian(data.Span),
             new SchemaRegistryDeserializerConfig());
@@ -200,7 +200,7 @@ public sealed class StreamsSerdePreparationTests
         var output = new Collector();
         using var task = new StreamTask(builder.Build(), 0, 0, output, stopping: stop.Token);
 
-        Task processing = Task.Run(() => task.Process("in", Raw("k", "v")));
+        var processing = Task.Run(() => task.Process("in", Raw("k", "v")));
         await serde.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         await Assert.That(task.IsInterrupted).IsFalse();
         await stop.CancelAsync();
@@ -237,7 +237,7 @@ public sealed class StreamsSerdePreparationTests
         using (var task = new StreamTask(BuildClosingTopology(blocked), 0, 0, first, stopping: stop.Token))
         {
             task.Process("in", Raw("k", "v", timestamp: 0));
-            Task processing = Task.Run(() => task.Process("in", Raw("k", "v", timestamp: 1_000)));
+            var processing = Task.Run(() => task.Process("in", Raw("k", "v", timestamp: 1_000)));
             await blocked.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
             await stop.CancelAsync();
             await Assert.That(async () => await processing.WaitAsync(TimeSpan.FromSeconds(30))).Throws<OperationCanceledException>();

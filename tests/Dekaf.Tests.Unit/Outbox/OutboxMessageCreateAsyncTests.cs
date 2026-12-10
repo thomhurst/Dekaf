@@ -260,7 +260,11 @@ public sealed class OutboxMessageCreateAsyncTests
 
     private static Schema CreateSchema()
     {
-        return new() { SchemaType = SchemaType.Json, SchemaString = "{\"type\":\"integer\"}" };
+        return new()
+        {
+            SchemaType = SchemaType.Json,
+            SchemaString = "{\"type\":\"integer\"}"
+        };
     }
 
     private static async Task<MockSchemaRegistryClient> CreateAssociatedClientAsync()

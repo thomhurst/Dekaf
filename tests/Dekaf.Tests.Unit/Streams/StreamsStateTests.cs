@@ -24,7 +24,7 @@ public sealed class StreamsStateTests
         await Assert.That(first.CheckpointOf("changelog")).IsEqualTo(-1);
         Directory.CreateDirectory(Path.Combine(first.Path, "store"));
         File.WriteAllText(Path.Combine(first.Path, "store", "data"), "state");
-        Guid changelogId = Guid.NewGuid();
+        var changelogId = Guid.NewGuid();
         first.SetTopicId("changelog", changelogId);
         first.SetTopicId("topic with spaces", Guid.NewGuid());
         first.Close(new Dictionary<string, long> { ["changelog"] = 42, ["topic with spaces"] = 7 });
@@ -60,7 +60,7 @@ public sealed class StreamsStateTests
             File.WriteAllText(Path.Combine(first.Path, store, "data"), "state");
         }
 
-        Guid currentId = Guid.NewGuid();
+        var currentId = Guid.NewGuid();
         first.SetTopicId("outdated-changelog", Guid.NewGuid());
         first.SetTopicId("current-topic", currentId);
         first.Close(new Dictionary<string, long> { ["outdated-changelog"] = 42, ["current-topic"] = 7 });
@@ -371,7 +371,7 @@ public sealed class StreamsStateTests
     [Test]
     public async Task ProducerCollector_ReusesWritableHeadersOnlyAfterAPendingSendDrains()
     {
-        var producer = Substitute.For<IKafkaProducer<ReadOnlyMemory<byte>?, ReadOnlyMemory<byte>?>>();
+        IKafkaProducer<ReadOnlyMemory<byte>?, ReadOnlyMemory<byte>?> producer = Substitute.For<IKafkaProducer<ReadOnlyMemory<byte>?, ReadOnlyMemory<byte>?>>();
         var appended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         producer.FireAsync(
                 Arg.Any<ProducerMessage<ReadOnlyMemory<byte>?, ReadOnlyMemory<byte>?>>(),

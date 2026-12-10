@@ -1225,7 +1225,7 @@ public sealed class TransactionalProduceFaultTests
         await Assert.That(endedFailure.IsFatal).IsFalse();
 
         // The caller rethrows the original exception, so it must tell them to recreate the producer.
-        KafkaException clusterAuthorization = KafkaException.FromErrorCode(ErrorCode.ClusterAuthorizationFailed, "denied");
+        var clusterAuthorization = KafkaException.FromErrorCode(ErrorCode.ClusterAuthorizationFailed, "denied");
         producer.OnProduceFailedBeforeAppend(clusterAuthorization, producer.TransactionHandleGeneration);
         await Assert.That(clusterAuthorization.IsFatal).IsTrue();
         await Assert.That(async () => await transaction.CommitAsync(cancellationToken))
@@ -1278,7 +1278,7 @@ public sealed class TransactionalProduceFaultTests
         KafkaProducer<string, string> producer = harness.Producer;
         ITransaction<string, string> transaction = producer.BeginTransaction();
         int generation = producer.TransactionHandleGeneration;
-        KafkaException fatal = KafkaException.FromErrorCode(ErrorCode.ClusterAuthorizationFailed, "denied");
+        var fatal = KafkaException.FromErrorCode(ErrorCode.ClusterAuthorizationFailed, "denied");
         var abortable = new ProduceException("Topic not found");
 
         producer.OnProduceFailedBeforeAppend(fatalFirst ? fatal : abortable, generation);

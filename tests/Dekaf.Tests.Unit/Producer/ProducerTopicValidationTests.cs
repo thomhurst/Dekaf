@@ -277,7 +277,10 @@ public sealed class ProducerTopicValidationTests
         public ProducerMessage<string, string> OnSend(ProducerMessage<string, string> message)
         {
             Interlocked.Increment(ref _calls);
-            return rewriteTopicTo is null ? message : message with { Topic = rewriteTopicTo };
+            return rewriteTopicTo is null ? message : message with
+            {
+                Topic = rewriteTopicTo
+            };
         }
 
         public void OnAcknowledgement(RecordMetadata metadata, Exception? exception)

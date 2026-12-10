@@ -13,7 +13,7 @@ public partial class AwsKmsProviderTests
     private const string KeyArn = "arn:aws:kms:eu-west-2:123456789012:key/1234";
 
     // Only ends a hung test. A tight limit would measure how busy the machine is.
-    private static readonly TimeSpan DisposeHangTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_disposeHangTimeout = TimeSpan.FromSeconds(30);
 
     [Test]
     public async Task WrapAndUnwrap_UseAwsKmsEnvelopeOperations()
@@ -293,7 +293,7 @@ public partial class AwsKmsProviderTests
         Task<byte[]> wrapTask = provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference()).AsTask();
         await operationStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        await Task.Run(provider.Dispose).WaitAsync(DisposeHangTimeout);
+        await Task.Run(provider.Dispose).WaitAsync(s_disposeHangTimeout);
 
         await Assert.That(async () => await wrapTask).Throws<OperationCanceledException>();
         client.Received(1).Dispose();
@@ -318,7 +318,7 @@ public partial class AwsKmsProviderTests
         try
         {
             // The operation completes only after this returns, so Dispose cannot have waited for it.
-            await Task.Run(provider.Dispose).WaitAsync(DisposeHangTimeout);
+            await Task.Run(provider.Dispose).WaitAsync(s_disposeHangTimeout);
 
             await Assert.That(wrapTask.IsCompleted).IsFalse();
             client.Received(1).Dispose();
@@ -360,7 +360,7 @@ public partial class AwsKmsProviderTests
         try
         {
             await callbackEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            await disposeTask.WaitAsync(DisposeHangTimeout);
+            await disposeTask.WaitAsync(s_disposeHangTimeout);
             client.Received(1).Dispose();
         }
         finally

@@ -422,17 +422,17 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     [Test]
     public async Task Consumer_SeekToBeginningWithoutPartitions_ReplaysEveryAssignedPartition()
     {
-        const int partitionCount = 3;
-        const int recordsPerPartition = 2;
-        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
+        const int PartitionCount = 3;
+        const int RecordsPerPartition = 2;
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: PartitionCount);
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
         var expected = new List<TopicPartitionOffset>();
-        for (int partition = 0; partition < partitionCount; partition++)
+        for (int partition = 0; partition < PartitionCount; partition++)
         {
-            for (int offset = 0; offset < recordsPerPartition; offset++)
+            for (int offset = 0; offset < RecordsPerPartition; offset++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -450,7 +450,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             .WithAutoOffsetReset(AutoOffsetReset.Latest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
-        consumer.Assign(Enumerable.Range(0, partitionCount)
+        consumer.Assign(Enumerable.Range(0, PartitionCount)
             .Select(partition => new TopicPartition(topic, partition))
             .ToArray());
 

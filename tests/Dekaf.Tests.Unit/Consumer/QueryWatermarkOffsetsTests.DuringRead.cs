@@ -30,8 +30,8 @@ public sealed partial class QueryWatermarkOffsetsTests
     public async Task HealthCheck_WhileRecordIsProcessed_ReportsLagWithoutChangingPositions(OffsetCommitMode commitMode)
     {
         await using KafkaConsumer<string, string> consumer = await CreateReadingConsumerAsync(commitMode);
-        var positions = GetField<ConcurrentDictionary<TopicPartition, long>>(consumer, "_positions");
-        var epochs = GetField<ConcurrentDictionary<TopicPartition, int>>(consumer, "_lastConsumedLeaderEpochs");
+        ConcurrentDictionary<TopicPartition, long> positions = GetField<ConcurrentDictionary<TopicPartition, long>>(consumer, "_positions");
+        ConcurrentDictionary<TopicPartition, int> epochs = GetField<ConcurrentDictionary<TopicPartition, int>>(consumer, "_lastConsumedLeaderEpochs");
         KeyValuePair<TopicPartition, long>[] positionsBefore = positions.ToArray();
         KeyValuePair<TopicPartition, int>[] epochsBefore = epochs.ToArray();
         var healthCheck = new DekafConsumerHealthCheck<string, string>(consumer, new DekafConsumerHealthCheckOptions());
@@ -165,7 +165,7 @@ public sealed partial class QueryWatermarkOffsetsTests
         KafkaConsumer<string, string> consumer,
         Func<Task<T>> action)
     {
-        var queue = GetField<Queue<PendingFetchData>>(consumer, "_pendingFetches");
+        Queue<PendingFetchData> queue = GetField<Queue<PendingFetchData>>(consumer, "_pendingFetches");
         PendingFetchData head = queue.Dequeue();
         try
         {

@@ -1276,7 +1276,7 @@ public sealed partial class ShareConsumerRenewalTests
         fixture.Consumer.Subscribe("topic");
         if (batchPoll)
         {
-            await using var poll = fixture.Consumer.PollBatchesAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
+            await using IAsyncEnumerator<ShareConsumeBatch<string, string>> poll = fixture.Consumer.PollBatchesAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
             await Assert.That(await poll.MoveNextAsync()).IsTrue();
             ShareConsumeBatch<string, string> batch = poll.Current;
             foreach (ShareBatchRecord<string, string> record in batch)
@@ -1286,14 +1286,14 @@ public sealed partial class ShareConsumerRenewalTests
         }
         else
         {
-            await using var poll = fixture.Consumer.PollAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
+            await using IAsyncEnumerator<ShareConsumeResult<string, string>> poll = fixture.Consumer.PollAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
             await Assert.That(await poll.MoveNextAsync()).IsTrue();
             fixture.Consumer.Acknowledge(poll.Current, type);
         }
 
         fixture.Consumer.Subscribe("replacement");
         MetadataResponse recovered = BufferedLeaderMetadata(1, recreated ? Guid.NewGuid() : s_topicId);
-        Guid replacementId = Guid.NewGuid();
+        var replacementId = Guid.NewGuid();
         fixture.MetadataManager.Metadata.Update(new MetadataResponse
         {
             Brokers = recovered.Brokers,

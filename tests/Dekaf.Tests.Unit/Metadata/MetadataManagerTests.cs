@@ -1218,8 +1218,8 @@ public class MetadataManagerTests
     public async Task ConsumerRefresh_ReplacesScopeAndMergesAssignedIds(bool rebootstrap, CancellationToken cancellationToken)
     {
         const string Host = "127.0.0.1";
-        Guid assignedId = Guid.NewGuid();
-        Guid missingId = Guid.NewGuid();
+        var assignedId = Guid.NewGuid();
+        var missingId = Guid.NewGuid();
         IConnectionPool pool = Substitute.For<IConnectionPool>();
         IKafkaConnection connection = CreateSuccessfulMetadataConnection(Host, 9092);
         pool.GetConnectionAsync(Host, 9092, Arg.Any<CancellationToken>()).Returns(connection);
@@ -1229,7 +1229,7 @@ public class MetadataManagerTests
                 Arg.Any<MetadataRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.Arg<MetadataRequest>();
+                MetadataRequest request = call.Arg<MetadataRequest>();
                 requests.Add(request);
                 return ValueTask.FromResult(new MetadataResponse
                 {
