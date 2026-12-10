@@ -3037,6 +3037,52 @@ public sealed class TransactionTests
         await Assert.That(() => failed.CommitAsync().AsTask()).Throws<AbortableTransactionException>();
     }
 
+    /// <summary>
+    /// A record rejected for an empty topic was attempted and lost, so the transaction is not empty:
+    /// committing it must fail like any other produce that failed before it was sent (#4819).
+    /// </summary>
+    [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    [Arguments(2)]
+    [Arguments(3)]
+    [Arguments(4)]
+    [Arguments(5)]
+    [Arguments(6)]
+    [Arguments(7)]
+    [Arguments(8)]
+    public async Task CommitAsync_AfterProduceRejectedForEmptyTopic_Throws(int entryPoint)
+    {
+        var leader = new TestKafkaConnection { BrokerId = 2, Port = 9093 };
+        await using PreparedCompletionHarness harness = BuildAbortDrainHarness(leader);
+        KafkaProducer<string, string> producer = harness.Producer;
+        IProducerFastPath<string, string> fastPath = producer;
+        var message = new ProducerMessage<string, string> { Topic = "", Key = "key", Value = "value" };
+
+        ITransaction<string, string> transaction = producer.BeginTransaction();
+        Func<Task> produce = entryPoint switch
+        {
+            0 => () => transaction.ProduceAsync("", "key", "value").AsTask(),
+            1 => () => transaction.ProduceAsync(message).AsTask(),
+            2 => () => producer.ProduceAsync("", "key", "value").AsTask(),
+            3 => () => producer.ProduceAsync(message).AsTask(),
+            4 => () => producer.FireAsync("", "key", "value").AsTask(),
+            5 => () => producer.FireAsync(message).AsTask(),
+            6 => () => producer.FireAsync(message, IgnoreDelivery).AsTask(),
+            7 => async () => await producer.ProduceAllAsync("", [("key", "value")]),
+            _ => async () => await fastPath.ProduceAllAsync(
+                "", [new TopicProducerMessage<string, string> { Key = "key", Value = "value" }], CancellationToken.None),
+        };
+
+        await Assert.That(produce).Throws<ArgumentException>();
+        await Assert.That(() => transaction.CommitAsync().AsTask()).Throws<AbortableTransactionException>();
+        await Assert.That(harness.EndTxnRequests).IsEqualTo(0);
+
+        static void IgnoreDelivery(RecordMetadata metadata, Exception? exception)
+        {
+        }
+    }
+
     /// <summary>Offsets whose enumeration failed were lost, so the transaction is not empty.</summary>
     [Test]
     [Arguments(0)]
