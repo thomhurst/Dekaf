@@ -740,13 +740,13 @@ public class NewConsumerProtocolTests(KafkaTestContainer kafka) : KafkaIntegrati
     {
         // The assignment names the new topic by ID before this consumer's metadata knows it: the
         // consumer refreshed metadata only at startup (a long max age rules out the periodic
-        // refresh), and the coordinator's warning below proves the unresolved path ran.
+        // refresh), and the coordinator's Debug entry below proves the unresolved path ran.
         string topic = $"late-topic-{Guid.NewGuid():N}";
         string groupId = $"test-group-{Guid.NewGuid():N}";
         using var logs = new CapturingLoggerProvider();
         using ILoggerFactory loggerFactory = LoggerFactory.Create(builder =>
         {
-            builder.SetMinimumLevel(LogLevel.Warning);
+            builder.SetMinimumLevel(LogLevel.Debug);
             builder.AddProvider(logs);
         });
         await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
