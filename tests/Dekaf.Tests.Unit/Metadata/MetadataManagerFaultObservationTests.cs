@@ -38,6 +38,42 @@ public sealed class MetadataManagerFaultObservationTests
         await Assert.That(unobserved).IsFalse();
     }
 
+    [Test]
+    public async Task WaitForTopicMetadataSync_StaleFetchCompletesAfterTimeout_NewerEntryIsKept()
+    {
+        var gate = new TaskCompletionSource<MetadataResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var manager = new MetadataManager(
+            CreatePool(gate.Task),
+            ["localhost:9092"],
+            new MetadataOptions { EnableBackgroundRefresh = false });
+
+        await Assert.That(() => manager.WaitForTopicMetadataSync(Topic, timeoutMs: 50))
+            .Throws<KafkaTimeoutException>();
+
+        // Stand in for a newer caller whose fetch replaced the timed-out caller's entry.
+        ConcurrentDictionary<string, Lazy<Task<TopicInfo?>>> pending = GetPendingTopicFetches(manager);
+        Task<TopicInfo?> staleFetch = pending[Topic].Value;
+        var newer = new Lazy<Task<TopicInfo?>>(() => Task.FromResult<TopicInfo?>(null));
+        pending[Topic] = newer;
+
+        // Synchronous continuations run in registration order, so this one runs after the
+        // timed-out caller's cleanup continuation.
+        Task cleanupRan = staleFetch.ContinueWith(
+            static _ =>
+            {
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+
+        gate.SetException(new AuthorizationException(ErrorCode.TopicAuthorizationFailed, "late metadata failure"));
+        await cleanupRan.WaitAsync(TimeSpan.FromSeconds(30));
+
+        await Assert.That(staleFetch.IsFaulted).IsTrue();
+        await Assert.That(pending.TryGetValue(Topic, out Lazy<Task<TopicInfo?>>? current)).IsTrue();
+        await Assert.That(ReferenceEquals(current, newer)).IsTrue();
+    }
+
     /// <summary>
     /// Runs synchronously so that no async state machine keeps the shared fetch reachable past the
     /// collection that should surface an unobserved fault.
