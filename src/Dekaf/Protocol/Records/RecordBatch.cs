@@ -1901,8 +1901,9 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         bool checkCrcs)
     {
         // Bounded only while a consumer parses a Fetch response; other callers decode their own data.
+        AbortedTransactionTracker none = default;
         return ReadCore(ref reader, codecs, availableBytes, checkCrcs, ArrayPool<byte>.Shared, borrowResponseMemory: true,
-            ResponseParsingContext.MaxDecompressedBatchBytes);
+            ResponseParsingContext.MaxDecompressedBatchBytes, ref none);
     }
 
     internal static RecordBatch Read(
@@ -1911,70 +1912,23 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         int availableBytes,
         int maxDecompressedBatchBytes)
     {
+        AbortedTransactionTracker none = default;
         return ReadCore(ref reader, codecs, availableBytes, false, ArrayPool<byte>.Shared, borrowResponseMemory: true,
-            maxDecompressedBatchBytes);
+            maxDecompressedBatchBytes, ref none);
     }
 
     /// <summary>
-    /// Fetch parsing under read_committed, when the partition response lists aborted transactions. A batch
-    /// over the decompression limit that belongs to one of them is returned without records, as the
-    /// consumer would skip its records anyway, instead of failing the partition.
-    /// <paramref name="precedingBatches"/> are the batches read before it from the same response.
+    /// Fetch parsing. <paramref name="abortedTransactions"/> follows the partition's batches in order; under
+    /// read_committed, a data batch of an aborted transaction is returned with its header and no records,
+    /// without decompressing or copying them, as the consumer skips its records anyway.
     /// </summary>
     internal static RecordBatch Read(
         ref KafkaProtocolReader reader,
         int availableBytes,
-        IReadOnlyList<AbortedTransaction> abortedTransactions,
-        IReadOnlyList<RecordBatch> precedingBatches)
+        ref AbortedTransactionTracker abortedTransactions)
     {
         return ReadCore(ref reader, null, availableBytes, false, ArrayPool<byte>.Shared, borrowResponseMemory: true,
-            ResponseParsingContext.MaxDecompressedBatchBytes, abortedTransactions, precedingBatches);
-    }
-
-    /// <summary>
-    /// Whether the consumer skips this transactional data batch as part of an aborted transaction. The
-    /// same rule as the consumer's, applied in the same order: a producer's aborted transactions are taken
-    /// in list order, and its control batch at or past the current one's first offset ends it.
-    /// </summary>
-    internal static bool IsAbortedTransactionBatch(
-        RecordBatchAttributes attributes,
-        long producerId,
-        long baseOffset,
-        IReadOnlyList<AbortedTransaction> abortedTransactions,
-        IReadOnlyList<RecordBatch> precedingBatches)
-    {
-        if ((attributes & RecordBatchAttributes.IsTransactional) == 0
-            || (attributes & RecordBatchAttributes.IsControlBatch) != 0)
-        {
-            return false;
-        }
-
-        int current = NextAbortedTransaction(abortedTransactions, producerId, -1);
-        for (int index = 0; index < precedingBatches.Count && current >= 0; index++)
-        {
-            RecordBatch preceding = precedingBatches[index];
-            if (preceding.ProducerId == producerId
-                && (preceding.Attributes & RecordBatchAttributes.IsControlBatch) != 0
-                && preceding.BaseOffset >= abortedTransactions[current].FirstOffset)
-            {
-                current = NextAbortedTransaction(abortedTransactions, producerId, current);
-            }
-        }
-
-        return current >= 0 && baseOffset >= abortedTransactions[current].FirstOffset;
-    }
-
-    private static int NextAbortedTransaction(IReadOnlyList<AbortedTransaction> abortedTransactions, long producerId, int after)
-    {
-        for (int index = after + 1; index < abortedTransactions.Count; index++)
-        {
-            if (abortedTransactions[index].ProducerId == producerId)
-            {
-                return index;
-            }
-        }
-
-        return -1;
+            ResponseParsingContext.MaxDecompressedBatchBytes, ref abortedTransactions);
     }
 
     // The reader spans the rest of one partition's ShareFetch records. A broker truncates the
@@ -1984,15 +1938,15 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         ref KafkaProtocolReader reader, CompressionCodecRegistry? codecs, ArrayPool<byte> recordDataPool,
         int maxDecompressedBatchBytes)
     {
+        AbortedTransactionTracker none = default;
         return ReadCore(ref reader, codecs, (int)Math.Min(reader.Remaining, int.MaxValue), false, recordDataPool,
-            borrowResponseMemory: false, maxDecompressedBatchBytes);
+            borrowResponseMemory: false, maxDecompressedBatchBytes, ref none);
     }
 
     private static RecordBatch ReadCore(
         ref KafkaProtocolReader reader, CompressionCodecRegistry? codecs, int availableBytes,
         bool checkCrcs, ArrayPool<byte> recordDataPool, bool borrowResponseMemory, int maxDecompressedBatchBytes,
-        IReadOnlyList<AbortedTransaction>? abortedTransactions = null,
-        IReadOnlyList<RecordBatch>? precedingBatches = null)
+        ref AbortedTransactionTracker abortedTransactions)
     {
         if (availableBytes < TotalBatchHeaderSize)
         {
@@ -2061,7 +2015,16 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         IDecompressedMemoryBudget? chargedBudget = null;
         long chargedBytes = 0;
 
-        if (compression != CompressionType.None)
+        if (abortedTransactions.IsAbortedDataBatch(attributes, producerId, baseOffset))
+        {
+            // read_committed never delivers an aborted transaction's records. Keep the header, so offsets
+            // and transaction tracking go on past it, without decompressing, copying or charging its records.
+            // Its codec need not be registered either.
+            lazyRecordData = ReadOnlyMemory<byte>.Empty;
+            pooledRecordData = null;
+            recordCount = 0;
+        }
+        else if (compression != CompressionType.None)
         {
             // Decompress directly into a writer backed by the selected array pool, then
             // detach the array for zero-copy handoff to the pooled RecordBatch.
@@ -2071,18 +2034,9 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
             // Estimate 4x expansion. The limit bounds what a small, highly compressed batch can cost.
             int estimatedSize = (int)Math.Min((long)recordsLength * 4, maxDecompressedBatchBytes);
             using var decompressWriter = DetachableBufferWriter.Rent(recordDataPool, estimatedSize, maxDecompressedBatchBytes);
-            bool skippedAborted = false;
             try
             {
                 codec.Decompress(new ReadOnlySequence<byte>(rawRecordData), decompressWriter);
-            }
-            catch (Exception) when (decompressWriter.LimitExceeded
-                && abortedTransactions is not null
-                && IsAbortedTransactionBatch(attributes, producerId, baseOffset, abortedTransactions, precedingBatches!))
-            {
-                // The consumer never delivers this batch's records. Keep its header, so offsets and
-                // transaction tracking go on past it, and drop what was decompressed.
-                skippedAborted = true;
             }
             catch (Exception ex) when (decompressWriter.LimitExceeded)
             {
@@ -2092,32 +2046,23 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
                     baseOffset, baseOffset + Math.Max(lastOffsetDelta, 0) + 1, maxDecompressedBatchBytes, ex);
             }
 
-            if (skippedAborted)
-            {
-                lazyRecordData = ReadOnlyMemory<byte>.Empty;
-                pooledRecordData = null;
-                recordCount = 0;
-            }
-            else
-            {
-                // Transfer ownership of the pooled array — Dispose is a no-op after DetachBuffer.
-                byte[] pooledArray = decompressWriter.DetachBuffer(out int writtenLength);
-                lazyRecordData = pooledArray.AsMemory(0, writtenLength);
-                pooledRecordData = pooledArray;
+            // Transfer ownership of the pooled array — Dispose is a no-op after DetachBuffer.
+            byte[] pooledArray = decompressWriter.DetachBuffer(out int writtenLength);
+            lazyRecordData = pooledArray.AsMemory(0, writtenLength);
+            pooledRecordData = pooledArray;
 
-                // In a fetch parse, the batch holds its array against the fetch budget. A charge that fills
-                // the budget still keeps this batch, so a response always yields one; the parser leaves the
-                // rest of the response for a later fetch. Per compressed batch, never per record.
-                if (ResponseParsingContext.DecompressedBudget is { } budget)
+            // In a fetch parse, the batch holds its array against the fetch budget. A charge that fills
+            // the budget still keeps this batch, so a response always yields one; the parser leaves the
+            // rest of the response for a later fetch. Per compressed batch, never per record.
+            if (ResponseParsingContext.DecompressedBudget is { } budget)
+            {
+                if (!budget.Charge(pooledArray.Length, ResponseParsingContext.DecompressedBudgetAllowance))
                 {
-                    if (!budget.Charge(pooledArray.Length, ResponseParsingContext.DecompressedBudgetAllowance))
-                    {
-                        ResponseParsingContext.MarkDecompressedBudgetExhausted();
-                    }
-
-                    chargedBudget = budget;
-                    chargedBytes = pooledArray.Length;
+                    ResponseParsingContext.MarkDecompressedBudgetExhausted();
                 }
+
+                chargedBudget = budget;
+                chargedBytes = pooledArray.Length;
             }
         }
         else if (borrowResponseMemory && ResponseParsingContext.HasPooledMemory)

@@ -116,6 +116,76 @@ public sealed class DecompressedBatchLimitTests(KafkaTestContainer kafka) : Kafk
     }
 
     [Test]
+    public async Task ReadCommittedConsumer_AbortedGzipTransactionBeforeACommittedOne_DeliversOnlyTheCommittedRecords()
+    {
+        // One producer aborts a transaction of several gzip batches, then commits the next. The parser drops
+        // the aborted batches' records without decompressing them; the abort marker must end that transaction
+        // so the committed one that follows is still delivered, in order.
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        await using (IKafkaProducer<string, string> transactional = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithTransactionalId($"aborted-gzip-{Guid.NewGuid():N}")
+            .WithAcks(Acks.All)
+            .UseGzipCompression()
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync())
+        {
+            await transactional.InitTransactionsAsync();
+            await ProduceInTransactionAsync(transactional, topic, "aborted", commit: false);
+            await ProduceInTransactionAsync(transactional, topic, "committed", commit: true);
+        }
+
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId($"aborted-gzip-{Guid.NewGuid():N}")
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithIsolationLevel(IsolationLevel.ReadCommitted)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+        consumer.Assign(new TopicPartition(topic, 0));
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var values = new List<string>();
+        for (int index = 0; index < 3; index++)
+        {
+            ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token);
+            await Assert.That(result).IsNotNull();
+            values.Add(result!.Value.Value);
+        }
+
+        await Assert.That(string.Join(",", values)).IsEqualTo("committed-0,committed-1,committed-2");
+    }
+
+    // Three records, each acknowledged before the next is sent so each lands in a gzip batch of its own.
+    private static async Task ProduceInTransactionAsync(
+        IKafkaProducer<string, string> producer,
+        string topic,
+        string prefix,
+        bool commit)
+    {
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
+        for (int index = 0; index < 3; index++)
+        {
+            await transaction.ProduceAsync(new ProducerMessage<string, string>
+            {
+                Topic = topic,
+                Partition = 0,
+                Key = prefix,
+                Value = $"{prefix}-{index}"
+            }, CancellationToken.None);
+        }
+
+        if (commit)
+        {
+            await transaction.CommitAsync();
+        }
+        else
+        {
+            await transaction.AbortAsync();
+        }
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     [SupportsKafka(420)]
