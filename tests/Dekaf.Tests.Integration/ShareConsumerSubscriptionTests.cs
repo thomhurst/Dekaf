@@ -183,14 +183,14 @@ public sealed class ShareConsumerSubscriptionTests(KafkaTestContainer kafka) : K
     {
         // The assignment names the new topic by ID before this consumer's metadata knows it: the
         // share consumer refreshes metadata at startup and on fetch errors, not for a subscribed
-        // topic that does not exist yet, and the coordinator's warning below proves the unresolved
-        // path ran.
+        // topic that does not exist yet, and the coordinator's Debug entry below proves the
+        // unresolved path ran.
         string topic = $"share-late-topic-{Guid.NewGuid():N}";
         string group = $"share-late-topic-{Guid.NewGuid():N}";
         using var logs = new CapturingLoggerProvider();
         using ILoggerFactory loggerFactory = LoggerFactory.Create(builder =>
         {
-            builder.SetMinimumLevel(LogLevel.Warning);
+            builder.SetMinimumLevel(LogLevel.Debug);
             builder.AddProvider(logs);
         });
         await using IAdminClient admin = Kafka.CreateAdminClient()

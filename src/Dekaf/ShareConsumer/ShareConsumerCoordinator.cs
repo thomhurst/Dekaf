@@ -51,6 +51,8 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
     // Names of _unresolvedAssignment's topics that resolved at least once, so a snapshot that
     // briefly leaves one out does not revoke its partitions; null while nothing is pending.
     private IReadOnlyDictionary<Guid, string>? _unresolvedResolvedNames;
+    // How long _unresolvedAssignment has waited for its unknown topic IDs, for logging them.
+    private readonly PendingAssignmentWait _pendingAssignmentWait = new();
     // Refreshes metadata for an unresolved assignment off the heartbeat path, rate-limited.
     private readonly UnresolvedAssignmentMetadataRefresher _unresolvedRefresher;
     // Completed when a refresh ends while an assignment is unresolved, so the heartbeat loop
@@ -597,9 +599,10 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
     }
 
     /// <summary>
-    /// The pending unresolved assignment, once metadata has changed since it was last resolved;
-    /// null otherwise. While metadata is unchanged its unknown topics are still unknown, so this
-    /// only asks for a background refresh (rate-limited) instead of waiting for one: the
+    /// The pending unresolved assignment, once metadata has changed since it was last resolved
+    /// or its unknown topics are due their Warning; null otherwise. While metadata is unchanged
+    /// its unknown topics are still unknown, so this only asks for a background refresh
+    /// (rate-limited) instead of waiting for one: the
     /// heartbeat keeps its cadence. Runs only while an assignment is pending.
     /// </summary>
     private ShareGroupHeartbeatAssignment? GetPendingAssignmentToRetry()
@@ -613,7 +616,9 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
         if (ReferenceEquals(_metadataManager.Metadata.CaptureSnapshot(), Volatile.Read(ref _unresolvedSnapshot)))
         {
             _unresolvedRefresher.Request();
-            return null;
+            // Once, when the wait becomes overdue: a pass over the same snapshot changes nothing
+            // but logs the Warning, which a topic stuck behind failing refreshes still needs.
+            return _pendingAssignmentWait.IsWarningDue() ? pending : null;
         }
 
         return pending;
@@ -682,6 +687,21 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
     internal bool HasQueuedUnresolvedRefresh => _unresolvedRefresher.HasPendingRequest;
 
     internal bool HasUnresolvedAssignment => _unresolvedAssignment is not null;
+
+    /// <summary>
+    /// How long an assignment's topic ID stays unknown before it is logged at Warning. Tests shorten it.
+    /// </summary>
+    internal TimeSpan UnresolvedTopicWarningDelay
+    {
+        get
+        {
+            return _pendingAssignmentWait.WarningDelay;
+        }
+        set
+        {
+            _pendingAssignmentWait.WarningDelay = value;
+        }
+    }
 
     /// <summary>
     /// A fenced epoch ends the membership the pending assignment belonged to. Dropping it keeps a
@@ -793,24 +813,49 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
         // A topic this pending assignment already resolved keeps its name if the snapshot drops it.
         IReadOnlyDictionary<Guid, string>? resolvedNames = retry ? _unresolvedResolvedNames : null;
         int unknownTopics = 0;
+        // A topic created moments ago is routine: Debug when first seen, one Warning if it stays
+        // unknown, and a note naming it once it resolves.
+        bool warnUnresolved = retry && _pendingAssignmentWait.IsWarningDue();
 
         foreach (ShareGroupHeartbeatTopicPartitions tp in assignment.TopicPartitions)
         {
             if (!PendingAssignmentTopics.TryResolve(snapshot, resolvedNames, tp.TopicId, out string? topicName))
             {
-                // Warn once per assignment; the retries on later heartbeats stay quiet.
                 if (!retry)
                 {
                     LogUnknownTopicIdInAssignment(tp.TopicId);
+                }
+                else if (warnUnresolved)
+                {
+                    LogUnknownTopicIdStillUnresolved(tp.TopicId, _pendingAssignmentWait.ElapsedMs);
                 }
 
                 unknownTopics++;
                 continue;
             }
 
+            // The pending assignment's earlier passes resolved every name it kept, so a name not
+            // among them was unknown until now.
+            if (retry && resolvedNames?.ContainsKey(tp.TopicId) != true)
+            {
+                LogUnknownTopicIdResolved(tp.TopicId, topicName);
+            }
+
             foreach (int partition in tp.Partitions)
             {
                 newAssignment.Add(new TopicPartition(topicName, partition));
+            }
+        }
+
+        if (unknownTopics > 0)
+        {
+            if (!retry)
+            {
+                _pendingAssignmentWait.Start();
+            }
+            else if (warnUnresolved)
+            {
+                _pendingAssignmentWait.MarkWarned();
             }
         }
 
@@ -1082,6 +1127,9 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
         // Consecutive transient failures (coordinator unreachable or moving). While nonzero the
         // loop re-discovers the coordinator itself and beats on the retry backoff.
         int transientFailureCount = 0;
+        // When the current run of failures began, and whether it has logged its Warning.
+        long failingSince = 0;
+        bool failureWarned = false;
         int heartbeatCoordinatorId = -1;
 
         while (!cancellationToken.IsCancellationRequested)
@@ -1150,14 +1198,7 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
             }
             catch (Exception ex)
             {
-                if (transientFailureCount == 0)
-                {
-                    LogHeartbeatFailed(ex);
-                }
-                else
-                {
-                    LogHeartbeatStillFailing(ex, transientFailureCount + 1);
-                }
+                LogHeartbeatFailure(ex, transientFailureCount, ref failingSince, ref failureWarned);
 
                 if (TryKeepHeartbeating(ex, heartbeatCoordinatorId))
                 {
@@ -1426,10 +1467,48 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
     [LoggerMessage(Level = LogLevel.Debug, Message = "Found coordinator {NodeId} for share group {GroupId}")]
     private partial void LogFoundCoordinator(int nodeId, string groupId);
 
+    /// <summary>
+    /// Logs a failed heartbeat per <see cref="GroupHeartbeatFailureLog"/>: coordinator movement at
+    /// Debug until it persists, anything else at Warning, and one Warning per run of failures.
+    /// </summary>
+    private void LogHeartbeatFailure(Exception exception, int transientFailureCount, ref long failingSince, ref bool warned)
+    {
+        if (transientFailureCount == 0)
+        {
+            failingSince = Stopwatch.GetTimestamp();
+            warned = false;
+        }
+
+        int attempt = transientFailureCount + 1;
+        TimeSpan failingFor = Stopwatch.GetElapsedTime(failingSince);
+        switch (GroupHeartbeatFailureLog.Classify(exception, failingFor, ref warned))
+        {
+            case GroupHeartbeatFailureLogLevel.Failed:
+                LogHeartbeatFailed(exception);
+                break;
+            case GroupHeartbeatFailureLogLevel.CoordinatorMoved:
+                LogHeartbeatCoordinatorMoved(((KafkaException)exception).ErrorCode, attempt);
+                break;
+            case GroupHeartbeatFailureLogLevel.CoordinatorStillMoving:
+                LogHeartbeatCoordinatorStillMoving(
+                    ((KafkaException)exception).ErrorCode, attempt, (long)failingFor.TotalMilliseconds);
+                break;
+            default:
+                LogHeartbeatStillFailing(exception, attempt);
+                break;
+        }
+    }
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Share group heartbeat failed")]
     private partial void LogHeartbeatFailed(Exception exception);
 
-    // The first failure of an outage is the Warning above; the retries repeat at Debug.
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Share group heartbeat failed with {ErrorCode} (attempt {Attempt}); re-discovering coordinator and retrying")]
+    private partial void LogHeartbeatCoordinatorMoved(ErrorCode? errorCode, int attempt);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Share group heartbeat still failing with {ErrorCode} after {Attempt} consecutive attempts over {ElapsedMs}ms; re-discovering coordinator and retrying")]
+    private partial void LogHeartbeatCoordinatorStillMoving(ErrorCode? errorCode, int attempt, long elapsedMs);
+
+    // A run of failures logs one Warning (above); its other failures repeat at Debug.
     [LoggerMessage(Level = LogLevel.Debug, Message = "Share group heartbeat still failing (attempt {Attempt}); re-discovering coordinator and retrying")]
     private partial void LogHeartbeatStillFailing(Exception exception, int attempt);
 
@@ -1460,8 +1539,30 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
     [LoggerMessage(Level = LogLevel.Debug, Message = "Coordinator disposing")]
     private partial void LogCoordinatorDisposing();
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "ShareGroupHeartbeat: unknown topic ID {TopicId} in assignment, waiting for metadata to resolve it")]
+    [LoggerMessage(Level = LogLevel.Debug, Message = "ShareGroupHeartbeat: unknown topic ID {TopicId} in assignment, waiting for metadata to resolve it")]
     private partial void LogUnknownTopicIdInAssignment(Guid topicId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "ShareGroupHeartbeat: topic ID {TopicId} in assignment is still unknown after {ElapsedMs}ms; its partitions are not consumed until metadata resolves it")]
+    private partial void LogUnknownTopicIdStillUnresolved(Guid topicId, long elapsedMs);
+
+    private void LogUnknownTopicIdResolved(Guid topicId, string topicName)
+    {
+        // Information answers an earlier Warning; a topic that resolved quickly stays at Debug.
+        if (_pendingAssignmentWait.Warned)
+        {
+            LogUnknownTopicIdResolvedAfterWarning(topicId, topicName, _pendingAssignmentWait.ElapsedMs);
+        }
+        else
+        {
+            LogUnknownTopicIdResolvedQuickly(topicId, topicName, _pendingAssignmentWait.ElapsedMs);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "ShareGroupHeartbeat: topic ID {TopicId} in assignment resolved to topic {TopicName} after {ElapsedMs}ms")]
+    private partial void LogUnknownTopicIdResolvedAfterWarning(Guid topicId, string topicName, long elapsedMs);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "ShareGroupHeartbeat: topic ID {TopicId} in assignment resolved to topic {TopicName} after {ElapsedMs}ms")]
+    private partial void LogUnknownTopicIdResolvedQuickly(Guid topicId, string topicName, long elapsedMs);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "ShareGroupHeartbeat: assignment updated to {PartitionCount} partitions")]
     private partial void LogAssignmentUpdate(int partitionCount);
