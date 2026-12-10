@@ -148,6 +148,25 @@ public sealed class CompressionCodecRegistry
     }
 
     /// <summary>
+    /// As <see cref="GetCodec"/>, for a fetched record batch: a missing optional codec's exception carries
+    /// the batch's <paramref name="baseOffset"/>, so the consumer can raise it at the batch's own offset.
+    /// </summary>
+    internal ICompressionCodec GetCodecForBatch(CompressionType type, long baseOffset)
+    {
+        if (_codecs.TryGetValue(type, out ICompressionCodec? codec))
+        {
+            return codec;
+        }
+
+        if (CompressionCodecNotRegisteredException.IsOptionalCodec(type))
+        {
+            throw new CompressionCodecNotRegisteredException(type, baseOffset);
+        }
+
+        return GetCodec(type);
+    }
+
+    /// <summary>
     /// Checks if a codec is registered.
     /// </summary>
     public bool IsSupported(CompressionType type)

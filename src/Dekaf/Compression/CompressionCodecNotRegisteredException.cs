@@ -9,13 +9,23 @@ namespace Dekaf.Compression;
 /// </summary>
 internal sealed class CompressionCodecNotRegisteredException : NotSupportedException
 {
-    public CompressionCodecNotRegisteredException(CompressionType type)
+    public CompressionCodecNotRegisteredException(CompressionType type, long baseOffset = -1)
         : base($"No {type} compression codec is registered. {GetRegistrationHint(type)}")
     {
         Type = type;
+        BaseOffset = baseOffset;
     }
 
     public CompressionType Type
+    {
+        get;
+    }
+
+    /// <summary>
+    /// The first offset of the fetched record batch that uses the codec, or -1 when the codec was not
+    /// looked up for a fetched batch.
+    /// </summary>
+    public long BaseOffset
     {
         get;
     }

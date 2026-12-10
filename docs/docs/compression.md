@@ -208,8 +208,9 @@ await foreach (var msg in consumer.ConsumeAsync(ct))
 Register every optional codec the consumer may encounter, using `AddLz4()`, `AddZstd()`,
 or `AddSnappy()` and the matching package namespace. There is no consumer
 `UseLz4Compression()` method: consumers read whichever codec each batch specifies.
-Installing the package alone is not enough; a missing codec causes decompression to fail
-with `NotSupportedException`.
+Installing the package alone is not enough. When a batch uses a codec that is not registered,
+the consumer delivers the records before that batch, then throws a `ConsumeException` that names
+the package to add. It throws again each time it reaches the batch until the codec is registered.
 :::
 
 ## Performance Impact

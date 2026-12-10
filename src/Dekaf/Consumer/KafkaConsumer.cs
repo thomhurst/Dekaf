@@ -17529,10 +17529,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private const int OversizedBatchFetchHoldMs = 30_000;
 
     /// <summary>
-    /// Queues a partition's record parse failure. For a batch over the decompression limit, the whole
-    /// batches before it are queued first, so the error comes at the oversized batch's own offset, and
-    /// the partition does not refetch the batch until the error is delivered. Once per failed partition
-    /// response.
+    /// Queues a partition's record parse failure. For a batch over the decompression limit, or one whose
+    /// codec is not registered, the whole batches before it are queued first, so the error comes at the
+    /// failing batch's own offset, and the partition does not refetch the batch until the error is
+    /// delivered. Once per failed partition response.
     /// </summary>
     private void AddRecordParseFailure(
         List<PendingFetchData> pendingItems,
@@ -17547,7 +17547,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             partition.Topic,
             partition.Partition,
             parseError);
-        if (parseError is not DecompressedBatchTooLargeException oversized)
+        long batchOffset = parseError switch
+        {
+            DecompressedBatchTooLargeException oversized => oversized.BaseOffset,
+            CompressionCodecNotRegisteredException { BaseOffset: >= 0 } missingCodec => missingCodec.BaseOffset,
+            _ => -1
+        };
+        if (batchOffset < 0)
         {
             pendingItems.Add(PendingFetchData.CreateError(partition.Topic, partition.Partition, error));
             return;
@@ -17569,7 +17575,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             partitionResponse.Records = null;
         }
 
-        if (CreateOversizedBatchError(partition, fetchBufferEpoch, oversized.BaseOffset, error) is { } errorItem)
+        if (CreateOversizedBatchError(partition, fetchBufferEpoch, batchOffset, error) is { } errorItem)
         {
             pendingItems.Add(errorItem);
         }
@@ -17577,9 +17583,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     /// <summary>
     /// As <see cref="CreateFetchPartitionError"/>, but the partition is held whichever broker served
-    /// the fetch, a preferred read replica included: refetching would decompress the batch again only to
-    /// repeat the error. The hold lasts until the error is delivered (see
-    /// <see cref="ReleaseFetchErrorClaim"/>), then <c>RetryBackoffMs</c> paces the next fetch.
+    /// the fetch, a preferred read replica included: refetching an oversized batch, or one whose codec is
+    /// not registered, would read it again only to repeat the error. The hold lasts until the error is
+    /// delivered (see <see cref="ReleaseFetchErrorClaim"/>), then <c>RetryBackoffMs</c> paces the next fetch.
     /// </summary>
     private PendingFetchData? CreateOversizedBatchError(
         TopicPartition partition,

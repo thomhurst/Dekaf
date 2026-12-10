@@ -2044,7 +2044,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
             // detach the array for zero-copy handoff to the pooled RecordBatch.
             // This eliminates the previous decompress-to-scratch-then-copy pattern.
             CompressionCodecRegistry registry = codecs ?? CompressionCodecRegistry.Default;
-            ICompressionCodec codec = registry.GetCodec(compression);
+            ICompressionCodec codec = registry.GetCodecForBatch(compression, baseOffset);
             // Estimate 4x expansion. The limit bounds what a small, highly compressed batch can cost.
             int estimatedSize = (int)Math.Min((long)recordsLength * 4, maxDecompressedBatchBytes);
             using var decompressWriter = DetachableBufferWriter.Rent(recordDataPool, estimatedSize, maxDecompressedBatchBytes);

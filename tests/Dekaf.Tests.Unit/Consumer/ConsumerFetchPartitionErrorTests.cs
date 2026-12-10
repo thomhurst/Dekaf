@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Reflection;
+using Dekaf.Compression;
 using Dekaf.Consumer;
 using Dekaf.Errors;
 using Dekaf.Metadata;
@@ -273,6 +274,65 @@ public sealed class ConsumerFetchPartitionErrorTests
         await Assert.That(paced[1]).IsEquivalentTo([s_partition1]);
         ExpireFetchBackoffs(consumer);
         await AssertBothPartitionsGrouped(consumer);
+    }
+
+    [Test]
+    public async Task MissingCodecAfterReadableBatches_QueuesThemBeforeTheHeldError()
+    {
+        using var harness = new Harness(ErrorCode.TopicAuthorizationFailed);
+        await using MetadataManager metadataManager = harness.CreateMetadataManager();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer(metadataManager);
+
+        // The batch at offset 0 parsed; the one at offset 1 uses a codec that is not registered. The
+        // application gets the readable batch first, then the error, held like an oversized batch's.
+        List<PendingFetchData> pending = AddRecordParseFailure(
+            consumer,
+            [new RecordBatch { BaseOffset = 0, Records = [new Record { OffsetDelta = 0, Value = "v"u8.ToArray() }] }],
+            new CompressionCodecNotRegisteredException(CompressionType.Zstd, baseOffset: 1),
+            out bool recordsDetached);
+        try
+        {
+            await Assert.That(pending.Count).IsEqualTo(2);
+            await Assert.That(pending[0].IsError).IsFalse();
+            await Assert.That(pending[1].IsError).IsTrue();
+            await Assert.That(pending[1].HoldsPartitionFetch).IsTrue();
+            await Assert.That(recordsDetached).IsTrue();
+            await Assert.That(GetFetchBackoffs(consumer).ContainsKey(s_partition0)).IsTrue();
+        }
+        finally
+        {
+            foreach (PendingFetchData item in pending)
+            {
+                item.Dispose();
+            }
+        }
+    }
+
+    [Test]
+    public async Task MissingCodecWithoutABatchOffset_QueuesOnlyTheError()
+    {
+        using var harness = new Harness(ErrorCode.TopicAuthorizationFailed);
+        await using MetadataManager metadataManager = harness.CreateMetadataManager();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer(metadataManager);
+
+        List<PendingFetchData> pending = AddRecordParseFailure(
+            consumer,
+            null,
+            new CompressionCodecNotRegisteredException(CompressionType.Zstd),
+            out _);
+        try
+        {
+            await Assert.That(pending.Count).IsEqualTo(1);
+            await Assert.That(pending[0].IsError).IsTrue();
+            await Assert.That(pending[0].HoldsPartitionFetch).IsFalse();
+        }
+        finally
+        {
+            foreach (PendingFetchData item in pending)
+            {
+                item.Dispose();
+            }
+        }
     }
 
     [Test]
@@ -853,6 +913,35 @@ public sealed class ConsumerFetchPartitionErrorTests
         }
 
         return await valueTask.ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Queues a parse failure of partition 0 as a fetch response does, with <paramref name="readable"/>
+    /// as the batches parsed before the failing one.
+    /// </summary>
+    private static List<PendingFetchData> AddRecordParseFailure(
+        KafkaConsumer<string, string> consumer,
+        List<RecordBatch>? readable,
+        Exception parseError,
+        out bool recordsDetached)
+    {
+        FetchResponsePartition response = FetchResponsePartition.Rent();
+        response.PartitionIndex = 0;
+        response.Records = readable;
+        var pending = new List<PendingFetchData>();
+        try
+        {
+            typeof(KafkaConsumer<string, string>)
+                .GetMethod("AddRecordParseFailure", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(consumer, [pending, s_partition0, GetFetchBufferEpoch(consumer), response, "test", null, parseError]);
+            recordsDetached = response.Records is null;
+        }
+        finally
+        {
+            response.ReturnToPool();
+        }
+
+        return pending;
     }
 
     /// <summary>As the consumer queues a batch over the decompression limit.</summary>
