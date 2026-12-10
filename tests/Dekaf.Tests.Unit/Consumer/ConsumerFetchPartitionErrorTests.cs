@@ -449,7 +449,7 @@ public sealed class ConsumerFetchPartitionErrorTests
         await Assert.That(pool.TryReserve(laterResponse.Length)).IsTrue();
         PendingFetchData head = DecompressedBatchLimitTests.CreatePendingFetch(pool, headResponse, 30, Topic);
         PendingFetchData laterFetch = DecompressedBatchLimitTests.CreatePendingFetch(pool, laterResponse, 60, Topic);
-        PendingFetchData other = PendingFetchData.Create(Topic, 1, []);
+        var other = PendingFetchData.Create(Topic, 1, []);
 
         Type type = typeof(KafkaConsumer<string, string>);
         var pendingFetches = (Queue<PendingFetchData>)type

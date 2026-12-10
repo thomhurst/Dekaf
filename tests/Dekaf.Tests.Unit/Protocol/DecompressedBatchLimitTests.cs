@@ -677,13 +677,13 @@ public sealed class DecompressedBatchLimitTests
         string topic = "orders")
     {
         var buffer = new PooledResponseBuffer(response, response.Length, isPooled: false);
-        var parsed = KafkaConnection.ParseFetchResponse<FetchRequest, FetchResponse>(
+        FetchResponse parsed = KafkaConnection.ParseFetchResponse<FetchRequest, FetchResponse>(
             buffer,
             16,
             reservation: FetchBufferMemoryReservation.Create(pool, response.Length),
             maxDecompressedBatchBytes: Limit);
         FetchResponsePartition partition = parsed.Responses[0].Partitions[0];
-        PendingFetchData pending = PendingFetchData.Create(
+        var pending = PendingFetchData.Create(
             topic,
             0,
             partition.Records!,

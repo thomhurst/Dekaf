@@ -82,11 +82,11 @@ public class FetchResponseParsingBenchmarks
     [Benchmark]
     public long ConsumeCommittedGzipBatches()
     {
-        var response = KafkaConnection.ParseFetchResponse<FetchRequest, FetchResponse>(
+        FetchResponse response = KafkaConnection.ParseFetchResponse<FetchRequest, FetchResponse>(
             new PooledResponseBuffer(_committedTransactionResponse, _committedTransactionResponse.Length, isPooled: false),
             apiVersion: 6);
         FetchResponsePartition partition = response.Responses[0].Partitions[0];
-        PendingFetchData pending = PendingFetchData.Create(
+        var pending = PendingFetchData.Create(
             "topic",
             0,
             partition.Records!,
