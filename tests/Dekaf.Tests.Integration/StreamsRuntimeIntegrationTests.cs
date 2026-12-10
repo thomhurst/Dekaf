@@ -1042,20 +1042,19 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
             new ProducerMessage<string, long> { Topic = changelog, Partition = 0, Key = "key", Value = 41 },
             CancellationToken.None);
 
-        await using RunningApp second = Start(CountPerKey(applicationId, input, output));
-        await ProduceAsync(input, ("key", "value"));
-        await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
-        await TestWait.WaitForConditionAsync(
-            async () =>
+        // Commit only once the new owner's restore has seen the open transaction, so the test fails without the wait.
+        var restoreWaiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var logs = new CapturingLoggerProvider(entry =>
+        {
+            if (entry.EventId.Name == "LogWaitingForChangelogTransactions")
             {
-                Admin.StreamsGroupDescription group = (await admin.DescribeStreamsGroupsAsync([applicationId]))[applicationId];
-                return group.Members.Sum(member => member.Assignment.ActiveTasks.Sum(tasks => tasks.Partitions.Count));
-            },
-            static owned => owned == 1,
-            maxRetries: 60,
-            description: "the task is assigned to the new instance");
-        // Long enough for a restore that did not wait to have processed the input.
-        await Task.Delay(TimeSpan.FromSeconds(3));
+                restoreWaiting.TrySetResult();
+            }
+        });
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(logging => logging.SetMinimumLevel(LogLevel.Debug).AddProvider(logs));
+        await using RunningApp second = Start(CountPerKey(applicationId, input, output), b => b.WithLoggerFactory(loggerFactory));
+        await ProduceAsync(input, ("key", "value"));
+        await restoreWaiting.Task.WaitAsync(s_timeout);
         await transaction.CommitAsync();
 
         Dictionary<string, long> counts = await ReadLatestAsync(output, static latest => latest.GetValueOrDefault("key") == 42);
