@@ -27,11 +27,13 @@ internal static class ReplicationPolicyRules
         return string.Equals(policy.HeartbeatsTopic, OriginalTopic(policy, topic), StringComparison.Ordinal);
     }
 
-    public static bool IsKafkaOrConnectInternalTopic(string topic)
+    /// <summary>
+    /// Kafka's internal topics (<c>__</c> prefix) and hidden topics (<c>.</c> prefix). Since Kafka 4.0
+    /// (KIP-1074) MirrorMaker 2 no longer treats topics ending in <c>-internal</c> or <c>.internal</c>
+    /// as internal, so user topics with those names replicate.
+    /// </summary>
+    public static bool IsKafkaInternalTopic(string topic)
     {
-        return topic.StartsWith("__", StringComparison.Ordinal)
-            || topic.StartsWith('.')
-            || topic.EndsWith("-internal", StringComparison.Ordinal)
-            || topic.EndsWith(".internal", StringComparison.Ordinal);
+        return topic.StartsWith("__", StringComparison.Ordinal) || topic.StartsWith('.');
     }
 }

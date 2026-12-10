@@ -74,6 +74,19 @@ public sealed class OffsetSyncHistoryTests
     }
 
     [Test]
+    public async Task Add_LaterSourceOffsetAtTheSameTargetOffset_DiscardsEarlierSyncs()
+    {
+        // The target topic was recreated, and replication restarted at source offset 200 (for
+        // example, compaction removed the records in between): 200 now sits at target offset 0.
+        OffsetSyncHistory history = History((100, 0), (200, 0));
+
+        await Assert.That(history.Translate(s_orders, 150).Status).IsEqualTo(OffsetTranslationStatus.BeforeOldestSync);
+        await Assert.That(history.Translate(s_orders, 200).DownstreamOffset).IsEqualTo(0);
+        await Assert.That(history.TranslateConsumerGroupOffsets(
+            new Dictionary<TopicPartition, long> { [s_orders] = 150 }, "us-west").Offsets).IsEmpty();
+    }
+
+    [Test]
     public async Task Add_SameUpstreamOffset_ReplacesLatest()
     {
         OffsetSyncHistory history = History((100, 40), (100, 45));

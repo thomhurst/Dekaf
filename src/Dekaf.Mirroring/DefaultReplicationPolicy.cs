@@ -137,12 +137,13 @@ public sealed class DefaultReplicationPolicy : IReplicationPolicy
     {
         ArgumentNullException.ThrowIfNull(topic);
 
-        return topic.EndsWith(_internalSuffix, StringComparison.Ordinal);
+        return (topic.StartsWith("mm2", StringComparison.Ordinal) && topic.EndsWith(_internalSuffix, StringComparison.Ordinal))
+            || IsCheckpointsTopic(topic);
     }
 
     /// <inheritdoc />
     public bool IsInternalTopic(string topic)
     {
-        return IsMirrorInternalTopic(topic) || ReplicationPolicyRules.IsKafkaOrConnectInternalTopic(topic);
+        return IsMirrorInternalTopic(topic) || ReplicationPolicyRules.IsKafkaInternalTopic(topic);
     }
 }

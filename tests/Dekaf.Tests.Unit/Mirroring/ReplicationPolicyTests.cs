@@ -54,8 +54,14 @@ public sealed class ReplicationPolicyTests
         await Assert.That(policy.IsMirrorInternalTopic("mm2-offset-syncs.us-east.internal")).IsTrue();
         await Assert.That(policy.IsInternalTopic("__consumer_offsets")).IsTrue();
         await Assert.That(policy.IsInternalTopic("mm2-configs.us-west.internal")).IsTrue();
-        await Assert.That(policy.IsInternalTopic("connect-offsets-internal")).IsTrue();
+        await Assert.That(policy.IsInternalTopic(".hidden")).IsTrue();
+        await Assert.That(policy.IsInternalTopic("us-west.checkpoints.internal")).IsTrue();
         await Assert.That(policy.IsInternalTopic("us-west.orders")).IsFalse();
+
+        // Kafka 4.0 (KIP-1074) replicates user topics that only end in an internal suffix.
+        await Assert.That(policy.IsMirrorInternalTopic("orders.internal")).IsFalse();
+        await Assert.That(policy.IsInternalTopic("orders.internal")).IsFalse();
+        await Assert.That(policy.IsInternalTopic("connect-offsets-internal")).IsFalse();
     }
 
     [Test]
@@ -71,6 +77,12 @@ public sealed class ReplicationPolicyTests
         await Assert.That(legacy.CheckpointsTopic("west")).IsEqualTo("west.checkpoints.internal");
         await Assert.That(legacy.OffsetSyncsTopic("east")).IsEqualTo("mm2-offset-syncs.east.internal");
         await Assert.That(legacy.FormatRemoteTopic("west", "orders")).IsEqualTo("west_orders");
+        await Assert.That(policy.IsMirrorInternalTopic("mm2-offset-syncs_east_internal")).IsTrue();
+        await Assert.That(policy.IsMirrorInternalTopic("west_checkpoints_internal")).IsTrue();
+        await Assert.That(policy.IsMirrorInternalTopic("orders_internal")).IsFalse();
+        await Assert.That(policy.IsInternalTopic("billing-internal")).IsFalse();
+        await Assert.That(legacy.IsMirrorInternalTopic("mm2-offset-syncs.east.internal")).IsTrue();
+        await Assert.That(legacy.IsMirrorInternalTopic("orders.internal")).IsFalse();
     }
 
     [Test]

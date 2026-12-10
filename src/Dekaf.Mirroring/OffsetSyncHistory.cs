@@ -11,9 +11,10 @@ namespace Dekaf.Mirroring;
 /// is never after the true position: a consumer can receive some records again but skips none.
 /// </para>
 /// <para>
-/// When an offset sync moves backwards on either cluster (the source or target topic was
-/// truncated, deleted and recreated, or MirrorMaker 2 restarted from an earlier position), the
-/// earlier offset syncs of that partition no longer describe the logs and are discarded.
+/// When an offset sync moves backwards on either cluster, or a later source offset maps to the
+/// same target offset (the source or target topic was truncated, deleted and recreated, or
+/// MirrorMaker 2 restarted from an earlier position), the earlier offset syncs of that partition
+/// no longer describe the logs and are discarded.
 /// </para>
 /// <para>
 /// The translation is a snapshot: MirrorMaker 2 keeps replicating after it is read. Instances are
@@ -47,9 +48,13 @@ public sealed class OffsetSyncHistory
         }
 
         MirrorOffsetSync latest = partitionSyncs[^1];
-        if (offsetSync.UpstreamOffset < latest.UpstreamOffset || offsetSync.DownstreamOffset < latest.DownstreamOffset)
+        if (offsetSync.UpstreamOffset < latest.UpstreamOffset
+            || offsetSync.DownstreamOffset < latest.DownstreamOffset
+            || (offsetSync.DownstreamOffset == latest.DownstreamOffset && offsetSync.UpstreamOffset > latest.UpstreamOffset))
         {
             // A log was truncated or recreated: earlier syncs no longer map one log onto the other.
+            // Two source records at one target offset mean the same, because replication writes
+            // every later source record after the earlier one.
             partitionSyncs.Clear();
             partitionSyncs.Add(offsetSync);
         }

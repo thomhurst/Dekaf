@@ -40,7 +40,18 @@ public sealed class MirrorMakerOffsetTranslationTests(MirrorMakerClusters cluste
         await using KafkaClient target = Kafka.Connect(clusters.TargetBootstrapServers);
         IMirrorClient targetMirror = target.CreateMirrorClient();
         IReadOnlyDictionary<TopicPartition, TopicPartitionOffset> offsets = await WaitForAsync(
-            ct => targetMirror.RemoteConsumerOffsetsAsync(group, MirrorMakerClusters.SourceAlias, ct).AsTask(),
+            async ct =>
+            {
+                try
+                {
+                    return await targetMirror.RemoteConsumerOffsetsAsync(group, MirrorMakerClusters.SourceAlias, ct);
+                }
+                catch (KafkaException exception) when (exception.ErrorCode == Protocol.ErrorCode.UnknownTopicOrPartition)
+                {
+                    // MirrorMaker 2 creates the checkpoints topic when it first emits checkpoints.
+                    return new Dictionary<TopicPartition, TopicPartitionOffset>();
+                }
+            },
             result => result.ContainsKey(new TopicPartition(remoteTopic, 0)),
             "a checkpoint for the group",
             cancellationToken);

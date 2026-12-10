@@ -74,8 +74,9 @@ public interface IReplicationPolicy
     bool IsMirrorInternalTopic(string topic);
 
     /// <summary>
-    /// Returns whether <paramref name="topic"/> is internal to Kafka, Kafka Connect or MirrorMaker 2,
-    /// and so is never replicated.
+    /// Returns whether <paramref name="topic"/> is internal to Kafka or MirrorMaker 2, and so is never
+    /// replicated. As in MirrorMaker 2 since Kafka 4.0, a topic ending in <c>-internal</c> or
+    /// <c>.internal</c> is not internal for that reason alone.
     /// </summary>
     bool IsInternalTopic(string topic);
 }
