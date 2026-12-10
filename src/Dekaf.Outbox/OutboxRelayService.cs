@@ -24,6 +24,9 @@ namespace Dekaf.Outbox;
 /// </remarks>
 public sealed partial class OutboxRelayService : BackgroundService
 {
+    // Failed cycles in a row from which a failure logs an error instead of a warning.
+    private const int FailedCyclesBeforeError = 3;
+
     private readonly IOutboxStore _store;
     private readonly IOutboxPublisher _publisher;
     private readonly OutboxRelayOptions _options;
@@ -69,6 +72,9 @@ public sealed partial class OutboxRelayService : BackgroundService
     private readonly bool[] _headRowRecheck;
     // Cycles in a row that failed without publishing anything. Drives the error backoff.
     private int _fruitlessCycles;
+    // Cycles in a row that threw. A store that fails once and then recovers is routine, so
+    // the first failures log a warning and only a run of them logs an error.
+    private int _failedCycles;
     // Seeded from the relay id: relays back off out of step with each other, and one relay
     // backs off the same way on every run.
     private readonly Random _backoffJitter;
@@ -178,6 +184,7 @@ public sealed partial class OutboxRelayService : BackgroundService
         while (!stoppingToken.IsCancellationRequested)
         {
             CycleResult cycle;
+            bool cycleThrew = false;
             try
             {
                 cycle = await RunCycleAsync(stoppingToken).ConfigureAwait(false);
@@ -196,7 +203,8 @@ public sealed partial class OutboxRelayService : BackgroundService
             }
             catch (Exception ex)
             {
-                LogRelayCycleFailed(ex);
+                cycleThrew = true;
+                LogCycleFailure(ex);
                 if (_leaseCallInFlight)
                 {
                     // A lease write that failed may or may not have been applied, so what the
@@ -215,6 +223,17 @@ public sealed partial class OutboxRelayService : BackgroundService
                 }
 
                 cycle = new CycleResult(PublishedAny: false, HadError: true);
+            }
+
+            if (_failedCycles > 0 && !cycleThrew)
+            {
+                // Only a run that logged an error logs its end.
+                if (_failedCycles >= FailedCyclesBeforeError)
+                {
+                    LogRelayCycleRecovered(_failedCycles);
+                }
+
+                _failedCycles = 0;
             }
 
             if (!cycle.HadError || cycle.PublishedAny)
@@ -320,6 +339,27 @@ public sealed partial class OutboxRelayService : BackgroundService
         if (remaining > TimeSpan.Zero)
         {
             await Task.Delay(remaining, _timeProvider, stoppingToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// A store call that fails once and then works is routine (a throttled or briefly
+    /// unavailable database), so the first failed cycles in a row log a warning. A run of
+    /// <see cref="FailedCyclesBeforeError"/> logs an error, and the cycle that ends a run that
+    /// logged an error logs the recovery. The failure is not classified by type: a store's
+    /// exceptions do not say whether they are transient, and a failure that persists reaches
+    /// the error level within a few backoffs anyway.
+    /// </summary>
+    private void LogCycleFailure(Exception ex)
+    {
+        int failedCycles = ++_failedCycles;
+        if (failedCycles >= FailedCyclesBeforeError)
+        {
+            LogRelayCycleFailed(ex, failedCycles);
+        }
+        else
+        {
+            LogRelayCycleFailedTransient(ex, failedCycles);
         }
     }
 
@@ -1112,8 +1152,14 @@ public sealed partial class OutboxRelayService : BackgroundService
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox notifier failed; notifications are advisory, so the relay falls back to polling")]
     private partial void LogNotifierFailed(Exception ex);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Outbox relay cycle failed; backing off before retry")]
-    private partial void LogRelayCycleFailed(Exception ex);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox relay cycle failed ({FailedCycles} in a row); backing off before retry")]
+    private partial void LogRelayCycleFailedTransient(Exception ex, int failedCycles);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Outbox relay cycle failed ({FailedCycles} in a row); backing off before retry")]
+    private partial void LogRelayCycleFailed(Exception ex, int failedCycles);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Outbox relay cycle succeeded after {FailedCycles} failed cycle(s) in a row")]
+    private partial void LogRelayCycleRecovered(int failedCycles);
 
     [LoggerMessage(Level = LogLevel.Critical, Message = "Outbox relay is misconfigured and cannot make progress; stopping instead of retrying")]
     private partial void LogRelayMisconfigured(Exception ex);

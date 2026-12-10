@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using Dekaf.Outbox;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Dekaf.Tests.Unit.Outbox;
@@ -501,6 +502,42 @@ public sealed class OutboxRelayResilienceTests
     }
 
     [Test]
+    public async Task SingleFailedCycle_LogsAWarning_NotAnError()
+    {
+        // The first probe fails, every later one finds nothing.
+        string logs = await RunCyclesAsync(failingProbes: [1], timers: 3);
+
+        await Assert.That(logs).IsEqualTo("Warning: Outbox relay cycle failed (1 in a row); backing off before retry");
+    }
+
+    [Test]
+    public async Task FailedCyclesThatPersist_EscalateToError_AndTheRecoveryIsLoggedOnce()
+    {
+        // Probes 1 to 4 fail, every later one finds nothing.
+        string logs = await RunCyclesAsync(failingProbes: [1, 2, 3, 4], timers: 6);
+
+        await Assert.That(logs).IsEqualTo(string.Join('\n',
+            "Warning: Outbox relay cycle failed (1 in a row); backing off before retry",
+            "Warning: Outbox relay cycle failed (2 in a row); backing off before retry",
+            "Error: Outbox relay cycle failed (3 in a row); backing off before retry",
+            "Error: Outbox relay cycle failed (4 in a row); backing off before retry",
+            "Information: Outbox relay cycle succeeded after 4 failed cycle(s) in a row"));
+    }
+
+    [Test]
+    public async Task FailedCyclesThatStartAgain_CountFromOne_AfterACycleThatWorked()
+    {
+        // Two failures, a cycle that works, then two more: neither run reaches the error level.
+        string logs = await RunCyclesAsync(failingProbes: [1, 2, 4, 5], timers: 6);
+
+        await Assert.That(logs).IsEqualTo(string.Join('\n',
+            "Warning: Outbox relay cycle failed (1 in a row); backing off before retry",
+            "Warning: Outbox relay cycle failed (2 in a row); backing off before retry",
+            "Warning: Outbox relay cycle failed (1 in a row); backing off before retry",
+            "Warning: Outbox relay cycle failed (2 in a row); backing off before retry"));
+    }
+
+    [Test]
     public async Task RenewalThatThrows_WhileThePublishFinishesInsideTheLease_StillMarksTheRows()
     {
         var time = new ManualTimeProvider();
@@ -635,6 +672,36 @@ public sealed class OutboxRelayResilienceTests
         IOutboxStore store, IOutboxPublisher publisher, OutboxRelayOptions options, TimeProvider? time = null)
     {
         return new(store, publisher, options, NullLogger<OutboxRelayService>.Instance, time);
+    }
+
+    /// <summary>
+    /// Runs the relay against a store whose listed probes throw, through
+    /// <paramref name="timers"/> waits, and returns what it logged about its cycles, one
+    /// <c>Level: message</c> line per entry.
+    /// </summary>
+    private static async Task<string> RunCyclesAsync(
+        HashSet<int> failingProbes, int timers)
+    {
+        var time = new AutoAdvanceTimeProvider(fireLimit: timers);
+        var store = new RowStore { FailingProbes = failingProbes };
+        var logger = new CapturingLogger<OutboxRelayService>();
+        var options = new OutboxRelayOptions
+        {
+            RelayId = "relay-logs",
+            BucketCount = 1,
+            MaxPublishDuration = TimeSpan.FromSeconds(5),
+            ErrorBackoff = TimeSpan.FromSeconds(1),
+            PollInterval = TimeSpan.FromSeconds(1)
+        };
+
+        using var relay = new OutboxRelayService(store, new ConcurrentSendPublisher(), options, logger, time);
+        await relay.StartAsync(CancellationToken.None);
+        await time.LimitReached.Task.WaitAsync(s_signalTimeout);
+        await relay.StopAsync(CancellationToken.None).WaitAsync(s_signalTimeout);
+
+        return string.Join('\n', logger.Messages
+            .Where(entry => entry.Message.StartsWith("Outbox relay cycle", StringComparison.Ordinal))
+            .Select(entry => $"{entry.Level}: {entry.Message}"));
     }
 
     private static OutboxRelayService CreateRenewingRelay(IOutboxStore store, IOutboxPublisher publisher, TimeProvider time)
