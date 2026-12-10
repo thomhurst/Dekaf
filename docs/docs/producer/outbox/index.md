@@ -65,6 +65,10 @@ Each further failed attempt logs a warning with the bucket, the row's message id
 
 The relay does not make that decision. It has no dead-letter table and no attempt limit, because what to do with the row is yours to choose: skipping it silently would break the ordering of its key, and the outbox cannot know whether a later row depends on it. Fix the cause (raise `max.message.bytes`, create the topic, grant the ACL) and the row goes through on the next attempt, or remove or repair the row in the store yourself, keeping its message id if consumers deduplicate on it.
 
+### A store that fails
+
+A cycle whose store call throws (a throttled or briefly unavailable database) is retried after the error backoff. The first two failed cycles in a row log a warning with the count; from the third in a row the failure logs an error, and the first cycle that works after that logs the recovery once at information. A single failure that the next cycle recovers from therefore never logs an error. A cycle that fails without a store call throwing (for example a lease that expired during a slow acquisition, which logs its own warning) neither adds to that count nor ends it.
+
 ## Running the Relay
 
 The relay is a hosted service. Register it inside `AddDekaf`, next to the store from your database's guide; every instance of your service can run it:
